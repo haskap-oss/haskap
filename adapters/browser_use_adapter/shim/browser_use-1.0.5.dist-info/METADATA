@@ -1,0 +1,5 @@
+Metadata-Version: 2.4
+Name: browser-use
+Version: 1.0.5
+Summary: The pinned browser-use (catalog_upstream/browser-use, run from its source), named so its own version reads as an installed copy would (importlib.metadata: --version, its MCP server and skill text).
+License-Expression: MIT

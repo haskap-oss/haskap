@@ -5,8 +5,8 @@
 # What of the host's filesystem a bubblewrap sandbox shows: an allow-list. The run sandbox
 # (harness.runtime.sandbox) starts from an empty root made read-only at the end (seal), so
 # the rest of the host (/opt, /srv, /var, other people's homes) is not shown. This module
-# adds, read-only: SYSTEM_DIRS (/usr and the links or directories beside it), the /etc
-# entries in ETC, RESOLVER (with a network), CHROME (Playwright's chrome channel looks
+# adds, read-only: SYSTEM_DIRS (/usr and the links or directories beside it), the /sys
+# places in SYS (the CPUs' count and topology), the /etc entries in ETC, RESOLVER (with a network), CHROME (Playwright's chrome channel looks
 # there), and, when the caller passes them, a passwd and group naming only root, this user
 # and nobody (identity_files); otherwise the host's own.
 # The sandbox itself adds /proc, a minimal /dev and what the run needs (checkout, copies,
@@ -40,6 +40,14 @@ ALLOWLIST = "system places only"
 WHOLE_ROOT = "whole root (fallback)"
 
 SYSTEM_DIRS = ("/usr", "/bin", "/sbin", "/lib", "/lib64", "/lib32", "/libx32")
+# Of /sys, only these, each with why a tool started in a run reads it (the rest of /sys, its
+# devices, networks and kernel, is not shown).
+SYS = (
+    ("/sys/devices/system/cpu", ("the CPUs a program may use, their count and topology "
+                                 "(possible, online: tcmalloc in MediaPipe stops without "
+                                 "them; OpenMP and jemalloc size their threads by them), as "
+                                 "/proc/cpuinfo already says")),
+)
 
 # Each with why a tool started in a run reads it. A glob names a family.
 ETC = (
@@ -253,6 +261,10 @@ def view(*, network: bool = True, identity: dict[str, Path] | None = None,
         if os.path.islink(d):
             v.ops.append(("--symlink", os.readlink(d), d))
         elif os.path.isdir(d):
+            v.ops.append(("--ro-bind", d, d))
+            v.shown.append(Path(d))
+    for d, _why in SYS:
+        if os.path.isdir(d) and not os.path.islink(d):
             v.ops.append(("--ro-bind", d, d))
             v.shown.append(Path(d))
     roots = [*_system_roots(), "/proc"]

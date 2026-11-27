@@ -1,0 +1,5 @@
+# adapters/kokoro_onnx_adapter/envs/zh-overrides.txt
+# Purpose: The zh layer's dependency published only as source, kept out of its wheel lock and
+#   built at install instead (zh.builds): misaki's jieba.
+# Used by: zh.in's compile command (--overrides zh-overrides.txt).
+jieba ; sys_platform == 'never'

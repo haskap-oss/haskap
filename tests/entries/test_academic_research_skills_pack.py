@@ -85,7 +85,7 @@ def test_it_is_non_free_by_its_licence_and_needs_nothing_non_free_besides():
     m = _entry().manifest
     assert areas.area(m) == areas.NON_FREE
     # It runs on Codex as well as Claude Code: nothing else it needs is non-free.
-    assert m.pack.hosts == ("claude-code", "codex") and areas.needs(m) == ()
+    assert m.pack.hosts == ("claude-code", "codex", "opencode") and areas.needs(m) == ()
     assert areas.licence_line(m) == "CC BY-NC 4.0 · non-free"
     assert areas.terms(m.upstream.licence) == ("Free for non-commercial use only",
                                                "non-commercial")

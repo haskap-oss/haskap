@@ -54,9 +54,12 @@ def row(entry) -> dict:
     if here is not None:
         got = sizes.measure(entry)
         images = sizes.images_of(m)
-        out = {"bytes": got["bytes"], "basis": "measured", "install": got["install"],
-               "source": got["source"], "images": got["images"],
+        out = {"bytes": got["bytes"] - got["gpu"], "basis": "measured",
+               "install": got["install"], "source": got["source"], "images": got["images"],
                "pin": Path(here).name if m.install.method != "none" else m.upstream.commit[:12]}
+        if got["gpu"]:
+            # Its GPU environments (installed only with an NVIDIA GPU), apart.
+            out["gpu"] = got["gpu"]
         if images and not got["images"]:
             out["note"] = "its container images were not pulled here, so they are not counted"
         return out
@@ -92,6 +95,11 @@ def main(argv: list[str] | None = None) -> int:
     vendors = [registry.requirement(i) for i in registry.required()]
     for e in [*registry.entries().values(), *vendors]:
         r = row(e)
+        if install.gpu_environments(e) and "gpu" not in r \
+                and (sizes.data(args.out).get("entries") or {}).get(e.id, {}).get("gpu"):
+            # Its GPU environments' size, measured on a computer with an NVIDIA GPU, is kept
+            # where this one has none to measure.
+            r["gpu"] = sizes.data(args.out)["entries"][e.id]["gpu"]
         if r["basis"] == "unknown" and before.get(e.id, {}).get("bytes") is not None:
             r = {**before[e.id], "note": "kept from an earlier measurement"}
         else:

@@ -254,7 +254,9 @@
     .catch(e => { if (e && e.message === 'locked') throw e; return {error: 'Could not reach Haskap. Check it is still running, then try again.'}; });
   const raw = path => (typeof apiRaw === 'function' ? apiRaw(path) : fetch(path));
   function addStyle() { if (document.getElementById('vcall-css')) return; const s = mk('style'); s.id = 'vcall-css'; s.textContent = CSS; document.head.append(s); }
-  const STATES = {speaking: 'Speaking', thinking: 'Thinking…', waiting: 'Waiting', listening: 'Listening', muted: 'Muted', hand: 'Hand raised'};
+  // An agent's "waiting" is its rest state (ready, hearing the call), so its tile says "Listening";
+  // "next" is an agent with words ready while another member has the floor.
+  const STATES = {speaking: 'Speaking', thinking: 'Thinking…', waiting: 'Listening', next: 'Up next', listening: 'Listening', muted: 'Muted', hand: 'Hand raised'};
 
   // ---- what a member does, in a few words for its tile (the Timeline's words, present tense)
   // Commands known by what they are for: [pattern, while it runs, when it failed].
@@ -1160,7 +1162,7 @@
     tile(m) {
       const speaking = this.speakerId() === m.id;
       const t = mk('div', 'vc-tile' + (speaking ? ' speaking' : '')); t.dataset.member = m.id; t.dataset.part = 'vc-tile';
-      const st = speaking ? 'speaking' : (m.kind === 'person' ? (this.muted ? 'muted' : 'listening') : (m.state === 'speaking' ? 'waiting' : m.state));
+      const st = speaking ? 'speaking' : (m.kind === 'person' ? (this.muted ? 'muted' : 'listening') : (m.state === 'speaking' ? 'next' : m.state));
       // What it does now: its own line under the name, in place of "Thinking…" (quieter under
       // "Speaking", which stays the tile's state).
       const act = st === 'hand' ? null : this.actionOf(m);
@@ -1184,7 +1186,7 @@
       }
       t.setAttribute('aria-label', label.join(', '));
       // A raised hand: the tile's state pill says so, with a small hand (nothing else moves).
-      const pill = mk('span', 'vc-state', STATES[st] || 'Waiting');
+      const pill = mk('span', 'vc-state', STATES[st] || 'Listening');
       if (st === 'hand') { t.classList.add('hand'); t.dataset.state = 'hand'; pill.dataset.part = 'vc-hand'; pill.prepend(handIcon()); }
       t.append(this.avatar(m));
       if (!act || speaking) t.append(pill);

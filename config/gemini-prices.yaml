@@ -50,3 +50,9 @@ models:
   gemini-3.1-flash-image: {input: 0.50, output: 3.00, image_output: 60.00}
   gemini-3.1-flash-lite-image: {input: 0.25, output: 1.50, image_output: 30.00}
   gemini-3-pro-image: {input: 2.00, output: 12.00, image_output: 120.00}
+  # Video generation (the page lists no Veo model on the Gemini API now; these replace it):
+  # video output per million tokens (Omni: 5,792 tokens a second of 720p; Genie 4: 5,760 a
+  # second at 24 fps, its audio included), read 2026-11-25 (aistudio.google.com/docs/pricing).
+  gemini-omni-1.2-flash: {input: 1.50, output: 9.00, video_output: 12.00}
+  gemini-omni-1.1-flash: {input: 1.50, output: 9.00, video_output: 17.50}
+  genie-4: {input: 1.50, output: 9.00, video_output: 17.50}

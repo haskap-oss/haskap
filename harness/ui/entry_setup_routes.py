@@ -38,6 +38,10 @@
 #      asks for before it is installed (the text the Setup showed, by its sha256; served before
 #      it is installed too, as GET .../setup is for such an entry): 200 {"licence": status}, or
 #      400 {"error"} for another text (harness.entries.licence_accept)
+# POST /api/entries/<id>/optional/<set> {on, sha256}  turns on or off an optional download that
+#      waits for the person's yes (its terms or its size, for the text the Setup showed, by its
+#      sha256): 200 {"optional": its downloads after}, or 400 {"error"}
+#      (harness.entries.optional_terms)
 # POST /api/entries/<id>/home/delete {confirm: true}       deletes everything its home holds
 # POST /api/entries/<id>/cache/clear {confirm: true}       empties the model cache it keeps
 #      between runs (harness.entries.entry_cache): 200 {"cache": its view after, with "freed"},
@@ -54,7 +58,8 @@ _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|k
                     r"kept/forget|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
                     r"extras/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})|"
                     r"services/([a-z0-9][a-z0-9-]{0,40})(/activity)?|"
-                    r"jobs/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127}))$")
+                    r"jobs/([A-Za-z0-9][A-Za-z0-9_.:-]{0,127})|"
+                    r"optional/([a-z0-9][a-z0-9_-]{0,63}))$")
 # What an entry's Setup serves before it is installed: the licence it asks to be accepted first.
 _BEFORE_INSTALL = ("setup", "licence/accept")
 _GETS = ("setup", "home-file", "kept-item")
@@ -205,6 +210,17 @@ def post(handler, path: str, body: dict) -> bool:
     if e is None:
         return True
     part = m.group(2)
+    if m.group(7) is not None:
+        # The person's Turn on or Turn off of an optional download that waits for their yes,
+        # for the text the Setup showed them (its sha256).
+        try:
+            got = setup.answer_optional(e, m.group(7), body.get("on") is True,
+                                        str(body.get("sha256") or ""))
+        except ValueError as exc:
+            handler._json(400, {"error": str(exc)})
+            return True
+        handler._json(200, {"optional": got})
+        return True
     if part == "licence/accept":
         # The person's Accept: only the text the Setup showed them (its sha256), and only the
         # one pinned now.

@@ -12,15 +12,17 @@
 # installed program, `node` on its host's PATH) through the public-web way out (network.web
 # public: public addresses on ports 80 and 443, each connection checked, recorded and counted
 # against the run's web limit). conversion-tracking's recipe scripts are standard-library
-# Python. Each skill's optional connectors (an ads platform's, analytics', an SEO data
-# provider's, Firecrawl's) need an account and are never given one: the skills say how they
-# work without them. Every skill is offered: image makes its pictures with OpenAI's image
-# models through Haskap's proxy (network.images: paid by the person's OpenAI API key, inside
-# the run's spending limit) or by design in code, and video makes its videos in code
-# (Remotion or Hyperframes, their packages fetched through the public-web way out); the AI
-# video and avatar services it names (Veo, Sora, HeyGen, Runway) need the person's own
-# account with each, which Haskap cannot connect yet, so the host says so and makes the video
-# in code.
+# Python. Each skill's connectors work on the person's own accounts, connected in this entry's
+# Setup (harness.entries.accounts), each optional: its 67 repository CLIs (tools/clis: ads
+# platforms, analytics, SEO data, email, CRM, Firecrawl...), each reading its own documented
+# variables, run with `node` from the pinned source; AIsa's and Composio's remote MCP servers
+# (pack.remote_mcp); and the video and avatar services its video skill names (HeyGen, Synthesia,
+# Runway, Kling, and Seedance through fal.ai or Replicate) with ElevenLabs for voices. Their APIs
+# are reached through the public-web way out, each connection recorded. Every skill is offered:
+# image makes its pictures with OpenAI's image models through Haskap's proxy (network.images:
+# paid by the person's OpenAI API key, inside the run's spending limit) or by design in code,
+# and video makes its videos in code (Remotion or Hyperframes, their packages fetched through
+# the public-web way out) or with those services.
 schema: 1
 id: marketing-skills
 name: Marketing Skills
@@ -73,6 +75,11 @@ install:
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
+  # AIsa's and Composio's MCP servers on the person's own accounts.
+  remote_mcp:
+    aisa: {account: aisa, url: "https://mcp.aisa.one/mcp", token_env: AISA_API_KEY}
+    composio: {account: composio, url_env: COMPOSIO_MCP_URL, token_env: COMPOSIO_API_KEY,
+               header: x-api-key, scheme: ""}
   skills:
     - {name: copywriting, path: skills/copywriting, risk: R0}
     - {name: copy-editing, path: skills/copy-editing, risk: R0}
@@ -94,13 +101,7 @@ pack:
     - {name: customer-research, path: skills/customer-research, risk: R0}
     - {name: ad-creative, path: skills/ad-creative, risk: R0}
     - {name: image, path: skills/image, risk: R1}
-    - name: video
-      path: skills/video
-      risk: R1
-      note: >-
-        Its AI video and avatar services (Veo, Sora, HeyGen, Runway, Kling) need your own
-        account with each, which Haskap cannot connect yet: it makes the video in code
-        (Remotion or Hyperframes) instead and says so.
+    - {name: video, path: skills/video, risk: R1}
     - {name: ads, path: skills/ads, risk: R0}
     - {name: ai-seo, path: skills/ai-seo, risk: R0}
     - {name: analytics, path: skills/analytics, risk: R0}
@@ -160,6 +161,95 @@ network:
   # Its image skill's pictures: OpenAI's image models through Haskap's proxy, paid by the
   # person's OpenAI API key (harness.runtime.images).
   images: true
+# Its connectors' accounts (each optional), connected in its Setup: each billed to that
+# account by its service where it charges.
+accounts: [activecampaign, adobe-analytics, ahrefs, airops, amplitude-api, apollo, beehiiv,
+           brevo, buffer, calendly, clay, clearbit, cloro, close, coupler, crossbeam,
+           customer-io, dataforseo, demio, dub, exa, firecrawl, g2, ga4, github-api, google-ads,
+           google-search-console, hotjar, hunter, instantly, intercom, keywords-everywhere, kit,
+           klaviyo, lemlist, linkedin-ads, livestorm, mailchimp, mention-me, meta-ads, mixpanel,
+           onesignal, optimizely, outreach, paddle, partnerstack, pendo, plausible, postmark,
+           rankparse, resend, rewardful, savvycal, segment, semrush, sendgrid, similarweb, snov,
+           supermetrics, tiktok-ads, tolt, truelist, trustpilot, typeform, wistia, zapier,
+           zoominfo, heygen, synthesia, runway, kling, fal, replicate, elevenlabs, aisa,
+           composio]
+account_use:
+  activecampaign: {why: "Marketing Skills' ActiveCampaign tool (activecampaign.js) works with your ActiveCampaign account."}
+  adobe-analytics: {why: "Marketing Skills' Adobe Analytics tool (adobe-analytics.js) works with your Adobe Analytics account."}
+  ahrefs: {why: "Marketing Skills' Ahrefs tool (ahrefs.js) works with your Ahrefs account."}
+  airops: {why: "Marketing Skills' AirOps tool (airops.js) works with your AirOps account."}
+  amplitude-api: {why: "Marketing Skills' Amplitude tool (amplitude.js) works with your Amplitude account."}
+  apollo: {why: "Marketing Skills' Apollo tool (apollo.js) works with your Apollo account."}
+  beehiiv: {why: "Marketing Skills' beehiiv tool (beehiiv.js) works with your beehiiv account."}
+  brevo: {why: "Marketing Skills' Brevo tool (brevo.js) works with your Brevo account."}
+  buffer: {why: "Marketing Skills' Buffer tool (buffer.js) works with your Buffer account."}
+  calendly: {why: "Marketing Skills' Calendly tool (calendly.js) works with your Calendly account."}
+  clay: {why: "Marketing Skills' Clay tool (clay.js) works with your Clay account."}
+  clearbit: {why: "Marketing Skills' Clearbit tool (clearbit.js) works with your Clearbit account."}
+  cloro: {why: "Marketing Skills' Cloro tool (cloro.js) works with your Cloro account."}
+  close: {why: "Marketing Skills' Close tool (close.js) works with your Close account."}
+  coupler: {why: "Marketing Skills' Coupler.io tool (coupler.js) works with your Coupler.io account."}
+  crossbeam: {why: "Marketing Skills' Crossbeam tool (crossbeam.js) works with your Crossbeam account."}
+  customer-io: {why: "Marketing Skills' Customer.io tool (customer-io.js) works with your Customer.io account."}
+  dataforseo: {why: "Marketing Skills' DataForSEO tool (dataforseo.js) works with your DataForSEO account."}
+  demio: {why: "Marketing Skills' Demio tool (demio.js) works with your Demio account."}
+  dub: {why: "Marketing Skills' Dub tool (dub.js) works with your Dub account."}
+  exa: {why: "A science pack searches the web with your Exa account."}
+  firecrawl: {why: "Marketing Skills' Firecrawl tool (firecrawl.js) works with your Firecrawl account."}
+  g2: {why: "Marketing Skills' G2 tool (g2.js) works with your G2 account."}
+  ga4: {why: "Marketing Skills' Google Analytics 4 tool (ga4.js) works with your Google Analytics 4 account."}
+  github-api: {why: "Marketing Skills' GitHub tool (github-prospects.js) works with your GitHub account."}
+  google-ads: {why: "Marketing Skills' Google Ads tool (google-ads.js) works with your Google Ads account."}
+  google-search-console: {why: "Marketing Skills' Google Search Console tool (google-search-console.js) works with your Google Search Console account."}
+  hotjar: {why: "Marketing Skills' Hotjar tool (hotjar.js) works with your Hotjar account."}
+  hunter: {why: "Marketing Skills' Hunter tool (hunter.js) works with your Hunter account."}
+  instantly: {why: "Marketing Skills' Instantly tool (instantly.js) works with your Instantly account."}
+  intercom: {why: "Marketing Skills' Intercom tool (intercom.js) works with your Intercom account."}
+  keywords-everywhere: {why: "Marketing Skills' Keywords Everywhere tool (keywords-everywhere.js) works with your Keywords Everywhere account."}
+  kit: {why: "Marketing Skills' Kit tool (kit.js) works with your Kit account."}
+  klaviyo: {why: "Marketing Skills' Klaviyo tool (klaviyo.js) works with your Klaviyo account."}
+  lemlist: {why: "Marketing Skills' lemlist tool (lemlist.js) works with your lemlist account."}
+  linkedin-ads: {why: "Marketing Skills' LinkedIn Ads tool (linkedin-ads.js) works with your LinkedIn Ads account."}
+  livestorm: {why: "Marketing Skills' Livestorm tool (livestorm.js) works with your Livestorm account."}
+  mailchimp: {why: "Marketing Skills' Mailchimp tool (mailchimp.js) works with your Mailchimp account."}
+  mention-me: {why: "Marketing Skills' Mention Me tool (mention-me.js) works with your Mention Me account."}
+  meta-ads: {why: "Marketing Skills' Meta Ads tool (meta-ads.js) works with your Meta Ads account."}
+  mixpanel: {why: "Marketing Skills' Mixpanel tool (mixpanel.js) works with your Mixpanel account."}
+  onesignal: {why: "Marketing Skills' OneSignal tool (onesignal.js) works with your OneSignal account."}
+  optimizely: {why: "Marketing Skills' Optimizely tool (optimizely.js) works with your Optimizely account."}
+  outreach: {why: "Marketing Skills' Outreach tool (outreach.js) works with your Outreach account."}
+  paddle: {why: "Marketing Skills' Paddle tool (paddle.js) works with your Paddle account."}
+  partnerstack: {why: "Marketing Skills' PartnerStack tool (partnerstack.js) works with your PartnerStack account."}
+  pendo: {why: "Marketing Skills' Pendo tool (pendo.js) works with your Pendo account."}
+  plausible: {why: "Marketing Skills' Plausible tool (plausible.js) works with your Plausible account."}
+  postmark: {why: "Marketing Skills' Postmark tool (postmark.js) works with your Postmark account."}
+  rankparse: {why: "Marketing Skills' RankParse tool (rankparse.js) works with your RankParse account."}
+  resend: {why: "Marketing Skills' Resend tool (resend.js) works with your Resend account."}
+  rewardful: {why: "Marketing Skills' Rewardful tool (rewardful.js) works with your Rewardful account."}
+  savvycal: {why: "Marketing Skills' SavvyCal tool (savvycal.js) works with your SavvyCal account."}
+  segment: {why: "Marketing Skills' Segment tool (segment.js) works with your Segment account."}
+  semrush: {why: "Marketing Skills' Semrush tool (semrush.js) works with your Semrush account."}
+  sendgrid: {why: "Marketing Skills' SendGrid tool (sendgrid.js) works with your SendGrid account."}
+  similarweb: {why: "Marketing Skills' Similarweb tool (similarweb.js) works with your Similarweb account."}
+  snov: {why: "Marketing Skills' Snov.io tool (snov.js) works with your Snov.io account."}
+  supermetrics: {why: "Marketing Skills' Supermetrics tool (supermetrics.js) works with your Supermetrics account."}
+  tiktok-ads: {why: "Marketing Skills' TikTok Ads tool (tiktok-ads.js) works with your TikTok Ads account."}
+  tolt: {why: "Marketing Skills' Tolt tool (tolt.js) works with your Tolt account."}
+  truelist: {why: "Marketing Skills' Truelist tool (truelist.js) works with your Truelist account."}
+  trustpilot: {why: "Marketing Skills' Trustpilot tool (trustpilot.js) works with your Trustpilot account."}
+  typeform: {why: "Marketing Skills' Typeform tool (typeform.js) works with your Typeform account."}
+  wistia: {why: "Marketing Skills' Wistia tool (wistia.js) works with your Wistia account."}
+  zapier: {why: "Marketing Skills' Zapier tool (zapier.js) works with your Zapier account."}
+  zoominfo: {why: "Marketing Skills' ZoomInfo tool (zoominfo.js) works with your ZoomInfo account."}
+  heygen: {why: "An agent makes AI avatar videos on your HeyGen account."}
+  synthesia: {why: "An agent makes AI avatar videos on your Synthesia account."}
+  runway: {why: "An agent generates video with Runway on your account."}
+  kling: {why: "An agent generates video with Kling on your account."}
+  fal: {why: "An agent generates images with your fal.ai account."}
+  replicate: {why: "An entry makes pictures with models on your Replicate account."}
+  elevenlabs: {why: "An entry reads its script aloud with your ElevenLabs voices."}
+  aisa: {why: "An agent uses AIsa's SEO, search, social and company data."}
+  composio: {why: "An agent uses the SaaS accounts you connected in Composio, through its MCP server."}
 sandbox:
   workspace: rw
 compute:

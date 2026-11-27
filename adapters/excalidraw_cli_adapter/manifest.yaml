@@ -7,9 +7,10 @@
 #
 # Its CLI converts Mermaid to editable .excalidraw scenes and renders scenes to SVG and PNG in
 # a browser it starts: here the pinned Chrome Headless Shell, which it finds on its PATH as
-# `chromium` (a pack may not set a path in its environment). Its Excalidraw+ features need an
-# account and a key and are never given one; its daily update notice is off; its jail has no
-# network, and its brief has it pass --fonts-url with the pinned copy of Excalidraw's fonts
+# `chromium` (a pack may not set a path in its environment). Its Excalidraw+ features work with
+# the person's own key (EXCALIDRAW_API_KEY, connected in its Setup), reaching api.excalidraw.com
+# only; its daily update notice is off; its jail reaches nothing else, and its brief has it
+# pass --fonts-url with the pinned copy of Excalidraw's fonts
 # (CJK included) that its font mirrors would serve, so nothing is fetched. Installed by npm ci from package-lock.json (the CLI
 # and playwright-core, Apache-2.0), with the same pinned Chrome and Node as the other entries.
 # Source: catalog_upstream/excalidraw-cli at the master commit current when 0.3.0 was published (the
@@ -88,7 +89,7 @@ install:
         strip: 1
         only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills: []
   tools:
     excalidraw: node_modules/@excalidraw/cli/dist/main.js
@@ -116,6 +117,12 @@ entry_points:
 network:
   models: proxy-only
   search: none
+  # Excalidraw+'s API, with the person's own key.
+  hosts: [api.excalidraw.com]
+# Excalidraw+, on the person's own account, connected in its Setup.
+accounts: [excalidraw-plus]
+account_use:
+  excalidraw-plus: {why: "Excalidraw+ features: your scenes, collections and workspaces."}
 sandbox:
   workspace: rw
 compute:

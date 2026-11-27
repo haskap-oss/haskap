@@ -1,0 +1,8 @@
+{
+  "name": "haskap-gemini-cli",
+  "private": true,
+  "description": "Gemini CLI (google-gemini/gemini-cli) at its pinned npm release, installed by npm ci from package-lock.json.",
+  "dependencies": {
+    "@google/gemini-cli": "0.68.0"
+  }
+}

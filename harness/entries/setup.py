@@ -122,8 +122,11 @@ def listing(entry, home: Path | None) -> dict:
 #   "has_data": bool (its home holds something), "memory", "skills", "schedules", "packages",
 #   "extras", "licence" (a licence it asks the person to accept:
 #   harness.entries.licence_accept.status; left out when none), "cache" (the model cache it
-#   keeps between runs: harness.entries.entry_cache.view; left out when none), "installed":
-#   True}. An entry
+#   keeps between runs: harness.entries.entry_cache.view; left out when none), "gpu" (it has
+#   GPU environments, install.environments gpu: nvidia, whose size its page shows beside its
+#   own), "optional" (its optional downloads that wait for the person's yes, each with its
+#   answer kept: harness.entries.optional_terms.status; left out when none), "installed": True}.
+#   An entry
 #   that is not installed but asks for a licence to be accepted first has {"licence",
 #   "installed": False}: its Install is refused until it is accepted.
 def setup_of(entry) -> dict | None:
@@ -137,7 +140,11 @@ def setup_of(entry) -> dict | None:
         return None if licence is None else {"licence": licence, "installed": False}
     services = [{"id": p.id, "summary": " ".join(p.summary.split())}
                 for p in m.entry_points if getattr(p, "service", False)]
-    if not (m.accounts or services or m.sandbox.home or licence or m.cache):
+    from harness.entries import install
+
+    gpu = bool(install.gpu_environments(entry))
+    optional = _optional(entry)
+    if not (m.accounts or services or m.sandbox.home or licence or m.cache or gpu or optional):
         return None
     from harness.entries import accounts, entry_cache
 
@@ -149,7 +156,35 @@ def setup_of(entry) -> dict | None:
             **got,
             **({"licence": licence} if licence else {}),
             **({"cache": entry_cache.view(entry)} if m.cache is not None else {}),
-            "installed": True}
+            **({"optional": optional} if optional else {}),
+            "gpu": gpu, "installed": True}
+
+
+# Returns: ``entry``'s optional downloads that wait for the person's yes, with their answers
+#   (harness.entries.optional_terms.status), [] for none.
+def _optional(entry) -> list[dict]:
+    from harness.entries import optional_terms
+    from harness.entries.run import FIRST_USE_ASK_BYTES
+
+    sets = getattr(getattr(entry.manifest, "install", None), "optional_data", None) or {}
+    return optional_terms.status(entry, FIRST_USE_ASK_BYTES) if sets else []
+
+
+# Records the person's Turn on (``on``) or Turn off of ``entry``'s optional download ``name`` in
+# its Setup, for the text the Setup showed (``sha256``): turned on, the next run that can use it
+# downloads it; turned off, no run asks about it again.
+# Returns: Its optional downloads after.
+# Errors: ValueError for a download it does not offer this way, or another text than its own now.
+def answer_optional(entry, name: str, on: bool, sha256: str) -> list[dict]:
+    from harness.entries import optional_terms
+
+    shown = {o["set"]: o for o in _optional(entry)}
+    if name not in shown:
+        raise ValueError(f"{entry.manifest.name} has no optional download {name!r} to turn on")
+    if sha256 != shown[name]["sha256"]:
+        raise ValueError("That is not what it offers now: reopen its Setup and read it again.")
+    optional_terms.decide(entry, name, "on" if on else "off", where="setup")
+    return _optional(entry)
 
 
 # Records that the person accepted ``entry``'s licence (the text whose sha256 the Setup showed:
@@ -183,6 +218,9 @@ def installed_with_setup() -> list[dict]:
         parts += [k for k in ("schedules", "packages") if s[k]]
         if s.get("cache"):
             parts.append("cache")
+        if s["gpu"] and not parts and not s.get("licence"):
+            # Only its size to show (its GPU layer's beside its own): nothing to set up.
+            continue
         # Optional accounts are not "to connect": one billed to the person's own account (an
         # extra it can use), and a service's (which runs once any one of them is connected).
         optional = {a for p in e.manifest.entry_points for a in getattr(p, "service_accounts", ())}

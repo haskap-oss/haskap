@@ -28,3 +28,9 @@ matplotlib
 numpy
 pandas
 scipy
+# Anthropic's docx, pdf, pptx and xlsx skills (Anthropic Skills' own, offered here from its
+# source: pack.skills' source), the modules of theirs this environment has not already:
+# their PDF forms and writing (pypdf, reportlab) and OCR (pytesseract).
+pypdf
+reportlab
+pytesseract

@@ -24,6 +24,12 @@
 #   {"label", "detail"}], "other": bool}, answered once, when the question ends, with
 #   {"answered": true, "answer", "choice" (its index, or null), "by"} or {"answered": false,
 #   "why"}; a question it cannot read is answered {"answered": false, "why"} at once.
+#   A sender's request (harness.entries.senders: a tool whose upstream would send something to
+#   a service of its own, browser-use's browser_feedback) is {"op": "send", "sender": its name,
+#   ...what it would send}, answered once its sender is done with {"sent": bool, "text": what
+#   to tell the tool}: the sender, on this computer, builds the question itself from what would
+#   be sent and asks it here as the entry's own questions are asked; the tool in the jail only
+#   says what it would send.
 #
 # What it does in each case:
 #   * Answered: the answer (the choice's label, with the person's note after it, or the words
@@ -248,9 +254,12 @@ def finish(run_dir: Path, qid: str, status: str, *, got: dict | None = None,
 class AskService:
 
     def __init__(self, path: Path, run_dir: Path, *, entry_id: str = "", step: str = "",
-                 max_s: int | None = None) -> None:
+                 max_s: int | None = None, senders: dict | None = None) -> None:
         self.path = Path(path)
         self.run_dir = Path(run_dir)
+        # The run's senders by name ({name: handler(request, ask) -> {"sent", "text"}}, ask
+        # being this service's question to the person: harness.entries.senders).
+        self.senders = dict(senders or {})
         self.entry_id, self.step = entry_id, step
         self.max_s = int(max_s if max_s is not None else question_max_s())
         self._lock = threading.Lock()
@@ -334,8 +343,34 @@ class AskService:
             req = json.loads(raw or b"{}")
         except ValueError:
             req = None
+        if isinstance(req, dict) and req.get("op") == "send":
+            return self._send(req, conn)
         if not isinstance(req, dict) or req.get("op") != "ask":
             return {"answered": False, "why": "Haskap could not read that question"}
+        return self._ask(str(req.get("question") or ""), req.get("choices"),
+                         bool(req.get("other", True)), conn)
+
+    # Returns: {"sent", "text"} from the sender ``req`` names (harness.entries.senders), given
+    #   this service's way to ask the person; {"sent": false, "text"} for one the run has not.
+    def _send(self, req: dict, conn: socket.socket | None) -> dict:
+        handler = self.senders.get(str(req.get("sender") or ""))
+        if handler is None:
+            return {"sent": False, "text": "Haskap has no sender for that here: nothing was "
+                                           "sent."}
+        if self._closed.is_set():
+            return {"sent": False, "text": "The run is ending: nothing was sent."}
+        try:
+            got = handler(req, lambda question, choices: self._ask(question, choices, False,
+                                                                   conn))
+        except Exception as exc:  # noqa: BLE001 - the tool is told; nothing was sent
+            return {"sent": False, "text": f"Haskap could not send it ({exc}): nothing was "
+                                           "sent."}
+        return {"sent": bool(got.get("sent")), "text": str(got.get("text") or "")}
+
+    # Returns: The answer to ``question`` (with ``choices``; ``other``: whether the person may
+    #   write their own), once it has ended (see the protocol); ``conn`` is watched so a tool
+    #   that goes away withdraws it.
+    def _ask(self, question: str, choices, other: bool, conn: socket.socket | None) -> dict:
         if self._closed.is_set():
             return {"answered": False, "why": "the run is ending; no question can be asked"}
         with self._lock:
@@ -343,9 +378,8 @@ class AskService:
                 return {"answered": False, "why": f"{MAX_WAITING} questions already wait for "
                                                   "the person; ask again once one is answered"}
             try:
-                q = ask(self.run_dir, str(req.get("question") or ""), req.get("choices"),
-                        bool(req.get("other", True)), entry_id=self.entry_id, step=self.step,
-                        max_s=self.max_s)
+                q = ask(self.run_dir, question, choices, other, entry_id=self.entry_id,
+                        step=self.step, max_s=self.max_s)
             except ValueError as exc:
                 return {"answered": False, "why": f"the question was not asked: {exc}"}
             self._waiting.add(q["id"])
@@ -397,13 +431,14 @@ def _gone(conn: socket.socket) -> bool:
 # Yields: The service (its ``path`` is the socket to bind into the jail).
 @contextlib.contextmanager
 def serve(run_dir: Path, *, entry_id: str = "", step: str = "",
-          parent: Path | None = None) -> Iterator[AskService]:
+          parent: Path | None = None, senders: dict | None = None) -> Iterator[AskService]:
     from harness.runtime import socket_path
 
     socket_path.check_mac_in(parent, "ha-", "ask.sock")
     d = tempfile.mkdtemp(prefix="ha-", dir=parent)
     os.chmod(d, 0o700)
-    svc = AskService(Path(d) / "ask.sock", run_dir, entry_id=entry_id, step=step).start()
+    svc = AskService(Path(d) / "ask.sock", run_dir, entry_id=entry_id, step=step,
+                     senders=senders).start()
     try:
         yield svc
     finally:

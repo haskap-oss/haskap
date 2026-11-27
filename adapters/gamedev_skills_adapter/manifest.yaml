@@ -32,17 +32,42 @@
 # packages, Playwright's browser, Defold libraries) comes from its public registry through
 # the public-web way out (network.web), each connection checked, recorded and counted.
 #
-# Given by another entry, each for its reason:
-# Not offered here (each the reason):
-# * unity-* (9): the Unity editor is not open source, runs only on the person's own Unity
-#   licence, and Unity's Terms of Service (16 November 2026, 17.2 (ff)) allow AI agents to use
-#   it only through Unity's own CLI or a tool Unity has authorised; Haskap has no Unity entry
-#   (removed 2026-11-24).
-# * steam-publish: it uploads builds with SteamCMD, Valve's own program under the Steam
-#   Subscriber Agreement, which Haskap does not include (removed 2026-11-24).
-# * unreal-* (6): Unreal Engine is downloadable only after signing in with an Epic Games account
-#   linked to GitHub, under a licence that forbids redistributing it.
-# * The router: it routes to every skill, including those above.
+# Used where another entry is installed, each for its reason (pack.companions):
+# * steam-publish: it writes and checks Steamworks build scripts here, and uploads builds with
+#   SteamCMD, Valve's own program under the Steam Subscriber Agreement: the catalog's SteamCMD
+#   entry (adapters/steamcmd_adapter, non-free, its agreement accepted in its Setup), whose
+#   `steamcmd` its runs are given where it is installed and accepted, with the Steam folder
+#   that entry keeps the person's Steam sign-in in (its pack.account, given to a companion's
+#   runs as to its own: harness.entries.broker, _companions).
+# * unity-* (9): the Unity editor is not open source and runs only on the person's own install
+#   and Unity licence. Unity's Terms of Service (last updated November 16, 2026), 17.2: you may
+#   not "(ff) Access, invoke, query, instruct or otherwise interact with any Offering (or cause
+#   any Offering to be accessed, invoked, queried or instructed) by means of any AI agent,
+#   autonomous or semi-autonomous software system, large language model, command line
+#   interface, model-context-protocol (MCP) client or server, agentic framework, or any other
+#   automated, machine or non-human caller, unless such access is via Authorized Agentic
+#   Access"; and section 26: "Authorized Agentic Access" means such access where "(i) such
+#   access is routed through a gateway or interface operated or designated by Unity for such
+#   purpose, including the Unity command line interface; (ii) the agent, model, MCP client and
+#   MCP server are each then-currently authorized by Unity ... agents and other automated
+#   callers that you operate are authorized for access through the Unity command line
+#   interface or any other interface Unity designates ...; and (iii) such access complies with
+#   the Terms". So its runs drive Unity only through Unity's own Unity CLI (`unity`), from the
+#   catalog's Unity CLI entry (adapters/unity_cli_adapter, non-free, Unity's terms accepted in
+#   its Setup, the CLI pinned by sha256), with the person's own editors (Unity Hub's Editor
+#   folder, named in that entry's Setup, bound read-only at its own path: pack.own_programs)
+#   and their Unity sign-in and licence (its pack.account); never the editor's own arguments
+#   (`Unity -batchmode -executeMethod`) called directly, which the brief says to run through
+#   `unity run`. Offered everywhere: its C# is written here either way, and its compile, test
+#   and build checks run where the Unity CLI entry is installed and its editors folder named.
+# * unreal-* (6): Unreal Engine is the person's own install (built from Epic's source or Epic's
+#   Linux build), under Epic's Unreal Engine EULA, which allows using the engine but forbids
+#   redistributing it: the catalog's Unreal Engine entry (adapters/unreal_engine_adapter,
+#   non-free, its EULA accepted in its Setup) gives the engine folder the person names there,
+#   read-only at its own path with UnrealEditor-Cmd and RunUAT.sh on the PATH
+#   (pack.own_programs). Offered everywhere: its C++ and project files are written here either
+#   way, and its builds and checks run where that entry is accepted and its folder named.
+# Every skill of its source is offered, the router (which routes to all of them) among them.
 # Platform facts, said in the skills' notes: Roblox Studio is published for Windows and macOS only,
 # so the Roblox skills' Studio checks (the Studio MCP server, with the person's Roblox account) need
 # a Mac; on Linux their Lune, Rojo, selene and luau-lsp checks run here.
@@ -52,7 +77,8 @@ name: Game Dev Skills
 summary: >-
   Game design and engine skills: game feel, level design, AI, procedural generation, nine
   genres, design documents and game jams, with Godot, Bevy, Ebitengine, LÖVE, Defold, pygame,
-  Roblox's Luau, Phaser, three.js and PixiJS installed, and itch.io publishing.
+  Roblox's Luau, Phaser, three.js and PixiJS installed, Unity and Unreal Engine on your own
+  installs, and itch.io and Steam publishing.
 outcome: Design a game and build it in the engine you choose
 kind: skill-pack
 shelf: games
@@ -1876,6 +1902,15 @@ pack:
       note: >-
         It pushes builds with your itch.io account once you connect it in this entry's Setup;
         a push puts the build on your itch.io page.
+    # Publishing on Steam with SteamCMD (the catalog's SteamCMD entry, a companion): its
+    # build scripts checked first, read-only, by its own check_steam_build.py; an upload with
+    # the person's Steam account acts in the world (R3).
+    - name: steam-publish
+      path: skills/workflows/steam-publish
+      risk: R3
+      note: >-
+        It writes and checks Steamworks build scripts here; uploading uses SteamCMD from the
+        catalog's SteamCMD entry once you install it and sign in to Steam there.
     - {name: phaser-core, path: skills/web-engines/phaser-core, risk: R1}
     - {name: phaser-arcade-physics, path: skills/web-engines/phaser-arcade-physics, risk: R1}
     - {name: threejs-scene-setup, path: skills/web-engines/threejs-scene-setup, risk: R1}
@@ -1916,6 +1951,28 @@ pack:
     - {name: roblox-simulator-economy, path: skills/other-engines/roblox-simulator-economy, risk: R1, note: *studio}
     - {name: roblox-studio-workflow, path: skills/other-engines/roblox-studio-workflow, risk: R1, note: *studio}
     - {name: roblox-ui, path: skills/other-engines/roblox-ui, risk: R1, note: *studio}
+    # Unity, through the Unity CLI only (Unity's terms for agents), with the person's own
+    # editors and licence: the catalog's Unity CLI entry, a companion.
+    - {name: unity-csharp-scripting, path: skills/unity/unity-csharp-scripting, risk: R1, note: &unity "Its C# is written here; compiling, testing and building run through the Unity CLI with your own Unity editor once you install the catalog's Unity CLI entry and name your editors folder there."}
+    - {name: unity-build-pipeline, path: skills/unity/unity-build-pipeline, risk: R1, note: *unity}
+    - {name: unity-build-size, path: skills/unity/unity-build-size, risk: R1, note: *unity}
+    - {name: unity-input-system, path: skills/unity/unity-input-system, risk: R1, note: *unity}
+    - {name: unity-physics, path: skills/unity/unity-physics, risk: R1, note: *unity}
+    - {name: unity-animation, path: skills/unity/unity-animation, risk: R1, note: *unity}
+    - {name: unity-navmesh, path: skills/unity/unity-navmesh, risk: R1, note: *unity}
+    - {name: unity-tilemap-2d, path: skills/unity/unity-tilemap-2d, risk: R1, note: *unity}
+    - {name: unity-scriptableobjects, path: skills/unity/unity-scriptableobjects, risk: R1, note: *unity}
+    # Unreal Engine, the person's own installation: the catalog's Unreal Engine entry, a
+    # companion.
+    - {name: unreal-cpp-gameplay, path: skills/unreal/unreal-cpp-gameplay, risk: R1, note: &unreal "Its C++ and project files are written here; building, checking and packaging run with your own Unreal Engine once you accept Epic's EULA in the catalog's Unreal Engine entry and name its folder there."}
+    - {name: unreal-blueprints, path: skills/unreal/unreal-blueprints, risk: R1, note: *unreal}
+    - {name: unreal-enhanced-input, path: skills/unreal/unreal-enhanced-input, risk: R1, note: *unreal}
+    - {name: unreal-behavior-trees, path: skills/unreal/unreal-behavior-trees, risk: R1, note: *unreal}
+    - {name: unreal-niagara, path: skills/unreal/unreal-niagara, risk: R1, note: *unreal}
+    - {name: unreal-packaging, path: skills/unreal/unreal-packaging, risk: R1, note: *unreal}
+    # The pack's own dispatcher: it picks the engine and the skills for a request, every one of
+    # which is offered here.
+    - {name: router, path: router, risk: R0}
   # The engines' programs, by the command names the skills call them by: the same path on every
   # computer (pack.tools), or where it differs (pack.platform_tools).
   tools:
@@ -1967,10 +2024,22 @@ pack:
   libraries: [sysroot/usr/lib/x86_64-linux-gnu, sysroot/usr/lib/aarch64-linux-gnu]
   # Non-free companions its skills use where the person installed them, never needed: the
   # Android SDK that comes with Android Skills (Google's licence, accepted in its Setup), with
-  # which godot-export's Android export runs (its SDK, JDK 17 and debug keystore are Godot's export settings).
-  companions: [android-skills]
-  companion_uses: {android-skills: Android export}
+  # which godot-export's Android export runs (its SDK, JDK 17 and debug keystore are Godot's export settings);
+  # SteamCMD (Valve's Steam Subscriber Agreement, accepted in its Setup), with which
+  # steam-publish uploads builds; the Unity CLI (Unity's terms, accepted in its Setup), with
+  # the person's own editors, through which the unity-* skills compile, test and build; and the
+  # Unreal Engine entry (Epic's EULA, accepted in its Setup), the person's own engine, with
+  # which the unreal-* skills build and package.
+  companions: [android-skills, steamcmd, unity-cli, unreal-engine]
+  companion_uses: {android-skills: Android export, steamcmd: Steam publishing,
+                   unity-cli: Unity work, unreal-engine: Unreal Engine work}
   python: venv
+  # create-game-assets' Gemini image models at Haskap's Gemini route (their documented
+  # base-URL and key variables), and Google's SDK (which names Google's host itself) through
+  # the same route: paid by the person's Gemini API key, inside the run's spending limit.
+  tool_routes:
+    - {provider: gemini, base_url_env: GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
+  intercept: [generativelanguage.googleapis.com]
   brief: brief.md
   # Its toolchains' own switches: no telemetry, first-run messages or update notices; Cargo's
   # parallel build jobs capped to fit its memory; LÖVE's AppImage unpacked and run without
@@ -1987,8 +2056,20 @@ pack:
     CARGO_TERM_COLOR: never
     APPIMAGE_EXTRACT_AND_RUN: "1"
     CGO_CFLAGS: "-g -O2 -I{install}/sysroot/usr/include"
-# Its itch.io account, connected by the person in this entry's Setup, for butler.
-accounts: [itch-io]
+# Its itch.io account, connected by the person in this entry's Setup, for butler; and the
+# picture, 3D and voice services create-game-assets may generate with, each on the person's
+# own account (connected in its Setup, each optional, each billed to that account).
+accounts: [itch-io, fal, bfl, ideogram, stability, replicate, tripo, meshy, elevenlabs]
+account_use:
+  itch-io: {why: "Publish builds to your itch.io page (itch-publish)."}
+  fal: {why: "Generate game art on fal.ai (create-game-assets)."}
+  bfl: {why: "Generate game art with FLUX (create-game-assets)."}
+  ideogram: {why: "Generate game art on Ideogram (create-game-assets)."}
+  stability: {why: "Generate game art on Stability AI (create-game-assets)."}
+  replicate: {why: "Generate game art on Replicate (create-game-assets)."}
+  tripo: {why: "Generate 3D models with Tripo (create-game-assets)."}
+  meshy: {why: "Generate 3D models with Meshy (create-game-assets)."}
+  elevenlabs: {why: "Generate sound effects and voices with ElevenLabs."}
 entry_points:
   - id: design
     summary: Designs a game or builds a playable prototype in the working copy, following the pack's skills.
@@ -2012,6 +2093,11 @@ network:
   # addresses on ports 80 and 443, each connection checked, recorded and counted against the
   # run's web limit).
   web: public
+  # create-game-assets' image generation and editing: OpenAI's Images API at Haskap's image
+  # route (harness.runtime.images), paid by the person's OpenAI API key or OpenRouter key, and
+  # Gemini's native image models at Haskap's Gemini route, paid by their Gemini API key.
+  images: true
+  gemini: true
 sandbox:
   workspace: rw
   # A virtual display for its engines to draw on (Godot's screenshots, LÖVE, Ebitengine,
@@ -2038,6 +2124,8 @@ risk:
   tier: R3
   reasons:
     - "Its itch-publish skill can put a build on your itch.io page with your account (once you connect it): that acts in the world. Every butler command is checked first."
+    - "Its steam-publish skill can upload a build to your Steam app with SteamCMD where you installed the SteamCMD entry and signed in to Steam: that acts in the world. Every SteamCMD command is checked first."
+    - "Its unity-* and unreal-* skills run your own Unity editors (through the Unity CLI only, as Unity's terms require of an agent) and your own Unreal Engine, read-only where you installed them, where you installed the Unity CLI or Unreal Engine entry and named their folders; each command is checked first."
     - Its engines (Godot, Rust, Go, LÖVE, Defold, Node.js) and its skills' own scripts run in the sandbox; each command is checked first.
     - "What a project asks for at build time (crates, Go modules, npm and NuGet packages) comes from public registries through the public-web way out, and their build scripts run in the sandbox; each connection is recorded."
 tests:

@@ -1,13 +1,15 @@
 # ruff: lints the working copy's Python (errors, undefined names, unused imports and a few
-# bug-finding families), run as itself from its own pinned release build. It calls no model.
+# bug-finding families), fixes what it can, formats it and maps its imports, run as itself
+# from its own pinned release build. It calls no model.
 schema: 1
 id: ruff
 name: ruff
 summary: >-
-  A Python linter: it reads every Python file of the working copy (scripts, modules and
-  notebooks) and reports each mistake it finds by its own rules: syntax errors, undefined
-  names, unused imports, likely bugs (flake8-bugbear) and Pylint's error rules. The checked
-  project's own ruff settings and `# noqa` comments are not honoured.
+  A Python linter and formatter: it reads every Python file of the working copy (scripts,
+  modules and notebooks) and reports each mistake it finds, by the project's own ruff settings
+  (or, without any, syntax errors, undefined names, unused imports, likely bugs and Pylint's
+  error rules); it fixes what its rules can fix, formats the code and maps its imports. As a
+  check, the checked project's own settings and `# noqa` comments are not honoured.
 outcome: Lint my Python code
 kind: own-client
 shelf: quality
@@ -64,12 +66,62 @@ entry_points:
   - id: check
     summary: Lints every Python file of the working copy.
     argv: [ruff, check]
+    inputs:
+      # Optional: "ruff: <its options>" lines (--select, --extend-select, --line-length,
+      # --target-version, --preview, --statistics...), and a "formats:" line for its other
+      # reports.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # SARIF 2.1.0 written by ruff itself (--output-format sarif), checked by the runner.
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (json, json-lines, junit, gitlab,
+      # github, pylint, rdjson, azure, grouped, concise, full), each its own run.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
     timeout_s: 1800
     # It can act as a check of a result or the working copy; its findings decide it.
     check: {findings: findings}
+  - id: fix
+    summary: Fixes what its rules can fix in the working copy's Python files (ruff check --fix).
+    argv: [ruff, check, --fix]
+    # Its fixes, a change to a copy of the working copy, are its result.
+    workspace: rw
+    inputs:
+      # Optional: "ruff: <its options>" lines (--unsafe-fixes, --select, --extend-select...),
+      # and a "formats:" line for its other reports of what remains.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+      # What it could not fix, as SARIF.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 1800
+  - id: format
+    summary: Formats the working copy's Python files with ruff's formatter (ruff format).
+    argv: [ruff, format]
+    workspace: rw
+    inputs:
+      # Optional: "ruff: <its options>" lines (--line-length, --preview, --exclude...).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 1800
+  - id: graph
+    summary: >-
+      Maps the working copy's Python imports: each file and the files it imports, or the
+      files that import it (ruff analyze graph).
+    argv: [ruff, analyze, graph]
+    inputs:
+      # Optional: "ruff: <its options>" lines (--direction dependents, --detect-string-imports,
+      # --min-dots 2, --type-checking-imports, --target-version, --python .venv...).
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    outputs:
+      # Its JSON map, {file: [the files it imports]}, as ruff writes it.
+      - {name: graph, kind: data, glob: graph.json}
+    timeout_s: 1800
 models:
   protocol: none
   connections:

@@ -9,14 +9,16 @@
 # it in a real terminal and writes it as a GIF, an MP4 or a WebM, with stills of chosen
 # moments. It runs ttyd (the terminal, served on the jail's own loopback), opens it in a
 # headless browser and takes each frame from there, then FFmpeg joins the frames.
-# Its three helpers are pinned beside it, each checked against its sha256:
+# Its three helpers are pinned beside it, each the build for the platform it runs on (Linux
+# x86-64 and arm64), each checked against its sha256:
 # - ttyd 1.7.7 (tsl0922/ttyd, MIT): the project's own static build, checked against the
 #   SHA256SUMS it publishes with the release;
 # - the Chrome Headless Shell the other entries use (VHS finds it on its PATH as `chrome`, the
 #   first name it looks for, so the computer's own browser is never used; VHS's own download
 #   of a browser is never needed and could not reach the web);
-# - the FFmpeg build Motion Canvas's exporter runs (@ffmpeg-installer/linux-x64 4.1.0, GPL-3.0,
-#   the same npm tarball, checked by its sha256 here and its integrity hash there).
+# - the FFmpeg builds Motion Canvas's exporter runs (@ffmpeg-installer/linux-x64 4.1.0 and
+#   @ffmpeg-installer/linux-arm64 4.1.4, GPL-3.0, johnvansickle.com's static builds, the same
+#   npm tarballs, checked by their sha256 here and their integrity hashes there).
 # Not here: `vhs publish` (uploads a GIF to vhs.charm.sh, a Charm service) has no way out and
 # is refused; `vhs serve` (an SSH server) and `vhs record` (a person typing) have no use in a
 # run.
@@ -45,10 +47,12 @@ source:
 install:
   method: release
   # Linux only: VHS publishes macOS builds of its own, but ttyd (the terminal it records, and
-  # the only terminal it drives) publishes none, so there is nothing to pin for a Mac.
+  # the only terminal it drives) publishes none for 1.7.7 (its release has Linux builds for ten
+  # processors and one for Windows), so there is nothing to pin for a Mac.
   release:
-    # The project's own build (Go, statically linked), its sha256 the digest GitHub records
-    # for the release asset. Its one top folder is left out.
+    # The project's own builds (Go, statically linked), each sha256 the digest GitHub records
+    # for the release asset and the release's checksums.txt gives. Its one top folder is left
+    # out.
     linux-x64:
       url: https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_x86_64.tar.gz
       sha256: eb33787a5b1cebf91fe0b18bd231e2d71d36c1ff4babd99ddac1a6ab411efd10
@@ -56,6 +60,13 @@ install:
       unpack: tar.gz
       strip: 1
       only: [vhs_0.12.1_Linux_x86_64/vhs, vhs_0.12.1_Linux_x86_64/LICENSE]
+    linux-arm64:
+      url: https://github.com/charmbracelet/vhs/releases/download/v0.12.1/vhs_0.12.1_Linux_arm64.tar.gz
+      sha256: 0b27029809fcc2ca2c381cceb854cbe03479a0f229b963e9bc3a2f2c36ffd3e7
+      size: 8803865
+      unpack: tar.gz
+      strip: 1
+      only: [vhs_0.12.1_Linux_arm64/vhs, vhs_0.12.1_Linux_arm64/LICENSE]
   extra:
     linux-x64:
       # ttyd 1.7.7 (MIT), the terminal VHS records: the project's own static build, its
@@ -79,9 +90,30 @@ install:
         to: ffmpeg
         strip: 1
         only: [package/ffmpeg, package/package.json]
+    linux-arm64:
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
+        sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+        size: 1370112
+        unpack: file
+        to: bin/ttyd
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        size: 125711061
+        unpack: zip
+        to: browser
+        strip: 1
+      # FFmpeg (GPL-3.0; johnvansickle.com's static arm64 build, with x264 and libvpx): the
+      # @ffmpeg-installer/linux-arm64 4.1.4 npm tarball, the one Motion Canvas's lockfile pins.
+      - url: https://registry.npmjs.org/@ffmpeg-installer/linux-arm64/-/linux-arm64-4.1.4.tgz
+        sha256: 2dbe7362c21f8d6bec085d6ad5dfd4b883876013d670e0a8ec60fdb51399814a
+        size: 15645188
+        unpack: tar.gz
+        to: ffmpeg
+        strip: 1
+        only: [package/ffmpeg, package/package.json]
   program: vhs
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills: []
   tools:
     vhs: vhs
@@ -127,9 +159,9 @@ sandbox:
 compute:
   local: true
   machine: true
-  # Its pinned VHS, ttyd, Chrome Headless Shell and FFmpeg are Linux x86-64 builds, so it runs
-  # only there.
-  platforms: [linux-x64]
+  # Its pinned VHS, ttyd, Chrome Headless Shell and FFmpeg are built for Linux x86-64 and arm64
+  # (install.release, install.extra); not a Mac, for which ttyd publishes no build.
+  platforms: [linux-x64, linux-arm64]
   gpu: none
   memory_mb: 3072
 controls:

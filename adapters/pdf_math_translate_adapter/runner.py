@@ -6,10 +6,12 @@
 #   each into its outputs folder's translated/ folder: <name>-mono.pdf (translated) and
 #   <name>-dual.pdf (each original page followed by its translation), the manifest's two
 #   pdf outputs. Its translator is its documented OpenAI service at Haskap's proxy with the
-#   run's grant token (OPENAI_BASE_URL, OPENAI_API_KEY); its layout model and font are the
-#   pinned data files of its installation (the manifest's install.data, fetched and checked
-#   when it is installed, in assets/), given through its documented --onnx option and
-#   NOTO_FONT_PATH setting, so nothing is downloaded. The languages come from the task
+#   run's grant token (OPENAI_BASE_URL, OPENAI_API_KEY), or the one a task's service: line
+#   picks (Google, Bing, DeepL, Azure, Tencent; Argos Translate offline, with its pinned
+#   package for the pair, fetched the first time a run asks for it); its layout model and
+#   font are the pinned data files of its installation (the manifest's install.data, fetched
+#   and checked when it is installed, in assets/), given through its documented --onnx option
+#   and NOTO_FONT_PATH setting, so nothing is downloaded. The languages come from the task
 #   (language_pair).
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -36,6 +38,16 @@ FONTS = {"noto": "GoNotoKurrent-Regular.ttf", "CN": "SourceHanSerifCN-Regular.tt
 # Its language table, the same as pdf2zh's: target language code -> font.
 _REGION = {"zh": "CN", "zh-cn": "CN", "zh-hans": "CN", "zh-tw": "TW", "zh-hant": "TW",
            "ja": "JP", "ko": "KR"}
+# Its own page (the app entry point: `pdf2zh -i`, Gradio) and its port, on loopback in its jail.
+APP = "app"
+APP_PORT = 7860
+# Its HTTP API (the api entry point: `pdf2zh --flask` and `pdf2zh --celery worker`, its backend
+# extra, docs/APIS.md), on the port its Flask app is served on, run by shim/haskap_pdf2zh_api.py
+# with Celery's own file-system transport and result backend in the run's scratch (its
+# CELERY_BROKER and CELERY_RESULT settings) in place of the Redis server its default names.
+API = "api"
+API_PORT = 11008
+API_SHIM = HERE / "shim" / "haskap_pdf2zh_api.py"
 # What it writes for each PDF <name>.pdf.
 SUFFIXES = ("-mono.pdf", "-dual.pdf")
 # Language names a task may use, by the code pdf2zh is given (its -li and -lo).
@@ -130,13 +142,105 @@ def sources(ctx) -> list[Path]:
     return found
 
 
+# Its translators a task's "service:" line may pick beside the run's model: Google's and Bing's
+# free web translators (their hosts in its manifest), DeepL's, Azure's and Tencent's APIs on the
+# person's accounts, and Argos Translate offline (its pinned packages, one per language pair).
+SERVICES = ("google", "bing", "deepl", "azure", "tencent", "argos")
+# Its Argos Translate translator: its pinned package index's folder in the installation's
+# assets/ (install.data), its packages' optional data sets (install.optional_data, one per
+# language pair: "argos-<from>_<to>"), and the folder of Haskap's argotranslate module (put on
+# PYTHONPATH: its Argos translator imports argostranslate by a misspelled name, shim/argos).
+ARGOS_INDEX = "argos"
+ARGOS_SET = "argos-"
+ARGOS_SHIM = HERE / "shim" / "argos"
+# An app task's line naming the Argos pairs to have ready on its page ("argos: en-de, de-en").
+_ARGOS_PAIRS = re.compile(r"^\s*argos\s*:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+# The translators on the person's own accounts: the account each needs (its fields are the
+# variables pdf2zh reads), and what to say when it is not connected.
+ACCOUNT_SERVICES = {"deepl": ("DEEPL_AUTH_KEY", "DeepL"),
+                    "azure": ("AZURE_API_KEY", "Azure AI Translator"),
+                    "tencent": ("TENCENTCLOUD_SECRET_KEY", "Tencent Machine Translation")}
+# Its options a "pdf2zh:" line may not give: its service, output, model, languages and servers.
+REFUSED = ("-s", "--service", "-o", "--output", "--onnx", "-li", "--lang-in", "-lo",
+           "--lang-out", "-i", "--interactive", "--share", "--flask", "--celery", "--mcp",
+           "--sse", "--authorized", "--config", "--serverport", "-t", "--thread")
+
+
+# Returns: (its service for ``bare``, the task's options for it) from the task's lines.
+# Errors: ValueError for a service it does not offer here, or a refused option.
+def task_service(ctx, text: str, bare: str) -> tuple[str, list[str]]:
+    m = re.search(r"^\s*service:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
+    service = m.group(1).lower() if m else ""
+    if service and service not in SERVICES:
+        raise ValueError(f"its translators here are the run's model or {', '.join(SERVICES)}")
+    from adapters._shared import scanner
+
+    options = scanner.task_options(ctx, "pdf2zh", REFUSED)
+    return (service or f"openai:{bare}"), options
+
+
+# Returns: The folder of the pinned Argos Translate package for ``source`` -> ``target``
+#   (its optional data set: the .argosmodel and its source language's MiniSBD model), fetched
+#   into Haskap's data store the first time a run asks for it.
+# Errors: ValueError when Argos's pinned index has no package for that pair (the pairs it has
+#   from ``source`` named); InstallError when it cannot be fetched or is not the pinned file.
+def argos_set(ctx, source: str, target: str) -> Path:
+    from harness.entries import install
+
+    sets = ctx.entry.manifest.install.optional_data
+    name = f"{ARGOS_SET}{source}_{target}"
+    if name not in sets:
+        pairs = sorted(n[len(ARGOS_SET):].replace("_", " to ") for n in sets
+                       if n.startswith(f"{ARGOS_SET}{source}_"))
+        raise ValueError(f"Argos Translate has no package from {source} to {target} (its "
+                         "language codes: zh is Simplified Chinese, zt Traditional, pb "
+                         "Brazilian Portuguese); from " + source + ": "
+                         + (", ".join(pairs) or "none"))
+    return install.optional_ready(ctx.entry, name) or install.fetch_optional(ctx.entry, name)
+
+
+# Returns: Every Argos package of the installation already in Haskap's data store, by folder.
+def argos_ready(ctx) -> list[Path]:
+    from harness.entries import install
+
+    return [p for p in (install.optional_ready(ctx.entry, n)
+                        for n in ctx.entry.manifest.install.optional_data
+                        if n.startswith(ARGOS_SET)) if p is not None]
+
+
+# Returns: argostranslate's variables for a run whose Argos packages are ``folders``, with
+#   each laid where argostranslate looks before it downloads one: the .argosmodel in its
+#   downloads cache (``cache``/argos-translate/downloads/, by the name it gives it), the
+#   MiniSBD model in its data folder's minisbd/ (``data``/argos-translate/minisbd/), as links
+#   to the pinned read-only files. Its package index is the pinned one in the installation
+#   (a file: address, so nothing is fetched); its sentence splitter MiniSBD (its
+#   ARGOS_CHUNK_TYPE setting): its default, Stanza, fetches Stanza's resources.json from
+#   GitHub every time it starts.
+def argos_env(ctx, folders, cache: Path, data: Path) -> dict[str, str]:
+    downloads = cache / "argos-translate" / "downloads"
+    sbd = data / "argos-translate" / "minisbd"
+    downloads.mkdir(parents=True, exist_ok=True)
+    sbd.mkdir(parents=True, exist_ok=True)
+    for folder in folders:
+        for f in sorted(Path(folder).glob("*.argosmodel")) + sorted(
+                (Path(folder) / "minisbd").glob("*.onnx")):
+            link = (downloads if f.suffix == ".argosmodel" else sbd) / f.name
+            if not link.exists() and not link.is_symlink():
+                link.symlink_to(f)
+    index = ctx.install_dir / ASSETS / ARGOS_INDEX
+    return {"ARGOS_PACKAGE_INDEX": index.as_uri() + "/", "ARGOS_CHUNK_TYPE": "MINISBD",
+            "XDG_DATA_HOME": str(data)}
+
+
 class _Runner:
 
     # Returns: The launch of its command line on the PDFs, in the task's languages, its
     #   PDFs and workspace read-only, writing only into its outputs folder.
     # Errors: ValueError without a task, a target language, PDFs, or its pinned layout model
-    #   and font in its installation.
+    #   and font in its installation, or for an Argos pair Argos has no package for.
     def prepare(self, ctx):
+        if getattr(getattr(ctx, "entry_point", None), "id", "") in (APP, API):
+            return self._app(ctx)
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("PDFMathTranslate needs a task naming the language")
@@ -153,8 +257,11 @@ class _Runner:
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         rehosted = ctx.entry.manifest.models.connections.get(ctx.connection) == "rehost"
         python = ctx.install_dir / "venv" / "bin" / "python"
+        service, options = task_service(ctx, Path(task).read_text(encoding="utf-8"), bare)
+        # Argos Translate: its pinned package for the pair, fetched now if it is not here yet.
+        argos = [argos_set(ctx, source, target)] if service == "argos" else []
         argv = (str(python), "-m", "pdf2zh.pdf2zh", *(str(p) for p in pdfs),
-                "--lang-in", source, "--lang-out", target, "--service", f"openai:{bare}",
+                "--lang-in", source, "--lang-out", target, "--service", service, *options,
                 "--output", str(out), "--onnx", str(here / LAYOUT),
                 # A re-hosted plan answers one request at a time.
                 "--thread", "1" if rehosted else "4")
@@ -168,21 +275,112 @@ class _Runner:
             "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1",
             # Its OpenAI service at the proxy, with the grant token (never a key).
             **model_env.for_manifest(ctx, model=bare),
+            # DeepL, Azure's or Tencent's translator on the person's own account, when that is
+            # its service.
+            **(_service_env(ctx, service) if service in ACCOUNT_SERVICES else {}),
         }
+        if argos:
+            env.update(argos_env(ctx, argos, ctx.scratch / "cache", ctx.scratch / "data"))
+            env["PYTHONPATH"] += f":{ARGOS_SHIM}"
         from harness.entries import install
 
         interpreter = install.interpreter_root(ctx.install_dir)
-        ro = [ctx.install_dir, ctx.entry.source_dir, ctx.workspace,
-              *((interpreter,) if interpreter else ())]
+        ro = [ctx.install_dir, ctx.entry.source_dir, ctx.workspace, *argos,
+              *((ARGOS_SHIM,) if argos else ()), *((interpreter,) if interpreter else ())]
         given = ctx.inputs.get("documents")
         if given is not None:
             ro.append(Path(given))
         return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch, ro=tuple(ro),
                           rw=(ctx.outputs_dir, ctx.scratch))
 
+    # Returns: The launch of its own Gradio page (`pdf2zh -i`, its documented GUI) on APP_PORT,
+    #   opened by the person from the run's page (Haskap's preview): its layout model the pinned
+    #   one, every font it may pick the pinned ones (in its font cache, by their own names, so
+    #   whichever language is chosen there nothing is downloaded), its OpenAI service at
+    #   Haskap's proxy with the grant token, DeepL on the person's account when connected, its
+    #   Argos Translate with the pinned packages of the pairs the task's "argos:" line names
+    #   and those fetched before; what it translates written into the outputs folder (its
+    #   pdf2zh_files/).
+    # Errors: ValueError without its pinned files, or for an "argos:" pair Argos has no
+    #   package for.
+    def _app(self, ctx):
+        why = next((w for w in (asset_problem(ctx.install_dir, n)
+                                for n in (LAYOUT, *FONTS.values())) if w), "")
+        if why:
+            raise ValueError(why)
+        here = ctx.install_dir / ASSETS
+        fonts = ctx.scratch / ".cache" / "babeldoc" / "fonts"
+        fonts.mkdir(parents=True, exist_ok=True)
+        for name in FONTS.values():
+            if not (fonts / name).exists():
+                (fonts / name).symlink_to(here / name)
+        # Its page's layout model where babeldoc's cache looks for it (its page loads it as it
+        # starts, before --onnx is read): the same pinned file, by its own name.
+        models = ctx.scratch / ".cache" / "babeldoc" / "models"
+        models.mkdir(parents=True, exist_ok=True)
+        if not (models / LAYOUT).exists():
+            (models / LAYOUT).symlink_to(here / LAYOUT)
+        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        from harness.entries import accounts
+
+        deepl = accounts.env_for(ctx.entry.manifest).get("DEEPL_AUTH_KEY", "")
+        # Its Argos Translate on its page: the pairs the task's "argos:" line names, fetched
+        # now if they are not here yet, and every pair fetched before (a pair's package is
+        # fetched only when a run asks for it; on its page a pair not fetched fails as it does
+        # with no network).
+        task = ctx.inputs.get("task")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        for line in _ARGOS_PAIRS.findall(text):
+            for pair in filter(None, re.split(r"[,\s]+", line)):
+                m = re.fullmatch(r"([a-z]{2,3})[-_>]([a-z]{2,3})", pair.lower())
+                if not m:
+                    raise ValueError(f"argos: names pairs such as en-de: {pair!r}")
+                argos_set(ctx, m.group(1), m.group(2))
+        argos = argos_ready(ctx)
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        api = getattr(getattr(ctx, "entry_point", None), "id", "") == API
+        queue = ctx.scratch / "celery"
+        argv = ((str(python), str(API_SHIM), str(queue), str(ctx.outputs_dir / "translations"))
+                if api else
+                (str(python), "-m", "pdf2zh.pdf2zh", "--onnx", str(here / LAYOUT),
+                 "--interactive", "--serverport", str(APP_PORT)))
+        env = {
+            "HOME": str(ctx.scratch), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+            "TERM": "dumb", "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONUNBUFFERED": "1", "XDG_CACHE_HOME": str(ctx.scratch / ".cache"),
+            # Its source, and Haskap's argotranslate module for its Argos translator.
+            "PYTHONPATH": f"{ctx.entry.source_dir}:{ARGOS_SHIM}",
+            "HF_HUB_OFFLINE": "1", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1",
+            "GRADIO_ANALYTICS_ENABLED": "False",
+            **model_env.for_manifest(ctx, model=bare),
+            **({"DEEPL_AUTH_KEY": deepl} if deepl else {}),
+            **argos_env(ctx, argos, ctx.scratch / ".cache", ctx.scratch / "data"),
+            # Its API's queue and results (its CELERY_BROKER and CELERY_RESULT settings):
+            # Celery's file-system transport and result backend, in the run's scratch.
+            **({"CELERY_BROKER": "filesystem://",
+                "CELERY_RESULT": (queue / "results").as_uri()} if api else {}),
+        }
+        if api:
+            (queue / "results").mkdir(parents=True, exist_ok=True)
+        from harness.entries import install
+
+        interpreter = install.interpreter_root(ctx.install_dir)
+        ro = [ctx.install_dir, ctx.entry.source_dir, ARGOS_SHIM, *argos,
+              *((API_SHIM.parent,) if api else ()), *((interpreter,) if interpreter else ())]
+        return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch if api else ctx.outputs_dir,
+                          ro=tuple(ro), rw=(ctx.outputs_dir, ctx.scratch))
+
     # Returns: Completed when it exited 0 and wrote both PDFs (each a PDF) for every PDF it
     #   was given; failed otherwise, naming what is missing.
     def interpret(self, ctx, returncode, outputs, problems):
+        point = getattr(getattr(ctx, "entry_point", None), "id", "")
+        if point in (APP, API):
+            what = "page" if point == APP else "API"
+            if not problems and returncode in (0, -15, 143):
+                return Outcome(status="completed", outputs=outputs,
+                               detail=f"PDFMathTranslate's {what} was closed.")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"PDFMathTranslate's {what} exited with status {returncode}.")
         if returncode != 0 or problems:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=f"PDFMathTranslate exited with status {returncode}.")
@@ -212,3 +410,28 @@ class _Runner:
 
 
 RUNNER = _Runner()
+
+
+# Returns: The variables of the person's account for translator ``service`` (ACCOUNT_SERVICES).
+# Errors: ValueError naming the account to connect when it is not.
+def _service_env(ctx, service: str) -> dict[str, str]:
+    from harness.entries import accounts
+
+    need, name = ACCOUNT_SERVICES[service]
+    got = accounts.env_for(ctx.entry.manifest)
+    if not got.get(need):
+        raise ValueError(f"its {name} translator needs your {name} account: connect it on "
+                         "PDFMathTranslate's page (Setup)")
+    keys = {"deepl": ("DEEPL_AUTH_KEY",), "azure": ("AZURE_API_KEY", "AZURE_ENDPOINT"),
+            "tencent": ("TENCENTCLOUD_SECRET_ID", "TENCENTCLOUD_SECRET_KEY")}[service]
+    return {k: got[k] for k in keys if got.get(k)}
+
+
+def _deepl(ctx) -> str:
+    from harness.entries import accounts
+
+    key = accounts.env_for(ctx.entry.manifest).get("DEEPL_AUTH_KEY", "")
+    if not key:
+        raise ValueError("its DeepL translator needs your DeepL account: connect it on "
+                         "PDFMathTranslate's page (Setup)")
+    return key

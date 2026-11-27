@@ -24,7 +24,7 @@
 # its fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax,
 # ModelScope, Tencent and Volcengine backends on the person's own accounts, connected on its page, their keys in its
 # run's own ~/.ppt-master/.env, pack.accounts_env), its picture search (Openverse and
-# Wikimedia need no key) and page fetching through the public-web way out, and its local web
+# Wikimedia need no key; Pexels and Pixabay on the person's own free keys) and page fetching through the public-web way out, and its local web
 # editor (flask), opened through the run's live preview. Its PDF and notebook converters are
 # in (PyMuPDF 1.x, AGPL-3.0, installed unchanged; nbconvert). Its deck is a `deck` result: checked to be a PowerPoint file, each slide drawn by Haskap's own
 # preview for the run page and for the reviewer of another model family.
@@ -58,7 +58,7 @@ install:
   # Nothing is built from the source: its scripts run from the read-only skill folder.
   source_use: path
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills:
     # Its scripts run in its host's sandbox, and each command its host runs is checked.
     - {name: ppt-master, path: skills/ppt-master, risk: R1}
@@ -117,7 +117,7 @@ network:
 # Its picture and voice services on the person's own accounts (harness.entries.accounts),
 # connected on its page's Setup: each billed to that account by its service.
 accounts: [fal, bfl, ideogram, stability, replicate, siliconflow, minimax, modelscope,
-           tencent, volcengine, elevenlabs]
+           tencent, volcengine, elevenlabs, pexels, pixabay]
 sandbox:
   workspace: rw
   # Its local web editor (flask), opened by the person from the run's page while it runs.

@@ -70,7 +70,7 @@ install:
       size: 14438168
   program: typst
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills: []
   tools:
     typst: typst

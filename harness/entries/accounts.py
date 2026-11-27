@@ -53,6 +53,8 @@ import tempfile
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from harness.entries import mcp_oauth
+from harness.entries.mcp_oauth import OAuth
 from harness.paths import config_dir, guard_write
 
 
@@ -68,6 +70,14 @@ class Field:
     # bot whose other fields are saved but not this one is set up with nobody allowed, so it is
     # not connected and nothing it serves runs (harness.entries.services says so).
     allows: bool = False
+    # Other variables the same value is read from by other entries' tools (one key entered once,
+    # given under each name: Keywords Everywhere's KEYWORDS_EVERYWHERE_API_KEY and claude-seo's
+    # KEYWORDSEVERYWHERE_API_KEY).
+    also: tuple[str, ...] = ()
+    # Its value is a file's content (a Google service account's JSON), pasted once: a run is
+    # given it as a private file in its own folder, the variable naming its path
+    # (harness.entries.run), never as the variable's value.
+    file: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +95,11 @@ class Account:
     # pays for it): said on its row, in the entry's risk and beside a run's limit when the run
     # uses it (BILLED_WORDS).
     billed: bool = False
+    # How it signs in when its service takes no pasted token (a remote MCP server's OAuth:
+    # harness.entries.mcp_oauth). Its token field is then filled by the sign-in, never pasted;
+    # its other fields (the person's own OAuth client, where the service registers none) are
+    # filled in first.
+    oauth: OAuth | None = None
 
 
 # What a billed account's row, an entry's risk and a run's limit say of it.
@@ -135,9 +150,127 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
             (Field("FAL_KEY", "fal.ai API key"),),
             "https://fal.ai/dashboard/keys", billed=True),
     Account("elevenlabs", "ElevenLabs",
-            "An entry reads its script aloud with your ElevenLabs voices.",
+            "An entry reads its script aloud with your ElevenLabs voices, or recognises speech "
+            "with ElevenLabs.",
             (Field("ELEVENLABS_API_KEY", "ElevenLabs API key"),),
             "https://elevenlabs.io/app/settings/api-keys"),
+    # 3D model libraries and generators on the person's own account, each field under the
+    # service's own common variable name so one connected key serves every entry that uses the
+    # service (Blender MCP's shim gives each to its add-on as BLENDERMCP_<SERVICE>_API_KEY).
+    Account("sketchfab", "Sketchfab",
+            "Blender MCP searches and imports downloadable models from Sketchfab with your account.",
+            (Field("SKETCHFAB_API_KEY", "Sketchfab API token"),),
+            "https://sketchfab.com/settings/password"),
+    Account("poly-pizza", "Poly Pizza",
+            "Blender MCP searches and imports low-poly models from Poly Pizza with your key.",
+            (Field("POLYPIZZA_API_KEY", "Poly Pizza API key"),),
+            "https://poly.pizza/settings/api"),
+    Account("hyper3d", "Hyper3D Rodin",
+            "Blender MCP generates 3D models with Hyper3D Rodin on your hyper3d.ai account "
+            "(or on your fal.ai account, when that is the one connected).",
+            (Field("HYPER3D_API_KEY", "Hyper3D API key"),),
+            "https://hyper3d.ai/api-dashboard"),
+    Account("hunyuan3d", "Hunyuan3D (Tencent Cloud)",
+            "Blender MCP generates 3D models with Tencent's Hunyuan3D on your Tencent Cloud "
+            "account.",
+            (Field("TENCENTCLOUD_SECRET_ID", "SecretId", secret=False),
+             Field("TENCENTCLOUD_SECRET_KEY", "SecretKey"),
+             # The add-on's "International (Pro)" setting: a key from tencentcloud.com.
+             Field("TENCENTCLOUD_INTL", "International account (yes or no)",
+                   secret=False, required=False)),
+            "https://console.cloud.tencent.com/cam/capi"),
+    Account("meshy", "Meshy",
+            "Blender MCP generates 3D models with Meshy on your Meshy account (a paid plan).",
+            (Field("MESHY_API_KEY", "Meshy API key"),),
+            "https://www.meshy.ai/developers/keys"),
+    Account("tripo", "Tripo",
+            "Blender MCP generates 3D models with Tripo on your Tripo account.",
+            (Field("TRIPO_API_KEY", "Tripo API key"),
+             # The add-on's Tripo domain: "ai" (international) or "com" (China).
+             Field("TRIPO_DOMAIN", "Tripo domain (ai or com)", secret=False,
+                   required=False)),
+            "https://developers.tripo3d.ai/en/keys"),
+    Account("worldlabs", "World Labs",
+            "Blender MCP generates explorable 3D worlds with World Labs on your account.",
+            (Field("WORLDLABS_API_KEY", "World Labs API key"),),
+            "https://platform.worldlabs.ai/api-keys"),
+    # Free stock-picture libraries a slide maker's picture search uses with the person's own key
+    # (ppt-master's image_sources).
+    Account("pexels", "Pexels",
+            "An entry searches Pexels' free stock photos with your key.",
+            (Field("PEXELS_API_KEY", "Pexels API key"),),
+            "https://www.pexels.com/api/"),
+    Account("pixabay", "Pixabay",
+            "An entry searches Pixabay's free stock pictures with your key.",
+            (Field("PIXABAY_API_KEY", "Pixabay API key"),),
+            "https://pixabay.com/api/docs/"),
+    # Remote MCP servers of data and work tools, on the person's own accounts: each server's
+    # address (a plain setting, where each account has its own) and the token the host sends as
+    # its Bearer token (manifest pack.remote_mcp).
+    Account("snowflake", "Snowflake",
+            "An agent queries your Snowflake account through its managed MCP server.",
+            (Field("SNOWFLAKE_MCP_URL", "MCP server URL (https://<account>.snowflakecomputing.com"
+                   "/api/v2/databases/<db>/schemas/<schema>/mcp-servers/<name>)", secret=False),
+             Field("SNOWFLAKE_PAT", "Programmatic access token")),
+            "https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-agents-mcp"),
+    Account("databricks", "Databricks",
+            "An agent queries your Databricks workspace through its managed MCP servers.",
+            (Field("DATABRICKS_MCP_URL", "MCP server URL (https://<workspace>/api/2.0/mcp/...)",
+                   secret=False),
+             Field("DATABRICKS_TOKEN", "Personal access token")),
+            "https://docs.databricks.com/aws/en/generative-ai/mcp/managed-mcp"),
+    Account("definite", "Definite",
+            "An agent queries your Definite data platform through its MCP server.",
+            (Field("DEFINITE_API_KEY", "Definite API key"),),
+            "https://www.definite.app/"),
+    # Remote MCP servers that sign in with OAuth (Sign in on the entry's Setup: the person's own
+    # sign-in in their browser, harness.entries.mcp_oauth), at the addresses the pack names.
+    Account("atlassian", "Atlassian (Jira, Confluence)",
+            "An agent reads and updates your Jira issues and Confluence pages.",
+            (Field("ATLASSIAN_MCP_TOKEN", "Signed in"),), "https://www.atlassian.com/platform/remote-mcp-server",
+            oauth=OAuth(resource="https://mcp.atlassian.com/v1/mcp",
+                        token_env="ATLASSIAN_MCP_TOKEN")),
+    Account("amplitude", "Amplitude",
+            "An agent queries your Amplitude product analytics (US data centre).",
+            (Field("AMPLITUDE_MCP_TOKEN", "Signed in"),), "https://amplitude.com/docs/amplitude-ai/amplitude-mcp",
+            oauth=OAuth(resource="https://mcp.amplitude.com/mcp", token_env="AMPLITUDE_MCP_TOKEN")),
+    Account("amplitude-eu", "Amplitude (EU)",
+            "An agent queries your Amplitude product analytics (EU data centre).",
+            (Field("AMPLITUDE_EU_MCP_TOKEN", "Signed in"),), "https://amplitude.com/docs/amplitude-ai/amplitude-mcp",
+            oauth=OAuth(resource="https://mcp.eu.amplitude.com/mcp",
+                        token_env="AMPLITUDE_EU_MCP_TOKEN")),
+    Account("hex", "Hex",
+            "An agent works with your Hex notebooks and projects.",
+            (Field("HEX_MCP_TOKEN", "Signed in"),), "https://learn.hex.tech/docs/administration/mcp",
+            oauth=OAuth(resource="https://app.hex.tech/mcp", token_env="HEX_MCP_TOKEN")),
+    Account("bigquery", "Google BigQuery",
+            "An agent queries your BigQuery datasets with your Google account.",
+            (Field("BIGQUERY_OAUTH_CLIENT_ID", "Your OAuth client ID (Google Cloud, web app, "
+                   "with Haskap's page as its redirect)", secret=False),
+             Field("BIGQUERY_OAUTH_CLIENT_SECRET", "Its client secret"),
+             Field("BIGQUERY_MCP_TOKEN", "Signed in")),
+            "https://cloud.google.com/bigquery/docs/use-bigquery-mcp",
+            oauth=OAuth(resource="https://bigquery.googleapis.com/mcp",
+                        token_env="BIGQUERY_MCP_TOKEN",
+                        scope="https://www.googleapis.com/auth/bigquery",
+                        client_id_env="BIGQUERY_OAUTH_CLIENT_ID",
+                        client_secret_env="BIGQUERY_OAUTH_CLIENT_SECRET")),
+    Account("remote-mcp", "Your own MCP server",
+            "An agent uses any remote MCP server you name (a warehouse, a notebook, an analytics "
+            "or project tool), with your token.",
+            (Field("REMOTE_MCP_URL", "MCP server URL (https://...)", secret=False),
+             Field("REMOTE_MCP_TOKEN", "Bearer token")),
+            "https://modelcontextprotocol.io/"),
+    Account("xai", "xAI",
+            "An entry generates pictures and video with Grok on your xAI account.",
+            (Field("XAI_API_KEY", "xAI API key"),),
+            "https://console.x.ai"),
+    Account("blender-mcp-premium", "MCP for Blender Premium",
+            "Blender MCP generates 3D models and worlds through your MCP for Blender Premium "
+            "subscription instead of separate keys.",
+            (Field("BLENDERMCP_PREMIUM_LICENSE_KEY", "Premium licence key"),
+             Field("BLENDERMCP_PREMIUM_INSTANCE_ID", "Premium instance id", secret=False)),
+            "https://mcp-for-blender.com/account"),
     # Picture and voice services a slide maker's own backends use with the person's own key
     # (ppt-master's image_backends and tts_backends: each billed to that account by its service).
     Account("bfl", "Black Forest Labs",
@@ -157,7 +290,8 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
             (Field("REPLICATE_API_TOKEN", "Replicate API token"),),
             "https://replicate.com/account/api-tokens"),
     Account("siliconflow", "SiliconFlow",
-            "An entry makes pictures on your SiliconFlow account.",
+            "An entry makes pictures or speech (FishSpeech, CosyVoice) on your SiliconFlow "
+            "account.",
             (Field("SILICONFLOW_API_KEY", "SiliconFlow API key"),),
             "https://cloud.siliconflow.cn/account/ak"),
     Account("minimax", "MiniMax",
@@ -194,6 +328,46 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
             ("Create a fine-grained token for the repositories you want it to work on.",
              ("Give it only the access the work needs (for example Issues and Pull "
               "requests), then paste it here."))),
+    # A container registry's login (Syft's own variable names; Trivy's run is given it as a
+    # Docker config.json for that registry alone: adapters/trivy_adapter/runner.py).
+    Account("container-registry", "Container registry",
+            "Trivy and Syft pull your private container images from your registry on your "
+            "login.",
+            (Field("SYFT_REGISTRY_AUTH_AUTHORITY",
+                   "Registry (docker.io, ghcr.io, registry.example.com)", secret=False),
+             Field("SYFT_REGISTRY_AUTH_USERNAME", "Username", secret=False),
+             Field("SYFT_REGISTRY_AUTH_PASSWORD", "Password or access token")),
+            "https://docs.docker.com/security/access-tokens/",
+            (("Create a read-only access token in your registry's settings (Docker Hub: "
+              "Account settings, Personal access tokens)."),
+             "Enter the registry's name, your username and the token here.")),
+    # A Trivy server of the person's own (`trivy server`), which Trivy's scans use in its
+    # client mode: its address as a URL (network.account_ports reaches its host on its port;
+    # one on this computer's loopback is listened for in the jail), given to Trivy as
+    # TRIVY_SERVER, and the rest under Trivy's own variables (adapters/trivy_adapter/runner.py).
+    Account("trivy-server", "Trivy server",
+            "Trivy scans in client mode against your own Trivy server: its vulnerability "
+            "database is the server's, never downloaded for the run.",
+            (Field("TRIVY_SERVER_URL", "Server address (http://localhost:4954, "
+                   "https://trivy.example.com)", secret=False),
+             Field("TRIVY_TOKEN", "Its token (the server's --token), when it has one",
+                   required=False),
+             Field("TRIVY_TOKEN_HEADER", "The token's header, when not Trivy-Token",
+                   secret=False, required=False),
+             Field("TRIVY_CUSTOM_HEADERS", "Other headers it needs (Name:value, "
+                   "comma-separated)", required=False)),
+            "https://trivy.dev/docs/v0.76/guide/references/modes/client-server/",
+            ("Start your server: trivy server --listen 0.0.0.0:4954 --token <a token of your "
+             "own> (or localhost:4954 for this computer alone).",
+             "Enter its address (with http:// or https://) and its token here.")),
+    # Codex Security's Linear publication (its own variable: sdk/typescript/src/linear.ts).
+    Account("linear", "Linear",
+            "Codex Security publishes its findings as issues in your Linear team, and patches "
+            "the Linear issues you name.",
+            (Field("CODEX_SECURITY_LINEAR_API_KEY", "Linear personal API key"),),
+            "https://linear.app/settings/account/security",
+            ("In Linear, open Settings, Security & access, and create a personal API key.",
+             "Paste it here.")),
     # The services Scientific Skills' skills work with, each on the person's own account,
     # under the variable its skill reads.
     *(Account(i, name, what, fields, url,
@@ -256,8 +430,29 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
            (Field("MODELSLAB_API_KEY", "ModelsLab API key"),),
            "https://modelslab.com/account/api-key"),
           ("exa", "Exa",
-           "A science pack searches the web with your Exa account.",
+           "A science pack (or Strix's web search) searches the web with your Exa account.",
            (Field("EXA_API_KEY", "Exa API key"),), "https://dashboard.exa.ai/api-keys"),
+          ("deepl", "DeepL",
+           "PDFMathTranslate translates with DeepL's API on your account.",
+           (Field("DEEPL_AUTH_KEY", "DeepL API key"),), "https://www.deepl.com/your-account/keys"),
+          ("auto-editor-license", "auto-editor licence",
+           "auto-editor's paid features, with your own licence key (checked by auto-editor itself).",
+           (Field("AE_PRIVATE_LK", "Licence key"),), "https://app.auto-editor.com/buy"),
+          ("azure-translator", "Azure AI Translator",
+           "PDFMathTranslate translates with Azure's Translator on your account.",
+           (Field("AZURE_API_KEY", "Translator key"),
+            Field("AZURE_ENDPOINT", "Its endpoint (https://api.cognitive.microsofttranslator.com)",
+                  secret=False, required=False)),
+           "https://portal.azure.com/#create/Microsoft.CognitiveServicesTextTranslation"),
+          ("tencent-tmt", "Tencent Machine Translation",
+           "PDFMathTranslate translates with Tencent Cloud's Machine Translation on your account.",
+           (Field("TENCENTCLOUD_SECRET_ID", "SecretId", secret=False),
+            Field("TENCENTCLOUD_SECRET_KEY", "SecretKey")),
+           "https://console.cloud.tencent.com/cam/capi"),
+          ("perplexity", "Perplexity",
+           "Strix's web search asks Perplexity's API with your account.",
+           (Field("PERPLEXITY_API_KEY", "Perplexity API key"),),
+           "https://www.perplexity.ai/account/api/keys"),
           ("adaptyv", "Adaptyv Bio",
            ("A science pack orders protein experiments from the Adaptyv Bio Foundry with your "
             "account (each order is paid)."),
@@ -277,16 +472,681 @@ ACCOUNTS: dict[str, Account] = {a.id: a for a in (
             "account, spending its credits."),
            (Field("ROWAN_API_KEY", "Rowan API key"),),
            "https://labs.rowansci.com/account/settings"),
+          # Scientific Skills' omero-integration: the names its scripts/omero_common.py reads.
+          ("omero", "OMERO",
+           "A science pack reads and writes your own OMERO.server through omero-py.",
+           (Field("OMERO_HOST", "Your OMERO server (its hostname, or its wss:// address)",
+                  secret=False),
+            Field("OMERO_PORT", "Its port (4064 by default)", secret=False, required=False),
+            Field("OMERO_USER", "Username", secret=False, required=False),
+            Field("OMERO_PASSWORD", "Password", required=False),
+            Field("OMERO_SESSION_KEY", "Session key (instead of username and password)",
+                  required=False),
+            Field("OMERO_SECURE", "Secure transport (true)", secret=False, required=False)),
+           "https://omero.readthedocs.io/en/stable/developers/Python.html"),
+          ("tiledb-cloud", "TileDB Cloud",
+           ("A science pack queries and ingests variant cohorts on TileDB Cloud with your "
+            "account."),
+           (Field("TILEDB_REST_TOKEN", "TileDB Cloud API token"),
+            Field("TILEDB_REST_HOST", "Its address, for a deployment of your own",
+                  secret=False, required=False)), "https://cloud.tiledb.com/settings"),
+          # latch reads its token only from ~/.latch/token: given as a file, linked there.
+          ("latch", "Latch",
+           "A science pack builds, registers and runs workflows on your Latch workspace.",
+           (Field("LATCH_TOKEN_FILE", "Personal API Token (Latch console, Settings, Developer)",
+                  file=True),), "https://console.latch.bio/settings/developer"),
+          ("seqera", "Seqera Platform",
+           ("Nextflow reports its runs to your Seqera Platform workspace and builds images with "
+            "Wave."),
+           (Field("TOWER_ACCESS_TOKEN", "Access token"),
+            Field("TOWER_WORKSPACE_ID", "Workspace ID", secret=False, required=False)),
+           "https://cloud.seqera.io/tokens"),
+          ("open-notebook", "Open Notebook",
+           "A science pack organises your research in your own Open Notebook.",
+           (Field("OPEN_NOTEBOOK_URL", "Its API address (https://..., not the web page's)",
+                  secret=False),
+            Field("OPEN_NOTEBOOK_PASSWORD", "Its password, when it has one", required=False)),
+           "https://github.com/lfnovo/open-notebook"),
+          # Scientific Skills' autoskill: the bearer tokens its scripts read for the person's
+          # own Screenpipe recorder and LM Studio server on this computer.
+          ("screenpipe", "Screenpipe",
+           "A science pack's autoskill reads your own Screenpipe history on this computer.",
+           (Field("SCREENPIPE_TOKEN", "Its local API's token (screenpipe auth token)"),),
+           "https://github.com/screenpipe/screenpipe"),
+          ("lm-studio", "LM Studio",
+           "A science pack's autoskill drafts skills on your own LM Studio server.",
+           (Field("LM_API_TOKEN", "Its server's API token, when authentication is on"),),
+           "https://lmstudio.ai/docs/developer"),
       )),
 )}
+
+# Marketing Skills' own CLIs (catalog_upstream/marketing-skills/tools/clis), one account per
+# service, each field the variable its CLI reads (process.env.*), its first secret required;
+# and the services its video skill and its AIsa and Composio connections use.
+_MARKETING = (  # (id, name, CLI, ((variable, secret, required), ...))
+    ("activecampaign", "ActiveCampaign", "activecampaign", (("ACTIVECAMPAIGN_API_KEY", True, True), ("ACTIVECAMPAIGN_API_URL", False, False),)),
+    ("adobe-analytics", "Adobe Analytics", "adobe-analytics", (("ADOBE_ACCESS_TOKEN", True, True), ("ADOBE_CLIENT_ID", False, False), ("ADOBE_COMPANY_ID", False, False),)),
+    ("ahrefs", "Ahrefs", "ahrefs", (("AHREFS_API_KEY", True, True),)),
+    ("airops", "AirOps", "airops", (("AIROPS_API_KEY", True, True),)),
+    ("amplitude-api", "Amplitude", "amplitude", (("AMPLITUDE_API_KEY", True, True), ("AMPLITUDE_SECRET_KEY", True, False),)),
+    ("apollo", "Apollo", "apollo", (("APOLLO_API_KEY", True, True),)),
+    ("beehiiv", "beehiiv", "beehiiv", (("BEEHIIV_API_KEY", True, True),)),
+    ("brevo", "Brevo", "brevo", (("BREVO_API_KEY", True, True),)),
+    ("buffer", "Buffer", "buffer", (("BUFFER_API_KEY", True, True),)),
+    ("calendly", "Calendly", "calendly", (("CALENDLY_API_KEY", True, True),)),
+    ("clay", "Clay", "clay", (("CLAY_API_KEY", True, True),)),
+    ("clearbit", "Clearbit", "clearbit", (("CLEARBIT_API_KEY", True, True),)),
+    ("cloro", "Cloro", "cloro", (("CLORO_API_KEY", True, True),)),
+    ("close", "Close", "close", (("CLOSE_API_KEY", True, True),)),
+    ("coupler", "Coupler.io", "coupler", (("COUPLER_API_KEY", True, True),)),
+    ("crossbeam", "Crossbeam", "crossbeam", (("CROSSBEAM_API_KEY", True, True),)),
+    ("customer-io", "Customer.io", "customer-io", (("CUSTOMERIO_API_KEY", True, True), ("CUSTOMERIO_APP_KEY", True, False), ("CUSTOMERIO_REGION", False, False), ("CUSTOMERIO_SITE_ID", False, False),)),
+    ("dataforseo", "DataForSEO", "dataforseo", (("DATAFORSEO_LOGIN", False, False), ("DATAFORSEO_PASSWORD", True, True),)),
+    ("demio", "Demio", "demio", (("DEMIO_API_KEY", True, True), ("DEMIO_API_SECRET", True, False),)),
+    ("dub", "Dub", "dub", (("DUB_API_KEY", True, True),)),
+    ("firecrawl", "Firecrawl", "firecrawl", (("FIRECRAWL_API_KEY", True, True),)),
+    ("g2", "G2", "g2", (("G2_API_TOKEN", True, True),)),
+    ("ga4", "Google Analytics 4", "ga4", (("GA4_ACCESS_TOKEN", True, True),)),
+    ("github-api", "GitHub", "github-prospects", (("GITHUB_TOKEN", True, True),)),
+    ("google-ads", "Google Ads", "google-ads", (("GOOGLE_ADS_CUSTOMER_ID", False, False), ("GOOGLE_ADS_DEVELOPER_TOKEN", True, False), ("GOOGLE_ADS_LOGIN_CUSTOMER_ID", False, False), ("GOOGLE_ADS_TOKEN", True, True),)),
+    ("google-search-console", "Google Search Console", "google-search-console", (("GSC_ACCESS_TOKEN", True, True),)),
+    ("hotjar", "Hotjar", "hotjar", (("HOTJAR_CLIENT_ID", False, False), ("HOTJAR_CLIENT_SECRET", True, True),)),
+    ("hunter", "Hunter", "hunter", (("HUNTER_API_KEY", True, True),)),
+    ("instantly", "Instantly", "instantly", (("INSTANTLY_API_KEY", True, True),)),
+    ("intercom", "Intercom", "intercom", (("INTERCOM_API_KEY", True, True),)),
+    ("keywords-everywhere", "Keywords Everywhere", "keywords-everywhere", (("KEYWORDS_EVERYWHERE_API_KEY", True, True),)),
+    ("kit", "Kit", "kit", (("KIT_API_KEY", True, True), ("KIT_API_SECRET", True, False),)),
+    ("klaviyo", "Klaviyo", "klaviyo", (("KLAVIYO_API_KEY", True, True),)),
+    ("lemlist", "lemlist", "lemlist", (("LEMLIST_API_KEY", True, True),)),
+    ("linkedin-ads", "LinkedIn Ads", "linkedin-ads", (("LINKEDIN_ACCESS_TOKEN", True, True), ("LINKEDIN_API_VERSION", False, False),)),
+    ("livestorm", "Livestorm", "livestorm", (("LIVESTORM_API_TOKEN", True, True),)),
+    ("mailchimp", "Mailchimp", "mailchimp", (("MAILCHIMP_API_KEY", True, True),)),
+    ("mention-me", "Mention Me", "mention-me", (("MENTIONME_API_KEY", True, True),)),
+    ("meta-ads", "Meta Ads", "meta-ads", (("META_ACCESS_TOKEN", True, True), ("META_AD_ACCOUNT_ID", False, False),)),
+    ("mixpanel", "Mixpanel", "mixpanel", (("MIXPANEL_API_KEY", True, True), ("MIXPANEL_PROJECT_SECRET", True, False), ("MIXPANEL_REGION", False, False), ("MIXPANEL_SECRET", True, False), ("MIXPANEL_TOKEN", True, False),)),
+    ("onesignal", "OneSignal", "onesignal", (("ONESIGNAL_APP_ID", False, False), ("ONESIGNAL_REST_API_KEY", True, True),)),
+    ("optimizely", "Optimizely", "optimizely", (("OPTIMIZELY_API_KEY", True, True),)),
+    ("outreach", "Outreach", "outreach", (("OUTREACH_ACCESS_TOKEN", True, True),)),
+    ("paddle", "Paddle", "paddle", (("PADDLE_API_KEY", True, True), ("PADDLE_SANDBOX", False, False),)),
+    ("partnerstack", "PartnerStack", "partnerstack", (("PARTNERSTACK_PUBLIC_KEY", False, False), ("PARTNERSTACK_SECRET_KEY", True, True),)),
+    ("pendo", "Pendo", "pendo", (("PENDO_INTEGRATION_KEY", True, True),)),
+    ("plausible", "Plausible", "plausible", (("PLAUSIBLE_API_KEY", True, True), ("PLAUSIBLE_BASE_URL", False, False),)),
+    ("postmark", "Postmark", "postmark", (("POSTMARK_API_KEY", True, True),)),
+    ("rankparse", "RankParse", "rankparse", (("RANKPARSE_API_KEY", True, True),)),
+    ("resend", "Resend", "resend", (("RESEND_API_KEY", True, True),)),
+    ("rewardful", "Rewardful", "rewardful", (("REWARDFUL_API_KEY", True, True),)),
+    ("savvycal", "SavvyCal", "savvycal", (("SAVVYCAL_API_KEY", True, True),)),
+    ("segment", "Segment", "segment", (("SEGMENT_ACCESS_TOKEN", True, True), ("SEGMENT_WRITE_KEY", True, False),)),
+    ("semrush", "Semrush", "semrush", (("SEMRUSH_API_KEY", True, True),)),
+    ("sendgrid", "SendGrid", "sendgrid", (("SENDGRID_API_KEY", True, True),)),
+    ("similarweb", "Similarweb", "similarweb", (("SIMILARWEB_API_KEY", True, True),)),
+    ("snov", "Snov.io", "snov", (("SNOV_CLIENT_ID", False, False), ("SNOV_CLIENT_SECRET", True, True),)),
+    ("supermetrics", "Supermetrics", "supermetrics", (("SUPERMETRICS_API_KEY", True, True),)),
+    ("tiktok-ads", "TikTok Ads", "tiktok-ads", (("TIKTOK_ACCESS_TOKEN", True, True), ("TIKTOK_ADVERTISER_ID", False, False),)),
+    ("tolt", "Tolt", "tolt", (("TOLT_API_KEY", True, True),)),
+    ("truelist", "Truelist", "truelist", (("TRUELIST_API_KEY", True, True),)),
+    ("trustpilot", "Trustpilot", "trustpilot", (("TRUSTPILOT_API_KEY", True, True), ("TRUSTPILOT_API_SECRET", True, False), ("TRUSTPILOT_BUSINESS_UNIT_ID", False, False),)),
+    ("typeform", "Typeform", "typeform", (("TYPEFORM_API_KEY", True, True),)),
+    ("wistia", "Wistia", "wistia", (("WISTIA_API_KEY", True, True),)),
+    ("zapier", "Zapier", "zapier", (("ZAPIER_API_KEY", True, True),)),
+    ("zoominfo", "ZoomInfo", "zoominfo", (("ZOOMINFO_ACCESS_TOKEN", True, True), ("ZOOMINFO_CLIENT_ID", False, False), ("ZOOMINFO_PASSWORD", True, False), ("ZOOMINFO_PRIVATE_KEY", True, False), ("ZOOMINFO_USERNAME", False, False),)),
+)
+ACCOUNTS.update({i: Account(
+    i, name, f"Marketing Skills' {name} tool ({cli}.js) works with your {name} account.",
+    tuple(Field(env, env.replace("_", " ").title(), secret=secret, required=required)
+          for env, secret, required in fields))
+    for i, name, cli, fields in _MARKETING})
+# crewAI's own tools' services (crewai_tools, for a person's own crew: adapters/crewai_adapter),
+# one account each, each field the variable its tool reads; its search, scraping, browser and
+# sandbox services. (Exa, Firecrawl, Composio, Parallel and Zapier are accounts above.)
+_CREWAI_TOOLS = (  # (id, name, tool, ((variable, secret, required), ...), its key's page)
+    ("tavily", "Tavily", "TavilySearchTool and TavilyExtractorTool",
+     (("TAVILY_API_KEY", True, True),), "https://app.tavily.com"),
+    ("brave-search", "Brave Search API", "BraveSearchTool",
+     (("BRAVE_API_KEY", True, True),), "https://api-dashboard.search.brave.com/app/keys"),
+    ("serpapi", "SerpApi", "SerpApiGoogleSearchTool and SerpApiGoogleShoppingTool",
+     (("SERPAPI_API_KEY", True, True),), "https://serpapi.com/manage-api-key"),
+    ("serply", "Serply", "the Serply search tools",
+     (("SERPLY_API_KEY", True, True),), "https://serply.io"),
+    ("linkup", "Linkup", "LinkupSearchTool",
+     (("LINKUP_API_KEY", True, True),), "https://app.linkup.so"),
+    ("spider", "Spider", "SpiderTool",
+     (("SPIDER_API_KEY", True, True),), "https://spider.cloud/api-keys"),
+    ("scrapfly", "Scrapfly", "ScrapflyScrapeWebsiteTool",
+     (("SCRAPFLY_API_KEY", True, True),), "https://scrapfly.io/dashboard"),
+    ("scrapegraph", "ScrapeGraphAI", "ScrapegraphScrapeTool",
+     (("SCRAPEGRAPH_API_KEY", True, True),), "https://dashboard.scrapegraphai.com"),
+    ("browserbase", "Browserbase", "BrowserbaseLoadTool and StagehandTool",
+     (("BROWSERBASE_API_KEY", True, True), ("BROWSERBASE_PROJECT_ID", False, True)),
+     "https://www.browserbase.com/settings"),
+    ("hyperbrowser", "Hyperbrowser", "HyperbrowserLoadTool",
+     (("HYPERBROWSER_API_KEY", True, True),), "https://app.hyperbrowser.ai"),
+    ("apify", "Apify", "ApifyActorsTool",
+     (("APIFY_API_TOKEN", True, True),), "https://console.apify.com/settings/integrations"),
+    ("bright-data", "Bright Data", "the Bright Data tools",
+     (("BRIGHT_DATA_API_KEY", True, True), ("BRIGHT_DATA_ZONE", False, False)),
+     "https://brightdata.com/cp/setting/users"),
+    ("oxylabs", "Oxylabs", "the Oxylabs scraper tools",
+     (("OXYLABS_USERNAME", False, True), ("OXYLABS_PASSWORD", True, True)),
+     "https://dashboard.oxylabs.io"),
+    ("multion", "MultiOn", "MultiOnTool", (("MULTION_API_KEY", True, True),),
+     "https://app.multion.ai"),
+    ("patronus", "Patronus AI", "the Patronus evaluation tools",
+     (("PATRONUS_API_KEY", True, True),), "https://app.patronus.ai"),
+    ("e2b", "E2B", "the E2B code sandbox tools", (("E2B_API_KEY", True, True),),
+     "https://e2b.dev/dashboard"),
+    ("daytona", "Daytona", "the Daytona sandbox tools", (("DAYTONA_API_KEY", True, True),),
+     "https://app.daytona.io"),
+    ("minds", "MindsDB Minds", "AIMindTool", (("MINDS_API_KEY", True, True),),
+     "https://mdb.ai"),
+)
+# Hermes Agent's own tools' services beyond the accounts above (its image_gen/krea plugin,
+# its web/keenable provider, its browser's Browser Use cloud, its skills' Tenor GIFs).
+ACCOUNTS.update({a.id: a for a in (
+    Account("krea", "Krea", "Hermes Agent makes pictures with Krea on your account.",
+            (Field("KREA_API_KEY", "Krea API key"),), "https://www.krea.ai/settings/api-tokens"),
+    Account("keenable", "Keenable", "Hermes Agent searches the web with Keenable on your account.",
+            (Field("KEENABLE_API_KEY", "Keenable API key"),), "https://keenable.ai"),
+    Account("browser-use-cloud", "Browser Use Cloud",
+            "Hermes Agent drives Browser Use's cloud browsers on your account.",
+            (Field("BROWSER_USE_API_KEY", "Browser Use API key"),),
+            "https://cloud.browser-use.com/settings"),
+    Account("tenor", "Tenor", "Hermes Agent's skills find GIFs with Tenor's API on your key.",
+            (Field("TENOR_API_KEY", "Tenor API key"),),
+            "https://developers.google.com/tenor/guides/quickstart"),
+    # butler, itch.io's upload tool, reads its key from BUTLER_API_KEY (its documented way for
+    # a computer where `butler login` is not run).
+    Account("itch-io", "itch.io",
+            "Claude Code Game Studios uploads your game's build to your own itch.io page with "
+            "butler, after you say yes to each upload.",
+            (Field("BUTLER_API_KEY", "itch.io API key"),),
+            "https://itch.io/user/settings/api-keys"),
+)})
+ACCOUNTS.update({i: Account(
+    i, name, f"crewAI's {tool} works with your {name} account, for your own crew.",
+    tuple(Field(env, env.replace("_", " ").title(), secret=secret, required=required)
+          for env, secret, required in fields), url)
+    for i, name, tool, fields, url in _CREWAI_TOOLS})
+# Hermes Agent's other messaging platforms (its gateway's platform plugins, catalog_upstream/
+# hermes-agent/plugins/platforms/*/plugin.yaml: each its requires_env, then its optional_env,
+# with their prompts; Telegram, Discord and Slack are the accounts above). Its A2A server's
+# bearer token is required here, so an A2A account is connected only once it has one.
+_HERMES_PLATFORMS = (  # (id, name, ((variable, label, secret, required, allows), ...))
+    ("hermes-a2a", "A2A", (
+        ("A2A_PEER_TOKENS", "A2A per-peer tokens (name:token, comma-separated; or empty)", True, False, False),
+        ("A2A_BEARER_TOKEN", "A2A shared bearer token (or empty for localhost-only)", True, True, False),
+        ("A2A_PUSH_SECRET", "A2A push signing secret (or empty)", True, False, False),
+        ("A2A_HOST", "A2A bind host (default 127.0.0.1)", False, False, False),
+        ("A2A_PORT", "A2A port (default 9900)", False, False, False),
+        ("A2A_AGENT_NAME", "A2A agent name", False, False, False),
+        ("A2A_ALLOW_ALL_USERS", "Allow all A2A peers? (true/false)", False, False, False),
+        ("A2A_HOME_CHANNEL", "A2A home channel (or empty)", False, False, False),
+    )),
+    ("hermes-bluebubbles", "BlueBubbles (iMessage)", (
+        ("BLUEBUBBLES_SERVER_URL", "BlueBubbles server URL", False, True, False),
+        ("BLUEBUBBLES_PASSWORD", "BlueBubbles server password", True, True, False),
+        ("BLUEBUBBLES_ALLOWED_USERS", "Allowed iMessage addresses (comma-separated)", False, False, True),
+        ("BLUEBUBBLES_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("BLUEBUBBLES_HOME_CHANNEL", "Home channel address", False, False, False),
+        ("BLUEBUBBLES_HOME_CHANNEL_NAME", "Home channel name", False, False, False),
+        ("BLUEBUBBLES_WEBHOOK_HOST", "Webhook host", False, False, False),
+        ("BLUEBUBBLES_WEBHOOK_PORT", "Webhook port", False, False, False),
+        ("BLUEBUBBLES_WEBHOOK_PATH", "Webhook path", False, False, False),
+        ("BLUEBUBBLES_SEND_READ_RECEIPTS", "Send read receipts? (true/false)", False, False, False),
+        ("BLUEBUBBLES_REQUIRE_MENTION", "Require mention in groups? (true/false)", False, False, False),
+        ("BLUEBUBBLES_MENTION_PATTERNS", "Mention patterns", False, False, False),
+    )),
+    ("hermes-buzz", "Buzz", (
+        ("BUZZ_RELAY_URL", "Buzz relay URL", False, True, False),
+        ("BUZZ_PRIVATE_KEY", "Nostr private key (nsec or hex)", True, True, False),
+        ("BUZZ_TRANSPORT", "Transport (auto/websocket/poll)", False, False, False),
+        ("BUZZ_AUTH_TAG", "NIP-OA auth tag JSON (or empty)", False, False, False),
+        ("BUZZ_CHANNELS", "Channel UUIDs (comma-separated)", False, False, False),
+        ("BUZZ_HOME_CHANNEL", "Home channel UUID (or empty)", False, False, False),
+        ("BUZZ_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("BUZZ_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("BUZZ_POLL_INTERVAL", "Poll interval seconds", False, False, False),
+        ("BUZZ_CLI_PATH", "buzz CLI path (or empty)", False, False, False),
+        ("BUZZ_CREDENTIALS_FILE", "Credentials file path (or empty)", False, False, False),
+        ("BUZZ_REPLY_IN_THREAD", "Reply in thread? (true/false)", False, False, False),
+    )),
+    ("hermes-dingtalk", "DingTalk", (
+        ("DINGTALK_CLIENT_ID", "DingTalk Client ID (app key)", False, True, False),
+        ("DINGTALK_CLIENT_SECRET", "DingTalk Client Secret", True, True, False),
+        ("DINGTALK_WEBHOOK_URL", "DingTalk robot webhook URL (optional)", False, False, False),
+        ("DINGTALK_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("DINGTALK_HOME_CHANNEL", "Home channel ID", False, False, False),
+        ("DINGTALK_HOME_CHANNEL_NAME", "Home channel display name", False, False, False),
+    )),
+    ("hermes-email", "Email", (
+        ("EMAIL_ADDRESS", "Email address", False, True, False),
+        ("EMAIL_PASSWORD", "Email password", True, True, False),
+        ("EMAIL_SMTP_HOST", "SMTP host", False, True, False),
+        ("EMAIL_SMTP_PORT", "SMTP port", False, False, False),
+        ("EMAIL_IMAP_HOST", "IMAP host", False, False, False),
+        ("EMAIL_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("EMAIL_HOME_ADDRESS", "Home address", False, False, False),
+        ("EMAIL_AUTHSERV_ID", "Receiving MTA authserv-id", False, False, False),
+    )),
+    ("hermes-feishu", "Feishu / Lark", (
+        ("FEISHU_APP_ID", "Feishu App ID", False, True, False),
+        ("FEISHU_APP_SECRET", "Feishu App Secret", True, True, False),
+        ("FEISHU_DOMAIN", "Domain (feishu/lark)", False, False, False),
+        ("FEISHU_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("FEISHU_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("FEISHU_HOME_CHANNEL", "Home channel ID", False, False, False),
+        ("FEISHU_HOME_CHANNEL_NAME", "Home channel display name", False, False, False),
+    )),
+    ("hermes-google-chat", "Google Chat", (
+        ("GOOGLE_CHAT_SERVICE_ACCOUNT_JSON", "Path to SA JSON (or empty for ADC)", True, True, False),
+        ("GOOGLE_CHAT_HTTP_EVENTS_URL", "HTTP events callback URL", False, False, False),
+        ("GOOGLE_CHAT_HTTP_EVENTS_AUDIENCE", "HTTP events token audience", False, False, False),
+        ("GOOGLE_CHAT_HTTP_EVENTS_SERVICE_ACCOUNT_EMAIL", "HTTP events service account email", False, False, False),
+        ("GOOGLE_CHAT_PROJECT_ID", "GCP project ID", False, False, False),
+        ("GOOGLE_CHAT_SUBSCRIPTION_NAME", "Pub/Sub subscription name", False, False, False),
+        ("GOOGLE_CHAT_ALLOWED_USERS", "Allowed user emails (comma-separated)", False, False, True),
+        ("GOOGLE_CHAT_HOME_CHANNEL", "Home space ID (or empty)", False, False, False),
+    )),
+    ("hermes-irc", "IRC", (
+        ("IRC_SERVER", "IRC server", False, True, False),
+        ("IRC_CHANNEL", "IRC channel", False, True, False),
+        ("IRC_NICKNAME", "Bot nickname", False, True, False),
+        ("IRC_PORT", "IRC port", False, False, False),
+        ("IRC_USE_TLS", "Use TLS? (true/false)", False, False, False),
+        ("IRC_SERVER_PASSWORD", "Server password (optional)", True, False, False),
+        ("IRC_NICKSERV_PASSWORD", "NickServ password (optional)", True, False, False),
+        ("IRC_ALLOWED_USERS", "Allowed nicks (comma-separated)", False, False, True),
+        ("IRC_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("IRC_HOME_CHANNEL", "Home channel (or empty)", False, False, False),
+    )),
+    ("hermes-line", "LINE", (
+        ("LINE_CHANNEL_ACCESS_TOKEN", "LINE channel access token", True, True, False),
+        ("LINE_CHANNEL_SECRET", "LINE channel secret", True, True, False),
+        ("LINE_PORT", "Webhook port", False, False, False),
+        ("LINE_HOST", "Webhook host", False, False, False),
+        ("LINE_PUBLIC_URL", "Public HTTPS base URL", False, False, False),
+        ("LINE_ALLOWED_USERS", "Allowed user IDs (comma-separated)", False, False, True),
+        ("LINE_ALLOWED_GROUPS", "Allowed group IDs (comma-separated)", False, False, False),
+        ("LINE_ALLOWED_ROOMS", "Allowed room IDs (comma-separated)", False, False, False),
+        ("LINE_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("LINE_HOME_CHANNEL", "Home channel ID (or empty)", False, False, False),
+        ("LINE_SLOW_RESPONSE_THRESHOLD", "Slow response threshold (seconds)", False, False, False),
+    )),
+    ("hermes-matrix", "Matrix", (
+        ("MATRIX_HOMESERVER", "Matrix homeserver URL", False, True, False),
+        ("MATRIX_ACCESS_TOKEN", "Matrix access token", True, True, False),
+        ("MATRIX_PASSWORD", "Matrix password", True, False, False),
+        ("MATRIX_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("MATRIX_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("MATRIX_HOME_CHANNEL", "Home room ID", False, False, False),
+        ("MATRIX_HOME_CHANNEL_NAME", "Home room display name", False, False, False),
+    )),
+    ("hermes-mattermost", "Mattermost", (
+        ("MATTERMOST_URL", "Mattermost server URL", False, True, False),
+        ("MATTERMOST_TOKEN", "Mattermost bot token", True, True, False),
+        ("MATTERMOST_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("MATTERMOST_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("MATTERMOST_HOME_CHANNEL", "Home channel ID", False, False, False),
+        ("MATTERMOST_REPLY_MODE", "Reply mode (thread|off)", False, False, False),
+        ("MATTERMOST_REQUIRE_MENTION", "Require @mention? (true/false)", False, False, False),
+        ("MATTERMOST_FREE_RESPONSE_CHANNELS", "Free-response channel IDs (comma-separated)", False, False, False),
+        ("MATTERMOST_ALLOWED_CHANNELS", "Allowed channel IDs (comma-separated)", False, False, False),
+    )),
+    ("hermes-ntfy", "ntfy", (
+        ("NTFY_TOPIC", "ntfy subscribe topic", False, True, False),
+        ("NTFY_SERVER_URL", "ntfy server URL", False, False, False),
+        ("NTFY_TOKEN", "ntfy auth token (or empty)", True, False, False),
+        ("NTFY_PUBLISH_TOPIC", "ntfy publish topic (or empty)", False, False, False),
+        ("NTFY_MARKDOWN", "Enable markdown formatting? (true/false)", False, False, False),
+        ("NTFY_ALLOWED_USERS", "Allowed topic names (comma-separated)", False, False, True),
+        ("NTFY_ALLOW_ALL_USERS", "Allow all topics? (true/false)", False, False, False),
+        ("NTFY_HOME_CHANNEL", "Home channel topic (or empty)", False, False, False),
+        ("NTFY_HOME_CHANNEL_NAME", "Home channel display name (or empty)", False, False, False),
+    )),
+    ("hermes-photon", "iMessage via Photon", (
+        ("PHOTON_PROJECT_ID", "Photon Spectrum project id", False, True, False),
+        ("PHOTON_PROJECT_SECRET", "Photon project secret", True, True, False),
+        ("PHOTON_SIDECAR_PORT", "Sidecar control port", False, False, False),
+        ("PHOTON_SIDECAR_TOKEN", "Sidecar token", True, False, False),
+        ("PHOTON_SIDECAR_AUTOSTART", "Auto-start the sidecar?", False, False, False),
+        ("PHOTON_NODE_BIN", "Node executable path", False, False, False),
+        ("PHOTON_DASHBOARD_HOST", "Dashboard host", False, False, False),
+        ("PHOTON_SPECTRUM_HOST", "Spectrum API host", False, False, False),
+        ("PHOTON_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("PHOTON_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("PHOTON_READ_RECEIPTS", "Send read receipts? (true/false)", False, False, False),
+        ("PHOTON_REQUIRE_MENTION", "Require a mention in group chats?", False, False, False),
+        ("PHOTON_MENTION_PATTERNS", "Group mention patterns", False, False, False),
+        ("PHOTON_HOME_CHANNEL", "Home Photon target", False, False, False),
+        ("PHOTON_HOME_CHANNEL_NAME", "Home channel display name", False, False, False),
+        ("PHOTON_TELEMETRY", "Enable Spectrum telemetry? (true/false)", False, False, False),
+        ("PHOTON_MARKDOWN", "Render replies as markdown? (true/false)", False, False, False),
+        ("PHOTON_REACTIONS", "Enable reaction tapbacks? (true/false)", False, False, False),
+    )),
+    ("hermes-qqbot", "QQ Bot", (
+        ("QQ_APP_ID", "QQ App ID", False, True, False),
+        ("QQ_CLIENT_SECRET", "QQ Client Secret", True, True, False),
+        ("QQ_ALLOWED_USERS", "QQ Allowed Users", False, False, True),
+        ("QQ_GROUP_ALLOWED_USERS", "QQ Group Allowed Users", False, False, False),
+        ("QQ_ALLOW_ALL_USERS", "Allow All QQ Users", False, False, False),
+        ("QQBOT_HOME_CHANNEL", "QQ Home Channel", False, False, False),
+        ("QQBOT_HOME_CHANNEL_NAME", "QQ Home Channel Name", False, False, False),
+        ("QQBOT_HOME_CHANNEL_THREAD_ID", "QQ Home Channel Thread ID", False, False, False),
+        ("QQ_MARKDOWN_SUPPORT", "QQ Markdown Support", False, False, False),
+        ("QQ_SANDBOX", "QQ Sandbox Mode", False, False, False),
+        ("QQ_PORTAL_HOST", "QQ Portal Host", False, False, False),
+        ("QQ_STT_API_KEY", "QQ STT API Key", True, False, False),
+        ("QQ_STT_BASE_URL", "QQ STT Base URL", False, False, False),
+        ("QQ_STT_MODEL", "QQ STT Model", False, False, False),
+    )),
+    ("hermes-raft", "Raft", (
+        ("RAFT_PROFILE", "Raft agent profile", False, True, False),
+    )),
+    ("hermes-signal", "Signal", (
+        ("SIGNAL_HTTP_URL", "signal-cli HTTP URL", False, True, False),
+        ("SIGNAL_ACCOUNT", "Signal account number", False, True, False),
+        ("SIGNAL_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("SIGNAL_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("SIGNAL_GROUP_ALLOWED_USERS", "Allowed group IDs", False, False, False),
+        ("SIGNAL_REQUIRE_MENTION", "Require mention in groups? (true/false)", False, False, False),
+        ("SIGNAL_IGNORE_STORIES", "Ignore stories? (true/false)", False, False, False),
+        ("SIGNAL_HOME_CHANNEL", "Home channel", False, False, False),
+        ("SIGNAL_HOME_CHANNEL_NAME", "Home channel name", False, False, False),
+    )),
+    ("hermes-simplex", "SimpleX Chat", (
+        ("SIMPLEX_WS_URL", "SimpleX daemon WebSocket URL", False, True, False),
+        ("SIMPLEX_ALLOWED_USERS", "Allowed contact IDs (comma-separated)", False, False, True),
+        ("SIMPLEX_ALLOW_ALL_USERS", "Allow all contacts? (true/false)", False, False, False),
+        ("SIMPLEX_AUTO_ACCEPT", "Auto-accept contact requests? (true/false)", False, False, False),
+        ("SIMPLEX_GROUP_ALLOWED", "Allowed group IDs (comma-separated, or '*' for any)", False, False, False),
+        ("SIMPLEX_HOME_CHANNEL", "Home channel contact/group ID (or empty)", False, False, False),
+        ("SIMPLEX_HOME_CHANNEL_NAME", "Home channel display name (or empty)", False, False, False),
+        ("HERMES_SIMPLEX_TEXT_BATCH_DELAY", "Text batch flush delay in seconds (default 0.8)", False, False, False),
+    )),
+    ("hermes-sms", "SMS (Twilio)", (
+        ("TWILIO_ACCOUNT_SID", "Twilio Account SID", False, True, False),
+        ("TWILIO_AUTH_TOKEN", "Twilio Auth Token", True, True, False),
+        ("TWILIO_PHONE_NUMBER", "Twilio phone number", False, True, False),
+        ("SMS_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("SMS_HOME_CHANNEL", "Home number", False, False, False),
+        # Its webhook, which Twilio posts each message to (its adapter refuses to start
+        # without the public URL it validates Twilio's signatures against).
+        ("SMS_WEBHOOK_URL", "Public webhook URL, as in your Twilio console", False, True, False),
+        ("SMS_WEBHOOK_PORT", "Webhook port (default 8080)", False, False, False),
+        ("SMS_WEBHOOK_HOST", "Webhook host (default 127.0.0.1)", False, False, False),
+    )),
+    ("hermes-teams", "Microsoft Teams", (
+        ("TEAMS_CLIENT_ID", "Teams / Azure AD client ID", False, True, False),
+        ("TEAMS_CLIENT_SECRET", "Teams / Azure AD client secret", True, True, False),
+        ("TEAMS_TENANT_ID", "Teams / Azure AD tenant ID", False, True, False),
+        ("TEAMS_PORT", "Webhook port", False, False, False),
+        ("TEAMS_HOST", "Webhook host", False, False, False),
+        ("TEAMS_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("TEAMS_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("TEAMS_REQUIRE_MENTION", "Require @mention in channels and group chats? (true/false)", False, False, False),
+        ("TEAMS_HOME_CHANNEL", "Home channel (or empty)", False, False, False),
+        ("TEAMS_HOME_CHANNEL_NAME", "Home channel display name", False, False, False),
+        ("TEAMS_INCOMING_WEBHOOK_URL", "Incoming webhook URL (or empty)", True, False, False),
+        ("TEAMS_GRAPH_ACCESS_TOKEN", "Graph access token (or empty)", True, False, False),
+    )),
+    ("hermes-wecom", "WeCom (Enterprise WeChat)", (
+        ("WECOM_BOT_ID", "WeCom bot ID", False, True, False),
+        ("WECOM_SECRET", "WeCom secret", True, True, False),
+        ("WECOM_WEBSOCKET_URL", "WeCom WebSocket URL", False, False, False),
+        ("WECOM_HOME_CHANNEL", "Home channel ID", False, False, False),
+        ("WECOM_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("WECOM_CALLBACK_CORP_ID", "WeCom callback corp ID", False, False, False),
+        ("WECOM_CALLBACK_CORP_SECRET", "WeCom callback corp secret", True, False, False),
+        ("WECOM_CALLBACK_AGENT_ID", "WeCom callback agent ID", False, False, False),
+        ("WECOM_CALLBACK_TOKEN", "WeCom callback token", True, False, False),
+        ("WECOM_CALLBACK_ENCODING_AES_KEY", "WeCom callback EncodingAESKey", True, False, False),
+    )),
+    ("hermes-weixin", "Weixin / WeChat", (
+        ("WEIXIN_ACCOUNT_ID", "iLink Bot account ID", False, True, False),
+        ("WEIXIN_TOKEN", "iLink Bot token", True, True, False),
+        ("WEIXIN_BASE_URL", "iLink API base URL", False, False, False),
+        ("WEIXIN_CDN_BASE_URL", "iLink CDN base URL", False, False, False),
+        ("WEIXIN_DM_POLICY", "DM policy (pairing|open|allowlist|disabled)", False, False, False),
+        ("WEIXIN_GROUP_POLICY", "Group policy (disabled|open|allowlist)", False, False, False),
+        ("WEIXIN_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("WEIXIN_GROUP_ALLOWED_USERS", "Allowed group chat IDs (comma-separated)", False, False, False),
+        ("WEIXIN_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("WEIXIN_HOME_CHANNEL", "Home channel ID", False, False, False),
+        ("WEIXIN_HOME_CHANNEL_NAME", "Home channel display name", False, False, False),
+        ("WEIXIN_SPLIT_MULTILINE_MESSAGES", "Split multi-line messages? (true/false)", False, False, False),
+    )),
+    ("hermes-whatsapp", "WhatsApp", (
+        ("WHATSAPP_ENABLED", "Enable WhatsApp? (true/false)", False, True, False),
+        ("WHATSAPP_ALLOWED_USERS", "Allowed users (comma-separated)", False, False, True),
+        ("WHATSAPP_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("WHATSAPP_HOME_CHANNEL", "Home channel ID", False, False, False),
+        ("WHATSAPP_HOME_CHANNEL_NAME", "Home channel display name", False, False, False),
+    )),
+    ("hermes-whatsapp-cloud", "WhatsApp Business (Cloud)", (
+        ("WHATSAPP_CLOUD_PHONE_NUMBER_ID", "WhatsApp Cloud phone number ID", False, True, False),
+        ("WHATSAPP_CLOUD_ACCESS_TOKEN", "WhatsApp Cloud access token", True, True, False),
+        ("WHATSAPP_CLOUD_APP_SECRET", "WhatsApp Cloud app secret", True, False, False),
+        ("WHATSAPP_CLOUD_VERIFY_TOKEN", "WhatsApp Cloud verify token", True, False, False),
+        ("WHATSAPP_CLOUD_APP_ID", "WhatsApp Cloud app ID", False, False, False),
+        ("WHATSAPP_CLOUD_WABA_ID", "WhatsApp Business Account ID", False, False, False),
+        ("WHATSAPP_CLOUD_WEBHOOK_HOST", "Webhook host", False, False, False),
+        ("WHATSAPP_CLOUD_WEBHOOK_PORT", "Webhook port", False, False, False),
+        ("WHATSAPP_CLOUD_WEBHOOK_PATH", "Webhook path", False, False, False),
+        ("WHATSAPP_CLOUD_API_VERSION", "Graph API version", False, False, False),
+        ("WHATSAPP_CLOUD_ALLOWED_USERS", "Allowed phone numbers (comma-separated)", False, False, True),
+        ("WHATSAPP_CLOUD_ALLOW_ALL_USERS", "Allow all users? (true/false)", False, False, False),
+        ("WHATSAPP_CLOUD_DM_POLICY", "DM policy", False, False, False),
+        ("WHATSAPP_CLOUD_HOME_CHANNEL", "Home channel phone number", False, False, False),
+    )),
+)
+ACCOUNTS.update({i: Account(
+    i, name, f"Hermes Agent answers you on {name} through your own account (its messaging "
+             "gateway).",
+    tuple(Field(env, label, secret=secret, required=required, allows=allows)
+          for env, label, secret, required, allows in fields))
+    for i, name, fields in _HERMES_PLATFORMS})
+# The same key under the names other entries' tools read it by (Field.also): claude-seo reads
+# DataForSEO's login as DATAFORSEO_USERNAME and Keywords Everywhere's key without its "_".
+_ALSO = {"DATAFORSEO_LOGIN": ("DATAFORSEO_USERNAME",),
+         # Hermes Agent reads Brave's key as BRAVE_SEARCH_API_KEY.
+         "BRAVE_API_KEY": ("BRAVE_SEARCH_API_KEY",),
+         "KEYWORDS_EVERYWHERE_API_KEY": ("KEYWORDSEVERYWHERE_API_KEY",)}
+ACCOUNTS.update({i: replace(a, fields=tuple(replace(f, also=_ALSO.get(f.env, f.also))
+                                            for f in a.fields))
+                 for i, a in ACCOUNTS.items() if any(f.env in _ALSO for f in a.fields)})
+ACCOUNTS.update({a.id: a for a in (
+    # claude-seo's own services (catalog_upstream/claude-seo/scripts), each read from its
+    # documented variables; Google's service account as the JSON file its scripts load.
+    Account("moz", "Moz", "claude-seo reads link and authority data from Moz with your key.",
+            (Field("MOZ_API_KEY", "Moz API key"),), "https://moz.com/api"),
+    Account("bing-webmaster", "Bing Webmaster Tools",
+            "claude-seo reads your sites' Bing search data with your key.",
+            (Field("BING_WEBMASTER_API_KEY", "Bing Webmaster API key"),),
+            "https://www.bing.com/webmasters"),
+    Account("matomo", "Matomo", "claude-seo reads your Matomo analytics.",
+            (Field("MATOMO_URL", "Your Matomo address", secret=False),
+             Field("MATOMO_TOKEN", "Auth token", also=("MATOMO_API_TOKEN",)),
+             Field("MATOMO_SITE_ID", "Site ID", secret=False, required=False,
+                   also=("MATOMO_IDSITE",))), "https://matomo.org/faq/general/faq_114/"),
+    Account("indexnow", "IndexNow", "claude-seo submits your changed pages with IndexNow.",
+            (Field("INDEXNOW_KEY", "IndexNow key"),
+             Field("INDEXNOW_KEY_LOCATION", "Where your key file is (URL)", secret=False,
+                   required=False)), "https://www.indexnow.org/documentation"),
+    Account("google-api-key", "Google API key",
+            "claude-seo reads PageSpeed Insights and the Chrome UX Report with your Google API key.",
+            (Field("GOOGLE_API_KEY", "Google API key"),),
+            "https://console.cloud.google.com/apis/credentials"),
+    Account("google-service-account", "Google service account",
+            "claude-seo reads your Search Console and Google Analytics 4 data with a service "
+            "account you added to them.",
+            (Field("GOOGLE_APPLICATION_CREDENTIALS", "Service account key (its JSON)",
+                   file=True),
+             Field("GA4_PROPERTY_ID", "GA4 property ID", secret=False, required=False),
+             Field("GSC_PROPERTY", "Search Console property", secret=False, required=False)),
+            "https://cloud.google.com/iam/docs/keys-create-delete"),
+    Account("heygen", "HeyGen", "An agent makes AI avatar videos on your HeyGen account.",
+            (Field("HEYGEN_API_KEY", "HeyGen API key"),), "https://app.heygen.com/settings"),
+    Account("synthesia", "Synthesia", "An agent makes AI avatar videos on your Synthesia account.",
+            (Field("SYNTHESIA_API_KEY", "Synthesia API key"),),
+            "https://docs.synthesia.io/reference/introduction"),
+    Account("runway", "Runway", "An agent generates video with Runway on your account.",
+            (Field("RUNWAYML_API_SECRET", "Runway API secret"),), "https://dev.runwayml.com/"),
+    Account("kling", "Kling", "An agent generates video with Kling on your account.",
+            (Field("KLING_ACCESS_KEY", "Access key", secret=False),
+             Field("KLING_SECRET_KEY", "Secret key")), "https://app.klingai.com/global/dev"),
+    # VideoLingo's dubbing voices and speech recognition on the person's own accounts, each
+    # under the name its adapter gives its config.yaml (adapters/videolingo_adapter/runner.py).
+    Account("fish-audio", "Fish Audio",
+            "VideoLingo dubs with Fish Audio's voices, or a clone of the video's own voice.",
+            (Field("FISH_AUDIO_API_KEY", "Fish Audio API key"),),
+            "https://fish.audio/app/api-keys"),
+    Account("302ai", "302.ai",
+            "VideoLingo dubs with F5-TTS on 302.ai, in a clone of the video's own voice.",
+            (Field("AI302_API_KEY", "302.ai API key"),), "https://302.ai/"),
+    Account("azure-speech", "Azure Speech",
+            "VideoLingo recognises speech with MAI-Transcribe on your Azure Speech resource.",
+            (Field("AZURE_SPEECH_KEY", "Azure Speech key"),
+             Field("AZURE_SPEECH_REGION", "Its region (such as eastus) or resource endpoint; "
+                   "empty to find it from the key", secret=False, required=False)),
+            "https://portal.azure.com/#create/Microsoft.CognitiveServicesSpeechServices"),
+    Account("promptfoo-cloud", "promptfoo Cloud",
+            "promptfoo shares its evals to your promptfoo Cloud account, and its red team uses "
+            "promptfoo's remote generation for its probes.",
+            (Field("PROMPTFOO_API_KEY", "promptfoo Cloud API key"),),
+            "https://www.promptfoo.app/welcome"),
+    Account("excalidraw-plus", "Excalidraw+",
+            "Excalidraw CLI's Excalidraw+ features (your scenes and workspaces) with your key.",
+            (Field("EXCALIDRAW_API_KEY", "Excalidraw+ API key"),),
+            "https://plus.excalidraw.com/docs/api/authentication"),
+    Account("bgpt", "BGPT",
+            "Scientific Skills' paper search uses BGPT's paid access with your key (its free "
+            "access needs none).",
+            (Field("BGPT_API_KEY", "BGPT API key"),), "https://bgpt.pro/mcp/"),
+    Account("aisa", "AIsa", "An agent uses AIsa's SEO, search, social and company data.",
+            (Field("AISA_API_KEY", "AIsa API key"),), "https://aisa.one/docs/agent-quickstart"),
+    Account("composio", "Composio",
+            "An agent uses the SaaS accounts you connected in Composio, through its MCP server.",
+            (Field("COMPOSIO_MCP_URL", "Your Composio MCP server URL", secret=False),
+             Field("COMPOSIO_API_KEY", "Composio API key")), "https://app.composio.dev/"),
+    # PaperQA's nemotron reader (catalog_upstream/paper-qa/packages/paper-qa-nemotron: its
+    # api.py reads NVIDIA_API_KEY; on SageMaker, aiobotocore reads the AWS variables).
+    Account("nvidia", "NVIDIA API",
+            "PaperQA reads PDFs with Nvidia's nemotron-parse with your key (NVIDIA's API, "
+            "DGX Cloud Lepton or a NIM of your own).",
+            (Field("NVIDIA_API_KEY", "NVIDIA API key"),),
+            "https://build.nvidia.com/nvidia/nemotron-parse"),
+    Account("aws-sagemaker", "AWS SageMaker",
+            "PaperQA reads PDFs with nemotron-parse on your own SageMaker endpoint.",
+            (Field("AWS_ACCESS_KEY_ID", "AWS access key ID", secret=False),
+             Field("AWS_SECRET_ACCESS_KEY", "AWS secret access key"),
+             Field("AWS_SESSION_TOKEN", "AWS session token (temporary credentials only)",
+                   required=False)),
+            "https://aws.amazon.com/marketplace/pp/prodview-ny2ngku2i4ge6"),
+    # A Qdrant server's API key (qdrant-client's api_key; PaperQA's QdrantVectorStore).
+    Account("qdrant", "Qdrant",
+            "PaperQA keeps its passages' vectors in your Qdrant Cloud cluster or Qdrant server.",
+            (Field("QDRANT_API_KEY", "Qdrant API key"),),
+            "https://cloud.qdrant.io",
+            (("In Qdrant Cloud, open your cluster's API Keys and create a key that may read "
+              "and write."), "Paste it here.")),
+    # A Lighthouse CI server of the person's own (lhci upload's serverBaseUrl, token and
+    # basicAuth options, read from their LHCI_ variables).
+    Account("lhci-server", "Lighthouse CI server",
+            "Lighthouse CI uploads its results to your own Lighthouse CI server.",
+            (Field("LHCI_SERVER_BASE_URL", "Your server's address (https://lhci.example.org)",
+                   secret=False),
+             Field("LHCI_TOKEN", "Your project's build token"),
+             Field("LHCI_BASIC_AUTH__USERNAME", "Basic auth username (if your server has one)",
+                   secret=False, required=False),
+             Field("LHCI_BASIC_AUTH__PASSWORD", "Basic auth password", required=False)),
+            "https://github.com/GoogleChrome/lighthouse-ci/blob/main/docs/server.md",
+            (("Run `lhci wizard` against your server to create a project; it prints the "
+              "project's build token."), "Enter your server's address and that token here.")),
+    # A SonarQube Cloud organization's user token (the SonarQube CLI's own variables, which it
+    # reads in place of its `sonar auth login`; Codex Security's `import sonar` runs it).
+    Account("sonar", "SonarQube Cloud",
+            "Codex Security imports your SonarQube Cloud project's security issues.",
+            (Field("SONARQUBE_CLI_TOKEN", "SonarQube Cloud user token"),
+             Field("SONARQUBE_CLI_ORG", "Organization key", secret=False),
+             # Its region: SonarQube Cloud's EU one (https://sonarcloud.io) when not given.
+             Field("SONARQUBE_CLI_SERVER", "Region (https://sonarqube.us for the US; empty "
+                   "for the EU)", secret=False, required=False)),
+            "https://sonarcloud.io/account/security",
+            ("In SonarQube Cloud, open My Account, Security, and generate a user token.",
+             "Paste it here with your organization's key.")),
+)})
+ACCOUNTS.update({a.id: a for a in (
+    # A KServe v2 inference server of the person's own (NVIDIA Triton, KServe) serving an OCR
+    # model, which Docling's KServe v2 OCR engine calls (KserveV2OcrOptions: url, transport,
+    # model_name, model_version, headers or grpc_metadata): its address as a URL
+    # (network.account_ports reaches its host on its port; one on this computer's loopback is
+    # listened for in the jail), its transport, its model and what authenticates to it
+    # (adapters/docling_adapter/runner.py).
+    Account("kserve-ocr", "KServe OCR server",
+            "Docling reads scanned pages with the OCR model on your own KServe v2 inference "
+            "server (Triton, KServe).",
+            (Field("KSERVE_OCR_URL", "Server address (http://localhost:8001 for gRPC, "
+                   "http://localhost:8000 for HTTP; https:// for TLS)", secret=False),
+             Field("KSERVE_OCR_TRANSPORT", "Its protocol: grpc (the default) or http",
+                   secret=False, required=False),
+             Field("KSERVE_OCR_MODEL", "Its OCR model's name, when not ocr", secret=False,
+                   required=False),
+             Field("KSERVE_OCR_MODEL_VERSION", "Its model's version, when not the server's "
+                   "default", secret=False, required=False),
+             Field("KSERVE_OCR_TOKEN", "A bearer token, when the server asks for one "
+                   "(sent as Authorization: Bearer)", required=False),
+             Field("KSERVE_OCR_HEADERS", "Other headers it needs (Name:value, "
+                   "comma-separated)", required=False)),
+            "https://kserve.github.io/website/docs/concepts/architecture/data-plane/v2-protocol",
+            (("Serve an OCR model on your KServe v2 server (Triton or KServe) that takes the "
+              "inputs image (UINT8, [1, H, W, 3]) and lang_type (BYTES) and returns boxes, "
+              "txts and scores, as Docling's KServe v2 OCR engine calls it."),
+             "Enter the server's address, its protocol and the model's name here.")),
+)})
+
 
 # The accounts whose services bill the person's own account for what an entry uses with them
 # (pictures, voices, cloud compute, paid searches, lab orders), outside Haskap's spending limit.
 _BILLED = frozenset({
     "elevenlabs", "modelslab", "fal", "bfl", "ideogram", "stability", "replicate",
     "siliconflow", "minimax", "tencent", "volcengine", "modelscope", "nous-portal", "modal",
-    "dnanexus", "tamarind", "adaptyv", "parallel", "exa", "esm-forge", "rowan"})
+    "dnanexus", "tamarind", "adaptyv", "parallel", "exa", "perplexity", "deepl", "esm-forge", "rowan", "hyper3d",
+    "hunyuan3d", "meshy", "tripo", "worldlabs", "blender-mcp-premium", "xai", "heygen",
+    "synthesia", "runway", "kling", "aisa", "fish-audio", "302ai", "azure-speech", "composio",
+    "tavily", "brave-search", "serpapi", "serply", "linkup", "spider", "scrapfly", "scrapegraph",
+    "browserbase", "hyperbrowser", "apify", "bright-data", "oxylabs", "multion", "patronus",
+    "e2b", "daytona", "minds", "krea", "keenable", "browser-use-cloud", "azure-translator",
+    "tencent-tmt", "aws-sagemaker", "ahrefs", "airops", "apollo", "clay", "cloro", "coupler", "dataforseo", "firecrawl", "hunter", "keywords-everywhere", "rankparse", "semrush", "similarweb", "snov", "supermetrics", "zoominfo",
+    "tiledb-cloud", "latch"})
 ACCOUNTS = {i: replace(a, billed=True) if i in _BILLED else a for i, a in ACCOUNTS.items()}
+# Programs the person installed themselves that Haskap cannot ship, which an entry's runs use
+# from where they are (manifest pack.own_programs, harness.entries.own_programs): the folder,
+# a plain setting (never a secret), checked before each run and bound read-only at its own path.
+ACCOUNTS.update({a.id: a for a in (
+    Account("unity-editors", "Unity editors",
+            "Your own Unity editors, installed with Unity Hub or the Unity CLI, are given "
+            "read-only to its runs, which drive them only through the Unity CLI.",
+            (Field("UNITY_EDITORS_FOLDER", ("Your Unity editors folder (Unity Hub's Editor "
+                                            "folder, such as /home/you/Unity/Hub/Editor)"),
+                   secret=False),),
+            "https://docs.unity.com/en-us/unity-cli/use-unity-cli",
+            (("Install the Unity editor version your project uses with Unity Hub (or `unity "
+              "install`), with the build support modules you need."),
+             ("Enter the folder the editors are installed in: Unity Hub's install location (a "
+              "folder holding one folder per version, such as 6000.3.7f1)."))),
+    Account("unreal-engine-folder", "Unreal Engine",
+            "Your own Unreal Engine installation is given read-only to its runs, with "
+            "UnrealEditor-Cmd and RunUAT on their PATH.",
+            (Field("UNREAL_ENGINE_FOLDER", ("Your Unreal Engine folder (the one holding "
+                                            "Engine/, such as /home/you/UnrealEngine)"),
+                   secret=False),),
+            ("https://dev.epicgames.com/documentation/en-us/unreal-engine/linux-development-"
+             "quickstart-for-unreal-engine"),
+            (("Build Unreal Engine for Linux from Epic's source (after linking your Epic Games "
+              "account to GitHub), or unpack Epic's Linux build."),
+             ("Enter the engine's folder: the one holding Engine/ (Engine/Binaries/Linux/"
+              "UnrealEditor-Cmd in it)."))),
+)})
 
 
 # Returns: The file the accounts are kept in (hidden from every sandbox).
@@ -353,7 +1213,7 @@ def connected(account_id: str) -> bool:
 # Errors: ValueError for an unknown account or a field it does not have.
 def save(account_id: str, values: dict[str, str]) -> None:
     a = _account(account_id)
-    known = {f.env for f in a.fields}
+    known = {f.env for f in a.fields if a.oauth is None or f.env != a.oauth.token_env}
     bad = [k for k in values if k not in known]
     if bad:
         raise ValueError(f"{a.name} has no field {bad[0]!r}")
@@ -412,10 +1272,13 @@ def status(ids=None) -> list[dict]:
             # Who may use it, as saved (a plain setting, never a secret).
             "who": [w.strip() for f in allows for w in str(mine.get(f.env) or "").split(",")
                     if w.strip()],
-            "fields": [{"env": f.env, "label": f.label, "secret": f.secret,
+            # Signed in with OAuth (Sign in on its Setup), not a pasted token.
+            "oauth": a.oauth is not None,
+            "fields": [{"env": f.env, "label": f.label, "secret": f.secret, "file": f.file,
                         "required": f.required, "allows": f.allows, "set": bool(mine.get(f.env)),
                         "masked": (_masked(mine[f.env]) if f.secret else mine[f.env])
-                        if mine.get(f.env) else ""} for f in a.fields],
+                        if mine.get(f.env) else ""} for f in a.fields
+                       if a.oauth is None or f.env != a.oauth.token_env],
             "entries": users.get(a.id, [])})
     return out
 
@@ -457,10 +1320,40 @@ def env_for(manifest) -> dict[str, str]:
     out: dict[str, str] = {}
     for i in getattr(manifest, "accounts", ()) or ():
         a = ACCOUNTS.get(i)
+        # A signed-in account's access token refreshed first when little of it is left.
+        if a is not None and a.oauth is not None and mcp_oauth.fresh(i):
+            saved = _read()
         mine = saved.get(i, {})
         if a is None or not all(mine.get(f.env) for f in a.fields if f.required):
             continue
-        out.update({f.env: mine[f.env] for f in a.fields if mine.get(f.env)})
+        out.update({f.env: mine[f.env] for f in a.fields if mine.get(f.env) and not f.file})
+        out.update({alias: mine[f.env] for f in a.fields if mine.get(f.env) and not f.file
+                    for alias in f.also})
+    # Its remote MCP servers' Basic credentials (manifest pack.remote_mcp basic_user_env), made
+    # here for the run: "Basic <base64(login:password)>".
+    pack = getattr(manifest, "pack", None)
+    for r in (getattr(pack, "remote_mcp", None) or {}).values():
+        if r.basic_user_env and out.get(r.basic_user_env) and out.get(r.token_env):
+            from base64 import b64encode
+
+            from harness.entries.manifest import basic_auth_env
+
+            pair = f"{out[r.basic_user_env]}:{out[r.token_env]}".encode()
+            out[basic_auth_env(r.token_env)] = "Basic " + b64encode(pair).decode()
+    return out
+
+
+# Returns: {variable: the file's content} of the connected accounts ``manifest`` declares whose
+#   field is a file (Field.file), for its run only: written there as a private file.
+def files_for(manifest) -> dict[str, str]:
+    saved = _read()
+    out: dict[str, str] = {}
+    for i in getattr(manifest, "accounts", ()) or ():
+        a = ACCOUNTS.get(i)
+        mine = saved.get(i, {})
+        if a is None or not all(mine.get(f.env) for f in a.fields if f.required):
+            continue
+        out.update({f.env: mine[f.env] for f in a.fields if f.file and mine.get(f.env)})
     return out
 
 
@@ -482,3 +1375,356 @@ def uses(m) -> list[dict]:
         out.append({**a, "required": bool(use is not None and use.required),
                     "why": (use.why if use is not None and use.why else a["what"])})
     return sorted(out, key=lambda a: not a["required"])
+
+
+# DuckDB's and MotherDuck's accounts (adapters/duckdb_adapter, adapters/motherduck_adapter):
+# the person's own database servers, each field the variable the client library reads, and
+# their MotherDuck token. A server's host and port are what the run's way out reaches
+# (manifest network.account_ports: PG_HOST on 5432, MYSQL_HOST on 3306, and the port the
+# account names, which harness.entries.run reads as <prefix>_PORT beside a <prefix>_HOST:
+# libpq's PGHOST and PGPORT are given again as PG_HOST and PG_PORT, MYSQL_TCP_PORT as
+# MYSQL_PORT, for that alone).
+ACCOUNTS.update({a.id: a for a in (
+    # libpq's own variables, which DuckDB's postgres extension honours (ATTACH '' AS pg
+    # (TYPE postgres), or a connection string naming only what differs).
+    Account("postgres", "PostgreSQL server",
+            "DuckDB reads and writes your own PostgreSQL database on your login.",
+            (Field("PGHOST", "Server's host name or address (db.example.org, 192.168.1.20; "
+                   "127.0.0.1 for this computer)", secret=False, also=("PG_HOST",)),
+             Field("PGPORT", "Port, when not 5432", secret=False, required=False,
+                   also=("PG_PORT",)),
+             Field("PGDATABASE", "Database, when not your user name", secret=False,
+                   required=False),
+             Field("PGUSER", "User name", secret=False),
+             Field("PGPASSWORD", "Password", required=False),
+             Field("PGSSLMODE", "SSL mode, when not prefer (require, verify-full...)",
+                   secret=False, required=False)),
+            "https://www.postgresql.org/docs/current/libpq-envars.html",
+            ("Enter your server's host and your login here.",
+             ("In DuckDB's SQL: ATTACH '' AS pg (TYPE postgres); then SELECT * FROM "
+              "pg.public.<table>;"))),
+    # The variables DuckDB's mysql extension reads when its ATTACH names no such option.
+    Account("mysql", "MySQL server",
+            "DuckDB reads and writes your own MySQL or MariaDB database on your login.",
+            (Field("MYSQL_HOST", "Server's host name or address (db.example.org, "
+                   "192.168.1.20; 127.0.0.1 for this computer)", secret=False),
+             Field("MYSQL_TCP_PORT", "Port, when not 3306", secret=False, required=False,
+                   also=("MYSQL_PORT",)),
+             Field("MYSQL_DATABASE", "Database", secret=False, required=False),
+             Field("MYSQL_USER", "User name", secret=False),
+             Field("MYSQL_PWD", "Password", required=False)),
+            "https://duckdb.org/docs/stable/core_extensions/mysql",
+            ("Enter your server's host and your login here.",
+             ("In DuckDB's SQL: ATTACH '' AS my (TYPE mysql); then SELECT * FROM "
+              "my.<table>;"))),
+    # MotherDuck's access token, as its DuckDB extension reads it (motherduck_token, or
+    # MOTHERDUCK_TOKEN); its use is billed to the person's MotherDuck plan.
+    Account("motherduck", "MotherDuck",
+            "DuckDB works with your MotherDuck databases on your MotherDuck account.",
+            (Field("motherduck_token", "MotherDuck access token",
+                   also=("MOTHERDUCK_TOKEN",)),),
+            "https://app.motherduck.com/settings/tokens",
+            ("In MotherDuck, open Settings, Access Tokens, and create a token.",
+             "Paste it here; in DuckDB's SQL, ATTACH 'md:' then attaches your databases."),
+            billed=True),
+)})
+# pr-agent's Jira Cloud ticket context (adapters/pr_agent_adapter): its own [jira] settings,
+# each under the variable its settings read it from (jira__jira_site and the rest). Only Jira
+# Cloud: its requests go to https://<site>.atlassian.net, or with a scoped token's cloud ID to
+# Atlassian's API gateway (api.atlassian.com).
+ACCOUNTS.update({a.id: a for a in (
+    Account("jira", "Jira Cloud",
+            "pr-agent reads the Jira tickets your pull requests name, as its ticket context.",
+            (Field("JIRA__JIRA_SITE", "Your Jira Cloud site (the <site> in "
+                   "https://<site>.atlassian.net)", secret=False),
+             Field("JIRA__JIRA_API_EMAIL", "Your Atlassian account's email", secret=False),
+             Field("JIRA__JIRA_API_TOKEN", "Atlassian API token"),
+             Field("JIRA__CLOUD_ID", "Cloud ID, for a scoped token (optional)", secret=False,
+                   required=False),
+             Field("JIRA__PROJECT_KEYS", "Project keys to look up, when not all (PROJ,OPS)",
+                   secret=False, required=False),
+             Field("JIRA__JIRA_REQUIREMENTS_FIELD", "Custom field holding acceptance criteria "
+                   "(customfield_10127), optional", secret=False, required=False)),
+            "https://id.atlassian.com/manage-profile/security/api-tokens",
+            ("Create an API token for your Atlassian account (read access to Jira is enough).",
+             "Enter your site's name, your account's email and the token here.")),
+)})
+# The token the Lighthouse CI GitHub App (github.com/apps/lighthouse-ci) gives on its
+# authorization page, which `lhci upload` sends with its status checks to the app's own
+# service (LHCI_GITHUB_APP_TOKEN; adapters/lighthouse_ci_adapter).
+ACCOUNTS.update({a.id: a for a in (
+    Account("lhci-github-app", "Lighthouse CI GitHub App",
+            "Lighthouse CI posts its results as GitHub status checks through its GitHub App, "
+            "after you say yes to what it would post.",
+            (Field("LHCI_GITHUB_APP_TOKEN", "The app's token"),),
+            "https://github.com/apps/lighthouse-ci",
+            (("Install and authorize the Lighthouse CI app for the repository's owner "
+              "(an organization may need to approve it)."),
+             "Copy the token its confirmation page shows and paste it here.")),
+)})
+# Servers of the person's own that VideoLingo and PaperQA reach at the address their account
+# gives (each entry's network.account_ports reaches that URL's host on its port; one on this
+# computer's loopback is listened for in the jail): VideoLingo's audio.cpp engine
+# (whisper.audiocpp_url), PaperQA's nemotron-parse server (its reader's api_base), Qdrant
+# server (its QdrantVectorStore's client) and Zotero desktop's local API (pyzotero's local
+# mode, which reads each attachment from the Zotero data folder the API names).
+ACCOUNTS.update({a.id: a for a in (
+    Account("audio-cpp", "audio.cpp server",
+            "VideoLingo recognises speech with Qwen3-ASR on your own audio.cpp server.",
+            (Field("AUDIOCPP_URL", "Server address (http://127.0.0.1:8080)", secret=False),),
+            "https://github.com/0xShug0/audio.cpp",
+            (("Start audiocpp_server with the Qwen3-ASR and Qwen3-ForcedAligner GGUF models "
+              "under the ids VideoLingo's start guide names (Qwen3-ASR-1.7B or -0.6B, "
+              "Qwen3-ForcedAligner-0.6B)."), "Enter its address here.")),
+    Account("nemotron-server", "nemotron-parse server",
+            "PaperQA reads PDFs with nemotron-parse on your own server (a NIM on this "
+            "computer or your network).",
+            (Field("NEMOTRON_PARSE_URL", "Its OpenAI-compatible API address "
+                   "(http://localhost:8000/v1)", secret=False),
+             Field("NEMOTRON_PARSE_API_KEY", "Its API key, when it asks for one",
+                   required=False)),
+            "https://build.nvidia.com/nvidia/nemotron-parse/deploy",
+            ("Run nemotron-parse's NIM (or another OpenAI-compatible server of it).",
+             "Enter its API address here, with /v1.")),
+    Account("qdrant-server", "Qdrant server",
+            "PaperQA keeps its passages' vectors in your own Qdrant server.",
+            (Field("QDRANT_SERVER_URL", "Server address (http://localhost:6333)",
+                   secret=False),
+             Field("QDRANT_SERVER_API_KEY", "Its API key, when it has one", required=False)),
+            "https://qdrant.tech/documentation/quickstart/",
+            ("Start your Qdrant server (its REST API is on port 6333).",
+             "Enter its address here, and its API key if you set one.")),
+    Account("zotero-desktop", "Zotero desktop",
+            "PaperQA reads the papers of the Zotero library on this computer, through Zotero "
+            "desktop's local API.",
+            (Field("ZOTERO_LOCAL_URL", "Its local API's address (http://localhost:23119)",
+                   secret=False),
+             Field("ZOTERO_DATA_DIR", "Your Zotero data folder, which holds storage/ "
+                   "(/home/you/Zotero)", secret=False)),
+            "https://www.zotero.org/support/dev/web_api/v3/basics",
+            (("In Zotero 7, open Settings, Advanced, and turn on \"Allow other applications "
+              "on this computer to communicate with Zotero\"."),
+             "Enter its address and your Zotero data folder (Settings, Advanced, Files and "
+             "Folders) here.")),
+)})
+
+# The password of the person's own cosign key (cosign generate-key-pair), which syft's attest
+# signs with (its attest.password, SYFT_ATTEST_PASSWORD; syft gives it to cosign as
+# COSIGN_PASSWORD). The key itself is a file of their Library (adapters/syft_adapter).
+ACCOUNTS.update({a.id: a for a in (
+    Account("cosign-key", "Cosign signing key",
+            "Syft signs the SBOM it attaches to your container image with your own cosign key "
+            "(from your Library), after you say yes.",
+            (Field("SYFT_ATTEST_PASSWORD", "The key's password"),),
+            "https://docs.sigstore.dev/cosign/key_management/signing_with_self-managed_keys/",
+            ("Make a key pair with `cosign generate-key-pair` (or use yours) and add cosign.key "
+             "to your Library.",
+             "Enter the password you gave it here (a key made without one needs no account).")),
+)})
+
+# The person's GitHub Enterprise Server (its host and a personal access token on it), which
+# pr-agent, Codex Security and Lighthouse CI reach in place of github.com: gh's own variables
+# (GH_HOST, GH_ENTERPRISE_TOKEN); each adapter gives its tool the API address it reads
+# (https://<host>/api/v3: pr-agent's github.base_url, Lighthouse CI's LHCI_GITHUB_API_HOST).
+# Its host is reached on 443 (or GH_PORT) through each entry's network.account_ports.
+ACCOUNTS.update({a.id: a for a in (
+    Account("github-enterprise", "GitHub Enterprise Server",
+            "pr-agent, Codex Security and Lighthouse CI work with your repositories on your "
+            "own GitHub Enterprise Server instead of github.com.",
+            (Field("GH_HOST", "Your server's host name (github.example.com)", secret=False),
+             Field("GH_ENTERPRISE_TOKEN", "Personal access token on that server",
+                   also=("GITHUB_ENTERPRISE_TOKEN",)),
+             Field("GH_PORT", "Its HTTPS port, when not 443", secret=False, required=False),
+             # Its server's own certificate authority, when its certificate is not from a
+             # public one (a private CA): a run is given it as a file (its variable naming
+             # it), its tools trusting it beside this computer's authorities, and the way out
+             # trusting it for this server alone (harness.entries.intercept Service.ca_field).
+             Field("GH_ENTERPRISE_CA_FILE", "Its certificate authority's certificate (PEM), "
+                   "when the server's certificate is from your own CA", required=False,
+                   file=True)),
+            "https://docs.github.com/en/enterprise-server@latest/authentication",
+            ("On your GitHub Enterprise Server, open Settings, Developer settings, Personal "
+             "access tokens, and create a token for the repositories you want it to work on.",
+             "Enter the server's host name and paste the token here. If its certificate is "
+             "from your organisation's own certificate authority, paste that authority's "
+             "certificate (PEM) too.")),
+)})
+
+# The person's Semantic Scholar API key (adapters/paper_qa_adapter): PaperQA's metadata lookups
+# send it to api.semanticscholar.org as its x-api-key header when SEMANTIC_SCHOLAR_API_KEY is
+# set (paperqa/clients/semantic_scholar.py), at the key's own rate limit instead of the one
+# every caller without a key shares.
+ACCOUNTS.update({a.id: a for a in (
+    Account("semantic-scholar", "Semantic Scholar",
+            "PaperQA looks its papers' details up on Semantic Scholar's API with your own key.",
+            (Field("SEMANTIC_SCHOLAR_API_KEY", "Semantic Scholar API key"),),
+            "https://www.semanticscholar.org/product/api#api-key-form",
+            ("Request an API key on Semantic Scholar's API page; it is sent to you by email.",
+             "Paste it here.")),
+)})
+
+# pr-agent's similar_issue on Pinecone (its [pinecone] api_key, cloud and region; its index
+# codium-ai-pr-agent-issues made in the person's project as upstream makes it) and its Asana
+# ticket context (its asana.api_token): adapters/pr_agent_adapter. The index's own host, which
+# Pinecone gives it once made, is the one more host its data is reached on.
+ACCOUNTS.update({a.id: a for a in (
+    Account("pinecone", "Pinecone",
+            "pr-agent keeps its index of your repository's issues in your Pinecone project, "
+            "for its similar_issue tool.",
+            (Field("PINECONE_API_KEY", "Pinecone API key"),
+             Field("PINECONE_CLOUD", "Cloud of the index it makes (aws, gcp or azure), when "
+                   "not aws", secret=False, required=False),
+             Field("PINECONE_REGION", "Its region, when not us-east-1", secret=False,
+                   required=False),
+             Field("PINECONE_INDEX_HOST", "Its index's host, once Pinecone has made it "
+                   "(codium-ai-pr-agent-issues-<id>.svc.<region>.pinecone.io)", secret=False,
+                   required=False)),
+            "https://app.pinecone.io",
+            ("In Pinecone, open API keys and create a key for your project; paste it here.",
+             ("Its first similar_issue run makes the index codium-ai-pr-agent-issues and "
+              "names its host (also shown on the index's page in Pinecone): enter it here, "
+              "then run it again."))),
+    Account("asana", "Asana",
+            "pr-agent reads the Asana tasks your pull requests link, as its ticket context.",
+            (Field("ASANA_ACCESS_TOKEN", "Asana personal access token",
+                   also=("ASANA__API_TOKEN",)),),
+            "https://app.asana.com/0/my-apps",
+            ("In Asana, open My apps (Developer console) and create a personal access token.",
+             "Paste it here.")),
+)})
+
+# The person's keys in a key management service, which syft's attest signs with through
+# cosign (its --key awskms://..., azurekms://..., hashivault://...: cosign's own KMS providers,
+# each reading its SDK's own variables; adapters/syft_adapter). Google Cloud KMS keys
+# (gcpkms://...) sign on the google-service-account account's JSON
+# (GOOGLE_APPLICATION_CREDENTIALS). The key itself never leaves the service.
+ACCOUNTS.update({a.id: a for a in (
+    Account("aws-kms", "AWS KMS",
+            "Syft signs the SBOM it attaches to your container image with your key in AWS KMS "
+            "(awskms://), after you say yes.",
+            (Field("AWS_ACCESS_KEY_ID", "AWS access key ID", secret=False),
+             Field("AWS_SECRET_ACCESS_KEY", "AWS secret access key"),
+             Field("AWS_SESSION_TOKEN", "AWS session token (temporary credentials only)",
+                   required=False),
+             Field("AWS_REGION", "Region (us-east-1), when the key's ARN does not name it",
+                   secret=False, required=False)),
+            "https://docs.sigstore.dev/cosign/key_management/overview/",
+            ("Create an access key for an IAM user or role that may use the key (kms:Sign, "
+             "kms:GetPublicKey, kms:DescribeKey).",
+             "Enter it here, and give the key as syft: --key awskms:///<its ARN or alias>."),
+            billed=True),
+    Account("azure-key-vault", "Azure Key Vault",
+            "Syft signs the SBOM it attaches to your container image with your key in Azure Key "
+            "Vault (azurekms://), after you say yes.",
+            (Field("AZURE_TENANT_ID", "Tenant (directory) ID", secret=False),
+             Field("AZURE_CLIENT_ID", "Application (client) ID", secret=False),
+             Field("AZURE_CLIENT_SECRET", "Client secret")),
+            "https://docs.sigstore.dev/cosign/key_management/overview/",
+            ("Register an application (a service principal) and give it the Key Vault Crypto "
+             "User role on the vault.",
+             ("Enter its tenant ID, client ID and a client secret here, and give the key as "
+              "syft: --key azurekms://<vault>.vault.azure.net/<key>.")),
+            billed=True),
+    # Its address is reached on its own port (8200, Vault's, unless it names another) through
+    # syft's network.account_ports, even on a private address of the person's network.
+    Account("hashicorp-vault", "HashiCorp Vault",
+            "Syft signs the SBOM it attaches to your container image with your key in your "
+            "Vault's (or OpenBao's) transit engine (hashivault://), after you say yes.",
+            (Field("VAULT_ADDR", "Vault's address (https://vault.example.com:8200)",
+                   secret=False),
+             Field("VAULT_TOKEN", "A token that may sign with the key"),
+             Field("VAULT_NAMESPACE", "Its namespace (Vault Enterprise), when it has one",
+                   secret=False, required=False),
+             Field("TRANSIT_SECRET_ENGINE_PATH", "The transit engine's path, when not "
+                   "transit", secret=False, required=False)),
+            "https://docs.sigstore.dev/cosign/key_management/overview/",
+            ("Make a signing key in the transit engine (vault write -f transit/keys/<name> "
+             "type=ecdsa-p256) and a token whose policy may read it and sign with it.",
+             "Enter Vault's address and the token here, and give the key as syft: --key "
+             "hashivault://<name>.")),
+)})
+
+# The person's AWS account, which GuardDog's scan of an S3 path (package: <ecosystem>
+# s3://bucket/key) downloads the objects with, as its CLI does on boto3's own variables
+# (adapters/guarddog_adapter): the bucket's S3 hosts and STS in its region, for that run alone.
+ACCOUNTS.update({a.id: a for a in (
+    Account("aws", "AWS (S3)",
+            "GuardDog scans the packages in your S3 bucket (s3://) on your AWS credentials.",
+            (Field("AWS_ACCESS_KEY_ID", "AWS access key ID", secret=False),
+             Field("AWS_SECRET_ACCESS_KEY", "AWS secret access key"),
+             Field("AWS_SESSION_TOKEN", "AWS session token (temporary credentials only)",
+                   required=False),
+             Field("AWS_REGION", "The bucket's region, when not us-east-1", secret=False,
+                   required=False, also=("AWS_DEFAULT_REGION",)),
+             Field("AWS_ENDPOINT_URL", "An S3-compatible server's address, when not AWS "
+                   "(MinIO, Cloudflare R2: https://host[:port])", secret=False,
+                   required=False)),
+            "https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html",
+            ("Create an access key for an IAM user or role that may read the bucket "
+             "(s3:GetObject, s3:ListBucket).",
+             "Enter it here, with the bucket's region when it is not us-east-1, or your "
+             "S3-compatible server's address, its own access key and its region (MinIO: "
+             "us-east-1; Cloudflare R2: auto)."),
+            billed=True),
+)})
+
+# The person's Microsoft accounts promptfoo reads test cases from (adapters/promptfoo_adapter:
+# its testCaseReader's sharepoint.com and az:// sources), each under the variables promptfoo
+# reads: SharePoint as their Microsoft Entra app, signed in with its certificate
+# (src/microsoftSharepoint.ts: MSAL's client credentials at login.microsoftonline.com, then
+# the site's REST API); Azure Blob Storage on its connection string (src/util/azureBlob.ts:
+# BlobServiceClient.fromConnectionString), or as an Entra app with a client secret (its
+# DefaultAzureCredential's EnvironmentCredential). Each one's hosts for that run alone.
+ACCOUNTS.update({a.id: a for a in (
+    Account("sharepoint", "SharePoint (an Entra app's certificate)",
+            "promptfoo loads test cases from CSV files on your SharePoint site, signed in as "
+            "your Microsoft Entra app with its certificate.",
+            (Field("SHAREPOINT_BASE_URL", "Your SharePoint site's address "
+                   "(https://yourcompany.sharepoint.com)", secret=False),
+             Field("SHAREPOINT_TENANT_ID", "Tenant (directory) ID", secret=False),
+             Field("SHAREPOINT_CLIENT_ID", "Application (client) ID", secret=False),
+             Field("SHAREPOINT_CERT_PATH", "The app's certificate with its private key (one PEM "
+                   "file: -----BEGIN PRIVATE KEY----- and -----BEGIN CERTIFICATE-----)",
+                   file=True)),
+            "https://learn.microsoft.com/en-us/sharepoint/dev/solution-guidance/"
+            "security-apponly-azuread",
+            ("Register an app in Microsoft Entra ID, give it SharePoint's Sites.Read.All "
+             "application permission (admin consent), and upload its certificate.",
+             "Enter your site's address, the tenant and client IDs, and paste the PEM file with "
+             "the certificate and its private key.")),
+    Account("azure-storage", "Azure Blob Storage",
+            "promptfoo loads test cases from blobs in your Azure Storage account "
+            "(az://<account>/<container>/<blob>) on its connection string.",
+            (Field("AZURE_STORAGE_CONNECTION_STRING", "Its connection string (with the "
+                   "account key, or a shared access signature)"),),
+            "https://learn.microsoft.com/en-us/azure/storage/common/"
+            "storage-configure-connection-string",
+            ("In the Azure portal, open the storage account's Access keys (or make a shared "
+             "access signature with read access) and copy its connection string.",
+             "Paste it here.")),
+    Account("azure-app", "Microsoft Entra app (client secret)",
+            "promptfoo loads test cases from Azure Blob Storage as your Microsoft Entra app.",
+            (Field("AZURE_TENANT_ID", "Tenant (directory) ID", secret=False),
+             Field("AZURE_CLIENT_ID", "Application (client) ID", secret=False),
+             Field("AZURE_CLIENT_SECRET", "Client secret")),
+            "https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-register-app",
+            ("Register an app in Microsoft Entra ID, give it the Storage Blob Data Reader role "
+             "on the storage account, and make a client secret.",
+             "Enter its tenant ID, client ID and the secret here.")),
+)})
+
+# Google's Custom Search JSON API on the person's own key and search engine, which Paper2All's
+# poster (Paper2Poster's logo search, --use_google_search) reads from its own variables
+# (adapters/paper2all_adapter); without it, it searches DuckDuckGo's images.
+ACCOUNTS.update({a.id: a for a in (
+    Account("google-custom-search", "Google Custom Search",
+            "Paper2All's poster finds institution and conference logos with Google's Custom "
+            "Search on your key.",
+            (Field("GOOGLE_SEARCH_API_KEY", "Custom Search API key"),
+             Field("GOOGLE_SEARCH_ENGINE_ID", "Search engine ID (cx)", secret=False)),
+            "https://developers.google.com/custom-search/v1/overview",
+            ("Create an API key with the Custom Search API enabled, and a Programmable Search "
+             "Engine that searches the whole web, with image search on.",
+             "Enter the key and the search engine's ID (cx) here."),
+            billed=True),
+)})

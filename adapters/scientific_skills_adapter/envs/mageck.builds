@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/mageck.builds
+# Purpose: MAGeCK 0.5.9.5, which its project publishes only as a source archive on SourceForge (the sha256 references/runtime.md records, b06a1803...), built in the install's jail with no network on the pinned Zig (harness.entries.py_source_build): its setup.py runs `make` (the installation's GNU Make, build_path) to compile RRA and mageckGSEA with g++ (Zig's), which its wheel installs beside `mageck` in the environment's bin/; its build requirements in mageck-build.lock.
+# Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments mageck).
+https://downloads.sourceforge.net/project/mageck/0.5/mageck-0.5.9.5.tar.gz --hash=sha256:b06a18036da63959cd7751911a46727aefe2fb1d8dd79d95043c3e3bdaf1d93a

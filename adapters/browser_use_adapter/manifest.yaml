@@ -4,6 +4,22 @@
 # pinned Chrome Headless Shell in a jail of its own, which it reaches only through Haskap's
 # browser relay (harness.runtime.browser_relay): every page it opens is checked, counted and
 # recorded, and logins, payments and purchases stop for the person's approval.
+#
+# Its CLI (`browser-use`, entry point cli) runs the person's Python in the same browser, piped
+# on its stdin as `browser-use <<'PY'` does, or one of its own commands; 1.0.5 has no task
+# mode (`-p`: its agent runs are the library's, entry point browse) and no terminal UI
+# (browser-use-tui is an alias of the same CLI). Its MCP server (`browser-use --cli-mcp`,
+# shim/haskap_browser_use_mcp.py, runner.MCP_SERVER) serves its browser tools over stdio on the
+# same relay, calling no model; Haskap gives a host agent MCP servers only from a skill pack's
+# pack.mcp, so a host is given it once a skill pack lends it. A task line "profile: <name>"
+# keeps its browser's profile (its user_data_dir) across runs in the home Haskap keeps for it.
+# Browser Use Cloud on the person's own account (browser-use-cloud, its API key): its CLI's
+# sign-in (`login`, checked against its API), sign-in status and sign-out, and its feedback to
+# the Browser Use team (`feedback`, sent only after the person says yes to exactly what it
+# sends). Its cloud browsers on that account (a task line browser: cloud, with its cloud
+# options; or start_remote_daemon() in its CLI's Python), reached through its way out by the
+# account's host pattern for that run alone (adapters/browser_use_adapter/runner.py
+# CLOUD_PATTERNS): their pages are Browser Use's browser's, not Haskap's relay's.
 schema: 1
 id: browser-use
 name: browser-use
@@ -38,9 +54,12 @@ entry_points:
     summary: Does the task on the websites it names, in a headless browser, and answers with what it found or did.
     argv: [python, -m, haskap_browser_use_run]
     inputs:
-      # What to do on which website, optionally after a first line "steps: N" (its model
-      # turns, 25 by default).
+      # What to do on which website, optionally after first lines "steps: N" (its model
+      # turns, 25 by default) and its own options ("mode: ultrafast", "reasoning: high",
+      # "judge: off", "allowed-domains: example.com"...: adapters/browser_use_adapter/runner.py).
       - {name: task, kind: task}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # Its answer: what it found or did.
       - {name: answer, kind: document, glob: result.md}
@@ -48,6 +67,30 @@ entry_points:
       - {name: record, kind: data, glob: run.json}
       # What its browser downloaded (handed on by the run from the browser's own folder).
       - {name: downloads, kind: data, glob: "downloads/*", required: false}
+      # What it wrote in its own workspace (its Python's files).
+      - {name: files, kind: data, glob: "files/**/*", required: false}
+    timeout_s: 1800
+  - id: cli
+    summary: >-
+      Runs your Python in its browser with browser-use's own CLI, as `browser-use <<'PY'`
+      does (its browser-harness helpers pre-imported), or one of its own commands; no model.
+    argv: [python, -m, haskap_browser_use_cli]
+    model: false
+    inputs:
+      # The Python to run (the whole task, or its ```python block), optionally after a first
+      # line "profile: <name>"; or a first line "command: <its arguments>" (--doctor,
+      # --version, --help, skill show, login, auth status, logout, feedback "..."; the
+      # lines after a feedback command its message): adapters/browser_use_adapter/runner.py.
+      - {name: task, kind: task}
+      - {name: library, kind: files, required: false}
+    outputs:
+      # What it printed (its stdout and stderr).
+      - {name: output, kind: document, glob: output.txt}
+      # Its feedback's question to the person: what it would send and their answer.
+      - {name: feedback, kind: data, glob: feedback.json, required: false}
+      - {name: downloads, kind: data, glob: "downloads/*", required: false}
+      # What its Python wrote in its working directory (its screenshots among them).
+      - {name: files, kind: data, glob: "files/**/*", required: false}
     timeout_s: 1800
 models:
   # Its OpenAI-compatible client (ChatOpenAI with a base_url: Chat Completions) at the proxy
@@ -71,12 +114,26 @@ network:
   # Its own search() (Agent(web_search=True)), answered by Haskap's search service: each
   # search recorded and held to the run's search limit.
   search: haskap
+  # Its CLI's Browser Use Cloud commands, each run reaching only the host it needs, on 443
+  # through its way out, recorded (LaunchPlan.hosts): its sign-in Browser Use Cloud's API
+  # (api.browser-use.com), its feedback its usage-stats service (eu.i.posthog.com) once the
+  # person says yes; every other run reaches neither.
+  input_hosts: true
+# The person's own Browser Use Cloud account (harness.entries.accounts), its key given only to
+# its CLI's sign-in (piped on its stdin) and sign-in status.
+accounts: [browser-use-cloud]
+account_use:
+  browser-use-cloud: {why: "Sign its CLI in to Browser Use Cloud (browser-use login) and run its cloud browsers (browser: cloud), on your API key."}
 sandbox:
   workspace: none
   # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay).
   # Its browser is the one Haskap pins for its relay on every platform (config/toolchains.yaml
   # relay_browser), installed with it.
   needs: [browser]
+  # Its kept browser profiles (a task's "profile: <name>": its user_data_dir), one folder
+  # each under browser-profiles/ in the home Haskap keeps for it, given to its browser's own
+  # jail by the relay, never to the entry's (harness.entries.homes).
+  home: true
 compute:
   local: true
   machine: true
@@ -101,8 +158,10 @@ risk:
   tier: R2
   reasons:
     - "Acts on public websites: reads pages, clicks, types and fills forms in a headless browser. Every page it opens must be at a public address, counts against the run's page-visit limit and is recorded."
-    - "A login, a payment or a purchase is stopped before it happens and waits for your approval, every time, whatever your approval mode."
+    - "A login, a payment or a purchase is stopped before it happens and waits for your approval, every time, whatever your approval mode, in Haskap's browser."
+    - "With browser: cloud (or start_remote_daemon() in its CLI) it runs a Browser Use Cloud browser on your account, billed to it: its pages are opened on Browser Use's servers, which Haskap's relay neither checks nor counts, nor holds a login or payment on; Haskap records each connection to Browser Use."
     - "Runs the Python its model writes, unchecked inside the sandbox; every program a cell starts is checked at the kernel first. The browser runs in a jail of its own, reached only through Haskap's relay."
+    - "Its CLI's feedback command sends your message to the Browser Use team only after you say yes to exactly what it sends; its sign-in checks your Browser Use Cloud key with Browser Use's API."
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. Its steps (max_steps), unless the task's first line says others.
 limits:

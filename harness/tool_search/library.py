@@ -146,7 +146,7 @@ def from_source(e, root: Path) -> list[dict] | None:
         src = found.source_dir if found is not None else None
         if src is None or not src.is_dir() or upstream.missing_source(src):
             return None
-        files = [src / s.path / "SKILL.md" for s in e.manifest.pack.skills]
+        files = [src / s.path / "SKILL.md" for s in e.manifest.pack.skills if not s.source]
     else:
         if not e.source_dir.is_dir() or upstream.missing_source(e.source_dir):
             return None
@@ -188,8 +188,9 @@ def skills(base: Path | None = None, lines: dict | None = None,
             continue
         # Only the skills the pack's manifest offers (pack.skills): a skill it leaves out (one
         # that needs the network, an account or the pack's own commands) is never searched.
-        offered_names = {sk.name for sk in m.pack.skills}
-        offered_paths = {sk.path.strip("/") for sk in m.pack.skills}
+        # (One it offers from a companion's source is searched as that entry's own.)
+        offered_names = {sk.name for sk in m.pack.skills if not sk.source}
+        offered_paths = {sk.path.strip("/") for sk in m.pack.skills if not sk.source}
         facts = areas.facts(m)
         outside = facts["area"] != areas.MAIN
         for row in (known.get(entry_id) or {}).get("skills") or []:

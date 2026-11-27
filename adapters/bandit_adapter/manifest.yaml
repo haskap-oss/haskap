@@ -28,7 +28,7 @@ source:
   path: catalog_upstream/bandit
 install:
   method: pip-venv
-  # Its dependencies with its sarif extra (requirements.in says how): 12 wheels.
+  # Its dependencies with its sarif and baseline extras (requirements.in says how): 15 wheels.
   lockfile: requirements.lock
   python: "3.12"
   source_use: path
@@ -36,12 +36,39 @@ entry_points:
   - id: scan
     summary: Checks every Python file of the working copy with all of Bandit's plugins.
     argv: [python, -m, bandit]
+    inputs:
+      # Optional: "bandit: <its options>" lines (-t B602, -s B101, --severity-level medium,
+      # -c pyproject.toml, -b baseline.json, --msg-template...), and a "formats:" line for its
+      # other reports.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
-      # SARIF 2.1.0, by Bandit's own formatter (checked by the runner).
+      # SARIF 2.1.0, by Bandit's own formatter (checked by the runner); with a baseline, only
+      # the issues it does not list.
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (csv, custom, html, json, screen,
+      # txt, xml, yaml), each its own run.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
     timeout_s: 3600
     # It can act as a check of a result or the working copy; its findings decide it.
     check: {findings: findings}
+  - id: baseline
+    summary: >-
+      Reports only the security findings the working copy's last commit adds to its parent's
+      (bandit-baseline, on a clone of the working copy).
+    argv: [python, -m, bandit.cli.baseline]
+    inputs:
+      # Optional: "bandit: <its options>" lines (-ll, -s B101...), passed on to Bandit, and a
+      # "formats:" line for its txt and html reports.
+      - {name: task, kind: task, required: false}
+    outputs:
+      # SARIF 2.1.0, by Bandit's own formatter: the last commit's issues its baseline report
+      # lists as new.
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # bandit-baseline's own reports (json always; txt and html as formats: asks).
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 3600
 models:
   protocol: none
   connections:

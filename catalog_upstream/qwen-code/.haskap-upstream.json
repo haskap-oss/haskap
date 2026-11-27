@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/QwenLM/qwen-code.git",
+  "commit": "f42fe0f3251172c1174d00382ece522eafb3c6c2",
+  "tag": "v0.27.2",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-26",
+  "tree_sha256": "f3c2d396e3cbc13add56b7fc3560648b5597bfbf1b4055c20dfeaa76f8556b8c"
+}

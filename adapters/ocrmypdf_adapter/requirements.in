@@ -5,6 +5,12 @@
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-10 \
 #     --no-emit-package ocrmypdf requirements.in -o requirements.lock
 #   Each at the newest release on PyPI the day after v17.14.1 (2026-11-09), within its bounds.
-#   PDF pages are drawn by pypdfium2 (its documented renderer without Ghostscript).
+#   PDF pages are drawn by pypdfium2 (its default renderer; Ghostscript on request). With its
+#   rapidocr extra (RapidOCR and ONNX Runtime: the OCR engine "engine: rapidocr" picks) and
+#   its heic extra (pillow-heif: HEIC/HEIF photos as input; its wheel bundles libheif and the
+#   GPL-2.0 x265 encoder, which upstream makes opt-in for that reason, loaded by OCRmyPDF's
+#   process only to read such a photo). Its watcher and webservice extras are for programs
+#   outside its command line (a folder watcher and a Streamlit page in its repository's misc/,
+#   not in its package) and are not installed.
 # Used by: maintainers, when the pin moves.
-ocrmypdf==17.14.1
+ocrmypdf[rapidocr,heic]==17.14.1

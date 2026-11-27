@@ -280,7 +280,9 @@ def works_on_options(m, p, project: dict | None) -> list[dict]:
         out.append({"id": "documents", "name": "Documents you attach",
                     "text": "Copied into its working folder; your files are never changed.",
                     "available": True, "why": ""})
-    if m.sandbox.workspace != "none":
+    from harness.entries.manifest import workspace_of
+
+    if workspace_of(m, p) != "none":
         out.append({"id": "project", "name": (f"Your project ({project['name']})" if project
                                                else "Your project"),
                     "text": ("It works on a copy. A change it makes is put on a branch of your "
@@ -289,7 +291,7 @@ def works_on_options(m, p, project: dict | None) -> list[dict]:
                     "available": project is not None,
                     "why": "" if project else "Choose a project first (the project picker at "
                                               "the top)."})
-    if not _code(p) or m.sandbox.workspace == "none":
+    if not _code(p) or workspace_of(m, p) == "none":
         out.append({"id": "nothing", "name": "Nothing else", "available": True, "why": "",
                     "text": "Only your task: it works in an empty folder of its own."})
     return out
@@ -948,6 +950,9 @@ def event_words(r: dict, calls_model: bool = True) -> str:
         if c == "browser_approval":
             return (f"Its browser was stopped before {_ACTION_WORDS.get(str(r.get('action')), 'an action')}"
                     f" on {str(r.get('url') or '')[:300]}; it waits for your approval.")
+        if c == "presigned_left" and r.get("reason"):
+            # A presigned URL it wrote on a machine, not signed again here: already in words.
+            return str(r.get("reason"))[:800]
         if c == "model_cache" and r.get("reason"):
             # Its model cache: what was checked, deleted and recorded, already in words.
             return str(r.get("reason"))[:800]
@@ -1034,6 +1039,13 @@ def _previews(folder: Path) -> list[dict]:
     from harness.ui import previews
 
     return previews.of_run(folder)
+
+
+# Returns: The ports the run's entries expose to this computer now (previews.exposed_of).
+def _exposed(folder: Path) -> list[dict]:
+    from harness.ui import previews
+
+    return previews.exposed_of(folder)
 
 
 # Returns: The run's images (harness.runtime.images.run_images): how many, what they cost and
@@ -1314,6 +1326,9 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "images": _run_images(folder),
            # Its entries' live previews: the servers listening in their jails now.
            "previews": _previews(folder) if st == "running" else [],
+           # The ports its entries expose to this computer now, for the person's own programs
+           # (ZAP's proxy for their browser: harness.ui.previews.exposed_of).
+           "exposed": _exposed(folder) if st == "running" else [],
            "browser": browser_of(folder),
            "browser_approval": browser_approval_of(folder) if st == "running" else None,
            # The questions its entry asked you and waits for the answers to (ask_person).

@@ -20,6 +20,27 @@
 #     the city or the person's repository; they are added after Haskap's own hooks in the
 #     wrapper's one --settings, with Haskap's meter hook (adapters/_shared/injail/
 #     meter_hook.py) on PostToolUse and Stop, so the city is held to its request bound.
+#     The city's own Claude settings (its .claude/settings.json, which Gas City merges over
+#     its defaults into every Claude Code session's settings, internal/hooks/hooks.go
+#     installClaude) are read by Haskap before the city starts (city_claude) and given to
+#     every session only through Haskap's controls: each of its hooks (of the events an
+#     orchestrator may add) after Gas City's own, run by Haskap's checked shell (its command
+#     line checked first, run confined and without the grant); its rules that only take away
+#     (permissions deny and ask) after Haskap's own, its allow rules where they allow nothing
+#     Haskap's controls do not already (host_agents.claude_allow_rules); the project MCP
+#     servers it approves (Gas City's own defaults approve all: enableAllProjectMcpServers,
+#     with enabledMcpjsonServers and disabledMcpjsonServers, as Claude Code decides), read at
+#     each session's start from the .mcp.json files Claude Code reads for its folder, each
+#     started by Haskap's checked server (checked, confined, without the grant, every program
+#     it starts checked at exec) or reached on this computer only
+#     (adapters/_shared/injail/claude_project_mcp.py); its other settings, Gas City's defaults
+#     under them, given under Haskap's own as host_agents.with_settings gives them (how a
+#     session looks and talks as they are, a status line's command by Haskap's checked shell,
+#     its env but what would change Haskap's controls; never its model, plugins, sign-in or
+#     sandbox settings, nor one that turns hooks off). What is not given is named in the run's
+#     outcome. The file is
+#     kept read-only to the whole jail (Gas City only reads it): a city without one is given
+#     Gas City's empty override, {}, so none can be added while it runs (seed_city_settings).
 #   * Codex on the ChatGPT plan (the plan's own client): Gas City drives Codex's terminal,
 #     whose "!command" escape runs a command with no hook through the login shell. Its
 #     wrapper is made ``interactive`` and the launch names Haskap's checked shell as the
@@ -28,14 +49,33 @@
 #     as in `codex exec` and by that shell. The terminal runs only in the city's work
 #     folders; its configuration file is read-only. On a machine the launch is refused
 #     (the checked shell is given only on this computer so far).
+#   * Codex's and GitHub Copilot CLI's terminals trust their folders themselves, so what each
+#     folder would load stays covered there (Codex's .codex, Copilot CLI's REPO_CONFIG): what
+#     the rig's one commit holds of it is read on Haskap's side (rig_files, sealed; the
+#     snapshot takes it from there too, as the working copy's .codex is covered in the jail),
+#     and each session in a worktree folder is given it by Haskap's session-start step through
+#     the controls a hosted Codex or Copilot CLI gets (project_from, project_for); the premade
+#     worktrees' checkout skips the covered paths (skip-worktree: the shim's premade_worktrees).
+#   * Gemini CLI, OpenCode, pi, GitHub Copilot CLI or Kimi CLI when a task names one: its
+#     terminal with its own adapter's controls, Gas City's own hooks for it from THIS adapter
+#     (read from Gas City's pinned source, run by the pinned gc), never from a session's
+#     folder. GitHub Copilot CLI runs as a standalone provider of the city's (no overlay in
+#     its sessions' folders), only in the city's work folders, each trusted with what would
+#     run unchecked covered; every command line it runs goes through Haskap's checked shell
+#     but its own user hooks'. Kimi CLI's sessions are its ACP server, Gas City's default
+#     transport for it (`kimi acp`, which takes none of Kimi CLI's options): Haskap's wrapper
+#     starts it with its terminal's controls (its configuration and Haskap's check, its agent
+#     file, its MCP servers, its grant guard) as every session's defaults.
 #   The Deacon, Boot and the dog pools of the pack are suspended, and the orders that would
 #   start more agent work or reach outside the city are skipped (Gas City's documented
 #   [[patches.agent]] suspended and [orders] skip). Its supervisor runs in the foreground in
 #   the jail (`gc supervisor run`), its state in the run's scratch (GC_HOME); nothing of it
 #   is installed as a service (a `systemctl` that refuses is first on its PATH).
 #   tmux, jq and lsof are the computer's own when it has all three, else the installation's
-#   pinned Ubuntu packages (unpacked when it was installed), each through a script that finds
-#   its pinned libraries. Telemetry of Gas City, beads and Dolt is off by their documented
+#   pinned Debian 13 packages (unpacked when it was installed; built for glibc 2.41, needing at
+#   most 2.39), each through a script that finds its pinned libraries. On a machine that is
+#   decided there, as each starts: the machine's own when it has all three, else the pinned
+#   ones, which the run ships there. Telemetry of Gas City, beads and Dolt is off by their documented
 #   switches; the jail's only way out is the run's anyway.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
@@ -121,9 +161,12 @@ def hooks(source: Path, gc: Path, meter: Path) -> dict:
 #   the jail must read for them: tmux, jq and lsof, the computer's own when it has all three,
 #   else the installation's pinned packages (install_dir/tools, unpacked when installed), each
 #   through a script that finds its pinned libraries; and a `systemctl` that refuses, so Gas
-#   City never installs a service of its own.
+#   City never installs a service of its own. On a machine (``compute`` "machine") the scripts
+#   decide there, as each tool starts: the machine's own when it has all three, else the
+#   pinned one (its tree is among the folders, so the run ships it).
 # Errors: ValueError when a tool is neither here nor pinned for this computer.
-def tools(install_dir: Path, scratch: Path) -> tuple[Path, tuple[Path, ...]]:
+def tools(install_dir: Path, scratch: Path,
+          compute: str = "local") -> tuple[Path, tuple[Path, ...]]:
     bin_dir = scratch / "tools-bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
     missing = [t for t in SYSTEM_TOOLS if not shutil.which(t, path="/usr/bin:/bin")]
@@ -133,19 +176,27 @@ def tools(install_dir: Path, scratch: Path) -> tuple[Path, tuple[Path, ...]]:
     host_agents.safe_write_program(bin_dir / "systemctl", (
         "#!/bin/sh\n# Gas City's supervisor runs in this sandbox only, never as a service.\n"
         "echo 'systemctl is not offered in this sandbox' >&2\nexit 1\n"))
-    if all(shutil.which(t, path="/usr/bin:/bin") for t in PINNED_TOOLS):
+    machine = compute == "machine"
+    if not machine and all(shutil.which(t, path="/usr/bin:/bin") for t in PINNED_TOOLS):
         return bin_dir, ()
     tree = install_dir / "tools"
     if not all((tree / "usr" / "bin" / t).is_file() for t in PINNED_TOOLS):
         raise ValueError("Gas City needs tmux, jq and lsof: install them (the tmux, jq and "
                          "lsof packages), or install the entry again for its pinned ones")
     lib = next((p.parent for p in tree.glob("usr/lib/*/libevent_core-*.so*")), tree / "usr/lib")
+    # On a machine: its own three when it has them all (as on this computer), found where this
+    # computer looks for them.
+    own = ("for d in /usr/bin /bin; do\n"
+           "  if " + " && ".join(f"[ -x $d/{x} ]" for x in PINNED_TOOLS) + "; then "
+           "exec \"$d/{t}\" \"$@\"; fi\ndone\n") if machine else ""
     for t in PINNED_TOOLS:
         # A program of its own, not a link: a link to an absolute path is refused when what
         # the city wrote is brought back from a machine.
         host_agents.safe_write_program(bin_dir / t, (
-            f"#!/bin/sh\n# The pinned {t}, with its pinned libraries.\n"
-            f"LD_LIBRARY_PATH={lib} exec {os.path.realpath(tree / 'usr' / 'bin' / t)} \"$@\"\n"))
+            f"#!/bin/sh\n# The pinned {t}, with its pinned libraries"
+            + (" (the machine's own when it has tmux, jq and lsof).\n" if machine else ".\n")
+            + own.replace("{t}", t)
+            + f"LD_LIBRARY_PATH={lib} exec {os.path.realpath(tree / 'usr' / 'bin' / t)} \"$@\"\n"))
     return bin_dir, (tree,)
 
 
@@ -163,15 +214,74 @@ def workdirs(city: Path) -> tuple[Path, ...]:
             *(gc_dir / "worktrees" / RIG / "polecats" / f"gastown.{n}" for n in POLECATS))
 
 
+# The paths of each of its Codex or GitHub Copilot CLI terminals' folders that Haskap covers
+# (read-only and empty: what the agent, trusting the folder, would load from it unchecked),
+# relative to the folder: never checked out in a premade worktree (the shim's
+# premade_worktrees), what they hold given by each session's start step instead.
+def covered(host: str) -> tuple[str, ...]:
+    if host == "codex":
+        return (".codex",)
+    if host == "copilot-cli":
+        from adapters.copilot_cli_adapter import runner as copilot
+
+        return tuple(copilot.REPO_CONFIG)
+    return ()
+
+
+# Returns: The city's worktree folders (the Refinery's, each polecat's: a worktree of the rig).
+def worktree_dirs(city: Path) -> tuple[Path, ...]:
+    return tuple(d for d in workdirs(city) if "worktrees" in d.parts)
+
+
+# Writes into ``dest`` the files under ``rels`` (relative paths) that the rig's one commit holds,
+# read on Haskap's side from the working copy ``workspace`` as the shim's snapshot commits it
+# (`git add -A` of a copy without its .git: what its .gitignore files leave), links not
+# followed. Returns: ``dest``.
+def rig_files(workspace: Path, rels, dest: Path) -> Path:
+    import subprocess
+    import tempfile
+
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    present = [r for r in rels if (Path(workspace) / r).exists()
+               and not (Path(workspace) / r).is_symlink()]
+    if not present:
+        return dest
+    with tempfile.TemporaryDirectory() as tmp:
+        env = {"PATH": "/usr/bin:/bin", "HOME": tmp, "XDG_CONFIG_HOME": tmp,
+               "GIT_CONFIG_NOSYSTEM": "1", "GIT_DIR": str(Path(tmp) / "git"),
+               "GIT_WORK_TREE": str(workspace)}
+        subprocess.run(["git", "init", "-q"], env=env, check=True, capture_output=True)
+        listed = subprocess.run(["git", "ls-files", "-z", "--others", "--exclude-standard",
+                                 "--", *present], env=env, check=True, capture_output=True,
+                                text=True).stdout.split("\0")
+    for rel in filter(None, listed):
+        steps = Path(rel).parts
+        if any((Path(workspace).joinpath(*steps[:n])).is_symlink()
+               for n in range(1, len(steps) + 1)):
+            continue
+        src = Path(workspace) / rel
+        if src.is_file():
+            (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, dest / rel)
+    return dest
+
+
 # Returns: Codex made ready for ``ctx`` as Gas City's terminal agent: its wrapper starts the
 #   terminal only where the jail's login shell is Haskap's checked shell (``login_shell``,
 #   which the launch names), only in the city's work folders (``workdirs``), and refuses its
-#   subcommands (adapters/_shared/host_agents.py).
+#   subcommands (adapters/_shared/host_agents.py). Its worktree folders' .codex (covered there)
+#   is read from the rig's commit on Haskap's side and given to each session there by its
+#   start step, through the controls hosted Codex gets (project_from, project_for).
 # Errors: ValueError when host_agents gives no checked shell (the terminal would run its
 #   "!command" escape with no check).
 def codex_terminal(ctx, bin_dir: Path):
-    hosted = host_agents.prepare(ctx, "codex", bin_dir, interactive=True,
-                                 workdirs=workdirs(city_dir(ctx)))
+    city = city_dir(ctx)
+    hosted = host_agents.prepare(
+        ctx, "codex", bin_dir, interactive=True, workdirs=workdirs(city),
+        project_from=rig_files(ctx.workspace, covered("codex"),
+                               ctx.scratch / "hosts" / "codex" / "rig-commit"),
+        project_for=worktree_dirs(city))
     if hosted.login_shell is None:
         raise ValueError("Gas City runs Codex's terminal, which Haskap offers only with its "
                          "checked shell as the login shell")
@@ -184,6 +294,219 @@ def codex_terminal(ctx, bin_dir: Path):
 def bounds(ctx) -> tuple[int, int]:
     n = request_bound(ctx) or request_limit.NO_LIMIT
     return n, PER_BEAD if ctx.request_limit == request_limit.RECOMMENDED else 0
+
+
+# The Gas City provider each host agent is run as.
+PROVIDERS = {"claude-code": "claude", "codex": "codex", "gemini-cli": "gemini",
+             "opencode": "opencode", "pi": "pi", "copilot-cli": "copilot", "kimi-cli": "kimi"}
+# Gas City's GitHub Copilot CLI hooks in its pinned source (the overlay it writes into each
+# session's folder as .github/hooks/gascity.json).
+COPILOT_HOOKS = Path("internal/bootstrap/packs/core/overlay/per-provider/copilot/.github/hooks/"
+                     "gascity.json")
+# The PATH its Copilot hook commands set first (folders of the session's own HOME), and how they
+# name gc: left out, and the pinned gc by its own path instead.
+_COPILOT_HOOK_PATH = 'export PATH="$PATH:$HOME/go/bin:$HOME/.local/bin" && '
+_COPILOT_HOOK_GC = '"${GC_BIN:-gc}" '
+# Gas City's Kimi CLI configuration in its pinned source (the overlay it writes into each
+# session's folder as .kimi/config.toml, which it names by --config-file: its hooks).
+KIMI_OVERLAY = Path("internal/bootstrap/packs/core/overlay/per-provider/kimi/.kimi/config.toml")
+# Gas City's own city-wide Claude settings (the city folder's .claude/, where it merges its
+# packs' settings): never covered for Copilot CLI's sessions, whose folders are below it (its
+# settings.json is Haskap's read-only one: seed_city_settings).
+CITY_CLAUDE_SETTINGS = ("settings.json", "settings.local.json")
+# The city's own Claude settings file, which Gas City reads first of its overrides
+# (internal/citylayout ClaudeSettings) and merges over its defaults.
+CITY_SETTINGS = Path(".claude") / "settings.json"
+# What Gas City is given when the city has none: an override that adds nothing.
+EMPTY_OVERRIDE = "{}\n"
+# The file in a run's scratch naming what of the city's Claude settings Haskap did not give.
+CITY_NOT_GIVEN = "city-claude-not-given.json"
+
+
+# Returns: The city's own Claude settings file for ``ctx``'s city, made ready before the jail
+#   starts: kept as it is when the city has one (a plain file), else Gas City's empty override
+#   written there; the adapter keeps it read-only to the whole jail.
+# Errors: ValueError when it is a link or not a file (Haskap could not keep it as it is).
+def seed_city_settings(ctx) -> Path:
+    path = city_dir(ctx) / CITY_SETTINGS
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        raise ValueError("the city's .claude/settings.json is not a plain file, so Haskap "
+                         "cannot keep it as it is")
+    if not path.exists():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(EMPTY_OVERRIDE, encoding="utf-8")
+    return path
+
+
+# The Claude settings that approve a project's .mcp.json servers (Claude Code's).
+PROJECT_MCP_KEYS = ("enableAllProjectMcpServers", "enabledMcpjsonServers",
+                    "disabledMcpjsonServers")
+# The permission settings Haskap gives (host_agents.with_permissions).
+CITY_PERMISSIONS = ("deny", "ask", "allow", "additionalDirectories",
+                    "disableBypassPermissionsMode")
+
+
+# Returns: The city's own Claude settings at ``path`` as Haskap gives them to each Claude Code
+#   session, over Gas City's defaults from its pinned source ``source`` (its TEMPLATE but its
+#   hooks, which Haskap gives itself: ``hooks``), each key the city sets replacing its default
+#   as Gas City merges them (overlay.MergeSettingsJSON): {"hooks": each of its hooks of an
+#   event an orchestrator may add (host_agents.EXTRA_HOOK_EVENTS) run by Haskap's checked shell
+#   ``shell`` (`shell -c '<its command>'`: checked first, run confined and without the grant),
+#   in Claude Code's form, its matcher and timeout kept; "permissions": its CITY_PERMISSIONS;
+#   "project_mcp": how its sessions' project MCP servers are approved ({"all", "enabled",
+#   "disabled"}), or None when none is; "settings": every other setting (host_agents
+#   .with_settings decides which it gives); "left": what is not given here, each said, for the
+#   person}.
+# Errors: ValueError when it is not a JSON object (Gas City itself refuses such a file).
+def city_claude(path: Path, shell: Path, source: Path | None = None) -> dict:
+    import shlex
+
+    try:
+        doc = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"the city's .claude/settings.json could not be read as JSON ({exc})") \
+            from exc
+    if not isinstance(doc, dict):
+        raise ValueError("the city's .claude/settings.json is not a JSON object")
+    base: dict = {}
+    if source is not None:
+        try:
+            base = json.loads((Path(source) / TEMPLATE).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Gas City's Claude settings template could not be read: {exc}") \
+                from exc
+    merged = {**{k: v for k, v in base.items() if k != "hooks"}, **doc}
+    hooks: dict = {}
+    left: list[str] = []
+    for event, entries in (doc.get("hooks") or {}).items():
+        if event not in host_agents.EXTRA_HOOK_EVENTS:
+            left.append(f"its {event} hooks (an orchestrator's hooks never decide a tool call)")
+            continue
+        for entry in entries or []:
+            # (Gas City wraps a bare hook into an entry of its own: overlay WithWrapBareHooks.)
+            items = entry.get("hooks") if isinstance(entry, dict) and "hooks" in entry \
+                else [entry]
+            kept = [{"type": "command",
+                     "command": f"{shlex.quote(str(shell))} -c {shlex.quote(str(h['command']))}",
+                     **({"timeout": int(h["timeout"])} if "timeout" in h else {})}
+                    for h in items or []
+                    if isinstance(h, dict) and h.get("type", "command") == "command"
+                    and isinstance(h.get("command"), str) and h["command"]]
+            left += [f"its {event} hook of type {h.get('type')!r} (only command hooks are run)"
+                     for h in items or [] if isinstance(h, dict)
+                     and h.get("type", "command") != "command"]
+            if kept:
+                hooks.setdefault(event, []).append(
+                    {"matcher": str((entry.get("matcher") if isinstance(entry, dict) else "")
+                                    or ""), "hooks": kept})
+    perms = merged.get("permissions") if isinstance(merged.get("permissions"), dict) else {}
+    permissions = {k: ([r for r in perms.get(k) or [] if isinstance(r, str) and r]
+                       if k != "disableBypassPermissionsMode" else perms[k])
+                   for k in CITY_PERMISSIONS if perms.get(k)}
+    if permissions.get("disableBypassPermissionsMode") not in (None, "disable"):
+        left.append("its disableBypassPermissionsMode (not \"disable\")")
+        permissions.pop("disableBypassPermissionsMode")
+    left += [f"its {k} permissions (Haskap's are kept)" for k in perms
+             if k not in CITY_PERMISSIONS]
+    lists = {k: [str(n) for n in merged.get(k) or [] if isinstance(n, str)]
+             for k in ("enabledMcpjsonServers", "disabledMcpjsonServers")}
+    every = merged.get("enableAllProjectMcpServers") is True
+    # (Whether it sets one: a session's own project settings then do not change it, as Claude
+    # Code keeps a flag setting's over a project's.)
+    told = isinstance(merged.get("enableAllProjectMcpServers"), bool)
+    project_mcp = ({"all": every, "enabled": lists["enabledMcpjsonServers"],
+                    "disabled": lists["disabledMcpjsonServers"],
+                    **({"all_set": True} if told else {})}
+                   if every or told or lists["enabledMcpjsonServers"] else None)
+    settings = {k: v for k, v in merged.items()
+                if k not in ("hooks", "permissions", *PROJECT_MCP_KEYS)}
+    return {"hooks": hooks, "permissions": permissions, "project_mcp": project_mcp,
+            "settings": settings, "left": left}
+# The folders of its HOME that Gas City's Kimi session-start script puts first on the PATH it
+# finds gc by: kept empty and read-only, so the pinned gc is the one it runs.
+KIMI_HOOK_PATH = ("go/bin", ".local/bin")
+
+
+# Returns: Gas City's GitHub Copilot CLI hooks from its pinned source (Copilot CLI's own form),
+#   each command's gc the pinned ``gc``'s own path and the PATH it sets first left out.
+# Errors: ValueError when its pinned source has no such hooks, or one does not run gc.
+def copilot_hooks(source: Path, gc: Path) -> dict:
+    import shlex
+
+    try:
+        doc = json.loads((source / COPILOT_HOOKS).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Gas City's pinned source has no Copilot CLI hooks ({exc})") from exc
+    out: dict = {}
+    for event, entries in (doc.get("hooks") or {}).items():
+        for h in entries or []:
+            line = str(h.get("bash") or "").replace(_COPILOT_HOOK_PATH, "", 1)
+            if not line.startswith(_COPILOT_HOOK_GC):
+                raise ValueError(f"a Gas City Copilot CLI hook does not run gc: {h.get('bash')!r}")
+            line = shlex.quote(str(gc)) + " " + line[len(_COPILOT_HOOK_GC):]
+            out.setdefault(event, []).append(
+                {"type": "command", "bash": line,
+                 **({"timeoutSec": int(h["timeoutSec"])} if "timeoutSec" in h else {})})
+    return out
+
+
+# Returns: Gas City's Kimi CLI hooks from its pinned source (Kimi CLI's own form), each running
+#   its script from the pinned source (read-only) by the system's Python, the pinned gc's folder
+#   first on its PATH.
+# Errors: ValueError when its pinned source has no such hooks, or one is not a script of it.
+def kimi_hooks(source: Path, gc: Path) -> list:
+    import shlex
+    import tomllib
+
+    try:
+        doc = tomllib.loads((source / KIMI_OVERLAY).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Gas City's pinned source has no Kimi CLI hooks ({exc})") from exc
+    out = []
+    for h in doc.get("hooks") or []:
+        m = re.fullmatch(r"python3 (\.kimi/hooks/[A-Za-z0-9_.-]+\.py)", str(h.get("command")))
+        script = (source / KIMI_OVERLAY).parent.parent / m.group(1) if m else None
+        if script is None or not script.is_file():
+            raise ValueError(f"a Gas City Kimi CLI hook is not a script of its own: "
+                             f"{h.get('command')!r}")
+        out.append({"event": str(h.get("event")),
+                    "command": (f'PATH={shlex.quote(str(gc.parent))}:"$PATH" /usr/bin/python3 -I '
+                                f"{shlex.quote(str(script))}"),
+                    **({"matcher": str(h["matcher"])} if "matcher" in h else {}),
+                    **({"timeout": int(h["timeout"])} if "timeout" in h else {})})
+    return out
+# Gas City's pi extension (its hooks) in its pinned source.
+PI_HOOKS = Path("internal/bootstrap/packs/core/overlay/per-provider/pi/.pi/extensions/"
+                "gc-hooks.js")
+# Gas City's Gemini settings in its pinned source (the overlay it writes into each session's
+# folder: its hooks).
+GEMINI_OVERLAY = Path("internal/bootstrap/packs/core/overlay/per-provider/gemini/.gemini/"
+                      "settings.json")
+
+
+# Returns: (Gas City's Gemini hooks from its pinned source, each command's `gc` the pinned
+#   ``gc``'s own path; the commands as Gas City writes them into each session's folder).
+# Errors: ValueError when its pinned source has no such settings.
+def gemini_hooks(source: Path, gc: Path) -> tuple[dict, tuple[str, ...]]:
+    try:
+        doc = json.loads((source / GEMINI_OVERLAY).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"Gas City's pinned source has no Gemini hooks ({exc})") from exc
+    added, written = {}, []
+    for event, entries in (doc.get("hooks") or {}).items():
+        out = []
+        for e in entries:
+            hooks = []
+            for h in e.get("hooks") or []:
+                cmd = str(h.get("command") or "")
+                written.append(cmd)
+                if cmd.startswith("gc "):
+                    cmd = f"{gc} {cmd[3:]}"
+                hooks.append({"type": "command", "command": cmd,
+                              **({"timeout": h["timeout"]} if "timeout" in h else {})})
+            out.append({"matcher": str(e.get("matcher") or ""), "hooks": hooks})
+        added[event] = out
+    return added, tuple(dict.fromkeys(written))
 
 
 class _Runner:
@@ -199,6 +522,11 @@ class _Runner:
             raise ValueError("Gas City needs a task")
         if not Path(task).read_text(encoding="utf-8").strip():
             raise ValueError("the task is empty")
+        # (Its agents' trust lines are Haskap's to read for each session's own folder, never
+        # the Mayor's prompt: the task without them.)
+        from adapters._shared import agent_project
+
+        task = agent_project.orchestrator_task(task, ctx.scratch)
         host = host_agents.choose(ctx, ctx.entry.manifest.agents)
         gc = ctx.install_dir / ctx.entry.manifest.install.program
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
@@ -208,14 +536,84 @@ class _Runner:
 
         meter = Path(meter_service.SOCKET_INSIDE)
         bin_dir = ctx.scratch / "bin"
+        # The city's own Claude settings, which Gas City merges into its Claude Code
+        # sessions' settings: read by Haskap now, read-only to the whole jail.
+        city_settings = seed_city_settings(ctx)
+        extra: list[Path] = []
         if host == "codex":
             hosted = codex_terminal(ctx, bin_dir)
+        elif host == "gemini-cli":
+            # Gemini CLI in a pane, interactively, with its adapter's controls; Gas City's own
+            # Gemini hooks (its prime at session start and before compression, its nudge and
+            # mail on each turn) from THIS adapter, read from Gas City's pinned source and run
+            # by the pinned gc's own path, and the copies Gas City writes into each session's
+            # folder turned off, so each runs once and none from a session's folder runs.
+            added, written = gemini_hooks(ctx.entry.source_dir, gc)
+            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True, hooks=added,
+                                         disable_hooks=written)
+        elif host == "copilot-cli":
+            # GitHub Copilot CLI's terminal in a pane, interactively, with its adapter's controls,
+            # only in the city's work folders, each trusted (it asks nothing) with what a trusted
+            # folder would load that runs unchecked covered; every command line it runs (its
+            # tool's, a project's hooks', its "!" lines) through Haskap's checked shell; Gas
+            # City's own Copilot hooks from THIS adapter, read from its pinned source and run by
+            # the pinned gc's path, as its user hooks (its sessions are a standalone provider of
+            # the city's, so none is written into a session's folder).
+            # Its worktree folders' configuration (covered there) is read from the rig's commit
+            # on Haskap's side and given to each session there by its start step, through the
+            # controls hosted Copilot CLI gets (project_from, project_for).
+            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
+                                         hooks=copilot_hooks(ctx.entry.source_dir, gc),
+                                         workdirs=workdirs(city_dir(ctx)),
+                                         not_covered=tuple(city_dir(ctx) / ".claude" / n for n in
+                                                           CITY_CLAUDE_SETTINGS),
+                                         project_from=rig_files(
+                                             ctx.workspace, covered(host),
+                                             ctx.scratch / "hosts" / host / "rig-commit"),
+                                         project_for=worktree_dirs(city_dir(ctx)))
+        elif host == "kimi-cli":
+            # Kimi CLI with its adapter's controls (its Shell tool checked by its PreToolUse
+            # hook), as Gas City's ACP server by default (Haskap's wrapper starts `kimi acp` with
+            # them as its sessions' defaults), or its terminal in a pane (its shell mode's lines
+            # through Haskap's checked shell); Gas City's own Kimi hooks from THIS adapter, read
+            # from its pinned source, in Haskap's configuration (Gas City's --config-file naming
+            # the copy it writes into a session's folder is dropped, so that copy is never read).
+            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
+                                         hooks=kimi_hooks(ctx.entry.source_dir, gc))
+        elif host in ("opencode", "pi"):
+            # OpenCode's or pi's terminal in a pane, interactively, with its adapter's controls
+            # (every shell it starts, its "!" mode's too, checked by Haskap's plugin or
+            # extension); for pi, Gas City's own hooks extension from its pinned source, read
+            # only, in place of the copy it writes into each session's folder (its -e dropped).
+            ext = ctx.entry.source_dir / PI_HOOKS if host == "pi" else None
+            if ext is not None and not ext.is_file():
+                raise ValueError("Gas City's pinned source has no pi hooks extension")
+            hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
+                                         extensions=(ext,) if ext is not None else ())
         else:
             # Every session (the Mayor's, the Witness's, the Refinery's and each polecat's)
-            # on the run's own model, pinned.
+            # on the run's own model, pinned; the city's own Claude settings given through
+            # Haskap's controls (city_claude): its hooks after Gas City's, each by Haskap's
+            # checked shell, its deny and ask rules after Haskap's, its allow rules that allow
+            # nothing more, the project MCP servers it approves through Haskap's checked
+            # server, its other settings over Gas City's defaults as host_agents gives them.
+            hook_shell = host_agents.write_checked_shell(ctx.scratch / "city-hook-shell")
+            extra = [hook_shell.parent]
+            city = city_claude(city_settings, hook_shell, ctx.entry.source_dir)
+            added = hooks(ctx.entry.source_dir, gc, meter)
+            for event, entries in city["hooks"].items():
+                added[event] = [*added.get(event, []), *entries]
             hosted = host_agents.prepare(ctx, host, bin_dir, interactive=True,
-                                         hooks=hooks(ctx.entry.source_dir, gc, meter),
-                                         pin_model=bare)
+                                         hooks=added, pin_model=bare,
+                                         permissions=city["permissions"] or None,
+                                         settings=city["settings"] or None,
+                                         project_mcp=city["project_mcp"],
+                                         # (The Mayor's session, in the city folder, would read
+                                         # them again as its project's.)
+                                         own_settings=(city_settings,))
+            # What of them is not given, named in the run's outcome (interpret).
+            (ctx.scratch / CITY_NOT_GIVEN).write_text(json.dumps(
+                [*city["left"], *hosted.withheld]), encoding="utf-8")
             config = hosted.env.get("CLAUDE_CONFIG_DIR")
             if ctx.connection != "claude_sub" and config:
                 # A fresh Claude Code configuration (never the person's): an interactive
@@ -229,10 +627,11 @@ class _Runner:
         agent_home = Path(hosted.env.get("HOME") or ctx.scratch / "home")
         agent_home.mkdir(parents=True, exist_ok=True)
         (agent_home / ".gitconfig").write_text(GITCONFIG, encoding="utf-8")
-        tool_bin, tool_ro = tools(ctx.install_dir, ctx.scratch)
+        tool_bin, tool_ro = tools(ctx.install_dir, ctx.scratch,
+                                  getattr(ctx, "compute", "local"))
         work = city_dir(ctx).parent
         tests = ctx.inputs.get("tests")
-        provider = "codex" if host == "codex" else "claude"
+        provider = PROVIDERS[host]
         argv = ["/usr/bin/python3", "-I", str(SHIM), "--task", str(task),
                 "--workspace", str(ctx.workspace), "--work", str(work),
                 "--out", str(ctx.outputs_dir), "--meter", str(meter),
@@ -241,8 +640,14 @@ class _Runner:
                 "--min-bound", str(least),
                 "--timeout", str(max(60, ctx.entry_point.timeout_s - 180)),
                 *(["--codex-home", hosted.env["CODEX_HOME"]] if host == "codex" else []),
-                *(x for d in workdirs(city_dir(ctx)) if host == "codex" and "worktrees" in d.parts
+                *(x for d in workdirs(city_dir(ctx))
+                  if host in ("codex", "copilot-cli") and "worktrees" in d.parts
                   for x in ("--worktree", str(d))),
+                *(x for c in covered(host) for x in ("--covered", c)),
+                # (What of them the rig's commit holds, read on Haskap's side: the working
+                # copy's own are covered in the jail too, Codex's .codex.)
+                *(["--rig-files", str(ctx.scratch / "hosts" / host / "rig-commit")]
+                  if covered(host) else []),
                 *(["--tests", str(tests)] if tests is not None else [])]
         path = [hosted.bin_dir, tool_bin, gc.parent, ctx.install_dir / "beads",
                 ctx.install_dir / "dolt" / "bin"]
@@ -269,22 +674,37 @@ class _Runner:
             # Haskap's in-jail helpers (the check of a test command), bound read-only.
             "HASKAP_SHARED": str(SHARED),
         }
+        # (Kimi CLI's Gas City hooks are scripts of its pinned source, read-only.)
+        hook_ro = ((ctx.entry.source_dir / KIMI_OVERLAY).parent,) if host == "kimi-cli" else ()
         ro = [Path(task), *((Path(tests),) if tests is not None else ()), ctx.install_dir,
-              HERE / "shim", SHARED, *tool_ro, *hosted.ro]
+              HERE / "shim", SHARED, *tool_ro, *hosted.ro, *hook_ro]
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch,
               *(p for p in hosted.rw if p not in (ctx.workspace, ctx.outputs_dir))]
         # Codex's terminal: Haskap's checked shell as the jail's login shell.
         login = hosted.login_shell if host == "codex" else None
+        # Kimi CLI's: the folders of its HOME its Gas City hook finds gc in first, empty.
+        kimi_path = tuple(agent_home / d for d in KIMI_HOOK_PATH) if host == "kimi-cli" else ()
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.scratch,
                           ro=tuple(dict.fromkeys(ro)), rw=tuple(dict.fromkeys(rw)),
                           # Its agents' wrapper, the tool programs Haskap wrote and the pinned
                           # tools they start are read-only to the city and every session in it.
-                          hidden=hosted.hidden,
-                          sealed=(*hosted.sealed, hosted.bin_dir, tool_bin, *tool_ro),
+                          hidden=(*hosted.hidden, *kimi_path),
+                          sealed=(*hosted.sealed, hosted.bin_dir, tool_bin, *tool_ro,
+                                  city_settings, *extra),
                           # The most requests the whole city may make, counted by Haskap: its
                           # own program stops it sooner, at its bound for the beads filed.
                           meter_bound=max(least, per_bead * MAX_BEADS),
-                          login_shell=login)
+                          login_shell=login,
+                          # Its agents' names for the run's model, and whether they speak
+                          # Gemini's API (Gemini CLI's sessions).
+                          model_names=dict(hosted.model_names),
+                          gemini_client=hosted.gemini_client,
+                          plan_rehosted=hosted.rehosted,
+                          # The city's project MCP servers (Claude Code's sessions), marked by
+                          # Haskap's checked server: every program they start checked at exec.
+                          exec_check_marked=hosted.exec_check_marked,
+                          # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
+                          hosts=hosted.hosts)
 
     # Returns: Completed when every bead was done and their merged change is in the working
     #   copy; failed with the program's reason otherwise.
@@ -294,12 +714,38 @@ class _Runner:
         said = (f"{len(beads)} beads, {len(rec.get('merged') or [])} commits merged, "
                 f"{len(rec.get('changed') or [])} files changed, "
                 f"{rec.get('requests', 0)} model requests")
+        left = not_given(ctx.scratch) + host_agents.not_given_said(
+            ctx.scratch, hosts=host_agents.SESSION_HOSTS)
         if returncode == 0 and not problems and rec.get("ok"):
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Gas City's polecats collaborated: {said}.")
+                           detail=f"Gas City's polecats collaborated: {said}.{left}")
         why = rec.get("why") or f"it exited with status {returncode}"
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"Gas City ({said}): {why}.")
+                       detail=f"Gas City ({said}): {why}.{left}")
+
+
+# Returns: What of the city's Claude settings Haskap did not give in the run whose scratch is
+#   ``scratch`` (CITY_NOT_GIVEN, each project MCP server a session was not given, and what of
+#   a session's own folder's project settings it was not given), as a sentence after the
+#   outcome's, or "".
+def not_given(scratch: Path) -> str:
+    try:
+        said = [str(s) for s in json.loads((scratch / CITY_NOT_GIVEN).read_text(
+            encoding="utf-8"))]
+    except (OSError, ValueError, TypeError):
+        said = []
+    log = scratch / "hosts" / "claude-code" / "project-mcp.jsonl"
+    try:
+        for line in log.read_text(encoding="utf-8").splitlines():
+            entry = json.loads(line)
+            said += [f"project MCP server {s}" for s in entry.get("not_given") or []]
+            said += [f"in a session's own folder: {s}"
+                     for s in entry.get("settings_not_given") or []]
+    except (OSError, ValueError, AttributeError):
+        pass
+    said = list(dict.fromkeys(said))
+    return (" Not given from the city's Claude settings: " + "; ".join(said) + ".") if said \
+        else ""
 
 
 # Returns: The JSON object at ``path``, or {}.

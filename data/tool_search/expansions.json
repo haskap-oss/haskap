@@ -626,6 +626,134 @@
     "People ask for this when the request is purely technical SEO, not content strategy or backlinks."
    ]
   },
+  "claude-seo/seo": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want a complete SEO check of their website and don't know where to start.",
+    "People ask for this when their site's traffic from Google has been flat and they want to know what is holding it back.",
+    "People ask for this when they want one report covering technical problems, content quality, schema and how AI search engines see their pages."
+   ]
+  },
+  "claude-seo/seo-agentic": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want to know whether AI agents and assistants can read and use their website.",
+    "People ask for this when they're adding an llms.txt or want their pages to be easy for ChatGPT-style agents to browse.",
+    "People ask for this when their firewall or robots rules might be blocking AI crawlers and they want it checked and fixed."
+   ]
+  },
+  "claude-seo/seo-backlinks": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want to see which sites link to theirs and whether any of those links look spammy.",
+    "People ask for this when a competitor outranks them and they suspect it's because of links.",
+    "People ask for this when they're considering a disavow file and want a list of toxic links first."
+   ]
+  },
+  "claude-seo/seo-cluster": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they have a long keyword list and want it grouped into topics that rank together.",
+    "People ask for this when they're planning a blog and want a hub page with supporting articles linked properly.",
+    "People ask for this when their posts compete with each other in search and they want a cleaner content structure."
+   ]
+  },
+  "claude-seo/seo-competitor-pages": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want an 'us vs them' page comparing their product to a competitor.",
+    "People ask for this when they want an 'alternatives to X' page that can rank when people search for a rival.",
+    "People ask for this when they need a feature comparison table that is fair, scannable and marked up for search."
+   ]
+  },
+  "claude-seo/seo-content-brief": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when a writer needs a brief before drafting an article that has to rank.",
+    "People ask for this when they want to know what headings, length and keywords a page needs to beat the current top results.",
+    "People ask for this when an existing page is slipping in search and they want a plan to improve it."
+   ]
+  },
+  "claude-seo/seo-dataforseo": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want real keyword volumes, difficulty and search intent instead of guesses.",
+    "People ask for this when they want to see who ranks for a search term today and what those pages look like.",
+    "People ask for this when they want live competitor, backlink or AI-visibility data pulled into their SEO work."
+   ]
+  },
+  "claude-seo/seo-drift": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when a site redesign or deploy might have broken titles, canonicals or meta tags and they want to compare before and after.",
+    "People ask for this when they want a baseline of their pages' SEO so they can tell what changed later.",
+    "People ask for this when rankings dropped suddenly and they want to know if something on the pages changed."
+   ]
+  },
+  "claude-seo/seo-ecommerce": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they run an online store and want its product pages to show up better in Google Shopping and search.",
+    "People ask for this when their product schema or listings might be missing details search engines need.",
+    "People ask for this when they want to find product keywords competitors rank for and they don't."
+   ]
+  },
+  "claude-seo/seo-flow": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want an evidence-led SEO process with clear stages instead of a random checklist.",
+    "People ask for this when they've heard of the FLOW framework and want to apply it to their site.",
+    "People ask for this when they want ready prompts for each stage of finding, leveraging, optimizing and winning in search."
+   ]
+  },
+  "claude-seo/seo-google": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want their real Google Search Console data: queries, clicks and indexing problems.",
+    "People ask for this when they want Core Web Vitals from actual Chrome users, not just a lab test.",
+    "People ask for this when they want to check whether specific pages are indexed or ask Google to index them."
+   ]
+  },
+  "claude-seo/seo-image-gen": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they need a social preview image for a blog post or page.",
+    "People ask for this when they want a hero image or product photo made for an article without hiring a designer.",
+    "People ask for this when they want images sized and described properly for search and sharing."
+   ]
+  },
+  "claude-seo/seo-local": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they run a local business and want to show up in the map results.",
+    "People ask for this when their Google Business Profile, address and phone details may be inconsistent across listings.",
+    "People ask for this when they have several locations and want each one's page and listing set up properly."
+   ]
+  },
+  "claude-seo/seo-maps": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want to see how their business ranks on the map from different parts of town.",
+    "People ask for this when they want reviews compared across Google, Tripadvisor and Trustpilot.",
+    "People ask for this when they want to know which competitors show up nearby and how their profiles compare."
+   ]
+  },
+  "claude-seo/seo-plan": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they're launching a website and want an SEO strategy from the start.",
+    "People ask for this when they want a roadmap of what to fix and write over the next few months to grow search traffic.",
+    "People ask for this when they need a keyword and content strategy tailored to their industry."
+   ]
+  },
+  "claude-seo/seo-programmatic": {
+   "pinned": "2e40a5fa6220fc846fcc56d666831fd1315bedc7",
+   "lines": [
+    "People ask for this when they want to generate hundreds of pages from a dataset, like one page per city or product.",
+    "People ask for this when their auto-generated pages aren't getting indexed and they suspect thin content.",
+    "People ask for this when they want URL patterns and internal links planned for pages built at scale."
+   ]
+  },
   "deepspot-m/deepspot-m": {
    "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
    "lines": [
@@ -2849,6 +2977,144 @@
     "People ask for this when adding save-anywhere, backlog, skip-read-only text, and typewriter text effects.",
     "People ask for this when a save loads at the wrong line or an ending is unreachable.",
     "People ask for this when designing choice-driven branching stories and flags."
+   ]
+  },
+  "gamedev-skills/router": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want to make a game and are not sure which engine or skill to start with.",
+    "People ask for this when they ask which game-development skill fits a gameplay, art, UI, audio or AI task.",
+    "People ask for this when they have a game project and want the right engine skills picked for it."
+   ]
+  },
+  "gamedev-skills/unity-animation": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when their Unity character's Animator transitions lag, never fire or the character slides.",
+    "People ask for this when they need blend trees, root motion or an upper-body animation layer set up in Unity.",
+    "People ask for this when they want Animator triggers and states wired to their Unity gameplay code."
+   ]
+  },
+  "gamedev-skills/unity-build-pipeline": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want to automate or script a Unity player build, for CI or a headless machine.",
+    "People ask for this when their Unity build throws MissingMethodException only in the player, or IL2CPP stripping breaks it.",
+    "People ask for this when they need Build Profiles, Addressables or a command-line Unity build set up."
+   ]
+  },
+  "gamedev-skills/unity-build-size": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when their Unity build, APK, WebGL build or Steam depot is too big.",
+    "People ask for this when they want to read a Unity Build Report and see what makes the download large.",
+    "People ask for this when they need textures, models or audio in a Unity project compressed to fit a size limit."
+   ]
+  },
+  "gamedev-skills/unity-csharp-scripting": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want new Unity C# gameplay scripts written or fixed.",
+    "People ask for this when Unity says \"Missing script\" or a field does not show in the Inspector.",
+    "People ask for this when they want their Unity project compiled and its tests run from the command line."
+   ]
+  },
+  "gamedev-skills/unity-input-system": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when player input does nothing in their Unity game or fires under a menu.",
+    "People ask for this when they want Unity's Input System set up with actions, action maps and PlayerInput.",
+    "People ask for this when they need old Input.GetAxis code ported to the new Input System."
+   ]
+  },
+  "gamedev-skills/unity-navmesh": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want a Unity enemy to chase or patrol along a baked NavMesh.",
+    "People ask for this when their NavMeshAgent will not move, warps or only finds a partial path.",
+    "People ask for this when they need NavMeshLink jumps or a NavMesh rebaked at runtime in Unity."
+   ]
+  },
+  "gamedev-skills/unity-physics": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when an object falls through the floor in their Unity game.",
+    "People ask for this when OnTriggerEnter never fires, or a ground raycast hits the player in Unity.",
+    "People ask for this when they need Rigidbody forces, velocities or the layer collision matrix set up in Unity."
+   ]
+  },
+  "gamedev-skills/unity-scriptableobjects": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want game data such as items or cards kept in Unity ScriptableObject assets.",
+    "People ask for this when they want to replace singletons with ScriptableObject event channels or shared variables.",
+    "People ask for this when they need .asset files made from code in a Unity project."
+   ]
+  },
+  "gamedev-skills/unity-tilemap-2d": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want a 2D tile level painted or generated with Unity's Tilemap.",
+    "People ask for this when their Unity tile colliders have seams or a Rule Tile is not found.",
+    "People ask for this when they need hexagonal or isometric tile grids in Unity."
+   ]
+  },
+  "gamedev-skills/unreal-behavior-trees": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when their Unreal Engine enemy AI just stands there or MoveTo fails.",
+    "People ask for this when they want Behavior Trees, Blackboards, EQS or StateTree set up for Unreal NPCs.",
+    "People ask for this when they need C++ behavior tree tasks or decorators with Observer Aborts in Unreal."
+   ]
+  },
+  "gamedev-skills/unreal-blueprints": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want Unreal Engine Blueprint graphs written or fixed.",
+    "People ask for this when one Blueprint needs to call another, or a cast keeps failing in Unreal.",
+    "People ask for this when their Blueprints do not compile or Event Tick makes the game slow."
+   ]
+  },
+  "gamedev-skills/unreal-cpp-gameplay": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want Unreal Engine C++ gameplay classes written with UCLASS and UPROPERTY.",
+    "People ask for this when their Unreal C++ build fails with \"unresolved external symbol\" or UHT errors.",
+    "People ask for this when they need an Unreal project's C++ built from the command line."
+   ]
+  },
+  "gamedev-skills/unreal-enhanced-input": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want move, look or fire input wired with Unreal's Enhanced Input.",
+    "People ask for this when input does nothing, stops after respawn or fires every frame in their Unreal game.",
+    "People ask for this when they need a key rebinding menu with Input Mapping Contexts in Unreal."
+   ]
+  },
+  "gamedev-skills/unreal-niagara": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want a particle effect such as a muzzle flash or impact made with Unreal's Niagara.",
+    "People ask for this when their Niagara effect does not show, vanishes at the screen edge or never stops.",
+    "People ask for this when they need Niagara systems spawned from C++ or Blueprints in Unreal."
+   ]
+  },
+  "gamedev-skills/unreal-packaging": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want their Unreal Engine game packaged, cooked and shipped.",
+    "People ask for this when their packaged Unreal game shows a black screen or a map is missing from the build.",
+    "People ask for this when RunUAT BuildCookRun says \"BUILD FAILED\" or AutomationTool exits with an error code."
+   ]
+  },
+  "gamedev-skills/steam-publish": {
+   "pinned": "c6ca6c41c839b68319ffc08430b99ab768debc32",
+   "lines": [
+    "People ask for this when they want to upload their game's build to Steam with SteamCMD.",
+    "People ask for this when they need Steamworks app and depot build scripts (app_build and depot_build .vdf files) written or checked.",
+    "People ask for this when steamcmd says \"Failed to get application info\" or their upload goes to the wrong branch.",
+    "People ask for this when they want a beta branch for testers, or to set a Steam build live for players.",
+    "People ask for this when they are getting a game through Steam's store review, Coming Soon page or Steam Deck checks."
    ]
   },
   "impeccable/impeccable": {
@@ -5450,6 +5716,158 @@
     "People ask for this when doing partial reads from big arrays in cloud object storage."
    ]
   },
+  "scientific-skills/autoskill": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want their own recent research work looked over for workflows they keep repeating.",
+    "People ask for this when they want new skills drafted from what their screen recorder saw them doing.",
+    "People ask for this when they want to know which existing scientific skills already cover the way they work."
+   ]
+  },
+  "scientific-skills/bgpt-paper-search": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they need evidence from inside papers, like reported statistics and experimental details, not just abstracts.",
+    "People ask for this when they're doing a literature review and want claims with where each one came from.",
+    "People ask for this when they have a DOI and want the paper's key findings and limitations pulled out."
+   ]
+  },
+  "scientific-skills/cellprofiler": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have fluorescence microscopy images and want each nucleus segmented and counted.",
+    "People ask for this when they need per-cell fluorescence measurements from a batch of plate images, run the same way every time.",
+    "People ask for this when they want a CellProfiler pipeline run headless over a folder of images with overlays to check the segmentation."
+   ]
+  },
+  "scientific-skills/diffdock": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to predict how a small molecule binds to a protein structure.",
+    "People ask for this when they have a protein and a list of compounds and want docked poses for each to compare.",
+    "People ask for this when they need to know which docking poses to trust from their confidence scores."
+   ]
+  },
+  "scientific-skills/fictiv": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want a quote for machining or 3D printing a part from its CAD file.",
+    "People ask for this when they need to fix the manufacturability problems flagged on a part before ordering it.",
+    "People ask for this when they want to compare lead times, materials and finishes for a custom part."
+   ]
+  },
+  "scientific-skills/ginkgo-cloud-lab": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want a protein expressed or an assay run by Ginkgo's cloud lab and need to pick the right protocol.",
+    "People ask for this when they need to prepare their sequences and check the price before ordering lab work from Ginkgo.",
+    "People ask for this when they want mRNA synthesised or a thermal shift assay run without their own lab."
+   ]
+  },
+  "scientific-skills/latchbio-integration": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to build and deploy a bioinformatics workflow on Latch.",
+    "People ask for this when they need to move data into Latch or launch a Nextflow or Snakemake pipeline there.",
+    "People ask for this when they are debugging a Latch workflow that failed to register or run."
+   ]
+  },
+  "scientific-skills/mageck": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have reads from a pooled CRISPR knockout screen and want the genes ranked by effect.",
+    "People ask for this when they need to count guides from FASTQ files and check the library's quality and replicates.",
+    "People ask for this when they want enrichment or depletion hits with false discovery rates from a CRISPRi or CRISPRa screen."
+   ]
+  },
+  "scientific-skills/nextflow": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to write or fix a Nextflow pipeline or an nf-core workflow.",
+    "People ask for this when they need an nf-core pipeline run on their samplesheet, or resumed after it failed.",
+    "People ask for this when they want tests for their Nextflow modules with nf-test."
+   ]
+  },
+  "scientific-skills/omero-integration": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to list or export the images and metadata on their OMERO server.",
+    "People ask for this when they need to script annotations, ROIs or tables on microscopy data held in OMERO.",
+    "People ask for this when they want to plan importing a set of images into OMERO."
+   ]
+  },
+  "scientific-skills/open-notebook": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want a self-hosted NotebookLM: their PDFs and pages in one place to chat with and cite.",
+    "People ask for this when they need to automate adding sources and notes to their Open Notebook instance.",
+    "People ask for this when they want a podcast-style summary made from their research sources."
+   ]
+  },
+  "scientific-skills/pacsomatic": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to run nf-core/pacsomatic on matched tumour and normal PacBio HiFi data.",
+    "People ask for this when they need a samplesheet and launch set up for a somatic variant pipeline on long reads.",
+    "People ask for this when they are troubleshooting a pacsomatic run that fails at startup."
+   ]
+  },
+  "scientific-skills/paperzilla": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want the latest papers Paperzilla recommends for their research project.",
+    "People ask for this when they need to search their Paperzilla feeds or export recommendations as JSON.",
+    "People ask for this when they want a summary of a recommended paper and to give feedback on it."
+   ]
+  },
+  "scientific-skills/pathml": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want whole-slide pathology images tiled and preprocessed for analysis.",
+    "People ask for this when they need cell segmentation or quantification from multiplexed imaging such as CODEX or Vectra.",
+    "People ask for this when they want a spatial graph of cells built from a stained slide."
+   ]
+  },
+  "scientific-skills/pi-agent": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to install and configure the Pi coding agent with their model provider.",
+    "People ask for this when they need to write a Pi extension, skill or prompt template.",
+    "People ask for this when they want to drive Pi from their own program over RPC or its JSON events."
+   ]
+  },
+  "scientific-skills/pufferlib": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to train a reinforcement-learning agent quickly with PufferLib.",
+    "People ask for this when they need a Gymnasium or PettingZoo environment vectorised for fast training.",
+    "People ask for this when they want to evaluate a trained policy or review a checkpoint safely."
+   ]
+  },
+  "scientific-skills/qiime2-amplicon": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they have paired-end 16S amplicon reads and want ASVs and taxonomy.",
+    "People ask for this when they need to check their primers, read overlap and sample manifest before a QIIME 2 run.",
+    "People ask for this when they want to pick a taxonomic classifier that matches their amplicon region."
+   ]
+  },
+  "scientific-skills/relion": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want to refine a cryo-EM single-particle map with RELION.",
+    "People ask for this when they need half-maps postprocessed with a mask and a Fourier shell correlation curve.",
+    "People ask for this when they are checking a particle stack and its STAR files before refinement."
+   ]
+  },
+  "scientific-skills/tiledbvcf": {
+   "pinned": "2d2065fb4520fa3f3f2bcf61cff26ec8b7eba4b5",
+   "lines": [
+    "People ask for this when they want many VCF files stored together so they can query regions and samples fast.",
+    "People ask for this when they need to add new samples to a variant cohort without rebuilding it.",
+    "People ask for this when they want allele frequencies or a VCF exported for a region across a cohort."
+   ]
+  },
   "scientific-writer/citation-management": {
    "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
    "lines": [
@@ -5610,6 +6028,16 @@
     "People ask for this when formatting a paper, poster or grant for a specific journal or conference.",
     "People ask for this when checking NSF, NIH, DOE or DARPA proposal format requirements.",
     "People ask for this when preparing a manuscript for journal submission."
+   ]
+  },
+  "scientific-writer/paper-2-web": {
+   "pinned": "a2cbb1cc004014493dfe3dcd043f8f3a18134f86",
+   "lines": [
+    "People ask for this when they want a project website made from their paper's PDF.",
+    "People ask for this when they need a conference poster of their paper at a given size, as PowerPoint and an image.",
+    "People ask for this when they want posts about their paper for X or Xiaohongshu with its figures.",
+    "People ask for this when they want a presentation video with slides and narration made from their paper's LaTeX.",
+    "People ask for this when they want to promote a paper they just put on arXiv with a site, a poster and posts."
    ]
   },
   "slidev/slidev": {
@@ -7712,6 +8140,23 @@
     "People ask for this when they want a version's changes listed."
    ]
   },
+  "claude-code-game-studios/skill-improve": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when one of their studio's skills keeps doing the wrong thing and they want it fixed and checked again.",
+    "People ask for this when they want a skill's score raised by small changes, keeping only those that help.",
+    "People ask for this when they want their custom skill tightened up without breaking it."
+   ]
+  },
+  "claude-code-game-studios/skill-test": {
+   "pinned": "abc0de79d6ceb0b5d7aa693945849b3937afbe6a",
+   "lines": [
+    "People ask for this when they changed the skills of their game studio template and want them checked before they rely on them.",
+    "People ask for this when they want every skill and agent file of their studio linted for missing parts.",
+    "People ask for this when they want to know whether a skill does what its description promises.",
+    "People ask for this when they want an audit of which of their studio's skills have tests."
+   ]
+  },
   "modern-web-guidance/modern-web-guidance": {
    "pinned": "2b4aa13a72dd47cd135b06ce5abfccd92e19b24f",
    "lines": [
@@ -8484,6 +8929,146 @@
     "People ask for this when assessing a web3 / smart-contract project as part of an authorized engagement.",
     "People ask for this when they need the end-to-end methodology for testing a web3 / smart-contract project.",
     "People ask for this when writing up the findings from reviewing a web3 / smart-contract project."
+   ]
+  },
+  "paper2all/paper-2-web": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want a project website made from their paper's PDF.",
+    "People ask for this when they need a conference poster of their paper at a given size, as PowerPoint and an image.",
+    "People ask for this when they want posts about their paper for X or Xiaohongshu with its figures.",
+    "People ask for this when they want a presentation video with slides and narration made from their paper's LaTeX.",
+    "People ask for this when they want to promote a paper they just put on arXiv with a site, a poster and posts."
+   ]
+  },
+  "steamcmd/steam-publish": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want to upload their game's build to Steam with SteamCMD.",
+    "People ask for this when they need Steamworks app and depot build scripts (app_build and depot_build .vdf files) written or checked.",
+    "People ask for this when steamcmd says \"Failed to get application info\" or their upload goes to the wrong branch.",
+    "People ask for this when they want a beta branch for testers, or to set a Steam build live for players.",
+    "People ask for this when they are getting a game through Steam's store review, Coming Soon page or Steam Deck checks."
+   ]
+  },
+  "unity-cli/unity-csharp-scripting": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want new Unity C# gameplay scripts written or fixed.",
+    "People ask for this when Unity says \"Missing script\" or a field does not show in the Inspector.",
+    "People ask for this when they want their Unity project compiled and its tests run from the command line."
+   ]
+  },
+  "unity-cli/unity-build-pipeline": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want to automate or script a Unity player build, for CI or a headless machine.",
+    "People ask for this when their Unity build throws MissingMethodException only in the player, or IL2CPP stripping breaks it.",
+    "People ask for this when they need Build Profiles, Addressables or a command-line Unity build set up."
+   ]
+  },
+  "unity-cli/unity-build-size": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when their Unity build, APK, WebGL build or Steam depot is too big.",
+    "People ask for this when they want to read a Unity Build Report and see what makes the download large.",
+    "People ask for this when they need textures, models or audio in a Unity project compressed to fit a size limit."
+   ]
+  },
+  "unity-cli/unity-input-system": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when player input does nothing in their Unity game or fires under a menu.",
+    "People ask for this when they want Unity's Input System set up with actions, action maps and PlayerInput.",
+    "People ask for this when they need old Input.GetAxis code ported to the new Input System."
+   ]
+  },
+  "unity-cli/unity-physics": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when an object falls through the floor in their Unity game.",
+    "People ask for this when OnTriggerEnter never fires, or a ground raycast hits the player in Unity.",
+    "People ask for this when they need Rigidbody forces, velocities or the layer collision matrix set up in Unity."
+   ]
+  },
+  "unity-cli/unity-animation": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when their Unity character's Animator transitions lag, never fire or the character slides.",
+    "People ask for this when they need blend trees, root motion or an upper-body animation layer set up in Unity.",
+    "People ask for this when they want Animator triggers and states wired to their Unity gameplay code."
+   ]
+  },
+  "unity-cli/unity-navmesh": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want a Unity enemy to chase or patrol along a baked NavMesh.",
+    "People ask for this when their NavMeshAgent will not move, warps or only finds a partial path.",
+    "People ask for this when they need NavMeshLink jumps or a NavMesh rebaked at runtime in Unity."
+   ]
+  },
+  "unity-cli/unity-tilemap-2d": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want a 2D tile level painted or generated with Unity's Tilemap.",
+    "People ask for this when their Unity tile colliders have seams or a Rule Tile is not found.",
+    "People ask for this when they need hexagonal or isometric tile grids in Unity."
+   ]
+  },
+  "unity-cli/unity-scriptableobjects": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want game data such as items or cards kept in Unity ScriptableObject assets.",
+    "People ask for this when they want to replace singletons with ScriptableObject event channels or shared variables.",
+    "People ask for this when they need .asset files made from code in a Unity project."
+   ]
+  },
+  "unreal-engine/unreal-cpp-gameplay": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want Unreal Engine C++ gameplay classes written with UCLASS and UPROPERTY.",
+    "People ask for this when their Unreal C++ build fails with \"unresolved external symbol\" or UHT errors.",
+    "People ask for this when they need an Unreal project's C++ built from the command line."
+   ]
+  },
+  "unreal-engine/unreal-blueprints": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want Unreal Engine Blueprint graphs written or fixed.",
+    "People ask for this when one Blueprint needs to call another, or a cast keeps failing in Unreal.",
+    "People ask for this when their Blueprints do not compile or Event Tick makes the game slow."
+   ]
+  },
+  "unreal-engine/unreal-enhanced-input": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want move, look or fire input wired with Unreal's Enhanced Input.",
+    "People ask for this when input does nothing, stops after respawn or fires every frame in their Unreal game.",
+    "People ask for this when they need a key rebinding menu with Input Mapping Contexts in Unreal."
+   ]
+  },
+  "unreal-engine/unreal-behavior-trees": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when their Unreal Engine enemy AI just stands there or MoveTo fails.",
+    "People ask for this when they want Behavior Trees, Blackboards, EQS or StateTree set up for Unreal NPCs.",
+    "People ask for this when they need C++ behavior tree tasks or decorators with Observer Aborts in Unreal."
+   ]
+  },
+  "unreal-engine/unreal-niagara": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want a particle effect such as a muzzle flash or impact made with Unreal's Niagara.",
+    "People ask for this when their Niagara effect does not show, vanishes at the screen edge or never stops.",
+    "People ask for this when they need Niagara systems spawned from C++ or Blueprints in Unreal."
+   ]
+  },
+  "unreal-engine/unreal-packaging": {
+   "pinned": "",
+   "lines": [
+    "People ask for this when they want their Unreal Engine game packaged, cooked and shipped.",
+    "People ask for this when their packaged Unreal game shows a black screen or a map is missing from the build.",
+    "People ask for this when RunUAT BuildCookRun says \"BUILD FAILED\" or AutomationTool exits with an error code."
    ]
   }
  }

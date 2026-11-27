@@ -15,7 +15,7 @@
 # * The plan's own client run as an entry (Claude Code, alone or as an orchestrator's agent in
 #   a jail of its own) starts Claude Code as its jail starts: the broker holds the sign-in
 #   around that start (StartHold).
-# * An orchestrator (Bernstein, Gas Town, Ralph, AI-Scientist) starts Claude Code inside its own
+# * An orchestrator (Bernstein, Gas City, Ralph, AI-Scientist) starts Claude Code inside its own
 #   jail whenever it chooses, through Haskap's wrapper (adapters/_shared/host_agents.py): the
 #   broker binds a socket of this service into its jail (SOCKET_INSIDE), and the wrapper asks
 #   it for the sign-in before each start (Service), keeping the connection open in the Claude

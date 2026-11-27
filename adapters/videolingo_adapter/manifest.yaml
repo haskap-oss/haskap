@@ -26,12 +26,37 @@ upstream:
 source:
   path: catalog_upstream/videolingo
 install:
-  method: pip-venv
+  # Its FFmpeg as the release download for each platform, beside its Python environment (a
+  # release with a lockfile), so that on Linux arm64 the Rust toolchain and crates sphn is
+  # built with are in place before its environments are built (install.builds, environments).
+  method: release
+  release:
+    # FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later), for its documented VIDEOLINGO_FFMPEG_DIR in
+    # place of the build static-ffmpeg would download: the PyPI wheel portable-ffmpeg-full
+    # 0.5.0 Haskap pins for its own FFmpeg (config/toolchains.yaml ffmpeg, the same wheel and
+    # sha256 for each platform), its build archive's two programs, licence and SOURCE.txt only.
+    linux-x64:
+      url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+      sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+      size: 66335849
+      unpack: zip
+      member: portable_ffmpeg_full/ffmpeg.tar.xz
+      to: ffmpeg/bin
+      only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+    linux-arm64:
+      url: https://files.pythonhosted.org/packages/f2/22/19c9cc6cb788cf0af23d31a62e47b899ebe340d58d9c1c6a0a1f093407af/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_aarch64.whl
+      sha256: 52b3eb145eb259a9a5115860c478a8149cd889dd92e659cb4f0def673c53e7dd
+      size: 58327661
+      unpack: zip
+      member: portable_ffmpeg_full/ffmpeg.tar.xz
+      to: ffmpeg/bin
+      only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+  program: ffmpeg/bin/ffmpeg
   lockfile: requirements.lock
   python: "3.12"
   # It reads config.yaml, custom_terms.xlsx and its fonts from its working folder and writes
   # output/ there: each run works in a fresh copy of its pinned source in the run's scratch
-  # (checked unchanged first); nothing is built.
+  # (checked unchanged first); nothing of it is built.
   source_use: path
   data:
     # Its default local speech recognition (whisper.backend "qwen", Apache-2.0): Qwen3-ASR
@@ -87,6 +112,14 @@ install:
     - {url: https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B/resolve/c7cbfc2048c462b0d63a45797104fc9db3ad62b7/vocab.json,
        sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910, size: 2776833,
        unpack: file, to: models/Qwen3-ForcedAligner-0.6B/vocab.json}
+    # Demucs' htdemucs weights (MIT, Meta), the one model its vocal separation loads
+    # (core/asr_backend/demucs_vl.py: get_model('htdemucs')), from where Demucs itself fetches
+    # it (demucs/remote/files.txt), given in its torch hub cache so nothing is fetched.
+    - url: https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th
+      sha256: 8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4
+      size: 84141911
+      unpack: file
+      to: models/demucs/955717e8-8726e21a.th
     # Kokoro-82M's weights and voices for its dubbing: the same pinned files as Kokoro TTS's
     # (adapters/kokoro_onnx_adapter/manifest.yaml, which says where they come from), stored
     # once for every entry that pins them. Apache-2.0 (hexgrad/Kokoro-82M).
@@ -116,17 +149,395 @@ install:
     - {url: "https://github.com/google/fonts/raw/5bb28733cec313b63fbd415b574b5ae35c8aa8b8/ofl/notosansjp/NotoSansJP%5Bwght%5D.ttf",
        sha256: c2f3b4d463500a2ddcd3849cded1fceeb9fd6d1c32e6cbecd568453ba50fc68f, size: 9589900,
        unpack: file, to: "fonts/NotoSansJP[wght].ttf"}
-    # FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later), for its documented VIDEOLINGO_FFMPEG_DIR in
-    # place of the build static-ffmpeg would download: the PyPI wheel portable-ffmpeg-full
-    # 0.5.0 Haskap pins for its own FFmpeg (config/toolchains.yaml ffmpeg, the same wheel and
-    # sha256), its build archive's two programs, licence and SOURCE.txt only.
-    - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
-      sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
-      size: 66335849
-      unpack: zip
-      member: portable_ffmpeg_full/ffmpeg.tar.xz
-      to: ffmpeg/bin
-      only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+  extra:
+    linux-arm64:
+      # Demucs' sphn 0.2.1 publishes no Linux aarch64 wheel, so here it is built from its source
+      # (sphn-builds.txt) with what follows, all kept in the installation (its environment is
+      # built after install.builds, so nothing can be removed once it is built): Rust 1.99.1
+      # (each component by the sha256 in channel-rust-1.99.1.toml, as Vale's typst2vast build
+      # pins it); sphn's PyPI source archive for its Cargo.lock (the one sphn-builds.txt
+      # builds); and every crate that Cargo.lock names (134: MIT, Apache-2.0, MPL-2.0 (the
+      # Symphonia decoders), BSD-2-Clause, BSD-3-Clause, ISC, Unlicense, Zlib or Unicode-3.0,
+      # each its crate's own licence files), crates.io's own .crate files pinned by the
+      # checksums it records.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25
+        size: 68717724
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52
+        size: 31796492
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0
+        size: 10588432
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://files.pythonhosted.org/packages/b7/94/0957f866030d6071bcfd285977ff3652bacf85e663a634d3172cf47055a7/sphn-0.2.1.tar.gz
+        sha256: 3b19b1fece67d979d84080458bed545d1f55ddc5abac6ca5deae2672a184c7fe
+        size: 33477
+        unpack: tar.gz
+        to: sphn-src
+        strip: 1
+      - {url: https://static.crates.io/crates/aho-corasick/aho-corasick-1.1.4.crate,
+         sha256: ddd31a130427c27518df266943a5308ed92d4b226cc639f5a8f1002816174301, size: 184015, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/anyhow/anyhow-1.0.100.crate,
+         sha256: a23eb6b1614318a8071c9b2521f36b424b2c83db5eb3a0fead4a6c0809af6e61, size: 54059, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/arrayvec/arrayvec-0.7.6.crate,
+         sha256: 7c02d123df017efcdfbd739ef81735b36c5ba83ec3c59c80a9d7ecc718f92e50, size: 31237, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/audiopus_sys/audiopus_sys-0.2.2.crate,
+         sha256: 62314a1546a2064e033665d658e88c620a62904be945f8147e6b16c3db9f8651, size: 851300, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/autocfg/autocfg-1.5.0.crate,
+         sha256: c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8, size: 18729, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/bitflags/bitflags-1.3.2.crate,
+         sha256: bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a, size: 23021, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/bitflags/bitflags-2.10.0.crate,
+         sha256: 812e12b5285cc515a9c72a5c1d3b6d46a19dac5acfef5265968c166106e31dd3, size: 48427, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/bytemuck/bytemuck-1.24.0.crate,
+         sha256: 1fbdf580320f38b612e485521afda1ee26d10cc9884efaaa750d383e13e3c5f4, size: 53243, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/byteorder/byteorder-1.5.0.crate,
+         sha256: 1fd0f2584146f6f2ef48085050886acf353beff7305ebd1ae69500e27c67f64b, size: 23288, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/bytes/bytes-1.11.0.crate,
+         sha256: b35204fbdc0b3f4446b89fc1ac2cf84a8a68971995d0bf2e925ec7cd960f9cb3, size: 78391, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/cc/cc-1.2.51.crate,
+         sha256: 7a0aeaff4ff1a90589618835a598e545176939b97874f7abc7851caa0618f203, size: 93352, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/cfg-if/cfg-if-1.0.4.crate,
+         sha256: 9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801, size: 9360, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/cmake/cmake-0.1.57.crate,
+         sha256: 75443c44cd6b379beb8c5b45d85d0773baf31cce901fe7bb252f4eff3008ef7d, size: 20376, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/crossbeam-deque/crossbeam-deque-0.8.6.crate,
+         sha256: 9dd111b7b7f7d55b72c0a6ae361660ee5853c9af73f70c3c2ef6858b950e2e51, size: 22471, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/crossbeam-epoch/crossbeam-epoch-0.9.18.crate,
+         sha256: 5b82ac4a3c2ca9c3460964f020e1402edd5753411d7737aa39c3714ad1b5420e, size: 46875, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/crossbeam-utils/crossbeam-utils-0.8.21.crate,
+         sha256: d0a5c400df2834b80a4c3327b3aad3a4c4cd4de0629063962b03235697506a28, size: 42691, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/either/either-1.15.0.crate,
+         sha256: 48c757948c5ede0e46177b7add2e67155f70e33c07fea8284df6576da70b3719, size: 20114, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/encoding_rs/encoding_rs-0.8.35.crate,
+         sha256: 75030f3c4f45dafd7586dd6780965a8c7e8e285a5ecb86713e63a79c5b2766f3, size: 1381050, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/errno/errno-0.3.14.crate,
+         sha256: 39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb, size: 12002, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/extended/extended-0.1.0.crate,
+         sha256: af9673d8203fcb076b19dfd17e38b3d4ae9f44959416ea532ce72415a6020365, size: 4393, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/find-msvc-tools/find-msvc-tools-0.1.6.crate,
+         sha256: 645cbb3a84e60b7531617d5ae4e57f7e27308f6445f5abf653209ea76dec8dff, size: 30978, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/futures-core/futures-core-0.3.31.crate,
+         sha256: 05f29059c0c2090612e8d742178b0580d2dc940c837851ad723096f87af6663e, size: 14318, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/futures-io/futures-io-0.3.31.crate,
+         sha256: 9e5c1b78ca4aae1ac06c48a526a655760685149f0d465d21f37abfe57ce075c6, size: 9047, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/futures-macro/futures-macro-0.3.31.crate,
+         sha256: 162ee34ebcb7c64a8abebc059ce0fee27c2262618d7b60ed8faf72fef13c3650, size: 11341, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/futures-sink/futures-sink-0.3.31.crate,
+         sha256: e575fab7d1e0dcb8d0c7bcf9a63ee213816ab51902e6d244a95819acacf1d4f7, size: 7958, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/futures-task/futures-task-0.3.31.crate,
+         sha256: f90f7dce0722e95104fcb095585910c0977252f286e354b5e3bd38902cd99988, size: 11217, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/futures-util/futures-util-0.3.31.crate,
+         sha256: 9fa08315bb612088cc391249efdc3bc77536f16c91f6cf495e6fbe85b20a4a81, size: 162124, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/getrandom/getrandom-0.2.16.crate,
+         sha256: 335ff9f135e4384c8150d6f27c6daed433577f86b4750418338c01a1a2528592, size: 40163, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/heck/heck-0.5.0.crate,
+         sha256: 2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea, size: 11517, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/indoc/indoc-2.0.7.crate,
+         sha256: 79cf5c93f93228cf8efb3ba362535fb11199ac548a09ce117c9b1adc3030d706, size: 17184, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/itoa/itoa-1.0.17.crate,
+         sha256: 92ecc6618181def0457392ccd0ee51198e065e016d1d527a7ac1b6dc7c1f09d2, size: 15905, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/kaudio/kaudio-0.2.1.crate,
+         sha256: 03fa91d027e02814ae876667542dd1b7cf91cb12f511ef29ea00022d7463699e, size: 21291, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/lazy_static/lazy_static-1.5.0.crate,
+         sha256: bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe, size: 14025, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/libc/libc-0.2.179.crate,
+         sha256: c5a2d376baa530d1238d133232d15e239abad80d05838b4b59354e5268af431f, size: 810442, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/lock_api/lock_api-0.4.14.crate,
+         sha256: 224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965, size: 29249, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/log/log-0.4.29.crate,
+         sha256: 5e5032e24019045c762d3c0f28f5b6b8bbf38563a65908389bf7978758920897, size: 51515, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/matrixmultiply/matrixmultiply-0.3.10.crate,
+         sha256: a06de3016e9fae57a36fd14dba131fccf49f74b40b7fbdb472f96e361ec71a08, size: 58170, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/memchr/memchr-2.7.6.crate,
+         sha256: f52b00d39961fc5b2736ea853c9cc86238e165017a493d1d5c8eac6bdc4cc273, size: 97616, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/memoffset/memoffset-0.9.1.crate,
+         sha256: 488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a, size: 9032, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/mio/mio-1.1.1.crate,
+         sha256: a69bcab0ad47271a0234d9422b131806bf3968021e5dc9328caf2d4cd58557fc, size: 105630, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/ndarray/ndarray-0.17.1.crate,
+         sha256: 0c7c9125e8f6f10c9da3aad044cc918cf8784fa34de857b1aa68038eb05a50a9, size: 316954, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/num-complex/num-complex-0.4.6.crate,
+         sha256: 73f88a1307638156682bada9d7604135552957b7818057dcef22705b4d509495, size: 30352, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/num-integer/num-integer-0.1.46.crate,
+         sha256: 7969661fd2958a5cb096e56c8e1ad0444ac2bbcd0061bd28660485a44879858f, size: 22331, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/num-traits/num-traits-0.2.19.crate,
+         sha256: 071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841, size: 51631, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/numpy/numpy-0.27.1.crate,
+         sha256: 7aac2e6a6e4468ffa092ad43c39b81c79196c2bb773b8db4085f695efe3bba17, size: 79488, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/ogg/ogg-0.9.2.crate,
+         sha256: fdab8dcd8d4052eaacaf8fb07a3ccd9a6e26efadb42878a413c68fc4af1dee2b, size: 29967, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/once_cell/once_cell-1.21.3.crate,
+         sha256: 42f5e15c9953c5e4ccceeb2e7382a716482c34515315f7b03532b8b4e8393d2d, size: 34534, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/opus/opus-0.3.1.crate,
+         sha256: 4d3809943dff6fbad5f0484449ea26bdb9cb7d8efdf26ed50d3c7f227f69eb5c, size: 17016, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/parking_lot/parking_lot-0.12.5.crate,
+         sha256: 93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a, size: 46735, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/parking_lot_core/parking_lot_core-0.9.12.crate,
+         sha256: 2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1, size: 34110, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pin-project/pin-project-1.1.10.crate,
+         sha256: 677f1add503faace112b9f1373e43e9e054bfdd22ff1a63c1bc485eaec6a6a8a, size: 56348, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pin-project-internal/pin-project-internal-1.1.10.crate,
+         sha256: 6e918e4ff8c4549eb882f14b3a4bc8c8bc93de829416eacf579f1207a8fbf861, size: 29162, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.16.crate,
+         sha256: 3b3cff922bd51709b605d9ead9aa71031d81447142d828eb4a6eba76fe619f9b, size: 30504, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pin-utils/pin-utils-0.1.0.crate,
+         sha256: 8b870d8c151b6f2fb93e84a13146138f05d02ed11c7e7c54f8826aaaf7c9f184, size: 7580, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pkg-config/pkg-config-0.3.32.crate,
+         sha256: 7edddbd0b52d732b21ad9a5fab5c704c14cd949e5e9a1ec5929a24fded1b904c, size: 21370, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/portable-atomic/portable-atomic-1.13.0.crate,
+         sha256: f89776e4d69bb58bc6993e99ffa1d11f228b839984854c7daeb5d37f87cbe950, size: 195086, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/portable-atomic-util/portable-atomic-util-0.2.4.crate,
+         sha256: d8a2f0d8d040d7848a709caf78912debcc3f33ee4b3cac47d73d1e1069e83507, size: 47043, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/ppv-lite86/ppv-lite86-0.2.21.crate,
+         sha256: 85eae3c4ed2f50dcfe72643da4befc30deadb458a9b590d720cde2f2b1e97da9, size: 22522, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/primal-check/primal-check-0.3.4.crate,
+         sha256: dc0d895b311e3af9902528fbb8f928688abbd95872819320517cc24ca6b2bd08, size: 8743, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.105.crate,
+         sha256: 535d180e0ecab6268a3e718bb9fd44db66bbbc256257165fc699dadf70d16fe7, size: 60319, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pyo3/pyo3-0.27.2.crate,
+         sha256: ab53c047fcd1a1d2a8820fe84f05d6be69e9526be40cb03b73f86b6b03e6d87d, size: 1171342, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pyo3-build-config/pyo3-build-config-0.27.2.crate,
+         sha256: b455933107de8642b4487ed26d912c2d899dec6114884214a0b3bb3be9261ea6, size: 35564, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pyo3-ffi/pyo3-ffi-0.27.2.crate,
+         sha256: 1c85c9cbfaddf651b1221594209aed57e9e5cff63c4d11d1feead529b872a089, size: 78552, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pyo3-macros/pyo3-macros-0.27.2.crate,
+         sha256: 0a5b10c9bf9888125d917fb4d2ca2d25c8df94c7ab5a52e13313a07e050a3b02, size: 8913, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/pyo3-macros-backend/pyo3-macros-backend-0.27.2.crate,
+         sha256: 03b51720d314836e53327f5871d4c0cfb4fb37cc2c4a11cc71907a86342c40f9, size: 82513, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/quote/quote-1.0.43.crate,
+         sha256: dc74d9a594b72ae6656596548f56f667211f8a97b3d4c3d467150794690dc40a, size: 31587, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rand/rand-0.8.5.crate,
+         sha256: 34af8d1a0e25924bc5b7c43c079c942339d8f0a8b57c39049bef581b46327404, size: 87113, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rand_chacha/rand_chacha-0.3.1.crate,
+         sha256: e6c10a63a0fa32252be49d21e7709d4d4baf8d231c2dbce1eaa8141b9b127d88, size: 15251, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rand_core/rand_core-0.6.4.crate,
+         sha256: ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c, size: 22666, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rawpointer/rawpointer-0.2.1.crate,
+         sha256: 60a357793950651c4ed0f3f52338f53b2f809f32d83a07f72909fa13e4c6c1e3, size: 7490, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rayon/rayon-1.11.0.crate,
+         sha256: 368f01d005bf8fd9b1206fb6fa653e6c4a81ceb1466406b81792d87c5677a58f, size: 182470, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rayon-core/rayon-core-1.13.0.crate,
+         sha256: 22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91, size: 73151, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/realfft/realfft-3.5.0.crate,
+         sha256: f821338fddb99d089116342c46e9f1fbf3828dba077674613e734e01d6ea8677, size: 16916, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/redox_syscall/redox_syscall-0.5.18.crate,
+         sha256: ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d, size: 30747, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/regex/regex-1.12.2.crate,
+         sha256: 843bc0191f75f3e22651ae5f1e72939ab2f72a4bc30fa80a066bd66edefc24d4, size: 163843, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/regex-automata/regex-automata-0.4.13.crate,
+         sha256: 5276caf25ac86c8d810222b3dbb938e512c55c6831a10f3e6ed1c93b84041f1c, size: 625250, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/regex-syntax/regex-syntax-0.8.8.crate,
+         sha256: 7a2d987857b319362043e95f5353c0535c1f58eec5336fdfcf626430af7def58, size: 359141, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rubato/rubato-0.15.0.crate,
+         sha256: b5d18b486e7d29a408ef3f825bc1327d8f87af091c987ca2f5b734625940e234, size: 52797, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rustc-hash/rustc-hash-2.1.1.crate,
+         sha256: 357703d41365b4b27c590e3ed91eabb1b663f07c4c084095e60cbed4362dff0d, size: 14154, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rustfft/rustfft-6.4.1.crate,
+         sha256: 21db5f9893e91f41798c88680037dba611ca6674703c1a18601b01a72c8adb89, size: 337421, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/rustversion/rustversion-1.0.22.crate,
+         sha256: b39cdef0fa800fc44525c84ccb54a029961a8215f9619753635a9c0d2538d46d, size: 21096, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/scopeguard/scopeguard-1.2.0.crate,
+         sha256: 94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49, size: 11619, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/serde/serde-1.0.228.crate,
+         sha256: 9a8e94ea7f378bd32cbbd37198a4a91436180c5bb472411e48b5ec2e2124ae9e, size: 83652, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/serde_core/serde_core-1.0.228.crate,
+         sha256: 41d385c7d4ca58e59fc732af25c3983b67ac852c1a25000afe1175de458b67ad, size: 63111, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/serde_derive/serde_derive-1.0.228.crate,
+         sha256: d540f220d3187173da220f885ab66608367b6574e925011a9353e4badda91d79, size: 59605, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/serde_json/serde_json-1.0.149.crate,
+         sha256: 83fc039473c5595ace860d8c4fafa220ff474b3fc6bfdb4293327f1a37e94d86, size: 155994, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/shlex/shlex-1.3.0.crate,
+         sha256: 0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64, size: 18713, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/signal-hook-registry/signal-hook-registry-1.4.8.crate,
+         sha256: c4db69cba1110affc0e9f7bcd48bbf87b3f4fc7c61fc9155afd4c469eb3d6c1b, size: 21668, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/slab/slab-0.4.11.crate,
+         sha256: 7a2ae44ef20feb57a68b23d846850f861394c2e02dc425a50098ae8c90267589, size: 18549, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/smallvec/smallvec-1.15.1.crate,
+         sha256: 67b1b7a3b5fe4f1376887184045fcf45c69e92af734b7aaddc05fb777b6fbd03, size: 38116, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/socket2/socket2-0.6.1.crate,
+         sha256: 17129e116933cf371d018bb80ae557e889637989d8638274fb25622827b03881, size: 58486, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/strength_reduce/strength_reduce-0.2.4.crate,
+         sha256: fe895eb47f22e2ddd4dabc02bce419d2e643c8e3b585c78158b349195bc24d82, size: 17859, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia/symphonia-0.5.5.crate,
+         sha256: 5773a4c030a19d9bfaa090f49746ff35c75dfddfa700df7a5939d5e076a57039, size: 12085, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-bundle-flac/symphonia-bundle-flac-0.5.5.crate,
+         sha256: c91565e180aea25d9b80a910c546802526ffd0072d0b8974e3ebe59b686c9976, size: 24141, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-bundle-mp3/symphonia-bundle-mp3-0.5.5.crate,
+         sha256: 4872dd6bb56bf5eac799e3e957aa1981086c3e613b27e0ac23b176054f7c57ed, size: 61019, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-codec-aac/symphonia-codec-aac-0.5.5.crate,
+         sha256: 4c263845aa86881416849c1729a54c7f55164f8b96111dba59de46849e73a790, size: 26471, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-codec-adpcm/symphonia-codec-adpcm-0.5.5.crate,
+         sha256: 2dddc50e2bbea4cfe027441eece77c46b9f319748605ab8f3443350129ddd07f, size: 5843, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-codec-alac/symphonia-codec-alac-0.5.5.crate,
+         sha256: 8413fa754942ac16a73634c9dfd1500ed5c61430956b33728567f667fdd393ab, size: 9531, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-codec-pcm/symphonia-codec-pcm-0.5.5.crate,
+         sha256: 4e89d716c01541ad3ebe7c91ce4c8d38a7cf266a3f7b2f090b108fb0cb031d95, size: 6795, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-codec-vorbis/symphonia-codec-vorbis-0.5.5.crate,
+         sha256: f025837c309cd69ffef572750b4a2257b59552c5399a5e49707cc5b1b85d1c73, size: 25527, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-core/symphonia-core-0.5.5.crate,
+         sha256: ea00cc4f79b7f6bb7ff87eddc065a1066f3a43fe1875979056672c9ef948c2af, size: 99682, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-format-caf/symphonia-format-caf-0.5.5.crate,
+         sha256: b8faf379316b6b6e6bbc274d00e7a592e0d63ff1a7e182ce8ba25e24edd3d096, size: 9785, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-format-isomp4/symphonia-format-isomp4-0.5.5.crate,
+         sha256: 243739585d11f81daf8dac8d9f3d18cc7898f6c09a259675fc364b382c30e0a5, size: 37184, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-format-mkv/symphonia-format-mkv-0.5.5.crate,
+         sha256: 122d786d2c43a49beb6f397551b4a050d8229eaa54c7ddf9ee4b98899b8742d0, size: 18343, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-format-ogg/symphonia-format-ogg-0.5.5.crate,
+         sha256: 2b4955c67c1ed3aa8ae8428d04ca8397fbef6a19b2b051e73b5da8b1435639cb, size: 24285, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-format-riff/symphonia-format-riff-0.5.5.crate,
+         sha256: c2d7c3df0e7d94efb68401d81906eae73c02b40d5ec1a141962c592d0f11a96f, size: 17993, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-metadata/symphonia-metadata-0.5.5.crate,
+         sha256: 36306ff42b9ffe6e5afc99d49e121e0bd62fe79b9db7b9681d48e29fa19e6b16, size: 24184, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/symphonia-utils-xiph/symphonia-utils-xiph-0.5.5.crate,
+         sha256: ee27c85ab799a338446b68eec77abf42e1a6f1bb490656e121c6e27bfbab9f16, size: 6617, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/syn/syn-2.0.114.crate,
+         sha256: d4d107df263a3013ef9b1879b0df87d706ff80f65a86ea879bd9c31f9b307c2a, size: 304636, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/target-lexicon/target-lexicon-0.13.4.crate,
+         sha256: b1dd07eb858a2067e2f3c7155d54e929265c264e6f37efe3ee7a8d1b5a1dd0ba, size: 26832, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/thiserror/thiserror-2.0.17.crate,
+         sha256: f63587ca0f12b72a0600bcba1d40081f830876000bb46dd2337a3051618f4fc8, size: 28857, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/thiserror-impl/thiserror-impl-2.0.17.crate,
+         sha256: 3ff15c8ecd7de3849db632e14d18d2571fa09dfc5ed93479bc4485c7a517c913, size: 21344, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/tokio/tokio-1.49.0.crate,
+         sha256: 72a2903cd7736441aac9df9d7688bd0ce48edccaadf181c3b90be801e81d3d86, size: 857029, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/tokio-macros/tokio-macros-2.6.0.crate,
+         sha256: af407857209536a95c8e56f8231ef2c2e2aff839b22e07a1ffcbc617e9db9fa5, size: 16505, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/tokio-util/tokio-util-0.6.10.crate,
+         sha256: 36943ee01a6d67977dd3f84a5a1d2efeb4ada3a1ae771cadfaa535d9d9fc6507, size: 71140, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/transpose/transpose-0.2.3.crate,
+         sha256: 1ad61aed86bc3faea4300c7aee358b4c6d0c8d6ccc36524c96e4c92ccf26e77e, size: 10913, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.22.crate,
+         sha256: 9312f7c4f6ff9069b165498234ce8be658059c6728633667c526e27dc2cf1df5, size: 47919, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/unindent/unindent-0.2.4.crate,
+         sha256: 7264e107f553ccae879d21fbea1d6724ac785e8c3bfc762137959b5802826ef3, size: 7422, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/wasi/wasi-0.11.1+wasi-snapshot-preview1.crate,
+         sha256: ccf3ec651a847eb01de73ccad15eb7d99f80485de043efb2f370cd654f4ea44b, size: 28477, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows-link/windows-link-0.2.1.crate,
+         sha256: f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5, size: 6133, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows-sys/windows-sys-0.60.2.crate,
+         sha256: f2f500e4d28234f72040990ec9d39e3a6b950f9f22d3dba18416c35882612bcb, size: 2518479, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows-sys/windows-sys-0.61.2.crate,
+         sha256: ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc, size: 2517186, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows-targets/windows-targets-0.53.5.crate,
+         sha256: 4945f9f551b88e0d65f3db0bc25c33b8acea4d9e41163edf90dcd0b19f9069f3, size: 7126, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows_aarch64_gnullvm/windows_aarch64_gnullvm-0.53.1.crate,
+         sha256: a9d8416fa8b42f5c947f8482c43e7d89e73a173cead56d044f6a56104a6d1b53, size: 787748, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows_aarch64_msvc/windows_aarch64_msvc-0.53.1.crate,
+         sha256: b9d782e804c2f632e395708e99a94275910eb9100b2114651e04744e9b125006, size: 838009, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows_i686_gnu/windows_i686_gnu-0.53.1.crate,
+         sha256: 960e6da069d81e09becb0ca57a65220ddff016ff2d6af6a223cf372a506593a3, size: 939775, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows_i686_gnullvm/windows_i686_gnullvm-0.53.1.crate,
+         sha256: fa7359d10048f68ab8b09fa71c3daccfb0e9b559aed648a8f95469c27057180c, size: 857396, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows_i686_msvc/windows_i686_msvc-0.53.1.crate,
+         sha256: 1e7ac75179f18232fe9c285163565a57ef8d3c89254a30685b57d83a38d326c2, size: 907688, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows_x86_64_gnu/windows_x86_64_gnu-0.53.1.crate,
+         sha256: 9c3842cdd74a865a8066ab39c8a7a473c0778a3f29370b5fd6b4b9aa7df4a499, size: 903712, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows_x86_64_gnullvm/windows_x86_64_gnullvm-0.53.1.crate,
+         sha256: 0ffa179e2d07eee8ad8f57493436566c7cc30ac536a3379fdf008f47f6bb7ae1, size: 787739, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/windows_x86_64_msvc/windows_x86_64_msvc-0.53.1.crate,
+         sha256: d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650, size: 837950, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/zerocopy/zerocopy-0.8.32.crate,
+         sha256: 1fabae64378cb18147bb18bca364e63bdbe72a0ffe4adf0addfec8aa166b2c56, size: 271915, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/zerocopy-derive/zerocopy-derive-0.8.32.crate,
+         sha256: c9c2d862265a8bb4471d87e033e730f536e2a285cc7cb05dbce09a2a97075f90, size: 100823, unpack: tar.gz, to: sphn-vendor}
+      - {url: https://static.crates.io/crates/zmij/zmij-1.0.12.crate,
+         sha256: 2fc5a66a20078bf1251bde995aa2fdcc4b800c70b5d92dd2c62abc5c60f679f8, size: 22544, unpack: tar.gz, to: sphn-vendor}
+  # On Linux arm64, what Cargo reads its crates from when sphn is built (its environment's
+  # builds, after this): each crate folder given the checksum sphn's Cargo.lock records
+  # (Cargo's own .cargo-checksum.json, which it checks against the lock), and a CARGO_HOME
+  # whose config.toml makes that folder Cargo's only source of crates and names the linker:
+  # the pinned Zig's cc, given every argument but -Wl,--fix-cortex-a53-843419, the Cortex-A53
+  # erratum switch Rust's aarch64-unknown-linux-gnu target adds, which Zig's linker does not
+  # take (no code Zig links on arm64 has it either). Paths in it are relative to the
+  # installation, where Cargo reads them from.
+  builds:
+    linux-arm64:
+      - name: sphn 0.2.1's crates
+        source: sphn-src
+        steps:
+          - - sh
+            - -c
+            - |-
+              set -e
+              awk -v dir="{install}/sphn-vendor" '/^name = /{n=$3} /^version = /{v=$3}
+                /^checksum = /{c=$3; gsub(/"/,"",n); gsub(/"/,"",v); gsub(/"/,"",c);
+                  f=dir "/" n "-" v "/.cargo-checksum.json";
+                  printf "{\"files\":{},\"package\":\"%s\"}", c > f; close(f)}' Cargo.lock
+              for d in "{install}"/sphn-vendor/*/; do test -f "$d.cargo-checksum.json"; done
+              mkdir -p '{install}/sphn-cargo'
+              cat > '{install}/sphn-cargo/linker' <<'EOS'
+              #!/bin/sh
+              for a do
+                shift
+                [ "$a" = -Wl,--fix-cortex-a53-843419 ] || set -- "$@" "$a"
+              done
+              exec cc "$@"
+              EOS
+              chmod 755 '{install}/sphn-cargo/linker'
+              printf '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "sphn-vendor"\n[target.aarch64-unknown-linux-gnu]\nlinker = "sphn-cargo/linker"\n' > '{install}/sphn-cargo/config.toml'
+              rm -rf '{install}/sphn-src'
+        makes: [sphn-cargo/config.toml, sphn-cargo/linker]
+  environments:
+    # sphn on Linux arm64 (sphn-builds.txt), in a layer over the main environment, where
+    # Demucs imports it: built on Rust 1.99.1 (rust/bin) with its crates from sphn-cargo.
+    sphn:
+      lockfile: sphn.lock
+      builds: sphn-builds.txt
+      build_requirements: sphn-build-requirements.lock
+      build_path: [rust/bin]
+      layered: true
+      platforms: [linux-arm64]
+  # Its own default speech-recognition model, Qwen3-ASR 1.7B (Apache-2.0), at this revision:
+  # fetched into Haskap's data store the first time a task asks for it ("asr: 1.7b"), each file
+  # checked against its sha256 (about 4.7 GB), never at install.
+  optional_data:
+    # spaCy's Italian and Greek pipelines (explosion/spacy-models 3.8.0, CC BY-NC-SA 3.0: their
+    # Universal Dependencies treebanks' terms), fetched only for a task that says its work is
+    # non-commercial ("non-commercial: yes"); without it those languages are split by
+    # punctuation.
+    spacy-it:
+      why: "spaCy's Italian pipeline (it_core_news_md, CC BY-NC-SA 3.0: non-commercial use only), for splitting Italian sentences."
+      files:
+        - {url: https://github.com/explosion/spacy-models/releases/download/it_core_news_md-3.8.0/it_core_news_md-3.8.0-py3-none-any.whl,
+           sha256: a731d2d8e7c5a7093ac42f88774ea2a2ad3d5809959eedee65632b3533f804ec, size: 42389964, unpack: file, to: it_core_news_md-3.8.0-py3-none-any.whl}
+    spacy-el:
+      why: "spaCy's Greek pipeline (el_core_news_md, CC BY-NC-SA 3.0: non-commercial use only), for splitting Greek sentences."
+      files:
+        - {url: https://github.com/explosion/spacy-models/releases/download/el_core_news_md-3.8.0/el_core_news_md-3.8.0-py3-none-any.whl,
+           sha256: a18bdd6d2b81de37eeac2d05f7feada51c54bcda76f910a3feeef1bd34a7b296, size: 42956931, unpack: file, to: el_core_news_md-3.8.0-py3-none-any.whl}
+    asr-1.7b:
+      why: "Qwen3-ASR 1.7B, its own default speech recognition: more accurate than 0.6B, slower."
+      files:
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/chat_template.json,
+           sha256: 75a8cfca24f00de72d796fbfed6858fc9614ef3dabd8696684cc3bc03a9c58ff, size: 1161, unpack: file, to: Qwen3-ASR-1.7B/chat_template.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/config.json,
+           sha256: 2e74a751548b8ad7d7526d29365ad8144c345d8b412b1152d25dc6698452712f, size: 6194, unpack: file, to: Qwen3-ASR-1.7B/config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/generation_config.json,
+           sha256: 1da527824d81e07118facff437e03f2e24a23311e3bdeb2368973fe77e5f275c, size: 142, unpack: file, to: Qwen3-ASR-1.7B/generation_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/merges.txt,
+           sha256: 8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5, size: 1671853, unpack: file, to: Qwen3-ASR-1.7B/merges.txt}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/model-00001-of-00002.safetensors,
+           sha256: a4cd1f1a04d90b757dc7f7dd26254e69a013b19e80efe590a83c6a3bde8608d6, size: 4220320824, unpack: file, to: Qwen3-ASR-1.7B/model-00001-of-00002.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/model-00002-of-00002.safetensors,
+           sha256: 6e0b9d9e09e2e0238e7ef3cc8a484ab387e91b90f1900bedf88bc92d7929ccfc, size: 478200688, unpack: file, to: Qwen3-ASR-1.7B/model-00002-of-00002.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/model.safetensors.index.json,
+           sha256: f994739fe38e5210b9e3e8ce6c6307315e2ceac3cb630e7b7414d69dce520f60, size: 64821, unpack: file, to: Qwen3-ASR-1.7B/model.safetensors.index.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/preprocessor_config.json,
+           sha256: 45e120a4eda2c20c5d7f2ea9354e63536bf35e27aa573fb7cdf78017b378770d, size: 330, unpack: file, to: Qwen3-ASR-1.7B/preprocessor_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/tokenizer_config.json,
+           sha256: 4942d005604266809309cabc9f4e9cb89ce855d59b14681fdc0e1cc62ea26c4c, size: 12487, unpack: file, to: Qwen3-ASR-1.7B/tokenizer_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-ASR-1.7B/resolve/7278e1e70fe206f11671096ffdd38061171dd6e5/vocab.json,
+           sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910, size: 2776833, unpack: file, to: Qwen3-ASR-1.7B/vocab.json}
 entry_points:
   - id: subtitle-video
     summary: >-
@@ -137,25 +548,62 @@ entry_points:
     inputs:
       # Settings, one per line: target: (the language to translate into, in words, such as
       # Spanish or Simplified Chinese), source: (the spoken language's ISO code, or auto),
-      # dub: (yes or no), voice: (a Kokoro voice for the dubbing), only: (transcribe: the
-      # source subtitles alone); any other text is the style the translation is written in.
+      # dub: (yes or no), voice: (the dubbing's voice, in its service's own names),
+      # tts: (kokoro, on this computer; edge: Microsoft Edge's voices; openai: OpenAI's, on your
+      # OpenAI API key; fish, siliconflow, cosyvoice or f5tts on your account), mode: (Fish
+      # Audio's clone or preset; SiliconFlow's preset, custom or dynamic), tts_model: (OpenAI's
+      # or Fish Audio's speech model), recognition: (local, elevenlabs or mai), mai: (where
+      # MAI-Transcribe runs: azure, on your Azure Speech account, or openrouter, on your
+      # OpenRouter API key through Haskap's proxy; azure when that account is connected, else
+      # openrouter), only: (transcribe: the source subtitles alone), url: (a video's address, downloaded by its yt-dlp step instead
+      # of media), resolution: (the download's height: 360 to 2160, or best), engine: (its
+      # local recognition's engine: transformers, on this computer, or audiocpp, your own
+      # audio.cpp server); any other text is the style the translation is written in.
       - {name: task, kind: task}
       # The video (MP4, MOV, MKV, WebM, AVI, FLV, WMV) or audio (WAV, MP3, FLAC, M4A), or a
       # folder holding exactly one; without it, the one in its workspace.
       - {name: media, kind: files, required: false}
       # An SRT file of the speech to use instead of recognising it.
       - {name: subtitles, kind: files, required: false}
+      # A cookies.txt (Netscape format) for a site that asks to be signed in before a download
+      # (its youtube.cookies_path).
+      - {name: cookies, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: media
     outputs:
       # The subtitle files (src.srt, trans.srt and both orders together; dub.srt).
       - {name: subtitles, kind: document, glob: "*.srt"}
       # The subtitled video (output_sub.mp4) and, when dubbed, the dubbed one
-      # (output_dub.mp4); none for audio given alone.
+      # (output_dub.mp4); none for audio given alone; and a video downloaded by its address.
       - {name: video, kind: video, glob: "*.mp4", required: false}
       # The dubbing's sound alone (dub.mp3), when dubbed.
       - {name: dubbing, kind: audio, glob: "*.mp3", required: false}
+      # A video downloaded by its address (url:): the video itself (with the videos above) and
+      # its thumbnail.
+      - {name: thumbnail, kind: image, glob: "*.jpg", required: false}
       # How it went: each step, its files, what Kokoro read.
       - {name: summary, kind: data, glob: videolingo.json}
     timeout_s: 7200
+  - id: app
+    summary: >-
+      Opens VideoLingo's own page (its Streamlit app) for you to use in your browser while it
+      runs: upload or link a video, pick its languages, voice and steps there, and run them;
+      what it made is kept when you stop it.
+    argv: [python, -m, haskap_videolingo_run]
+    inputs:
+      # Optional, the same settings as above, as the page's starting choices (target:, tts:,
+      # voice:, recognition:); everything can be changed on the page.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: subtitles, kind: document, glob: "*.srt", required: false}
+      # The videos it made, and the one it worked on.
+      - {name: video, kind: video, glob: "*.mp4", required: false}
+      - {name: dubbing, kind: audio, glob: "*.mp3", required: false}
+      - {name: thumbnail, kind: image, glob: "*.jpg", required: false}
+      - {name: summary, kind: data, glob: videolingo.json}
+    # The page is served as long as you use it, up to a working day.
+    timeout_s: 28800
 models:
   protocol: openai-chat
   env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY, model: OPENAI_MODEL}
@@ -168,18 +616,59 @@ models:
     kimi_sub: rehost
     glm_sub: rehost
     copilot_sub: rehost
+  # Its MAI-Transcribe through OpenRouter (recognition: mai, mai: openrouter) posts to
+  # openrouter.ai itself (core/asr_backend/mai_asr.py: OPENROUTER_URL): stood in for in its jail
+  # and sent to Haskap's transcription route on the run's grant, whatever key it sends; paid by
+  # the person's OpenRouter API key.
+  intercept: [openrouter.ai]
 network:
   models: proxy-only
   search: none
+  # A video named by its address (url:), downloaded by its yt-dlp step from the site's
+  # public addresses; and Microsoft Edge's read-aloud service (speech.platform.bing.com) for its
+  # edge_tts voice (tts: edge); and the services of the accounts below, when the task picks one.
+  # OpenAI's voices (tts: openai) through Haskap's speech route, on an OpenAI API key.
+  speech: true
+  # MAI-Transcribe through OpenRouter (recognition: mai, mai: openrouter) through Haskap's
+  # transcription route, on an OpenRouter API key: each request's audio measured, reserved and
+  # charged inside the run's spending limit.
+  transcription: true
+  web: public
+  # GPT-SoVITS (tts: gpt_sovits): the person's own server on this computer, where its code
+  # names it (127.0.0.1:9880), reached only for a task that picks it.
+  local_ports: [9880]
+  # Its audio.cpp engine (engine: audiocpp): the person's own audio.cpp server, at the address
+  # their audio-cpp account gives (its host on that URL's port, audio.cpp's 8080 unless the
+  # address says otherwise; on this computer's loopback, listened for in the jail), through
+  # the same way out, each connection recorded.
+  account_ports:
+    AUDIOCPP_URL: [8080]
+# Its cloud voices and speech recognition, each on the person's own account and used only when
+# a task picks it (runner.py: NEEDS_ACCOUNT).
+accounts: [fish-audio, siliconflow, 302ai, elevenlabs, azure-speech, audio-cpp]
+account_use:
+  fish-audio: {why: "Dub with Fish Audio's voices, or a clone of the video's own voice (tts: fish)."}
+  siliconflow: {why: "Dub with SiliconFlow's FishSpeech or CosyVoice2 (tts: siliconflow, cosyvoice)."}
+  302ai: {why: "Dub with F5-TTS on 302.ai, in a clone of the video's own voice (tts: f5tts)."}
+  elevenlabs: {why: "Recognise the speech with ElevenLabs (recognition: elevenlabs)."}
+  azure-speech: {why: "Recognise the speech with MAI-Transcribe on Azure (recognition: mai, mai: azure)."}
+  audio-cpp: {why: "Recognise the speech with Qwen3-ASR on your own audio.cpp server (engine: audiocpp)."}
 sandbox:
   # It only reads the workspace (its media when none is given); it writes its files into its
   # outputs folder.
   workspace: ro
+  # Its own page (the app entry point), opened by the person from the run's page while it
+  # runs (harness.ui.previews); its voice server and model pass-through are not listed.
+  preview: true
 compute:
   local: true
   machine: true
-  # Its pinned FFmpeg build is Linux x86-64's.
-  platforms: [linux-x64]
+  # Linux x86-64 and arm64 (on arm64 Demucs' sphn is built from its source at install, the
+  # rest are the same wheels' aarch64 builds and PyTorch's own arm64 CPU builds). On a Mac its own speech
+  # recognition is another stack (requirements.txt: mlx-audio with mlx-community's 8-bit
+  # Qwen3-ASR weights, Transformers 5), made for Apple's GPU, which Haskap's macOS sandbox
+  # does not open (no GPU device); it is not pinned here.
+  platforms: [linux-x64, linux-arm64]
   gpu: none
   # Qwen3-ASR 0.6B and its aligner run on the CPU in 32-bit floats, one after the other.
   memory_mb: 7168
@@ -196,7 +685,10 @@ controls:
 risk:
   tier: R1
   reasons:
-    - Runs the pinned FFmpeg on the media given; recognises its speech and reads the dubbing on this computer; sends only the transcript's text to the run's model, through Haskap's proxy; has no network of its own.
+    - Runs the pinned FFmpeg on the media given; recognises its speech and reads the dubbing on this computer; sends only the transcript's text to the run's model, through Haskap's proxy.
+    - "With a url: it downloads that video with its pinned yt-dlp from the public web (ports 80 and 443, every connection recorded), with the person's cookies file when one is given; with tts: edge it sends the dubbing's text to Microsoft Edge's read-aloud service; it reaches nothing else."
+    - "With a cloud voice or recognition the task picks, it sends the dubbing's text, or the video's speech (for a cloned voice or recognition), to that service on the person's own account, billed to it outside Haskap's spending limit; OpenAI's voices are paid by the person's OpenAI API key within it, and MAI-Transcribe through OpenRouter by the person's OpenRouter API key within it (its audio sent to OpenRouter, which runs it on Azure)."
+    - "With engine: audiocpp it sends the video's speech, as 16 kHz WAV, to your own audio.cpp server at the address you connected (this computer or your network), and nothing else of it."
     - "It runs no command or code of its model's, only its own programs; none of them holds or can read its model grant."
 tests:
   offline: [tests/entries/test_videolingo_adapter.py]
@@ -229,8 +721,8 @@ graph:
           when: When no subtitle file is given.
           when_tag: If no SRT is given
           does: >-
-            Recognises the speech word by word on this computer (Qwen3-ASR 0.6B) and its
-            forced aligner times every word.
+            Recognises the speech word by word on this computer (Qwen3-ASR 0.6B), or on your own
+            audio.cpp server with the same models, and its forced aligner times every word.
         - id: given
           kind: tool
           label: Your subtitles

@@ -1,0 +1,23 @@
+# adapters/gptr_mcp_adapter/requirements.in
+# Purpose: GPT Researcher MCP's dependencies exactly as its pinned requirements.txt declares
+#   them (v0.0.1), its gpt-researcher>=0.12.16 the newest release on PyPI before this lock
+#   (gpt-researcher 0.17.0, 2026-11-09: what its `pip install -r requirements.txt` installs),
+#   compiled with overrides.txt into requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-10 \
+#     --overrides overrides.txt requirements.in -o requirements.lock
+#   sgmllib3k, langdetect and docopt, published only as source, are built at install time
+#   (source-builds.txt), as for the GPT Researcher entry.
+# Used by: maintainers, when the pin moves. gptr-mcp itself is run from
+#   catalog_upstream/gptr-mcp (source_use: path).
+#
+# GPT Researcher dependencies
+gpt-researcher==0.17.0
+python-dotenv
+# MCP dependencies
+mcp>=1.6.0
+fastapi>=0.103.1
+uvicorn>=0.23.2
+pydantic>=2.3.0
+# Utility dependencies
+loguru>=0.7.0

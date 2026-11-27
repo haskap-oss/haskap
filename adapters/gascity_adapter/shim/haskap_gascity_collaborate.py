@@ -45,6 +45,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -108,9 +109,13 @@ def run(argv, *, cwd=None, check=True, timeout=600, quiet=False, stdin=None,
 
 
 # Makes ``bare`` (a bare repository) hold the working copy ``ws`` as it is, as one commit, and
-# ``rig`` a clone of it. Returns: That commit's id.
-def snapshot(ws: Path, base: Path, bare: Path, rig: Path) -> str:
+# ``rig`` a clone of it; with ``files`` (Haskap's copy of the working copy's files that its jail
+# covers in ``ws`` too, Codex's .codex: what the commit holds of them, read on Haskap's side),
+# those files as the copy holds them. Returns: That commit's id.
+def snapshot(ws: Path, base: Path, bare: Path, rig: Path, files: str = "") -> str:
     shutil.copytree(ws, base, symlinks=True, ignore=shutil.ignore_patterns(".git"))
+    if files and Path(files).is_dir():
+        shutil.copytree(files, base, dirs_exist_ok=True)
     run([*GIT, "init", "-q", "-b", "main", str(base)])
     run([*GIT, "-C", str(base), "add", "-A"])
     run([*GIT, "-C", str(base), "commit", "-q", "--allow-empty", "-m",
@@ -146,6 +151,25 @@ def toml_str(value: str) -> str:
 # .codex of its own (adapters/_shared/host_agents.py), so no session can add hooks that
 # run unchecked. Its role's context reaches it in its first prompt, as for any provider.
 CODEX_PROVIDER = "haskap-codex"
+# The provider Gas City runs GitHub Copilot CLI's terminal as, the same way: the launch facts of
+# its built-in copilot (`copilot --yolo`, its prompt typed once its "❯ " prompt shows, its
+# session resumed by --resume), staging no overlay into its sessions' folders. Gas City's
+# copilot overlay writes .github/hooks/gascity.json there; Haskap's adapter gives Copilot CLI
+# those very hooks from Gas City's pinned source as its user hooks instead
+# (adapters/gascity_adapter/runner.py), so each runs once, by the pinned gc.
+COPILOT_PROVIDER = "haskap-copilot"
+# The provider each --provider is run as in the city's configuration, when not its own.
+STANDALONE = {"codex": CODEX_PROVIDER, "copilot": COPILOT_PROVIDER}
+# The built-in providers Gas City would start as ACP servers by default, kept on tmux (their
+# terminals): OpenCode's `opencode acp` is not what Haskap's wrapper offers it (`opencode run`
+# and its terminal, every shell checked by Haskap's plugin). Kimi CLI's sessions are its ACP
+# server, Gas City's default for it (`kimi --yolo --no-thinking acp`): Haskap's wrapper starts
+# it with its terminal's controls as every session's defaults (adapters/_shared/host_agents.py,
+# adapters/kimi_cli_adapter/shim/haskap_kimi_acp.py).
+ACP_OFF = ("opencode",)
+# The providers whose sessions are on Gas City's ACP transport here (its default for a built-in
+# provider with ACP arguments: internal/config/provider.go ProviderSessionCreateTransport).
+ACP_SESSIONS = ("kimi",)
 
 
 # Returns: The settings this program adds to the city's city.toml (Gas City's documented
@@ -169,20 +193,44 @@ def city_settings(provider: str, model: str) -> str:
                 'prompt_mode = "arg"', 'ready_prompt_prefix = "\u203a "', "ready_delay_ms = 3000",
                 'process_names = ["codex", "codex-raw"]', "supports_hooks = false",
                 'instructions_file = "AGENTS.md"']
-    else:
+    elif provider == "copilot":
+        # Its approvals Haskap's check (--yolo, as Gas City's built-in copilot); its model the
+        # run's (its wrapper's own).
+        out += [f"[providers.{COPILOT_PROVIDER}]", 'base = ""', 'display_name = "GitHub Copilot"',
+                'command = "copilot"', 'args = ["--yolo"]', 'prompt_mode = "none"',
+                'ready_prompt_prefix = "\u276f "', "ready_delay_ms = 5000",
+                'process_names = ["copilot"]', "supports_hooks = true",
+                'instructions_file = "AGENTS.md"', 'resume_flag = "--resume"',
+                'resume_style = "flag"']
+    elif provider == "claude":
         out += [f"[providers.{provider}.option_defaults]", f"model = {toml_str(model)}"]
+    # (Gemini CLI's model is its adapter's own, the run's: its wrapper drops any other.)
     out.append("")
     return "\n".join(out)
 
 
 # Returns: ``toml`` (a city.toml `gc init` wrote) with its workspace's provider ``provider``
-#   for Codex the standalone CODEX_PROVIDER.
+#   for Codex and Copilot CLI their standalone providers (STANDALONE).
 # Errors: RuntimeError when it names no such provider.
 def with_provider(toml: str, provider: str) -> str:
-    if provider != "codex":
+    if provider in ACP_OFF:
+        # Its sessions on the city's own transport, tmux, in its terminal (its built-in
+        # provider's documented setting supports_acp): Gas City would start them as its ACP
+        # server instead (ACP_OFF says why each is not).
+        out, n = re.subn(rf'(?m)^(\[providers\.{provider}\]\n(?:[a-z_]+ = .*\n)*?'
+                         rf'base = "builtin:{provider}")$', r"\1\nsupports_acp = false", toml,
+                         count=1)
+        if n != 1:
+            raise RuntimeError(f"the city's configuration names no {provider} provider")
+        return out
+    if provider not in STANDALONE:
         return toml
-    out, n = re.subn(r'(?m)^provider = "codex"$', f'provider = "{CODEX_PROVIDER}"', toml,
-                     count=1)
+    out, n = re.subn(rf'(?m)^provider = "{provider}"$', f'provider = "{STANDALONE[provider]}"',
+                     toml, count=1)
+    if provider == "copilot":
+        if n != 1:
+            raise RuntimeError("the city's configuration names no Copilot provider")
+        return out
     # One session started at a time (its documented [daemon] max_wakes_per_tick): Codex
     # sessions share one Codex home, whose state database the first one makes.
     out, m = re.subn(r"(?m)^\[daemon\]$", "[daemon]\nmax_wakes_per_tick = 1", out, count=1)
@@ -191,14 +239,21 @@ def with_provider(toml: str, provider: str) -> str:
     return out
 
 
-# Makes each folder of ``worktrees`` (a Codex session's folder that Gas City makes a git
-# worktree of the rig ``rig`` in its pre_start: the Refinery's, each polecat's) that worktree
-# before the city starts, by git alone, so Gas City's own worktree-setup.sh finds it made and
-# only syncs it (its documented idempotent path). Haskap has already given each such folder
-# its read-only covers (no .codex of its own), so the folder is not empty and `git worktree
-# add` cannot make it in place: the worktree is added beside it without a checkout, its .git
-# file copied in, `git worktree repair` points it there, and its files are checked out.
-def premade_worktrees(rig: Path, worktrees: list[str]) -> None:
+# Makes each folder of ``worktrees`` (a Codex or Copilot CLI session's folder that Gas City
+# makes a git worktree of the rig ``rig`` in its pre_start: the Refinery's, each polecat's) that
+# worktree before the city starts, by git alone, so Gas City's own worktree-setup.sh finds it
+# made and only syncs it (its documented idempotent path). Haskap has already given each such
+# folder its read-only covers (Codex: no .codex of its own; Copilot CLI: none of the
+# configuration a folder it trusts would load that runs unchecked), so the folder is not empty
+# and `git worktree add` cannot make it in place: the worktree is added beside it without a
+# checkout, its .git file copied in, `git worktree repair` points it there, and its files are
+# checked out but those under ``covered`` (the folder's covered paths, relative to it: Codex's
+# .codex, Copilot CLI's configuration a folder it trusts loads), each marked skip-worktree in
+# its index (git's own "assume this file is as committed" bit), so git neither writes them into
+# the covers nor sees them deleted: its status is clean, a commit there keeps them, and
+# Haskap gives what they hold through its controls instead (each session's start step, read
+# from the rig's commit on Haskap's side).
+def premade_worktrees(rig: Path, worktrees: list[str], covered: list[str] = ()) -> None:
     for i, wt in enumerate(map(Path, worktrees)):
         if (wt / ".git").exists():
             continue
@@ -212,7 +267,14 @@ def premade_worktrees(rig: Path, worktrees: list[str]) -> None:
         (side / ".git").unlink()
         side.rmdir()
         run([*GIT, "-C", str(rig), "worktree", "repair", str(wt)])
-        run([*GIT, "-C", str(wt), "checkout", "-q", "-f", branch])
+        run([*GIT, "-C", str(wt), "read-tree", branch])
+        tracked = run([*GIT, "-C", str(wt), "ls-files", "-z"], quiet=True).stdout.split("\0")
+        skip = [f for f in tracked if f and any(f == c or f.startswith(c.rstrip("/") + "/")
+                                               for c in covered)]
+        if skip:
+            run([*GIT, "-C", str(wt), "update-index", "--skip-worktree", "-z", "--stdin"],
+                stdin="\0".join(skip) + "\0")
+        run([*GIT, "-C", str(wt), "checkout-index", "-a", "-f"])
 
 
 # Returns: The settings added for the rig ``rig`` once it is registered: its agents' limits
@@ -426,11 +488,48 @@ def _register_env() -> dict:
     return {k: v for k, v in os.environ.items() if k != "HOME"}
 
 
+# The longest path a unix socket may have (sun_path, with its ending NUL), and how much of it
+# Gas City's ACP sessions' control sockets add to GC_HOME's path
+# (GC_HOME/acp/<8 hex>/s<8 hex>.sock: cmd/gc/providers.go providerStateDir,
+# internal/runtime/acp).
+SUN_PATH = 107
+ACP_SOCKET_TAIL = len("/acp/01234567/s01234567.sock")
+# Where GC_HOME was, while it is the jail's own (acp_home), for teardown.
+_MOVED_HOME: list[Path] = []
+
+
+# For a provider on Gas City's ACP transport (ACP_SESSIONS), whose
+# sessions' control sockets under the run's GC_HOME would be past a socket's longest path:
+# GC_HOME is a folder of the jail's own /tmp instead (as tmux's sockets are, TMUX_TMPDIR), its
+# contents copied to the run's own at teardown (keep_home).
+def acp_home(provider: str) -> None:
+    home = os.environ.get("GC_HOME", "")
+    if provider not in ACP_SESSIONS or not home \
+            or len(os.path.abspath(home)) + ACP_SOCKET_TAIL <= SUN_PATH:
+        return
+    short = Path(tempfile.mkdtemp(prefix="gc-home-", dir="/tmp"))
+    _MOVED_HOME.append(Path(home))
+    os.environ["GC_HOME"] = str(short)
+
+
+# Copies a GC_HOME acp_home moved back to the run's own (its sockets and locks left out).
+def keep_home() -> None:
+    while _MOVED_HOME:
+        dest = _MOVED_HOME.pop()
+        src = Path(os.environ.get("GC_HOME", ""))
+        if src.is_dir():
+            shutil.copytree(src, dest, dirs_exist_ok=True, symlinks=True,
+                            ignore=lambda _d, names: [n for n in names
+                                                      if n.endswith((".sock", ".lock"))])
+        os.environ["GC_HOME"] = str(dest)
+
+
 # Makes the city at ``city`` for ``a`` (the run's arguments) and starts it: `gc init` with the
 # Gastown template, Haskap's settings, the rig, the supervisor and the registration.
 # Returns: The supervisor's process.
 # Errors: RuntimeError when a step fails or the test command is refused.
 def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
+    acp_home(a.provider)
     run(["gc", "init", "--template", "gastown", "--default-provider", a.provider,
          "--no-start", "--skip-provider-readiness", str(city)], cwd=work, timeout=300)
     toml = city / "city.toml"
@@ -445,7 +544,8 @@ def city_start(city: Path, rig: Path, a, work: Path) -> subprocess.Popen:
         if not allowed:
             raise RuntimeError(f"Haskap refused the test command: {why}")
     run(["gc", "rig", "add", str(rig), "--name", a.rig], cwd=city, timeout=300)
-    premade_worktrees(rig, list(getattr(a, "worktree", None) or ()))
+    premade_worktrees(rig, list(getattr(a, "worktree", None) or ()),
+                      list(getattr(a, "covered", None) or ()))
     write_text_safe(toml, toml.read_text(encoding="utf-8")
                     + rig_settings(a.rig, a.max_beads, tests))
     run(["gc", "config", "show"], cwd=city, check=False, timeout=120, quiet=True)
@@ -489,8 +589,34 @@ def give_task(city: Path, task: str, a) -> str:
         time.sleep(5)
 
 
+# Makes each link under ``root`` to an absolute path one that can be brought back from a
+# machine (Haskap refuses an absolute link there): one into ``root`` relative, to the same
+# file; one out of it (a view Gas City makes again when a city starts) taken out. Gas City
+# links its rigs' formulas by their absolute paths (cmd/gc/formula_resolve.go
+# ResolveFormulas), and the city is stopped by now.
+def relative_links(root: Path) -> None:
+    base = os.path.abspath(root)
+    for dirpath, dirs, files in os.walk(base):
+        for name in (*dirs, *files):
+            p = os.path.join(dirpath, name)
+            try:
+                target = os.readlink(p)
+            except OSError:
+                continue
+            if not os.path.isabs(target):
+                continue
+            real = os.path.normpath(target)
+            try:
+                os.unlink(p)
+                if os.path.commonpath([base, real]) == base:
+                    os.symlink(os.path.relpath(real, dirpath), p)
+            except OSError as exc:
+                say(f"a link in its work folder could not be made relative: {p}: {exc}")
+
+
 # Stops everything of Gas City's this program started: the city's sessions and Dolt server
-# (gc stop), the supervisor, and every tmux server under this jail's tmux folder.
+# (gc stop), the supervisor, and every tmux server under this jail's tmux folder; then its
+# work folder's absolute links are made relative (relative_links).
 def teardown(city: Path, sup) -> None:
     if (city / "city.toml").is_file():
         run(["gc", "stop", str(city)], cwd=city, check=False, timeout=180)
@@ -503,6 +629,8 @@ def teardown(city: Path, sup) -> None:
             sup.wait()
     for sock in _sockets():
         run(["tmux", "-S", str(sock), "kill-server"], check=False, timeout=30, quiet=True)
+    keep_home()
+    relative_links(city.parent)
 
 
 def main() -> int:
@@ -513,7 +641,9 @@ def main() -> int:
     ap.add_argument("--work", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--meter", required=True)
-    ap.add_argument("--provider", choices=("claude", "codex"), default="claude")
+    ap.add_argument("--provider", choices=("claude", "codex", "gemini", "opencode", "pi",
+                                           "copilot", "kimi"),
+                    default="claude")
     ap.add_argument("--model", required=True)
     ap.add_argument("--rig", default="work")
     ap.add_argument("--max-beads", type=int, default=2)
@@ -521,6 +651,10 @@ def main() -> int:
     ap.add_argument("--codex-home", default="")
     # A Codex session's folder Gas City makes a worktree of the rig (premade_worktrees).
     ap.add_argument("--worktree", action="append", default=[])
+    # A path (relative to each of those folders) Haskap covers there: not checked out.
+    ap.add_argument("--covered", action="append", default=[])
+    # Haskap's copy of the working copy's files its jail covers in it (snapshot's ``files``).
+    ap.add_argument("--rig-files", default="")
     ap.add_argument("--per-bead", type=int, default=25)
     ap.add_argument("--min-bound", type=int, default=90)
     ap.add_argument("--timeout", type=int, default=3600)
@@ -541,7 +675,7 @@ def main() -> int:
         for k, v in (*IDENTITY, ("metrics.disabled", "true"), ("versioncheck.disabled", "true")):
             run(["dolt", "config", "--global", "--add", k, v], quiet=True)
         bare = work / "upstream.git"
-        record["base"] = snapshot(ws, work / "snapshot", bare, rig)
+        record["base"] = snapshot(ws, work / "snapshot", bare, rig, a.rig_files)
         sup = city_start(city, rig, a, work)
         record["task_bead"] = give_task(city, task, a)
         record.update(roles=["mayor", "witness", "refinery", "polecat"], bound=a.min_bound)

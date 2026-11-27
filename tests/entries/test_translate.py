@@ -89,3 +89,90 @@ def test_translation_is_offered_on_openrouter_and_a_local_model(connection, ok):
     if e is None:
         pytest.skip("Codex is not listed in this checkout")
     assert (support.refusal(e.manifest, connection) == "") is ok
+
+
+GEMINI_DOC = {
+    "systemInstruction": {"parts": [{"text": "You are Gemini CLI."}]},
+    "contents": [
+        {"role": "user", "parts": [{"text": "list the files"}]},
+        {"role": "model", "parts": [{"text": "thinking...", "thought": True},
+                                    {"functionCall": {"name": "run_shell_command",
+                                                      "args": {"command": "ls"}}}]},
+        {"role": "user", "parts": [{"functionResponse": {
+            "name": "run_shell_command", "response": {"output": "a.txt"}}}]}],
+    "tools": [{"functionDeclarations": [{
+        "name": "run_shell_command", "description": "Runs a command",
+        "parameters": {"type": "OBJECT", "properties": {"command": {"type": "STRING"}},
+                       "required": ["command"]}}]}],
+    "generationConfig": {"maxOutputTokens": 64}}
+GEMINI_PATH = "/v1beta/models/{}:streamGenerateContent"
+
+
+# Google's Gemini API (Gemini CLI's own client) read into the neutral form and back: its
+# thoughts left out, a result with no id answering its call, its OpenAPI types lowered.
+def test_a_gemini_request_becomes_chat_and_its_answer_gemini_again():
+    req = rehost.parse(rehost.GEMINI, GEMINI_DOC, GEMINI_PATH.format("gemini-x") + "?alt=sse")
+    assert (req.model, req.stream, req.system) == ("gemini-x", True, "You are Gemini CLI.")
+    chat = rehost.to_chat(req, GEMINI_DOC)
+    assert chat["max_tokens"] == 64
+    assert [m["role"] for m in chat["messages"]] == ["system", "user", "assistant", "tool"]
+    call = chat["messages"][2]["tool_calls"][0]
+    assert chat["messages"][2]["content"] is None
+    assert chat["messages"][3] == {"role": "tool", "tool_call_id": call["id"], "content": "a.txt"}
+    params = chat["tools"][0]["function"]["parameters"]
+    assert params["type"] == "object" and params["properties"]["command"]["type"] == "string"
+    answer = {"choices": [{"message": {"content": "Done.", "tool_calls": [
+        {"id": "c7", "type": "function",
+         "function": {"name": "run_shell_command", "arguments": '{"command": "pwd"}'}}]}}],
+        "usage": {"prompt_tokens": 9, "completion_tokens": 4}}
+    out, raw, kind = rehost.encode(req, rehost.from_chat(req, answer))
+    assert kind == "text/event-stream" and raw.startswith(b"data: ")
+    parts = out["candidates"][0]["content"]["parts"]
+    assert parts == [{"text": "Done."}, {"functionCall": {
+        "id": "c7", "name": "run_shell_command", "args": {"command": "pwd"}}}]
+    assert out["usageMetadata"] == {"promptTokenCount": 9, "candidatesTokenCount": 4,
+                                    "totalTokenCount": 13}
+    # Gemini's own tools (its search grounding) are served by Gemini alone.
+    with pytest.raises(rehost.RehostError, match="googleSearch"):
+        rehost.parse(rehost.GEMINI, {**GEMINI_DOC, "tools": [{"googleSearch": {}}]},
+                     GEMINI_PATH.format("gemini-x"))
+
+
+def test_the_proxy_translates_gemini_clis_request_for_openrouter(service, monkeypatch,  # noqa: F811
+                                                                 tmp_path):
+    import os
+
+    from harness.runtime import dispatch_gate, proxy
+    from harness.runtime import provider_keys as pk
+
+    base = json.loads(os.environ[pk.ENDPOINTS_ENV])["openrouter"]
+    monkeypatch.setitem(proxy.UPSTREAM, "openrouter", base + "/api/v1")
+    monkeypatch.setattr(dispatch_gate, "decide",
+                        lambda *a, **k: SimpleNamespace(ok=True, billing="api"))
+    p = proxy.Proxy({"OPENROUTER_API_KEY": GOOD}, log_path=tmp_path / "proxy.jsonl").start()
+    model = REF.removeprefix("openrouter/").replace("/", "-")
+    try:
+        token, _ = p.state.mint(role="entry:gemini-cli", entry_id="gemini-cli", ttl=60,
+                                adapter="openrouter", rehost="openrouter", client="gemini")
+        # Its model, named in its path, which takes no "/": the name it was given for it.
+        bare = REF.removeprefix("openrouter/")
+        assert p.state.name_models(_grant_id(p, token), {model: bare}, bare)
+        req = Request(p.base_url + GEMINI_PATH.format(model) + "?alt=sse", method="POST",
+                      data=json.dumps(GEMINI_DOC).encode(),
+                      headers={"x-goog-api-key": token, "Content-Type": "application/json"})
+        with urlopen(req, timeout=10) as r:
+            kind, body = r.headers.get("Content-Type"), r.read().decode()
+    finally:
+        p.stop()
+    assert kind == "text/event-stream" and body.startswith("data: ")
+    doc = json.loads(body.split("data: ", 1)[1].split("\n\n", 1)[0])
+    assert doc["candidates"][0]["content"]["role"] == "model"
+    path, headers, sent = service[0]
+    assert path == "/api/v1/chat/completions"
+    assert headers["Authorization"] == "Bearer " + GOOD and token not in json.dumps(sent)
+    assert sent["messages"][0]["content"] == "You are Gemini CLI."
+    assert p.state.calls[-1].provider == "openrouter" and p.state.calls[-1].status == 200
+
+
+def _grant_id(p, token: str) -> str:
+    return p.state.grant_for(token).grant_id

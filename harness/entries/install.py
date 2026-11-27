@@ -38,6 +38,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -69,9 +70,13 @@ BINARIES = {
     "codex": toolchains.codex,
     "kimi-code": toolchains.kimi_code,
     "claude-code": toolchains.claude_code,
+    # GitHub Copilot CLI: the Copilot plan's own program (harness.subscription.copilot_cli),
+    # also a catalog entry (copilot-cli) run in a run's jail on its own provider settings.
+    "copilot": toolchains.copilot,
 }
 # Each binary's entry in config/toolchains.yaml.
-_DECLARED = {"codex": "codex", "kimi-code": "kimi_code", "claude-code": "claude_code"}
+_DECLARED = {"codex": "codex", "kimi-code": "kimi_code", "claude-code": "claude_code",
+             "copilot": "copilot"}
 
 
 # Returns: The installed copy of pinned binary ``toolchain`` ({"home", "binary", "version"}), or
@@ -178,7 +183,7 @@ def lock_sha256(entry: Entry) -> str:
     interpreter = _pinned_interpreter(m.python)
     if not m.data and not m.build and not interpreter and not m.extra and not m.record_source \
             and not m.node_packages and not m.environments and not m.source_builds \
-            and not m.optional_packages:
+            and not m.optional_packages and not m.node_builds:
         # (Unchanged for an environment without data files, a build or a pinned interpreter,
         # so no existing pin moves.)
         return lock
@@ -210,6 +215,14 @@ def lock_sha256(entry: Entry) -> str:
         # The build scripts selected change what the installation holds, so they pin it too
         # (the scripts' own code is in the pinned source commit).
         pinned["build"] = list(m.build)
+    if m.node_builds:
+        # Its web frontends: what each builds from (the source commit pins the folder), its
+        # lockfile and its scripts.
+        pinned["node_builds"] = [
+            {**b.model_dump(), "lockfile_sha256": hashlib.sha256(
+                (entry.adapter_dir / b.lockfile).read_bytes()).hexdigest(),
+             "package_sha256": hashlib.sha256((entry.adapter_dir / b.lockfile).with_name(
+                 "package.json").read_bytes()).hexdigest()} for b in m.node_builds]
     return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
 
 
@@ -224,8 +237,15 @@ def _environments_pin(entry: Entry) -> dict:
         one: dict = {"python": version, "interpreter": _pinned_interpreter(version)}
         if env.layered:
             one["layered"] = True
+        if env.gpu:
+            one["gpu"] = env.gpu
+        if env.with_data:
+            one["with_data"] = env.with_data
         if env.preload:
             one["preload"] = list(env.preload)
+        if env.build_path:
+            # Its folders' contents are the release's downloads, pinned with them.
+            one["build_path"] = list(env.build_path)
         for what in ("lockfile", "builds", "build_requirements"):
             rel = getattr(env, what)
             if rel:
@@ -236,8 +256,19 @@ def _environments_pin(entry: Entry) -> dict:
             decl = toolchains.declared()
             one["build_tools"] = {t: (decl.get(t) or {}).get("sha256", "")
                                   for t in py_source_build.TOOLS}
+            if py_source_build.uses_node(entry.adapter_dir / env.builds):
+                # A web client built with the pinned Node (a builds line's --npm).
+                one["build_tools"]["node"] = (decl.get("node") or {}).get("sha256", "")
             one["cmake_toolchain"] = hashlib.sha256(
                 py_source_build.CMAKE_TOOLCHAIN.read_bytes()).hexdigest()
+        if env.cuda:
+            # Its CUDA build toolchain's packages (config/cuda-toolchains.yaml), by sha256.
+            from harness.entries import cuda_toolchain
+
+            try:
+                one["cuda_toolchain"] = {env.cuda: cuda_toolchain.pin(env.cuda)}
+            except cuda_toolchain.ToolchainError as exc:
+                _refuse(f"refused: {exc}")
         out[name] = one
     if m.source_builds:
         # Its main environment's own source builds.
@@ -258,6 +289,12 @@ def _environments_pin(entry: Entry) -> dict:
 
 # Returns: This computer's platform as a release names it (manifest.PLATFORMS):
 #   "linux-x64", "darwin-arm64", ...
+# Returns: Whether the other Python environment ``env`` (install.environments) is installed on
+#   this computer's platform (its ``platforms``, or every platform when it names none).
+def for_here(env) -> bool:
+    return not env.platforms or platform_key() in env.platforms
+
+
 def platform_key() -> str:
     arch = platform.machine().lower()
     arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64"}.get(arch, arch)
@@ -527,6 +564,25 @@ def interpreter_roots(installed_dir: Path) -> list[Path]:
 #   a mirror or a test's stand-in) and an environment's pinned data files (from
 #   ``data_url`` at the same path when given), none for the source, which is the
 #   checkout's own copy.
+# Returns: A line for the person about Haskap's embedding model: installed now, already here,
+#   or not installable on this computer (then only OpenAI's own embedding models answer).
+def _embedding_model() -> str:
+    from harness.tool_search import install as ts_install
+    from harness.tool_search import runtime as ts_runtime
+
+    if ts_runtime.find() is not None:
+        return ""
+    pre = ts_runtime.preflight()
+    if pre["state"] == "unavailable":
+        return ("\nHaskap's embedding model cannot run here (" + str(pre["detail"]).rstrip(".")
+                + "), so its embeddings need an OpenAI API key")
+    _say("Installing Haskap's embedding model")
+    try:
+        return "\n" + ts_install.install_tool_search()
+    except (ts_install.InstallError, OSError) as exc:
+        return f"\nHaskap's embedding model was not installed ({str(exc)[:200]})"
+
+
 def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     from harness.entries import upstream
 
@@ -570,9 +626,38 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         done = METHODS[m.method](entry, index_url=index_url, **data)
         if source_from and m.method in ("pip-venv", "npm-ci", "release"):
             _note_source(install_dir(entry), source_from)
+    # Its GPU environments (PyEnvironment.gpu) where this computer has an NVIDIA GPU, now or
+    # when it is installed again once one is there; never on a computer without one.
+    if gpu_environments(entry) and own_installed(entry) is not None and nvidia_here():
+        for name in gpu_environments(entry):
+            if not _with_data_here(entry, name):
+                done += (f"\nits {name} environment is installed once its "
+                         f"{entry.manifest.install.environments[name].with_data} is here")
+                continue
+            if gpu_environment_ready(entry, install_dir(entry), name) is None:
+                install_gpu_environment(entry, install_dir(entry), name, index_url,
+                                        data_url)
+                done += f"\nits {name} environment installed for this computer's NVIDIA GPU"
+    elif gpu_environments(entry):
+        done += (f"\nits GPU environments ({', '.join(gpu_environments(entry))}) are not "
+                 "installed: this computer has no NVIDIA GPU (installed when it has one)")
+    # Its environments for an optional data set (PyEnvironment.with_data) whose set is here
+    # now; the others when it comes (the first run after it is fetched).
+    for name in (later_environments(entry) if own_installed(entry) is not None else ()):
+        if not _with_data_here(entry, name):
+            done += (f"\nits {name} environment is installed once its "
+                     f"{entry.manifest.install.environments[name].with_data} is here")
+        elif gpu_environment_ready(entry, install_dir(entry), name) is None:
+            install_gpu_environment(entry, install_dir(entry), name, index_url, data_url)
+            done += f"\nits {name} environment installed"
     if source_from == "mirror":
         done += (f"\n{entry.manifest.name}'s pinned source came from Haskap's mirror (its "
                  "repository could not serve it), checked against its tree hash")
+    # Haskap's own embedding model, for an entry that makes embeddings (network.embeddings):
+    # it answers them on every connection but an OpenAI key's own models
+    # (harness.runtime.embeddings). The one tool search pins, installed once.
+    if getattr(entry.manifest.network, "embeddings", False):
+        done += _embedding_model()
     # What its sandbox needs that can be installed (harness.entries.needs): its pinned
     # container image, the pinned Xvfb for a display; nothing for most entries.
     from harness.entries import needs
@@ -662,6 +747,9 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         if entry.manifest.install.node_packages:
             _say("Installing its Node packages")
             _adapter_node_packages(entry, work, Path(tmp))
+        if entry.manifest.install.node_builds:
+            _say("Building its web pages")
+            _node_builds(entry, work, Path(tmp))
         _settle_for_mac(entry, work)
         _write_marker(entry, work, fetched)
         _replace(entry, work, dest)
@@ -736,7 +824,7 @@ def _venv_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "") -> 
 # requirements, and installed into the environment with no index. ``tmp`` holds the copies.
 # Errors: InstallError when uv fails, a download is not as pinned or a build fails.
 def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str = "",
-                       downloads_url: str = "") -> None:
+                       downloads_url: str = "", gpu: str = "") -> None:
     m = entry.manifest.install
     if not m.environments and not m.source_builds:
         return
@@ -766,14 +854,23 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
 
     # Its main environment's own source builds (install.source_builds) first, into the main
     # environment already made; then each other environment, made here.
+    # With ``gpu`` (the name of one GPU environment, env.gpu): that one alone, into the
+    # installation ``work`` already made, at a partial folder beside where it goes (the same
+    # depth, so a layer's path to the main environment holds once it is renamed:
+    # install_gpu_environment; one for an optional data set, with_data, the same way).
+    # Otherwise every environment but those.
     jobs: list[tuple[str, object, Path]] = []
-    if m.source_builds:
+    if m.source_builds and not gpu:
         from harness.entries.manifest import PyEnvironment
 
         jobs.append(("main", PyEnvironment(lockfile=m.lockfile, builds=m.source_builds,
                                            build_requirements=m.source_build_requirements),
                      work / "venv"))
-    jobs += [(name, env, work / ENVS / name) for name, env in sorted(m.environments.items())]
+    if gpu:
+        jobs.append((gpu, m.environments[gpu], work / ENVS / f".{gpu}.partial"))
+    else:
+        jobs += [(name, env, work / ENVS / name) for name, env in sorted(m.environments.items())
+                 if for_here(env) and not env.gpu and not env.with_data]
     for n, (name, env, dest) in enumerate(jobs):
         python = python_for(env.python or m.python)
         if dest != work / "venv":
@@ -781,12 +878,15 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
             dest.parent.mkdir(parents=True, exist_ok=True)
             venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
             if env.preload:
-                _preload_in(dest, env.preload)
-            if env.layered:
+                _preload_in(dest, env.preload, work)
+            if env.layered and not env.gpu:
                 # And the main environment finds the layer's packages after its own, so the
-                # main `python3` imports a plugin the layer holds.
+                # main `python3` imports a plugin the layer holds (never a GPU layer's: the
+                # main environment stays the CPU one).
                 _layer_over(work / "venv", dest, f"_haskap_layer_{name}.pth")
         if not env.builds:
+            if dest != work / "venv":
+                _future_safe_scripts(dest)
             continue
         try:
             archives = py_source_build.read_builds(entry.adapter_dir / env.builds)
@@ -795,7 +895,8 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         sources = tmp / f"sources-{name}"
         sources.mkdir()
         for a in archives:
-            _fetch(a.url, a.sha256, sources / a.filename, downloads_url)
+            for x in (a, *a.extras):
+                _fetch(x.url, x.sha256, sources / x.filename, downloads_url)
         # The build's own copy of the environment, with its build requirements beside: what
         # it builds is installed into both, so a later archive may build on an earlier one,
         # and the environment kept holds no build tool.
@@ -806,14 +907,34 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
         venv(name, builder, python, *locks, layered=env.layered)
         # The interpreter the copy runs on, read-only in the jail where its python links to.
         interpreter = _venv_home(builder)
+        # The installation's own programs it builds with (env.build_path: a pinned JDK's,
+        # a pinned GNU Make), already placed with the release's downloads.
+        build_path = tuple(work / folder for folder in env.build_path)
+        missing = [str(h.relative_to(work)) for h in build_path if not h.is_dir()]
+        if missing:
+            _refuse(f"refused: {entry.manifest.name}'s {name} environment builds with "
+                    f"{', '.join(missing)}, which its installation does not hold")
+        # Its CUDA build toolchain (env.cuda: GCC and nvcc, harness.entries.cuda_toolchain),
+        # laid out once for every entry that uses it, before its builds.
+        cuda = None
+        if env.cuda:
+            from harness.entries import cuda_toolchain
+
+            try:
+                cuda = cuda_toolchain.prepare(env.cuda, say=_say, downloads_url=downloads_url)
+            except cuda_toolchain.ToolchainError as exc:
+                _refuse(f"refused: {entry.manifest.name}'s {name} environment's CUDA "
+                        f"{env.cuda} build toolchain: {exc}")
         try:
             wheels = py_source_build.build_into(
                 builder, archives, sources, uv=Path(uv), interpreter=interpreter, tmp=tmp,
-                say=_say, readable=(work / "venv",) if env.layered else ())
+                say=_say, readable=(work / "venv",) if env.layered else (),
+                install=work, build_path=build_path, cuda=cuda)
         except (py_source_build.BuildError, OSError, subprocess.TimeoutExpired) as exc:
             _refuse(f"refused: {entry.manifest.name}'s {name} environment: {exc}")
         uv_run(name, "pip", "install", "--quiet", "--python", str(dest / "bin" / "python"),
                "--no-deps", "--no-index", "--offline", *map(str, wheels))
+        _future_safe_scripts(dest)
 
 
 # Makes environment ``env`` a layer over ``main``: a .pth file (``pth``) in its site-packages
@@ -829,6 +950,170 @@ def _layer_over(env: Path, main: Path, pth: str = "_haskap_main_environment.pth"
         os.path.relpath(mains[0], sites[0]) + "\n", encoding="utf-8")
 
 
+# The marker of a GPU environment (PyEnvironment.gpu) in its folder, written last: its pin.
+GPU_MARK = ".haskap-gpu-environment"
+
+
+# Returns: Whether this computer has an NVIDIA GPU this user may use: its driver's control
+#   node and a GPU's node among the GPU device nodes a jail is given (harness.runtime.gpu).
+def nvidia_here() -> bool:
+    if not sys.platform.startswith("linux"):
+        return False
+    from harness.runtime import gpu
+
+    names = {n.name for n in gpu.devices().nodes}
+    return "nvidiactl" in names and any(re.fullmatch(r"nvidia[0-9]+", n) for n in names)
+
+
+# Returns: The names of ``entry``'s GPU environments (install.environments with ``gpu``) for
+#   this computer's platform, in order.
+def gpu_environments(entry: Entry) -> list[str]:
+    return [name for name, env in sorted(entry.manifest.install.environments.items())
+            if env.gpu and for_here(env)]
+
+
+# Returns: What GPU environment ``name`` of ``entry`` is pinned as (its marker's text).
+def _gpu_pin(entry: Entry, name: str) -> str:
+    one = _environments_pin(entry)[name]
+    return hashlib.sha256(json.dumps(one, sort_keys=True).encode()).hexdigest() + "\n"
+
+
+# Returns: The folder of GPU environment ``name`` in installation ``installed_dir`` when it is
+#   there whole and as pinned (its marker), else None.
+def gpu_environment_ready(entry: Entry, installed_dir: Path, name: str) -> Path | None:
+    where = Path(installed_dir) / ENVS / name
+    mark = where / GPU_MARK
+    try:
+        if mark.is_symlink() or mark.read_text(encoding="utf-8") != _gpu_pin(entry, name):
+            return None
+    except (OSError, KeyError):
+        return None
+    return where
+
+
+# Installs GPU environment ``name`` of ``entry`` into its installation ``installed_dir`` (its
+# lockfile's wheels by hash, its builds in the build sandbox, as any environment), holding the
+# entry's lock: built at envs/.<name>.partial, marked, then renamed into envs/<name>, so a
+# run never finds half of one. One already there as pinned is kept.
+# Returns: Its folder.
+# Errors: InstallError when uv or a build fails, or the pinned uv is not installed.
+def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
+                            index_url: str = "", downloads_url: str = "") -> Path:
+    installed_dir = Path(installed_dir)
+    with _entry_lock(entry):
+        ready = gpu_environment_ready(entry, installed_dir, name)
+        if ready is not None:
+            return ready
+        uv = toolchains.uv()
+        if uv is None:
+            _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")
+        partial = installed_dir / ENVS / f".{name}.partial"
+        shutil.rmtree(partial, ignore_errors=True)
+        dest = installed_dir / ENVS / name
+        env = entry.manifest.install.environments[name]
+        _say(f"Installing its {name} environment"
+             + (" (for this computer's NVIDIA GPU)" if env.gpu else
+                f" (for its {env.with_data}, now it is here)"))
+        with tempfile.TemporaryDirectory(prefix=f"haskap-gpu-{entry.id}-",
+                                         dir=str(installed_dir.parent)) as tmp:
+            try:
+                _environments_into(entry, uv, installed_dir, Path(tmp), index_url,
+                                   downloads_url, gpu=name)
+                with _open_new(partial / GPU_MARK) as out:
+                    out.write(_gpu_pin(entry, name).encode())
+                shutil.rmtree(dest, ignore_errors=True)
+                partial.rename(dest)
+            finally:
+                shutil.rmtree(partial, ignore_errors=True)
+        return dest
+
+
+# Returns: The folder of GPU environment ``name`` of ``entry`` for a run on this computer that
+#   is given its NVIDIA GPU: there as pinned, or installed now (``install_missing``: the first
+#   run given the GPU installs it, once); None when this computer has no NVIDIA GPU, the
+#   environment is not for its platform, or (``install_missing`` False) it is not installed.
+# Errors: InstallError when it must be installed and cannot be.
+def gpu_environment(entry: Entry, installed_dir: Path, name: str,
+                    install_missing: bool = True) -> Path | None:
+    if name not in gpu_environments(entry) or not nvidia_here() \
+            or not _with_data_here(entry, name):
+        return None
+    ready = gpu_environment_ready(entry, installed_dir, name)
+    if ready is not None or not install_missing:
+        return ready
+    return install_gpu_environment(entry, installed_dir, name)
+
+
+# Returns: Whether environment ``name`` of ``entry`` may be installed as far as its optional data
+#   set goes (PyEnvironment.with_data): it names none, or that set is here.
+def _with_data_here(entry: Entry, name: str) -> bool:
+    need = entry.manifest.install.environments[name].with_data
+    return not need or optional_ready(entry, need) is not None
+
+
+# Returns: The names of ``entry``'s environments installed only once an optional data set of it
+#   is here (PyEnvironment.with_data) and on any computer (no ``gpu``), for this computer's
+#   platform, in order.
+def later_environments(entry: Entry) -> list[str]:
+    return [name for name, env in sorted(entry.manifest.install.environments.items())
+            if env.with_data and not env.gpu and for_here(env)]
+
+
+# Returns: The folder of environment ``name`` of ``entry`` that waits for an optional data set
+#   (later_environments) in installation ``installed_dir``: there as pinned, or installed now
+#   (``install_missing``: the first run after the set is fetched installs it, once, as a GPU
+#   environment is installed); None while the set is not here, or (``install_missing`` False)
+#   it is not installed.
+# Errors: InstallError when it must be installed and cannot be.
+def later_environment(entry: Entry, installed_dir: Path, name: str,
+                      install_missing: bool = True) -> Path | None:
+    if name not in later_environments(entry) or not _with_data_here(entry, name):
+        return None
+    ready = gpu_environment_ready(entry, installed_dir, name)
+    if ready is not None or not install_missing:
+        return ready
+    return install_gpu_environment(entry, installed_dir, name)
+
+
+# The first lines of a script uv installs into a relocatable environment: a shell command that
+# runs the environment's python on the script, written as a Python string so the rest is the
+# script itself.
+UV_TRAMPOLINE = "#!/bin/sh\n'''exec' "
+# The line a script's own text follows in a launcher _future_safe_scripts writes.
+SCRIPT_MARK = "\n# haskap: the script itself\n"
+
+
+# Rewrites each script of environment ``env``'s bin/ that uv's relocatable launcher breaks: one
+# whose own text has a docstring and then `from __future__ import ...`, which Python refuses
+# once the launcher's string comes first (MAGeCK's `mageck`). Its launcher becomes a shell line
+# that runs the environment's python on the script's own text (after SCRIPT_MARK, unchanged)
+# as __main__, with the script's path as its argv[0] and __file__. Every other script is left.
+def _future_safe_scripts(env: Path) -> None:
+    for f in sorted((env / "bin").iterdir()):
+        if not f.is_file() or f.is_symlink():
+            continue
+        try:
+            text = f.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        head, sep, body = text.partition("\n' '''\n")
+        if not text.startswith(UV_TRAMPOLINE) or not sep or "\n" in head[len(UV_TRAMPOLINE):]:
+            continue
+        try:
+            compile(text, str(f), "exec")
+            continue
+        except SyntaxError as exc:
+            if "__future__" not in str(exc.msg):
+                continue
+        loader = ("import sys; p = sys.argv[1]; s = open(p, encoding=\"utf-8\").read()"
+                  f".split({SCRIPT_MARK!r}, 1)[1]; sys.argv = sys.argv[1:]; "
+                  "exec(compile(s, p, \"exec\"), {\"__name__\": \"__main__\", "
+                  "\"__file__\": p, \"__package__\": None, \"__spec__\": None})")
+        f.write_text("#!/bin/sh\nexec \"$(dirname -- \"$(realpath -- \"$0\")\")/python\" -c "
+                     + shlex.quote(loader) + " \"$0\" \"$@\"" + SCRIPT_MARK + body,
+                     encoding="utf-8")
+
+
 # The .pth file of an environment's preloaded libraries (PyEnvironment.preload); its one line: Python
 # runs a .pth line that starts with "import" as it starts (site.addpackage), with ``sitedir``
 # the folder the file is in.
@@ -836,15 +1121,24 @@ PRELOAD_PTH = "_haskap_preload.pth"
 
 
 # Writes environment ``env``'s preload .pth: each of ``libs`` ("{prefix}/..." under the
-# interpreter's own folder, "{site}/..." under its site-packages) loaded by its full path with
+# interpreter's own folder, "{site}/..." under its site-packages, "{install}/..." under
+# installation ``installed``, the one it is installed into in place) loaded by its full path with
 # ctypes as its Python starts, so a package that later loads it by name finds it loaded.
-def _preload_in(env: Path, libs: tuple[str, ...]) -> None:
+def _preload_in(env: Path, libs: tuple[str, ...], installed: Path | None = None) -> None:
     sites = sorted(env.glob("lib/python3*/site-packages"))
     if len(sites) != 1:
         _refuse(f"refused: {env} has no single site-packages to preload its libraries from")
     parts = []
     for lib in libs:
         where, _, rest = lib.partition("/")
+        if where == "{install}":
+            # The installation's own folder, where it stays (an environment installed in place
+            # later: PyEnvironment.preload), by its full path.
+            if installed is None:
+                _refuse(f"refused: {lib} names the installation, which is not given")
+            full = str(Path(installed).resolve() / rest)
+            parts.append(f"ctypes.CDLL({full!r}, mode=ctypes.RTLD_GLOBAL)")
+            continue
         base = "sys.base_prefix" if where == "{prefix}" else "sitedir"
         parts.append(f"ctypes.CDLL(os.path.join({base}, {rest!r}), mode=ctypes.RTLD_GLOBAL)")
     (sites[0] / PRELOAD_PTH).write_text(
@@ -1103,7 +1397,8 @@ def _place(d, got: Path, work: Path) -> None:
     else:
         target.mkdir(parents=True, exist_ok=True)
         try:
-            with tarfile.open(got, "r:xz" if d.unpack == "tar.xz" else "r:gz") as tar:
+            with tarfile.open(got, {"tar.xz": "r:xz", "tar.bz2": "r:bz2"}.get(d.unpack, "r:gz")) \
+                    as tar:
                 tar.extractall(target, filter=_tar_filter(d.strip, d.only))
         except (tarfile.TarError, OSError) as exc:
             _refuse(f"refused: {Path(d.url).name} could not be unpacked: {exc}")
@@ -1231,6 +1526,190 @@ def _deb_data(deb: Path) -> tarfile.TarFile:
 #   and stored once.
 def data_store() -> Path:
     return toolchains.install_root() / "entries" / ".data"
+
+
+OPTIONAL_MARK = ".haskap-optional"
+
+
+# Returns: The folder optional data set ``name`` of ``entry`` (install.optional_data) is laid out
+#   in: the data store's optional/<entry>-<name>-<digest of its pins>/.
+def optional_dir(entry: Entry, name: str) -> Path:
+    d = entry.manifest.install.optional_data[name]
+    digest = hashlib.sha256(json.dumps([f.model_dump() for f in d.files],
+                                       sort_keys=True).encode()).hexdigest()[:12]
+    return data_store() / "optional" / f"{entry.id}-{name}-{digest}"
+
+
+# Returns: The folder of ``entry``'s optional data set ``name`` when it is here whole (its
+#   marker written last, each file of its pinned size, each archive's folder there), else None.
+def optional_ready(entry: Entry, name: str) -> Path | None:
+    if name not in entry.manifest.install.optional_data:
+        return None
+    where = optional_dir(entry, name)
+    if not (where / OPTIONAL_MARK).is_file():
+        return None
+    for f in entry.manifest.install.optional_data[name].files:
+        p = where / f.to
+        if f.unpack != "file":
+            if not p.is_dir() or p.is_symlink():
+                return None
+            continue
+        if not p.is_file() or p.is_symlink() or (f.size and p.stat().st_size != f.size):
+            return None
+    return where
+
+
+# Fetches ``entry``'s optional data set ``name`` into the data store (each file checked
+# against its sha256 and size, _stored; a gated set's with the person's account, against its
+# pinned git object ids: _gated_sha256s, _stored_gated) and lays it out under its files' own names (hard links
+# to the store's read-only copies, a copy that may be run for one of its programs; an archive
+# unpacked into its folder by _place), its marker written last. Returns: its folder.
+# Errors: InstallError for a set it does not have, or a file that cannot be fetched or is not
+#   the pinned one (nothing is marked then).
+def fetch_optional(entry: Entry, name: str, data_url: str = "") -> Path:
+    sets = entry.manifest.install.optional_data
+    if name not in sets:
+        _refuse(f"refused: {entry.manifest.name} has no optional data named {name!r}")
+    ready = optional_ready(entry, name)
+    if ready is not None:
+        return ready
+    where = optional_dir(entry, name)
+    shutil.rmtree(where, ignore_errors=True)
+    where.mkdir(parents=True, exist_ok=True)
+    d = sets[name]
+    gated = _gated_sha256s(entry, d) if d.account else {}
+    data_store().mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="haskap-optional-",
+                                     dir=str(data_store())) as tmp:
+        for f in sets[name].files:
+            kept = _stored_gated(d, f, gated, Path(tmp)) if d.account \
+                else _stored(f, Path(tmp), data_url)
+            if f.unpack != "file":
+                _place(f, kept, where)
+                continue
+            target = where / f.to
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if f.to in sets[name].programs:
+                # A program its tools run by its path: a copy that may be run, read-only.
+                shutil.copyfile(kept, target)
+                target.chmod(0o555)
+                continue
+            try:
+                os.link(kept, target)
+            except OSError:
+                shutil.copyfile(kept, target)
+                target.chmod(0o444)
+    if d.account:
+        # What each gated file was found to be, checked against its pin: kept with the set.
+        (where / GATED_RECORD).write_text(json.dumps(
+            {"hub": d.hub, "sha256": {f.to: gated.get(f.to) or _sha256_of(where / f.to)
+                                      for f in d.files}}, indent=1, sort_keys=True) + "\n",
+            encoding="utf-8")
+    (where / OPTIONAL_MARK).write_text(sets[name].why + "\n", encoding="utf-8")
+    return where
+
+
+# The record, in a gated set's folder, of each of its files' sha256 as fetched and checked.
+GATED_RECORD = ".haskap-hub-sha256.json"
+
+
+# Returns: The token of account ``account_id`` (its first field: the Hugging Face account's
+#   HF_TOKEN), or "" when it is not connected.
+def _account_token(account_id: str) -> str:
+    from types import SimpleNamespace
+
+    from harness.entries import accounts
+
+    a = accounts.ACCOUNTS.get(account_id)
+    if a is None or not a.fields:
+        return ""
+    return accounts.env_for(SimpleNamespace(accounts=(account_id,))).get(a.fields[0].env, "")
+
+
+# Returns: {path: sha256} of the Git LFS files of gated set ``d`` (HubFile), as the Hub's API
+#   gives them to the person's account (``d.account``'s token) at the pinned commit, each
+#   checked against its pin: the git blob sha1 of the LFS pointer naming that sha256 and size
+#   must be the file's pinned object id.
+# Errors: InstallError when the account is not connected, the Hub refuses it (its licence not
+#   accepted on Hugging Face), or a sha256 is not the one pinned.
+def _gated_sha256s(entry: Entry, d) -> dict[str, str]:
+    token = _account_token(d.account)
+    if not token:
+        _refuse(f"refused: {d.why.split(',')[0]} is fetched with your {d.account} account, "
+                "which is not connected")
+    repo, _, commit = d.hub.partition("@")
+    url = f"https://huggingface.co/api/models/{repo}/tree/{commit}?recursive=true"
+    listed: list = []
+    while url:
+        req = urllib.request.Request(url)
+        req.add_unredirected_header("Authorization", f"Bearer {token}")
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                listed += json.load(r)
+                link = r.headers.get("Link", "")
+        except (OSError, ValueError) as exc:
+            _refuse(f"refused: Hugging Face did not list {repo} for your account ({exc}); "
+                    "accept its licence on its page with that account first")
+        url = link.split(";")[0].strip("<> ") if 'rel="next"' in link else ""
+    lfs = {f.get("path"): (f.get("lfs") or {}).get("oid", "") for f in listed
+           if isinstance(f, dict) and f.get("lfs")}
+    out: dict[str, str] = {}
+    for f in d.files:
+        if not f.lfs:
+            continue
+        sha = lfs.get(f.to, "")
+        if not re.fullmatch(r"[0-9a-f]{64}", sha):
+            _refuse(f"refused: Hugging Face gave your account no sha256 for {repo}'s {f.to} "
+                    "(accept its licence on its page with that account first)")
+        pointer = (f"version https://git-lfs.github.com/spec/v1\noid sha256:{sha}\n"
+                   f"size {f.size}\n").encode()
+        if _git_blob_sha1(pointer) != f.oid:
+            _refuse(f"refused: {repo}'s {f.to} is not the pinned file (its sha256 {sha} does not "
+                    "match the pinned git object)")
+        out[f.to] = sha
+    return out
+
+
+# Returns: The git blob sha1 of ``data`` (git's object id for a file of that content).
+def _git_blob_sha1(data: bytes) -> str:
+    return hashlib.sha1(b"blob %d\0" % len(data) + data, usedforsecurity=False).hexdigest()
+
+
+# Returns: The data store's file holding gated Hub file ``f`` of set ``d``: taken from the store
+#   when there (an LFS file by its checked sha256), else fetched with the account's token into
+#   ``tmp`` (the token sent to huggingface.co only, never along a redirect), checked (its size;
+#   an LFS file its sha256 from ``gated``, a plain one its pinned git blob sha1) and renamed into
+#   the store read-only under its sha256.
+# Errors: InstallError when it cannot be fetched or is not the pinned file.
+def _stored_gated(d, f, gated: dict[str, str], tmp: Path) -> Path:
+    store = data_store()
+    sha = gated.get(f.to, "")
+    if sha:
+        kept = store / sha
+        if kept.is_file() and not kept.is_symlink() and kept.stat().st_size == f.size \
+                and _sha256_of(kept) == sha:
+            return kept
+    got = tmp / f"gated-{f.oid}"
+    req = urllib.request.Request(f.url)
+    req.add_unredirected_header("Authorization", f"Bearer {_account_token(d.account)}")
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r, got.open("wb") as out:
+            shutil.copyfileobj(r, out, 1 << 20)
+    except OSError as exc:
+        _refuse(f"refused: {f.url} could not be fetched with your {d.account} account: {exc}")
+    if got.stat().st_size != f.size:
+        _refuse(f"refused: {f.url} is {got.stat().st_size} bytes, not the pinned {f.size}")
+    if f.lfs:
+        if _sha256_of(got) != sha:
+            _refuse(f"refused: {f.url} is not the file whose sha256 is {sha}")
+    else:
+        if _git_blob_sha1(got.read_bytes()) != f.oid:
+            _refuse(f"refused: {f.url} is not the pinned file (git object {f.oid})")
+        sha = _sha256_of(got)
+    got.chmod(0o444)
+    kept = store / sha
+    got.replace(kept)
+    return kept
 
 
 # Returns: The file of the data store holding pinned download ``d``: taken from the store
@@ -1581,6 +2060,47 @@ def _adapter_node_packages(entry: Entry, work: Path, tmp: Path) -> None:
         link.symlink_to(Path("..", "..", NODE_PACKAGES, "node_modules"))
 
 
+# Builds ``entry``'s web frontends (install.node_builds) into ``work``: each folder of its
+# pinned source (checked unchanged first) copied to its ``to``, the adapter's package.json and
+# package-lock.json over its own, its packages installed by npm ci on the pinned Node
+# (integrity hashes checked, no install scripts, this platform's optional packages), each
+# build script run offline, what it must make checked, and its node_modules removed.
+# Upstream stays byte for byte: only the copy is built.
+# Errors: InstallError when its source changed, the pinned Node is missing, or npm ci or a
+#   build fails or makes less than it names.
+def _node_builds(entry: Entry, work: Path, tmp: Path) -> None:
+    node = toolchains.node()
+    if node is None:
+        _refuse(f"refused: {entry.manifest.name}'s web pages build on the pinned Node, which "
+                "is not installed")
+    if entry.source_dir is None or entry.source_refusal():
+        _refuse(f"refused: {entry.manifest.name}'s pinned source is not as imported "
+                "(scripts/upstream_restore.py fetches it)")
+    for b in entry.manifest.install.node_builds:
+        src = (entry.source_dir / b.source).resolve()
+        if not src.is_dir() or not src.is_relative_to(entry.source_dir.resolve()):
+            _refuse(f"refused: {entry.manifest.name}'s source has no folder {b.source}")
+        dest = work / b.to
+        shutil.copytree(src, dest, symlinks=True,
+                        ignore=shutil.ignore_patterns("node_modules", "dist"))
+        lock = entry.adapter_dir / b.lockfile
+        shutil.copyfile(lock.with_name("package.json"), dest / "package.json")
+        shutil.copyfile(lock, dest / "package-lock.json")
+        proc = npm_ci(dest, Path(node["bin"]), tmp, optional=True)
+        if proc.returncode != 0:
+            _refuse(f"refused: npm ci did not install {b.source}'s packages: "
+                    + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+        for script in b.run:
+            proc = npm_run(dest, Path(node["bin"]), tmp, script)
+            if proc.returncode != 0:
+                _refuse(f"refused: building {b.source} (npm run {script}) failed: "
+                        + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+        missing = [m for m in b.makes if not (dest / m).exists()]
+        if missing:
+            _refuse(f"refused: building {b.source} did not make {missing}")
+        shutil.rmtree(dest / "node_modules", ignore_errors=True)
+
+
 # ------------------------------------------------------------------ macOS
 
 # On a Mac (an installation for a darwin-* platform_key) three things differ, and nothing else:
@@ -1614,7 +2134,8 @@ def mac_refusal(entry: Entry) -> str:
         from harness.entries import py_source_build
 
         files = [m.source_builds] if m.source_builds else []
-        files += [env.builds for _, env in sorted(m.environments.items()) if env.builds]
+        files += [env.builds for _, env in sorted(m.environments.items())
+                  if env.builds and for_here(env)]
         for f in files:
             try:
                 archives = py_source_build.read_builds(entry.adapter_dir / f)

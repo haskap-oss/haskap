@@ -108,7 +108,7 @@ install:
       strip: 1
   program: packages/node_modules/playwright/cli.js
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   tools:
     playwright: packages/node_modules/playwright/cli.js
     node: node/bin/node

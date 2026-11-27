@@ -31,6 +31,8 @@ SHOTS = shots_folder("plan-versions")
 DOES = ["Build a playable prototype: grid movement, food, growth, score and restart",
         "Scan the code for secrets", "Review the finished change and say what is missing"]
 ENTRIES = ["superpowers", "gitleaks", "superpowers"]
+# (gitleaks has two entry points, scan and history: a step names which.)
+POINTS = ["", "scan", ""]
 
 
 # The plan's version n: n steps.
@@ -38,7 +40,8 @@ def task(n: int, title: str = "Snake game in pygame") -> dict:
     return {"title": title, "goal": f"Goal of version {n}: a playable game as a desktop window, in a new folder.",
             "done_when": [f"version {n} runs"], "kill_criteria": ["it needs a network"],
             "assumptions": [f"assumption of version {n}"],
-            "plan": [{"entry": ENTRIES[k], "does": DOES[k]} for k in range(n)],
+            "plan": [{"entry": ENTRIES[k], "does": DOES[k],
+                      **({"entry_point": POINTS[k]} if POINTS[k] else {})} for k in range(n)],
             "alternatives": [{"summary": f"Another way {n}", "tradeoff": "slower"}]}
 
 

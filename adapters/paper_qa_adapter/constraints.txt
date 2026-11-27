@@ -1,22 +1,35 @@
 # adapters/paper_qa_adapter/constraints.txt
 # Purpose: The versions PaperQA's own lockfile (catalog_upstream/paper-qa/uv.lock) pins at v2026.08.12 for
-#   its default dependencies and paper-qa-pypdf's, exported with
-#   uv export --frozen --no-dev --no-hashes --no-emit-workspace --package paper-qa-pypdf,
-#   so requirements.lock is the dependency set the project released and tested.
+#   its default dependencies, its image, ldp, memory, openreview, pypdf-media, pypdf-enhanced,
+#   pymupdf, nemotron and qdrant extras' and paper-qa-nemotron's sagemaker extra's, exported with
+#   uv export --frozen --no-dev --no-hashes --no-emit-workspace --no-header --no-annotate \
+#     --extra image --extra ldp --extra memory --extra openreview --extra pypdf-media \
+#     --extra pypdf-enhanced --extra pymupdf --extra nemotron --extra qdrant
+#   and uv export ... --package paper-qa-nemotron --extra sagemaker (merged), so
+#   requirements.lock is the dependency set the project released and tested. Two are left
+#   to the compile: pylatexenc, whose locked 2.10 is published only as source (2.11 is a
+#   wheel), and its office extra's, whose locked unstructured 0.21.5 needs langdetect,
+#   published only as source.
 # Used by: requirements.in's compile command.
+aiobotocore==3.3.0
+aiofiles==25.1.0
 aiohappyeyeballs==2.6.1
 aiohttp==3.13.3
+aioitertools==0.13.0
 aiosignal==1.4.0
 annotated-types==0.7.0
 anyio==4.12.1
 async-timeout==5.0.1
 attrs==25.4.0
 beartype==0.22.9
+botocore==1.42.70
 certifi==2026.2.25
+cffi==2.0.0 ; platform_python_implementation != 'PyPy'
 charset-normalizer==3.4.6
 click==8.3.1
 colorama==0.4.6 ; sys_platform == 'win32'
 coredis==5.7.0
+cryptography==46.0.5
 deprecated==1.3.1
 distro==1.9.0
 docstring-parser==0.17.0
@@ -26,20 +39,27 @@ fhlmi==0.45.0
 filelock==3.25.2
 frozenlist==1.8.0
 fsspec==2026.2.0
+future==1.0.0
+grpcio==1.78.0
 h11==0.16.0
+h2==4.3.0
 hf-xet==1.4.2 ; platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
+hpack==4.1.0
 html2text==2025.4.15
 httpcore==1.0.9
 httpx==0.28.1
 httpx-aiohttp==0.1.12
 huggingface-hub==0.36.2
+hyperframe==6.1.0
 idna==3.11
 importlib-metadata==8.7.1
 jinja2==3.1.6
 jiter==0.13.0
+jmespath==1.1.0
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
 latexcodec==3.0.1
+ldp==0.45.0
 limits==5.8.0
 litellm==1.82.4
 markdown-it-py==4.0.0
@@ -48,33 +68,50 @@ mdurl==0.1.2
 multidict==6.7.1
 numpy==2.4.3
 openai==2.29.0
+openreview-py==1.52.3
 packaging==25.0
+pdfminer-six==20251230
+pdfplumber==0.11.9
+pillow==12.1.1
+portalocker==3.2.0
 propcache==0.4.1
+protobuf==7.34.0
 pybtex==0.25.1
+pycparser==3.0 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy'
+pycryptodome==3.23.0
 pydantic==2.12.5
 pydantic-core==2.41.5
 pydantic-settings==2.13.1
 pygments==2.19.2
+pyjwt==2.12.1
 pympler==1.1
+pymupdf==1.27.2.2
 pypdf==6.9.1
+pypdfium2==5.6.0
+python-dateutil==2.9.0.post0
 python-dotenv==1.2.2
 pywin32==311 ; sys_platform == 'win32'
 pyyaml==6.0.3
+qdrant-client==1.17.1
 referencing==0.37.0
 regex==2026.2.28
 requests==2.32.5
 rich==14.3.3
 rpds-py==0.30.0
 setuptools==82.0.1
+simsimd==6.5.16
+six==1.17.0
 sniffio==1.3.1
 tantivy==0.25.1
 tenacity==9.1.4
 tiktoken==0.12.0
+tld==0.13.2
 tokenizers==0.22.2
 tqdm==4.67.3
 typing-extensions==4.15.0
 typing-inspection==0.4.2
 urllib3==2.6.3
+usearch==2.23.0
 wrapt==1.17.3
 yarl==1.23.0
 zipp==3.23.0

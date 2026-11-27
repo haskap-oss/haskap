@@ -4,15 +4,21 @@
 # The Catalog orders each group's entries by their GitHub stars (config/entry-stars.json,
 # harness.entries.stars), this order only where stars are not known; an entry's shelf and group
 # are in its manifest (harness.entries.shelves). Every listed entry works on every connection kind
-# (tests/entries/test_every_connection.py). Adapters kept but not listed: knowledge-work-finance,
-# knowledge-work-legal, tradingagents and zipline-reloaded (finance is not Haskap's), and
-# gastown (it does not work on the ChatGPT plan, where its polecats would be Codex's
-# interactive terminal; replaced on the teams shelf by its successor, gascity).
+# (tests/entries/test_every_connection.py). No adapter is kept outside this file: every
+# adapters/<id>_adapter folder is an entry here or a vendor program under requirements
+# (tests/entries/test_manifest_and_registry.py).
 entries:
   # software / coding-agents
   - claude-code
   - codex
   - opencode
+  - pi
+  - gemini-cli
+  - qwen-code
+  - copilot-cli
+  - kimi-cli
+  - roo-cli
+  - aider
   - goose
   - openhands
   - mini-swe-agent
@@ -34,6 +40,7 @@ entries:
   # software / testing
   - playwright-test
   - browser-use
+  - browser-use-mcp
   - pynguin
   - mutmut
   # content / video
@@ -67,18 +74,25 @@ entries:
   - godot-ai
   - gamedev-skills
   - android-skills
+  - steamcmd
+  - unity-cli
+  - unreal-engine
   - blender-mcp
   - text-to-cad
   - claude-code-game-studios
   # research
   - gpt-researcher
+  - gptr-mcp
   - paper-qa
   - scientific-skills
   - scientific-writer
+  - paper2all
   - academic-research-skills
   - aide
+  - ai-scientist-v3
   - shinka-evolve
   - promptfoo
+  - promptfoo-mcp
   - premortem
   - plan-critique
   - what-if-oracle
@@ -89,18 +103,22 @@ entries:
   - docling
   - ocrmypdf
   - pdf-math-translate
+  - pdf-math-translate-mcp
   - explain-simply
   - duckdb
+  - motherduck
   - bambooai
   - knowledge-work-data
   - pandoc
   # secure
   - gitleaks
   - opengrep
+  - opengrep-rules
   - bandit
   - trail-of-bits-skills
   - codeql
   - osv-scanner
+  - osv-scanner-mcp
   - syft
   - trivy
   - guarddog

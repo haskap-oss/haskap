@@ -95,8 +95,15 @@ entry_points:
     inputs:
       # A folder of pages; without it, the HTML files of its workspace.
       - {name: pages, kind: files, required: false}
-      # Optional: public pages to check instead, "url: https://…" one a line.
+      # Optional: public pages to check instead, "url: https://…" one a line; axe.run's
+      # options (tags:, only-rules:, rules:, include:, exclude:, result-types:, iframes:,
+      # locale:); the project's own rules and checks, "configure: <file>" (a .json object for
+      # axe.configure, or a .js script calling it, of the pages or the working copy), outside a
+      # check.
       - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: pages
     outputs:
       # axe-core's own results, page by page.
       - {name: results, kind: data, glob: axe-results.json}

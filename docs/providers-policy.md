@@ -94,8 +94,9 @@ What Haskap does:
   `claude-cli/<version> (external, sdk-cli)`.
 * Sign-in is Claude Code's own `claude auth login --claudeai`, run by the
   owner in a terminal on the execution computer. Claude Code keeps and renews
-  the credential in Haskap's directory for it. Haskap never reads, copies or
-  sends it.
+  the credential in Haskap's directory for it. Haskap never copies it, and
+  reads it in one case only (below: Claude Code as an entry on a machine), where
+  its access token is read and sent by Haskap's proxy on this computer.
 * Before each session, `claude auth status` must report a Claude account
   sign-in with no API key in use. Every credential variable is removed from
   Claude Code's environment.
@@ -401,6 +402,16 @@ check, its limits and the checks on its results).
   sandbox has no network except an allow-list gate to Anthropic's hosts on port 443, a
   `CONNECT` proxy whose TLS session is Claude Code's own. Haskap sets no base URL, header or
   user agent. Usage is read from what Claude Code reports.
+* **The plan's own client as the entry, Claude, on a machine.** Claude Code runs unmodified on
+  the machine with its API base at Haskap's proxy on this computer, holding only the run's
+  grant as its OAuth token, so it sends its requests as it does signed in. The proxy accepts
+  only Claude Code's own Messages API requests (its paths, User-Agent, headers, betas and
+  system prompt opening), and sends each to Anthropic with the access token of Claude Code's
+  own sign-in on this computer (never its refresh token; Claude Code renews it itself). The
+  sign-in never leaves this computer. This is Haskap's proxy sending a request with the plan's
+  credential, which the "route requests through ... plan credentials" and Usage Policy
+  "proxy" passages above leave unresolved; the owner chose it, the client being Claude Code
+  itself.
 * **Re-hosting, either plan.** An entry whose model client is not the plan's own
   (mini-swe-agent, Codex on Claude, Claude Code on ChatGPT) is answered by the plan
   sessions Haskap's own roles already use: `claude -p` on the Claude subscription, and the

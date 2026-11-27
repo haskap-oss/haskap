@@ -1,0 +1,14 @@
+# adapters/ai_scientist_v3_adapter/container/image-requirements.in
+# Purpose: The Python packages AI-Scientist-v3's agent image installs (its Dockerfile's
+#   `pip install "scholarly==1.7.11" "httpx==0.27.2"`, for its literature search's Google
+#   Scholar fallback), hash-locked into image-requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-11
+#     image-requirements.in -o image-requirements.lock
+#   bibtexparser is held below 2: scholarly 1.7.11 imports bibtexparser.bibdatabase, which
+#   bibtexparser 2 (stable since 2026-09) removed, so with 2.x its fallback cannot even import
+#   (as in its own image built now); 1.4 is the API it was written for.
+# Used by: maintainers, when the pin moves.
+scholarly==1.7.11
+httpx==0.27.2
+bibtexparser<2

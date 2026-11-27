@@ -1,0 +1,6 @@
+# adapters/videolingo_adapter/sphn.lock
+# Purpose: The wheels of its sphn environment (Linux arm64 only: the manifest's
+#   install.environments.sphn), a layer over its main one: none. What sphn 0.2.1 needs at run
+#   time (numpy) is the main environment's; sphn itself is built from its source into this
+#   layer (sphn-builds.txt), with its build requirement from sphn-build-requirements.lock.
+# Used by: adapters/videolingo_adapter/manifest.yaml (install.environments.sphn).

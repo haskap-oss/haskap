@@ -12,7 +12,10 @@
 #     when the gate refuses it;
 #   * 127.0.0.1:DNS_PORT (UDP and TCP), where every DNS query is redirected: an A query's
 #     name asked of the gate (RESOLVE), answered with the public addresses the gate gives, or
-#     refused; any other query is answered with no records.
+#     refused; an MX query's name asked of the gate too (MX: for an entry's mail checks,
+#     manifest network.mail), answered with the mail servers it gives, with none when it
+#     refuses, or SERVFAIL when it could not look them up; any other query is answered with no
+#     records.
 #   With ``--intercept DIR`` (manifest ``intercept``: a tool that hard-codes a model
 #   provider's address), the hosts DIR's routes.json names are answered by the resolver with
 #   an address of its own (INTERCEPT_ADDRESS, so the namespace sends their connections here),
@@ -41,6 +44,8 @@ import threading
 import urllib.parse
 
 SO_ORIGINAL_DST = 80
+# The ports whose protocol's server speaks first: SMTP (25, 587), POP3 (110), IMAP (143).
+SERVER_FIRST = frozenset({25, 110, 143, 587})
 # The address an intercepted host is answered with (TEST-NET-2: never a real host), so its
 # connections go to the relay; and the routes and certificates' folder (``--intercept``).
 INTERCEPT_ADDRESS = "198.51.100.7"
@@ -114,12 +119,16 @@ def _transparent(conn, path):
         raw = conn.getsockopt(socket.SOL_IP, SO_ORIGINAL_DST, 16)
         port, packed = struct.unpack("!2xH4s8x", raw)
         ip = socket.inet_ntoa(packed)
-        conn.settimeout(5)
-        try:
-            first = conn.recv(4096, socket.MSG_PEEK)
-        except OSError:
-            first = b""
-        conn.settimeout(None)
+        # A protocol whose server speaks first (SMTP, POP3, IMAP before STARTTLS) sends no
+        # first bytes to peek at.
+        first = b""
+        if port not in SERVER_FIRST:
+            conn.settimeout(5)
+            try:
+                first = conn.recv(4096, socket.MSG_PEEK)
+            except OSError:
+                first = b""
+            conn.settimeout(None)
         name = _sni(first) or (_host(first) if port == 80 else "")
         if port == 443 and name in INTERCEPT["routes"]:
             return _intercept(conn, name, path)
@@ -138,6 +147,11 @@ def _transparent(conn, path):
             up.close()
             conn.close()
             return
+        # What came after the gate's answer is the server's (a server that speaks first, SMTP's
+        # greeting, can be read with it).
+        early = answer.partition(b"\r\n\r\n")[2]
+        if early:
+            conn.sendall(early)
         threading.Thread(target=_pipe, args=(conn, up), daemon=True).start()
         _pipe(up, conn)
     except OSError:
@@ -167,7 +181,37 @@ def _resolve(path, name):
         return None
 
 
-# Returns: The DNS answer to ``query`` (a DNS message), asking the gate for an A query.
+# Returns: The gate's mail servers for domain ``name`` as [(preference, name)]; [] when it
+#   refuses (an entry without mail checks); None when it could not look them up.
+def _mx(path, name):
+    try:
+        up = _gate(path)
+        up.sendall(f"MX {name} HTTP/1.1\r\n\r\n".encode("ascii"))
+        got = b""
+        while True:
+            chunk = up.recv(4096)
+            if not chunk:
+                break
+            got += chunk
+        up.close()
+        head, _, body = got.partition(b"\r\n\r\n")
+        if head.startswith(b"HTTP/1.1 502"):
+            return None
+        if not head.startswith(b"HTTP/1.1 200"):
+            return []
+        return [(int(p), h) for p, h in json.loads(body or b"[]")
+                if isinstance(p, int) and 0 <= p <= 65535 and isinstance(h, str)
+                and h.isascii() and all(0 < len(lb) <= 63 for lb in h.split("."))]
+    except (OSError, ValueError, TypeError):
+        return None
+
+
+# Returns: ``name`` (a host name) in DNS's wire form.
+def _wire(name):
+    return b"".join(bytes([len(lb)]) + lb.encode("ascii") for lb in name.split(".")) + b"\0"
+
+
+# Returns: The DNS answer to ``query`` (a DNS message), asking the gate for an A or MX query.
 def _answer(path, query):
     if len(query) < 12:
         return b""
@@ -185,6 +229,13 @@ def _answer(path, query):
     name = ".".join(labels).rstrip(".").lower()
     addresses = []
     rcode = 0
+    if qd == 1 and qtype == 15 and name:
+        servers = _mx(path, name)
+        rrs = [] if servers is None else [
+            b"\xc0\x0c" + struct.pack("!HHIHH", 15, 1, 60, 2 + len(_wire(h)), p) + _wire(h)
+            for p, h in servers]
+        return (struct.pack("!HHHHHH", qid, 0x8180 | (2 if servers is None else 0), 1,
+                            len(rrs), 0, 0) + question + b"".join(rrs))
     if qd == 1 and qtype == 1 and name in INTERCEPT["routes"]:
         addresses = [INTERCEPT_ADDRESS]
     elif qd == 1 and qtype == 1 and name:

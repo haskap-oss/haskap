@@ -8,8 +8,9 @@
 # asset (goose publishes no checksums file; the x86_64-apple-darwin pin is the sha256 of the
 # published asset, taken 2026-11-23, GitHub's recorded digest being unreadable from here); its source at the same commit is in catalog_upstream/goose, and every crate its Cargo.lock
 # names is under an open-source licence (checked at crates.io when pinned; THIRD_PARTY_NOTICES).
-# Its build can also run models on this computer (local inference): never used here, its
-# provider is always Haskap's proxy, and its jail has no network to fetch a model.
+# Its build can also run models on this computer (its local inference): on the Local
+# connection a task's "inference: goose" line has it run the person's picked GGUF model in its
+# own process (the file Haskap installed, read-only); otherwise its provider is Haskap's proxy.
 schema: 1
 id: goose
 name: goose
@@ -72,6 +73,8 @@ entry_points:
     argv: [goose, run]
     inputs:
       - {name: task, kind: task}
+      # Optional lines: "session: <name>" names its session; "resume: last" (or a session's
+      # name or id) continues a kept session headless (`goose run --resume`).
       # Files from the person's Library, read-only, outside the working copy
       # (harness.record.library_inputs; harness.entries.run binds them and names
       # each in the task).
@@ -79,8 +82,24 @@ entry_points:
     outputs:
       - {name: change, kind: files}
     timeout_s: 3600
+  - id: review
+    summary: >-
+      Reviews the working copy's change with goose review: its checks run in parallel, each
+      finding with its severity, scoped by the project's REVIEW.md files.
+    argv: [goose, review]
+    inputs:
+      # Optional: "range: main..HEAD" (its git range; else its uncommitted changes), its words
+      # its instructions, and "goose: <its review options>" (--severity high, --checks-only,
+      # --summary-only, --check-filter...).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: review, kind: report, glob: review.md}
+    timeout_s: 3600
 models:
   protocol: openai-chat
+  # Its own local inference ("inference: goose" on the Local connection): it runs the
+  # person's picked GGUF model in its own process, read-only (runner.local_model_file).
+  local_inference: true
   connections:
     api_key: proxy
     openrouter: proxy
@@ -92,9 +111,17 @@ models:
     copilot_sub: rehost
 network:
   models: proxy-only
-  search: none
+  # Haskap's search and fetch, offered as stdio extensions of its own when the run's settings
+  # allow them (adapters/_shared/web_tool.py).
+  search: haskap
+  # The person's own remote MCP servers (mcp: lines): exactly their hosts, port 443, through
+  # its one way out, recorded with the run.
+  input_hosts: true
 sandbox:
   workspace: rw
+  # Its sessions (its data folder: sessions.db, every run's conversation), kept across runs
+  # for a task's "resume:" line (its `goose run --resume`).
+  home: true
 compute:
   local: true
   machine: true
@@ -103,7 +130,7 @@ compute:
 controls:
   pause: proxy-hold-and-stop
   resume: restart
-  search: blocked
+  search: recorded
   # Its shell runs commands itself, with no hook of its own Haskap could use: every program
   # its tree starts is checked at the kernel before it runs.
   risky_commands: execve-audit

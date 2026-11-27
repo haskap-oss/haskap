@@ -1,0 +1,8 @@
+{
+  "repo": "https://github.com/google-gemini/gemini-cli.git",
+  "commit": "5a5c7180ff3f0a02511f54b54db7f228d4982a30",
+  "tag": "v0.68.0",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-26",
+  "tree_sha256": "eaf75a0edf391b42d854ee45bf2d40f8529a177b9ee8bd84646c569dfdd7b1eb"
+}

@@ -64,6 +64,35 @@ install:
   program: auto-editor
   programs:
     windows-x64: auto-editor.exe
+  # Its whisper's models (ggerganov/whisper.cpp's ggml exports of OpenAI's Whisper, MIT), at
+  # this revision: each fetched into Haskap's data store the first time a task asks for it
+  # (the transcribe entry point's "model:" line), checked against its sha256.
+  optional_data:
+    whisper-tiny:
+      why: "Whisper tiny: its speech recognition model, for auto-editor whisper."
+      files:
+        - {url: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin,
+           sha256: be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21, size: 77691713, unpack: file, to: ggml-tiny.bin}
+    whisper-base:
+      why: "Whisper base: its speech recognition model, for auto-editor whisper."
+      files:
+        - {url: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-base.bin,
+           sha256: 60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe, size: 147951465, unpack: file, to: ggml-base.bin}
+    whisper-small:
+      why: "Whisper small: its speech recognition model, for auto-editor whisper."
+      files:
+        - {url: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin,
+           sha256: 1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b, size: 487601967, unpack: file, to: ggml-small.bin}
+    whisper-medium:
+      why: "Whisper medium: its speech recognition model, for auto-editor whisper."
+      files:
+        - {url: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-medium.bin,
+           sha256: 6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208, size: 1533763059, unpack: file, to: ggml-medium.bin}
+    whisper-large-v3-turbo:
+      why: "Whisper large-v3-turbo: its speech recognition model, for auto-editor whisper."
+      files:
+        - {url: https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-large-v3-turbo.bin,
+           sha256: 1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69, size: 1624555275, unpack: file, to: ggml-large-v3-turbo.bin}
 entry_points:
   - id: cut-silence
     summary: >-
@@ -73,14 +102,48 @@ entry_points:
     inputs:
       # Optional settings, one per line: margin: (padding kept, such as 0.3sec or
       # 0.2s,1sec), edit: (what counts as active, such as audio:-19dB or motion:0.02),
-      # silent-speed: (speed the quiet parts up instead of cutting them, such as 4).
+      # silent-speed: (speed the quiet parts up instead of cutting them, such as 4); export:
+      # (premiere, resolve, final-cut-pro, shotcut, kdenlive, edl...: a timeline for an
+      # editor); auto-editor: <its other options> (--when-active, --smooth, -res, -anorm...).
       - {name: task, kind: task, required: false}
       # The video (MP4, MOV, MKV or WebM), or a folder holding exactly one; without it, the
       # one video in its workspace.
       - {name: media, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: media
     outputs:
-      - {name: video, kind: video, glob: edited.mp4}
+      - {name: video, kind: video, glob: edited.mp4, required: false}
+      # The audio's own edit, or the timeline its export: line writes for an editor.
+      - {name: edit, kind: data, glob: "edited*", required: false}
     timeout_s: 3600
+  - id: inspect
+    summary: >-
+      Runs one of its own commands on the media given ("command: info", levels, desc or
+      subdump): their properties, loudness over time, description or text subtitles.
+    argv: [auto-editor]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: media, kind: files, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: media
+    outputs:
+      - {name: report, kind: data, glob: "info.json", required: false}
+      - {name: text, kind: document, glob: "*.txt", required: false}
+    timeout_s: 1800
+  - id: transcribe
+    summary: >-
+      Transcribes the media given with its own whisper ("model: base", small, medium,
+      large-v3-turbo; "format: srt", text or json), the model fetched the first time.
+    argv: [auto-editor, whisper]
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: media, kind: files, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: media
+    outputs:
+      - {name: transcripts, kind: document, glob: "transcript-*", required: false}
+    timeout_s: 7200
 models:
   protocol: none
   connections:
@@ -95,6 +158,10 @@ models:
 network:
   models: proxy-only
   search: none
+# Its paid features, with the person's own licence key (auto-editor checks it itself, offline).
+accounts: [auto-editor-license]
+account_use:
+  auto-editor-license: {why: "auto-editor's paid features, with your licence key."}
 sandbox:
   workspace: ro
 compute:

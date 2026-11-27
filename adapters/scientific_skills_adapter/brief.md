@@ -54,6 +54,19 @@ their descriptions.
   | timesfm-forecasting | `{install}/envs/timesfm/bin/python` (TimesFM 3.0.2 with PyTorch); load its checkpoints from `{install}/models/timesfm-2.5-200m-pytorch` (or `.../timesfm-3.0-pytorch`) in place of the Hugging Face name: they are pinned and installed, nothing is downloaded |
   | vaex | `{install}/envs/vaex/bin/python` (vaex-core 4.19.0, vaex-hdf5, vaex-viz, vaex-ml) |
   | transformers' ONNX export | `{install}/envs/waypoint/bin/python` (optimum-onnx needs Transformers 4.57) |
+  | mageck | `{install}/envs/mageck/bin/mageck` (MAGeCK 0.5.9.5 with RRA and mageckGSEA; Python 3.11); its `--pdf-report` needs R, which is not installed |
+  | pathml | `{install}/envs/pathml/bin/python` (PathML 3.0.8, OpenSlide and Bio-Formats on the pinned JDK, `JAVA_HOME` set; Python 3.11); call `javabridge.kill_vm()` when done with Bio-Formats, or Python waits for the JVM at exit |
+  | pufferlib | `{install}/envs/pufferlib/bin/python` and `.../bin/puffer` (PufferLib 3.0.0 with its Ocean environments and PuffeRL trainer, Gymnasium 0.29.1, PettingZoo 1.24.1, PyTorch on the CPU; Python 3.11); train with `--train.device cpu`, and leave `--train.compile` unset (its parser reads "False" as true); run it from a folder of the working copy (it links its `resources` folder into the current one) |
+  | relion | `{install}/relion/bin/` (RELION 5.0.1's CPU programs, `relion_refine_mpi`, `relion_postprocess`, `relion_image_handler` and the rest, on your PATH) with MPICH's `mpirun`: run its helper as SKILL.md says (`mpirun -np 3 relion_refine_mpi`, ranks on this computer only); its Python tools (Blush, ModelAngelo, DynaMight, class ranker, Topaz, the `relion_python_*` commands) and GPU builds are not installed |
+  | omero-integration | `{install}/envs/omero/bin/python` (omero-py 5.22.1 with ZeroC IcePy 3.6.5) and `.../bin/omero` for its CLI; `omero import` needs `--clientdir {install}/omero-java/libs` |
+  | tiledbvcf | `{install}/envs/tiledb/bin/python` for TileDB Cloud (tiledb-cloud 0.14.4, TileDB-Py); `bcftools`, `bgzip` and `tabix` are on your PATH; local TileDB-VCF work runs in its own image through `docker` (`docker.io/tiledb/tiledbvcf-py:0.40.3@sha256:0162c99df3b0fa518ad55bf8b1a4c5c7be0356578a5b7de403103241052607d2`, or `docker.io/tiledb/tiledbvcf-cli:0.40.3@sha256:a474a1d3e58a3df565a9d0abcf4dd47b37d1e64ccc8eaefe74c97856498d5ac5` for its CLI) |
+  | diffdock | `{install}/envs/diffdock/bin/python -m inference` with `PYTHONPATH={install}/diffdock` (DiffDock v1.1.3, PyTorch 1.13.1 on the CPU; Python 3.10), run from a folder of the working copy (it writes its SO(3) tables into the current folder), with `TORCH_HOME={install}/models/torch` and `--model_dir {install}/models/diffdock/v1.1/score_model --confidence_model_dir {install}/models/diffdock/v1.1/confidence_model`: nothing is downloaded. `--protein_sequence` (ESMFold, which upstream runs on CUDA only): on this computer's NVIDIA GPU, when `{install}/envs/diffdock-cuda` and `$DIFFDOCK_ESMFOLD_TORCH_HOME` are both there, `{install}/envs/diffdock-cuda/bin/python -m inference` instead (its environment.yml's CUDA 11.7 stack with OpenFold) with `TORCH_HOME=$DIFFDOCK_ESMFOLD_TORCH_HOME` (the ESMFold, ESM-2 3B and 650M weights); without them, use `--protein_path` |
+  | nextflow | `{install}/envs/nfcore/bin/nf-core` for nf-core tools (4.1.0); `nextflow` (26.04.6 on the pinned JDK 17) and `nf-test` (0.9.5) are on your PATH; `-profile docker` runs on the container daemon below |
+  | pacsomatic | its helper with `--profile docker` and `--executor local` (no cluster scheduler is on this computer), on the same Nextflow; a real tumour and normal pair needs far more memory than this run has |
+  | latchbio-integration | `{install}/envs/latch/bin/latch` and `.../bin/python` (latch 2.77.1); first `mkdir -p ~/.latch && ln -sf "$LATCH_TOKEN_FILE" ~/.latch/token` (never print it); register with `latch register --no-remote` (its remote registration needs SSH, which no run has) |
+  | paperzilla | `pz` (0.7.1) on your PATH, signed in from this entry's Setup (never run `pz login` yourself; if it says you are not signed in, say so and stop) |
+  | pi-agent | `pi` (0.99.2), `node` and `npm` on your PATH; its packages (pi-subagents, pi-mcp-adapter, pi-interview, pi-web-access) at `{install}/node-packages/node_modules/<name>`: `pi install <that folder> -l` in place of `npm:<name>` |
+  | autoskill | `{install}/envs/autoskill/bin/python` (httpx, PyYAML, sentence-transformers 6.1.0, PyTorch on the CPU): copy its `config.yaml` into the working copy, set `embeddings.model` to `{install}/models/all-MiniLM-L6-v2` with `local_files_only: true` (pinned and installed: nothing is downloaded), and pass `--config <that copy>` and `--out` a folder of `{outputs}`. Screenpipe (`http://localhost:3030`, `SCREENPIPE_TOKEN`) and LM Studio (`http://localhost:1234/v1`, `LM_API_TOKEN` when set) are the person's own servers on this computer, reached as at home; `backend: claude` drafts on the run's model instead (through Haskap's proxy). Run it only when the task asks to analyse the person's own recent work |
 
   The optional plugins and companions other skills add (Qiskit's add-ons and IBM Runtime,
   Cirq's IonQ, AQT and Pasqal plugins, bbknn, pingouin, lifelines, the spike sorters, the BIDS
@@ -62,13 +75,40 @@ their descriptions.
 
   Nothing is installed from PyPI while it runs: a package that is in none of these is not
   available here, so say which and carry on without it.
+- **Containers**: `docker` on your PATH talks to a real container daemon (rootless Podman) for
+  the skills that run their project's image: Nextflow's and pacsomatic's `-profile docker`,
+  qiime2-amplicon (`quay.io/qiime2/qiime2:2026.7@sha256:ffde217254fe71bc3ace7f17d4ee5efebbad4f81dab52b6af8aee124ebc713c8`),
+  cellprofiler (`cellprofiler/cellprofiler:4.2.8`), tiledbvcf's local work and
+  `latch register --no-remote`. Images are pulled through the run's way out. A container sees
+  only the run's writable folders (the working copy and `{outputs}`): copy a skill's own files
+  and any input from elsewhere into the working copy first, and mount them from there.
+- **This computer's own servers**: only those this pack names: Screenpipe on port 3030 and LM
+  Studio on 1234 (autoskill), and an Open Notebook whose connected address is on `localhost`.
+- **The browser** (fictiv, ginkgo-cloud-lab): the person's browser for these skills is
+  Haskap's, through the `browser` MCP tools (`browser_navigate`, `browser_get_page_text`,
+  `browser_find` with refs for `browser_click`, `browser_type`, `browser_select` and
+  `browser_upload`, `browser_javascript` for the skills' own scripts: paste a script's text as
+  its `code`, `browser_screenshot`, `browser_tabs`, `browser_wait`, `browser_dialog`). It keeps
+  the person's sign-ins from earlier runs. On a sign-in page, or where a card must be typed,
+  call `browser_handover` with the reason: the person opens its live view from the run's page,
+  signs in or types the card themselves and presses Done; call it again until it says they
+  did. Never ask for, or type, a password or a card number. Every sign-in, payment and order
+  also waits for the person's Allow on the run's page; a step you are refused, or that they
+  decline, is not done: say so. Upload files from the working copy (`browser_upload` with
+  their absolute paths). A file the browser downloads is handed on with the run's outputs
+  when it ends, not readable while it runs: fetch a template from its link with `curl` or
+  Python instead.
 - **Accounts**: a service skill works with the person's account once they connect it in this
   entry's Setup; its key is then already in the variable the skill names (for example
   `BENCHLING_API_KEY`, `HF_TOKEN`). Never print a key or write it to a file. If it is not set,
   say which account to connect and stop that step.
+  An OMERO server is reached at the connected `OMERO_HOST` on its Ice port (`OMERO_PORT`, 4064
+  by default), or by its WebSocket address (`OMERO_HOST=wss://<server>/omero-ws`, on port
+  443) with `BlitzGateway` as its SKILL.md shows. Open Notebook is the person's own instance
+  at `OPEN_NOTEBOOK_URL`.
 - **Model calls** a skill makes itself (OpenRouter, OpenAI, Anthropic clients) go through
   Haskap's proxy on the run's connection; their keys are already set.
-- **Spending**: Adaptyv Bio orders, Modal, DNAnexus and Tamarind Bio jobs cost the person
+- **Spending**: Adaptyv Bio, Fictiv and Ginkgo Cloud Lab orders, Modal, DNAnexus, Tamarind Bio, Latch and TileDB Cloud jobs cost the person
   money. Do them only when the task asks for exactly that, and say what you ordered or ran.
 - Put files the task wants returned in `{outputs}`.
 

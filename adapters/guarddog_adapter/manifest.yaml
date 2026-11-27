@@ -4,14 +4,16 @@
 #   the project's dependency files and the packages present in the working copy, as a
 #   no-model check whose findings are SARIF.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
-#   tests/entries/test_code_quality_entries.py.
+#   tests/entries/test_code_quality_entries.py, tests/entries/test_guarddog_scans.py.
 #
 # Both of its modes: its `verify` of each dependency file (each dependency downloaded from its
 # registry and checked with its source-code and metadata rules), through the jail's one way
 # out to exactly the hosts below; and its local scan of the packages the working copy holds
-# (node_modules, an environment's site-packages, package archives), under its own sandbox.
-# Its WHOIS lookups (the domain-age rules) use port 43, which the way out does not open, so
-# those rules record an error rather than a finding.
+# (node_modules, an environment's site-packages, package archives, Go module folders: each
+# folder holding a go.mod, as its `guarddog go scan <folder>` scans one), under its own
+# sandbox.
+# Its WHOIS look-ups (its domain rules: a maintainer's email domain registered recently or
+# expired) on port 43, to WHOIS servers only (network.whois).
 schema: 1
 id: guarddog
 name: GuardDog
@@ -19,7 +21,8 @@ summary: >-
   A scanner for malicious packages: it checks every dependency the project's dependency files
   name (requirements.txt, package.json, go.mod, Cargo.lock, Gemfile.lock, GitHub workflows),
   downloaded from its registry, and each package the working copy holds (node_modules, an
-  environment's site-packages, package archives), with GuardDog's rules for malware: code that
+  environment's site-packages, package archives, Go module folders), with GuardDog's rules for
+  malware: code that
   downloads and runs programs, exfiltrates data, opens a reverse shell or hides itself, and
   packages that look like typosquats or have suspicious metadata.
 outcome: Check my project's dependencies for malware
@@ -49,6 +52,25 @@ entry_points:
       Checks every dependency the project's dependency files name, and each package the
       working copy holds, for malware.
     argv: [python, -m, haskap_guarddog_scan]
+    inputs:
+      # Optional: "package: pypi requests 2.32.0" lines (pypi, npm, go, github_action, crates,
+      # rubygems, or extension publisher.name: a VS Code extension on the Marketplace), or an
+      # archive's http(s) URL in place of the name ("package: pypi https://.../x.whl"; an
+      # http:// one's host on port 80 too), or an S3 path (s3://bucket/key, on the person's
+      # AWS account: the bucket's S3 hosts and STS in its region), each
+      # scanned by its own CLI (`guarddog <ecosystem> scan`, a process of its own, under its
+      # own sandbox); "guarddog: --rules <rule> | --exclude-rules <rule>" lines (its verify and
+      # its scans alike), --zip-password <password> (an encrypted .zip, .whl or .egg),
+      # --metadata <file> (one package's metadata JSON, of the working copy or the Library:
+      # its metadata rules on for that package's scan), its npm verify's
+      # --include-dev-dependencies, and its
+      # documented settings as NAME=value (GUARDDOG_PARALLELISM,
+      # GUARDDOG_VERIFY_EXHAUSTIVE_DEPENDENCIES, GUARDDOG_NPM_INCLUDE_DEV_DEPENDENCIES,
+      # GUARDDOG_NEW_DEPENDENCY_RISK_THRESHOLD, GUARDDOG_YARA_EXT_EXCLUDE,
+      # GUARDDOG_MAX_UNCOMPRESSED_SIZE, GUARDDOG_MAX_COMPRESSION_RATIO, GUARDDOG_MAX_FILE_COUNT).
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # GuardDog's own result for each package, and the lockfiles it did not check.
       - {name: report, kind: data, glob: guarddog.json}
@@ -74,6 +96,9 @@ network:
   # its typosquatting rules compare names with (its pinned source: scanners/, analyzer/
   # metadata/; and where those redirect, seen live), each on 443 through Haskap's way out;
   # every other host is refused and recorded.
+  # A VS Code extension the task names: the Marketplace and its publisher's download host
+  # (LaunchPlan.hosts, each recorded).
+  input_hosts: true
   hosts:
     - pypi.org
     - files.pythonhosted.org
@@ -92,8 +117,27 @@ network:
     - hugovk.github.io
     - hugovk.dev
     - packages.ecosyste.ms
+  # Its WHOIS look-ups (python-whois, its domain rules), through the same way out: port 43, to
+  # WHOIS servers' addresses only.
+  whois: true
+  # An S3-compatible server the person's AWS account names (AWS_ENDPOINT_URL: their MinIO,
+  # Cloudflare R2), which boto3 then reaches for S3 and STS, path-style: on that address's own
+  # port (else its scheme's), a private address of their network too, each connection
+  # recorded.
+  account_ports:
+    AWS_ENDPOINT_URL: [443]
+# The person's AWS account, optional: an s3:// path a package: line names is downloaded on
+# it (boto3's own variables, for that run alone), from the bucket's S3 hosts and STS, and the
+# bucket's hosts in the region S3 redirects it to (its account's host patterns for that run
+# alone: LaunchPlan.host_patterns), or from the S3-compatible server the account names.
+accounts: [aws]
+account_use:
+  aws: {why: "Scan the packages in your S3 bucket (package: pypi s3://bucket/path), on your AWS credentials."}
 sandbox:
   workspace: ro
+  # Its lists of popular packages (its typosquatting rules), kept across runs as its own
+  # resources folder keeps them, refreshed by it once 30 days old (harness.entries.homes).
+  home: true
 compute:
   local: true
   machine: true
@@ -113,9 +157,10 @@ controls:
 risk:
   tier: R0
   reasons:
-    - Reads the working copy read-only and writes only its findings; calls no model and runs no command of its own. It reaches only the package registries named above, to download the dependencies it checks (which it reads and never runs).
+    - Reads the working copy read-only and writes only its findings; calls no model and runs no command of its own. It reaches only the package registries named above, to download the dependencies it checks (which it reads and never runs), and WHOIS servers on port 43, to look up its maintainers' email domains.
 tests:
-  offline: [tests/entries/test_code_quality_entries.py]
+  offline: [tests/entries/test_code_quality_entries.py, tests/entries/test_guarddog_scans.py,
+            tests/entries/test_http_hosts_way_out.py]
 # Its own steps, from GuardDog's scanners (guarddog/scanners/scanner.py: scan_local,
 # scan_dependencies (a thread a dependency); guarddog/analyzer/analyzer.py: analyze,
 # analyze_metadata, analyze_yara; guarddog/sandbox.py), as this adapter runs it (runner.py:
@@ -132,7 +177,8 @@ graph:
           note: Files and packages
           does: >-
             Finds your dependency files (requirements, package.json, go.mod, lockfiles,
-            workflows) and the packages already on disk (node_modules, site-packages, archives).
+            workflows) and the packages already on disk (node_modules, site-packages, archives,
+            Go module folders).
     - id: verify
       label: Verify
       steps:

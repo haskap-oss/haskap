@@ -1,7 +1,0 @@
-# adapters/zipline_reloaded_adapter/overrides.txt
-# Purpose: The one override of what zipline-reloaded's dependencies declare (uv pip compile
-#   --overrides). empyrical-reloaded 0.7.1 declares peewee<3.17.4, a leftover of its former
-#   Yahoo Finance cache: no version below 3.17.4 is published as a wheel, and nothing in
-#   empyrical (or zipline) imports peewee. The marker never holds, so it is not installed.
-# Used by: requirements.in's compile command.
-peewee ; python_version < "0"

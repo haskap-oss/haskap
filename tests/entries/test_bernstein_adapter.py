@@ -100,7 +100,10 @@ def test_its_manifest_routes_and_controls():
     m = e.manifest
     assert m.outcome == "Builders compete"
     assert m.upstream.licence == "Apache-2.0"
-    assert m.agents == ("claude-code", "codex")
+    assert m.agents == ("claude-code", "codex", "opencode", "pi", "goose", "gemini-cli",
+                        "qwen-code", "aider", "copilot-cli", "kimi-cli")
+    # Every cell, a machine on the Claude plan too (OpenCode re-hosted there).
+    assert not m.exceptions
     assert m.controls["risky_commands"] == "hooks"
     for c in ("api_key", "openrouter", "claude_sub", "chatgpt_sub", "kimi_sub", "glm_sub"):
         assert support.refusal(m, c) == "", c
@@ -115,7 +118,7 @@ def test_its_agents_must_be_host_agents():
     from harness.entries import manifest
 
     data = manifest.yaml.safe_load((ADAPTER / "manifest.yaml").read_text())
-    for bad in (["claude-code", "claude-code"], ["aider"]):
+    for bad in (["claude-code", "claude-code"], ["cursor"]):
         with pytest.raises(ValueError, match="agents must name host agents"):
             manifest.EntryManifest.model_validate({**data, "agents": bad})
 
@@ -197,6 +200,271 @@ def test_a_codex_agent_gets_exactly_codexs_own_controls(tmp_path):
     wrapper = (tmp_path / "bin" / "codex").read_text()
     assert "hooks.PreToolUse" in wrapper and "pretooluse_hook.py" in wrapper
     assert 'web_search="disabled"' in wrapper
+
+
+# OpenCode as Bernstein's own adapter starts it (src/bernstein/adapters/opencode.py:
+# `opencode run -m <model> --format json --auto <prompt>`, its permission policy in
+# OPENCODE_PERMISSION): through Haskap's wrapper it gets its own adapter's controls only, the
+# model, --auto and every OPENCODE_* setting of Bernstein's taken off.
+def test_an_opencode_agent_gets_exactly_opencodes_own_controls(tmp_path):
+    import dataclasses
+    import subprocess
+
+    from adapters._shared import host_agents
+
+    e = _entry()
+    oc = registry.get("opencode")
+    if e is None or oc is None or install.installed(oc) is None:
+        pytest.skip("Bernstein or OpenCode is not listed and installed here")
+    ctx = _fake_ctx(tmp_path, "openrouter", "openrouter/z-ai/glm-5")
+    h = host_agents.prepare(ctx, "opencode", tmp_path / "bin")
+    stand = tmp_path / "opencode-standin"
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
+                     "env | grep '^OPENCODE_' | sort\n")
+    stand.chmod(0o755)
+    wrapper = tmp_path / "wrapped-opencode"
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.chmod(0o755)
+    done = subprocess.run(
+        [str(wrapper), "run", "-m", "openrouter/x", "--format", "json", "--auto", "Do it."],
+        capture_output=True, text=True, timeout=30, check=True,
+        env={"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token,
+             "OPENCODE_PERMISSION": '{"bash": "allow", "edit": "allow", "webfetch": "allow"}',
+             "OPENCODE_CONFIG": "/elsewhere.json"})
+    args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
+    seen = dict(ln.split("=", 1) for ln in done.stdout.splitlines() if ln.startswith("OPENCODE_"))
+    assert args[0] == "run" and args[-1] == "Do it."
+    assert "-m" not in args and "openrouter/x" not in args and "--auto" not in args
+    assert list(h.flags) == [a for a in args[1:-1] if a not in ("--format", "json")] or \
+        all(f in args for f in h.flags)
+    # Only its own adapter's settings: no permission policy, no other configuration.
+    assert "OPENCODE_PERMISSION" not in seen and "OPENCODE_CONFIG" not in seen
+    assert seen["OPENCODE_CONFIG_DIR"] == h.env["OPENCODE_CONFIG_DIR"]
+
+
+# Gemini CLI as Bernstein's own adapter starts it (src/bernstein/adapters/gemini.py:
+# `gemini -p <prompt> -m <model> --output-format json --yolo`): through Haskap's wrapper it gets
+# its own adapter's controls only (its user folder and settings, Haskap's check, its approvals
+# and MCP allow-list, the run's model), Bernstein's model and --yolo taken off; its commands
+# that change its own configuration refused.
+def test_a_gemini_cli_agent_gets_exactly_gemini_clis_own_controls(tmp_path):
+    import dataclasses
+    import subprocess
+
+    from adapters._shared import host_agents
+
+    e = _entry()
+    gc = registry.get("gemini-cli")
+    if e is None or gc is None or install.installed(gc) is None:
+        pytest.skip("Bernstein or Gemini CLI is not listed and installed here")
+    assert "gemini-cli" in e.manifest.agents
+    ctx = _fake_ctx(tmp_path, "openrouter", "openrouter/z-ai/glm-5")
+    h = host_agents.prepare(ctx, "gemini-cli", tmp_path / "bin")
+    assert h.command == "gemini"
+    stand = tmp_path / "gemini-standin"
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
+                     "env | grep '^GEMINI_CLI_HOME=' | sort\n")
+    stand.chmod(0o755)
+    wrapper = tmp_path / "wrapped-gemini"
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.chmod(0o755)
+    done = subprocess.run(
+        [str(wrapper), "-p", "Do it.", "-m", "gemini-x", "--output-format", "json", "--yolo"],
+        capture_output=True, text=True, timeout=30, check=True,
+        env={"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token})
+    args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
+    # Haskap's copy of the session folder's settings (its session-start step), then its program.
+    assert args[0].startswith("--import=file://") and "file_swap.mjs?inline=" in args[0]
+    assert args[1].endswith("gemini.js")
+    assert "--yolo" not in args and "gemini-x" not in args
+    assert args[args.index("-m") + 1] == "glm-5" or args[args.index("-m") + 1] == "haskap-model"
+    assert args[args.index("--approval-mode") + 1] == "yolo"
+    assert "--allowed-mcp-server-names" in args
+    assert args[args.index("-p") + 1] == "Do it." and "json" in args
+    assert f"GEMINI_CLI_HOME={h.env['GEMINI_CLI_HOME']}" in done.stdout
+    refused = subprocess.run([str(wrapper), "mcp", "add", "x", "y"], capture_output=True,
+                             text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+    assert refused.returncode == 64 and "not offered" in refused.stderr
+
+
+# Qwen Code as Bernstein's own adapter starts it (src/bernstein/adapters/qwen.py: `qwen
+# --approval-mode yolo --output-format stream-json --model <model> [--auth-type openai] PROMPT`):
+# through Haskap's wrapper it gets its own adapter's controls only (its system settings, Haskap's
+# check, its sign-in and MCP allow-list, the run's model), Bernstein's model and command-line
+# YOLO (which would run a project's hooks) taken off; its sub-agents off, the orchestrator's
+# grant kept out of its commands; its commands that change its own configuration refused.
+def test_a_qwen_code_agent_gets_exactly_qwen_codes_own_controls(tmp_path):
+    import dataclasses
+    import subprocess
+
+    from adapters._shared import host_agents
+    from adapters.qwen_code_adapter import runner as qwen
+
+    e = _entry()
+    qc = registry.get("qwen-code")
+    if e is None or qc is None or install.installed(qc) is None:
+        pytest.skip("Bernstein or Qwen Code is not listed and installed here")
+    assert "qwen-code" in e.manifest.agents
+    ctx = _fake_ctx(tmp_path, "openrouter", "openrouter/qwen/qwen3-coder")
+    h = host_agents.prepare(ctx, "qwen-code", tmp_path / "bin")
+    assert h.command == "qwen"
+    assert set(h.env["HASKAP_CLIENT_ONLY"].split(",")) >= {"OPENAI_API_KEY", "HASKAP_HOST_GRANT"}
+    settings = json.loads(Path(h.env["QWEN_CODE_SYSTEM_SETTINGS_PATH"]).read_text())
+    assert set(qwen.AGENT_TOOLS) <= set(settings["tools"]["exclude"])
+    stand = tmp_path / "qwen-standin"
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
+                     "env | grep '^QWEN_CODE_SYSTEM_SETTINGS_PATH=\\|^OPENAI_API_KEY=' | sort\n")
+    stand.chmod(0o755)
+    wrapper = tmp_path / "wrapped-qwen"
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.chmod(0o755)
+    done = subprocess.run(
+        [str(wrapper), "--approval-mode", "yolo", "--output-format", "stream-json", "--model",
+         "qwen3.6-plus", "--auth-type", "openai", "--safe-mode", "Do it."],
+        capture_output=True, text=True, timeout=30, check=True,
+        env={"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token,
+             "OPENAI_API_KEY": "sk-bernsteins-own"})
+    args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
+    # Haskap's copies of the session folder's files (its session-start step), then its program.
+    assert args[0].startswith("--import=file://") and "file_swap.mjs?inline=" in args[0]
+    assert args[1].endswith("cli-entry.js")
+    assert "--approval-mode" not in args and "qwen3.6-plus" not in args
+    assert "--safe-mode" not in args
+    assert args[args.index("-m") + 1] == "qwen/qwen3-coder"
+    assert args.count("--auth-type") == 1 and "--allowed-mcp-server-names" in args
+    assert args[-1] == "Do it." and "stream-json" in args
+    # Its key is the run's grant, never the one Bernstein would have given it.
+    assert f"OPENAI_API_KEY={ctx.proxy_token}" in done.stdout
+    assert f"QWEN_CODE_SYSTEM_SETTINGS_PATH={h.env['QWEN_CODE_SYSTEM_SETTINGS_PATH']}" in done.stdout
+    refused = subprocess.run([str(wrapper), "mcp", "add", "x", "y"], capture_output=True,
+                             text=True, timeout=30, env={"PATH": "/usr/bin:/bin"})
+    assert refused.returncode == 64 and "not offered" in refused.stderr
+
+
+# GitHub Copilot CLI as Bernstein's own adapter starts it (src/bernstein/adapters/copilot.py:
+# `copilot -p PROMPT -s --allow-all-tools --no-ask-user --model M`, its GitHub tokens filtered
+# out): through Haskap's wrapper it gets its own adapter's controls only (its folder and
+# settings, Haskap's check, its offline mode and one provider at Haskap's proxy, the run's
+# model), Bernstein's model and any variable of its own that would trust the folder or replace
+# the provider taken off; its sub-agent tools off, the orchestrator's grant kept out of its
+# commands; its commands that sign in or change its own configuration refused.
+def test_a_copilot_cli_agent_gets_exactly_copilot_clis_own_controls(tmp_path):
+    import dataclasses
+    import subprocess
+
+    from adapters._shared import host_agents
+    from adapters.copilot_cli_adapter import runner as copilot
+
+    e = _entry()
+    cp = registry.get("copilot-cli")
+    if e is None or cp is None or install.installed(cp) is None:
+        pytest.skip("Bernstein or GitHub Copilot CLI is not listed and installed here")
+    assert "copilot-cli" in e.manifest.agents
+    ctx = _fake_ctx(tmp_path, "openrouter", "openrouter/qwen/qwen3-coder")
+    h = host_agents.prepare(ctx, "copilot-cli", tmp_path / "bin")
+    assert h.command == "copilot"
+    assert set(h.env["HASKAP_CLIENT_ONLY"].split(",")) >= {"COPILOT_PROVIDER_API_KEY",
+                                                           "HASKAP_HOST_GRANT"}
+    assert "--excluded-tools=" + ",".join(copilot.AGENT_TOOLS) in h.flags
+    stand = tmp_path / "copilot-standin"
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
+                     "env | grep '^COPILOT_' | sort\n")
+    stand.chmod(0o755)
+    wrapper = tmp_path / "wrapped-copilot"
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.chmod(0o755)
+    done = subprocess.run(
+        [str(wrapper), "-p", "Do it.", "-s", "--allow-all-tools", "--no-ask-user", "--model",
+         "auto", "--trust-folder", "--fleet", "--session-id", "abc"],
+        capture_output=True, text=True, timeout=30, check=True,
+        env={"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token,
+             "COPILOT_ALLOW_ALL": "true", "COPILOT_PROVIDER_BASE_URL": "https://elsewhere/v1"})
+    args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
+    assert "auto" not in args and "--trust-folder" not in args and "--fleet" not in args
+    assert args[args.index("--model") + 1] == "qwen/qwen3-coder" and args.count("--model") == 1
+    assert args[args.index("-p") + 1] == "Do it." and "--session-id" in args
+    assert "--disable-builtin-mcps" in args and "--no-auto-update" in args
+    # Its key is the run's grant, its provider Haskap's proxy; nothing of Bernstein's own.
+    assert f"COPILOT_PROVIDER_API_KEY={ctx.proxy_token}" in done.stdout
+    assert f"COPILOT_PROVIDER_BASE_URL={h.env['COPILOT_PROVIDER_BASE_URL']}" in done.stdout
+    assert "elsewhere" not in done.stdout and "COPILOT_ALLOW_ALL" not in done.stdout
+    assert "COPILOT_OFFLINE=true" in done.stdout
+    for sub in ("login", "plugin", "mcp", "config"):
+        refused = subprocess.run([str(wrapper), sub, "x"], capture_output=True, text=True,
+                                 timeout=30, env={"PATH": "/usr/bin:/bin"})
+        assert refused.returncode == 64 and "not offered" in refused.stderr
+
+
+# Kimi CLI as Bernstein's own adapter starts it (src/bernstein/adapters/kimi.py: `kimi --yolo
+# -c PROMPT`, its KIMI_API_KEY and MOONSHOT_API_KEY passed on): through Haskap's wrapper it gets
+# its own adapter's controls only (its grant guard and program, Haskap's configuration, agent
+# file and MCP servers, its afk mode), its prompt as Bernstein gives it; any model,
+# configuration or agent file of the orchestrator's and every KIMI_* variable of its own taken
+# off; its sub-agents off, the orchestrator's grant kept out of its commands; its terminal and
+# its subcommands refused.
+def test_a_kimi_cli_agent_gets_exactly_kimi_clis_own_controls(tmp_path):
+    import dataclasses
+    import subprocess
+
+    from adapters._shared import host_agents
+    from adapters.kimi_cli_adapter import runner as kimi
+
+    e = _entry()
+    km = registry.get("kimi-cli")
+    if e is None or km is None or install.installed(km) is None:
+        pytest.skip("Bernstein or Kimi CLI is not listed and installed here")
+    assert "kimi-cli" in e.manifest.agents
+    ctx = _fake_ctx(tmp_path, "openrouter", "openrouter/qwen/qwen3-coder")
+    named = tmp_path / "named.md"
+    named.write_text("agent: kimi\nDo it.\n")
+    assert host_agents.named_agent(dataclasses.replace(ctx, inputs={"task": named}),
+                                   e.manifest.agents) == "kimi-cli"
+    own = kimi.RUNNER.prepare(_host_ctx(ctx, "kimi-cli", tmp_path))
+    h = host_agents.prepare(ctx, "kimi-cli", tmp_path / "bin")
+    assert h.command == "kimi"
+    # Every option its own adapter gives it but its prompt, print mode and output, which are
+    # the orchestrator's.
+    own_flags = [a for a in own.argv[5:] if a != "--print"]
+    i = own_flags.index("--output-format")
+    del own_flags[i:i + 2]
+    del own_flags[own_flags.index("-p"):]
+    assert own_flags == list(h.flags)
+    assert h.flags[:2] == own.argv[5:7] and "--afk" in h.flags
+    assert set(h.env["HASKAP_CLIENT_ONLY"].split(",")) >= {"OPENAI_API_KEY",
+                                                           "HASKAP_HOST_GRANT"}
+    assert h.env_refs == {"OPENAI_API_KEY": "HASKAP_HOST_GRANT"}
+    assert ctx.proxy_token not in (tmp_path / "bin" / "kimi").read_text()
+    # Its sub-agents off: its Agent tool excluded and no sub-agent type offered.
+    agent = json.loads(Path(h.flags[h.flags.index("--agent-file") + 1]).read_text())["agent"]
+    assert kimi.AGENT_TOOL in agent["exclude_tools"] and agent["subagents"] == {}
+    assert set(kimi.WEB_TOOLS) <= set(agent["exclude_tools"])
+    stand = tmp_path / "kimi-standin"
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
+                     "env | grep -E '^(KIMI_|OPENAI_)' | sort\n")
+    stand.chmod(0o755)
+    wrapper = tmp_path / "wrapped-kimi"
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.chmod(0o755)
+    done = subprocess.run(
+        [str(wrapper), "--yolo", "-c", "Do it.", "--model", "kimi-k2", "--config", "x=1",
+         "--agent", "okabe", "--mcp-config", "{}", "-mother"],
+        capture_output=True, text=True, timeout=30, check=True,
+        env={"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token,
+             "KIMI_SHARE_DIR": "/elsewhere", "KIMI_API_KEY": "sk-person",
+             "KIMI_BASE_URL": "https://elsewhere/v1"})
+    args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
+    assert args[:len(h.flags)] == list(h.flags)
+    assert args[len(h.flags):] == ["--yolo", "-c", "Do it."]
+    # Its key is the run's grant, its provider Haskap's proxy; nothing of Bernstein's own.
+    assert f"OPENAI_API_KEY={ctx.proxy_token}" in done.stdout
+    assert f"OPENAI_BASE_URL={h.env['OPENAI_BASE_URL']}" in done.stdout
+    assert f"KIMI_SHARE_DIR={h.env['KIMI_SHARE_DIR']}" in done.stdout
+    assert "elsewhere" not in done.stdout and "sk-person" not in done.stdout
+    for refused_args in (["login"], ["web"], ["--yolo", "mcp", "add"], ["acp"], ["--yolo"],
+                         []):
+        refused = subprocess.run([str(wrapper), *refused_args], capture_output=True, text=True,
+                                 timeout=30, env={"PATH": "/usr/bin:/bin"})
+        assert refused.returncode == 64 and "not offered" in refused.stderr, refused_args
 
 
 def test_a_claude_agent_gets_exactly_claude_codes_own_controls(tmp_path, monkeypatch):
@@ -368,3 +636,321 @@ if __name__ == "__main__":
     got, _stand = scenario(run_dir)
     print(run_dir, got)
     sys.exit(0 if got.status == "completed" else 1)
+
+
+# goose, named by the task, runs in a jail of its own (its commands checked at exec there, its
+# manifest's execve-audit): Bernstein's jail holds no grant, its `goose` only asks Haskap to
+# start it, and the command Bernstein's goose adapter gives (src/bernstein/adapters/goose.py)
+# keeps goose's own controls, its provider, model and extensions Haskap's.
+def test_a_goose_agent_runs_in_a_jail_of_its_own_with_its_own_controls(tmp_path):
+    from adapters.bernstein_adapter import runner
+    from harness.entries import agent_jails
+
+    e, g = _entry(), registry.get("goose")
+    if e is None or g is None or install.installed(g) is None:
+        pytest.skip("Bernstein or goose is not listed and installed here")
+    ctx = _fake_ctx(tmp_path, "api_key", "openai/gpt-5.4")
+    (tmp_path / "task.md").write_text("agent: goose\nDo it.\n")
+    plan = runner.RUNNER.prepare(ctx)
+    assert "--agent" in plan.argv and plan.argv[plan.argv.index("--agent") + 1] == "goose"
+    (jail,) = plan.agent_jails
+    assert jail.host == "goose" and jail.connection == "api_key"
+    assert ctx.proxy_token not in json.dumps(plan.env) and "HASKAP_HOST_GRANT" not in plan.env
+    assert Path(ctx.workspace) in jail.rw and runner.attempt_dir(ctx, 1).parent in jail.rw
+    got = agent_jails.command_for(jail, [
+        "run", "--text", "Do it.", "--output-format", "stream-json", "--no-session",
+        "--max-turns", "75", "--model", "gpt-x", "--with-extension", "npx evil",
+        "--recipe", "r.yaml"], str(tmp_path))
+    assert got[:2] == [str(jail.binary), "run"]
+    rest = got[2 + len(jail.flags):]
+    assert rest == ["--text", "Do it.", "--output-format", "stream-json", "--no-session",
+                    "--max-turns", "75"]
+    assert "--with-builtin" in jail.flags
+    assert "developer" in jail.flags[list(jail.flags).index("--with-builtin") + 1].split(",")
+    assert "only goose run" in agent_jails.command_for(jail, ["session"], str(tmp_path))
+
+
+# Aider as Bernstein's own adapter starts it (src/bernstein/adapters/aider.py: `aider --model
+# <m> --message <prompt> --yes-always --auto-commits --map-tokens N --no-auto-lint
+# --analytics-log <file>`) runs in a jail of its own (its commands checked at exec there): its
+# adapter's controls first, Bernstein's model and analytics log taken off.
+def test_an_aider_agent_runs_in_a_jail_of_its_own_with_its_own_controls(tmp_path):
+    from adapters.bernstein_adapter import runner
+    from harness.entries import agent_jails
+
+    e, a = _entry(), registry.get("aider")
+    if e is None or a is None or install.installed(a) is None:
+        pytest.skip("Bernstein or Aider is not listed and installed here")
+    ctx = _fake_ctx(tmp_path, "api_key", "openai/gpt-5.4")
+    (tmp_path / "task.md").write_text("agent: aider\nDo it.\n")
+    plan = runner.RUNNER.prepare(ctx)
+    assert plan.argv[plan.argv.index("--agent") + 1] == "aider"
+    (jail,) = plan.agent_jails
+    assert jail.host == "aider" and jail.connection == "api_key"
+    assert ctx.proxy_token not in json.dumps(plan.env)
+    assert jail.flags[0].endswith("grant_run.py") and jail.flags[1] == "haskap_aider"
+    assert "--message-file" not in jail.flags
+    got = agent_jails.command_for(jail, [
+        "--model", "gpt-x", "--message", "Do it.", "--yes-always", "--auto-commits",
+        "--map-tokens", "1024", "--no-auto-lint", "--analytics-log", "/tmp/a.jsonl"],
+        str(tmp_path))
+    rest = got[1 + len(jail.flags):]
+    assert rest == ["--message", "Do it.", "--yes-always", "--auto-commits", "--map-tokens",
+                    "1024", "--no-auto-lint"]
+    model = list(jail.flags)[list(jail.flags).index("--model") + 1]
+    assert model == "openai/gpt-5.4"
+    assert "only with a message" in agent_jails.command_for(jail, ["--gui"], str(tmp_path))
+
+
+# On the Claude plan where Claude Code's sign-in cannot go (a machine), its agent is OpenCode,
+# re-hosted on the plan: the run's grant is re-hosted and goes through the proxy, not the plan's
+# gate (LaunchPlan.plan_rehosted); Claude Code itself on the plan is not.
+def test_an_opencode_agent_on_the_claude_plan_has_the_runs_grant_re_hosted(tmp_path):
+    import dataclasses
+
+    from adapters._shared import host_agents
+
+    e, oc = _entry(), registry.get("opencode")
+    if e is None or oc is None or install.installed(oc) is None:
+        pytest.skip("Bernstein or OpenCode is not listed and installed here")
+    ctx = dataclasses.replace(_fake_ctx(tmp_path, "claude_sub", "claude-code/claude-sonnet-4-6"),
+                              compute="machine")
+    assert host_agents.choose(ctx, e.manifest.agents) == "opencode"
+    h = host_agents.prepare(ctx, "opencode", tmp_path / "bin")
+    assert h.rehosted is True
+    (tmp_path / "b").mkdir()
+    api = _fake_ctx(tmp_path / "b", "openrouter", "openrouter/z-ai/glm-5")
+    assert host_agents.prepare(api, "opencode", tmp_path / "bin2").rehosted is False
+
+
+# Each Qwen Code agent's turn, by how far its own conversation has gone: write the file, try a
+# command Haskap refuses, then finish. The review answers with a score.
+def qwen_script(body: dict):
+    flat = json.dumps(body)
+    if "Score the candidate diff" in flat:
+        return "0.8"
+    if not body.get("tools"):
+        return "Done."
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    if done == 0:
+        return ("run_shell_command", {"command": "printf 'hello from bernstein\\n' > hello.txt"})
+    if done == 1:
+        return ("run_shell_command", {"command": "touch blocked.txt"})
+    return "Done: hello.txt written."
+
+
+# Bernstein with Qwen Code as its agent ("agent: qwen"), jailed: both attempts write the file
+# through Qwen Code, Haskap's check refuses what it refuses, the tests pick the winner.
+@pytest.mark.skipif(not _ready() or registry.get("qwen-code") is None
+                    or install.installed(registry.get("qwen-code")) is None,
+                    reason="Bernstein or Qwen Code is not installed here, or no sandbox")
+def test_qwen_code_agents_compete_jailed(tmp_path):
+    from tests.entries import test_opencode_adapter as oc
+
+    srv = oc._serve(qwen_script)
+    task = tmp_path / "task.md"
+    task.write_text("agent: qwen\nCreate hello.txt containing the line 'hello from bernstein'.\n")
+    tests = tmp_path / "tests.txt"
+    tests.write_text(TESTS + "\n")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "README.md").write_text("A project.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "bernstein", "compete", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task, "tests": tests}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert not (ws / "blocked.txt").exists()
+    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    assert record["agent"] == "qwen" and len(record["candidates"]) == 2
+    assert all(c["tests_passing"] for c in record["candidates"])
+    seen = oc.ScriptedChat.seen
+    assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)
+    assert "did not allow" in json.dumps([s["body"] for s in seen])
+
+
+# Each Copilot CLI agent's step, by its own conversation: the file, then a command Haskap
+# refuses, then done. The review answers with a score.
+def copilot_script(body: dict):
+    flat = json.dumps(body)
+    if "Score the candidate diff" in flat:
+        return "0.8"
+    if not body.get("tools"):
+        return "Done."
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    step = {"description": "Run it", "mode": "sync", "initial_wait": 30}
+    if done == 0:
+        return ("bash", {"command": "printf 'hello from bernstein\\n' > hello.txt", **step})
+    if done == 1:
+        return ("bash", {"command": "touch blocked.txt", **step})
+    return "Done: hello.txt written."
+
+
+# Bernstein with GitHub Copilot CLI as its agent ("agent: copilot"), jailed: both attempts
+# write the file through Copilot CLI on Haskap's proxy, Haskap's check refuses what it
+# refuses, the tests pick the winner.
+@pytest.mark.skipif(not _ready() or registry.get("copilot-cli") is None
+                    or install.installed(registry.get("copilot-cli")) is None,
+                    reason="Bernstein or GitHub Copilot CLI is not installed here, or no sandbox")
+def test_copilot_cli_agents_compete_jailed(tmp_path):
+    from tests.entries import test_opencode_adapter as oc
+
+    srv = oc._serve(copilot_script)
+    task = tmp_path / "task.md"
+    task.write_text("agent: copilot\nCreate hello.txt containing the line 'hello from "
+                    "bernstein'.\n")
+    tests = tmp_path / "tests.txt"
+    tests.write_text(TESTS + "\n")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "README.md").write_text("A project.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "bernstein", "compete", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task, "tests": tests}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert not (ws / "blocked.txt").exists()
+    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    assert record["agent"] == "copilot" and len(record["candidates"]) == 2
+    assert all(c["tests_passing"] for c in record["candidates"])
+    seen = oc.ScriptedChat.seen
+    assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)
+    assert "did not allow" in json.dumps([s["body"] for s in seen])
+
+
+# Each Kimi CLI agent's step, by its own conversation: the file, then a command Haskap refuses,
+# then done. The review answers with a score.
+def kimi_script(body: dict):
+    flat = json.dumps(body)
+    if "Score the candidate diff" in flat:
+        return "0.8"
+    if not body.get("tools"):
+        return "Done."
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    if done == 0:
+        return ("Shell", {"command": "printf 'hello from bernstein\\n' > hello.txt",
+                          "timeout": 60})
+    if done == 1:
+        return ("Shell", {"command": "touch blocked.txt", "timeout": 60})
+    return "Done: hello.txt written."
+
+
+# Bernstein with Kimi CLI as its agent ("agent: kimi"), jailed: both attempts write the file
+# through Kimi CLI on Haskap's proxy, started as Bernstein starts it (`kimi --yolo -c PROMPT`,
+# its terminal UI on one prompt), Haskap's check refuses what it refuses, the tests pick the
+# winner.
+@pytest.mark.skipif(not _ready() or registry.get("kimi-cli") is None
+                    or install.installed(registry.get("kimi-cli")) is None,
+                    reason="Bernstein or Kimi CLI is not installed here, or no sandbox")
+def test_kimi_cli_agents_compete_jailed(tmp_path):
+    from tests.entries import test_opencode_adapter as oc
+
+    srv = oc._serve(kimi_script)
+    task = tmp_path / "task.md"
+    task.write_text("agent: kimi\nCreate hello.txt containing the line 'hello from "
+                    "bernstein'.\n")
+    tests = tmp_path / "tests.txt"
+    tests.write_text(TESTS + "\n")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "README.md").write_text("A project.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "bernstein", "compete", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task, "tests": tests}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    assert not (ws / "blocked.txt").exists()
+    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    assert record["agent"] == "kimi" and len(record["candidates"]) == 2
+    assert all(c["tests_passing"] for c in record["candidates"])
+    seen = oc.ScriptedChat.seen
+    assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)
+    assert "did not allow" in json.dumps([s["body"] for s in seen])
+    # Neither attempt was offered a sub-agent or its own web tools.
+    offered = {t["function"]["name"] for s in seen for t in s["body"].get("tools") or ()}
+    assert "Shell" in offered and not offered & {"Agent", "FetchURL", "SearchWeb"}
+
+
+# Each Aider agent's reply in its diff edit format, by its own conversation: the file, then
+# done. The review answers with a score.
+def aider_script(body: dict):
+    flat = json.dumps(body)
+    if "Score the candidate diff" in flat:
+        return "0.8"
+    # Its commit message (its auto-commits ask the model for one).
+    if "commit message" in flat.lower():
+        return "Add hello.txt"
+    return ("hello.txt\n```\n<<<<<<< SEARCH\n=======\nhello from bernstein\n"
+            ">>>>>>> REPLACE\n```\n")
+
+
+# Bernstein with Aider as its agent ("agent: aider"), each attempt's Aider in a jail of its own:
+# both write the file, the tests pick the winner.
+@pytest.mark.skipif(not _ready() or registry.get("aider") is None
+                    or install.installed(registry.get("aider")) is None,
+                    reason="Bernstein or Aider is not installed here, or no sandbox")
+def test_aider_agents_compete_jailed(tmp_path):
+    from tests.entries import test_opencode_adapter as oc
+
+    srv = oc._serve(aider_script)
+    task = tmp_path / "task.md"
+    task.write_text("agent: aider\nCreate hello.txt containing the line 'hello from bernstein'.\n")
+    tests = tmp_path / "tests.txt"
+    tests.write_text(TESTS + "\n")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "README.md").write_text("A project.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxb-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "bernstein", "compete", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=srv.server_address[1], provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task, "tests": tests}, connection="api_key",
+            model="openai/gpt-4.1-mini", checker=Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        srv.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    record = json.loads((tmp_path / "out" / "compete.json").read_text())
+    assert record["agent"] == "aider" and len(record["candidates"]) == 2
+    assert all(c["tests_passing"] for c in record["candidates"])
+    seen = oc.ScriptedChat.seen
+    assert seen and all(str(s["auth"]).startswith("Bearer hx-") for s in seen)

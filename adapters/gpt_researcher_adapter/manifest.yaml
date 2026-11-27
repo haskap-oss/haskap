@@ -70,6 +70,9 @@ entry_points:
       # MCP servers to ask as well (JSON: GPT Researcher's own server configs, or
       # {"mcpServers": ...}); they may also be given in an ```mcp block of the task.
       - {name: mcp, kind: data, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: documents
     outputs:
       - {name: report, kind: report, glob: "outputs/*.md"}
       # Its PDF and Word copies of the report, as its command line writes them.
@@ -78,6 +81,31 @@ entry_points:
       # Its inline pictures, with "images: on".
       - {name: images, kind: image, glob: "outputs/images/**/*.png", required: false}
     timeout_s: 1800
+  - id: multi-agent
+    summary: >-
+      Researches the question with its team of agents (its multi-agent mode: a chief editor,
+      researcher, editor, reviewer, revisor, writer and publisher) into a sectioned report.
+    argv: [python, shim/haskap_gptr_multi.py]
+    inputs:
+      # The question, optionally with "sections: N", "revisions: N", "guidelines: ..." and
+      # "formats: markdown,pdf,docx" lines.
+      - {name: task, kind: task}
+    outputs:
+      - {name: report, kind: report, glob: report.md}
+      - {name: published, kind: data, glob: "outputs/**/*", required: false}
+    timeout_s: 3600
+  - id: app
+    summary: >-
+      Opens its own web app while it runs: you ask your research questions in your browser,
+      choose the report type, tone and sources there, and download each report.
+    argv: [python, -m, uvicorn, backend.server.app:app]
+    inputs:
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only: its my-docs folder for local research.
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: reports, kind: data, glob: "**/*", required: false}
+    timeout_s: 28800
   - id: quick
     summary: >-
       Answers the question from the web in a short paragraph with numbered citations and its
@@ -85,6 +113,8 @@ entry_points:
     argv: [python, haskap_gptr_quick.py]
     inputs:
       - {name: task, kind: task}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: answer, kind: report, glob: "answer.md"}
       - {name: sources, kind: data, glob: "answer.json"}
@@ -108,6 +138,9 @@ network:
   models: proxy-only
   # Haskap's search service is its retriever (adapters/gpt_researcher_adapter/shim).
   search: haskap
+  # Its passages ranked by embeddings ("context: embeddings"), at Haskap's proxy: OpenAI's on an
+  # OpenAI API key, else Haskap's own embedding model (harness.runtime.embeddings).
+  embeddings: true
   # The remote MCP servers it is given: exactly their hosts, port 443, through its one way
   # out, recorded with the run.
   input_hosts: true
@@ -115,8 +148,10 @@ network:
   # its one way out, recorded with the run.
   # And its ModelsLab pictures ("images: modelslab", on your ModelsLab account): its API and
   # the hosts it serves the pictures from.
+  # And its keyless academic retrievers ("pubmed: on", "semantic-scholar: on", "openalex: on").
   hosts: [export.arxiv.org, arxiv.org, modelslab.com, cdn.modelslab.com, assets.modelslab.ai,
-          pub-3626123a908346a7a8be8d9295f44e26.r2.dev]
+          pub-3626123a908346a7a8be8d9295f44e26.r2.dev, eutils.ncbi.nlm.nih.gov,
+          www.ncbi.nlm.nih.gov, api.semanticscholar.org, api.openalex.org]
   # Its inline pictures ("images: on"): Gemini's image models through Haskap's Gemini route.
   gemini: true
 # Your ModelsLab account, for its "modelslab" pictures (harness.entries.accounts).
@@ -125,6 +160,8 @@ account_use:
   modelslab: {why: "Pictures in the report made with ModelsLab, when the task says images: modelslab."}
 sandbox:
   workspace: ro
+  # Its own web app (the app entry point), opened from the run's page while it runs.
+  preview: true
 compute:
   local: true
   machine: true

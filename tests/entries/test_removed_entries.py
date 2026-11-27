@@ -1,6 +1,7 @@
 # tests/entries/test_removed_entries.py
-# Purpose: Checks what is left of an entry that is no longer in the catalog (Humanizer, Burp Suite
-#   and SteamCMD, removed on 2026-11-24): nothing of them is listed, searched, sized or starred,
+# Purpose: Checks what is left of an entry that is no longer in the catalog (Humanizer and Burp
+#   Suite, removed on 2026-11-24, and Unity's kept sign-in; SteamCMD, removed then, is back since
+#   2026-11-26 as a non-free entry of its own): nothing of them is listed, searched, sized or starred,
 #   and no file of Haskap's own names them but where it must; an installation and a kept vendor
 #   sign-in one left here are found, named as no longer available and removed only when asked,
 #   never an entry's the catalog or an adapter still has, a link, or anything when the catalog
@@ -18,7 +19,7 @@ from harness.entries import areas, leftovers, registry, vendor_signins
 from harness.paths import harness_root
 from harness.ui import entries_routes
 
-GONE = ("humanizer", "burp-suite", "steamcmd")
+GONE = ("humanizer", "burp-suite")
 
 
 def test_nothing_of_them_is_listed_searched_sized_or_starred():
@@ -35,12 +36,11 @@ def test_nothing_of_them_is_listed_searched_sized_or_starred():
         assert not (root / "adapters" / f"{i.replace('-', '_')}_adapter").exists()
         for folder in ("catalog_upstream", "nonfree_upstream"):
             assert not (root / folder / i).exists(), (folder, i)
-    for x in ("LicenseRef-PortSwigger-Burp-Terms", "LicenseRef-Steam-Subscriber-Agreement"):
+    for x in ("LicenseRef-PortSwigger-Burp-Terms",):
         assert x not in areas.NON_FREE_TERMS and x not in areas.SHOWN
-    # Trail of Bits' and Game Dev Skills' own sources are as pinned; their cards promise neither.
-    tob, games = registry.get("trail-of-bits-skills"), registry.get("gamedev-skills")
-    assert tob.source_refusal() == "" and games.source_refusal() == ""
-    assert "steam-publish" not in {s.name for s in games.manifest.pack.skills}
+    # Trail of Bits' own source is as pinned; its card does not promise Burp Suite.
+    tob = registry.get("trail-of-bits-skills")
+    assert tob.source_refusal() == ""
     note = next(s.note for s in tob.manifest.pack.skills if s.name == "burpsuite-project-parser")
     assert "entry" not in note and "does not include" in note
 
@@ -50,17 +50,17 @@ def left(monkeypatch, tmp_path):
     installs, accounts = tmp_path / "toolchains" / "entries", tmp_path / "entry-accounts"
     monkeypatch.setattr(leftovers, "_root", lambda: installs)
     monkeypatch.setattr(vendor_signins, "root", lambda: accounts)
-    for i in ("burp-suite", "steamcmd", "gitleaks", "gastown"):
+    for i in ("burp-suite", "unity", "gitleaks", "gascity"):
         (installs / i / "pin").mkdir(parents=True)
         (installs / i / "pin" / "f").write_bytes(b"x" * 5000)
     (installs / ".data").mkdir()
     (installs / ".lock-burp-suite").touch()
     (installs / "linked").symlink_to(tmp_path)
-    for i in ("steamcmd", "impeccable"):
+    for i in ("unity", "impeccable"):
         (accounts / i / "home").mkdir(parents=True)
         (accounts / i / "home" / "token").write_text("made-up")
-    (accounts / "steamcmd.signins.jsonl").write_text("{}\n")
-    (accounts / "steamcmd.updates.jsonl").write_text("{}\n")
+    (accounts / "unity.signins.jsonl").write_text("{}\n")
+    (accounts / "unity.updates.jsonl").write_text("{}\n")
     return installs, accounts
 
 
@@ -76,23 +76,23 @@ def test_what_one_left_is_named_and_removed_only_when_asked(left):
     installs, accounts = left
     got = {x["id"]: x for x in leftovers.found()}
     # Only those nothing knows: not a listed entry, an adapter kept but not listed, or a link.
-    assert set(got) == {"burp-suite", "steamcmd"}
+    assert set(got) == {"burp-suite", "unity"}
     assert got["burp-suite"]["name"] == "Burp Suite" and got["burp-suite"]["installed"]
-    assert not got["burp-suite"]["signin"] and got["steamcmd"]["signin"]
+    assert not got["burp-suite"]["signin"] and got["unity"]["signin"]
     assert got["burp-suite"]["bytes"] > 0
     cat = entries_routes.catalog()
-    assert [x["id"] for x in cat["left_behind"]] == ["burp-suite", "steamcmd"]
+    assert [x["id"] for x in cat["left_behind"]] == ["burp-suite", "unity"]
     assert all(x["size"] for x in cat["left_behind"])
     assert not set(GONE) & {c["id"] for c in cat["entries"]}
-    for i in ("gitleaks", "gastown", "impeccable", "linked", "../entry-accounts", "nothing-here"):
+    for i in ("gitleaks", "gascity", "impeccable", "linked", "../entry-accounts", "nothing-here"):
         assert leftovers.remove(i)[0] == 404, i
     assert (installs / "gitleaks/pin/f").is_file() and (accounts / "impeccable/home/token").is_file()
     (installs / "burp-suite" / "pin").chmod(0o555)
     status, body = leftovers.remove("burp-suite")
     assert (status, body) == (200, {"entry": "burp-suite", "removed": True})
-    assert not (installs / "burp-suite").exists() and (accounts / "steamcmd").is_dir()
-    assert leftovers.remove("steamcmd")[0] == 200
-    assert not list(accounts.glob("steamcmd*")) and leftovers.found() == []
+    assert not (installs / "burp-suite").exists() and (accounts / "unity").is_dir()
+    assert leftovers.remove("unity")[0] == 200
+    assert not list(accounts.glob("unity*")) and leftovers.found() == []
 
 
 def test_the_route_removes_one(left):

@@ -3,17 +3,20 @@
 #   unmodified, run from the pinned source by shim/haskap_agsci_run.py through its own `agsci
 #   run` pipeline) and reads how it ended. Everything is set through its own options and
 #   environment:
-#   * its agents: `agent.name=claude` with the run's model; it starts each through its pinned
+#   * its agents (agent.name): Claude Code, Codex or OpenCode, the one that serves the run's
+#     connection (host_agents.choose: the Claude plan's Claude Code, the ChatGPT plan's Codex,
+#     else by the model's protocol; OpenCode on a machine on the Claude plan), or the one the
+#     task names ("agent: codex"), with the run's model; it starts each through its pinned
 #     Headless CLI (`npx -y git+...headless-cli.git#93cd9b06...`, and HEADLESS_BIN in its shell
-#     scripts), which runs `claude -p ... --dangerously-skip-permissions`. The `npx` and
-#     `headless` first on its PATH are programs Haskap writes for the run, at new paths: they
-#     start exactly that pinned Headless from its installed source (its own tsx) and refuse
-#     anything else. The `claude` there is Haskap's wrapper (adapters/_shared/host_agents.py):
-#     Claude Code's own adapter's controls (its PreToolUse command check on every command, the
-#     run's model through the proxy or the Claude plan's own sign-in through the gate, none of
-#     the person's settings), Headless's --dangerously-skip-permissions dropped;
-#   * the skills it writes for each call into the call's .claude/skills: checked and recorded
-#     by Haskap and offered read-only (harness.entries.rendered_skills);
+#     scripts). The `npx` and `headless` first on its PATH are programs Haskap writes for the
+#     run, at new paths: they start exactly that pinned Headless from its installed source (its
+#     own tsx) and refuse anything else. The `claude`, `codex` or `opencode` there is Haskap's
+#     wrapper (adapters/_shared/host_agents.py): that agent's own adapter's controls (every
+#     command checked, the run's model through the proxy or the plan's own sign-in, none of the
+#     person's settings), Headless's permission-skipping options dropped;
+#   * the skills it writes for each call into the call's .claude/skills, .codex/skills or
+#     .opencode/skills: checked and recorded by Haskap and offered read-only
+#     (harness.entries.rendered_skills);
 #   * no Docker: `container.enabled=false`, its documented local path, inside the jail;
 #   * its paper: TinyTeX's pdflatex and bibtex from the installation on its PATH; its literature
 #     search reaches Semantic Scholar's and OpenAlex's APIs through the run's way out (manifest
@@ -28,14 +31,19 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import shlex
 from pathlib import Path
 
 from adapters._shared import host_agents
 from harness.entries.contract import LaunchPlan, Outcome
+from harness.entries.install import platform_key
+from harness.entries.packs import TOOLS_INSIDE
 
 HERE = Path(__file__).resolve().parent
+# Its run inspector's port (its launcher's own default).
+INSPECT_PORT = 8765
 # The Headless CLI it pins, as it names it to npx (src/investigation/script_runners.py,
 # src/scripts/lib/container_agent.sh).
 HEADLESS_SPEC = ("git+https://github.com/RobertTLange/headless-cli.git#"
@@ -44,9 +52,54 @@ HEADLESS_SPEC = ("git+https://github.com/RobertTLange/headless-cli.git#"
 NODE = "node/bin/node"
 HEADLESS = "headless/src/cli.ts"
 TSX = "headless/node_modules/tsx/dist/esm/index.mjs"
-TEX_BIN = "tex/bin/x86_64-linux"
+# TinyTeX's programs, in the folder TeX Live names for each platform it is pinned for
+# (manifest install.extra).
+TEX_BINS = {"linux-x64": "tex/bin/x86_64-linux", "linux-arm64": "tex/bin/aarch64-linux"}
 OFFERED = "offered-skills"
 AGENTIC_TEMP = "/tmp/haskap-agsci"
+# Each host agent's name in its own configuration (agent.name), and the folder of each call
+# where it writes that agent's skills (src/orchestrator/paper_step.py AGENT_SKILL_DIR_PREFIXES).
+AGENT_NAMES = {"claude-code": "claude", "codex": "codex", "opencode": "opencode", "pi": "pi",
+               "gemini-cli": "gemini"}
+SKILL_DIRS = {"claude-code": ".claude/skills", "codex": ".codex/skills",
+              "opencode": ".opencode/skills", "pi": ".pi/agent/skills",
+              "gemini-cli": ".gemini/skills"}
+# Its agent image (container.image): built from container/ (its Containerfile and hash-locked
+# Python packages) on Haskap's container daemon, named by their content.
+CONTAINER = HERE / "container"
+IMAGE_REPO = "localhost/haskap/ai-scientist-v3-agent"
+# Where its scripts mount each call folder in an agent container (src/scripts/lib/
+# container_agent.sh): Codex may be started there too.
+CONTAINER_WORKSPACE = "/workspace"
+# Its image's own Python, which starts Haskap's relay in each agent container.
+IMAGE_PYTHON = "/usr/local/bin/python3"
+# The settings file Haskap's `docker` reads (shim/haskap_docker.py), in the run's programs.
+CONTAINERS = "containers.json"
+
+
+# Returns: The tag of its agent image: IMAGE_REPO at the sha256 of what it is built from.
+def image_tag() -> str:
+    h = hashlib.sha256()
+    for f in sorted(p for p in CONTAINER.rglob("*") if p.is_file()):
+        h.update(f.relative_to(CONTAINER).as_posix().encode() + b"\0" + f.read_bytes() + b"\0")
+    return f"{IMAGE_REPO}:{h.hexdigest()[:16]}"
+
+
+# Returns: Whether ``p`` is ``root`` or inside it.
+def _within(p: Path, root: Path) -> bool:
+    return p == root or root in p.parents
+
+
+# Returns: The host agent the task names in a leading settings line ("agent: codex"), or "".
+def named_agent(task_text: str) -> str:
+    for line in task_text.strip().splitlines():
+        key, sep, value = line.partition(":")
+        if not sep or not key.strip().isalpha():
+            break
+        if key.strip().lower() == "agent":
+            want = value.strip().lower()
+            return next((h for h, n in AGENT_NAMES.items() if want in (h, n)), want)
+    return ""
 
 
 # Returns: The text of the program Haskap writes as ``name`` ("npx" or "headless") for the
@@ -69,35 +122,114 @@ def stand_in(name: str, install_dir: Path) -> str:
                       "exit 64"]) + "\n"
 
 
+# Returns: (address, port) at which a container on Haskap's container daemon reaches the run's
+#   way out (harness.runtime.podman_engine).
+def podman_way_out() -> tuple[str, int]:
+    from harness.runtime import podman_engine
+
+    return podman_engine.WAY_OUT_ADDRESS, podman_engine.PROXY_PORT
+
+
+# Returns: The text of the `uv` Haskap writes for the run: its reviewer's own command
+#   (`uv run --script <source>/src/aireview.py ...`, src/agsci/review.py and the review phase),
+#   run by the pinned Python with the reviewer's hash-locked dependencies in its venv (the
+#   script's own header, requirements.in); anything else refused.
+def uv_stand_in(source: Path, python: Path) -> str:
+    script = shlex.quote(str(Path(source).resolve() / "src" / "aireview.py"))
+    return "\n".join([
+        "#!/bin/sh",
+        "# Written by Haskap for this run (adapters/ai_scientist_v3_adapter/runner.py): uv, only",
+        "# for AI-Scientist-v3's reviewer script, from its pinned installation.",
+        'if [ "$1" = run ] && [ "$2" = --script ] && [ -n "$3" ] && '
+        f'[ "$(realpath -- "$3" 2>/dev/null)" = {script} ]; then',
+        "  shift 3",
+        f'  exec {shlex.quote(str(python))} -I -B {script} "$@"',
+        "fi",
+        'echo "uv is offered here only for AI-Scientist-v3\'s reviewer script" >&2',
+        "exit 64"]) + "\n"
+
+
 class _Runner:
 
-    # Returns: The launch of the shim over the task, with Claude Code (through its wrapper)
-    #   and the pinned Headless first on its PATH.
-    # Errors: ValueError without a task, or when Claude Code cannot serve the connection.
+    # Returns: The launch of the shim over the task, with its agent (through its wrapper) and
+    #   the pinned Headless first on its PATH.
+    # Errors: ValueError without a task, or when none of its agents can serve the connection.
     def prepare(self, ctx):
+        point = getattr(getattr(ctx, "entry_point", None), "id", "study")
+        if point == "review":
+            return self._prepare_review(ctx)
+        if point == "inspect":
+            return self._prepare_inspect(ctx)
         task = ctx.inputs.get("task")
+        if point == "doctor" and task is None:
+            # Its setup checked as a study would run: the run's own agent and container mode.
+            task = ctx.scratch / "doctor-task.md"
+            task.parent.mkdir(parents=True, exist_ok=True)
+            task.write_text("Check its setup.\n", encoding="utf-8")
         if task is None or not Path(task).read_text(encoding="utf-8").strip():
             raise ValueError("AI-Scientist-v3 needs a task: what to study")
+        # (Its agents' trust lines are Haskap's to read for each session's own folder, never
+        # their prompt: the task without them; its agent: line is read from it below.)
+        from adapters._shared import agent_project
+
+        task = agent_project.orchestrator_task(task, ctx.scratch)
+        tex_bin = TEX_BINS.get(platform_key(), TEX_BINS["linux-x64"])
         for p, what in ((NODE, "Node"), (HEADLESS, "Headless CLI"), (TSX, "tsx"),
-                        (f"{TEX_BIN}/pdflatex", "TinyTeX")):
+                        (f"{tex_bin}/pdflatex", "TinyTeX")):
             if not (ctx.install_dir / p).is_file():
                 raise ValueError(f"its pinned {what} is not in its installation")
         bin_dir = ctx.scratch / "bin"
         offered = ctx.scratch / OFFERED
         offered.mkdir(parents=True, exist_ok=True)
-        hosted = host_agents.prepare(ctx, "claude-code", bin_dir,
-                                     rendered_skills=".claude/skills")
+        offered_hosts = tuple(ctx.entry.manifest.agents)
+        named = named_agent(Path(task).read_text(encoding="utf-8"))
+        if named and named not in offered_hosts:
+            raise ValueError(f"its agent {named!r} is not one Haskap runs it with "
+                             f"({', '.join(AGENT_NAMES[h] for h in offered_hosts)})")
+        host = named or host_agents.choose(ctx, offered_hosts)
+        # Codex is started in the call folders it makes under its work and output folders.
+        workdirs = (ctx.scratch / "work", ctx.outputs_dir) if host == "codex" else ()
+        # On a plan whose own client reaches it without Haskap's proxy (Claude Code on the
+        # Claude plan), its sessions report each request to Haskap's meter, held to the run's
+        # request limit (host_agents.meter_bound).
+        bound = host_agents.meter_bound(ctx, [(host, ctx.connection)])
+        hosted = host_agents.prepare(
+            ctx, host, bin_dir, rendered_skills=SKILL_DIRS[host], workdirs=workdirs,
+            **({"elsewhere": (CONTAINER_WORKSPACE,)} if host == "codex" else {}),
+            # (Its agents work in its containers' own folders, not the working copy: the
+            # working copy's own Claude Code settings are not theirs.)
+            **({"project_settings": False} if host == "claude-code" else {}),
+            **host_agents.metered(host, bound))
         for name in ("npx", "headless"):
             host_agents.safe_write_program(bin_dir / name, stand_in(name, ctx.install_dir))
         python = ctx.install_dir / "venv" / "bin" / "python"
+        # Its reviewer's `uv run --script src/aireview.py` (the review phase).
+        host_agents.safe_write_program(bin_dir / "uv", uv_stand_in(ctx.entry.source_dir, python))
+        shared = HERE.parent / "_shared" / "injail"
+        # Its `docker`: Haskap's, which gives each agent container what its agents have here
+        # (shim/haskap_docker.py), from these settings.
+        containers = bin_dir / CONTAINERS
+        containers.write_text(json.dumps(
+            self._containers(ctx, host, hosted, bin_dir, offered, shared), indent=1) + "\n",
+            encoding="utf-8")
+        host_agents.safe_write_program(bin_dir / "docker", "\n".join([
+            "#!/bin/sh",
+            "# Written by Haskap for this run (adapters/ai_scientist_v3_adapter/runner.py): docker,",
+            "# Haskap's in front of the container daemon's (shim/haskap_docker.py).",
+            f"exec {shlex.quote(str(python))} -I {shlex.quote(str(HERE / 'shim' / 'haskap_docker.py'))}"
+            ' "$@"']) + "\n")
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         study = ctx.inputs.get("study")
+        previous = ctx.inputs.get("previous")
+        library = ctx.inputs.get("library")
         argv = [str(python), "-m", "haskap_agsci_run", "--task", str(task),
                 "--source", str(ctx.entry.source_dir), "--out", str(ctx.outputs_dir),
                 "--work", str(ctx.scratch / "work"), "--model", bare,
-                *(("--study", str(study)) if study is not None else ())]
-        shared = HERE.parent / "_shared" / "injail"
-        tex = ctx.install_dir / TEX_BIN
+                "--agent", AGENT_NAMES[host],
+                *(("--study", str(study)) if study is not None else ()),
+                *(("--previous", str(previous)) if previous is not None else ()),
+                *(("--doctor",) if point == "doctor" else ())]
+        tex = ctx.install_dir / tex_bin
         env = {
             # The grant token its agent's wrapper reads (never written into it).
             **hosted.orchestrator_env,
@@ -107,19 +239,26 @@ class _Runner:
             "AGENTIC_TEMP_ROOT": AGENTIC_TEMP, "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
             "PYTHONPATH": f"{HERE / 'shim'}:{ctx.entry.source_dir}",
-            "PATH": f"{bin_dir}:{python.parent}:{tex}:{(ctx.install_dir / NODE).parent}"
-                    ":/usr/bin:/bin",
+            # Its programs first (its `docker` is Haskap's, before the container daemon's
+            # tools, which the jail adds as packs.TOOLS_INSIDE).
+            "PATH": f"{bin_dir}:{TOOLS_INSIDE}:{python.parent}:{tex}:"
+                    f"{(ctx.install_dir / NODE).parent}:/usr/bin:/bin",
             # Its shell scripts' interpreter and Headless (src/scripts/lib/python_bin.sh,
             # container_agent.sh): the pinned ones.
             "WRAPPER_PYTHON": str(python), "HEADLESS_BIN": str(bin_dir / "headless"),
             # Headless's own choice of Claude Code (it would take $HOME/.local/bin/claude, a
-            # place its agents can write): Haskap's wrapper, always.
-            "CLAUDE_CODE_BIN": str(bin_dir / "claude"),
+            # place its agents can write), and of pi: Haskap's wrappers, always.
+            **({"CLAUDE_CODE_BIN": str(bin_dir / "claude")} if host == "claude-code" else {}),
+            **({"PI_CODING_AGENT_BIN": str(bin_dir / "pi")} if host == "pi" else {}),
             # TinyTeX's own writable places, in the scratch.
             "TEXMFVAR": str(ctx.scratch / "texmf-var"),
             "TEXMFCONFIG": str(ctx.scratch / "texmf-config"),
             "HASKAP_INJAIL": str(shared),
             "DO_NOT_TRACK": "1",
+            # Its agent image, built when the daemon does not have it (the shim), and the
+            # settings Haskap's `docker` reads.
+            "HASKAP_AGSCI_IMAGE": image_tag(), "HASKAP_AGSCI_IMAGE_CONTEXT": str(CONTAINER),
+            "HASKAP_AGSCI_CONTAINERS": str(containers),
             **({"HASKAP_RISK_SOCKET": ctx.risk_socket} if ctx.risk_socket else {}),
         }
         for d in ("home", "tmp", "texmf-var", "texmf-config", "work"):
@@ -127,8 +266,9 @@ class _Runner:
         from harness.entries import install
 
         interpreter = install.interpreter_root(ctx.install_dir)
-        ro = [Path(task), *((Path(study),) if study is not None else ()), ctx.install_dir,
-              ctx.entry.source_dir, HERE / "shim", shared, *hosted.ro,
+        ro = [Path(task), *(Path(x) for x in (study, previous, library) if x is not None),
+              ctx.install_dir,
+              ctx.entry.source_dir, HERE / "shim", CONTAINER, shared, *hosted.ro,
               *((interpreter,) if interpreter else ())]
         rw = [ctx.outputs_dir, ctx.scratch,
               *(p for p in hosted.rw if p not in (ctx.workspace, ctx.outputs_dir, ctx.scratch))]
@@ -137,11 +277,143 @@ class _Runner:
                           # Its programs (the wrapper, npx, headless) and the checked skills
                           # are read-only to it and its agents.
                           hidden=hosted.hidden, sealed=(*hosted.sealed, bin_dir, offered),
-                          offered_skills=offered)
+                          offered_skills=offered, meter_bound=bound,
+                          # Its agent's names for the run's model, and whether it speaks
+                          # Gemini's API (a hosted Gemini CLI).
+                          model_names=dict(hosted.model_names),
+                          gemini_client=hosted.gemini_client,
+                          plan_rehosted=hosted.rehosted,
+                          # A call folder's own project MCP servers (Haskap's session-start
+                          # step): their programs checked at exec (injail/checked_server.py).
+                          exec_check_marked=hosted.exec_check_marked,
+                          # The hosts its sessions' own folders' packages and URL servers are
+                          # reached at (npm's registry, a git host: Hosted.hosts), as
+                          # Bernstein's.
+                          hosts=tuple(hosted.hosts))
+
+    # Returns: The launch of its reviewer alone (`agsci review <paper>`: its automated reviewer
+    #   on the paper, its OpenAI calls on the run's tool route), the review written as
+    #   review.json in the outputs.
+    def _prepare_review(self, ctx):
+        paper = ctx.inputs.get("paper")
+        library = ctx.inputs.get("library")
+        if paper is None and library is not None:
+            # The first PDF among the person's Library files (bound read-only).
+            paper = next((f for f in sorted(Path(library).rglob("*.pdf"))
+                          if f.is_file() and not f.is_symlink()), None)
+        if paper is None or not Path(paper).is_file():
+            raise ValueError("AI-Scientist-v3's reviewer needs a paper (a PDF)")
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        bin_dir = ctx.scratch / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        host_agents.safe_write_program(bin_dir / "uv", uv_stand_in(ctx.entry.source_dir, python))
+        for d in ("home", "tmp", "work"):
+            (ctx.scratch / d).mkdir(parents=True, exist_ok=True)
+        argv = (str(python), "-m", "haskap_agsci_run", "--review", str(paper),
+                "--source", str(ctx.entry.source_dir), "--out", str(ctx.outputs_dir),
+                "--work", str(ctx.scratch / "work"))
+        env = {"HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch / "tmp"),
+               "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
+               "PYTHONPATH": f"{HERE / 'shim'}:{ctx.entry.source_dir}",
+               "PATH": f"{bin_dir}:{python.parent}:/usr/bin:/bin", "DO_NOT_TRACK": "1"}
+        from harness.entries import install
+
+        interpreter = install.interpreter_root(ctx.install_dir)
+        ro = (Path(paper), ctx.install_dir, ctx.entry.source_dir, HERE / "shim",
+              *((interpreter,) if interpreter else ()))
+        return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch / "work", ro=ro,
+                          rw=(ctx.outputs_dir, ctx.scratch), sealed=(bin_dir,))
+
+    # Returns: The launch of its run inspector (shim/haskap_agsci_inspect.py: `agsci inspect
+    #   start`'s backend and the frontend built at install) on INSPECT_PORT, on the results given
+    #   (an earlier run's outputs, its Library files), read-only.
+    # Errors: ValueError when no results are given, or its frontend was not built (an
+    #   installation from before it was).
+    def _prepare_inspect(self, ctx):
+        dist = ctx.install_dir / "inspector" / "dist"
+        if not (dist / "index.html").is_file():
+            raise ValueError("its run inspector's pages are not built in its installation "
+                             f"(harness entries install {ctx.entry.id})")
+        given = ctx.inputs.get("results") or ctx.inputs.get("library")
+        if given is None:
+            raise ValueError("its run inspector shows the results you give: an earlier run's "
+                             "outputs, or a folder of several")
+        results = Path(given)
+        if not results.is_dir():
+            raise ValueError(f"its results must be a folder: {results}")
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        (ctx.scratch / "home").mkdir(parents=True, exist_ok=True)
+        argv = (str(python), "-m", "haskap_agsci_inspect", "--source", str(ctx.entry.source_dir),
+                "--results", str(results), "--dist", str(dist), "--port", str(INSPECT_PORT),
+                "--out", str(ctx.outputs_dir))
+        env = {"HOME": str(ctx.scratch / "home"), "TMPDIR": str(ctx.scratch), "LANG": "C.UTF-8",
+               "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1",
+               "PYTHONPATH": f"{HERE / 'shim'}:{ctx.entry.source_dir}",
+               "PATH": f"{python.parent}:/usr/bin:/bin", "DO_NOT_TRACK": "1"}
+        from harness.entries import install
+
+        interpreter = install.interpreter_root(ctx.install_dir)
+        ro = (results, ctx.install_dir, ctx.entry.source_dir, HERE / "shim",
+              *((interpreter,) if interpreter else ()))
+        return LaunchPlan(argv=argv, env=env, chdir=ctx.scratch, ro=ro,
+                          rw=(ctx.outputs_dir, ctx.scratch))
+
+    # Returns: The settings of Haskap's `docker` (shim/haskap_docker.py) for this run: what each
+    #   agent container is given at its own path (Haskap's programs for the run, the agent's
+    #   pinned installation and helpers, the checked skills, read-only; the agent's own
+    #   writable folders, never the run's whole scratch or outputs, which its scripts mount
+    #   for each call themselves), what is hidden or sealed in those, the run's service
+    #   sockets, its environment, and the relay to the way out.
+    def _containers(self, ctx, host, hosted, bin_dir, offered, shared) -> dict:
+        from adapters._shared.host_agents import HOST_GRANT_ENV
+        from harness.entries import ask_person, broker, meter_service, rendered_skills, signin_hold
+
+        # Never the orchestrator's own places (its scripts give each call only its folder),
+        # except its agents' own folders in its scratch.
+        theirs = [Path(ctx.outputs_dir), Path(ctx.scratch), Path(ctx.workspace)]
+        agents = Path(ctx.scratch) / "hosts"
+
+        def own(p: Path) -> bool:
+            return _within(p, agents) or not any(_within(p, t) or _within(t, p) for t in theirs)
+
+        rw = [Path(p) for p in hosted.rw if own(Path(p))]
+        # (And the folder of the agent's pinned binary, which its wrapper starts.)
+        ro = [bin_dir, offered, ctx.install_dir, shared, Path(hosted.binary).resolve().parent,
+              *(Path(p) for p in hosted.ro if own(Path(p)))]
+        return {
+            "docker": str(broker.DOCKER_SHIM),
+            "image": image_tag(),
+            "ro": [str(p) for p in dict.fromkeys(ro)],
+            "rw": [str(p) for p in dict.fromkeys(rw)],
+            "hidden": [str(p) for p in hosted.hidden],
+            "sealed": [str(p) for p in hosted.sealed],
+            "sockets": [broker.RISK_INSIDE, meter_service.SOCKET_INSIDE, ask_person.SOCKET_INSIDE,
+                        rendered_skills.SOCKET_INSIDE, signin_hold.SOCKET_INSIDE],
+            "headless": str(bin_dir / "headless"),
+            "path": [str(bin_dir), str((ctx.install_dir / NODE).parent)],
+            "env": {"HASKAP_INJAIL": str(shared), "HASKAP_SKILLS_SEND": "1",
+                    **({"CLAUDE_CODE_BIN": str(bin_dir / "claude")}
+                       if host == "claude-code" else {}),
+                    **({"PI_CODING_AGENT_BIN": str(bin_dir / "pi")} if host == "pi" else {})},
+            "pass": [HOST_GRANT_ENV, "HASKAP_RISK_SOCKET", rendered_skills.SOCKET_ENV,
+                     ask_person.SOCKET_ENV],
+            "grant": HOST_GRANT_ENV,
+            "grant_helper": str(shared / "host_grant.py"),
+            "python": IMAGE_PYTHON,
+            "relay": str(shared / "way_out_relay.py"),
+            "port": broker.PROXY_PORT,
+            "way_out": [podman_way_out()[0], podman_way_out()[1]],
+        }
 
     # Returns: Completed when its pipeline ended with every phase it ran done (or degraded, as
     #   it reports them); failed with its own reason otherwise.
     def interpret(self, ctx, returncode, outputs, problems):
+        if getattr(ctx.entry_point, "id", "") == "inspect":
+            if returncode == 0 and not problems:
+                return Outcome(status="completed", outputs=outputs,
+                               detail="AI-Scientist-v3's run inspector was served.")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"its run inspector ended with status {returncode}.")
         try:
             record = json.loads((ctx.outputs_dir / "run.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
@@ -150,10 +422,12 @@ class _Runner:
         said = ", ".join(f"{k} {v}" for k, v in phases.items()) or "no phase recorded"
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"AI-Scientist-v3 ran its study ({said}).")
+                           detail=f"AI-Scientist-v3 ran its study ({said})."
+                                  + host_agents.not_given_said(ctx.scratch))
         why = record.get("error") or f"it exited with status {returncode}"
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"AI-Scientist-v3 ({said}): {why}.")
+                       detail=f"AI-Scientist-v3 ({said}): {why}."
+                              + host_agents.not_given_said(ctx.scratch))
 
 
 RUNNER = _Runner()

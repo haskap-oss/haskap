@@ -60,10 +60,14 @@ def env(account, where: Path) -> dict[str, str]:
 
 # Returns: Whether the account in ``where`` is signed in: some file of the account's
 #   state_file glob holds its state_key as true (the vendor's own marker, never a secret), or,
-#   for an account with no state_key, some such file is there (it is never read).
+#   for an account with no state_key, some such file is there (it is never read), or a file of
+#   its state_also globs is there (a licence activated alone; never read).
 def signed_in(account, where: Path) -> bool:
     if not where.is_dir():
         return False
+    # A licence activated alone (state_also): there or not, never read.
+    if any(f.is_file() for g in account.state_also for f in where.glob(g)):
+        return True
     if not account.state_key:
         # A marker that is not JSON (a licence file): there or not, never read.
         return any(f.is_file() for f in where.glob(account.state_file))

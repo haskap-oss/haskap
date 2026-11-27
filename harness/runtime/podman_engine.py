@@ -25,9 +25,12 @@
 #     and every container (on pasta, in that namespace) is told it as its proxy
 #     (WAY_OUT_ADDRESS, which pasta maps to the sandbox's loopback) and has no other route out,
 #     as the namespace has none: the same egress as the run;
-#   * it is held to the run's memory limit in a systemd scope of its own (cgroups inside are
-#     off: a container's limit is the daemon's), and torn down with every container when the
-#     run ends.
+#   * it is held to the run's memory limit in a systemd scope of its own, delegated to it: its
+#     sandbox has a cgroup namespace rooted at that scope, so each container gets a cgroup of
+#     its own under it (its --memory and other limits applied there, a kind node's systemd
+#     given a tree of its own), all inside the run's limit (where the scope cannot be
+#     delegated, a machine's, Podman's cgroups are off and a container's limit is the
+#     daemon's); and it is torn down with every container when the run ends.
 # Used by: harness.entries.broker (Broker._daemon_for), tests/entries/test_podman_engine.py.
 
 from __future__ import annotations
@@ -41,7 +44,7 @@ import tempfile
 import time
 from pathlib import Path
 
-from harness.runtime import memory_limit, toolchains
+from harness.runtime import memory_limit, podman_one_id, toolchains
 
 # The port the way out is served on inside the daemon's network namespace.
 PROXY_PORT = 3128
@@ -50,8 +53,31 @@ PROXY_INSIDE = "/run/haskap-proxy.sock"
 # The address containers reach the way out at (pasta's map of the daemon sandbox's loopback):
 # link-local, so nothing else answers there.
 WAY_OUT_ADDRESS = "169.254.1.3"
+# The name of the Unix socket beside the daemon's socket where its sandbox serves the loopback
+# ports of its network namespace (its containers' published ports: podman_sandbox "ports"), for
+# the run's jail (adapters/_shared/injail/daemon_ports.py).
+PORTS_SOCKET = "ports.sock"
 # How long the daemon may take to make its socket.
 START_TIMEOUT_S = 60
+# Podman's runtime state (its XDG_RUNTIME_DIR, tmp_dir under it, and the store's runroot), in
+# the daemon sandbox's own /run (a tmpfs made fresh at each start, as Podman wants them: state
+# that does not outlive a boot), laid out as Podman lays out a rootless user's. Short and the
+# same for every run, for two reasons. Unix sockets are made under them, whose paths the kernel
+# limits to 107 bytes: rootlessport (the port forwarder of a container on a network the run
+# creates, with a published port) listens at tmp_dir/rootlessportNNNNNNNNN/.bp.sock, and on a
+# longer path (a run's work folder) it fails unseen and the container never starts. And Podman
+# records tmp_dir and runroot in the image store's database, kept between runs, and goes on
+# using what it recorded first whatever its settings say later (a run's work folder, gone by the
+# next run). Under XDG_RUNTIME_DIR, as the rootless network namespace keeps only that of /run
+# (netavark's state is in runroot).
+RUNTIME_DIR = "/run/haskap"
+TMP_DIR = RUNTIME_DIR + "/libpod/tmp"
+RUN_ROOT = RUNTIME_DIR + "/containers"
+
+
+# The runc step a kind node's containerd runs (podman_one_id.kind_node).
+KIND_RUNC_STEP = (Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail"
+                  / "kind_runc.sh")
 
 
 class DaemonError(RuntimeError):
@@ -81,14 +107,26 @@ def podman_home() -> Path:
 
 # Returns: The configuration files of a daemon whose work folder is ``work`` and image store
 #   ``storage``, by name: containers.conf (its pinned helpers, no cgroups, the containers' proxy,
-#   its own folders), storage.conf, registries.conf (Docker Hub as the unqualified search
-#   registry, as Docker's own) and policy.json (images accepted as pulled; their digests are
-#   recorded, and a skill that names one is pulled by it).
-def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT) -> dict[str, str]:
+#   its own folders), cgroups.conf (containers' cgroups on, where its sandbox can give them),
+#   storage.conf, registries.conf (Docker Hub as the unqualified search
+#   registry, as Docker's own), policy.json (images accepted as pulled; their digests are
+#   recorded, and a skill that names one is pulled by it), and the runtime it starts every
+#   container with: the pinned crun behind harness.runtime.podman_one_id (one id here: a
+#   change of a file's owner answered as done), written beside them as "crun", run by
+#   ``python`` (this computer's: _python()), and the runc step it binds into a kind node
+#   (KIND_RUNC_STEP, as podman_one_id.KIND_RUNC_FILE). ``env`` and ``volumes`` (folders of the
+#   daemon's sandbox, each given read-only at its own path) are given to every container too
+#   (a machine's run whose jail holds account keys' placeholders: the run's authority,
+#   harness.entries.remote._daemon_request).
+def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT, *,
+            python: str = "", env: dict | None = None, volumes=()) -> dict[str, str]:
     lib, bin_ = home / "lib" / "podman", home / "bin"
+    cfg = work / "config" / "containers"
     proxy = f"http://{WAY_OUT_ADDRESS}:{port}"
+    given = dict(env or {})
     env = [f"{k}={proxy}" for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy")]
     env += ["NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1"]
+    env += [f"{k}={v}" for k, v in given.items()]
 
     def toml_list(items) -> str:
         return "[" + ", ".join(json.dumps(str(i)) for i in items) + "]"
@@ -98,6 +136,7 @@ def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT) -> di
         'cgroups = "disabled"',
         "http_proxy = false",
         f"env = {toml_list(env)}",
+        *([f"volumes = {toml_list(f'{v}:{v}:ro' for v in volumes)}"] if volumes else []),
         'netns = "pasta"',
         "",
         "[network]",
@@ -113,14 +152,14 @@ def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT) -> di
         f'events_logfile_path = "{work / "events.log"}"',
         f"helper_binaries_dir = {toml_list([lib, bin_])}",
         f"conmon_path = {toml_list([lib / 'conmon'])}",
-        f'tmp_dir = "{work / "libpod"}"',
+        f'tmp_dir = "{TMP_DIR}"',
         f'static_dir = "{storage / "libpod"}"',
         f'volume_path = "{storage / "volumes"}"',
         'runtime = "crun"',
         "no_pivot_root = false",
         "",
         "[engine.runtimes]",
-        f"crun = {toml_list([bin_ / 'crun'])}",
+        f"crun = {toml_list([cfg / 'crun'])}",
         f"runc = {toml_list([bin_ / 'runc'])}",
         "",
     ])
@@ -128,7 +167,7 @@ def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT) -> di
         "[storage]",
         'driver = "overlay"',
         f'graphroot = "{storage / "storage"}"',
-        f'runroot = "{work / "runroot"}"',
+        f'runroot = "{RUN_ROOT}"',
         "",
         "[storage.options]",
         "",
@@ -139,21 +178,42 @@ def configs(home: Path, work: Path, storage: Path, port: int = PROXY_PORT) -> di
     ])
     registries = 'unqualified-search-registries = ["docker.io"]\nshort-name-mode = "permissive"\n'
     policy = json.dumps({"default": [{"type": "insecureAcceptAnything"}]}, indent=2) + "\n"
+    # Containers with cgroups of their own, where the daemon's sandbox could divide its cgroup
+    # (podman_sandbox: given to Podman as CONTAINERS_CONF_OVERRIDE then; containers.conf's
+    # "disabled" otherwise).
+    cgroups = '[containers]\ncgroups = "enabled"\n'
     return {"containers.conf": containers, "storage.conf": storage_conf,
-            "registries.conf": registries, "policy.json": policy}
+            "registries.conf": registries, "policy.json": policy, "cgroups.conf": cgroups,
+            "podman_one_id.py": Path(podman_one_id.__file__).read_text(encoding="utf-8"),
+            # Haskap's runc step for a kind node, which podman_one_id binds into it.
+            podman_one_id.KIND_RUNC_FILE: KIND_RUNC_STEP.read_text(encoding="utf-8"),
+            "crun": (f"#!/bin/sh\nexec {python or _python()} -I {cfg / 'podman_one_id.py'} "
+                     f"{bin_ / 'crun'} \"$@\"\n")}
 
 
-# The container daemon for one run: started at construction, its socket at ``path``, closed (with
-# every container it started) by ``close``. ``work_root``: a folder for this run (its sockets,
+# The container daemon for one run: started at construction, its socket at ``path`` (its
+# namespace's loopback ports at ``ports``), closed (with every container it started) by
+# ``close``. ``work_root``: a folder for this run (its sockets,
 # runtime state and configuration, removed when it closes); ``storage``: the entry's image store,
 # kept between runs; ``way_out``: the run's way out's socket (on this computer), or None for no
 # network at all; ``writable``: the run's writable places, the only files of the run its
-# containers may bind; ``memory_mb``: its limit; ``emit``: what it did, as events.
+# containers may bind writable; ``readable``: the run's read-only places (its installations,
+# its adapter's helpers, the pinned programs its jail reads), which its containers may bind
+# only read-only; ``sockets``: (path here, path inside) of the run's own service sockets (its
+# command check, its skill check, its meter, its questions to the person), at the paths the
+# run's jail has them, so a container can be given them where a program of the run looks for
+# them; ``also_ports``: the loopback ports the run's programs reach the way out at in their jail
+# (a container on --network host shares the daemon's namespace, where the way out is served on
+# those too, and at WAY_OUT_ADDRESS); ``memory_mb``: its limit; ``emit``: what it did, as events;
+# ``devices``: this computer's GPU device nodes (harness.runtime.gpu) for an entry that takes
+# the GPU, bound into its sandbox with the computer's CDI device specs (/etc/cdi, /var/run/cdi,
+# read-only), so its containers get the GPU by Podman's own --gpus / --device where the
+# computer has its GPU's container toolkit set up.
 class PodmanEngine:
 
     def __init__(self, work_root: Path, storage: Path, *, way_out: Path | None,
-                 writable=(), memory_mb: int = 4096, emit=None,
-                 socket_dir: Path | None = None) -> None:
+                 writable=(), readable=(), sockets=(), also_ports=(), memory_mb: int = 4096,
+                 emit=None, socket_dir: Path | None = None, devices=()) -> None:
         why = problem()
         if why:
             raise DaemonError(why)
@@ -165,23 +225,31 @@ class PodmanEngine:
         (self.storage / "storage").mkdir(parents=True, exist_ok=True)
         cfg = self.work / "config"
         (cfg / "containers").mkdir(parents=True, exist_ok=True)
-        for d in ("networks", "libpod", "runroot", "home", "vartmp"):
+        for d in ("networks", "libpod", "runroot", "home", "vartmp", "root"):
             (self.work / d).mkdir(exist_ok=True)
         files = configs(self.home, self.work, self.storage)
         for name, text in files.items():
             (cfg / "containers" / name).write_text(text, encoding="utf-8")
+        (cfg / "containers" / "crun").chmod(0o755)
+        (cfg / "containers" / podman_one_id.KIND_RUNC_FILE).chmod(0o755)
         # The socket in a short-pathed folder of its own (an AF_UNIX path is under ~108 bytes).
         self._dir = Path(tempfile.mkdtemp(prefix="hpd-", dir=socket_dir))
         os.chmod(self._dir, 0o700)
         self.path = self._dir / "podman.sock"
+        # Its namespace's loopback ports (its containers' published ports), for the run's jail.
+        self.ports = self._dir / PORTS_SOCKET
         self.way_out = way_out
         self.writable = [Path(p) for p in writable]
+        self.readable = [Path(p) for p in readable if Path(p) not in self.writable]
+        self.sockets = [(Path(a), str(b)) for a, b in sockets]
+        self.also_ports = tuple(int(p) for p in also_ports)
         self.memory_mb = int(memory_mb)
+        self.devices = [str(d) for d in devices]
         self.unit = memory_limit.unit_name("podman")
         self.log = self.work / "daemon.log"
         argv = self._argv(cfg)
         self.proc = subprocess.Popen(
-            [*memory_limit.argv(self.memory_mb, self.unit), *argv],
+            [*_delegated(memory_limit.argv(self.memory_mb, self.unit)), *argv],
             env={"PATH": "/usr/bin:/bin", **memory_limit.bus_env()},
             stdin=subprocess.DEVNULL, stdout=self.log.open("ab"), stderr=subprocess.STDOUT)
         try:
@@ -194,46 +262,17 @@ class PodmanEngine:
                    "memory_mb": self.memory_mb, "way_out": way_out is not None})
 
     # Returns: The command running the daemon in its own sandbox (harness.runtime.podman_sandbox,
-    #   see the header), its spec written in the work folder.
+    #   see the header), its spec (sandbox_spec) written in the work folder.
     def _argv(self, cfg: Path) -> list[str]:
         from harness.runtime import host_view, podman_sandbox
 
-        home = self.home
-        env = {
-            "PATH": f"{home / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin",
-            "HOME": str(self.work / "home"),
-            "CONTAINERS_CONF": str(cfg / "containers" / "containers.conf"),
-            "CONTAINERS_STORAGE_CONF": str(cfg / "containers" / "storage.conf"),
-            "CONTAINERS_REGISTRIES_CONF": str(cfg / "containers" / "registries.conf"),
-            "XDG_CONFIG_HOME": str(cfg),
-            "TMPDIR": str(self.work / "libpod"),
-            "LANG": "C.UTF-8",
-            # Podman is root in a user namespace Haskap made, with one id mapped: it is told so,
-            # so it neither makes one of its own (which this sandbox cannot nest) nor asks the
-            # kernel for what only a real root has (devpts' tty group, cgroups).
-            "_CONTAINERS_USERNS_CONFIGURED": "done",
-            "_CONTAINERS_ROOTLESS_UID": str(os.getuid()),
-            "_CONTAINERS_ROOTLESS_GID": str(os.getgid()),
-        }
-        proxy = None
-        if self.way_out is not None:
-            url = f"http://127.0.0.1:{PROXY_PORT}"
-            for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
-                env[k] = url
-            env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1"
-            proxy = {"port": PROXY_PORT, "socket": str(self.way_out), "inside": PROXY_INSIDE}
-        root = self.work / "root"
-        root.mkdir(exist_ok=True)
-        spec = {"root": str(root), "system": _system(host_view.runtime_args()),
-                "ro": [str(home.parent.parent)],
-                "rw": [str(self.storage), str(self.work), str(self._dir),
-                       *(str(p) for p in self.writable)],
-                # Its /var/tmp (where image copies and builds stage their layers) on disk, in its
-                # work folder, not in memory.
-                "at": [[str(self.work / "vartmp"), "/var/tmp"]],
-                "env": env, "chdir": str(self.work), "proxy": proxy,
-                "argv": [str(home / "bin" / "podman"), "--log-level", "warn", "system",
-                         "service", "--time", "0", f"unix://{self.path}"]}
+        spec = sandbox_spec(
+            self.home, self.work, self.storage, self.path, way_out=self.way_out,
+            readable_at=[(p, p) for p in self.readable],
+            writable_at=[(p, p) for p in self.writable],
+            sockets_at=self.sockets, also_ports=self.also_ports, devices=self.devices,
+            system=_system(host_view.runtime_args()), uid=os.getuid(), gid=os.getgid(),
+            cgroups=True)
         path = self.work / "sandbox.json"
         path.write_text(json.dumps(spec, indent=1), encoding="utf-8")
         return [_python(), "-I", str(Path(podman_sandbox.__file__)), str(path)]
@@ -289,6 +328,81 @@ class PodmanEngine:
         self.emit({"event": "adapter_control", "control": "container_daemon_stopped"})
 
 
+# Returns: The spec of the daemon's sandbox (harness.runtime.podman_sandbox's plan) for a daemon
+#   whose pinned Podman is at ``home`` (its release's usr/local), its work folder ``work``
+#   (holding config/ as ``configs`` wrote it), image store ``storage`` and socket ``socket_path``:
+#   its pinned release, store, work and socket folder at their own paths; its way out
+#   (``way_out``, a socket, or None for none) served in its network namespace; the run's
+#   read-only and writable places as (path here, path its containers name) pairs (the same
+#   path on this computer; a machine's copy of it there); the run's service sockets likewise;
+#   ``system``: the computer's system places (_system of host_view's list; None for the machine
+#   to fill in its own); ``uid``/``gid``: the account it runs as; ``cgroups``: its scope is
+#   delegated to it (Delegate=yes), so its containers may have cgroups of their own under it.
+def sandbox_spec(home, work, storage, socket_path, *, way_out, readable_at=(), writable_at=(),
+                 sockets_at=(), also_ports=(), system=None, uid: int, gid: int,
+                 devices=(), cgroups: bool = False) -> dict:
+    home, work, cfg = Path(home), Path(work), Path(work) / "config"
+    env = {
+        "PATH": f"{home / 'bin'}:/usr/bin:/bin:/usr/sbin:/sbin",
+        "HOME": str(work / "home"),
+        "CONTAINERS_CONF": str(cfg / "containers" / "containers.conf"),
+        "CONTAINERS_STORAGE_CONF": str(cfg / "containers" / "storage.conf"),
+        "CONTAINERS_REGISTRIES_CONF": str(cfg / "containers" / "registries.conf"),
+        "XDG_CONFIG_HOME": str(cfg),
+        # Its temporary files (image copies, and conmon's console socket for a container with a
+        # terminal, which crun opens by its path: a short one) in its /var/tmp, on disk.
+        "TMPDIR": "/var/tmp",
+        "LANG": "C.UTF-8",
+        "XDG_RUNTIME_DIR": RUNTIME_DIR,
+        # Podman is root in a user namespace Haskap made, with one id mapped: it is told so,
+        # so it neither makes one of its own (which this sandbox cannot nest) nor asks the
+        # kernel for what only a real root has (devpts' tty group, cgroups).
+        "_CONTAINERS_USERNS_CONFIGURED": "done",
+        "_CONTAINERS_ROOTLESS_UID": str(uid),
+        "_CONTAINERS_ROOTLESS_GID": str(gid),
+    }
+    proxy = None
+    if way_out is not None:
+        url = f"http://127.0.0.1:{PROXY_PORT}"
+        for k in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+            env[k] = url
+        env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1"
+        proxy = {"port": PROXY_PORT, "socket": str(way_out), "inside": PROXY_INSIDE,
+                 "address": WAY_OUT_ADDRESS, "also": [int(p) for p in also_ports]}
+    ro = [(str(a), str(b)) for a, b in readable_at]
+    rw = [(str(a), str(b)) for a, b in writable_at]
+    rw_named = {b for _a, b in rw}
+    ro = [(a, b) for a, b in ro if b not in rw_named]
+    return {"root": str(work / "root"), "system": system,
+            "ro": [str(home.parent.parent), *(a for a, b in ro if a == b)],
+            "rw": [str(storage), str(work), str(Path(socket_path).parent),
+                   *(a for a, b in rw if a == b)],
+            # Its /var/tmp (where image copies and builds stage their layers) on disk, in its
+            # work folder, not in memory; a place at another path than its own (a machine's
+            # copy), and the run's sockets, where the run's programs name them.
+            "at": [[str(work / "vartmp"), "/var/tmp"], *([a, b] for a, b in rw if a != b),
+                   *([str(a), str(b)] for a, b in sockets_at)],
+            "at_ro": [[a, b] for a, b in ro if a != b],
+            "env": env, "chdir": str(work), "proxy": proxy, "dirs": [RUNTIME_DIR],
+            # Its namespace's loopback ports (where its containers' ports are published), served
+            # beside its socket for the run's jail.
+            "ports": str(Path(socket_path).parent / PORTS_SOCKET),
+            # Its containers' cgroups, under its own, when that is delegated to it (``cgroups``:
+            # a scope with Delegate=yes, PodmanEngine's) and it is alone in it.
+            **({"cgroups": {"conf": str(cfg / "containers" / "cgroups.conf")}} if cgroups
+               else {}),
+            # The places Podman's database in the image store must name for its state (it uses
+            # what it recorded over its settings): a store an earlier Haskap gave a run's work
+            # folder there is told TMP_DIR and RUN_ROOT before the daemon starts.
+            "libpod_db": {"path": str(Path(storage) / "libpod" / "db.sql"),
+                          "TmpDir": TMP_DIR, "RunRoot": RUN_ROOT},
+            # The GPU's device nodes, and the computer's CDI specs its --gpus reads.
+            "devices": [str(d) for d in devices],
+            "cdi": [d for d in ("/etc/cdi", "/var/run/cdi") if devices and os.path.isdir(d)],
+            "argv": [str(home / "bin" / "podman"), "--log-level", "warn", "system",
+                     "service", "--time", "0", f"unix://{socket_path}"]}
+
+
 # Returns: bwrap system-place arguments (host_view.runtime_args) as [op, a, b] rows for the
 #   daemon's sandbox: ro-bind src dst, symlink target link, tmpfs path, remount-ro path.
 def _system(args: list[str]) -> list[list[str]]:
@@ -316,6 +430,16 @@ def _rmtree(path: Path) -> None:
             func(p)
 
     shutil.rmtree(path, onexc=fix)
+
+
+# Returns: systemd-run arguments ``scope`` (memory_limit.argv) with the scope's cgroup given to
+#   what runs in it (Delegate=yes), so the daemon's sandbox can make its containers' cgroups
+#   under it (podman_sandbox), all still held to the scope's limits.
+def _delegated(scope: list[str]) -> list[str]:
+    if "--" not in scope:
+        return scope
+    i = scope.index("--")
+    return [*scope[:i], "-p", "Delegate=yes", *scope[i:]]
 
 
 # Returns: The computer's own python3 (the forwarder is standard library only).

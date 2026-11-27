@@ -1,0 +1,21 @@
+# adapters/docling_adapter/envs/cuda.in
+# Purpose: Its NVIDIA GPU: PyTorch 2.9.0, torchvision 0.24.0 and torchaudio 2.9.0 as the
+#   PyTorch project's own CUDA 12.8 builds (cu128, the CUDA PyPI's torch 2.9.0 is built for),
+#   named by their download.pytorch.org address, with the NVIDIA CUDA 12.8 libraries (the
+#   nvidia-*-cu12 wheels) and Triton 3.5.0 they require from PyPI, as a layer over its main
+#   environment (install.environments "cuda", layered), whose CPU builds of the same releases
+#   it stands in for. Compiled into cuda.lock with the main lockfile as its constraints (less
+#   its three CPU builds: constraints.txt below), then the packages the main lockfile pins
+#   removed (filelock, fsspec, jinja2, networkx, setuptools, sympy, typing-extensions...):
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-12 \
+#       -c <requirements.lock without torch, torchvision, torchaudio> cuda.in -o cuda.lock
+#   x86-64 Linux only: the PyTorch project publishes no arm64 Linux CUDA builds of torchvision
+#   0.24.0 or torchaudio 2.9.0. The runner puts the layer first on the path only when the run
+#   is given an NVIDIA GPU (runner.nvidia_gpu); otherwise the main environment's CPU builds
+#   run, as before. The nvidia-* wheels are under NVIDIA's own licence
+#   (LicenseRef-NVIDIA-Proprietary), not a free one.
+# Used by: maintainers, when a pin moves.
+torch @ https://download.pytorch.org/whl/cu128/torch-2.9.0%2Bcu128-cp312-cp312-manylinux_2_28_x86_64.whl
+torchvision @ https://download.pytorch.org/whl/cu128/torchvision-0.24.0%2Bcu128-cp312-cp312-manylinux_2_28_x86_64.whl
+torchaudio @ https://download.pytorch.org/whl/cu128/torchaudio-2.9.0%2Bcu128-cp312-cp312-manylinux_2_28_x86_64.whl

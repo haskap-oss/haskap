@@ -1,0 +1,13 @@
+# adapters/videolingo_adapter/sphn-build-requirements.in
+# Purpose: The build backend sphn 0.2.1's pyproject.toml names (maturin>=1.4,<2.0), installed
+#   only into the copy of the sphn environment its build runs in
+#   (install.environments.sphn.build_requirements). Its other build requirement, cmake>=3.12,
+#   is the pinned CMake every source build is given on its PATH (harness.entries
+#   .py_source_build), which builds the Opus library sphn's audiopus_sys crate bundles.
+#   Compiled with
+#     uv pip compile --python-version 3.12 --python-platform aarch64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-01 \
+#       sphn-build-requirements.in -o sphn-build-requirements.lock
+#   (with --python-platform x86_64-manylinux_2_28 it gives this lock exactly).
+# Used by: maintainers, when a pin moves.
+maturin>=1.4,<2.0

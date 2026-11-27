@@ -32,11 +32,11 @@ the packages its scripts need, already installed: do not install anything.
   unless the task names another. Its `openai` narration (OpenAI's Realtime voices) works too,
   at its own default address, paid by the person's OpenAI API key. The keys of the person's own fal.ai,
   Black Forest Labs, Ideogram, Stability AI, Replicate, SiliconFlow, MiniMax, ModelScope,
-  Tencent Cloud TokenHub, Volcengine and ElevenLabs accounts they connected are in its `~/.ppt-master/.env`, where its scripts read
+  Tencent Cloud TokenHub, Volcengine, ElevenLabs, Pexels and Pixabay accounts they connected are in its `~/.ppt-master/.env`, where its scripts read
   them: use one of those backends only when the task asks for it, and if its key is missing,
   say which account to connect on ppt-master's page. If a backend answers that no connection
   makes images, say what to connect, word for word, and use native shapes or its free
-  picture search (Openverse, Wikimedia). Never print or copy a key. Narration
+  picture search (Openverse, Wikimedia; Pexels and Pixabay when the person connected those keys). Never print or copy a key. Narration
   (`notes_to_audio.py`, edge-tts by default) and page fetching reach the public web. Its local web editor can run: the person opens it from
   the run's page ("Open live preview"); say its port in your summary.
 - **Work in the working copy.** Create the project with its `project_manager.py init` from

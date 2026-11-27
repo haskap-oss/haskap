@@ -1,7 +1,9 @@
 # adapters/vale_adapter/manifest.yaml
 # Purpose: Vale ("Check the writing in my docs"): a prose linter, its project's own release
 #   build run unmodified with its own rules and the pinned Microsoft style, as a no-model
-#   check whose findings are SARIF.
+#   check whose findings are SARIF; with the programs it reads reStructuredText, AsciiDoc,
+#   DITA, XML and Typst through pinned beside it, and the tree-sitter grammars it reads
+#   source code's comments by.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   tests/entries/test_code_quality_entries.py.
 #
@@ -12,10 +14,11 @@ schema: 1
 id: vale
 name: Vale
 summary: >-
-  A prose linter for docs: it checks every Markdown and text file of the working copy against
-  Vale's own rules and the Microsoft Writing Style Guide's (wordiness, first person, passive
-  voice, contractions, jargon, headings, spelling and more) and reports each alert with how
-  much it matters.
+  A prose linter for docs: it checks the writing of every file of the working copy Vale reads
+  (Markdown, MDX, MyST, Quarto, reStructuredText, AsciiDoc, DITA, Org, HTML, Typst, notebooks,
+  text, and the comments of source code) against Vale's own rules and the Microsoft Writing
+  Style Guide's (wordiness, first person, passive voice, contractions, jargon, headings,
+  spelling and more) and reports each alert with how much it matters.
 outcome: Check the writing in my docs
 kind: own-client
 shelf: quality
@@ -66,6 +69,253 @@ install:
   programs:
     windows-x64: vale.exe
     windows-arm64: vale.exe
+  # The programs Vale runs to read the formats it does not parse itself (internal/lint:
+  # rst.go, adoc.go, dita.go, xml.go, typst.go), each found on its PATH as Vale looks for it;
+  # with them every format it reads is read here (runner.py: READERS):
+  # * reStructuredText: Docutils' rst2html (requirements.in), in its own Python environment;
+  # * AsciiDoc: Asciidoctor 2.0.26 (MIT) on Ruby 3.4.6 (Homebrew's portable Ruby);
+  # * DITA: the DITA Open Toolkit 4.4.2 (Apache-2.0) on Eclipse Temurin's Java 25 runtime;
+  # * XML: libxslt's xsltproc 1.1.45 (MIT; on a Mac, the computer's own /usr/bin/xsltproc);
+  # * Typst: typst2vast 0.2.0 (MIT), built here on Linux from its crate (install.builds);
+  # * source code: the tree-sitter grammars Vale's own release publishes for its code
+  #   formats' comments (styles/config/grammars, where its sync installs them).
+  # Docutils' environment (its rst2html), every wheel by its hash.
+  lockfile: requirements.lock
+  python: "3.12"
+  # Vale is its release build; nothing of its source is installed as a package.
+  source_use: path
+  extra:
+    linux-x64:
+      # Ruby 3.4.6 (Asciidoctor's): Homebrew's portable Ruby, built to run from any folder;
+      # GitHub's sha256. bin/ruby, beside Asciidoctor's own bin/ on Vale's PATH.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.6/portable-ruby-3.4.6.x86_64_linux.bottle.tar.gz
+        sha256: 40932a3950ccc8bf9d13d98e692e5518427cc66b4f9520956cec349629d25259
+        size: 13829263
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      # Eclipse Temurin's Java 25.0.5.1+2 runtime (GPL-2.0 with the Classpath Exception; the
+      # DITA Open Toolkit's Java, 17 or later): Adoptium's sha256.
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_linux_hotspot_25.0.5.1_2.tar.gz
+        sha256: 2edef9e4f81ec5ee426d023336d4cfbd7b4644e99884e7a73a6a867b70b17acf
+        size: 61751939
+        unpack: tar.gz
+        to: jre
+        strip: 1
+      # xsltproc 1.1.45 and its libraries (libxslt and libexslt 1.1.45, libxml2 2.15.2, MIT):
+      # Ubuntu 26.04's own builds (xsltproc and libxslt1.1 1.1.45-0.1; libxml2-16
+      # 2.15.2+dfsg-0.1ubuntu0.3, its security update), from Launchpad, each sha256 the one
+      # Ubuntu's signed package index gives. Its program in xslt/bin, its libraries (and each
+      # package's copyright notice) in xslt/lib, which the runner names for it; their other
+      # libraries (libc, zlib, libgcrypt) are this computer's own.
+      - url: https://launchpad.net/ubuntu/+archive/primary/+files/xsltproc_1.1.45-0.1_amd64.deb
+        sha256: 780e5d4aa3c41d93f0b443daa06c4de751918a4682e4b45b687d2dfc6077944f
+        size: 14864
+        unpack: deb
+        to: xslt
+        strip: 1
+        only: [usr/bin/xsltproc, usr/share/doc/xsltproc/copyright]
+      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libxslt1.1_1.1.45-0.1_amd64.deb
+        sha256: d2ad5edf215939cc0fe74ca6cb9910060915233032a7c7074d4f206702c802a1
+        size: 165368
+        unpack: deb
+        to: xslt/lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu, usr/share/doc/libxslt1.1/copyright]
+      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libxml2-16_2.15.2+dfsg-0.1ubuntu0.3_amd64.deb
+        sha256: e82ce35fd61483c1febf83232e76e54a296a6a78391983a24a904ff640b75c09
+        size: 606694
+        unpack: deb
+        to: xslt/lib
+        strip: 3
+        only: [usr/lib/x86_64-linux-gnu, usr/share/doc/libxml2-16/copyright]
+      # Rust 1.99.1 (typst2vast's build only; removed once it is built): each component by
+      # the sha256 in channel-rust-1.99.1.toml.
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f
+        size: 84098960
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958
+        size: 31563228
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz
+        sha256: 53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a
+        size: 10954816
+        unpack: tar.xz
+        to: rust
+        strip: 2
+    linux-arm64:
+      # The same, for Linux on ARM: Ruby (GitHub's sha256), Java (Adoptium's), xsltproc and its
+      # libraries (Ubuntu 26.04's arm64 builds, by its signed ports index), Rust 1.99.1.
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.6/portable-ruby-3.4.6.arm64_linux.bottle.tar.gz
+        sha256: 8e99050efd36456f4740f1c5f048b75290dd646554b0c1b153eb831a9ae1e3e8
+        size: 14184916
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_linux_hotspot_25.0.5.1_2.tar.gz
+        sha256: c6161dcfb365024fbfbcda265343d562d6f821c78dd8e7aeaeaf294893f6ff8b
+        size: 60526698
+        unpack: tar.gz
+        to: jre
+        strip: 1
+      - url: https://launchpad.net/ubuntu/+archive/primary/+files/xsltproc_1.1.45-0.1_arm64.deb
+        sha256: 3f4722110eec14572c8c5029c9720a3b2522ecc6ef982f2a09bb98eb60483951
+        size: 14956
+        unpack: deb
+        to: xslt
+        strip: 1
+        only: [usr/bin/xsltproc, usr/share/doc/xsltproc/copyright]
+      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libxslt1.1_1.1.45-0.1_arm64.deb
+        sha256: d8291aa7a247935a9e3a7a4316385e414073d42afe3da9073d4694fee315e28d
+        size: 163606
+        unpack: deb
+        to: xslt/lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu, usr/share/doc/libxslt1.1/copyright]
+      - url: https://launchpad.net/ubuntu/+archive/primary/+files/libxml2-16_2.15.2+dfsg-0.1ubuntu0.3_arm64.deb
+        sha256: fee1ab90009a29b6fa8be40dd48c68c1ecdb021ef9439f59d91c030491518731
+        size: 606094
+        unpack: deb
+        to: xslt/lib
+        strip: 3
+        only: [usr/lib/aarch64-linux-gnu, usr/share/doc/libxml2-16/copyright]
+      - url: https://static.rust-lang.org/dist/2026-10-15/rustc-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: acdcdfe09ae1f103aa9a2b7f88903a9588bc2e99288af10e6fbf5514e2e49f25
+        size: 68717724
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/rust-std-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: e25668477083d6a9ddb87b9beb9c00742225f38233ccb4bfba3afa7a07427f52
+        size: 31796492
+        unpack: tar.xz
+        to: rust
+        strip: 2
+      - url: https://static.rust-lang.org/dist/2026-10-15/cargo-1.99.1-aarch64-unknown-linux-gnu.tar.xz
+        sha256: 5156832e0c1254e9b49a79edabdc6d4c35f32f8fc1cf3ca700f268ff96087ab0
+        size: 10588432
+        unpack: tar.xz
+        to: rust
+        strip: 2
+    darwin-x64:
+      # On a Mac: Ruby (GitHub's sha256) and Java (Adoptium's; its Contents/Home as jre/);
+      # xsltproc is the Mac's own (/usr/bin). typst2vast has no build here (Typst is not read).
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.6/portable-ruby-3.4.6.el_capitan.bottle.tar.gz
+        sha256: 99bec6d4440dc4f114754f7b9e18d79258a6dacc4089a9a50638e22a1e8665d0
+        size: 11759522
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_x64_mac_hotspot_25.0.5.1_2.tar.gz
+        sha256: fac7e81bba96b45cfc3381dbc8bbca6ffd129e3e30aed70493245b61dde7d639
+        size: 42215950
+        unpack: tar.gz
+        to: jre
+        strip: 3
+    darwin-arm64:
+      - url: https://github.com/Homebrew/homebrew-portable-ruby/releases/download/3.4.6/portable-ruby-3.4.6.arm64_big_sur.bottle.tar.gz
+        sha256: 62fe925f284cc38aac68b9a42b02cd90de753f8832e8866be3fd60558dd70f67
+        size: 12150713
+        unpack: tar.gz
+        to: ruby
+        strip: 2
+      - url: https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jre_aarch64_mac_hotspot_25.0.5.1_2.tar.gz
+        sha256: 70adbb3ce5cf924c8b60dd84272fdd5fba6d021014aa0c1f5cf66a198bd270c5
+        size: 56303568
+        unpack: tar.gz
+        to: jre
+        strip: 3
+  # typst2vast 0.2.0 on Linux (its project publishes it only as a crate, `cargo install
+  # typst2vast`): built in a sandbox of its own with no network (harness.entries.source_build)
+  # from its crate and every crate its Cargo.lock names (the data below), with Rust 1.99.1
+  # and the pinned Zig as its linker. Each crate folder is given the checksum its Cargo.lock
+  # records (Cargo's own .cargo-checksum.json, which it checks against the lock), and Cargo
+  # reads that folder as its only source of crates (--locked --offline). Rust, its crates and
+  # its build are removed once typst2vast/typst2vast is made.
+  builds:
+    linux-x64: &typst2vast
+      - name: typst2vast 0.2.0
+        source: typst2vast-src
+        path: [rust/bin]
+        toolchains: [zig]
+        env:
+          CARGO_HOME: "{source}/.cargo-home"
+          CARGO_TARGET_DIR: "{source}/target"
+          CARGO_BUILD_JOBS: "2"
+          CARGO_NET_OFFLINE: "true"
+          CARGO_TERM_COLOR: never
+        steps:
+          - - sh
+            - -c
+            - |-
+              set -e
+              awk -v dir="{install}/typst2vast-vendor" '/^name = /{n=$3} /^version = /{v=$3}
+                /^checksum = /{c=$3; gsub(/"/,"",n); gsub(/"/,"",v); gsub(/"/,"",c);
+                  f=dir "/" n "-" v "/.cargo-checksum.json";
+                  printf "{\"files\":{},\"package\":\"%s\"}", c > f; close(f)}' Cargo.lock
+              for d in "{install}"/typst2vast-vendor/*/; do test -f "$d.cargo-checksum.json"; done
+              mkdir -p .cargo
+              printf '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "%s"\n' "{install}/typst2vast-vendor" > .cargo/config.toml
+          - [cargo, build, --release, --locked, --offline, --bin, typst2vast]
+          - - sh
+            - -c
+            - |-
+              set -e
+              mkdir -p '{install}/typst2vast'
+              cp target/release/typst2vast '{install}/typst2vast/typst2vast'
+              rm -rf '{install}/rust' '{install}/typst2vast-vendor' '{install}/typst2vast-src'
+        makes: [typst2vast/typst2vast]
+    # The same on Linux ARM, with one more line in Cargo's configuration: its linker is the
+    # pinned Zig's cc given every argument but -Wl,--fix-cortex-a53-843419, the Cortex-A53
+    # erratum switch Rust's aarch64-unknown-linux-gnu target adds, which Zig's linker refuses
+    # ("unsupported linker arg"; checked under aarch64 emulation, where the build failed on it).
+    linux-arm64:
+      - name: typst2vast 0.2.0
+        source: typst2vast-src
+        path: [rust/bin]
+        toolchains: [zig]
+        env:
+          CARGO_HOME: "{source}/.cargo-home"
+          CARGO_TARGET_DIR: "{source}/target"
+          CARGO_BUILD_JOBS: "2"
+          CARGO_NET_OFFLINE: "true"
+          CARGO_TERM_COLOR: never
+        steps:
+          - - sh
+            - -c
+            - |-
+              set -e
+              awk -v dir="{install}/typst2vast-vendor" '/^name = /{n=$3} /^version = /{v=$3}
+                /^checksum = /{c=$3; gsub(/"/,"",n); gsub(/"/,"",v); gsub(/"/,"",c);
+                  f=dir "/" n "-" v "/.cargo-checksum.json";
+                  printf "{\"files\":{},\"package\":\"%s\"}", c > f; close(f)}' Cargo.lock
+              for d in "{install}"/typst2vast-vendor/*/; do test -f "$d.cargo-checksum.json"; done
+              mkdir -p .cargo
+              cat > .cargo/linker <<'EOS'
+              #!/bin/sh
+              for a do
+                shift
+                [ "$a" = -Wl,--fix-cortex-a53-843419 ] || set -- "$@" "$a"
+              done
+              exec cc "$@"
+              EOS
+              chmod 755 .cargo/linker
+              printf '[source.crates-io]\nreplace-with = "vendored"\n[source.vendored]\ndirectory = "%s"\n[target.aarch64-unknown-linux-gnu]\nlinker = "%s"\n' "{install}/typst2vast-vendor" "{source}/.cargo/linker" > .cargo/config.toml
+          - [cargo, build, --release, --locked, --offline, --bin, typst2vast]
+          - - sh
+            - -c
+            - |-
+              set -e
+              mkdir -p '{install}/typst2vast'
+              cp target/release/typst2vast '{install}/typst2vast/typst2vast'
+              rm -rf '{install}/rust' '{install}/typst2vast-vendor' '{install}/typst2vast-src'
+        makes: [typst2vast/typst2vast]
   data:
     # The Microsoft style for Vale (vale-cli/Microsoft v0.15.2, commit 6ea641c1, MIT, Joseph
     # Kato), its release's own package, with its licence; into styles/Microsoft.
@@ -119,16 +369,433 @@ install:
       unpack: file
       to: styles/alex/LICENSE
       size: 1066
+    # Asciidoctor 2.0.26 (MIT, Dan Allen, Sarah White, Ryan Waldron and the Asciidoctor
+    # contributors): GitHub's archive of its tag (pinned by its sha256 as downloaded on
+    # 2026-11-26), its bin, lib and data the same files as its gem on rubygems.org; with its
+    # licence. Vale finds lib/asciidoctor.rb beside bin/asciidoctor and runs it on Ruby.
+    - url: https://github.com/asciidoctor/asciidoctor/archive/refs/tags/v2.0.26.tar.gz
+      sha256: 25c22b934bc0ae2448f2d73d4b2eba0c59e0521cf5e893fb0b0ad54a461bf066
+      size: 1713830
+      unpack: tar.gz
+      to: asciidoctor
+      strip: 1
+      only: [asciidoctor-2.0.26/bin, asciidoctor-2.0.26/lib, asciidoctor-2.0.26/data,
+             asciidoctor-2.0.26/LICENSE]
+    # The DITA Open Toolkit 4.4.2 (Apache-2.0, the DITA-OT project), its release's own
+    # package (GitHub's sha256), its documentation left out; with its licence and notices.
+    # Vale runs its bin/dita (on the Java above).
+    - url: https://github.com/dita-ot/dita-ot/releases/download/4.4.2/dita-ot-4.4.2.zip
+      sha256: 9b2b2a1d883cf25eb690eb7fa2386d37c04ce4fd55f606dd853660c45d18c3a3
+      size: 54023991
+      unpack: zip
+      to: dita-ot
+      strip: 1
+      only: [dita-ot-4.4.2/bin, dita-ot-4.4.2/config, dita-ot-4.4.2/lib, dita-ot-4.4.2/plugins,
+             dita-ot-4.4.2/resources, dita-ot-4.4.2/build.xml, dita-ot-4.4.2/catalog-dita.xml,
+             dita-ot-4.4.2/integrator.xml, dita-ot-4.4.2/LICENSE, dita-ot-4.4.2/NOTICES.txt]
+    # The tree-sitter grammars Vale v3.27.0 publishes beside its builds (grammar-<name>.zip,
+    # built by its grammars/build.sh from the go-tree-sitter bindings' sources, MIT), each
+    # GitHub's sha256: every one Vale reads (internal/lint/code/lang.go: Names), into its
+    # StylesPath's config/grammars, where its `vale sync` installs them. Without them Vale
+    # reads a code file's comments by their delimiters alone.
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-bash.zip
+      sha256: 383f41dac7ba7ff6b62310ae90fbecad5872b421e16362428e85f6d3383282a4
+      size: 778035
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-c.zip
+      sha256: 0e4d8e14893f8f20dccf7ee85c79c6beeeac4c77f032551a237067a93b450b0d
+      size: 616625
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-cpp.zip
+      sha256: 0f550858aa68c02663362631dc64d40e7b1a28aa48379fa5d55c0dfc3bf905f7
+      size: 818803
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-csharp.zip
+      sha256: 1c5ef2dc517dcd7fad2c7e6d1e2b5c8a60690b10d34a22cb3b108d98b3b73898
+      size: 906219
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-css.zip
+      sha256: efc982ba928828df69d3a0a8d17ff4095b5890d9f918c41ce34adff940d31529
+      size: 558314
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-elixir.zip
+      sha256: 3beddaad99e1f3069948d5233709feb1ce8aaeab5b5a8333de3dc5e32659ecb0
+      size: 838728
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-elm.zip
+      sha256: baedd9bdc51c76883a7d5f81e340e210f117e4355bc2fd479ae4b11ce8041ff1
+      size: 614089
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-go.zip
+      sha256: c188c53747864bff9849cc39eaac51393c3264be8ae3c67c12edb2ccc94eb130
+      size: 570286
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-java.zip
+      sha256: fc65e8426fe7116ef941b227520beb542cd2f6c8cf0789d28b63b370e8d36827
+      size: 623543
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-javascript.zip
+      sha256: 448d9a94d558b4e2e62c929b815378337ea5a151fc12e1f8277c853314c9e1d4
+      size: 586593
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-julia.zip
+      sha256: edc4dbc9cfb3dc06f72c1820a7bd16d481a4c492efa35f9dd7a23a7c876d29f8
+      size: 1102750
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-kotlin.zip
+      sha256: 58b5e2d01f1920cb2fb908863a477b6cd14cc0e3cf8a36fc4413191b709f4926
+      size: 890870
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-lua.zip
+      sha256: 10c94b27ea4d6cf4779be2bcf57accf256b1c752b57fcf27ff56be297ad9178f
+      size: 589741
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-php.zip
+      sha256: 326f84f19873498972a9b606b4af4c5e4cfa77a75a45bb1ac6c29801bf9c16f2
+      size: 646521
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-proto.zip
+      sha256: 4262870472d181b4bbc6afb3df39d81de13f84910d6f87a4032d66d346c17bef
+      size: 547708
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-python.zip
+      sha256: cd369ca78cb327534bfab0eefb710b38115e0644cda04709da174f675c28a1b2
+      size: 612711
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-ruby.zip
+      sha256: a31c8e1f88bab718794f281cbf6b7b4c5cfaf3526e379da1ba53ca7d3cfe6548
+      size: 728895
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-rust.zip
+      sha256: 040788500c7414b3e789f08f0281e4d12fdcf197720beb238e27139bde511631
+      size: 659404
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-toml.zip
+      sha256: 8a66d9450aba2f7d1423d16ed6bdc84a2d14dbb6eb26cd75a476128d5bdd2912
+      size: 537806
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-tsx.zip
+      sha256: b051dedfe0ad634a6689c7d328f5df61b2a44fe120cf93146c2d4185fb43f5bc
+      size: 691907
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-typescript.zip
+      sha256: d127e82362d35ec0d8945049b9f51735e0db10091b7d884f47ce2f6aebe7a162
+      size: 693833
+      unpack: zip
+      to: styles
+      strip: 2
+    - url: https://github.com/vale-cli/vale/releases/download/v3.27.0/grammar-yaml.zip
+      sha256: 8184a6cf2329f6cbc6748fbf8807ae5b58de7ab20f9a19f1301efd1c36a4b971
+      size: 596719
+      unpack: zip
+      to: styles
+      strip: 2
+    # typst2vast 0.2.0 (MIT, Joseph Kato): its crate on crates.io (the sha256 crates.io's
+    # index records), which install.builds builds on Linux; then every crate its Cargo.lock
+    # names (48: MIT, Apache-2.0, Unlicense or Unicode-3.0, each its crate's own licence
+    # files), each crates.io's own .crate file pinned by the checksum Cargo.lock records.
+    - url: https://static.crates.io/crates/typst2vast/typst2vast-0.2.0.crate
+      sha256: ce8515852ec1319aef82dbfd055b001fd74133aecd416a901859f9d03776ace6
+      size: 11992
+      unpack: tar.gz
+      to: typst2vast-src
+      strip: 1
+    - url: https://static.crates.io/crates/bitflags/bitflags-2.13.1.crate
+      sha256: b588b76d00fde79687d7646a9b5bdf3cc0f655e0bbd080335a95d7e96f3587da
+      size: 51395
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/cfg-if/cfg-if-1.0.4.crate
+      sha256: 9330f8b2ff13f34540b44e946ef35111825727b38d33286ef986142615121801
+      size: 9360
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/crossbeam-deque/crossbeam-deque-0.8.7.crate
+      sha256: 5181e0de7b61eb03a81e347d6dd8797bae9da5146707b51077e2d71a54ec0ceb
+      size: 24141
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/crossbeam-epoch/crossbeam-epoch-0.9.20.crate
+      sha256: 2d6914041f254d6e9176c01941b21115dcfb7089e55135a35411081bd106ef3f
+      size: 47545
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/crossbeam-utils/crossbeam-utils-0.8.22.crate
+      sha256: 61803da095bee82a81bb1a452ecc25d3b2f1416d1897eb86430c6159ef717c17
+      size: 46874
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/ecow/ecow-0.2.6.crate
+      sha256: 78e4f79b296fbaab6ce2e22d52cb4c7f010fe0ebe7a32e34fa25885fd797bd02
+      size: 29987
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/either/either-1.17.0.crate
+      sha256: 9e5e8f6c15a24b9a3ee5efec809ccd006d3b30e8b3bb63c39af737c7f87daa1d
+      size: 21820
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/equivalent/equivalent-1.0.2.crate
+      sha256: 877a4ace8713b0bcf2a4e7eec82529c029f1d0619886d18145fea96c3ffe5c0f
+      size: 7419
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/hashbrown/hashbrown-0.17.1.crate
+      sha256: ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a
+      size: 155512
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/indexmap/indexmap-2.14.0.crate
+      sha256: d466e9454f08e4a911e14806c24e16fba1b4c121d1ea474396f396069cf949d9
+      size: 104085
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/itoa/itoa-1.0.18.crate
+      sha256: 8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682
+      size: 15935
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/libc/libc-0.2.189.crate
+      sha256: 3eaf3ede3fee6db1a4c2ee091bf8a8b4dccdc6d17f656fb07896ee72867612f2
+      size: 851502
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/lock_api/lock_api-0.4.14.crate
+      sha256: 224399e74b87b5f3557511d98dff8b14089b3dadafcab6bb93eab67d3aace965
+      size: 29249
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/memchr/memchr-2.8.3.crate
+      sha256: cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98
+      size: 99165
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/once_cell/once_cell-1.21.4.crate
+      sha256: 9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50
+      size: 35010
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/parking_lot/parking_lot-0.12.5.crate
+      sha256: 93857453250e3077bd71ff98b6a65ea6621a19bb0f559a85248955ac12c45a1a
+      size: 46735
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/parking_lot_core/parking_lot_core-0.9.12.crate
+      sha256: 2621685985a2ebf1c516881c026032ac7deafcda1a2c9b7850dc81e3dfcb64c1
+      size: 34110
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/portable-atomic/portable-atomic-1.14.0.crate
+      sha256: 3d20d5497ef88037a52ff98267d066e7f11fcc5e99bbfbd58a42336193aacec3
+      size: 200703
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/proc-macro2/proc-macro2-1.0.107.crate
+      sha256: 985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9
+      size: 59588
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/quote/quote-1.0.47.crate
+      sha256: 1fbf4db142a473a8d80c26bbf18454ed458bf8d26c8219c331daecfdbd079001
+      size: 31622
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/rayon/rayon-1.12.0.crate
+      sha256: fb39b166781f92d482534ef4b4b1b2568f42613b53e5b6c160e24cfbfa30926d
+      size: 183391
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/rayon-core/rayon-core-1.13.0.crate
+      sha256: 22e18b0f0062d30d4230b2e85ff77fdfe4326feb054b9783a3460d8435c8ab91
+      size: 73151
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/redox_syscall/redox_syscall-0.5.18.crate
+      sha256: ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d
+      size: 30747
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/scopeguard/scopeguard-1.2.0.crate
+      sha256: 94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49
+      size: 11619
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/serde/serde-1.0.229.crate
+      sha256: 4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba
+      size: 83669
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/serde_core/serde_core-1.0.229.crate
+      sha256: 67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48
+      size: 63100
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/serde_derive/serde_derive-1.0.229.crate
+      sha256: e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348
+      size: 59864
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/serde_json/serde_json-1.0.151.crate
+      sha256: c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14
+      size: 156556
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/serde_spanned/serde_spanned-0.6.9.crate
+      sha256: bf41e0cfaf7226dca15e8197172c295a782857fcb97fad1808a166870dee75a3
+      size: 10210
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/siphasher/siphasher-1.0.3.crate
+      sha256: 8ee5873ec9cce0195efcb7a4e9507a04cd49aec9c83d0389df45b1ef7ba2e649
+      size: 11643
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/smallvec/smallvec-1.15.2.crate
+      sha256: 8ed6a63f02c8539c91a8685a86f4099661ba3da017932f6ebbea6de3f0fa7c90
+      size: 34899
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/syn/syn-3.0.3.crate
+      sha256: 53e9bae58849f64dfa4f5d5ae372c8341f7305f82a3868709269343628b659a3
+      size: 312999
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/thin-vec/thin-vec-0.2.19.crate
+      sha256: 79def32ffcd477db1ff26f76dab9e3a91f0bd42a85ca96577089b24623056f9d
+      size: 39711
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/toml/toml-0.8.23.crate
+      sha256: dc1beb996b9d83529a9e75c17a1686767d148d70663143c7854d8b4a09ced362
+      size: 36050
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/toml_datetime/toml_datetime-0.6.11.crate
+      sha256: 22cddaf88f4fbc13c51aebbf5f8eceb5c7c5a9da2ac40a13519eb5b0a0e8f11c
+      size: 16125
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/toml_edit/toml_edit-0.22.27.crate
+      sha256: 41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a
+      size: 78602
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/toml_write/toml_write-0.1.2.crate
+      sha256: 5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801
+      size: 15660
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/typst-syntax/typst-syntax-0.13.1.crate
+      sha256: 5ba949ac75a374ea6b2f61d32e6c63acb818e6179d16f78b2cba988fbb5e23a8
+      size: 73642
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/typst-timing/typst-timing-0.13.1.crate
+      sha256: 8ba4541664e98be2023db2267d92af206190eb903063a0229c668e1ab9dca976
+      size: 11077
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/typst-utils/typst-utils-0.13.1.crate
+      sha256: 0eb71d59967e0fb32341f8a94f41ced8da520c63705cca2686ae653c9408fd96
+      size: 21392
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/unicode-ident/unicode-ident-1.0.24.crate
+      sha256: e6e4313cd5fcd3dad5cafa179702e2b244f760991f45397d14d4ebf38247da75
+      size: 49298
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/unicode-math-class/unicode-math-class-0.1.0.crate
+      sha256: 7d246cf599d5fae3c8d56e04b20eb519adb89a8af8d0b0fbcded369aa3647d65
+      size: 15441
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/unicode-script/unicode-script-0.5.8.crate
+      sha256: 383ad40bb927465ec0ce7720e033cb4ca06912855fc35db31b5755d0de75b1ee
+      size: 48253
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/unicode-segmentation/unicode-segmentation-1.13.3.crate
+      sha256: c6f5d3c3b1bf09027a88a6bc961fc00497d651009560b5463668dc81b0fa87a8
+      size: 112325
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/unscanny/unscanny-0.1.0.crate
+      sha256: e9df2af067a7953e9c3831320f35c1cc0600c30d44d9f7a12b01db1cd88d6b47
+      size: 10338
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/windows-link/windows-link-0.2.1.crate
+      sha256: f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5
+      size: 6133
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/winnow/winnow-0.7.15.crate
+      sha256: df79d97927682d2fd8adb29682d1140b343be4ac0f08fd68b7765d9c059d3945
+      size: 187092
+      unpack: tar.gz
+      to: typst2vast-vendor
+    - url: https://static.crates.io/crates/zmij/zmij-1.0.23.crate
+      sha256: 29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b
+      size: 28612
+      unpack: tar.gz
+      to: typst2vast-vendor
 entry_points:
   - id: lint
     summary: >-
-      Checks every Markdown and text file of the working copy against Vale's rules and the
-      Microsoft style.
+      Checks every file of the working copy Vale reads (its markup formats, text and code
+      comments) against Vale's rules and the Microsoft style.
     argv: [vale]
     inputs:
       # Optional: "styles: Google, write-good" (any of Microsoft, Google, write-good,
       # proselint, Readability and alex; Microsoft by default). Vale's own rules always apply.
+      # "vale: <its options>" lines (--minAlertLevel warning, --filter, --glob...). A project
+      # with its own .vale.ini is checked by it (XML too, by the Transform it names); the
+      # packages it names (Packages) are fetched first by Vale's own `vale sync`, into a copy
+      # of the project in the run's scratch.
       - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # Vale's own JSON report.
       - {name: report, kind: data, glob: vale.json}
@@ -136,6 +803,35 @@ entry_points:
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
     timeout_s: 1800
     check: {findings: findings}
+  - id: fix
+    summary: >-
+      Fixes each alert that has one unambiguous fix in the working copy's prose (vale fix
+      --apply), by the project's own configuration or the styles the task picks.
+    argv: [vale, fix, --apply]
+    inputs:
+      # Optional: "styles:" and "vale:" lines, as for its lint.
+      - {name: task, kind: task, required: false}
+    # Its fixes, a change to a copy of the working copy, are its result.
+    workspace: rw
+    outputs:
+      - {name: change, kind: files}
+      # Its own report: each file's fixes applied, and each alert it left and why.
+      - {name: report, kind: data, glob: vale-fix.json}
+    timeout_s: 1800
+  - id: metrics
+    summary: >-
+      Counts the words, sentences, paragraphs and markup of each file of the working copy
+      (vale ls-metrics).
+    argv: [vale, ls-metrics]
+    inputs:
+      # Optional: "vale: --glob '*.md'" (its --glob and --normalize).
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only: counted instead of the working copy's.
+      - {name: library, kind: files, required: false}
+    outputs:
+      # Its JSON: one file's metrics, or an object keyed by file.
+      - {name: metrics, kind: data, glob: vale-metrics.json}
+    timeout_s: 1800
 models:
   protocol: none
   connections:
@@ -150,13 +846,27 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its `vale sync`, for a project whose .vale.ini names Packages (in a person's own run, never
+  # as a check): its package library's index (raw.githubusercontent.com, cmd/vale/library.go),
+  # each package's latest release on GitHub and its release feed (cmd/vale/sync.go,
+  # pkgver.go), and where GitHub redirects a release asset (seen live), each on 443 through
+  # Haskap's way out; every other host is refused and recorded.
+  hosts:
+    - raw.githubusercontent.com
+    - github.com
+    - release-assets.githubusercontent.com
+    - objects.githubusercontent.com
+  # A package the configuration names by an https URL: that URL's host (LaunchPlan.hosts,
+  # recorded).
+  input_hosts: true
 sandbox:
   workspace: ro
 compute:
   local: true
   machine: true
   gpu: none
-  memory_mb: 1024
+  # (The DITA Open Toolkit is a Java program.)
+  memory_mb: 2048
 controls:
   pause: proxy-hold-and-stop
   resume: restart
@@ -168,24 +878,38 @@ controls:
 risk:
   tier: R0
   reasons:
-    - Reads a copy of the working copy's prose and writes only its findings; calls no model, reaches no network and runs no command of its own.
+    - Reads a copy of the working copy's prose and writes only its findings; calls no model and runs no command of its own beyond the pinned converters it reads other markup formats through (Docutils' rst2html with file insertion off, Asciidoctor in its secure mode, the DITA Open Toolkit, xsltproc, typst2vast, which never evaluates), each on the copy in its jail. It reaches the network only for a project whose own configuration names Vale packages, in a person's own run, to download those style packages (rules as YAML, never run) from GitHub or the URL the configuration names. Its fix changes only the prose files it was asked to fix, in a copy of the working copy.
 tests:
   offline: [tests/entries/test_code_quality_entries.py]
 # Its own steps, from Vale's linter (cmd/vale/main.go: doLint; internal/lint/lint.go: Lint,
 # lintFiles (5 files at a time), lintBlock; internal/lint/md.go; internal/check/manager.go:
-# loadStyles), as this adapter runs it (runner.py: your Markdown and text files copied, their
-# inline vale comments made inert, its own settings with the Vale style and Microsoft's or
-# the styles you name, JSON, then SARIF). No model; no rounds.
+# loadStyles; cmd/vale/sync.go: sync), as this adapter runs it (runner.py: the files of every
+# format Vale reads copied, their inline vale comments made inert, its own settings with the Vale
+# style and Microsoft's or the styles you name, or your project's own configuration with its
+# packages synced first, JSON, then SARIF). No model; no rounds.
 graph:
   rows:
+    - id: sync
+      label: Sync
+      steps:
+        - id: packages
+          kind: tool
+          label: Syncs packages
+          note: vale sync
+          when: When your .vale.ini names packages.
+          when_tag: If it names packages
+          does: Downloads the style packages your configuration names into a copy of the project.
     - id: read
       label: Read
       steps:
         - id: files
           kind: tool
           label: Your text files
-          note: Markdown and text
-          does: Reads each Markdown and text file and splits it into blocks of prose, 5 files at a time.
+          note: Markup, text and code
+          does: >-
+            Reads each file Vale reads (Markdown, reStructuredText, AsciiDoc, DITA, Typst,
+            HTML, Org, text, code comments...), through its converter where it has one, and
+            splits it into blocks of prose.
     - id: check
       label: Check
       steps:
@@ -204,5 +928,6 @@ graph:
           note: Line by line
           does: Writes each alert with its rule, severity, file and line.
   edges:
+    - {from: packages, to: files}
     - {from: files, to: styles}
     - {from: styles, to: findings}

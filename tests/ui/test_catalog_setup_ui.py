@@ -95,7 +95,7 @@ def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path
             return {gpu: g ? g.textContent : '', dev: d ? d.textContent : ''}""")
         assert got["gpu"] == "Works best with: Uses a GPU when there is one; slower without.", got
         assert got["dev"] == ("Optional: android export needs Android Skills, installed with the "
-                              "Android SDK licence accepted."), got
+                              "Android SDK License accepted."), got
         if SHOTS.name:
             page.shot(SHOTS / "cards-works-best-1280-light.png")
         page.js("""location.hash = '#catalog/gamedev-skills';

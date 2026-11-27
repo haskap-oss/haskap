@@ -189,8 +189,12 @@ def test_the_documented_command_runs_in_a_network_denied_sandbox(tmp_path):
     path = f"{tools}:{inst / 'node' / 'bin'}:/usr/bin:/bin"
     script = ('npx -y modern-web-guidance@latest search "light dismiss dialog" '
               "--skill-version 2026_11_16-268fb9ea; echo rc=$?")
+    # The sandbox's own empty /tmp, then the test's folder bound back over it: pytest's
+    # temporary folders are under /tmp (scripts/run_tests.py's root always is), and the empty
+    # /tmp would otherwise hide the folder the command runs in and its tools.
     cmd = [bw, "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-           "--tmpfs", "/tmp", "--unshare-net", "--chdir", str(tmp_path),
+           "--tmpfs", "/tmp", "--bind", str(tmp_path), str(tmp_path),
+           "--unshare-net", "--chdir", str(tmp_path),
            "--setenv", "PATH", path, "--setenv", "HOME", str(tmp_path),
            "/bin/sh", "-c", script]
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, check=False)

@@ -5,7 +5,7 @@
    "bytes": 245035008,
    "images": 0,
    "install": 194920448,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "36b22af2ff7b-07230d4ed308",
    "source": 50114560
   },
@@ -14,27 +14,47 @@
    "bytes": 220262400,
    "images": 0,
    "install": 217481216,
-   "measured": "2026-11-24",
-   "note": "kept from an earlier measurement",
+   "measured": "2026-11-27",
    "pin": "e997ac5b9a74-0cd2b03e8eb2",
    "source": 2781184
   },
+  "ai-scientist-v3": {
+   "basis": "measured",
+   "bytes": 1174896640,
+   "images": 0,
+   "install": 1162272768,
+   "measured": "2026-11-27",
+   "pin": "df8313889a00-a811b9ccc2d4",
+   "source": 12623872
+  },
   "aide": {
    "basis": "measured",
-   "bytes": 1250168832,
+   "bytes": 2557345792,
+   "gpu": 7087000000,
    "images": 0,
-   "install": 1248571392,
-   "measured": "2026-11-25",
-   "pin": "6568c8bc27af-211099faee05",
+   "install": 2555748352,
+   "measured": "2026-11-26",
+   "note": "kept from an earlier measurement",
+   "pin": "6568c8bc27af-b417a046c18d",
    "source": 1597440
+  },
+  "aider": {
+   "basis": "measured",
+   "bytes": 2493870080,
+   "images": 0,
+   "install": 2414157824,
+   "measured": "2026-11-27",
+   "pin": "253f0368b873-ec564fa3f5bb",
+   "source": 79712256
   },
   "android-sdk": {
    "basis": "measured",
-   "bytes": 3148881920,
+   "bytes": 3148861440,
    "images": 0,
-   "install": 3148853248,
-   "measured": "2026-11-25",
-   "pin": "terms20190116-fd97730385cd",
+   "install": 3148832768,
+   "measured": "2026-11-27",
+   "note": "kept from an earlier measurement",
+   "pin": "terms20190116-ddd47f61740d",
    "source": 28672
   },
   "android-skills": {
@@ -42,8 +62,7 @@
    "bytes": 9052160,
    "images": 0,
    "install": 1576960,
-   "measured": "2026-11-24",
-   "note": "kept from an earlier measurement",
+   "measured": "2026-11-27",
    "pin": "7f7b21730a60-ca6e1ecb0fed",
    "source": 7475200
   },
@@ -52,7 +71,7 @@
    "bytes": 2234691584,
    "images": 0,
    "install": 2221297664,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "e4bb5d960d87-cf49ea3dc507",
    "source": 13393920
   },
@@ -61,7 +80,7 @@
    "bytes": 85069824,
    "images": 0,
    "install": 48459776,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "1fb5d4939ee2-784b334a866f",
    "source": 36610048
   },
@@ -70,26 +89,26 @@
    "bytes": 504233984,
    "images": 0,
    "install": 450654208,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "e797173108ea-a4242e2f88e7",
    "source": 53579776
   },
   "bambooai": {
    "basis": "measured",
-   "bytes": 1033121792,
+   "bytes": 1545007104,
    "images": 0,
-   "install": 1031327744,
-   "measured": "2026-11-25",
-   "pin": "2153bf8bf86d-128a01930a3c",
-   "source": 1794048
+   "install": 1534013440,
+   "measured": "2026-11-27",
+   "pin": "2153bf8bf86d-39023c3b31e1",
+   "source": 10993664
   },
   "bandit": {
    "basis": "measured",
-   "bytes": 17465344,
+   "bytes": 18685952,
    "images": 0,
-   "install": 16883712,
-   "measured": "2026-11-25",
-   "pin": "92ae8b82fb42-110ecf88863e",
+   "install": 18104320,
+   "measured": "2026-11-27",
+   "pin": "92ae8b82fb42-9d738e46ae90",
    "source": 581632
   },
   "bernstein": {
@@ -97,7 +116,7 @@
    "bytes": 228458496,
    "images": 0,
    "install": 187375616,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "9c27d9977227-de7c22fbfc40",
    "source": 41082880
   },
@@ -106,7 +125,7 @@
    "bytes": 1290792960,
    "images": 0,
    "install": 1287602176,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "8f40787fbde8-97b7a605fe36",
    "source": 3190784
   },
@@ -115,16 +134,25 @@
    "bytes": 129167360,
    "images": 0,
    "install": 128184320,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "e717df1839a2-71e8a8e6d653",
    "source": 983040
+  },
+  "browser-use-mcp": {
+   "basis": "measured",
+   "bytes": 129093632,
+   "images": 0,
+   "install": 128163840,
+   "measured": "2026-11-27",
+   "pin": "e717df1839a2-71e8a8e6d653",
+   "source": 929792
   },
   "claude-bughunter": {
    "basis": "measured",
    "bytes": 6057984,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "6a2153d9932a",
    "source": 6057984
   },
@@ -133,27 +161,26 @@
    "bytes": 373055488,
    "images": 0,
    "install": 373055488,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "claude-code-2.1.328-linux-x64",
    "source": 0
   },
   "claude-code-game-studios": {
    "basis": "measured",
-   "bytes": 513249280,
+   "bytes": 540368896,
    "images": 0,
-   "install": 503521280,
-   "measured": "2026-11-24",
-   "note": "kept from an earlier measurement",
-   "pin": "abc0de79d6ce-97d1de505970",
+   "install": 530640896,
+   "measured": "2026-11-27",
+   "pin": "abc0de79d6ce-57cf1cac8ddf",
    "source": 9728000
   },
   "claude-seo": {
    "basis": "measured",
-   "bytes": 69242880,
+   "bytes": 920858624,
    "images": 0,
-   "install": 66105344,
-   "measured": "2026-11-25",
-   "pin": "2e40a5fa6220-10f0adc50d36",
+   "install": 917721088,
+   "measured": "2026-11-27",
+   "pin": "2e40a5fa6220-ca59db4955a6",
    "source": 3137536
   },
   "codeql": {
@@ -161,7 +188,7 @@
    "bytes": 1439817728,
    "images": 0,
    "install": 1439588352,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "7274f981f30c-00f822073830",
    "source": 229376
   },
@@ -170,26 +197,34 @@
    "bytes": 582504448,
    "images": 0,
    "install": 444112896,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "codex-0.171.0-linux-x64",
    "source": 138391552
   },
   "codex-security": {
    "basis": "measured",
-   "bytes": 786259968,
+   "bytes": 941920256,
    "images": 0,
-   "install": 774475776,
-   "measured": "2026-11-25",
-   "pin": "e5d5f2c7d498-55f4b0a5380f",
+   "install": 930136064,
+   "measured": "2026-11-27",
+   "pin": "e5d5f2c7d498-257f8f8991c6",
    "source": 11784192
+  },
+  "copilot-cli": {
+   "basis": "measured",
+   "bytes": 219033600,
+   "images": 0,
+   "install": 218345472,
+   "measured": "2026-11-27",
+   "pin": "copilot-1.0.112-linux-x64",
+   "source": 688128
   },
   "crewai": {
    "basis": "measured",
-   "bytes": 740589568,
+   "bytes": 740597760,
    "images": 0,
-   "install": 714153984,
-   "measured": "2026-11-24",
-   "note": "kept from an earlier measurement",
+   "install": 714162176,
+   "measured": "2026-11-27",
    "pin": "29311aeb08c5-51b5c0f778b9",
    "source": 26435584
   },
@@ -198,17 +233,17 @@
    "bytes": 75472896,
    "images": 0,
    "install": 42143744,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "d5a51743b6d5-402499255c15",
    "source": 33329152
   },
   "deepspot-m": {
    "basis": "measured",
-   "bytes": 1537998848,
+   "bytes": 1537974272,
    "images": 0,
-   "install": 1537941504,
-   "measured": "2026-11-25",
-   "pin": "2d2065fb4520-effe8048d9e2",
+   "install": 1537916928,
+   "measured": "2026-11-27",
+   "pin": "2d2065fb4520-688f964e688e",
    "source": 57344
   },
   "devops-skills": {
@@ -216,26 +251,28 @@
    "bytes": 12382208,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "42203085cfc5",
    "source": 12382208
   },
   "docling": {
    "basis": "measured",
-   "bytes": 1986609152,
+   "bytes": 3250814976,
+   "gpu": 7087000000,
    "images": 0,
-   "install": 1981022208,
-   "measured": "2026-11-25",
-   "pin": "5e600e8d37a1-3ea78cee4403",
+   "install": 3245228032,
+   "measured": "2026-11-26",
+   "note": "kept from an earlier measurement",
+   "pin": "5e600e8d37a1-5f83387b218a",
    "source": 5586944
   },
   "duckdb": {
    "basis": "measured",
-   "bytes": 1322418176,
+   "bytes": 1676218368,
    "images": 0,
-   "install": 1322401792,
-   "measured": "2026-11-25",
-   "pin": "d54cbbe3df17-0c2d45ac140f",
+   "install": 1676201984,
+   "measured": "2026-11-27",
+   "pin": "d54cbbe3df17-67da4753f5d3",
    "source": 16384
   },
   "excalidraw-cli": {
@@ -243,7 +280,7 @@
    "bytes": 445612032,
    "images": 0,
    "install": 445276160,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "d1e716f1aef2-e12841ff7bf7",
    "source": 335872
   },
@@ -252,7 +289,7 @@
    "bytes": 24576,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "e0009a385c48",
    "source": 24576
   },
@@ -261,7 +298,7 @@
    "bytes": 40087552,
    "images": 0,
    "install": 35790848,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "9906a34d640d-02b9ca1aaaba",
    "source": 4296704
   },
@@ -270,35 +307,46 @@
    "bytes": 6932140032,
    "images": 0,
    "install": 6925963264,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "c6ca6c41c839-393d1f879654",
    "source": 6176768
   },
   "gascity": {
    "basis": "measured",
-   "bytes": 531886080,
+   "bytes": 532189184,
    "images": 0,
-   "install": 421498880,
-   "measured": "2026-11-25",
-   "pin": "4f698fe2a7ee-f0fc2fb4d2f6",
+   "install": 421801984,
+   "measured": "2026-11-27",
+   "pin": "4f698fe2a7ee-f98b666fbe6d",
    "source": 110387200
+  },
+  "gemini-cli": {
+   "basis": "measured",
+   "bytes": 349990912,
+   "images": 0,
+   "install": 232185856,
+   "measured": "2026-11-27",
+   "pin": "5a5c7180ff3f-1a52b5d4b1fa",
+   "source": 117805056
   },
   "gitleaks": {
    "basis": "measured",
    "bytes": 25133056,
    "images": 0,
    "install": 22007808,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "83d9cd684c87-75e28831e708",
    "source": 3125248
   },
   "godogen": {
-   "basis": "measured",
-   "bytes": 2141442048,
+   "basis": "earlier-pin",
+   "bytes": 6571114496,
+   "gpu": 2577000000,
    "images": 0,
-   "install": 2141167616,
-   "measured": "2026-11-25",
-   "pin": "40542b6c8efb-e6d8c85c923b",
+   "install": 6570840064,
+   "measured": "2026-11-27",
+   "note": "measured from an earlier pin of it (40542b6c8efb-ddc7eb6a6e36); this pin is 40542b6c8efb-3d6c78605690",
+   "pin": "40542b6c8efb-ddc7eb6a6e36",
    "source": 274432
   },
   "godot-ai": {
@@ -306,7 +354,7 @@
    "bytes": 222117888,
    "images": 0,
    "install": 217313280,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "643c64f3edf9-c890c8870b69",
    "source": 4804608
   },
@@ -315,53 +363,62 @@
    "bytes": 236560384,
    "images": 0,
    "install": 208592896,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "e62a656f460d-b0ae927a03c6",
    "source": 27967488
   },
   "gpt-researcher": {
    "basis": "measured",
-   "bytes": 1204318208,
+   "bytes": 1228673024,
    "images": 0,
-   "install": 1174835200,
-   "measured": "2026-11-25",
+   "install": 1199190016,
+   "measured": "2026-11-27",
    "pin": "0957c301ed06-c60b2086515e",
    "source": 29483008
   },
+  "gptr-mcp": {
+   "basis": "measured",
+   "bytes": 1182031872,
+   "images": 0,
+   "install": 1181958144,
+   "measured": "2026-11-27",
+   "pin": "e8ba77d530c4-41f0d9cb9161",
+   "source": 73728
+  },
   "graphviz": {
    "basis": "measured",
-   "bytes": 13803520,
+   "bytes": 17092608,
    "images": 0,
-   "install": 6578176,
-   "measured": "2026-11-25",
-   "pin": "b2a4eced3016-4a6fbf0360de",
+   "install": 9867264,
+   "measured": "2026-11-27",
+   "pin": "b2a4eced3016-01788fbfc6f3",
    "source": 7225344
   },
   "guarddog": {
    "basis": "measured",
-   "bytes": 121688064,
+   "bytes": 128417792,
    "images": 0,
-   "install": 120074240,
-   "measured": "2026-11-25",
+   "install": 126803968,
+   "measured": "2026-11-27",
    "pin": "3da172679cb5-2fa178eb6340",
    "source": 1613824
   },
   "hermes-agent": {
    "basis": "measured",
-   "bytes": 341987328,
+   "bytes": 406433792,
    "images": 0,
-   "install": 216207360,
-   "measured": "2026-11-25",
-   "pin": "caafe5389ae5-ca7537e6399f",
+   "install": 280653824,
+   "measured": "2026-11-27",
+   "pin": "caafe5389ae5-23281a1c8ece",
    "source": 125779968
   },
   "hyperframes": {
    "basis": "measured",
-   "bytes": 1217835008,
+   "bytes": 1257877504,
    "images": 0,
-   "install": 857374720,
-   "measured": "2026-11-25",
-   "pin": "a4d96cdb312e-241cb502ebf7",
+   "install": 897417216,
+   "measured": "2026-11-27",
+   "pin": "a4d96cdb312e-749366d899fa",
    "source": 360460288
   },
   "impeccable": {
@@ -369,35 +426,46 @@
    "bytes": 314621952,
    "images": 0,
    "install": 312107008,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "b49177d32788-f82746b2a0a6",
    "source": 2514944
+  },
+  "kimi-cli": {
+   "basis": "measured",
+   "bytes": 261193728,
+   "images": 0,
+   "install": 240427008,
+   "measured": "2026-11-27",
+   "pin": "5c7db06c24a1-0c8fb7af6989",
+   "source": 20766720
   },
   "knowledge-work-data": {
    "basis": "measured",
    "bytes": 647876608,
    "images": 0,
    "install": 647606272,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "0e0fcacddcc8-df85bca1ed34",
    "source": 270336
   },
   "kokoro-onnx": {
    "basis": "measured",
-   "bytes": 297426944,
+   "bytes": 633683968,
+   "gpu": 2577000000,
    "images": 0,
-   "install": 297009152,
-   "measured": "2026-11-25",
-   "pin": "659b166caeab-896e08e9eff9",
+   "install": 633266176,
+   "measured": "2026-11-26",
+   "note": "kept from an earlier measurement",
+   "pin": "659b166caeab-f85ec6b238fd",
    "source": 417792
   },
   "lighthouse-ci": {
    "basis": "measured",
-   "bytes": 727425024,
+   "bytes": 790429696,
    "images": 0,
-   "install": 656154624,
-   "measured": "2026-11-25",
-   "pin": "b0c42f47e6ab-a83597709343",
+   "install": 719159296,
+   "measured": "2026-11-27",
+   "pin": "b0c42f47e6ab-97b83b78d187",
    "source": 71270400
   },
   "lychee": {
@@ -405,17 +473,17 @@
    "bytes": 27123712,
    "images": 0,
    "install": 19890176,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "2bba271688c1-fb511390e677",
    "source": 7233536
   },
   "markdownlint-cli2": {
    "basis": "measured",
-   "bytes": 145543168,
+   "bytes": 164581376,
    "images": 0,
-   "install": 145178624,
-   "measured": "2026-11-25",
-   "pin": "c01a1853c19b-d35b07c9339e",
+   "install": 164216832,
+   "measured": "2026-11-27",
+   "pin": "c01a1853c19b-491e31061c48",
    "source": 364544
   },
   "marketing-skills": {
@@ -423,7 +491,7 @@
    "bytes": 226840576,
    "images": 0,
    "install": 217477120,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "1f837447b20b-0cd2b03e8eb2",
    "source": 9363456
   },
@@ -432,7 +500,7 @@
    "bytes": 561762304,
    "images": 0,
    "install": 551485440,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "7c07e0584ba8-069a49c30211",
    "source": 10276864
   },
@@ -441,7 +509,7 @@
    "bytes": 1626112,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "d1478fcb140d",
    "source": 1626112
   },
@@ -450,17 +518,17 @@
    "bytes": 857677824,
    "images": 0,
    "install": 856584192,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "a5372aa93ff4-8ba27b14525f",
    "source": 1093632
   },
   "mini-swe-agent": {
    "basis": "measured",
-   "bytes": 571584512,
+   "bytes": 575840256,
    "images": 0,
-   "install": 569323520,
-   "measured": "2026-11-25",
-   "pin": "a83fcae82d2a-fa0962afe640",
+   "install": 573579264,
+   "measured": "2026-11-27",
+   "pin": "a83fcae82d2a-d9b3d63099b7",
    "source": 2260992
   },
   "mlt": {
@@ -468,7 +536,7 @@
    "bytes": 4298862592,
    "images": 4284792832,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "11e84ecf42e1",
    "source": 14069760
   },
@@ -477,35 +545,45 @@
    "bytes": 260710400,
    "images": 0,
    "install": 257929216,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "2b4aa13a72dd-a09b7ed45d22",
    "source": 2781184
+  },
+  "motherduck": {
+   "basis": "measured",
+   "bytes": 1501446144,
+   "images": 0,
+   "install": 1501392896,
+   "measured": "2026-11-26",
+   "note": "kept from an earlier measurement",
+   "pin": "terms20261005-260069866397",
+   "source": 53248
   },
   "motion-canvas": {
    "basis": "measured",
    "bytes": 721117184,
    "images": 0,
    "install": 713109504,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "e735a995aa73-ea06539a7c6f",
    "source": 8007680
   },
   "mutmut": {
    "basis": "measured",
-   "bytes": 29806592,
+   "bytes": 38326272,
    "images": 0,
-   "install": 29057024,
-   "measured": "2026-11-25",
-   "pin": "41353df71526-c607c974b6e7",
+   "install": 37576704,
+   "measured": "2026-11-27",
+   "pin": "41353df71526-85900d31924f",
    "source": 749568
   },
   "ocrmypdf": {
    "basis": "measured",
-   "bytes": 198758400,
+   "bytes": 622727168,
    "images": 0,
-   "install": 195850240,
-   "measured": "2026-11-25",
-   "pin": "3343116ba204-2f257f8dfcad",
+   "install": 619819008,
+   "measured": "2026-11-27",
+   "pin": "3343116ba204-c2046dfaa1d7",
    "source": 2908160
   },
   "opencode": {
@@ -513,7 +591,7 @@
    "bytes": 320741376,
    "images": 0,
    "install": 264314880,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "fedc6f208aa2-8d41269231d9",
    "source": 56426496
   },
@@ -522,70 +600,116 @@
    "bytes": 201207808,
    "images": 0,
    "install": 46526464,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "092c80faa081-668a446f2a60",
    "source": 154681344
   },
+  "opengrep-rules": {
+   "basis": "measured",
+   "bytes": 66826240,
+   "images": 0,
+   "install": 66809856,
+   "measured": "2026-11-26",
+   "note": "kept from an earlier measurement",
+   "pin": "f1d2b562b414-d98104bc1596",
+   "source": 16384
+  },
   "openhands": {
    "basis": "measured",
-   "bytes": 492531712,
+   "bytes": 545824768,
    "images": 0,
-   "install": 486068224,
-   "measured": "2026-11-25",
-   "pin": "504a88cab0fb-1f5e6f5c307a",
+   "install": 539361280,
+   "measured": "2026-11-27",
+   "pin": "504a88cab0fb-f4c4d1a6c349",
    "source": 6463488
   },
   "osv-scanner": {
    "basis": "measured",
-   "bytes": 114647040,
+   "bytes": 410624000,
    "images": 0,
-   "install": 57737216,
-   "measured": "2026-11-25",
-   "pin": "bfe2f84abd2f-524da3ac4bda",
+   "install": 353714176,
+   "measured": "2026-11-27",
+   "pin": "bfe2f84abd2f-c6c66d9e9509",
    "source": 56909824
+  },
+  "osv-scanner-mcp": {
+   "basis": "measured",
+   "bytes": 353820672,
+   "images": 0,
+   "install": 353718272,
+   "measured": "2026-11-27",
+   "pin": "bfe2f84abd2f-27b565f5e845",
+   "source": 102400
   },
   "pandoc": {
    "basis": "measured",
-   "bytes": 200597504,
+   "bytes": 965165056,
    "images": 0,
-   "install": 169861120,
-   "measured": "2026-11-25",
-   "pin": "3dde36a9ddd6-719583734542",
+   "install": 934428672,
+   "measured": "2026-11-27",
+   "pin": "3dde36a9ddd6-ddabc38b8e6d",
    "source": 30736384
   },
   "paper-qa": {
    "basis": "measured",
-   "bytes": 267849728,
+   "bytes": 1852526592,
    "images": 0,
-   "install": 230281216,
-   "measured": "2026-11-25",
-   "pin": "57e89f7223b0-593e95e73ab9",
+   "install": 1814958080,
+   "measured": "2026-11-27",
+   "pin": "57e89f7223b0-61695731a82f",
    "source": 37568512
+  },
+  "paper2all": {
+   "basis": "measured",
+   "bytes": 6907523072,
+   "images": 0,
+   "install": 6907510784,
+   "measured": "2026-11-27",
+   "pin": "terms20260710-04502c63c78a",
+   "source": 12288
   },
   "pdf-math-translate": {
    "basis": "measured",
-   "bytes": 914747392,
+   "bytes": 2321588224,
    "images": 0,
-   "install": 908472320,
-   "measured": "2026-11-25",
-   "pin": "0f0618d3303d-f0048a85b70e",
+   "install": 2315313152,
+   "measured": "2026-11-27",
+   "pin": "0f0618d3303d-f7e161994e7b",
    "source": 6275072
+  },
+  "pdf-math-translate-mcp": {
+   "basis": "measured",
+   "bytes": 1163350016,
+   "images": 0,
+   "install": 1163096064,
+   "measured": "2026-11-27",
+   "pin": "0f0618d3303d-209f4e3834c2",
+   "source": 253952
   },
   "penpot": {
    "basis": "measured",
    "bytes": 3827261440,
    "images": 3824865280,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "909a29cf50d1",
    "source": 2396160
+  },
+  "pi": {
+   "basis": "measured",
+   "bytes": 613646336,
+   "images": 0,
+   "install": 587612160,
+   "measured": "2026-11-27",
+   "pin": "d981de1229ef-940589d20edc",
+   "source": 26034176
   },
   "plan-critique": {
    "basis": "measured",
    "bytes": 36864,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "e0009a385c48",
    "source": 36864
   },
@@ -594,7 +718,7 @@
    "bytes": 432373760,
    "images": 0,
    "install": 432185344,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "cfe490d941f9-31d84f798158",
    "source": 188416
   },
@@ -603,7 +727,7 @@
    "bytes": 7102464,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "9af7bfd0bc47",
    "source": 7102464
   },
@@ -612,17 +736,17 @@
    "bytes": 380162048,
    "images": 0,
    "install": 296505344,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "ce92fb43e4ad-e4977600d3d1",
    "source": 83656704
   },
   "pr-agent": {
    "basis": "measured",
-   "bytes": 277278720,
+   "bytes": 858943488,
    "images": 0,
-   "install": 273375232,
-   "measured": "2026-11-25",
-   "pin": "e673a02076ce-3bcaea118993",
+   "install": 855040000,
+   "measured": "2026-11-27",
+   "pin": "e673a02076ce-78aabd0a9cab",
    "source": 3903488
   },
   "premortem": {
@@ -630,34 +754,52 @@
    "bytes": 1482752,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "c43a3945eff7",
    "source": 1482752
   },
   "promptfoo": {
    "basis": "measured",
-   "bytes": 929128448,
+   "bytes": 2444632064,
    "images": 0,
-   "install": 907776000,
-   "measured": "2026-11-25",
-   "pin": "8569e72ed6cf-a9e999d2bcf8",
+   "install": 2423279616,
+   "measured": "2026-11-27",
+   "pin": "8569e72ed6cf-cc7d3bdf983c",
+   "source": 21352448
+  },
+  "promptfoo-mcp": {
+   "basis": "measured",
+   "bytes": 2444632064,
+   "images": 0,
+   "install": 2423279616,
+   "measured": "2026-11-27",
+   "pin": "8569e72ed6cf-cc7d3bdf983c",
    "source": 21352448
   },
   "pynguin": {
    "basis": "measured",
-   "bytes": 75415552,
+   "bytes": 243318784,
    "images": 0,
-   "install": 71430144,
-   "measured": "2026-11-25",
-   "pin": "a5c25284a432-9e0188918900",
+   "install": 239333376,
+   "measured": "2026-11-27",
+   "pin": "a5c25284a432-3d15fda51549",
    "source": 3985408
+  },
+  "qwen-code": {
+   "basis": "measured",
+   "bytes": 783982592,
+   "images": 0,
+   "install": 427540480,
+   "measured": "2026-11-27",
+   "pin": "f42fe0f32511-759395441369",
+   "source": 356442112
   },
   "ralph-orchestrator": {
    "basis": "measured",
    "bytes": 52895744,
    "images": 0,
    "install": 36675584,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "7d36cc76495e-1adae7d3651b",
    "source": 16220160
   },
@@ -666,16 +808,25 @@
    "bytes": 1128751104,
    "images": 0,
    "install": 1070395392,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "d74549e495c5-228dd5d1936f",
    "source": 58355712
+  },
+  "roo-cli": {
+   "basis": "measured",
+   "bytes": 321015808,
+   "images": 0,
+   "install": 305004544,
+   "measured": "2026-11-27",
+   "pin": "3e237e60616a-ebdebf2a155c",
+   "source": 16011264
   },
   "rowan": {
    "basis": "measured",
    "bytes": 318214144,
    "images": 0,
    "install": 318119936,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "2d2065fb4520-27e5afc8367b",
    "source": 94208
   },
@@ -684,26 +835,26 @@
    "bytes": 157622272,
    "images": 0,
    "install": 25231360,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "a7ba68b4919e-595913501bc8",
    "source": 132390912
   },
   "scientific-skills": {
    "basis": "measured",
-   "bytes": 27477794816,
+   "bytes": 36270039040,
    "images": 0,
-   "install": 27450302464,
-   "measured": "2026-11-25",
-   "pin": "2d2065fb4520-a77d12ccf8e4",
+   "install": 36242546688,
+   "measured": "2026-11-27",
+   "pin": "2d2065fb4520-d9c3f218b7ec",
    "source": 27492352
   },
   "scientific-writer": {
    "basis": "measured",
-   "bytes": 1094234112,
+   "bytes": 1101709312,
    "images": 0,
-   "install": 1090502656,
-   "measured": "2026-11-25",
-   "pin": "a2cbb1cc0040-4ef69ebb49a9",
+   "install": 1097977856,
+   "measured": "2026-11-27",
+   "pin": "a2cbb1cc0040-39abd7682d78",
    "source": 3731456
   },
   "shellcheck": {
@@ -711,7 +862,7 @@
    "bytes": 17842176,
    "images": 0,
    "install": 16265216,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "aac0823e6b58-5597f19b7fb9",
    "source": 1576960
   },
@@ -720,7 +871,7 @@
    "bytes": 486854656,
    "images": 0,
    "install": 472252416,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "7ab55d7254d2-4a2265cea0a2",
    "source": 14602240
   },
@@ -729,7 +880,7 @@
    "bytes": 1056575488,
    "images": 0,
    "install": 1035292672,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "b547b48fe86b-bc3775b1df59",
    "source": 21282816
   },
@@ -738,17 +889,27 @@
    "bytes": 60170240,
    "images": 0,
    "install": 54190080,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "0019fa14d12f-d3683b15bdce",
    "source": 5980160
   },
+  "steamcmd": {
+   "basis": "measured",
+   "bytes": 6344704,
+   "images": 0,
+   "install": 6287360,
+   "measured": "2026-11-27",
+   "note": "kept from an earlier measurement",
+   "pin": "terms20260910-5df3cef0d974",
+   "source": 57344
+  },
   "strix": {
    "basis": "measured",
-   "bytes": 4362682368,
-   "images": 4030566400,
-   "install": 320475136,
-   "measured": "2026-11-25",
-   "pin": "685bbc8138d3-938fd56022b2",
+   "bytes": 4373291008,
+   "images": 4030578688,
+   "install": 331071488,
+   "measured": "2026-11-27",
+   "pin": "685bbc8138d3-4f41d30ae247",
    "source": 11640832
   },
   "strudel": {
@@ -756,7 +917,7 @@
    "bytes": 570773504,
    "images": 0,
    "install": 566566912,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "f610965f4332-93810b0edf40",
    "source": 4206592
   },
@@ -765,7 +926,7 @@
    "bytes": 2465792,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "22f0b463e7a5",
    "source": 2465792
   },
@@ -774,7 +935,7 @@
    "bytes": 145510400,
    "images": 0,
    "install": 92250112,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "1a72047fd46c-8f336bf932f5",
    "source": 53260288
   },
@@ -783,7 +944,7 @@
    "bytes": 998277120,
    "images": 0,
    "install": 976158720,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "337ac4e3c820-359940ba43d6",
    "source": 22118400
   },
@@ -792,17 +953,17 @@
    "bytes": 20604198912,
    "images": 0,
    "install": 20587319296,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "149d7b21f406-1072859a55ca",
    "source": 16879616
   },
   "trivy": {
    "basis": "measured",
-   "bytes": 287244288,
+   "bytes": 287281152,
    "images": 0,
-   "install": 176398336,
-   "measured": "2026-11-25",
-   "pin": "3f6334d223b5-9f289a737295",
+   "install": 176435200,
+   "measured": "2026-11-27",
+   "pin": "3f6334d223b5-248a135f286a",
    "source": 110845952
   },
   "typos": {
@@ -810,7 +971,7 @@
    "bytes": 80957440,
    "images": 0,
    "install": 33927168,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "276087d9a4f0-26533a58fb06",
    "source": 47030272
   },
@@ -819,7 +980,7 @@
    "bytes": 74973184,
    "images": 0,
    "install": 55799808,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "9dfd3a08500b-6bc04e9cbebd",
    "source": 19173376
   },
@@ -828,35 +989,54 @@
    "bytes": 290193408,
    "images": 0,
    "install": 279490560,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "a38d04c3d5c2-27f7963d2235",
    "source": 10702848
   },
+  "unity-cli": {
+   "basis": "measured",
+   "bytes": 45596672,
+   "images": 0,
+   "install": 45477888,
+   "measured": "2026-11-27",
+   "note": "kept from an earlier measurement",
+   "pin": "terms20261116-0bb1641bb810",
+   "source": 118784
+  },
+  "unreal-engine": {
+   "basis": "measured",
+   "bytes": 69632,
+   "images": 0,
+   "install": 0,
+   "measured": "2026-11-27",
+   "pin": "",
+   "source": 69632
+  },
   "vale": {
    "basis": "measured",
-   "bytes": 30060544,
+   "bytes": 429277184,
    "images": 0,
-   "install": 26918912,
-   "measured": "2026-11-25",
-   "pin": "4ce91ef208b3-ca1d97ada182",
+   "install": 426135552,
+   "measured": "2026-11-27",
+   "pin": "4ce91ef208b3-b25e176fe3cd",
    "source": 3141632
   },
   "vhs": {
    "basis": "measured",
-   "bytes": 381149184,
+   "bytes": 381145088,
    "images": 0,
-   "install": 379379712,
-   "measured": "2026-11-25",
-   "pin": "24fa2254a980-f99e94f7fde9",
+   "install": 379375616,
+   "measured": "2026-11-27",
+   "pin": "24fa2254a980-2746da53e173",
    "source": 1769472
   },
   "videolingo": {
    "basis": "measured",
-   "bytes": 7880048640,
+   "bytes": 8427991040,
    "images": 0,
-   "install": 7870304256,
-   "measured": "2026-11-25",
-   "pin": "96d3fd20ad86-4e7dcf057ce3",
+   "install": 8418246656,
+   "measured": "2026-11-27",
+   "pin": "96d3fd20ad86-82132ed02a56",
    "source": 9744384
   },
   "what-if-oracle": {
@@ -864,22 +1044,22 @@
    "bytes": 49152,
    "images": 0,
    "install": 0,
-   "measured": "2026-11-25",
+   "measured": "2026-11-27",
    "pin": "2d2065fb4520",
    "source": 49152
   },
   "zaproxy": {
    "basis": "measured",
-   "bytes": 2501402624,
+   "bytes": 2503135232,
    "images": 2498121728,
-   "install": 3252224,
-   "measured": "2026-11-25",
+   "install": 4984832,
+   "measured": "2026-11-27",
    "pin": "8a1bff313f4d-1b55f305e54a",
    "source": 28672
   }
  },
  "format": 1,
- "measured": "2026-11-25",
+ "measured": "2026-11-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 121708965888
+ "total_bytes": 167753539584
 }

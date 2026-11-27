@@ -88,10 +88,9 @@ def test_its_pin_licence_shelf_and_skills(pack_id):
         assert name in text, f"{pack_id}'s manifest does not say why {name} is left out"
 
 
-# The packs that declare an exception, and the compute it covers: Trail of Bits' Docker and kind
-# steps need Haskap's container daemon, which only this computer has (bca3f9c7), so it declares
-# the machine exception for every connection. Every other pack declares none.
-MACHINE_ONLY = {"trail-of-bits-skills"}
+# The packs that declare an exception, and the compute it covers: none (Trail of Bits' Docker
+# and kind steps have Haskap's container daemon on a machine too: harness.entries.remote).
+MACHINE_ONLY: set[str] = set()
 
 
 # On this computer every pack works on every connection; an exception is only the declared one.

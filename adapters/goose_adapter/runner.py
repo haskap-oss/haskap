@@ -1,9 +1,20 @@
 # adapters/goose_adapter/runner.py
 # Purpose: How Haskap starts goose (its project's own pinned release build, unmodified) and
 #   reads how it ended. Everything is set through its documented options and variables:
-#   headless (`goose run --text`, no session kept, started as itself), only its built-in
-#   developer extension (a shell and a file editor; none of the person's own extensions or
-#   profile), approving its own tool calls (GOOSE_MODE auto: Haskap's check is the approval,
+#   headless (`goose run --text`, started as itself), its sessions kept in its home across
+#   runs (a "session:" line names a run's; a "resume:" line, "last" or a session's name or id,
+#   continues one as `goose run --resume` does, its saved extensions checked first: a program
+#   of its own or a remote server Haskap did not give it this run is refused), the platform extensions
+#   it turns on by default (developer: its shell and file editor; analyze, apps, the extension
+#   manager, the scheduler, summon: its sub-agents, Top Of Mind, and skills: the project's
+#   skills), each in its own process, and the built-in ones the task's "extensions:" line adds
+#   (computercontroller, memory, autovisualiser, tutorial, todo, chatrecall, code_execution,
+#   summarize); none of the person's own extensions or profile. A "recipe:" line runs one of
+#   the working copy's recipes (its --recipe, with "param: key=value" lines as its --params),
+#   a "system:" line adds to its instructions (--system), and "goose:" lines give its other
+#   options (--max-tool-repetitions...); a recipe that would start an MCP server of its own
+#   (a stdio extension, outside Haskap's check of its grant) is refused. Approving its own
+#   tool calls (GOOSE_MODE auto: Haskap's check is the approval,
 #   at the kernel: every program its tree starts is checked by the execve-audit delivery
 #   before it runs), its turn limit, its model through its OpenAI or Anthropic provider at
 #   Haskap's proxy with the run's grant token (never a key) and its shell Haskap's tool shell,
@@ -24,6 +35,164 @@ SHARED = Path(__file__).resolve().parent.parent / "_shared" / "injail"
 TOOL_SHELL = "tool_shell.py"
 # The variables its providers read the run's grant token from: never a command's.
 GRANT_ENV = ("OPENAI_API_KEY", "ANTHROPIC_API_KEY")
+# Its platform extensions it turns on by default (crates/goose/src/agents/platform_extensions:
+# default_enabled), by the names --with-builtin takes.
+DEFAULT_BUILTINS = ("developer", "analyze", "apps", "extensionmanager", "scheduler", "summon",
+                    "tom", "skills")
+# The others the task's "extensions:" line may add: its platform extensions off by default and
+# its bundled MCP servers (crates/goose-mcp).
+MORE_BUILTINS = ("todo", "chatrecall", "summarize", "code_execution", "computercontroller",
+                 "memory", "autovisualiser", "tutorial")
+# Its options a "goose:" line may not give: what Haskap sets for the run.
+REFUSED = ("--provider", "--model", "--with-extension", "--with-streamable-http-extension",
+           "--with-remote-extension", "--with-builtin", "--recipe", "--sub-recipe",
+           "--params", "--text", "-t", "--instructions", "-i", "--resume", "-r", "--profile",
+           "--no-profile", "--output-format", "--max-turns", "--name", "-n", "--path", "-p",
+           "--session-id", "--id", "--interactive", "-s", "--no-session")
+# Its sessions (its sessions.db: every run's conversation, as goose keeps them), in its home
+# across runs: its data folder ($XDG_DATA_HOME/goose) there; its configuration and state stay
+# in the run's scratch.
+DATA = "data"
+
+
+# Returns: The sessions database goose keeps in its home (crates/goose/src/session/
+#   session_manager.rs: <its data dir>/sessions/sessions.db).
+def sessions_db(ctx) -> Path:
+    from harness.entries import homes
+
+    return homes.home(ctx.entry.id) / DATA / "goose" / "sessions" / "sessions.db"
+
+
+# Returns: Rows of its sessions database, read-only (its schema's own columns), or [] when it
+#   has none yet. The database is written in its jail, so it is read as data only.
+def _sessions(ctx, sql: str, args: tuple = ()) -> list[tuple]:
+    import sqlite3
+
+    db = sessions_db(ctx)
+    if not db.is_file():
+        return []
+    con = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=30)
+    try:
+        con.execute("PRAGMA trusted_schema=OFF")
+        return con.execute(sql, args).fetchall()
+    except sqlite3.Error as exc:
+        raise ValueError(f"goose's sessions cannot be read: {exc}") from None
+    finally:
+        con.close()
+
+
+# Returns: (its id, its saved extensions) of the session a "resume:" line names: "last" (its
+#   most recent session, as `goose run --resume` alone picks), else a session's name or id (as
+#   its --name and --session-id find one).
+# Errors: ValueError when it has no such session.
+def resumed_session(ctx, which: str) -> tuple[str, list[dict]]:
+    import json
+
+    if which.lower() == "last":
+        rows = _sessions(ctx, "SELECT id, extension_data FROM sessions WHERE session_type = "
+                              "'user' ORDER BY updated_at DESC, id DESC LIMIT 1")
+    else:
+        rows = _sessions(ctx, "SELECT id, extension_data FROM sessions WHERE id = ? OR name = ?"
+                              " ORDER BY updated_at DESC, id DESC LIMIT 1", (which, which))
+    if not rows:
+        raise ValueError("goose has no session to resume" + ("" if which.lower() == "last"
+                                                             else f" named {which!r}"))
+    sid, data = rows[0]
+    try:
+        saved = (json.loads(data or "{}").get("enabled_extensions.v0") or {}).get(
+            "extensions") or []
+    except (ValueError, AttributeError):
+        raise ValueError(f"goose's session {sid} cannot be read") from None
+    return str(sid), [x for x in saved if isinstance(x, dict)]
+
+
+# Returns: Its extensions the run gives that the resumed session does not already hold (goose
+#   starts the session's own again, and refuses one given twice).
+# Errors: ValueError for a saved extension Haskap did not give it: a program of its own (it
+#   would hold the run's grant) other than Haskap's tools, or a remote server this task's
+#   mcp: lines do not name (its jail reaches only theirs).
+def resume_extensions(saved: list[dict], servers: dict, remote: list[str]) -> tuple[set, set]:
+    names, urls = set(), set()
+    for x in saved:
+        kind, name = str(x.get("type", "")).lower(), str(x.get("name", ""))
+        if kind in ("builtin", "platform", "frontend"):
+            continue
+        if kind == "stdio":
+            ours = servers.get(name)
+            from adapters._shared import ask_tool, web_tool
+
+            own = {web_tool.NAME: web_tool.SCRIPT, ask_tool.NAME: ask_tool.SCRIPT}.get(name)
+            if own is not None and x.get("cmd") == "/usr/bin/python3" and \
+                    list(x.get("args") or []) == ["-I", str(own)]:
+                if ours is not None:
+                    names.add(name)
+                continue
+        elif kind == "streamable_http" and str(x.get("uri", "")) in remote:
+            urls.add(str(x.get("uri")))
+            continue
+        elif kind == "streamable_http":
+            raise ValueError(f"goose's session reaches the MCP server {x.get('uri')}: name it on "
+                             "an mcp: line to resume it")
+        raise ValueError(f"goose's session holds an extension Haskap did not give it ({name}, "
+                         f"{kind}): it is not resumed")
+    return names, urls
+
+
+# Returns: The task's lines its adapter reads (recipe, param, system, extensions) and the rest
+#   of its words, its text: ({key: [values]}, text).
+def read_task(text: str) -> tuple[dict[str, list[str]], str]:
+    import re
+
+    found: dict[str, list[str]] = {}
+    words = []
+    for line in text.splitlines():
+        m = re.match(r"^\s*(recipe|param|system|extensions|goose|mcp|inference|resume|session)"
+                     r"\s*:\s*(.*?)\s*$",
+                     line,
+                     re.IGNORECASE)
+        if m:
+            found.setdefault(m.group(1).lower(), []).append(m.group(2))
+        else:
+            words.append(line)
+    return found, "\n".join(words).strip()
+
+
+# Returns: The GGUF file of the local model the person picked (Haskap's own way of running
+#   local models: a llama.cpp model it installed), for goose's own local inference.
+# Errors: ValueError when the run is not on the local connection or no such model is picked.
+def local_model_file(ctx) -> Path:
+    if ctx.connection != "local":
+        raise ValueError("goose's own local inference runs the person's local model: choose "
+                         "the Local connection")
+    from harness.local_llm import catalogue, server
+
+    _r, m = server.picked()
+    where = catalogue.model_path(m) if m is not None else None
+    if where is None or Path(where).suffix.lower() != ".gguf" or not Path(where).is_file():
+        raise ValueError("goose's own local inference reads a GGUF model: pick a llama.cpp "
+                         "model in Settings, Models (Local)")
+    return Path(where)
+
+
+# Returns: The recipe file the task's recipe: line names, in the working copy.
+# Errors: ValueError for one outside it, missing, or one that starts an MCP server of its own.
+def recipe_file(workspace: Path, name: str) -> Path:
+    import yaml
+
+    root = Path(workspace).resolve()
+    path = (root / name).resolve()
+    if not path.is_relative_to(root) or not path.is_file():
+        raise ValueError(f"{name!r} is not a recipe file of the working copy")
+    try:
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as exc:
+        raise ValueError(f"its recipe {name} cannot be read: {exc}") from None
+    for ext in (doc or {}).get("extensions") or () if isinstance(doc, dict) else ():
+        if isinstance(ext, dict) and str(ext.get("type", "")).lower() in ("stdio", "command"):
+            raise ValueError(f"its recipe {name} starts an MCP server of its own "
+                             f"({ext.get('name', 'a stdio extension')}), which would hold the "
+                             "run's grant: only its built-in and platform extensions are run")
+    return path
 
 
 def _provider(model: str) -> str:
@@ -39,27 +208,121 @@ class _Runner:
 
     def prepare(self, ctx):
         task = ctx.inputs.get("task")
-        if task is None:
+        if task is None and ctx.entry_point.id != "review":
             raise ValueError("goose needs a task")
         program = ctx.install_dir / "goose"
+        if ctx.entry_point.id == "review":
+            return self._review(ctx, program, task)
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
         provider = _provider(ctx.model)
-        argv = [str(program), "run", "--text", Path(task).read_text(encoding="utf-8"),
-                "--no-session", "--no-profile", "--with-builtin", "developer",
+        from adapters._shared import scanner
+
+        found, text = read_task(Path(task).read_text(encoding="utf-8"))
+        more = [x.strip() for line in found.get("extensions", []) for x in line.split(",")
+                if x.strip()]
+        unknown = [x for x in more if x not in MORE_BUILTINS + DEFAULT_BUILTINS]
+        if unknown:
+            raise ValueError(f"goose has no built-in extension {', '.join(unknown)} "
+                             f"({', '.join(MORE_BUILTINS)})")
+        builtins = ",".join(dict.fromkeys((*DEFAULT_BUILTINS, *more)))
+        options = scanner.task_options(ctx, "goose", REFUSED)
+        recipe: list[str] = []
+        if found.get("recipe"):
+            recipe = ["--recipe", str(recipe_file(ctx.workspace, found["recipe"][0]))]
+            for p in found.get("param", []):
+                if "=" not in p:
+                    raise ValueError(f"a param: line is key=value, not {p!r}")
+                recipe += ["--params", p]
+        system = [x for s in found.get("system", []) for x in ("--system", s)]
+        # Haskap's web tools (fetch, and search when the run may search) and its question to
+        # the person, as stdio extensions of its own (adapters/_shared/web_tool.py and
+        # ask_tool.py): each started by goose, its variables in goose's environment (never on
+        # a command line), which its tool shell keeps from every command it runs.
+        from adapters._shared import ask_tool, web_tool
+
+        servers = {**web_tool.servers(ctx), **ask_tool.servers(ctx)}
+        # The person's own remote MCP servers ("mcp: https://..." lines), each reached
+        # through its one way out at exactly its host (LaunchPlan.hosts).
+        remote = [u.strip() for line in found.get("mcp", []) for u in line.split(",")
+                  if u.strip()]
+        from urllib.parse import urlsplit
+
+        hosts = []
+        for url in remote:
+            u = urlsplit(url)
+            if u.scheme != "https" or not u.hostname or any(c.isspace() for c in url):
+                raise ValueError(f"an mcp: line names a server's https address, not {url!r}")
+            hosts.append(u.hostname)
+        # Its session, kept in its home: a new one (a "session:" line names it, its --name),
+        # or the one a "resume:" line names ("last", or a session's name or id), continued
+        # headless as `goose run --resume` continues it, its saved extensions checked first.
+        session: list[str] = []
+        which = (found.get("resume") or [""])[-1].strip()
+        given_names: set = set()
+        given_urls: set = set()
+        if which:
+            if recipe:
+                raise ValueError("a resume: line continues a session; a recipe starts a new one")
+            sid, saved = resumed_session(ctx, which)
+            given_names, given_urls = resume_extensions(saved, servers, remote)
+            session = ["--resume", "--session-id", sid]
+        elif found.get("session"):
+            name = found["session"][-1].strip()
+            if not name or len(name) > 200:
+                raise ValueError("a session: line names its session")
+            session = ["--name", name]
+        haskap_exts = [x for name, s in servers.items() if name not in given_names
+                       for x in ("--with-extension",
+                                 f"{name}:{s['command']} {' '.join(s['args'])}")]
+        remote_exts = [x for url in remote if url not in given_urls
+                       for x in ("--with-streamable-http-extension", url)]
+        asked = ["--text", text] if text or not recipe else []
+        # Its own local inference ("inference: goose", on the Local connection): goose runs the
+        # person's picked GGUF model in its own process (its local provider, the model given by
+        # its path), read-only, instead of asking Haskap's local server.
+        own = [v.strip().lower() for v in found.get("inference", [])]
+        if own and own != ["goose"]:
+            raise ValueError("an inference: line is goose (its own local inference)")
+        model_file = local_model_file(ctx) if own else None
+        if model_file is not None:
+            provider, bare = "local", str(model_file)
+        argv = [str(program), "run", *asked, *recipe, *system,
+                *session, "--no-profile", "--with-builtin", builtins, *haskap_exts,
+                *remote_exts, *options,
                 # (No limit: a number past any run's, as its own default is 1000.)
                 "--max-turns", str(request_bound(ctx) or request_limit.MAX), "--output-format", "json", "--quiet",
                 "--provider", provider, "--model", bare]
         # Started as itself, never through a shell: the launch Haskap makes is the one the
         # kernel's exec check trusts, so the task's own words (which may name a command) are
         # never read as a command to check.
+        env = self.prepare_env(ctx)
+        for s in servers.values():
+            env.update(s["env"])
+        if servers:
+            env["HASKAP_CLIENT_ONLY"] = ",".join(dict.fromkeys(
+                (*env["HASKAP_CLIENT_ONLY"].split(","),
+                 *(k for s in servers.values() for k in s["env"]))))
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
+                          ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent,
+                              *((model_file,) if model_file is not None else ())),
+                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
+                              sessions_db(ctx).parents[2]),
+                          hosts=tuple(dict.fromkeys(hosts)))
+
+    # Returns: Its environment: its folders in the run's scratch, its provider at Haskap's
+    #   proxy on the grant, its shell Haskap's tool shell, telemetry and keyring off.
+    def prepare_env(self, ctx) -> dict:
         s = ctx.scratch
-        for d in ("config", "data", "state", "cache"):
+        for d in ("config", "state", "cache"):
             (s / d).mkdir(parents=True, exist_ok=True)
+        data = sessions_db(ctx).parents[2]
+        data.mkdir(parents=True, exist_ok=True)
         base = model_env.base_url(ctx)
         env = {
             "HOME": str(s), "TMPDIR": str(s), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "XDG_CONFIG_HOME": str(s / "config"),
-            "XDG_DATA_HOME": str(s / "data"), "XDG_STATE_HOME": str(s / "state"),
+            # Its data folder (its sessions) in its home, kept across runs.
+            "XDG_DATA_HOME": str(data), "XDG_STATE_HOME": str(s / "state"),
             "XDG_CACHE_HOME": str(s / "cache"),
             "GOOSE_MODE": "auto", "GOOSE_TELEMETRY_OFF": "1", "GOOSE_DISABLE_KEYRING": "1",
             "GOOSE_CLI_SHOW_THINKING": "false",
@@ -74,16 +337,53 @@ class _Runner:
             "GOOSE_SHELL": str(SHARED / TOOL_SHELL),
             "HASKAP_CLIENT_ONLY": ",".join(GRANT_ENV),
         }
+        return env
+
+    # Returns: The launch of `goose review` on the working copy's change (the task's "range:"
+    #   line, else its uncommitted changes), its words its instructions, its report kept.
+    def _review(self, ctx, program, task):
+        import re
+
+        from adapters._shared import scanner
+
+        if not (ctx.workspace / ".git").exists():
+            raise ValueError("goose review reads the working copy's git repository: it has none")
+        text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+        m = re.search(r"^\s*range:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
+        words = "\n".join(line for line in text.splitlines()
+                          if not re.match(r"^\s*(range|goose)\s*:", line, re.IGNORECASE)).strip()
+        options = scanner.task_options(ctx, "goose", ("--provider", "--model",
+                                                      "--override-model", "--prompt"))
+        bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
+        inner = [str(program), "review", *([m.group(1)] if m else []),
+                 "--provider", _provider(ctx.model), "--model", bare,
+                 *(["--instructions", words] if words else []), *options]
+        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_REVIEW"', "sh", *inner]
+        plan = self.prepare_env(ctx)
+        env = {**plan, "HASKAP_REVIEW": str(ctx.outputs_dir / "review.md")}
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
-                          ro=(ctx.install_dir, SHARED),
-                          rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
+                          ro=(ctx.install_dir, SHARED, ctx.workspace),
+                          rw=(ctx.outputs_dir, ctx.scratch, sessions_db(ctx).parents[2]))
 
     def interpret(self, ctx, returncode, outputs, problems):
+        said = ""
+        if ctx.entry_point.id != "review":
+            # Its session of this run (in the working copy it ran in), for a later
+            # "resume:" line.
+            try:
+                rows = _sessions(ctx, "SELECT id, name FROM sessions WHERE working_dir = ? "
+                                      "ORDER BY updated_at DESC, id DESC LIMIT 1",
+                                 (str(ctx.workspace),))
+            except ValueError:
+                rows = []
+            if rows:
+                said = (f" Its session {rows[0][0]} ({rows[0][1]}) is kept: a task's "
+                        f'"resume: {rows[0][0]}" line continues it.')
         if returncode == 0 and not problems:
             return Outcome(status="completed", outputs=outputs,
-                           detail="goose finished its task.")
+                           detail="goose finished its task." + said)
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"goose exited with status {returncode}.")
+                       detail=f"goose exited with status {returncode}." + said)
 
 
 RUNNER = _Runner()

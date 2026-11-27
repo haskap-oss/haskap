@@ -45,7 +45,8 @@ TASK = {"title": "Fix the login bug", "goal": "Users can log in again",
                  {"entry": "gitleaks", "entry_point": "scan", "does": "check for secrets",
                   "uses": [1]}],
         "alternatives": [{"summary": "Let mini-swe-agent fix it", "tradeoff": "smaller",
-                          "plan": [{"entry": "mini-swe-agent", "does": "fix it"}]}]}
+                          "plan": [{"entry": "mini-swe-agent", "entry_point": "solve",
+                                    "does": "fix it"}]}]}
 
 
 # A host session that follows a script of turns; each turn is a list of steps: ("call",

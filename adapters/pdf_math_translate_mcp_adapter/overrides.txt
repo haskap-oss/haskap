@@ -1,0 +1,6 @@
+# adapters/pdf_math_translate_mcp_adapter/overrides.txt (a copy of the PDFMathTranslate entry's)
+# Purpose: opencv-python left out: RapidOCR (a babeldoc dependency) declares it, but it
+#   installs the same cv2 module as the opencv-python-headless PDFMathTranslate itself
+#   declares, so with both one overwrites the other's files; the headless build is kept.
+# Used by: requirements.in's compile command.
+opencv-python ; sys_platform == "never"

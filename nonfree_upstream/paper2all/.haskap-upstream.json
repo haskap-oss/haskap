@@ -1,0 +1,18 @@
+{
+  "kind": "vendor-terms",
+  "repo": "https://raw.githubusercontent.com/github/choosealicense.com/c2a822fb9f7fdc045b5e5364213a797fe07d4cbd/no-permission.md",
+  "commit": "",
+  "tag": "2026-07-10",
+  "licence": "LicenseRef-No-Licence",
+  "imported": "2026-11-27",
+  "terms": {
+    "url": "https://raw.githubusercontent.com/github/choosealicense.com/c2a822fb9f7fdc045b5e5364213a797fe07d4cbd/no-permission.md",
+    "extract": {
+      "whole": true
+    },
+    "file": "TERMS.txt",
+    "sha256": "27590aa84038ff7b4430e5af950023a77057e4183d77f2194f730a9c9da3d7bb",
+    "date": "2026-07-10"
+  },
+  "tree_sha256": "c10bbf3a099172e7661e80a47492fe24bac41af5b18685cfab17d447dac40b61"
+}

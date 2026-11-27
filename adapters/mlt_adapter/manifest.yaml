@@ -46,7 +46,7 @@ source:
 install:
   method: none
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills: []
   brief: brief.md
   container_tools:
@@ -91,11 +91,29 @@ sandbox:
     - ref: docker.io/mltframework/melt
       digest: "sha256:37c16601f0870721d778fb3e0e24a507577fb15879097610bd8345ed7a5dd55d"
       tag: v7.42.0
+      # MLT publishes this image for Linux x86-64 only. On Linux arm64 Haskap assembles one in
+      # its place (harness.runtime.deb_image), kept under this digest so the tools above run
+      # on it unchanged: Debian's pinned multi-arch base image (debian:sid-20261123-slim, its
+      # index by digest, its arm64 manifest) and, over it, Debian's own arm64 build of this
+      # release (melt and libmlt7 7.42.0-1), its FFmpeg, frei0r, Xvfb, dumb-init, the LADSPA
+      # and VST plugins and fonts the MLT image carries, with everything they depend on (427
+      # packages, 251 MB), each from snapshot.debian.org at the one snapshot 20261122T203011Z,
+      # its sha256 and size those of the suite's package index, whose own sha256 is the one
+      # the snapshot's signed InRelease gives (checked against Debian's archive keyring); no
+      # maintainer script runs (their update-alternatives links are in the lock), and melt,
+      # ffmpeg and ffprobe are linked at /usr/local/bin, where MLT's image has them. Written
+      # by scripts/lock_debian_image.py.
+      assembled:
+        linux-arm64: adapters/mlt_adapter/debian-arm64.json
 compute:
   local: true
   machine: true
-  # Its image is a Linux x86-64 build.
-  platforms: [linux-x64]
+  # MLT publishes its image for Linux x86-64 only: the v7.42.0 index (the digest above) holds an
+  # amd64 image and its attestation, and no tag of mltframework/melt has an arm64 one (checked
+  # 2026-11-26); on Linux arm64 its image is the one Haskap assembles from Debian's build of
+  # the same release (sandbox.engine_images assembled). Not a Mac: Haskap's container engine
+  # is not given there.
+  platforms: [linux-x64, linux-arm64]
   gpu: none
   memory_mb: 4096
 controls:
@@ -111,15 +129,6 @@ risk:
   reasons:
     - Its host runs `melt`, `ffmpeg` and `ffprobe`, which Haskap's container engine runs on MLT's pinned image; each command is checked first, in its host and in the container.
     - Its containers have no network and see only the run's own working places.
-exceptions:
-  - {connection: api_key, compute: [machine], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
-  - {connection: openrouter, compute: [machine], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
-  - {connection: local, compute: [machine], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
-  - {connection: claude_sub, compute: [machine], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
-  - {connection: chatgpt_sub, compute: [machine], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
-  - {connection: kimi_sub, compute: [machine], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
-  - {connection: glm_sub, compute: [machine], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
-  - {connection: copilot_sub, compute: [machine], reason: "melt runs on its pinned image through Haskap's container engine, which is given only on this computer, not on a machine."}
 tests:
   offline: [tests/entries/test_mlt_pack.py]
   live: [claude_sub, chatgpt_sub]

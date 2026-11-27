@@ -1,0 +1,7 @@
+# adapters/videolingo_adapter/overrides.txt
+# Purpose: sphn (Demucs' audio reading and writing, a Rust extension) publishes no aarch64 wheel
+#   for Linux, only its source: kept out of the arm64 wheel lock and built at install there
+#   instead (sphn-builds.txt, the sphn environment of the manifest); on x86-64 its own wheel
+#   is in the lock as Demucs asks for it.
+# Used by: requirements.in's compile commands (--overrides overrides.txt).
+sphn ; platform_machine != 'aarch64'

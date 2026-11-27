@@ -1,0 +1,19 @@
+# adapters/pynguin_adapter/envs/fandango.in
+# Purpose: Pynguin's fandango-faker extra (its grammar-based input generation: Fandango and
+#   Faker), as a layer over its main environment (install.environments "fandango", layered:
+#   each finds the other's packages, the main one's first), compiled into fandango.lock with
+#   the main lockfile as its constraints, so a package both hold is the main one's version,
+#   then the packages the main lockfile pins removed:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-16 \
+#       -c ../requirements.lock --overrides fandango-overrides.txt fandango.in -o fandango.lock
+#   Its three dependencies published only as source (fandango-overrides.txt keeps them out)
+#   are built at install (fandango.builds); so the layer is installed on Linux only, where
+#   Haskap builds in bubblewrap's sandbox (install.environments' platforms).
+# Used by: maintainers, when a pin moves.
+# The extra's own two (pynguin 0.48.0's bounds: faker ^37.3.0, fandango-fuzzer ^0.8.2).
+faker>=37.3.0,<38
+fandango-fuzzer>=0.8.2,<0.9.0
+# py010parser's own requirements (it is built from source, so the overrides drop them).
+six>=1.10.0,<2.0.0
+regex>=2019.0.0

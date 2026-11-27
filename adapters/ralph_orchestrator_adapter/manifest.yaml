@@ -67,6 +67,9 @@ entry_points:
       # The change as a diff file (or a folder of .diff/.patch files). Without it, the
       # working copy's uncommitted changes, else its last commit.
       - {name: diff, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: diff
     outputs:
       - {name: report, kind: report, glob: report.md}
       # {"verdict": "accept|revise|reject", "summary", "findings": [...], "reviewers": [...]}
@@ -99,8 +102,11 @@ entry_points:
       Ralph's own code-assist hats, run unmodified, all use one backend, so a second
       connection would have no hat to serve.
 # The agents it starts: the plan's own client on a plan, else the one whose protocol the
-# run's model speaks.
-agents: [claude-code, codex]
+# run's model speaks, else OpenCode (each provider's own protocol); on a machine on the Claude
+# plan, OpenCode re-hosted on the plan (Claude Code's own sign-in never leaves this computer);
+# or the one the task names ("agent: pi"; "agent: copilot", GitHub Copilot CLI on its own
+# copilot backend; "agent: roo", Roo Code CLI on its own roo backend).
+agents: [claude-code, codex, opencode, pi, gemini-cli, copilot-cli, roo-cli]
 models:
   # Its agents' protocols: Claude Code's Messages, or Codex's Responses API on a connection
   # that serves them (adapters/_shared/host_agents.py chooses).
@@ -126,6 +132,10 @@ models:
 network:
   models: proxy-only
   search: none
+  # A hosted Claude Code's project MCP servers by https off this computer (the working copy's
+  # .mcp.json): exactly their hosts, port 443, through its one way out, recorded with the run
+  # (host_agents.Hosted.hosts).
+  input_hosts: true
 sandbox:
   # The build writes the working copy; the review binds it read-only itself (its runner),
   # and its reviewers write their findings in the run's scratch.
@@ -151,7 +161,7 @@ risk:
   tier: R0
   reasons:
     - Its review reads the working copy read-only and writes only its report and verdict; every command its reviewers run passes Haskap's check.
-    - Its build changes the working copy through Claude Code or Codex, each with its own adapter's controls; every command they run passes Haskap's check, and the change is Haskap's checks' candidate.
+    - Its build changes the working copy through Claude Code, Codex or OpenCode, each with its own adapter's controls; every command they run passes Haskap's check, and the change is Haskap's checks' candidate.
 # The model requests recommended for one run (harness.runtime.request_limit): the person may
 # choose another number, or no limit. One reviewer's, coordinator's or builder's turn of Claude Code (--max-turns).
 limits:
@@ -170,15 +180,6 @@ usage:
      measured: "Claude Code's own count of its turns, one model request each: its code-assist hats (planner 3, builder 3, critic 7, finalizer 3) on scripts/live_entry.py's sandbox test, 2026-11-15"}
   - {entry_point: review, model: chatgpt/gpt-6-luna, requests: [15, 15], runs: 1,
      measured: "the proxy's log: 1 live check (scripts/live_entry.py), 2026-11-15"}
-# The one cell it does not support, on purpose (tests/entries/test_contract.py): its
-# Claude Code agents on the Claude plan, as Claude Code's own.
-exceptions:
-  - connection: claude_sub
-    compute: [machine]
-    reason: >-
-      Claude Code on the Claude plan uses Claude Code's own sign-in, and the plan's
-      rules let only that program on this computer hold it, so it never goes to a
-      machine. Use the Claude plan here, or another connection on a machine.
 # Its own steps. Review: the hat collection this adapter writes (runner.py: config, LENSES)
 # run by Ralph's event loop (`ralph run`), one hat at a time: each reviewer is triggered by
 # the one before and works on its own, then the coordinator weighs their verdicts; at most
@@ -294,8 +295,14 @@ signals:
 # A note while it runs and a step's spending cap cannot reach its agents on the Claude plan
 # (harness.entries.injection, harness.host.modifiers).
 injection:
-  exceptions:
-    - connection: claude_sub
-      reason: >-
-        On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy,
-        and a note through their hooks is not delivered or tested yet.
+  inside:
+    # On the Claude plan its Claude Code agents use their own sign-in, not Haskap's proxy: a
+    # note reaches them with the answer of their next command's check (their PreToolUse hook
+    # gives it to the model, adapters/_shared/host_agents.py HASKAP_HOOK_NOTES).
+    - id: before-command
+      at: hook
+      event: PreToolUse
+      tools: [Bash]
+      step: builder
+      label: Before its agent's next command
+      carries: [note]

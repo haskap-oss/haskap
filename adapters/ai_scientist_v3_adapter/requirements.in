@@ -5,7 +5,9 @@
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-19 \
 #     requirements.in -o requirements.lock
 #   Everything as it was on PyPI the day after its pinned commit (2026-10-18). Every package's
-#   licence is open source (THIRD_PARTY_NOTICES.md lists them).
+#   licence is open source (THIRD_PARTY_NOTICES.md lists them). Below them, its reviewer's
+#   (src/aireview.py, a PEP 723 script `uv run --script` runs: the review phase and `agsci
+#   review`), as its script header declares them.
 # Used by: maintainers, when the pin moves. The project itself is run from
 #   catalog_upstream/ai-scientist-v3 (source_use: path).
 pandas
@@ -19,4 +21,11 @@ fastapi>=0.128.8,<1.0
 uvicorn>=0.39.0,<1.0
 pypdf>=5,<6
 scholarly==1.7.11
+# Held below 2: scholarly 1.7.11 imports bibtexparser.bibdatabase, which bibtexparser 2 (stable
+# since 2026-09) removed (container/image-requirements.in says the same for its image).
+bibtexparser<2
 httpx>=0.27,<0.28
+backoff>=2.2,<3
+openai>=2,<3
+pymupdf>=1.26,<2
+pymupdf4llm>=0.2,<1

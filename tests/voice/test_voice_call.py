@@ -402,36 +402,45 @@ def test_a_question_on_a_call_is_a_step_waiting_for_the_persons_yes(tmp_path, mo
     c = _start(tmp_path, cid, op)
     c.route("Start the run.", spoken=True)
 
-    def step(tool):
-        acts = [a for t in planner.get(cid, root=tmp_path)["activity"]["turns"]
-                for a in t["actions"] if a["tool"] == tool]
-        return acts[-1]
+    # The last ``tool`` action of the conversation, once its state is ``state`` (the call records
+    # them on its own thread: waited for, up to 15 s).
+    def step(tool, state=None):
+        import time
 
-    ask = step("ask_person")
+        deadline = time.monotonic() + 15
+        while True:
+            acts = [a for t in planner.get(cid, root=tmp_path)["activity"]["turns"]
+                    for a in t["actions"] if a["tool"] == tool]
+            if acts and (state is None or acts[-1]["state"] == state) \
+                    or time.monotonic() > deadline:
+                return acts[-1]
+            time.sleep(0.05)
+
+    ask = step("ask_person", "waiting")
     assert (ask["kind"], ask["state"], ask["target"]) == ("ask_yes", "waiting",
                                                          "Start the plan's run")
     req = c.view()["call"]["requests"][0]
     assert req["what"] == "Start the plan's run"
     assert c.decide(req["id"], False)[0] == 200
-    ask = step("ask_person")
+    ask = step("ask_person", "done")
     assert (ask["state"], ask["meta"]) == ("done", "you said not now")
     # An action said back (Haskap's ask_to_do, or said by voice): waiting until No.
     c._propose({"ok": True, "say": "I'll merge pull request #12. Shall I?",
                 "do": {"route": "merge", "run_id": "run-1"}}, speak=False)
     v = c.view()["call"]
     assert v["confirm"]["what"] == "Merge pull request #12"
-    said = step("ask_to_do")
+    said = step("ask_to_do", "waiting")
     assert (said["state"], said["target"], said["who"]) == ("waiting", "Merge pull request #12",
                                                            "haskap")
     c._confirmed(v["confirm"]["id"], False)
-    said = step("ask_to_do")
+    said = step("ask_to_do", "done")
     assert (said["state"], said["meta"]) == ("done", "you said no")
     assert c.view()["call"]["confirm"] is None
     # Left open when the call ends: not answered.
     c._propose({"ok": True, "say": "I'll pause “Tests” when the step running now ends. Shall I?",
                 "do": {"route": "pause", "run_id": "run-1"}}, speak=False)
     c.leave()
-    left = step("ask_to_do")
+    left = step("ask_to_do", "stopped")
     assert (left["state"], left["meta"]) == ("stopped", "the call ended")
 
 

@@ -1,9 +1,10 @@
 # tests/entries/test_scientific_skills.py
 # Purpose: Checks the Scientific Skills pack (K-Dense's scientific-agent-skills, 174 of 177 kept: the three with licences that are not free are not imported):
-#   155 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services on
-#   the person's connected accounts), each left out for its stated reason (a licence that is
-#   not open source, a tool outside Python, a package published only as source, a web app or
-#   a desktop app), every offered skill's licence open; its scientific Python hash-locked from wheels with PyTorch the CPU-only build and no
+#   all 174 offered (its OpenRouter, OpenAI and Anthropic calls through the proxy, its services
+#   on the person's connected accounts, its project images on the container daemon, its JVM,
+#   Node and command-line tools pinned, autoskill's local servers on this computer reached
+#   from its host's jail), every offered
+#   skill's licence open; its scientific Python hash-locked from wheels with PyTorch the CPU-only build and no
 #   CUDA; its public databases through the public-web way out; and, where it is installed, the
 #   real jail: every module the offered skills' scripts import loads from the pinned
 #   environment (but the clients of services that need a key, and one for a model's
@@ -22,6 +23,7 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -61,7 +63,15 @@ SERVICE_ENVS = {"adaptyv": ("adaptyv", "adaptyv"), "alphagenome": ("alphagenome"
                 "pytdc": ("pytdc", "tdc"), "scvelo": ("velocity", "scvelo"),
                 "scvi-tools": ("scvi", "scvi"), "tellurium": ("tellurium", "tellurium"),
                 "torchdrug": ("torchdrug", "torchdrug"), "vaex": ("vaex", "vaex"),
-                "datalad": ("datalad", "datalad"), "timesfm-forecasting": ("timesfm", "timesfm")}
+                "datalad": ("datalad", "datalad"), "timesfm-forecasting": ("timesfm", "timesfm"),
+                # Offered since: each on its own environment (envs/<name>.in).
+                "mageck": ("mageck", "mageck"), "pathml": ("pathml", "pathml"),
+                "pufferlib": ("pufferlib", "pufferlib"),
+                "omero-integration": ("omero", "omero.gateway"),
+                "tiledbvcf": ("tiledb", "tiledb.cloud"),
+                "diffdock": ("diffdock", "torch_geometric"),
+                "latchbio-integration": ("latch", "latch"), "nextflow": ("nfcore", "nf_core"),
+                "autoskill": ("autoskill", "sentence_transformers")}
 # Its layer of optional plugins over the main environment, and modules the main python3 then
 # imports from it.
 EXTRAS = ("qiskit_ibm_runtime", "qiskit_algorithms", "qiskit_machine_learning", "qiskit_nature",
@@ -87,7 +97,7 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
     # Every skill but the three not free is kept; those not offered are each named in its
     # manifest with the reason. The three not free are not on disk at all.
-    assert len(kept) == 174 and len(offered) == 155 and offered <= kept
+    assert len(kept) == 174 and offered == kept
     assert not kept & {"rowan", "what-if-oracle", "deepspot-m"}
     header = (e.adapter_dir / "manifest.yaml").read_text()
     for name in kept - offered:
@@ -100,18 +110,18 @@ def test_every_account_free_skill_is_offered_and_each_left_out_says_why():
     # spend or order act in the world.
     from harness.entries import accounts
 
-    assert set(m.accounts) <= set(accounts.ACCOUNTS) and len(m.accounts) == 16
+    assert set(m.accounts) <= set(accounts.ACCOUNTS) and len(m.accounts) == 24
     risk = {s.name: s.risk for s in m.pack.skills}
     for name in ("adaptyv", "benchling-integration", "esm", "pyzotero", "alphagenome",
                  "hugging-science", "transformers", "arbor", "hypogenic", "optimize-for-gpu"):
         assert name in offered, name
     assert {n for n, r in risk.items() if r == "R3"} == {"adaptyv", "modal",
-                                                       "dnanexus-integration", "tamarind"}
+                                                       "dnanexus-integration", "tamarind",
+                                                       "latchbio-integration"}
     assert m.pack.tools["uv"] == "uv/uv" and m.compute.gpu == "optional"
     # Nothing from a package index while it runs: its packages are installed with it.
     assert {m.pack.env[k] for k in ("UV_OFFLINE", "UV_NO_INDEX", "PIP_NO_INDEX")} == {"1"}
-    for gone in ("rowan", "what-if-oracle", "deepspot-m", "nextflow", "pathml", "pufferlib",
-                 "tiledbvcf"):
+    for gone in ("rowan", "what-if-oracle", "deepspot-m"):
         assert gone not in offered and f" {gone}" in header, gone
     # Every offered skill's own licence (its front matter) is an open one.
     for s in m.pack.skills:
@@ -143,13 +153,18 @@ def test_its_environment_is_hash_locked_wheels_with_cpu_torch():
 def test_its_service_sdks_are_hash_locked_environments_installed_with_it():
     e = _entry()
     envs = e.manifest.install.environments
-    assert {name for name, _mod in SERVICE_ENVS.values()} | {"extras"} == set(envs)
+    # extras: a layer of the main environment; diffdock-cuda: DiffDock's ESMFold path on an
+    # NVIDIA GPU (tests/entries/test_cuda_toolchain.py).
+    assert {name for name, _mod in SERVICE_ENVS.values()} | {"extras", "diffdock-cuda"} \
+        == set(envs)
     assert envs["extras"].layered and not any(e.layered for n, e in envs.items()
                                               if n != "extras")
     for name, env in envs.items():
         text = (e.adapter_dir / env.lockfile).read_text()
         pins = [ln for ln in text.splitlines() if ln and not ln[0].isspace() and ln[0] != "#"]
         assert pins and all(("==" in ln or " @ https://download-r2.pytorch.org/whl/cpu/" in ln
+                             or (name == "diffdock-cuda"
+                                 and " @ https://download-r2.pytorch.org/whl/cu117/" in ln)
                              or " @ https://data.pyg.org/whl/" in ln)
                             and ln.rstrip().endswith("\\") for ln in pins), name
         assert "--hash=sha256:" in text, name
@@ -184,12 +199,20 @@ def test_its_skills_model_weights_are_pinned_and_installed():
             d = data[f"models/{name}/{f}"]
             assert d.url == f"https://huggingface.co/google/{name}/resolve/{rev}/{f}"
             assert d.size and len(d.sha256) == 64
+    # autoskill's embedding model, at its repository's commit.
+    rev = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
+    for f in ("model.safetensors", "modules.json", "1_Pooling/config.json", "tokenizer.json"):
+        d = data[f"models/all-MiniLM-L6-v2/{f}"]
+        assert d.url == ("https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/"
+                         f"resolve/{rev}/{f}") and d.size and len(d.sha256) == 64
     brief = (e.adapter_dir / e.manifest.pack.brief).read_text()
     assert "{install}/models/timesfm-2.5-200m-pytorch" in brief
+    assert "{install}/models/all-MiniLM-L6-v2" in brief
     inst = install.installed(e)
     if inst is not None:
         for to, d in data.items():
-            assert (inst / to).stat().st_size == d.size, to
+            if d.unpack == "file":
+                assert (inst / to).stat().st_size == d.size, to
 
 
 def _ready() -> bool:
@@ -226,16 +249,28 @@ def _imports() -> set[str]:
     return found - NOT_INSTALLED - {"__future__"}
 
 
+# Returns: The relay browser the broker gives the pack's host for launch ``req`` (the pack's
+#   browser need), started, its record and downloads in ``run``; the caller closes it.
+def _pack_browser(b: broker.Broker, req: dict, run: Path):
+    req["browser"] = {"record": str(run / "browser.jsonl"),
+                      "downloads": str(run / "browser-downloads")}
+    (run / "browser-downloads").mkdir(parents=True, exist_ok=True)
+    browser = b.browser_for(req)
+    assert browser is not None, "the pack's host was not given its browser"
+    return browser.start()
+
+
 # Runs ``code`` with the pack's Python in its host's real jail (offline), in ``ws``.
 def _jailed_python(tmp_path: Path, code: str, timeout: int = 900, ro: tuple = ()):
     import socket
+    import tempfile
 
     from harness.runtime.run_env import subprocess_env
 
-    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    run = tmp_path / "run"
+    ptmp = Path(tempfile.mkdtemp(prefix="hxsp-", dir="/tmp"))
     ws = run / "ws"
     ws.mkdir(parents=True, exist_ok=True)
-    ptmp.mkdir()
     (ws / "probe.py").write_text(code)
     relay = socket.socket(socket.AF_UNIX)
     relay.bind(str(ptmp / "relay.sock"))
@@ -244,12 +279,17 @@ def _jailed_python(tmp_path: Path, code: str, timeout: int = 900, ro: tuple = ()
            "plan": {"argv": ["/bin/sh", "-c", "python3 probe.py"],
                     "env": {"HOME": str(ws), "TMPDIR": str(ws)},
                     "chdir": str(ws), "ro": [str(p) for p in ro], "rw": [str(ws)]}}
-    cmd, env, tok = b.command(req)
+    browser = _pack_browser(b, req, run)
     try:
+        cmd, env, tok = b.command(req, browser=browser)
         return subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
                               capture_output=True, text=True, timeout=timeout, check=False)
     finally:
+        browser.close()
         relay.close()
+        import shutil
+
+        shutil.rmtree(ptmp, ignore_errors=True)
 
 
 @pytest.mark.skipif(not _ready(), reason="Scientific Skills is not installed, or no sandbox")
@@ -343,11 +383,13 @@ def test_its_public_databases_are_read_through_the_public_web_way_out(tmp_path, 
            "plan": {"argv": ["/bin/sh", "-c", "python3 probe.py"],
                     "env": {"HOME": str(ws), "REQUESTS_CA_BUNDLE": str(ws / "ca.pem")},
                     "chdir": str(ws), "ro": [], "rw": [str(ws)]}}
+    browser = _pack_browser(b, req, run)
     try:
-        cmd, env, tok = b.command(req)
+        cmd, env, tok = b.command(req, browser=browser)
         proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
                               capture_output=True, text=True, timeout=180, check=False)
     finally:
+        browser.close()
         gate.close()
         site.close()
         import shutil
@@ -389,3 +431,554 @@ def test_a_connected_account_and_its_service_environments_reach_its_jail(tmp_pat
         assert f"{name} ok" in proc.stdout, proc.stdout
     for mod in EXTRAS:
         assert f"extra {mod} ok" in proc.stdout, proc.stdout
+
+
+# The programs the skills offered since run are pinned by sha256 from their projects' own
+# releases (the JDK, Nextflow and nf-test, pz, Node with Pi's lock, bcftools built from its
+# archive on Zig and Make, OMERO.java), given to its host on its PATH; their containers run
+# on Haskap's container daemon, and paperzilla's sign-in is its own account folder.
+def test_the_programs_its_later_skills_run_are_pinned():
+    m = _entry().manifest
+    extra = {d.to: d for d in m.install.extra["linux-x64"]}
+    for to, start in (("jdk", "https://github.com/adoptium/temurin17-binaries/"),
+                      ("nextflow/nextflow", "https://github.com/nextflow-io/nextflow/releases/"),
+                      ("nf-test", "https://github.com/askimed/nf-test/releases/"),
+                      ("pz", "https://github.com/paperzilla-ai/pz/releases/"),
+                      ("node", "https://nodejs.org/dist/v24.21.0/"),
+                      ("bcftools-src", "https://github.com/samtools/bcftools/releases/"),
+                      ("omero-java", "https://downloads.openmicroscopy.org/omero/5.6.18/"),
+                      ("make", "https://archive.ubuntu.com/ubuntu/pool/main/m/make-dfsg/")):
+        d = extra[to]
+        assert d.url.startswith(start) and len(d.sha256) == 64 and d.size, to
+    assert extra["bcftools-src"].unpack == "tar.bz2"
+    builds = {b.name: b for b in m.install.builds["linux-x64"]}
+    bcf = builds["bcftools 1.24"]
+    assert {"MPICH 4.3.2", "FFTW 3.3.10", "RELION 5.0.1"} <= set(builds)
+    assert "relion/bin/relion_refine_mpi" in builds["RELION 5.0.1"].makes
+    assert bcf.source == "bcftools-src" and bcf.toolchains == ("zig",) \
+        and bcf.path == ("make/usr/bin",) and "bcftools/bin/bcftools" in bcf.makes
+    assert m.install.node_packages == "node-packages/package-lock.json"
+    lock = (_entry().adapter_dir / m.install.node_packages).read_text()
+    assert '"node_modules/@earendil-works/pi-coding-agent"' in lock and '"integrity"' in lock
+    t = m.pack.tools
+    assert t["java"] == "jdk/bin/java" and t["nextflow"] == "nextflow/nextflow"
+    assert t["pz"] == "pz/pz" and t["bcftools"] == "bcftools/bin/bcftools"
+    assert t["pi"].startswith("node-packages/node_modules/@earendil-works/pi-coding-agent/")
+    assert m.pack.env["JAVA_HOME"] == "{install}/jdk"
+    envs = m.install.environments
+    assert envs["pathml"].build_path == ("jdk/bin",) and envs["mageck"].build_path == (
+        "make/usr/bin",)
+    assert "container-daemon" in m.sandbox.optional_needs and "container-daemon" not in m.sandbox.needs
+    assert m.pack.account is not None and m.pack.account.vendor == "Paperzilla"
+    assert "PZ_TOKENS_PATH" in m.pack.account.env
+    brief = (_entry().adapter_dir / m.pack.brief).read_text()
+    assert "quay.io/qiime2/qiime2:2026.7@sha256:" in brief and "cellprofiler/cellprofiler:4.2.8" \
+        in brief and "tiledbvcf-py:0.40.3@sha256:" in brief
+    data = {d.to for d in m.install.data}
+    assert {"diffdock", "models/diffdock/v1.1",
+            "models/torch/hub/checkpoints/esm2_t33_650M_UR50D.pt"} <= data
+
+
+# The real jail, offline: the programs the later skills run start from its host's PATH (the
+# JDK, Nextflow, nf-test, pz, bcftools, Pi on Node), MAGeCK's RRA is built beside it, and
+# pathml's Java bridge starts the pinned JVM.
+@pytest.mark.skipif(not _ready(), reason="Scientific Skills is not installed, or no sandbox")
+def test_its_later_skills_programs_run_in_its_jail(tmp_path):
+    inst = install.installed(_entry())
+    code = f'''
+import json, os, subprocess
+def run(*argv, env=None):
+    r = subprocess.run(list(argv), capture_output=True, text=True, timeout=600,
+                       env={{**os.environ, **(env or {{}})}})
+    return (r.returncode, (r.stdout + r.stderr)[-400:])
+home = os.getcwd()
+out = {{
+    "java": run("java", "-version"),
+    "nextflow": run("nextflow", "-version", env={{"NXF_HOME": home + "/.nextflow",
+                                               "NXF_OFFLINE": "true"}}),
+    "nf-test": run("nf-test", "version", env={{"NXF_HOME": home + "/.nextflow"}}),
+    "pz": run("pz", "--version"),
+    "bcftools": run("bcftools", "--version"),
+    "pi": run("pi", "--version"),
+    "mageck": run("{inst}/envs/mageck/bin/mageck", "--version"),
+    "relion": run("relion_refine_mpi", "--version"),
+    "mpirun": run("mpirun", "-np", "2", "true"),
+    "puffer": run("{inst}/envs/pufferlib/bin/python", "-c", "import pufferlib.pufferl"),
+    "rra": run("test", "-x", "{inst}/envs/mageck/bin/RRA"),
+    "pathml": run("{inst}/envs/pathml/bin/python", "-c",
+                  "import javabridge, bioformats, pathml; "
+                  "javabridge.start_vm(class_path=bioformats.JARS, run_headless=True); "
+                  "print('jvm', javabridge.get_env().get_version()); javabridge.kill_vm()"),
+}}
+print(json.dumps(out))
+'''
+    proc = _jailed_python(tmp_path, code)
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    import json
+
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    bad = {k: v for k, v in out.items() if v[0] != 0}
+    assert bad == {}, bad
+    assert "17.0.21" in out["java"][1] and "26.04.6" in out["nextflow"][1]
+    assert "0.7.1" in out["pz"][1] and "bcftools 1.24" in out["bcftools"][1]
+    assert "0.99.2" in out["pi"][1] and "0.5.9.5" in out["mageck"][1]
+    assert "5.0.1" in out["relion"][1]
+
+
+# autoskill in its host's real jail, as a run gives it: the person's own Screenpipe (3030) and
+# LM Studio (1234) on this computer (stand-ins here), each reached from the jail's loopback
+# through the way out (network.local_ports: the listener in the jail, the gate allowing only
+# those ports); its own environment and pinned embedding model, nothing downloaded; a draft
+# proposed for the workflow it finds twice.
+@pytest.mark.skipif(not _ready(), reason="Scientific Skills is not installed, or no sandbox")
+def test_autoskill_reads_the_persons_local_servers_from_its_jail(tmp_path):
+    import http.server
+    import json
+    import shutil
+    import socket
+    import tempfile
+    import threading
+
+    from harness.entries import way_out
+    from harness.entries import run as entry_run
+
+    for port in (3030, 1234):
+        try:
+            probe = socket.socket()
+            probe.bind(("127.0.0.1", port))
+            probe.close()
+        except OSError:
+            pytest.skip(f"port {port} is in use here")
+    seen: list[str] = []
+    base = 1_790_000_000
+    rows = [{"type": "OCR", "content": {
+        "timestamp": __import__("datetime").datetime.fromtimestamp(
+            base + t, __import__("datetime").timezone.utc).isoformat(),
+        "app_name": "ImageJ", "window_name": "Stack: cells.tif", "text": "Analyze Particles"}}
+        for t in (0, 360, 3600, 3960)]
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, body: dict):
+            data = json.dumps(body).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self):
+            seen.append(f"{self.server.server_port} GET {self.path.split('?')[0]} "
+                        f"{self.headers.get('Authorization')}")
+            self._send({"data": rows, "pagination": {"total": len(rows), "offset": 0}})
+
+        def do_POST(self):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            seen.append(f"{self.server.server_port} POST {self.path}")
+            answer = json.dumps({"verdict": "novel", "name": "imagej-particle-counts",
+                                 "skill_body": "# ImageJ particle counts\n"})
+            self._send({"choices": [{"finish_reason": "stop",
+                                     "message": {"content": answer}}]})
+
+    servers = [http.server.ThreadingHTTPServer(("127.0.0.1", p), Handler) for p in (3030, 1234)]
+    for s in servers:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    e = _entry()
+    inst = install.installed(e)
+    model = inst / "models" / "all-MiniLM-L6-v2"
+    skill = e.source_dir / "skills" / "autoskill"
+    run_dir = tmp_path / "run"
+    ws = run_dir / "ws"
+    ws.mkdir(parents=True)
+    config = (skill / "config.yaml").read_text().replace(
+        "model: sentence-transformers/all-MiniLM-L6-v2", f"model: {model}").replace(
+        "local_files_only: false", "local_files_only: true")
+    (ws / "config.yaml").write_text(config)
+    ptmp = Path(tempfile.mkdtemp(prefix="hxas-", dir="/tmp"))
+    services = entry_run.run_services(registry.get("claude-code").manifest, e)
+    gate = way_out.HostsGate((), parent=ptmp, services=services, local=False)
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[run_dir]).start()
+    try:
+        cmd = [str(inst / "envs" / "autoskill" / "bin" / "python"),
+               str(skill / "scripts" / "run.py"), "--start", "2026-09-21T00:00:00Z",
+               "--end", "2026-09-22T00:00:00Z", "--config", str(ws / "config.yaml"),
+               "--out", str(ws / "proposed"), "--skills-dir", str(e.source_dir / "skills")]
+        request = {"op": "launch", "entry": "claude-code", "pack": e.id,
+                   "plan": {"argv": ["/bin/sh", "-c", __import__("shlex").join(cmd)],
+                            "env": {"HOME": str(ws), "TMPDIR": str(ws),
+                                                 "SCREENPIPE_TOKEN": "sp-token",
+                                                 "HF_HUB_OFFLINE": "1"},
+                            "chdir": str(ws), "ro": [], "rw": [str(ws)]},
+                   "proxy_socket": "/tmp/" + gate.path.relative_to(ptmp).as_posix(),
+                   "signin": False, "risk_socket": "",
+                   # Its host's run is given the pack's browser (fictiv, ginkgo-cloud-lab).
+                   "browser": {"record": str(ws / "browser.jsonl"),
+                               "downloads": str(ws / "browser-downloads")},
+                   **entry_run.service_request(services, None)}
+        got: list = []
+        exited = entry_run._launch_and_wait(request, str(ptmp / broker.SOCKET_NAME),
+                                            type("G", (), {"extend": lambda *a, **k: None})(),
+                                            "", entry_run.Controls(), 900, got.append)
+    finally:
+        b.stop()
+        gate.close()
+        for s in servers:
+            s.shutdown()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert exited.get("event") == "exited" and exited["returncode"] == 0, (exited, got[-20:])
+    assert seen[0] == "3030 GET /search Bearer sp-token" and "1234 POST /v1/chat/completions" in seen
+    drafts = list((ws / "proposed").glob("*/new-skills/imagej-particle-counts/SKILL.md"))
+    assert drafts and "ImageJ" in drafts[0].read_text()
+    report = next((ws / "proposed").glob("*/report.md")).read_text()
+    assert "verdict: **novel**" in report
+
+
+# ------------------------------------------------------------------ fictiv and ginkgo-cloud-lab
+
+SHIM = Path(__file__).resolve().parents[2] / "adapters" / \
+    "scientific_skills_adapter" / "shim" / "haskap_browser_mcp.py"
+BROWSER_TOOLS = ("browser_navigate", "browser_get_page_text", "browser_find", "browser_click",
+                 "browser_type", "browser_select", "browser_press_key", "browser_javascript",
+                 "browser_upload", "browser_screenshot", "browser_tabs", "browser_wait",
+                 "browser_dialog", "browser_handover")
+
+
+# Their logged-in web apps "in the user's browser" (their SKILL.md): the relay browser as the
+# pack's need, its profile kept in the pack's home, its live view a preview, and the browser
+# tools they ask for as the pack's MCP server, none of them run on the host; their notes and
+# the brief say so, and never that the person must finish in a browser of their own.
+def test_fictiv_and_ginkgo_work_the_persons_accounts_in_the_relay_browser(tmp_path):
+    e = _entry()
+    m = e.manifest
+    assert "browser" in m.sandbox.needs and m.sandbox.home and m.sandbox.preview
+    server = m.pack.mcp["browser"]
+    assert server.command == "venv/bin/python"
+    assert server.args == ("-I", "{adapter}/shim/haskap_browser_mcp.py")
+    assert server.tools == BROWSER_TOOLS and server.code_tools == {}
+    assert SHIM.is_file()
+    notes = {s.name: s.note for s in m.pack.skills if s.name in ("fictiv", "ginkgo-cloud-lab")}
+    for name, note in notes.items():
+        assert "live view" in note and "Allow" in note and "own browser" not in note, name
+    brief = packs.brief(e, tmp_path / "out") if install.installed(e) is not None else \
+        (e.adapter_dir / "brief.md").read_text()
+    assert "browser_handover" in brief and "Never ask for, or type, a password" in brief
+    assert "no browser holds" not in brief
+    assert any("fictiv and ginkgo-cloud-lab" in r for r in m.risk.reasons)
+
+
+# The server's tools are those the manifest gives its host, each with its schema.
+def test_its_browser_servers_tools_are_the_ones_its_host_is_given():
+    spec = __import__("importlib.util").util.spec_from_file_location("hbm", SHIM)
+    mod = __import__("importlib.util").util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert tuple(t["name"] for t in mod.TOOLS) == BROWSER_TOOLS
+    assert all(t["inputSchema"]["type"] == "object" for t in mod.TOOLS)
+    assert mod.VIEW_PORT == 7690 and mod.CDP.endswith(":9222")
+
+
+# A run of the pack gives its host's run the relay browser (run._browser_of counts the pack's
+# needs).
+def test_a_run_of_it_gives_its_host_the_relay_browser(tmp_path):
+    from types import SimpleNamespace
+
+    from harness.entries import run as entry_run
+    from harness.runtime import browser_relay, proxy
+
+    host = registry.get("claude-code").manifest
+    got = entry_run._browser_of(host, _entry(), SimpleNamespace(run_dir=str(tmp_path)),
+                                tmp_path / "s", SimpleNamespace(),
+                                proxy.ProxyState({}, generations={}), lambda e: None,
+                                "scientific-skills")
+    assert got is not None and got.request["record"] == str(tmp_path / browser_relay.RECORD)
+
+
+# A stand-in shop: a sign-in form that sets a session cookie, a page that says whether the
+# browser is signed in, and an order button.
+class _Shop(__import__("http.server").server.BaseHTTPRequestHandler):
+    posts: ClassVar[list] = []
+    PAGES: ClassVar[dict] = {"/": "<html><head><title>Shop</title></head><body><h1>Shop</h1>"
+                  "<a href=/login>Sign in</a></body></html>",
+             "/login": "<html><body><form method=post action=/session><input name=user id=u>"
+                       "<input type=password name=password id=pw>"
+                       "<button id=go type=submit>Sign in</button></form></body></html>",
+             "/session": "<html><body><h1>Signed in</h1></body></html>"}
+
+    def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        body = self.PAGES.get(path, "missing")
+        if path == "/" and "sid=1" in (self.headers.get("Cookie") or ""):
+            body = body.replace("<h1>Shop</h1>", "<h1>Shop: signed in</h1>")
+        data = body.encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(data)))
+        if path == "/session":
+            self.send_header("Set-Cookie", "sid=1; Max-Age=86400; Path=/; HttpOnly")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        _Shop.posts.append(self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                           .decode())
+        self.path = "/session"
+        self.do_GET()
+
+    def log_message(self, *a):
+        pass
+
+
+def _browser_ready() -> bool:
+    from harness.runtime import toolchains
+
+    return _ready() and toolchains.pinned_tool("relay_browser") is not None
+
+
+# The server, on the pack's own Python, against a real relay browser with a kept profile: it
+# opens, reads, finds and clicks; a private address is refused by the relay; browser_handover
+# opens the live view (only to this computer's preview: another Host or Origin is refused),
+# where the person's own keys sign in, the relay holding that login for their Allow, while the
+# agent's other browser tools wait; and the next launch on the same profile is still signed
+# in. (The relay reached outside a jail here, through a forwarder of the test's own; its jail
+# for the host is the broker's, checked below.)
+@pytest.mark.skipif(not _browser_ready(), reason="Scientific Skills, the relay browser or "
+                                                 "bubblewrap is missing")
+def test_the_person_signs_in_in_the_live_view_and_the_sign_in_is_kept(tmp_path):
+    import json
+    import shutil
+    import socket
+    import tempfile
+    import threading
+    import time
+    import urllib.error
+    import urllib.request
+    from http.server import ThreadingHTTPServer
+
+    from websockets.sync.client import connect
+
+    from harness.runtime import browser_relay, toolchains
+
+    _Shop.posts = []
+    shop = ThreadingHTTPServer(("127.0.0.1", 0), _Shop)
+    threading.Thread(target=shop.serve_forever, daemon=True).start()
+    site = f"http://127.0.0.1:{shop.server_address[1]}"
+    profile = tmp_path / "home" / "browser-profiles" / "sign-in"
+    short = Path(tempfile.mkdtemp(prefix="hxsb-", dir="/tmp"))
+    asked: list = []
+    holder: dict = {}
+
+    def on_event(ev):
+        if ev.get("event") == "browser_approval":
+            asked.append(ev)
+            threading.Timer(0.5, lambda: holder["svc"].answer(ev["id"], True)).start()
+
+    def launch():
+        holder["svc"] = browser_relay.BrowserService(
+            toolchains.pinned_tool("relay_browser"), record=tmp_path / "browser.jsonl",
+            downloads=tmp_path / "dl", local=True, parent=short, profile=profile,
+            on_event=on_event).start()
+        return holder["svc"]
+
+    lst = socket.socket()
+    lst.bind(("127.0.0.1", 0))
+    lst.listen()
+
+    def pipe(a, b):
+        try:
+            while data := a.recv(65536):
+                b.sendall(data)
+        except OSError:
+            pass
+        finally:
+            for s in (a, b):
+                with __import__("contextlib").suppress(OSError):
+                    s.shutdown(socket.SHUT_RDWR)
+
+    def forward():
+        while True:
+            try:
+                c, _ = lst.accept()
+            except OSError:
+                return
+            u = socket.socket(socket.AF_UNIX)
+            u.connect(str(holder["svc"].socket))
+            for x, y in ((c, u), (u, c)):
+                threading.Thread(target=pipe, args=(x, y), daemon=True).start()
+
+    threading.Thread(target=forward, daemon=True).start()
+    port = _free_port()
+    python = str(install.installed(_entry()) / "venv" / "bin" / "python")
+    env = {"PATH": "/usr/bin:/bin", "HASKAP_SIGNIN_PORT": str(port),
+           "HASKAP_BROWSER_CDP": f"http://127.0.0.1:{lst.getsockname()[1]}"}
+
+    # The server as its host starts it, and a call of one of its tools (several may be in
+    # flight at once, as a host's are: each answer read by its id).
+    def server():
+        p = subprocess.Popen([python, "-I", str(SHIM)], stdin=subprocess.PIPE,
+                             stdout=subprocess.PIPE, env=env, text=True)
+        answers: dict = {}
+        ready = threading.Condition()
+        n = [0]
+
+        def read():
+            for line in p.stdout:
+                m = json.loads(line)
+                with ready:
+                    answers[m.get("id")] = m
+                    ready.notify_all()
+
+        threading.Thread(target=read, daemon=True).start()
+
+        def ask(method, params):
+            with ready:
+                n[0] += 1
+                mid = n[0]
+                p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": mid, "method": method,
+                                          "params": params}) + "\n")
+                p.stdin.flush()
+                assert ready.wait_for(lambda: mid in answers, timeout=120), method
+                return answers.pop(mid)
+
+        def call(name, **args):
+            r = ask("tools/call", {"name": name, "arguments": args})["result"]
+            c = r["content"][0]
+            return bool(r.get("isError")), c.get("text") or c.get("mimeType")
+
+        got = ask("initialize", {"protocolVersion": "2025-06-18"})
+        assert got["result"]["serverInfo"]["name"] == "haskap-browser"
+        return p, call
+
+    launch()
+    p, call = server()
+    try:
+        assert call("browser_navigate", url=site + "/") == (False, f"Opened Shop ({site}/)")
+        assert "Shop\nSign in" in call("browser_get_page_text")[1]
+        err, found = call("browser_find", text="sign in")
+        assert not err and found.startswith("[1] a | Sign in"), found
+        assert call("browser_click", ref=1)[1].endswith(f"now on {site}/login")
+        assert "[2] input password" in call("browser_find")[1]
+        assert call("browser_screenshot") == (False, "image/png")
+        assert call("browser_javascript", code="await (async () => location.pathname)()") == \
+            (False, "/login")
+        err, said = call("browser_navigate", url="http://10.1.2.3/")
+        assert err and "Haskap refused Page.navigate" in said
+
+        box: dict = {}
+        t = threading.Thread(target=lambda: box.update(h=call(
+            "browser_handover", reason="Sign in to the shop.", wait_s=45)))
+        t.start()
+        view = f"http://127.0.0.1:{port}"
+        for _ in range(100):
+            try:
+                page = urllib.request.urlopen(view + "/", timeout=5).read().decode()
+                break
+            except OSError:
+                time.sleep(0.1)
+        assert "Sign in to the shop." in page and "Done: hand back to the agent" in page
+        # Only this computer's preview of it: another host name or page is refused.
+        req = urllib.request.Request(view + "/", headers={"Host": "evil.example"})
+        with pytest.raises(urllib.error.HTTPError) as no:
+            urllib.request.urlopen(req, timeout=5)
+        assert no.value.code == 403
+        from websockets.exceptions import InvalidStatus
+
+        with pytest.raises(InvalidStatus):
+            connect(f"ws://127.0.0.1:{port}/ws", origin="http://evil.example").close()
+        ws = connect(f"ws://127.0.0.1:{port}/ws", origin=view, max_size=None)
+        kinds = set()
+        while "frame" not in kinds:
+            kinds.add(json.loads(ws.recv(timeout=20))["t"])
+        # While the person has it, the agent's other browser tools wait (answered at once,
+        # unrun).
+        assert call("browser_get_page_text") == (False, (
+            "The person has the browser in the live view now (browser_handover); call "
+            "browser_handover again to wait for them to press Done."))
+        for m in ({"t": "mouse", "type": "mousePressed", "x": 5, "y": 5},
+                  {"t": "mouse", "type": "mouseReleased", "x": 5, "y": 5},
+                  {"t": "key", "key": "Tab"}, {"t": "text", "text": "ada"},
+                  {"t": "key", "key": "Tab"}, {"t": "text", "text": "pw-typed-by-person"},
+                  {"t": "key", "key": "Enter"}):
+            ws.send(json.dumps(m))
+        for _ in range(200):
+            if _Shop.posts:
+                break
+            time.sleep(0.1)
+        ws.send(json.dumps({"t": "done"}))
+        t.join(60)
+        ws.close()
+        assert box["h"] == (False, (f"The person pressed Done. The browser is yours again, "
+                                    f"on {site}/session")), box
+        # The login was held for the person's Allow, and only then sent.
+        assert [a["action"] for a in asked] == ["login"]
+        assert len(_Shop.posts) == 1 and "pw-typed-by-person" in _Shop.posts[0]
+    finally:
+        p.stdin.close()
+        p.wait(10)
+        holder["svc"].close()
+    # The next launch on the same profile is still signed in.
+    launch()
+    p, call = server()
+    try:
+        call("browser_navigate", url=site + "/")
+        assert "Shop: signed in" in call("browser_get_page_text")[1]
+    finally:
+        p.stdin.close()
+        p.wait(10)
+        holder["svc"].close()
+        lst.close()
+        shop.shutdown()
+        shutil.rmtree(short, ignore_errors=True)
+    rows = browser_relay.rows(tmp_path / "browser.jsonl")
+    assert [r["status"] for r in rows if r["kind"] == "approval"] == ["asked", "approved"]
+
+
+def _free_port() -> int:
+    import socket
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+# In its host's real jail (the broker's launch for Claude Code with this pack, the pack's
+# browser started for it): the pack's MCP server, started there as its host starts it, reaches
+# the relay at HASKAP_BROWSER_CDP and opens and reads a stand-in page, which the relay records.
+@pytest.mark.skipif(not _browser_ready(), reason="Scientific Skills, the relay browser or "
+                                                 "bubblewrap is missing")
+def test_its_browser_server_drives_the_relay_from_its_hosts_jail(tmp_path):
+    import json
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    from harness.runtime import browser_relay
+
+    shop = ThreadingHTTPServer(("127.0.0.1", 0), _Shop)
+    threading.Thread(target=shop.serve_forever, daemon=True).start()
+    site = f"http://127.0.0.1:{shop.server_address[1]}/"
+    code = f'''
+import json, os, subprocess, sys
+p = subprocess.Popen([sys.executable, "-I", {str(SHIM)!r}], stdin=subprocess.PIPE,
+                     stdout=subprocess.PIPE, text=True)
+said = []
+for n, (m, a) in enumerate([("initialize", {{}}),
+        ("tools/call", {{"name": "browser_navigate", "arguments": {{"url": {site!r}}}}}),
+        ("tools/call", {{"name": "browser_get_page_text", "arguments": {{}}}})]):
+    p.stdin.write(json.dumps({{"jsonrpc": "2.0", "id": n, "method": m, "params": a}}) + "\\n")
+    p.stdin.flush()
+    said.append(json.loads(p.stdout.readline()))
+p.stdin.close()
+print(json.dumps({{"cdp": os.environ.get("HASKAP_BROWSER_CDP"), "said": said}}))
+'''
+    try:
+        # (Its adapter, where the server is, is bound by the broker for the pack's server.)
+        proc = _jailed_python(tmp_path, code, timeout=180)
+    finally:
+        shop.shutdown()
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    out = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert out["cdp"] == f"http://127.0.0.1:{browser_relay.CDP_PORT}"
+    texts = [r["result"]["content"][0]["text"] for r in out["said"][1:]]
+    assert texts[0] == f"Opened Shop ({site})" and "Shop\nSign in" in texts[1], texts
+    rows = browser_relay.rows(tmp_path / "run" / "browser.jsonl")
+    assert [r["url"] for r in rows if r["kind"] == "page" and r["status"] == "opened"] == [site]

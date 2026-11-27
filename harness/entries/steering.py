@@ -175,6 +175,10 @@ def _turns(protocol: str, doc: dict) -> tuple[list | None, str]:
             items = doc["input"] = [{"type": "message", "role": "user",
                                      "content": [{"type": "input_text", "text": items}]}]
         head = doc.get("instructions")
+    elif protocol == "gemini_generate":
+        # Google's Gemini API (Gemini CLI): its turns are its contents.
+        items = doc.get("contents")
+        head = doc.get("systemInstruction") or doc.get("system_instruction")
     else:
         items = doc.get("messages")
         head = doc.get("system") if protocol == "anthropic_messages" else None
@@ -193,6 +197,8 @@ def _message(protocol: str, note: dict) -> dict:
                 "content": [{"type": "input_text", "text": text}]}
     if protocol == "anthropic_messages":
         return {"role": "user", "content": [{"type": "text", "text": text}]}
+    if protocol == "gemini_generate":
+        return {"role": "user", "parts": [{"text": text}]}
     return {"role": "user", "content": text}
 
 

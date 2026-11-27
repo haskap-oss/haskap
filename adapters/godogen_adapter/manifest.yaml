@@ -34,9 +34,27 @@
 # decision of 2026-11-15), through its host's one way out, each connection recorded, and every
 # install command checked first.
 #
-# Not available in the sandbox: godogen's asset generation (godogen_assets needs an NVIDIA
-# GPU; its paid APIs need keys and the network), and video capture on hardware Vulkan (stills
-# and software-rendered frames work on the virtual display).
+# Its asset-gen skill (published with its runtime) works as upstream's publish.sh sets it up
+# without a godogen_assets checkout: "the paid APIs only". Its tools run on a hash-locked Python
+# of its own (requirements.lock: xai-sdk, google-genai, rembg with ONNX Runtime, pymatting; on an
+# NVIDIA GPU its cuda layer's onnxruntime-gpu)
+# first on the host's PATH, with rembg's birefnet-general model pinned in the installation
+# (U2NET_HOME, so nothing is downloaded at run time), FFmpeg and FFprobe (the build Haskap pins
+# for itself), ImageMagick's `magick` and Tripo's `tripo` CLI. Its paid APIs are the person's own:
+# Gemini images, TTS and Lyria through Haskap's Gemini route (paid by their Gemini API key,
+# inside the run's spending limit; Google's SDK given the route as its base URL), Grok images and sprite
+# video on their xAI account and Tripo 3D on their Tripo account (each connected in its Setup,
+# billed to that account), reached through the public-web way out. Its proof video is made
+# as its guides say: frames captured, then encoded with the pinned FFmpeg (Godot's own movie
+# writer on hardware Vulkan where the run is given a GPU).
+#
+# Its local generators (godogen_assets, by godogen's author) have no licence, so they are not
+# part of its installation: they are fetched, with their parts' environments, models and
+# tools, only once the person says yes to that on a run's page (install.optional_data
+# godogen-assets, below), and then given to its host as upstream's checkout (pack.checkout):
+# mia-rig, lipsync, add-moves, grip-prop and stable-audio on any computer, as upstream runs them
+# on the CPU (stable-audio's gated model with the person's own Hugging Face account);
+# qwen-image, qwen-tts, gen3d and gen-moves on an NVIDIA GPU.
 schema: 1
 id: godogen
 name: Godogen
@@ -68,6 +86,63 @@ install:
       unpack: zip
       to: bin
   program: bin/Godot_v4.7.2-stable_linux.x86_64
+  # asset-gen's Python (requirements.in says what and why), every wheel by its hash.
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its asset-gen tools run from the pinned source (their own scripts); nothing of it is
+  # installed as a package.
+  source_use: path
+  environments:
+    # asset-gen's background removal on an NVIDIA GPU, as its requirements.txt has it:
+    # onnxruntime-gpu 1.31.1 with NVIDIA's CUDA 13 and cuDNN 9 wheels (its cuda and cudnn
+    # extras), a layer over the main environment (whose ONNX Runtime is the CPU build of the
+    # same version), installed only on a computer with an NVIDIA GPU (gpu: nvidia; when one
+    # comes later, on the first run given it) and first on the host's PATH only when the run is
+    # given it (harness.entries.broker). NVIDIA's libraries are under NVIDIA's own licence, not
+    # a free one.
+    cuda: {lockfile: envs/cuda.lock, layered: true, gpu: nvidia, platforms: [linux-x64]}
+    # godogen_assets' parts, each its own environment as its <part>/setup.sh makes it (its
+    # requirements.txt; a package it installs from git built from that commit's archive),
+    # installed only once godogen_assets is here (with_data: the person said yes to it, below;
+    # on the first run after it is fetched) and bound in the pack's checkout where its launcher
+    # looks. On a computer with an NVIDIA GPU only (gpu: nvidia; when one comes later, on the
+    # first run given it), at <part>/.venv: image (qwen-image: torch 2.14 CUDA 13, diffusers
+    # from git) and voice (qwen-tts: torch 2.14, qwen-tts from git). On any computer, as
+    # upstream runs them on the CPU: rig at rig/.conda (mia-rig: Make-It-Animatable's
+    # requirements, PyTorch 2.1.2's CPU build, bpy 4.3; fvcore and iopath built from their
+    # sdists) and lipsync at lipsync/.venv (mediapipe 1.0.1).
+    assets-image: {lockfile: envs/assets-image.lock, python: "3.12", builds: envs/assets-image.builds,
+                   gpu: nvidia, with_data: godogen-assets, platforms: [linux-x64]}
+    assets-voice: {lockfile: envs/assets-voice.lock, python: "3.12", builds: envs/assets-voice.builds,
+                   gpu: nvidia, with_data: godogen-assets, platforms: [linux-x64]}
+    assets-rig: {lockfile: envs/assets-rig.lock, python: "3.11", builds: envs/assets-rig.builds,
+                 with_data: godogen-assets, platforms: [linux-x64]}
+    # mesh (gen3d: TRELLIS.2) at mesh/.conda, on an NVIDIA GPU only: torch 2.6.0 cu124, the
+    # flash-attn 2.7.3 wheel, utils3d and the five CUDA extensions built on the pinned CUDA 12.4
+    # toolchain (config/cuda-toolchains.yaml) for compute capabilities 8.0 to 9.0.
+    assets-mesh: {lockfile: envs/assets-mesh.lock, python: "3.10", builds: envs/assets-mesh.builds,
+                  gpu: nvidia, cuda: "12.4", with_data: godogen-assets, platforms: [linux-x64]}
+    # motion (gen-moves, add-moves, grip-prop: Kimodo) at motion/kimenv, on any computer (its
+    # add-moves and grip-prop run on the CPU; upstream installs the same CUDA 12.4 torch there):
+    # torch 2.6.0 cu124, Kimodo with its MotionCorrection extension, kimodo-viser, SOMA-X.
+    # Its MotionCorrection extension is built with GCC (its Compiler.h defines FORCE_INLINE for
+    # GCC and MSVC only, so Clang, which the pinned Zig is, cannot build it): the pinned CUDA 12.4
+    # toolchain's GCC 11.4, as on upstream's Linux.
+    assets-motion: {lockfile: envs/assets-motion.lock, python: "3.12", builds: envs/assets-motion.builds,
+                    cuda: "12.4", with_data: godogen-assets, platforms: [linux-x64]}
+    # sfx (stable-audio: Stable Audio 3 small-sfx) at sfx/.venv, on any computer (`--device cpu`
+    # works without a GPU, its README says): torch 2.7.1 cu126, stable-audio-3 @779434a9.
+    assets-sfx: {lockfile: envs/assets-sfx.lock, python: "3.12", builds: envs/assets-sfx.builds,
+                 with_data: godogen-assets, platforms: [linux-x64]}
+    # lipsync's mediapipe imports sounddevice, which loads the computer's own PortAudio (the
+    # one ctypes finds) and starts it; a PortAudio with a PulseAudio backend (Ubuntu's 19.7
+    # snapshots) fails to start where no audio server answers, as in a jail, and mediapipe
+    # stops there. So this environment loads, as its Python starts, PortAudio 19.7.0 built at
+    # install without any host audio API (portaudio/, below): it starts with no device and no
+    # server, and sounddevice's load by its soname (libportaudio.so.2) finds it loaded first.
+    # lipsync uses no audio device: Rhubarb reads the voice line's file.
+    assets-lipsync: {lockfile: envs/assets-lipsync.lock, python: "3.12", with_data: godogen-assets,
+                     preload: ["{install}/portaudio/libportaudio.so.2"], platforms: [linux-x64]}
   extra:
     linux-x64:
       # Godot C#: the .NET build (108 MB download, 232 MB unpacked), checked against Godot's
@@ -166,7 +241,133 @@ install:
         unpack: zip
         to: browser
         strip: 1
+      # PortAudio 19.7.0 (MIT-style PortAudio licence), its release's source (GitHub's archive
+      # of tag v19.7.0), built below for lipsync's environment.
+      - url: https://github.com/PortAudio/portaudio/archive/refs/tags/v19.7.0.tar.gz
+        sha256: 5af29ba58bbdbb7bbcefaaecc77ec8fc413f0db6f4c4e286c40c3e1b83174fa0
+        size: 1462961
+        unpack: tar.gz
+        to: portaudio-src
+        strip: 1
+      # FFmpeg and FFprobe 9.0.2 (GPL-3.0-or-later, with libx264): the proof video's encoder and
+      # asset-gen's audio tools; the PyPI wheel portable-ffmpeg-full 0.5.0 Haskap pins for its
+      # own FFmpeg (config/toolchains.yaml ffmpeg, the same wheel and sha256).
+      - url: https://files.pythonhosted.org/packages/83/a6/791a4c00de84ecfe09c1361894d766750948c098551535c70c430ed7f188/portable_ffmpeg_full-0.5.0-py3-none-manylinux_2_28_x86_64.whl
+        sha256: 8c5372652d49153687dd3276d8750527cf10dc5088c17122ab755db96c1c728a
+        size: 66335849
+        unpack: zip
+        member: portable_ffmpeg_full/ffmpeg.tar.xz
+        to: ffmpeg/bin
+        only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
+      # ImageMagick 7.1.2-35 (ImageMagick License), the project's own Linux AppImage (gcc build),
+      # by GitHub's sha256 of the release asset; asset-gen's `magick` resizes and mattes frames.
+      # Run by its own extract-and-run switch (no FUSE in a jail).
+      - url: https://github.com/ImageMagick/ImageMagick/releases/download/7.1.2-35/ImageMagick-7.1.2-35-gcc-x86_64.AppImage
+        sha256: f111044ed06b68cfb478df724c5a32d35145afa21073242f888d234a2f8cc002
+        size: 33352184
+        unpack: file
+        to: imagemagick/magick
+      # Tripo's CLI 0.11.2 (MIT), asset-gen's 3D path, with its dependencies exactly as npm
+      # resolves them (each sha256 is of the tarball whose sha512 matched npm's integrity).
+      - url: https://registry.npmjs.org/@clack/core/-/core-1.6.0.tgz
+        sha256: eb6115a68af58d1e4bb4813caebd5b1b106f8df2884321f59086b63b88c6c2f7
+        size: 15155
+        unpack: tar.gz
+        to: tripo/node_modules/@clack/core
+        strip: 1
+      - url: https://registry.npmjs.org/@clack/prompts/-/prompts-1.9.0.tgz
+        sha256: 9aaf9cc3bed05f92decf2aa6d495a28f29f8ec8185f2913d07f12b458f443c69
+        size: 23452
+        unpack: tar.gz
+        to: tripo/node_modules/@clack/prompts
+        strip: 1
+      - url: https://registry.npmjs.org/commander/-/commander-15.1.0.tgz
+        sha256: 308f16a324f6d0c889c1a388858868d84e1b4eb4e2bf856caa001f01c1c55bdf
+        size: 52575
+        unpack: tar.gz
+        to: tripo/node_modules/commander
+        strip: 1
+      - url: https://registry.npmjs.org/fast-string-truncated-width/-/fast-string-truncated-width-3.0.3.tgz
+        sha256: b5dace35423470b453ed5dba20419052124b8a65cb233833f17e5483523b5eb1
+        size: 4390
+        unpack: tar.gz
+        to: tripo/node_modules/fast-string-truncated-width
+        strip: 1
+      - url: https://registry.npmjs.org/fast-string-width/-/fast-string-width-3.0.2.tgz
+        sha256: 72daf113df209b0e55a227ff5f62683ca99da07b59c5da36a2da62920cb3752a
+        size: 1805
+        unpack: tar.gz
+        to: tripo/node_modules/fast-string-width
+        strip: 1
+      - url: https://registry.npmjs.org/fast-wrap-ansi/-/fast-wrap-ansi-0.2.2.tgz
+        sha256: f6b4a10f346b4405f01a1734be4c29b1aba315977f409ed11ea12ff2d3fae051
+        size: 3549
+        unpack: tar.gz
+        to: tripo/node_modules/fast-wrap-ansi
+        strip: 1
+      - url: https://registry.npmjs.org/picocolors/-/picocolors-1.1.1.tgz
+        sha256: d3aedb2807967b7eb37fd11b03b7e3701e725af79c650d0812ff7213f8f882d9
+        size: 2625
+        unpack: tar.gz
+        to: tripo/node_modules/picocolors
+        strip: 1
+      - url: https://registry.npmjs.org/sisteransi/-/sisteransi-2.0.0.tgz
+        sha256: 0fa6313eaf621f0ead04c74995d08d4e7125c5e142b5be739a4ca68a83ddea8a
+        size: 2908
+        unpack: tar.gz
+        to: tripo/node_modules/sisteransi
+        strip: 1
+      - url: https://registry.npmjs.org/tripo-cli/-/tripo-cli-0.11.2.tgz
+        sha256: fc9266ba8234880c98f6dd0244f309538e3abd5e63da9aadcf534ed04591241d
+        size: 171465
+        unpack: tar.gz
+        to: tripo/node_modules/tripo-cli
+        strip: 1
+      - url: https://registry.npmjs.org/undici/-/undici-6.29.1.tgz
+        sha256: 29c4b8e0b2d86cb8795571c1959012ce057a14ecfd34858335f47c31e770a04f
+        size: 297796
+        unpack: tar.gz
+        to: tripo/node_modules/undici
+        strip: 1
+      - url: https://registry.npmjs.org/yaml/-/yaml-2.9.1.tgz
+        sha256: 4ef6c54cf559b8a207b7b518378230805a1c84af239b14960e8c67c7d59de5d3
+        size: 112114
+        unpack: tar.gz
+        to: tripo/node_modules/yaml
+        strip: 1
+  # PortAudio built from that source with the pinned Zig, as its CMake build compiles it
+  # (its common and Unix sources, PA_LITTLE_ENDIAN) with no host audio API compiled in, as the
+  # shared library sounddevice loads on Linux (soname libportaudio.so.2), with its licence; its
+  # source removed once it is made. It needs only the C library.
+  builds:
+    linux-x64:
+      - name: PortAudio 19.7.0 without a host audio API
+        source: portaudio-src
+        toolchains: [zig]
+        steps:
+          - - sh
+            - -c
+            - |-
+              set -e
+              mkdir -p '{install}/portaudio'
+              cc -shared -fPIC -O2 -DPA_LITTLE_ENDIAN -Iinclude -Isrc/common -Isrc/os/unix \
+                src/common/pa_allocation.c src/common/pa_converters.c src/common/pa_cpuload.c \
+                src/common/pa_debugprint.c src/common/pa_dither.c src/common/pa_front.c \
+                src/common/pa_process.c src/common/pa_ringbuffer.c src/common/pa_stream.c \
+                src/common/pa_trace.c src/os/unix/pa_unix_hostapis.c src/os/unix/pa_unix_util.c \
+                -Wl,-soname,libportaudio.so.2 -lm -lpthread \
+                -o '{install}/portaudio/libportaudio.so.2'
+              cp LICENSE.txt '{install}/portaudio/LICENSE.txt'
+              rm -rf '{install}/portaudio-src'
+        makes: [portaudio/libportaudio.so.2, portaudio/LICENSE.txt]
   data:
+    # rembg's birefnet-general model (asset-gen's background removal), the file rembg 2.0.87
+    # downloads (its own md5 7a35a0141cbbc80de11d9c9a28f52697 matched), under U2NET_HOME.
+    - url: https://github.com/danielgatis/rembg/releases/download/v0.0.0/BiRefNet-general-epoch_244.onnx
+      sha256: 58f621f00f5d756097615970a88a791584600dcf7c45b18a0a6267535a1ebd3c
+      size: 972666916
+      unpack: file
+      to: rembg/birefnet-general.onnx
     # The export templates (1.28 GB download, every platform's); only the web templates
     # without threads are kept (20 MB), so a build plays in a sandboxed frame with no
     # cross-origin isolation.
@@ -179,11 +380,627 @@ install:
         - templates/version.txt
         - templates/web_nothreads_release.zip
         - templates/web_nothreads_debug.zip
+  # godogen_assets (htdt/godogen_assets, by godogen's author), its local generators, and what
+  # its setup.sh fetches for them. godogen_assets has no licence file at its pinned commit
+  # (GitHub names none), so its author has given no one permission to use, change or share it:
+  # nothing of it is installed with godogen, which runs without it (asset-gen's paid APIs, as
+  # upstream's publish.sh sets it up without a checkout). It is fetched from its own repository
+  # only once the person says yes to its having no licence, on a run's page before the run
+  # (first_use with terms; choosealicense.com's "No License" is what that means), and kept;
+  # then its parts' environments are installed (install.environments with_data), its checkout
+  # made (pack.checkout optional), and the sets laid out in that checkout fetched: on first
+  # use, a large one once the person says yes, under the model's own terms where it has them.
+  # Those of image and voice are for an NVIDIA GPU (gpu: nvidia) and are the Hub's cache in the
+  # checkout (hub), where its tools load them by their repo ids, offline; Make-It-Animatable's
+  # weights, Blender and lipsync's tools are laid out where its setup.sh downloads them
+  # (pack.checkout data). TRELLIS.2's are pinned for its mesh part, not fetched until it is
+  # installed. Stable Audio 3 small-sfx (gated: the person's Hugging Face token; Stability AI
+  # Community License) is not pinned here: its small files' sha256 can be read only with that
+  # token.
+  optional_data:
+    # godogen_assets at d637eba8 (2026-10-01), the commit these weights and environments were
+    # pinned for, GitHub's archive of it, copied into the pack's checkout (pack.checkout),
+    # where its bin/* launchers run as upstream's; with the code its rig/setup.sh checks out
+    # inside it (rig/Make-It-Animatable): Make-It-Animatable at 8fb51382 (MIT) and its two
+    # submodules at the commits it records, Auto-Rig Pro (jasongzy/auto_rig_pro 614be17f,
+    # GPL-3.0 code with CC0 and royalty-free assets) and KIRI Engine's 3DGS Render add-on
+    # (c87e663b, GPL-2.0), each GitHub's archive, and FBX2glTF 0.9.7's Linux program
+    # (BSD-3-Clause, built with Autodesk's FBX SDK 2019.2, under Autodesk's licence) at util/,
+    # as the GitHub release asset; and the checkouts its mesh/setup.sh and motion/setup.sh make:
+    # TRELLIS.2 @75fbf018 (MIT) at mesh/TRELLIS.2 (gen3d imports it from there), Kimodo @6bb58488
+    # (Apache-2.0) at motion/kimodo and kimodo-practical @036f0fdb (MIT) at motion/kimodo-practical
+    # (gen-moves' generator, gates and bake, and its text-encoder setup), each GitHub's archive.
+    godogen-assets:
+      why: "godogen_assets, its author's local generators (htdt/godogen_assets), with the code its parts fetch (Make-It-Animatable, Auto-Rig Pro, the 3DGS Render add-on, FBX2glTF, TRELLIS.2, Kimodo and kimodo-practical): rigged and animated characters, held props, lip-sync and sound effects and, on an NVIDIA GPU, images, 3D models, new moves and voice lines made on this computer instead of the paid APIs."
+      first_use: true
+      terms: "no licence: htdt/godogen_assets has no licence file at its pinned commit and GitHub names none, so its author has given no one permission to use, change or share it, and you use it at your own discretion (choosealicense.com's \"No License\", https://choosealicense.com/no-permission/); the FBX2glTF program it fetches includes Autodesk's FBX SDK, under Autodesk's own licence, and its 3D-model part (on an NVIDIA GPU) builds NVIDIA's nvdiffrast and nvdiffrec and code of instant-ngp, under NVIDIA's Source Code Licenses (non-commercial use only, https://github.com/NVlabs/nvdiffrast/blob/main/LICENSE.txt)"
+      programs: [godogen_assets/rig/Make-It-Animatable/util/FBX2glTF]
+      files:
+        - {url: https://github.com/htdt/godogen_assets/archive/d637eba8e149548b7410f12de5cdf901eea30c59.tar.gz,
+           sha256: b7218a45335986aa9c2dd397ce260f89524295c720790f6a22953f8591745b74, size: 146163,
+           unpack: tar.gz, to: godogen_assets, strip: 1}
+        - {url: https://codeload.github.com/jasongzy/Make-It-Animatable/tar.gz/8fb51382ff6da556cdb95cc03a48200603f3a493,
+           sha256: b88b6c7fdb7671e6c1aa8e6484342056005011d5712459e1fcd790cab96a48c8, size: 1068022,
+           unpack: tar.gz, to: godogen_assets/rig/Make-It-Animatable, strip: 1}
+        - {url: https://codeload.github.com/jasongzy/auto_rig_pro/tar.gz/614be17f80cda54f58f378b7bd28f4b4c1ba4ec5,
+           sha256: 26eb78e2cf84660e6ddfd1ac306520bfefd3d9063bba3f4e229bcbb3c8b6c118, size: 4958431,
+           unpack: tar.gz, to: godogen_assets/rig/Make-It-Animatable/util/auto_rig_pro, strip: 1}
+        - {url: https://codeload.github.com/Kiri-Innovation/3dgs-render-blender-addon/tar.gz/c87e663b96572b845c956c7459d071c68c0e4c5e,
+           sha256: 9eff505cedb26a84724d2fc8088c13513a296a28324ad2ca484036d790a65439, size: 31816381,
+           unpack: tar.gz, to: godogen_assets/rig/Make-It-Animatable/util/3dgs-render-blender-addon, strip: 1}
+        - {url: https://github.com/facebookincubator/FBX2glTF/releases/download/v0.9.7/FBX2glTF-linux-x64,
+           sha256: b38210352fdd29d50ba53a6514c3ff05ccbb5d1e0a6442db7a49834bf34a3145, size: 12856400,
+           unpack: file, to: godogen_assets/rig/Make-It-Animatable/util/FBX2glTF}
+        - {url: https://codeload.github.com/microsoft/TRELLIS.2/tar.gz/75fbf0183001ed9876c8dbb35de6b68552ee08bd,
+           sha256: 65729b2e0d6a96b429379e4cf04c67be38880fcca57e4673e94f300854e75389, size: 18098886,
+           unpack: tar.gz, to: godogen_assets/mesh/TRELLIS.2, strip: 1}
+        - {url: https://codeload.github.com/nv-tlabs/kimodo/tar.gz/6bb58488037dd65360ff0c5d1692b403a23309f7,
+           sha256: a0cbd62077c4623136d31510caa07c38032dc200a989b2afcd2277fea612e739, size: 47561804,
+           unpack: tar.gz, to: godogen_assets/motion/kimodo, strip: 1}
+        - {url: https://codeload.github.com/htdt/kimodo-practical/tar.gz/036f0fdb5f01b792ff18b8fd2f85ad7e9856341b,
+           sha256: 0cfd413852069bdd85d9491516b956fe0a2b42fcd811c77c958e4fb3bc439ccf, size: 279707,
+           unpack: tar.gz, to: godogen_assets/motion/kimodo-practical, strip: 1}
+    # Blender 4.5.14 LTS (GPL-2.0-or-later), the headless Blender godogen_assets' mia-rig,
+    # lipsync and asset-blender run (its setup.sh blender: deps/blender), the Blender
+    # Foundation's Linux build, by the sha256 in its blender-4.5.14.sha256.
+    blender:
+      why: "Blender 4.5.14 LTS, the headless Blender godogen_assets' mia-rig, lipsync and asset-blender run."
+      first_use: true
+      files:
+        - {url: https://download.blender.org/release/Blender4.5/blender-4.5.14-linux-x64.tar.xz,
+           sha256: 9ba871ff2ecd36526b77432745980b7e6664ecd0c7ca11c48849073dcfe06da3, size: 378045212,
+           unpack: tar.xz, to: blender, strip: 1}
+    # What godogen_assets' lipsync/setup.sh downloads into lipsync/: Rhubarb Lip Sync 1.14.0
+    # (MIT, with its bundled libraries' licences in its LICENSE.md), the project's Linux release
+    # asset, and MediaPipe's Face Landmarker model (float16, version 1; Apache-2.0), from
+    # Google's model storage.
+    lipsync:
+      why: "Rhubarb Lip Sync 1.14.0 and MediaPipe's Face Landmarker model, godogen_assets' lipsync."
+      first_use: true
+      files:
+        - {url: https://github.com/DanielSWolf/rhubarb-lip-sync/releases/download/v1.14.0/Rhubarb-Lip-Sync-1.14.0-Linux.zip,
+           sha256: a9a9074862cff47b2d59b8bf399a678a3b0b74f9452ad6ad94cb292913dd8667, size: 87225003,
+           unpack: zip, to: rhubarb, strip: 1}
+        - {url: https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task,
+           sha256: 64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff, size: 3758596,
+           unpack: file, to: models/face_landmarker.task}
+    # Qwen/Qwen-Image-2.1 at revision d26bb61231c349cf6b7896fa83353113880e1ba3, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (33.1 GB).
+    qwen-image:
+      why: "Qwen-Image-2.1, godogen_assets' qwen-image (text to image, transparent PNGs, edits) on an NVIDIA GPU (about 33 GB)."
+      first_use: true
+      gpu: nvidia
+      hub: Qwen/Qwen-Image-2.1@d26bb61231c349cf6b7896fa83353113880e1ba3
+      terms: "the Qwen Research License (Qwen/Qwen-Image-2.1's LICENSE: research use only, not commercial)"
+      files:
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/.gitattributes,
+           sha256: 0fed28f858b991e4307321caa429a05cb401f31ad6a6e86ef171f3bd75d28678, size: 1630, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/LICENSE,
+           sha256: 8dc973f024ff95966bea25866efa443fd16776dcb1001e681e3d467ea572b28d, size: 7831, unpack: file, to: LICENSE}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/README.md,
+           sha256: d4aee8d372df2a890b6283e7d1885e3f68b57190c7d3f4b9466a61beffc16016, size: 5707, unpack: file, to: README.md}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/model_index.json,
+           sha256: cf1ecd104ea090855d60d8cec0895c1e9d6ee41b2f87e231b678beecd1cf7809, size: 447, unpack: file, to: model_index.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/added_tokens.json,
+           sha256: c0284b582e14987fbd3d5a2cb2bd139084371ed9acbae488829a1c900833c680, size: 707, unpack: file, to: processor/added_tokens.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/chat_template.jinja,
+           sha256: 3636d0f0bd6bef02654cdffdc447b79cb2cef8ab02cc75267345946291a489e4, size: 5292, unpack: file, to: processor/chat_template.jinja}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/merges.txt,
+           sha256: 8831e4f1a044471340f7c0a83d7bd71306a5b867e95fd870f74d0c5308a904d5, size: 1671853, unpack: file, to: processor/merges.txt}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/preprocessor_config.json,
+           sha256: 93585062a80db5e8ca038efc7726a3e6411d9db948472d81d63c6303993be8c5, size: 782, unpack: file, to: processor/preprocessor_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/special_tokens_map.json,
+           sha256: 76862e765266b85aa9459767e33cbaf13970f327a0e88d1c65846c2ddd3a1ecd, size: 613, unpack: file, to: processor/special_tokens_map.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/tokenizer.json,
+           sha256: aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4, size: 11422654, unpack: file, to: processor/tokenizer.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/tokenizer_config.json,
+           sha256: 81ec7bb9530159b326c0bef1d0b6c33d392090524014ea3f0123a3c1eb9c2af5, size: 5445, unpack: file, to: processor/tokenizer_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/video_preprocessor_config.json,
+           sha256: 59c5c9eb52182eb14c06ffb10ca9effd29adce5f238a95de23ca14a38dbd2cb1, size: 817, unpack: file, to: processor/video_preprocessor_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/processor/vocab.json,
+           sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910, size: 2776833, unpack: file, to: processor/vocab.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/scheduler/scheduler_config.json,
+           sha256: 5895f3a167c14a967fe9ac70c64924ae5acc79799e0679fd12907e594a713cd1, size: 485, unpack: file, to: scheduler/scheduler_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/text_encoder/config.json,
+           sha256: 6001331949f7f86ab6d791a80b12246d4f8da5159fa08c3e62368a39f36d63a9, size: 1517, unpack: file, to: text_encoder/config.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/text_encoder/generation_config.json,
+           sha256: 4d9818c3d27895c0058828a5f68bc7a4de80c3ae1bcdac90936ce24178063f59, size: 213, unpack: file, to: text_encoder/generation_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/text_encoder/model-00001-of-00004.safetensors,
+           sha256: dde00291b5f7fb92013895310a3da0ddba78674df9f10d505d375243dc01fc6f, size: 4998056552, unpack: file, to: text_encoder/model-00001-of-00004.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/text_encoder/model-00002-of-00004.safetensors,
+           sha256: 9047faccc0a6d98496a52d55f27be1c94a9c259d1e283fbea0128d054a948d42, size: 4915962464, unpack: file, to: text_encoder/model-00002-of-00004.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/text_encoder/model-00003-of-00004.safetensors,
+           sha256: 8c54187654c0176b73ae73785bf791dc9a14c9df7fb4310083a09d42048cb57e, size: 4915962496, unpack: file, to: text_encoder/model-00003-of-00004.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/text_encoder/model-00004-of-00004.safetensors,
+           sha256: 5311532aaaeae3259eb6a7b2c600636be1159adf7ded35f53579f7d0e7d43cdd, size: 2704357976, unpack: file, to: text_encoder/model-00004-of-00004.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/text_encoder/model.safetensors.index.json,
+           sha256: 859146bff8db1d617fca8b457a5223edff963bb70076b3645f2189fe0540a147, size: 67795, unpack: file, to: text_encoder/model.safetensors.index.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/transformer/config.json,
+           sha256: 56ae3281c4e6c2d1aa3658252d187488071815fd79bef15808bb0205fc1a2241, size: 370, unpack: file, to: transformer/config.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/transformer/diffusion_pytorch_model-00001-of-00002.safetensors,
+           sha256: 9e6bc2d641e67bf277895ea8777141044a38f3edb7101bc469b2961dd7c36b4b, size: 9968332504, unpack: file, to: transformer/diffusion_pytorch_model-00001-of-00002.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/transformer/diffusion_pytorch_model-00002-of-00002.safetensors,
+           sha256: 3aaf234dcbe128530479735854a346b5e3e66283b7c11db56f836bbd1c13ebaa, size: 4261951904, unpack: file, to: transformer/diffusion_pytorch_model-00002-of-00002.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/transformer/diffusion_pytorch_model.safetensors.index.json,
+           sha256: 17987f6623b1c814d0ef55a137d99142b7b3b040eb1bf241b5575dd35af803a2, size: 30283, unpack: file, to: transformer/diffusion_pytorch_model.safetensors.index.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/vae/config.json,
+           sha256: 9785d527b278cb8b210e9f48a8028d92a4190968ce7e24c8fc85d9d1b82f6ba2, size: 2079, unpack: file, to: vae/config.json}
+        - {url: https://huggingface.co/Qwen/Qwen-Image-2.1/resolve/d26bb61231c349cf6b7896fa83353113880e1ba3/vae/diffusion_pytorch_model.safetensors,
+           sha256: a07a1b7c4ee2966a1b3bdc37de9b4f983d56937e46619f709a80b6e490675417, size: 1350989512, unpack: file, to: vae/diffusion_pytorch_model.safetensors}
+    # Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign at revision 5ecdb67327fd37bb2e042aab12ff7391903235d3, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (4.5 GB).
+    qwen-tts-design:
+      why: "Qwen3-TTS 1.7B VoiceDesign, qwen-tts design: voice lines from a voice description, on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      hub: Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign@5ecdb67327fd37bb2e042aab12ff7391903235d3
+      files:
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/README.md,
+           sha256: acfaf6c0d433866cb5e2bb73e7915ea3767f5a2e3abca413b485635a2c72b5e6, size: 3214, unpack: file, to: README.md}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/config.json,
+           sha256: aecd2cc4c1fe9edef1cb7ca7c401685a43879ad43f3f9e883f1c6760b61731e0, size: 4421, unpack: file, to: config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/generation_config.json,
+           sha256: f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa, size: 245, unpack: file, to: generation_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/merges.txt,
+           sha256: 599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3, size: 1671839, unpack: file, to: merges.txt}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/model.safetensors,
+           sha256: 391e8db219f292c515297cdceeb43e4eae67cdde35fa57e79a6a8a532fca0522, size: 3833402552, unpack: file, to: model.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/preprocessor_config.json,
+           sha256: efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119, size: 127, unpack: file, to: preprocessor_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/speech_tokenizer/config.json,
+           sha256: ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167, size: 2336, unpack: file, to: speech_tokenizer/config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/speech_tokenizer/configuration.json,
+           sha256: 6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd, size: 76, unpack: file, to: speech_tokenizer/configuration.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/speech_tokenizer/model.safetensors,
+           sha256: 836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258, size: 682293092, unpack: file, to: speech_tokenizer/model.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/speech_tokenizer/preprocessor_config.json,
+           sha256: fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb, size: 234, unpack: file, to: speech_tokenizer/preprocessor_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/tokenizer_config.json,
+           sha256: dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670, size: 7344, unpack: file, to: tokenizer_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign/resolve/5ecdb67327fd37bb2e042aab12ff7391903235d3/vocab.json,
+           sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910, size: 2776833, unpack: file, to: vocab.json}
+    # Qwen/Qwen3-TTS-12Hz-1.7B-Base at revision fd4b254389122332181a7c3db7f27e918eec64e3, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (4.5 GB).
+    qwen-tts-base:
+      why: "Qwen3-TTS 1.7B Base, qwen-tts clone: voice lines in the voice of a reference clip, on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      hub: Qwen/Qwen3-TTS-12Hz-1.7B-Base@fd4b254389122332181a7c3db7f27e918eec64e3
+      files:
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/README.md,
+           sha256: 621b7e88f1867bc03d817176fc1f7f55f4b5a70654b2a07fdcda1e169efb024b, size: 57817, unpack: file, to: README.md}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/config.json,
+           sha256: b4f01752d15a488abde3e1ab44723ae4f4b9e68a4037257b098b3737893cc1f9, size: 4494, unpack: file, to: config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/generation_config.json,
+           sha256: f1b90b4513f3b34c62851049e2492d7b4c5940daf1276f89c82b8ef04127f3aa, size: 245, unpack: file, to: generation_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/merges.txt,
+           sha256: 599bab54075088774b1733fde865d5bd747cbcc7a547c5bc12610e874e26f5e3, size: 1671839, unpack: file, to: merges.txt}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/model.safetensors,
+           sha256: 38fc7fc51c5e776e840414b6fd443962e9411b9654888fd7913e4da643cb857c, size: 3857413744, unpack: file, to: model.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/preprocessor_config.json,
+           sha256: efdde1022ea9d76928bf7a9cd53139138f5ba2e466e837f08f6105ab1af1c119, size: 127, unpack: file, to: preprocessor_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/speech_tokenizer/config.json,
+           sha256: ee65bb901c876664ab8707c487157aa1a6ee57c65969b28fb5ec9dc211e68167, size: 2336, unpack: file, to: speech_tokenizer/config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/speech_tokenizer/configuration.json,
+           sha256: 6bc26d64eb5024b4d1dab5a52371958b429256d6c9d59787f1f5294a54e0cebd, size: 76, unpack: file, to: speech_tokenizer/configuration.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/speech_tokenizer/model.safetensors,
+           sha256: 836b7b357f5ea43e889936a3709af68dfe3751881acefe4ecf0dbd30ba571258, size: 682293092, unpack: file, to: speech_tokenizer/model.safetensors}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/speech_tokenizer/preprocessor_config.json,
+           sha256: fcb3805e597e786d4067706e602f6688524640f8d3396790e2e09b5942fcbdfb, size: 234, unpack: file, to: speech_tokenizer/preprocessor_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/tokenizer_config.json,
+           sha256: dc3c31c3bdaedd5016382bb3cbe07323026775ad51f5a4fb564505992ae4a670, size: 7344, unpack: file, to: tokenizer_config.json}
+        - {url: https://huggingface.co/Qwen/Qwen3-TTS-12Hz-1.7B-Base/resolve/fd4b254389122332181a7c3db7f27e918eec64e3/vocab.json,
+           sha256: ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910, size: 2776833, unpack: file, to: vocab.json}
+    # microsoft/TRELLIS.2-4B at revision af44b45f2e35a493886929c6d786e563ec68364d, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (14.8 GB).
+    # mesh/setup.sh's `hf download microsoft/TRELLIS.2-4B --local-dir models/TRELLIS.2-4B
+    # --exclude "ckpts/*_enc_*"` (MIT), laid out there (pack.checkout data), where gen3d also
+    # writes its pipeline_local.json (the ungated repos swapped into pipeline.json) as it runs.
+    trellis2:
+      why: "TRELLIS.2-4B, gen3d: textured 3D models from an image, on an NVIDIA GPU (about 15 GB)."
+      first_use: true
+      gpu: nvidia
+      files:
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/README.md,
+           sha256: ab08bd7f555372317d166220dbd2c17c73b5a238d45da018ef301c1e32aec8a8, size: 6417, unpack: file, to: README.md}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/shape_dec_next_dc_f16c32_fp16.json,
+           sha256: 5f1b856dffce79466fb18f5f0eefc08f08c673b24b3c05b20359c0b6d318a209, size: 678, unpack: file, to: ckpts/shape_dec_next_dc_f16c32_fp16.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/shape_dec_next_dc_f16c32_fp16.safetensors,
+           sha256: e3b718d3e43e4f8780e9a24ac6fff231811a67e3b058e336e10fe654c911d581, size: 948490494, unpack: file, to: ckpts/shape_dec_next_dc_f16c32_fp16.safetensors}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json,
+           sha256: 7ebd6d367393f52fee9e92c2b3d727a9026a338549c6a6fa84c7ea122140ffdd, size: 458, unpack: file, to: ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors,
+           sha256: 07cd0596f634c5adc1890023d16023afc5eed02fb84b22bb23aff5bf0030fbbd, size: 2584574424, unpack: file, to: ckpts/slat_flow_img2shape_dit_1_3B_1024_bf16.safetensors}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json,
+           sha256: ddbd7a1d34ce9a8e7af2f6ef9ae686d9ab49f69e62dacb98d8409b511cdbd5e2, size: 458, unpack: file, to: ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors,
+           sha256: ec5e0917ef9b7e25ad51dffc7d19687a42019871f94239f2fa7f86264c55b70f, size: 2584574424, unpack: file, to: ckpts/slat_flow_img2shape_dit_1_3B_512_bf16.safetensors}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json,
+           sha256: 31f4fdad9974930e5e9324ac9dfb6ef7de6b30cea51854ba515ef827a8d353b2, size: 458, unpack: file, to: ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors,
+           sha256: 580401269059a339b8318ab9ced459a13ba63391721c83a6c383198c29e77686, size: 2584672728, unpack: file, to: ckpts/slat_flow_imgshape2tex_dit_1_3B_1024_bf16.safetensors}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.json,
+           sha256: 3093796257a62f838d2e5578ac4580ca3b7d88d10b87d348065d3fdfcc4c2077, size: 458, unpack: file, to: ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors,
+           sha256: 8371aa1c5d13be79dcd5ddfd2cf3835e902e204dc34427169a1c702828e1a94d, size: 2584672728, unpack: file, to: ckpts/slat_flow_imgshape2tex_dit_1_3B_512_bf16.safetensors}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/ss_flow_img_dit_1_3B_64_bf16.json,
+           sha256: 6cdfb636854f60ffcadd8c49244169cd449f34c5ccdb55b5ff7c04678f9c399e, size: 467, unpack: file, to: ckpts/ss_flow_img_dit_1_3B_64_bf16.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors,
+           sha256: ca01377c485bec418076d38ee80166d32dc776d744f2553b835cba1e97a7abf6, size: 2584426920, unpack: file, to: ckpts/ss_flow_img_dit_1_3B_64_bf16.safetensors}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/tex_dec_next_dc_f16c32_fp16.json,
+           sha256: 22074e4ab5b28e2b72d33a3fe61bf416134b89e12d0fc5c729f37da75da0c4d1, size: 705, unpack: file, to: ckpts/tex_dec_next_dc_f16c32_fp16.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/ckpts/tex_dec_next_dc_f16c32_fp16.safetensors,
+           sha256: 97ea69addea2ecd9312910f5f548234665eef51c088386180b7cd5b258645e3c, size: 948458812, unpack: file, to: ckpts/tex_dec_next_dc_f16c32_fp16.safetensors}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/pipeline.json,
+           sha256: 222c359ab1ed9bc6735a640a34f95d47f8681b9bc4aaa101bfb80274676253c6, size: 4186, unpack: file, to: pipeline.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS.2-4B/resolve/af44b45f2e35a493886929c6d786e563ec68364d/texturing_pipeline.json,
+           sha256: 64009974a391fe9c948b2943fd2846dc4526bc569c1d56dafb8f9e5c181fcac3, size: 2965, unpack: file, to: texturing_pipeline.json}
+    # camenduru/dinov3-vitl16-pretrain-lvd1689m at revision 3c276edd87d6f6e569ff0c4400e086807d0f3881, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (1.2 GB).
+    # mesh/setup.sh's `hf download camenduru/dinov3-vitl16-pretrain-lvd1689m`: gen3d's
+    # image-condition model (the ungated byte-identical mirror of Meta's gated DINOv3 ViT-L/16).
+    dinov3:
+      why: "DINOv3 ViT-L/16, gen3d's image encoder (TRELLIS.2), on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      hub: camenduru/dinov3-vitl16-pretrain-lvd1689m@3c276edd87d6f6e569ff0c4400e086807d0f3881
+      terms: "the DINOv3 License (its LICENSE.md, Meta's https://ai.meta.com/resources/models-and-libraries/dinov3-license: royalty-free use, copying and changes, shared only under the same licence; no use for military, weapons, nuclear or espionage purposes or by anyone under trade sanctions, no reverse engineering, and DINO credited in published research)"
+      files:
+        - {url: https://huggingface.co/camenduru/dinov3-vitl16-pretrain-lvd1689m/resolve/3c276edd87d6f6e569ff0c4400e086807d0f3881/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/camenduru/dinov3-vitl16-pretrain-lvd1689m/resolve/3c276edd87d6f6e569ff0c4400e086807d0f3881/LICENSE.md,
+           sha256: 25d122eb8f5b880fd23c736fb6ea8018ee45c12237e00b8a86d14c653904999e, size: 7503, unpack: file, to: LICENSE.md}
+        - {url: https://huggingface.co/camenduru/dinov3-vitl16-pretrain-lvd1689m/resolve/3c276edd87d6f6e569ff0c4400e086807d0f3881/README.md,
+           sha256: 5395522a8a611d0578b6036f47e60445381ee4b2c7508f0e93d9e4c1e876fa63, size: 14520, unpack: file, to: README.md}
+        - {url: https://huggingface.co/camenduru/dinov3-vitl16-pretrain-lvd1689m/resolve/3c276edd87d6f6e569ff0c4400e086807d0f3881/config.json,
+           sha256: 135ecd23e34a70b6fbed8b083fdecb319b7e3a54e3d849258bbe4ddcf1783bb5, size: 745, unpack: file, to: config.json}
+        - {url: https://huggingface.co/camenduru/dinov3-vitl16-pretrain-lvd1689m/resolve/3c276edd87d6f6e569ff0c4400e086807d0f3881/model.safetensors,
+           sha256: dcb2e45127cccbf1601e5f42fef165eea275c8e5213197e8dcf3f48822718179, size: 1212559808, unpack: file, to: model.safetensors}
+        - {url: https://huggingface.co/camenduru/dinov3-vitl16-pretrain-lvd1689m/resolve/3c276edd87d6f6e569ff0c4400e086807d0f3881/preprocessor_config.json,
+           sha256: 960c41d1f3a7778b936365769a2d90550b318a6c0a53a0296957adacfe5e0dd7, size: 585, unpack: file, to: preprocessor_config.json}
+    # ZhengPeng7/BiRefNet at revision e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (0.4 GB).
+    # mesh/setup.sh's `hf download ZhengPeng7/BiRefNet` (MIT): gen3d's background removal, in place
+    # of the gated RMBG-2.0 (the same architecture).
+    birefnet:
+      why: "BiRefNet, gen3d's background removal (TRELLIS.2), on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      hub: ZhengPeng7/BiRefNet@e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4
+      files:
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/.gitignore,
+           sha256: 32c2a6d082cb35dcec4af9517742b093e3d4fa7e27208fc0d0cbbdfed859bf19, size: 1908, unpack: file, to: .gitignore}
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/BiRefNet_config.py,
+           sha256: e7b8c2a74f6cea6a59553d517f71d47f2c1d90e670a13416af17c25fe2f3dc52, size: 298, unpack: file, to: BiRefNet_config.py}
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/README.md,
+           sha256: ceac4a1bb69b807eac5510bff80ff5599f606ef7458bee3b54b68d866e868532, size: 9965, unpack: file, to: README.md}
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/birefnet.py,
+           sha256: 208771ae626f653d64128fbf2d6ac9f8e645c5cc5e286258a73ec3322bbfe5ef, size: 91896, unpack: file, to: birefnet.py}
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/config.json,
+           sha256: c97ea21569daf66b205491a4635147dd3bc42c7c168b89d7d75b53f67ef548ae, size: 405, unpack: file, to: config.json}
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/handler.py,
+           sha256: b95f5806bfcd575ccff2a9f08816ae0e5d4df1e81b48797f9997f68b531404a5, size: 4762, unpack: file, to: handler.py}
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/model.safetensors,
+           sha256: 9ab37426bf4de0567af6b5d21b16151357149139362e6e8992021b8ce356a154, size: 444473596, unpack: file, to: model.safetensors}
+        - {url: https://huggingface.co/ZhengPeng7/BiRefNet/resolve/e2bf8e4460fc8fa32bba5ea4d94b3233d367b0e4/requirements.txt,
+           sha256: bdfdd83a090d31a2acf64f7350653fa63cd8b5d9d6e0ff3e135bea7ce3786341, size: 149, unpack: file, to: requirements.txt}
+    # microsoft/TRELLIS-image-large at revision 25e0d31ffbebe4b5a97464dd851910efc3002d96, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (0.1 GB).
+    # mesh/setup.sh's `hf download microsoft/TRELLIS-image-large ckpts/ss_dec_conv3d_16l8_fp16.*`
+    # (MIT): the sparse-structure decoder TRELLIS.2's pipeline loads from TRELLIS.
+    trellis-image-large:
+      why: "TRELLIS-image-large's sparse-structure decoder, gen3d (TRELLIS.2), on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      hub: microsoft/TRELLIS-image-large@25e0d31ffbebe4b5a97464dd851910efc3002d96
+      files:
+        - {url: https://huggingface.co/microsoft/TRELLIS-image-large/resolve/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_dec_conv3d_16l8_fp16.json,
+           sha256: 646781293f1cda74720de85d1cef50a957fb4aebd9a4bd014e454e32f2330ac5, size: 245, unpack: file, to: ckpts/ss_dec_conv3d_16l8_fp16.json}
+        - {url: https://huggingface.co/microsoft/TRELLIS-image-large/resolve/25e0d31ffbebe4b5a97464dd851910efc3002d96/ckpts/ss_dec_conv3d_16l8_fp16.safetensors,
+           sha256: 1c76d4a40519aa2d711cc263a8404105231ac26db31d946bed48b84fee79009a, size: 147591972, unpack: file, to: ckpts/ss_dec_conv3d_16l8_fp16.safetensors}
+    # NousResearch/Meta-Llama-3-8B-Instruct at revision 53346005fb0ef11d3b6a83b12c895cca40156b6c, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (16.1 GB).
+    # motion's text encoder (kimodo-practical's setup_text_encoder.py: its snapshot_download of
+    # NousResearch/Meta-Llama-3-8B-Instruct, the public byte-identical mirror of Meta's gated
+    # base): gen-moves' Llama-3 8B, read by the brief's one-time text_encoders step from the Hub's
+    # cache in the checkout.
+    llama-3-8b-instruct:
+      why: "Meta Llama 3 8B Instruct, the text encoder of gen-moves (Kimodo's LLM2Vec), on an NVIDIA GPU (about 16 GB)."
+      first_use: true
+      gpu: nvidia
+      hub: NousResearch/Meta-Llama-3-8B-Instruct@53346005fb0ef11d3b6a83b12c895cca40156b6c
+      terms: "the Meta Llama 3 Community License (its LICENSE, https://llama.meta.com/llama3/license: royalty-free use, copying and changes, under its Acceptable Use Policy, https://llama.meta.com/llama3/use-policy; neither it nor its output used to improve any other large language model; its licence given and \"Built with Meta Llama 3\" shown with anything shared that uses it; a licence from Meta needed above 700 million monthly users)"
+      files:
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/LICENSE,
+           sha256: 475211637354ce4c14b9c3dacccbefbaba735fe1b0db97d6c4fd11cd1356819f, size: 7801, unpack: file, to: LICENSE}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/README.md,
+           sha256: 252e24dbe733b0d700101a82ff184059462d8cea11ff97b9f4824a66e6f7273e, size: 39069, unpack: file, to: README.md}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/USE_POLICY.md,
+           sha256: 003513f595a20b7d63c609dfe80879531acb9caef6376fcc109bf0827471f3d1, size: 4696, unpack: file, to: USE_POLICY.md}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/config.json,
+           sha256: 61f3de03a16ca8046b05dc777bce72717022bc8522152eee61a69072272ef54b, size: 654, unpack: file, to: config.json}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/generation_config.json,
+           sha256: d1af74d8ba49428ab2faa65f7948165cc6bf52b740e57e840f8af772587c894c, size: 187, unpack: file, to: generation_config.json}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/model-00001-of-00004.safetensors,
+           sha256: d8cf9c4d0dd972e1a2131bfe656235ee98221679711a3beef6d46dadf0f20b5c, size: 4976698672, unpack: file, to: model-00001-of-00004.safetensors}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/model-00002-of-00004.safetensors,
+           sha256: 8d4782b4a69ef03845159ce1a15e272aadaaf134dc138d68f616098e8531729c, size: 4999802720, unpack: file, to: model-00002-of-00004.safetensors}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/model-00003-of-00004.safetensors,
+           sha256: 3acdd690e65c24f42a24581b8467af98bd3ca357444580f8012aacd2bd607921, size: 4915916176, unpack: file, to: model-00003-of-00004.safetensors}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/model-00004-of-00004.safetensors,
+           sha256: 67e9ad31c8c32abf3a55ee7fc7217b3ecb35fd3c74d98a5bd233e0e4d6964f46, size: 1168138808, unpack: file, to: model-00004-of-00004.safetensors}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/model.safetensors.index.json,
+           sha256: 146776fce3f6db1103aa6f249e65ee5544c5923ce6f971b092eee79aa6e5d37b, size: 23950, unpack: file, to: model.safetensors.index.json}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/special_tokens_map.json,
+           sha256: 462d91939dbc37178aa5a3eae7068d1990ccc92e09f288cc71f42cdf139d69cc, size: 73, unpack: file, to: special_tokens_map.json}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/tokenizer.json,
+           sha256: e134af98b985517b4f068e3755ae90d4e9cd2d45d328325dc503f1c6b2d06cc7, size: 9085698, unpack: file, to: tokenizer.json}
+        - {url: https://huggingface.co/NousResearch/Meta-Llama-3-8B-Instruct/resolve/53346005fb0ef11d3b6a83b12c895cca40156b6c/tokenizer_config.json,
+           sha256: da0e3a7cce6e4d787e85eb1c24d548420e0d7fe2c7a214e192795c46e40d75bb, size: 50977, unpack: file, to: tokenizer_config.json}
+    # McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp at revision 31474e395ada192e8ed1586db6be79fb3b70c9c0, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (0.2 GB).
+    # The LLM2Vec adapters setup_text_encoder.py downloads with it (MIT, McGill NLP).
+    llm2vec-mntp:
+      why: "LLM2Vec's MNTP adapter for Llama 3 8B, gen-moves' text encoder, on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      hub: McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp@31474e395ada192e8ed1586db6be79fb3b70c9c0
+      files:
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/README.md,
+           sha256: a5e6ec837f09b94f5acd585e67c83fae843ed80769ec3e565b3a6b4b81ca085b, size: 3315, unpack: file, to: README.md}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/adapter_config.json,
+           sha256: 1d3bbf14142865885ea8d0dbc1fb261adf4f5d14ddbdc939efb47c4913037813, size: 794, unpack: file, to: adapter_config.json}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/adapter_model.safetensors,
+           sha256: de9c8736618a13173c6a1623cdef1b75e86c69317f1073ae82cd516ac36a632d, size: 167829552, unpack: file, to: adapter_model.safetensors}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/attn_mask_utils.py,
+           sha256: 86e463e1b82f27e3d3a8b9a1f76995dea3d8a7a41e5ece0431b27f084c143975, size: 11132, unpack: file, to: attn_mask_utils.py}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/config.json,
+           sha256: 416c570276487324e49dca7c3d79e212b948d9cb2282fa734b1fa8014de041d1, size: 781, unpack: file, to: config.json}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/modeling_llama_encoder.py,
+           sha256: 05d27ca70e23ab92a793107fae1848589fd30046aaa6fea088e9fbe1f9073367, size: 2856, unpack: file, to: modeling_llama_encoder.py}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/special_tokens_map.json,
+           sha256: 849070cae53bd45439e64ce5b1ddd650a66081b1bd47895c5a58939a05055579, size: 335, unpack: file, to: special_tokens_map.json}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/tokenizer.json,
+           sha256: 52b583ee1699c6ca4468f70885bd5f96dd1f7517292362a67581038afc04f4d8, size: 9085671, unpack: file, to: tokenizer.json}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp/resolve/31474e395ada192e8ed1586db6be79fb3b70c9c0/tokenizer_config.json,
+           sha256: 0655c52e874137e4a455228155d982c4ea18419f461a10ceb57054995fec4223, size: 51042, unpack: file, to: tokenizer_config.json}
+    # McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised at revision baa8ebf04a1c2500e61288e7dad65e8ae42601a7, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (0.2 GB).
+    llm2vec-supervised:
+      why: "LLM2Vec's supervised adapter for Llama 3 8B, gen-moves' text encoder, on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      hub: McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised@baa8ebf04a1c2500e61288e7dad65e8ae42601a7
+      files:
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised/resolve/baa8ebf04a1c2500e61288e7dad65e8ae42601a7/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised/resolve/baa8ebf04a1c2500e61288e7dad65e8ae42601a7/README.md,
+           sha256: e821992eb2485dcbab0f8903ae3819d806db6f587dfd179adafe31ef28fdda1d, size: 62702, unpack: file, to: README.md}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised/resolve/baa8ebf04a1c2500e61288e7dad65e8ae42601a7/adapter_config.json,
+           sha256: 2a1265e4a7829c16dad38a5175ec8ac41ea1e851654da5044ace2437615a58ba, size: 794, unpack: file, to: adapter_config.json}
+        - {url: https://huggingface.co/McGill-NLP/LLM2Vec-Meta-Llama-3-8B-Instruct-mntp-supervised/resolve/baa8ebf04a1c2500e61288e7dad65e8ae42601a7/adapter_model.safetensors,
+           sha256: 53f8f94ebdf396667ba99dd96e78203edae27bbcdbd1cf5f12b611e1d916b225, size: 167829552, unpack: file, to: adapter_model.safetensors}
+    # nvidia/Kimodo-SOMA-RP-v1.1 at revision 6c9233af1180b8151e3c4703477104af5dce9dd5, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (1.1 GB).
+    # Kimodo's own weights, which its first generation downloads from the Hub (gen-moves' default
+    # model, Kimodo-SOMA-RP v1.1; motion/README.md, Setup), laid out as the Hub's cache.
+    kimodo-soma-rp:
+      why: "Kimodo-SOMA-RP v1.1, gen-moves' motion model, on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      hub: nvidia/Kimodo-SOMA-RP-v1.1@6c9233af1180b8151e3c4703477104af5dce9dd5
+      terms: "the NVIDIA Open Model License (its LICENSE, https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/: commercial use and derivative models allowed, under its terms, including that bypassing the model's safety guardrails ends the licence)"
+      files:
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/.gitattributes,
+           sha256: 11ad7efa24975ee4b0c3c3a38ed18737f0658a5f75a0a96787b576a78a023361, size: 1519, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/LICENSE,
+           sha256: 11ccdcb47db87ac30b63765b5e5154403026c4fbb52c19919d99d912ec454e19, size: 10229, unpack: file, to: LICENSE}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/README.md,
+           sha256: 9854ebe176e78755a44cc4a74ae842c2a2874f24aa94f28f04929a0cc3d27b09, size: 13154, unpack: file, to: README.md}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/config.yaml,
+           sha256: 905664ad05779b0e28c391b85dc81c9de166418bd5f471ef605f75ab746ce391, size: 675, unpack: file, to: config.yaml}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/model.safetensors,
+           sha256: ef0a0ca45a6089ab4532dde609785771ae3f38755b4ae6cf314b0213e07cd4a3, size: 1133185036, unpack: file, to: model.safetensors}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/stats/motion/body/mean.npy,
+           sha256: d42f35f8bb7ef52fdec66ae29c5cf590bd038f4f1aabd2d560d1d0f78663ed6f, size: 3040, unpack: file, to: stats/motion/body/mean.npy}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/stats/motion/body/std.npy,
+           sha256: 965bbad497726ef4e6c46b519827e2cbcb29f974214b25718d20a725b82279ed, size: 3040, unpack: file, to: stats/motion/body/std.npy}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/stats/motion/global_root/mean.npy,
+           sha256: 6c110980f9a0386e57a8c186f8eac7f55dc05bade92f44c4b391450ada598da1, size: 168, unpack: file, to: stats/motion/global_root/mean.npy}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/stats/motion/global_root/std.npy,
+           sha256: fb15aeed7143f5f0754611f0acf5fa5f55d1f6492a49c23e490fc62f7bf11fb0, size: 168, unpack: file, to: stats/motion/global_root/std.npy}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/stats/motion/local_root/mean.npy,
+           sha256: 4c36e8e33d6d51e6c8206ac796a52b7b3a4da7f0dc49ebdbb4f130178e3e9d31, size: 160, unpack: file, to: stats/motion/local_root/mean.npy}
+        - {url: https://huggingface.co/nvidia/Kimodo-SOMA-RP-v1.1/resolve/6c9233af1180b8151e3c4703477104af5dce9dd5/stats/motion/local_root/std.npy,
+           sha256: 5f57b41f51ced7832cffa81702f6e04d8694e16475c184baec6c8be0e98c8dba, size: 160, unpack: file, to: stats/motion/local_root/std.npy}
+    # nvidia/SOMA-X at its tag v0.3.3 (commit d281db2d01553f7230c56e764cec00fe27ef23f7), each
+    # file by the sha256 Hugging Face records for it (its LFS object, or the file's own, checked
+    # against its git blob id when pinned), laid out under its own paths (0.87 GB; Apache-2.0).
+    # SOMA-X's body model assets, which kimodo.viz's SOMA skin (SOMALayer with no data_root,
+    # soma.get_assets_dir) downloads as it first draws a SOMA body: snapshot_download of
+    # "nvidia/soma-x" at revision "v0.3.3" (its release's tag), laid out as the Hub's cache under
+    # that name, its refs/v0.3.3 naming the commit (hub_ref), where it finds them offline.
+    soma-x:
+      why: "SOMA-X's body model assets (v0.3.3), which Kimodo's viewer (kimodo.viz, kimodo_demo) draws its SOMA characters with."
+      first_use: true
+      hub: nvidia/soma-x@d281db2d01553f7230c56e764cec00fe27ef23f7
+      hub_ref: v0.3.3
+      files:
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/.gitattributes,
+           sha256: 689ae4bae829c0858efafde7787b7592423b759da746db4837919409433fd39e, size: 1984, unpack: file, to: .gitattributes}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/Anny/SOMA_wrap.obj,
+           sha256: 15e1500a13d3fac2db17b622ab54292cfb2e58d9efaa1e86cc11e46071bffb2e, size: 2613343, unpack: file, to: Anny/SOMA_wrap.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/Anny/base_body.obj,
+           sha256: 7bf31cbc0897670de51b7cd6b1a3da55a35fe56ef1d7b2e6aae2f95a11196504, size: 1182571, unpack: file, to: Anny/base_body.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/GarmentMeasurements/SOMA_wrap.obj,
+           sha256: c1871742042290cb6de7641e7e29fc1c42f331e8be1b4f9a019437d244986baa, size: 2192530, unpack: file, to: GarmentMeasurements/SOMA_wrap.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/GarmentMeasurements/mean.obj,
+           sha256: 4536d92bc379e818a4b29b83ab7ab19b3036cd7ceaf3469fba5883b88eb33c13, size: 3552167, unpack: file, to: GarmentMeasurements/mean.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/LICENSE,
+           sha256: d1a7d615ab8eff4de143b1456f46dabf232f54daf0fcf9a70442bb6f637a9e95, size: 11387, unpack: file, to: LICENSE}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MANO/SOMA_wrap_left.obj,
+           sha256: e198a37e9d33e32176d6325d47d48c153b5429dce5d248769ac03959b9c28aaa, size: 194628, unpack: file, to: MANO/SOMA_wrap_left.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MANO/SOMA_wrap_right.obj,
+           sha256: 5c5f8dc18bd8386aacee78dfa4437f3cd1cfbad066ae3772d2f666db1d047771, size: 194585, unpack: file, to: MANO/SOMA_wrap_right.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MANO/base_hand_left.obj,
+           sha256: fd8b895d18e38cad9f082e4e7f8c66534c70253eedebdf77c5cd4987fcad54b8, size: 49391, unpack: file, to: MANO/base_hand_left.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MANO/base_hand_right.obj,
+           sha256: 9d83807a5852cf35a85da421e32d6168de6e33c2ce6f42dd531aecc88febc3b6, size: 49408, unpack: file, to: MANO/base_hand_right.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MHR/SOMA_wrap_lod1.obj,
+           sha256: 9ab7a2328d5b026c17ef1d09ed692ffeb68f96d3fc74970cba72e667dbe0f728, size: 1816801, unpack: file, to: MHR/SOMA_wrap_lod1.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MHR/base_body_lod1.obj,
+           sha256: e8bbb3f3681d76737635c10a9e6f6a058ad3d9be5a75547f84a578cea572e916, size: 2277452, unpack: file, to: MHR/base_body_lod1.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MHR/base_body_lod6.obj,
+           sha256: cd46620ec46e968658527f25e2b54b8f2292bfd486eac59c596f8b5d5229b9e0, size: 39006, unpack: file, to: MHR/base_body_lod6.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MHR/mhr_model_lod1.pt,
+           sha256: 352e271a6c42729c68554ceaea0c955e866970160c31e35506d782dc0f7377bc, size: 696110248, unpack: file, to: MHR/mhr_model_lod1.pt}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/MHR/mhr_model_lod6.pt,
+           sha256: 28839b7ee0eb38eb3943cf26cff61a306de78f86227a0f17bb044252c7bc06ac, size: 2080751, unpack: file, to: MHR/mhr_model_lod6.pt}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/README.md,
+           sha256: a799719b05779f38b79f4ab87856c1ef5eff53ea99036a855b54defcc1134407, size: 11019, unpack: file, to: README.md}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SMPL/SOMA_wrap.obj,
+           sha256: d56c7d1452a57b3f1950cfe9b81fec483b3a8e7a9a85bdc4ea83f2996e1a58da, size: 2731479, unpack: file, to: SMPL/SOMA_wrap.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SMPL/base_body.obj,
+           sha256: 08996c762b0adfe45aeb4d6297c9b93d460484b09815674d36a3a544d64e0c43, size: 457369, unpack: file, to: SMPL/base_body.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SMPL/smpl_anim.npy,
+           sha256: 1126c0b377f00b2678a91a2e0dd0eb712d27ed700eea6edc76ed46e779769a84, size: 1009136, unpack: file, to: SMPL/smpl_anim.npy}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SMPLX/SOMA_wrap.obj,
+           sha256: 7498e3a7873d7b4d8f1d3455a8af945589b1c494fbff99b14bc905a691208b6f, size: 2630564, unpack: file, to: SMPLX/SOMA_wrap.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SMPLX/base_body.obj,
+           sha256: f03f95e5e303c8dc070afa09387e9dde861eeb1567ccf61a70bf53a5f7fd2b70, size: 700964, unpack: file, to: SMPLX/base_body.obj}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SOMA-X-HF-MANIFEST.json,
+           sha256: ce4faff52eade51acce1798a664f862b644198c49a23d521b55ef1e55183e677, size: 6471, unpack: file, to: SOMA-X-HF-MANIFEST.json}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SOMAHand.npz,
+           sha256: 233e9225c1da05c6a3dd98107b9f027f2366e3b972bbe67e0d164e5d28619fff, size: 993833, unpack: file, to: SOMAHand.npz}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SOMA_neutral.npz,
+           sha256: 5829af4a5333abdba5ad449360b868faacee99d395971e62f35c0e7169432b63, size: 26608121, unpack: file, to: SOMA_neutral.npz}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SOMA_procedural_transforms.json,
+           sha256: 9853e19ab51625ffaa7d9e7ccf0e443272c2740837604e6bacd66604e8edf509, size: 20045, unpack: file, to: SOMA_procedural_transforms.json}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/SOMA_template_rig.usda,
+           sha256: a952cb7bdf4ccd801e355d53122d395b985b69d0d9181439edad5081bb171856, size: 28306038, unpack: file, to: SOMA_template_rig.usda}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/correctives_model.pt,
+           sha256: 411d061a651051a7a4ec941543495d35eac21e5a7a69c8ce042b89cd12772a43, size: 70549157, unpack: file, to: correctives_model.pt}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/example_animation.npy,
+           sha256: f424385dae3128278e74e81e0789ee4048753199d04fef77c27ba5457bd3819d, size: 5601024, unpack: file, to: example_animation.npy}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/images/banner.png,
+           sha256: fa6f2b7a22486d970d105d746d19d0e07700775f517ed277b9fa595fcd619be2, size: 48523, unpack: file, to: images/banner.png}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/images/mhr2soma.gif,
+           sha256: d3ea90a5e41d6fd4d64bd28916a2e51d2da5ac38bed1f2b00e58a4be392109cf, size: 543006, unpack: file, to: images/mhr2soma.gif}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/images/smpl2soma.gif,
+           sha256: 8ec04d057a47fe9ad0bb5e8723aa7c7ce821ffacc0d79e1868efba122d5c18dd, size: 1407968, unpack: file, to: images/smpl2soma.gif}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/images/soma-in-action.gif,
+           sha256: 85290dc989a90c6f78eea74f0c232f488cc8a095882d8538e54d5fa2d3b9d1d4, size: 8443986, unpack: file, to: images/soma-in-action.gif}
+        - {url: https://huggingface.co/nvidia/SOMA-X/resolve/d281db2d01553f7230c56e764cec00fe27ef23f7/images/soma_correctives.gif,
+           sha256: d071c2042768b15de8e1b5877f1f767e0e50abf791d370dec28100535d7c335a, size: 4819293, unpack: file, to: images/soma_correctives.gif}
+    # stabilityai/stable-audio-3-small-sfx at revision 05ca3857881c94a2b84026b1111c537d78f5f9f0,
+    # gated (3.5 GB): stable-audio's model, which its first run downloads with the token on the
+    # machine. Its 16 files are pinned here by what the Hub shows anyone of them (each path, size
+    # and git object id: a plain file's content's blob, an LFS file's pointer's, which names its
+    # sha256); they are fetched with the person's own Hugging Face account once it has accepted
+    # the model's licence, each LFS file's sha256 read from the Hub's API with that token and
+    # checked against its pinned pointer, then the file against it (harness.entries.install
+    # _gated_sha256s), laid out as the Hub's cache.
+    stable-audio-3-small-sfx:
+      why: "Stable Audio 3 small-sfx, stable-audio's sound effects and ambience loops (with its T5Gemma text encoder)."
+      first_use: true
+      account: huggingface
+      hub: stabilityai/stable-audio-3-small-sfx@05ca3857881c94a2b84026b1111c537d78f5f9f0
+      terms: "the Stability AI Community License (its LICENSE.md, https://stability.ai/community-license-agreement: free for research, non-commercial use and commercial use by those with under 1 million US dollars of annual revenue, an Enterprise licence from Stability AI above), with its T5Gemma text encoder under Google's Gemma Terms of Use (https://ai.google.dev/gemma/terms); your Hugging Face account accepts them on the model's page before it can download it"
+      files:
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/.gitattributes,
+           to: .gitattributes, size: 1716, oid: 38a79c2b79c0ba5adab5e03bbc774c5cba762c50}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/LICENSE.md,
+           to: LICENSE.md, size: 11852, oid: 1d9ce2ee1067327543544de197291726e4fc57a4}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/LICENSE_GEMMA.md,
+           to: LICENSE_GEMMA.md, size: 10541, oid: d483de1f58e5de355d8d184f6a7bf42f05875b63}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/NOTICE,
+           to: NOTICE, size: 97, oid: 27fe1d325f98f3f4643f3ba5735584cffd2553dd}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/README.md,
+           to: README.md, size: 5731, oid: 6873dcb32aa6e211688e3402178a4b7e429abec4}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/Stable_Audio_3.0_Thumbnail_1x1.png,
+           to: Stable_Audio_3.0_Thumbnail_1x1.png, size: 1462873, oid: fe08bbbd3e0b0d07e26866718c1454b86f3a0b49, lfs: true}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/model.safetensors,
+           to: model.safetensors, size: 2270384940, oid: eff880f5df27fa7a6289c737595f169028bea1f8, lfs: true}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/model_config.json,
+           to: model_config.json, size: 10454, oid: 0321320a34e3e0ceda48e47c2c36b70234df746f}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/.gitattributes,
+           to: t5gemma-b-b-ul2/.gitattributes, size: 1570, oid: 52373fe24473b1aa44333d318f578ae6bf04b49b}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/README.md,
+           to: t5gemma-b-b-ul2/README.md, size: 18296, oid: f6b3f4cceb1de813f835e1618a5625e47552eeec}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/config.json,
+           to: t5gemma-b-b-ul2/config.json, size: 2540, oid: f5282e2a2964d231e0f19cb2a23f39e08de83128}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/generation_config.json,
+           to: t5gemma-b-b-ul2/generation_config.json, size: 156, oid: a1afbdafc25667679ab591fc9aca56d4a0b91c3d}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/model.safetensors,
+           to: t5gemma-b-b-ul2/model.safetensors, size: 1183022944, oid: aeda74048154ca8cf4d76a13591eea664e3062b2, lfs: true}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/special_tokens_map.json,
+           to: t5gemma-b-b-ul2/special_tokens_map.json, size: 636, oid: 8d6368f7e735fbe4781bf6e956b7c6ad0586df80}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/tokenizer.json,
+           to: t5gemma-b-b-ul2/tokenizer.json, size: 34362429, oid: 55fbda7411a5eb9973350fb98651bf5b8e037bfc, lfs: true}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/tokenizer.model,
+           to: t5gemma-b-b-ul2/tokenizer.model, size: 4241003, oid: 796efe9ab515c15e146ce7588e6d7b9b8134dbf8, lfs: true}
+        - {url: https://huggingface.co/stabilityai/stable-audio-3-small-sfx/resolve/05ca3857881c94a2b84026b1111c537d78f5f9f0/t5gemma-b-b-ul2/tokenizer_config.json,
+           to: t5gemma-b-b-ul2/tokenizer_config.json, size: 46437, oid: 4d625a54ce31c6629f25dadcc7d878e771b40ef7}
+    # jasongzy/Make-It-Animatable at revision ca0daf6cb164f939e77bf32667513fc7558d5f98, each file by the sha256 Hugging Face records for it (its LFS
+    # object, or the file's own), laid out under its own paths (2.4 GB): rig/setup.sh's
+    # `hf download --include "output/best/new/*" --include "data/*" --local-dir .` in
+    # rig/Make-It-Animatable (pack.checkout data). On any computer: mia-rig runs on the CPU.
+    make-it-animatable:
+      why: "Make-It-Animatable's weights and data, mia-rig: rigging a humanoid model (about 2.4 GB)."
+      first_use: true
+      gpu: ""
+      files:
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/.gitkeep,
+           sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855, size: 0, unpack: file, to: data/.gitkeep}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/Standard%20Run.fbx,
+           sha256: d1666a78831cd14368c19aadb023ea98670d5d69e1bc50d96149b95cba519533, size: 344000, unpack: file, to: data/Standard Run.fbx}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/boy_lgm.ply,
+           sha256: d3e198410fe19bf6e0c7d62f05ed96d0f0d439c5eb8497d9b969fd03f9d87b5b, size: 1596193, unpack: file, to: data/examples/boy_lgm.ply}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/bunny.glb,
+           sha256: d277546aa3cfdf255040a350f149e94dfde8e460aac5c57b29641cd85851e58d, size: 1810872, unpack: file, to: data/examples/bunny.glb}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/ironman.glb,
+           sha256: 15490e9d6c469444e926a03eba858514b1e296c6eb6a4cace1f166dd482f0a5b, size: 993572, unpack: file, to: data/examples/ironman.glb}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/log.csv,
+           sha256: 2f39c711347c86fcb42586f2adf9f81455f33929f7d18777cf24a616b5ab67fd, size: 372, unpack: file, to: data/examples/log.csv}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/luigi.glb,
+           sha256: 687e52ad20824f988f186cb64b9496032012b61f5747e10b68a3aeb27bab8444, size: 3846324, unpack: file, to: data/examples/luigi.glb}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/messi.glb,
+           sha256: 1651b8b12c26bb0821c0a52684bb6d8f9b7645d583f9a5862236ee1fc5579216, size: 6756500, unpack: file, to: data/examples/messi.glb}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/ninja.glb,
+           sha256: 5f0a5265c7ffc63566e146423b2058f27b6e288d27324e93c16623a1fae77b54, size: 175960, unpack: file, to: data/examples/ninja.glb}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/obama.glb,
+           sha256: 86946e6f721dc8acafc97263c1939670e9e863b063f1811e1e1b50e02a2f823e, size: 1498068, unpack: file, to: data/examples/obama.glb}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/smplx.glb,
+           sha256: b50655544c77fbc6cffd59568f594d8ea0f10a9f265d7faf3aa4f0f89591f792, size: 4128952, unpack: file, to: data/examples/smplx.glb}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/data/examples/spiderman.glb,
+           sha256: e6d4bf7c803f61caae0838fa65307fa90beaadda4151943af4ad4e4f8879c7ab, size: 330344, unpack: file, to: data/examples/spiderman.glb}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/output/best/new/bw.pth,
+           sha256: 8ff6abc9ed78665513d2dcd7b2d7e8430f6c86335389120281be3bd999d27830, size: 424693698, unpack: file, to: output/best/new/bw.pth}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/output/best/new/bw_normal.pth,
+           sha256: d69d259863af77a06b6c4ee3d1fc2cb8566194fc8fc08cecbcb065bf9fa94818, size: 429008352, unpack: file, to: output/best/new/bw_normal.pth}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/output/best/new/joints.pth,
+           sha256: 595587abb2ef9977bc9e49f8221c326da473de8ff1cd8785eb55ac63acde2b8e, size: 525833771, unpack: file, to: output/best/new/joints.pth}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/output/best/new/joints_coarse.pth,
+           sha256: 389e18f92a65e7925c1a940dfff22cc85e9ac4ead17ab4a65fd4ef5d6088b96b, size: 424706373, unpack: file, to: output/best/new/joints_coarse.pth}
+        - {url: https://huggingface.co/jasongzy/Make-It-Animatable/resolve/ca0daf6cb164f939e77bf32667513fc7558d5f98/output/best/new/pose.pth,
+           sha256: 4996440d7d90064516e134e748abacd3b96e17856a7d8a4a245bbeb205402b7e, size: 525848433, unpack: file, to: output/best/new/pose.pth}
 pack:
   # Claude Code: godogen's own default host; Codex is its other host upstream. Either is
   # given Godot on its PATH by the broker and the brief before its task by the run; the
   # brief publishes godogen's runtime as CLAUDE.md for both (Codex is told to follow it).
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   tools:
     godot: bin/Godot_v4.7.2-stable_linux.x86_64
     godot-mono: mono/Godot_v4.7.2-stable_mono_linux.x86_64
@@ -197,6 +1014,46 @@ pack:
     npm: node/bin/npm
     npx: node/bin/npx
     chrome-headless-shell: browser/chrome-headless-shell
+    ffmpeg: ffmpeg/bin/ffmpeg
+    ffprobe: ffmpeg/bin/ffprobe
+    magick: imagemagick/magick
+    tripo: tripo/node_modules/tripo-cli/dist/cli.js
+  # asset-gen's Python, first on the host's PATH.
+  python: venv
+  # godogen_assets' checkout, as its README sets one up, made only once the person has said yes
+  # to godogen_assets (optional: its set above): a writable copy of its tools kept across runs
+  # (qwen-image's quantized model is written into image/models/ once, mia-rig's skeleton
+  # templates into rig/Make-It-Animatable/data/Mixamo/), its bin/ first on the host's PATH (its
+  # `./setup.sh link`), each installed part's environment where its launcher looks
+  # (<part>/.venv; rig/.conda), the weights fetched for it as the Hub's cache (HF_HUB_CACHE,
+  # offline) or where its setup.sh downloads them (Make-It-Animatable's into its folder,
+  # Blender at deps/blender, Rhubarb and the Face Landmarker model in lipsync/), and its path as
+  # GODOGEN_ASSETS, which the brief records in .godogen_assets for publish.sh.
+  checkout:
+    name: godogen_assets
+    optional: godogen-assets
+    source: godogen_assets
+    env: GODOGEN_ASSETS
+    links:
+      image/.venv: envs/assets-image
+      voice/.venv: envs/assets-voice
+      rig/.conda: envs/assets-rig
+      lipsync/.venv: envs/assets-lipsync
+      mesh/.conda: envs/assets-mesh
+      motion/kimenv: envs/assets-motion
+      sfx/.venv: envs/assets-sfx
+    path: [bin]
+    hub: hf-hub
+    data:
+      deps: blender
+      lipsync: lipsync
+      rig/Make-It-Animatable: make-it-animatable
+      mesh/models/TRELLIS.2-4B: trellis2
+  # Google's SDK (asset-gen's Gemini images, TTS and Lyria) at Haskap's Gemini route: its own
+  # documented base-URL and key variables, given the proxy and the run's grant (paid by the
+  # person's Gemini API key, inside the run's spending limit).
+  tool_routes:
+    - {provider: gemini, base_url_env: GOOGLE_GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
   # What Bevy's builds link against on Linux (ALSA, libudev, Wayland, xkbcommon), with their
   # pkg-config files.
   libraries: [sysroot/usr/lib/x86_64-linux-gnu]
@@ -212,6 +1069,10 @@ pack:
     NPM_CONFIG_FUND: "false"
     CARGO_BUILD_JOBS: "2"
     CARGO_TERM_COLOR: never
+    # rembg finds its pinned model here and downloads nothing.
+    U2NET_HOME: "{install}/rembg"
+    # ImageMagick's AppImage unpacks itself and runs without FUSE.
+    APPIMAGE_EXTRACT_AND_RUN: "1"
   brief: brief.md
 entry_points:
   - id: make-game
@@ -230,6 +1091,7 @@ entry_points:
       - {name: game, kind: files}
       - {name: build, kind: game-build, glob: web/index.html}
       - {name: screenshot, kind: image, glob: screenshot.png, required: false}
+      - {name: video, kind: video, glob: video.mp4, required: false}
     timeout_s: 5400
   - id: make-game-csharp
     summary: >-
@@ -246,6 +1108,7 @@ entry_points:
     outputs:
       - {name: game, kind: files}
       - {name: screenshot, kind: image, glob: screenshot.png}
+      - {name: video, kind: video, glob: video.mp4, required: false}
     timeout_s: 5400
   - id: make-game-bevy
     summary: >-
@@ -262,6 +1125,7 @@ entry_points:
     outputs:
       - {name: game, kind: files}
       - {name: screenshot, kind: image, glob: screenshot.png}
+      - {name: video, kind: video, glob: video.mp4, required: false}
     timeout_s: 7200
   - id: make-game-threejs
     summary: >-
@@ -279,6 +1143,7 @@ entry_points:
       - {name: game, kind: files}
       - {name: build, kind: game-build, glob: web/index.html}
       - {name: screenshot, kind: image, glob: screenshot.png, required: false}
+      - {name: video, kind: video, glob: video.mp4, required: false}
     timeout_s: 5400
   - id: make-game-babylon
     summary: >-
@@ -296,6 +1161,7 @@ entry_points:
       - {name: game, kind: files}
       - {name: build, kind: game-build, glob: web/index.html}
       - {name: screenshot, kind: image, glob: screenshot.png, required: false}
+      - {name: video, kind: video, glob: video.mp4, required: false}
     timeout_s: 5400
 network:
   models: proxy-only
@@ -304,6 +1170,24 @@ network:
   # owner's decision of 2026-11-15): crates.io's index and downloads, npm's registry (its
   # packages and their tarballs) and NuGet's (its service index and packages).
   hosts: [index.crates.io, static.crates.io, registry.npmjs.org, api.nuget.org]
+  # asset-gen's paid APIs on the person's own accounts (xAI's API and the video it hands back,
+  # Tripo's API and the models it hands back from its CDN): through the public-web way out,
+  # each connection recorded.
+  web: public
+  # asset-gen's Gemini images, TTS and Lyria at Haskap's Gemini route (paid by the person's
+  # Gemini API key, inside the run's spending limit).
+  gemini: true
+# asset-gen's other paid APIs on the person's own accounts, connected in its Setup: each
+# optional, each billed to that account by its service.
+accounts: [xai, tripo, huggingface]
+account_use:
+  xai: {why: "Grok images and animated sprites from video (asset-gen)."}
+  tripo: {why: "Textured, rigged and animated 3D models with Tripo (asset-gen)."}
+  # The token Haskap downloads Stable Audio 3 small-sfx's gated files with (install.optional_data
+  # stable-audio-3-small-sfx), once that account has accepted the model's licence on its page;
+  # stable-audio's launcher passes HF_TOKEN on, as upstream's does, its model already in the
+  # Hub's cache (offline).
+  huggingface: {why: "Stable Audio 3's sound effects (godogen_assets' stable-audio): its gated model, downloaded with your token once your account accepts its licence."}
 sandbox:
   workspace: rw
   # A virtual display for Godot to render screenshots and frames on (software OpenGL, or

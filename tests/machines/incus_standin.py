@@ -131,7 +131,21 @@ def main(argv):
     if cmd == "publish":
         alias = args[args.index("--alias") + 1]
         (STATE / "images").mkdir(parents=True, exist_ok=True)
-        (STATE / "images" / alias).write_text("")
+        # (Its properties as Incus keeps them: the setup's pin, user.haskap.prepare=...)
+        pin = next((a.split("=", 1)[1] for a in args if a.startswith("user.haskap.prepare=")), "")
+        (STATE / "images" / alias).write_text(pin)
+        return 0
+    if cmd == "image" and args[1:2] == ["get-property"]:
+        # An image this stand-in published says the pin it was given; a machine's (made by its
+        # own setup script, which this stand-in does not run) the current setup's.
+        made = STATE / "images" / args[2].split(":", 1)[-1]
+        if made.exists():
+            print(made.read_text())
+        else:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+            from harness.machines import placement
+
+            print(placement.PREPARE_PIN)
         return 0
     if cmd == "create":
         ref = args[2]

@@ -36,7 +36,7 @@ def test_it_is_a_sound_pack_of_the_pinned_release():
     assert m.upstream.commit == "e735a995aa738ca682feb4204a39ee7db7b5d279"
     assert m.upstream.tag == "v3.17.2"
     assert m.upstream.licence == "MIT" and e.source_refusal() == ""
-    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex"]
+    assert packs.problems(e) == [] and list(m.pack.hosts) == ["claude-code", "codex", "opencode"]
     assert m.install.method == "npm-ci" and m.compute.machine is True
     assert set(m.pack.tools) == {"node", "vite", "tsc", "chromium"}
     # Its FFmpeg is its platform's build (@ffmpeg-installer, one package per platform).

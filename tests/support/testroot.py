@@ -261,6 +261,14 @@ def _rmtree(path: Path) -> None:
                 os.chmod(parent, 0o700)
             if not os.path.islink(p) and p.startswith(top):
                 os.chmod(p, 0o700)
+            if func is os.open:
+                # A folder it could not open (an overlay's work/work, made mode 000 by the
+                # kernel): opened again from the start, now that it may be.
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p, onexc=fix)
+                else:
+                    os.unlink(p)
+                return
             func(p)
 
     shutil.rmtree(path, onexc=fix)

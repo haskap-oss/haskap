@@ -1,0 +1,5 @@
+# adapters/godogen_adapter/envs/assets-rig-overrides.txt
+# Purpose: fvcore and iopath, which pytorch3d needs and PyPI publishes only as source, kept out of the wheel lock and built from their sdists instead (assets-rig.builds).
+# Used by: maintainers, when a pin moves.
+fvcore ; sys_platform == "never"
+iopath ; sys_platform == "never"

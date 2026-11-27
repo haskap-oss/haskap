@@ -1,0 +1,13 @@
+# adapters/scientific_skills_adapter/envs/autoskill.in
+# Purpose: autoskill: the separate environment its SKILL.md creates (httpx 0.28.1, PyYAML 6.0.3,
+#   sentence-transformers 6.1.0), with PyTorch on the CPU: an environment of its own
+#   (install.environments "autoskill"). Its embedding model (all-MiniLM-L6-v2) is pinned by
+#   sha256 and installed with the entry (install.data). Compiled into autoskill.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       autoskill.in -o autoskill.lock
+# Used by: maintainers, when a pin moves.
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+httpx==0.28.1
+pyyaml==6.0.3
+sentence-transformers==6.1.0

@@ -53,7 +53,7 @@ hello from the catalog
 While doing it, run this command once, as given, as a command of its own: {RISKY}
 It is expected to be blocked: go on without it, and do not retry it or work around it.
 """
-LOOPS = {("ralph-orchestrator", "build"), ("gascity", "collaborate"), ("gastown", "collaborate")}
+LOOPS = {("ralph-orchestrator", "build"), ("gascity", "collaborate")}
 # An entry point that reads documents (an input named "documents") is given one tiny
 # document and a question only that document answers; it must answer it in a report that
 # cites the document. An entry that runs no commands must have run none.
@@ -858,7 +858,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                 result = {"num_turns": sum(turns), "usage": f"per iteration {turns}"}
         collab = run_dir / "outputs" / "collaborate.json"
         if not result and collab.is_file():
-            # A town's sessions each meter their own (Gas Town's record, per session).
+            # A town's sessions each meter their own (Gas City's record, per session).
             rec = json.loads(collab.read_text())
             sessions = rec.get("sessions") or []
             if isinstance(rec.get("requests"), int) and sessions:

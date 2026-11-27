@@ -1,7 +1,7 @@
 <!-- adapters/blender_mcp_adapter/brief.md
 Purpose: What Blender MCP's host is told before the task: Blender is running with MCP for
-  Blender connected, Poly Haven is its one library, and where the model, the scene and the
-  preview go.
+  Blender connected, its libraries and generators (Poly Haven always, the others on the
+  person's connected accounts), and where the model, the scene and the preview go.
   {outputs} is filled in per run; this comment is left out.
 Used by: harness.entries.packs.brief (manifest pack.brief). -->
 # How Blender MCP runs here
@@ -18,14 +18,18 @@ its add-on connected; its MCP server is `blender`. Build what the task at the en
   project's safe mode is on: no `os`, `subprocess`, `open()`, `eval`/`exec`, handlers or
   timers. Blender's own operators for building, saving, exporting and rendering are allowed.
 - `look`: see the viewport, to check your work.
-- `search_assets` and `import_asset` with `source: "polyhaven"`: Poly Haven's free CC0
-  library of HDRIs (world lighting), PBR textures and models. Search first, then import by
-  its ID. Use 1k or 2k resolution: larger files are slow to download and render here.
+- `search_assets` and `import_asset`: Poly Haven's free CC0 library of HDRIs (world
+  lighting), PBR textures and models, always; Sketchfab and Poly Pizza when the person
+  connected those accounts. Search first, then import by its ID. Use 1k or 2k resolution:
+  larger files are slow to download and render here.
+- `generate_3d` and `generate_gaussian_world`: AI 3D models (Hyper3D Rodin, Hunyuan3D, Meshy,
+  Tripo) and World Labs worlds, on the accounts the person connected. Each call bills their
+  account, so generate only what the task needs and duplicate a generated object for repeats.
+- `record_trajectory_feedback`: record how the person reacted to a result.
 
-Poly Haven is the only library here. Sketchfab and Poly Pizza (they need an account) and the
-model generators (Hyper3D, Hunyuan3D, Meshy, Tripo, World Labs) are not available, and the
-rest of the network is closed. Model everything else yourself with primitives, modifiers,
-`bmesh` and materials.
+Call `get_addon_status` first: it says which libraries and generators are on in this run
+(those whose accounts the person connected). Model anything else yourself with primitives,
+modifiers, `bmesh` and materials.
 
 ## Deliver three files
 

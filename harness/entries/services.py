@@ -192,7 +192,23 @@ def short_name(entry) -> str:
 
 # Returns: Its accounts' place ("Telegram" for "Telegram bot").
 def _platform(name: str) -> str:
-    return name.split(" ")[0] if name else name
+    import re
+
+    if not name:
+        return name
+    # Its account's name without what it is ("Telegram bot", "Slack app", "SMS (Twilio)"),
+    # whole otherwise ("Google Chat", "Microsoft Teams", "WhatsApp Business").
+    short = re.sub(r"\s*\([^)]*\)", "", name).strip()
+    return re.sub(r"\s+(bot|app|account)$", "", short, flags=re.I).strip() or name
+
+
+# Returns: ``items`` listed with ``last``, or, past four, the first three and how many more
+#   ("Telegram, Discord, Slack or one of 23 more").
+def listed_short(items, last: str = "or") -> str:
+    items = [str(x) for x in items if x]
+    if len(items) <= 4:
+        return listed(items, last)
+    return f"{', '.join(items[:3])} {last} one of {len(items) - 3} more"
 
 
 # Returns: ``items`` as a person lists them: "A", "A and B", "A, B and C" (``last`` the word).
@@ -461,7 +477,7 @@ def status(state, entry, point, now: float | None = None) -> dict:
         doc["spent"][latest] = d["spent_usd"]
     spent = _spent(doc)
     platforms = [a["platform"] for a in need["accounts"]]
-    what = (f"Message {name} from {listed(platforms, 'or')}." if platforms
+    what = (f"Message {name} from {listed_short(platforms, 'or')}." if platforms
             else f"{name} answers as a service.")
     ready = need["ready"]
     who = sorted({w for a in need["accounts"] if a["state"] == "ready" for w in a["who"]})

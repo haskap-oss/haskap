@@ -133,8 +133,9 @@ def test_what_a_removed_entry_left_is_named_and_removed_when_asked(journey, tmp_
         "job": None})
     (installs / "burp-suite" / "pin").mkdir(parents=True)
     (installs / "burp-suite" / "pin" / "f").write_bytes(b"x" * 3_000_000)
-    (accounts / "steamcmd").mkdir(parents=True)
-    (accounts / "steamcmd" / "token").write_text("made-up")
+    # Unity's kept sign-in (SteamCMD, once this example, is a catalog entry again since 2026-11-26).
+    (accounts / "unity").mkdir(parents=True)
+    (accounts / "unity" / "token").write_text("made-up")
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog';"
@@ -153,11 +154,11 @@ def test_what_a_removed_entry_left_is_named_and_removed_when_asked(journey, tmp_
         page.click("[data-entry=burp-suite] [data-part=catalog-left-remove]")
         page.click("[data-entry=burp-suite] [data-part=catalog-left-confirm]")
         page.js("await until(() => !document.querySelector('[data-part=catalog-left][data-entry=burp-suite]'), 8000); return 1")
-        assert not (installs / "burp-suite").exists() and (accounts / "steamcmd/token").is_file()
-        page.click("[data-entry=steamcmd] [data-part=catalog-left-remove]")
-        page.click("[data-entry=steamcmd] [data-part=catalog-left-confirm]")
+        assert not (installs / "burp-suite").exists() and (accounts / "unity/token").is_file()
+        page.click("[data-entry=unity] [data-part=catalog-left-remove]")
+        page.click("[data-entry=unity] [data-part=catalog-left-confirm]")
         page.js("await until(() => !document.querySelector('[data-part=catalog-left-behind]'), 8000); return 1")
-        assert not (accounts / "steamcmd").exists()
+        assert not (accounts / "unity").exists()
         # An address of a removed entry leads to the Catalog, with no error.
         page.js("location.hash = '#catalog/burp-suite'; await until(() => location.hash === '#catalog', 8000); return 1")
         assert not _errors(page), json.dumps(page.errors)

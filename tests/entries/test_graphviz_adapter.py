@@ -5,8 +5,13 @@
 #   every layout engine Graphviz ships, names each source it could not draw with dot's own
 #   words and keeps no partial file of it, reads nothing of the computer outside its jail,
 #   holds each dot to a memory limit, and leaves its sources unchanged. Also checks its
-#   manifest, its pinned upstream copy, the runner's choice of what to draw, and the
-#   installer's unpacking of a Debian package (Graphviz's Linux builds are .deb only).
+#   manifest, its pinned upstream copy, the runner's choice of what to draw, the installer's
+#   unpacking of a Debian package (its Linux builds are .deb only), and its builds for each
+#   platform: the project's own for Linux x64 and macOS (its zip unpacked with its links),
+#   Debian's packages of the same release for Linux arm64 laid out as the x64 build is and,
+#   having no plugin configuration of their own, given one for each run (in its jail, the x64
+#   build without its config8 standing in), and on a Mac the Homebrew libraries its build
+#   loads named before a run starts and no address-space limit asked of macOS.
 # Used by: pytest (scripts/run_tests.py collects it). A jailed run is skipped where Graphviz
 #   is not installed (`harness entries install graphviz`) or bubblewrap cannot start a
 #   sandbox.
@@ -82,10 +87,12 @@ def _ctx(workspace: Path, run_dir: Path, inputs: dict[str, Path],
 # Runs Graphviz over ``workspace`` in its own jail through the broker, as
 # harness.entries.run does after its support check: the adapter's launch plan, the broker's
 # checks and jail, outputs collected and checked, the adapter's reading of its exit.
+# ``installed``: the installation it runs from (its own, when None).
 # Returns: (the Outcome, the outputs folder, the broker's exit event).
-def render(workspace: Path, run_dir: Path, inputs: dict[str, Path] | None = None):
+def render(workspace: Path, run_dir: Path, inputs: dict[str, Path] | None = None,
+           installed: Path | None = None):
     entry = registry.entries()[ENTRY]
-    ctx = _ctx(workspace, run_dir, dict(inputs or {}))
+    ctx = _ctx(workspace, run_dir, dict(inputs or {}), installed)
     runner = entry_run.load_runner(entry)
     plan = runner.prepare(ctx)
     ptmp = Path(tempfile.mkdtemp(prefix="hxgv-", dir="/tmp"))
@@ -144,16 +151,11 @@ def test_its_manifest_calls_no_model_and_draws_typed_pictures():
     assert m.controls["search"] == "blocked" and m.network.hosts == ()
     assert m.sandbox.workspace == "ro"
     assert m.install.method == "release" and m.install.program == "bin/dot"
-    assert sorted(m.install.release) == ["linux-x64"]
-    build = m.install.release["linux-x64"]
-    assert build.unpack == "deb" and "/graphviz-releases/16.1.1/" in build.url
-    assert build.size and build.only == ("usr/bin/dot", "usr/lib")
-    # GTS for the neato family of layouts, pinned beside it.
-    (gts,) = m.install.extra["linux-x64"]
-    assert gts.unpack == "deb" and "libgts" in gts.url and gts.to == "lib"
+    assert m.install.programs == {}
     (point,) = m.entry_points
     assert [(o.name, o.kind) for o in point.outputs] == [
-        ("svg", "image"), ("png", "image"), ("pdf", "pdf"), ("summary", "data")]
+        ("svg", "image"), ("png", "image"), ("pdf", "pdf"), ("more", "data"),
+        ("summary", "data")]
 
 
 def test_it_works_on_every_connection_because_it_calls_no_model():
@@ -217,6 +219,217 @@ def test_the_shim_finds_dot_blocks_by_the_runners_rule():
     # A source's files are named by its path without its suffix, unless that would clash.
     assert shim.names_for(["a.dot", "a.gv", "sub/b.gv"]) == {
         "a.dot": "a.dot", "a.gv": "a.gv", "sub/b.gv": "sub/b"}
+
+
+# ------------------------------------------------------------------ its builds by platform
+
+# The Graphviz project's own builds of its release, in its GitLab package registry.
+REGISTRY = "https://gitlab.com/api/v4/projects/4207231/packages/generic/graphviz-releases/16.1.1/"
+# Debian's arm64 packages of the same release (16.1.1-1), each kept at snapshot.debian.org.
+DEBIAN = "https://snapshot.debian.org/archive/debian/20261113T203523Z/pool/main/g/graphviz/"
+# Debian's packages pinned for Linux arm64 beside its graphviz package (dot, gvpr, nop): its
+# other tools, then its libraries and every plugin the project's x64 build carries that
+# Debian builds.
+DEBIAN_EXTRAS = ("graphviz-tools", "libcdt6", "libcgraph10", "libpathplan4", "libxdot5",
+                 "libgvc7", "libgvpr2", "libgvplugin-pango8", "libgvplugin-gd8",
+                 "libgvplugin-neato-layout8", "libgvplugin-rsvg8", "libgvplugin-webp8",
+                 "libgvplugin-xlib8", "libgvplugin-vt8", "libgvplugin-devil8",
+                 "libgvplugin-gs8", "libgvplugin-poppler8")
+# GTS for the neato family of layouts: Ubuntu 26.04's own build, by processor.
+GTS = "https://launchpad.net/ubuntu/+archive/primary/+files/libgts-0.7-5t64_0.7.6+darcs121130-5.2build2_{}.deb"
+
+
+def test_its_builds_are_pinned_for_linux_x64_linux_arm64_and_macos():
+    i = _entry().manifest.install
+    assert sorted(i.release) == ["darwin-arm64", "linux-arm64", "linux-x64"]
+    assert sorted(i.extra) == ["linux-arm64", "linux-x64"]
+    every = [*i.release.values(), *(d for ds in i.extra.values() for d in ds)]
+    assert all(len(d.sha256) == 64 and d.size for d in every)
+    # Linux x64: the project's own Ubuntu 26.04 build, and Ubuntu's GTS.
+    x64 = i.release["linux-x64"]
+    assert x64.url == REGISTRY + "ubuntu_26.04_graphviz-16.1.1-cmake.deb"
+    assert (x64.sha256, x64.size) == (
+        "4e6c0ae10772d90cde73514a3839d4ce981675e89c79536ebf43de12d112131d", 3074904)
+    assert x64.unpack == "deb" and x64.strip == 1 and x64.only == ("usr/bin", "usr/lib")
+    (gts,) = i.extra["linux-x64"]
+    assert gts.url == GTS.format("amd64") and gts.to == "lib" and gts.strip == 3
+    # Linux arm64: Debian's packages of the same release (the project publishes none), their
+    # programs into bin/, their libraries and plugins into lib/ and lib/graphviz/, as on x64.
+    arm = i.release["linux-arm64"]
+    assert arm.url == DEBIAN + "graphviz_16.1.1-1_arm64.deb"
+    assert (arm.sha256, arm.size) == (
+        "71eb92ce2b481bc2453d74ccc4a87e62064c10055f07bc3e80aa5263e7728aff", 64680)
+    assert arm.unpack == "deb" and arm.strip == 1
+    assert arm.only == ("usr/bin", "usr/share/doc/graphviz/copyright")
+    *debs, gts = i.extra["linux-arm64"]
+    assert [d.url for d in debs] == [DEBIAN + f"{n}_16.1.1-1_arm64.deb" for n in DEBIAN_EXTRAS]
+    tools, *libs = debs
+    assert tools.strip == 1 and tools.only == ("usr/bin",) and tools.to == ""
+    assert all(d.unpack == "deb" and d.to == "lib" and d.strip == 3
+               and d.only == ("usr/lib/aarch64-linux-gnu",) for d in libs)
+    assert gts.url == GTS.format("arm64") and gts.to == "lib" and gts.strip == 3
+    assert (gts.sha256, gts.size) == (
+        "6f4ab98230f2b6075e3adecd73ec9ca6a89e79a985923a7e50df36245aa85bbd", 151742)
+    assert all("aarch64-linux-gnu" in o for o in gts.only if o.startswith("usr/lib"))
+    # macOS (Apple silicon): the project's own build, its bin/ and lib/.
+    mac = i.release["darwin-arm64"]
+    assert mac.url == REGISTRY + "Darwin_24.6.0_Graphviz-16.1.1-Darwin.zip"
+    assert (mac.sha256, mac.size) == (
+        "901d6f7517d5c46c6855adb2574cc63e86a7e6537254ff82b4aba5adb4c10d8b", 2641828)
+    assert mac.unpack == "zip" and mac.strip == 1
+    assert mac.only == ("Graphviz-16.1.1-Darwin/bin", "Graphviz-16.1.1-Darwin/lib")
+
+
+# Returns: A .deb whose data archive holds ``files`` and ``links`` (paths under ./).
+def _deb(files: dict[str, bytes], links: dict[str, str] | None = None) -> bytes:
+    return _ar({"debian-binary": b"2.0\n", "control.tar.gz": _tar({"./control": b"x\n"}),
+                "data.tar.xz": _tar({f"./{k}": v for k, v in files.items()},
+                                    {f"./{k}": v for k, v in (links or {}).items()}, "xz")})
+
+
+def test_debians_arm64_packages_unpack_as_the_x64_build_is_laid_out(tmp_path):
+    i = _entry().manifest.install
+    lib = "usr/lib/aarch64-linux-gnu"
+    made = {
+        "graphviz": _deb({"usr/bin/dot": b"\x7fELF", "usr/bin/gvpr": b"\x7fELF",
+                          "usr/share/doc/graphviz/copyright": b"EPL-2.0",
+                          "usr/share/doc/graphviz/changelog.Debian.gz": b"x",
+                          "usr/share/man/man1/dot.1.gz": b"x"}, {"usr/bin/neato": "dot"}),
+        "graphviz-tools": _deb({"usr/bin/tred": b"\x7fELF", "usr/share/man/man1/tred.1": b"x"}),
+        "libgvc7": _deb({f"{lib}/libgvc.so.7.0.15": b"\x7fELF",
+                         f"{lib}/graphviz/libgvplugin_core.so.8.0.16": b"\x7fELF",
+                         "usr/share/doc/libgvc7/copyright": b"EPL-2.0"},
+                        {f"{lib}/libgvc.so.7": "libgvc.so.7.0.15",
+                         f"{lib}/graphviz/libgvplugin_core.so.8":
+                             "libgvplugin_core.so.8.0.16"}),
+    }
+    work = tmp_path / "install"
+    downloads = [i.release["linux-arm64"], *i.extra["linux-arm64"]]
+    for name, body in made.items():
+        (d,) = [d for d in downloads if Path(d.url).name.startswith(f"{name}_16.1.1-1_")]
+        deb = tmp_path / f"{name}.deb"
+        deb.write_bytes(body)
+        install._place(d, deb, work)
+    got = {p.relative_to(work).as_posix(): (p.readlink().as_posix() if p.is_symlink() else "")
+           for p in work.rglob("*") if not p.is_dir()}
+    assert got == {"bin/dot": "", "bin/gvpr": "", "bin/neato": "dot", "bin/tred": "",
+                   "share/doc/graphviz/copyright": "",
+                   "lib/libgvc.so.7.0.15": "", "lib/libgvc.so.7": "libgvc.so.7.0.15",
+                   "lib/graphviz/libgvplugin_core.so.8.0.16": "",
+                   "lib/graphviz/libgvplugin_core.so.8": "libgvplugin_core.so.8.0.16"}
+    assert install.program(_entry(), work) == work / "bin" / "dot"
+
+
+def test_the_macos_zip_unpacks_its_bin_and_lib_with_their_links(tmp_path):
+    import zipfile
+
+    top = "Graphviz-16.1.1-Darwin/"
+    archive = tmp_path / "gv.zip"
+    with zipfile.ZipFile(archive, "w") as z:
+        for name, body, mode in (("bin/dot", b"\xcf\xfa\xed\xfe", 0o100755),
+                                 ("lib/libgvc.7.0.15.dylib", b"\xcf\xfa\xed\xfe", 0o100644),
+                                 ("lib/graphviz/config8", b"# dot -c\n", 0o100644),
+                                 ("include/graphviz/gvc.h", b"/* */", 0o100644),
+                                 ("share/man/man1/dot.1.gz", b"x", 0o100644),
+                                 ("bin/neato", b"dot", 0o120777),
+                                 ("lib/libgvc.7.dylib", b"libgvc.7.0.15.dylib", 0o120777)):
+            info = zipfile.ZipInfo(top + name)
+            info.external_attr = mode << 16
+            z.writestr(info, body)
+    work = tmp_path / "install"
+    install._place(_entry().manifest.install.release["darwin-arm64"], archive, work)
+    got = {p.relative_to(work).as_posix(): (p.readlink().as_posix() if p.is_symlink() else "")
+           for p in work.rglob("*") if not p.is_dir()}
+    assert got == {"bin/dot": "", "bin/neato": "dot", "lib/libgvc.7.0.15.dylib": "",
+                   "lib/libgvc.7.dylib": "libgvc.7.0.15.dylib", "lib/graphviz/config8": ""}
+    assert (work / "bin" / "dot").stat().st_mode & 0o111
+
+
+# Returns: A stand-in installation under ``root``: bin/dot and ``tools`` beside it, and a
+#   lib/graphviz/config8 when ``configured`` (as the project's own builds carry one).
+def _fake_install(root: Path, configured: bool, tools=("tred",)) -> Path:
+    (root / "bin").mkdir(parents=True)
+    (root / "lib" / "graphviz").mkdir(parents=True)
+    for name in ("dot", *tools):
+        (root / "bin" / name).write_bytes(b"\x7fELF")
+    if configured:
+        (root / "lib" / "graphviz" / "config8").write_text("# dot -c\n")
+    return root
+
+
+def test_a_build_with_no_plugin_configuration_is_given_its_libraries(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.dot").write_text(GOOD)
+    runner = entry_run.load_runner(registry.entries()[ENTRY])
+    own = _fake_install(tmp_path / "own", configured=True)
+    argv = list(runner.prepare(_ctx(ws, tmp_path / "r1", {}, own)).argv)
+    assert "--libs" not in argv and argv[argv.index("--dot") + 1] == str(own / "bin" / "dot")
+    debian = _fake_install(tmp_path / "debian", configured=False)
+    argv = list(runner.prepare(_ctx(ws, tmp_path / "r2", {}, debian)).argv)
+    assert argv[argv.index("--libs") + 1] == str(debian / "lib")
+
+
+def test_a_pipe_tool_its_build_lacks_is_named_before_it_starts(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.dot").write_text(GOOD)
+    task = tmp_path / "task.md"
+    task.write_text("pipe: acyclic\npipe: tred\n")
+    runner = entry_run.load_runner(registry.entries()[ENTRY])
+    debian = _fake_install(tmp_path / "debian", configured=False, tools=("tred",))
+    with pytest.raises(ValueError, match="acyclic is not in Graphviz's build"):
+        runner.prepare(_ctx(ws, tmp_path / "r", {"task": task}, debian))
+    task.write_text("pipe: tred\n")
+    assert "--pipe" in runner.prepare(_ctx(ws, tmp_path / "r2", {"task": task}, debian)).argv
+
+
+def test_on_a_mac_a_missing_homebrew_library_is_named_before_it_starts(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    runner = _module("runner.py")
+    opt = tmp_path / "opt"
+    for formula, libs in runner.HOMEBREW.items():
+        for lib in libs:
+            (opt / formula / "lib").mkdir(parents=True, exist_ok=True)
+            (opt / formula / "lib" / lib).write_bytes(b"\xcf\xfa\xed\xfe")
+    assert runner.homebrew_missing(opt) == []
+    (opt / "libtool" / "lib" / "libltdl.7.dylib").unlink()
+    (opt / "glib" / "lib" / "libgthread-2.0.0.dylib").unlink()
+    assert runner.homebrew_missing(opt) == ["libtool", "glib"]
+    # Every library the build loads from Homebrew to start, lay out and draw PNG and PDF.
+    assert set(runner.HOMEBREW) == {"libtool", "gts", "glib", "gettext", "pango", "cairo",
+                                    "harfbuzz"}
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.dot").write_text(GOOD)
+    monkeypatch.setattr(runner, "sys", SimpleNamespace(platform="darwin"))
+    monkeypatch.setattr(runner, "HOMEBREW_OPT", opt)
+    mac = _fake_install(tmp_path / "mac", configured=True)
+    ctx = _ctx(ws, tmp_path / "r", {}, mac)
+    with pytest.raises(ValueError, match="brew install libtool glib"):
+        runner.RUNNER.prepare(ctx)
+    for lib in ("libtool/lib/libltdl.7.dylib", "glib/lib/libgthread-2.0.0.dylib"):
+        (opt / lib).write_bytes(b"\xcf\xfa\xed\xfe")
+    argv = list(runner.RUNNER.prepare(ctx).argv)
+    assert "--libs" not in argv
+
+
+def test_on_a_mac_dot_is_held_to_its_time_but_not_an_address_space_limit(monkeypatch):
+    from types import SimpleNamespace
+
+    shim = _module("shim/haskap_graphviz_render.py")
+    calls = []
+    fake = SimpleNamespace(RLIMIT_AS=9, RLIMIT_CPU=0,
+                           setrlimit=lambda which, value: calls.append((which, value)))
+    monkeypatch.setattr(shim, "resource", fake)
+    monkeypatch.setattr(shim, "sys", SimpleNamespace(platform="darwin"))
+    shim._limits(64, 5)()
+    assert calls == [(0, (5, 10))]
+    monkeypatch.setattr(shim, "sys", SimpleNamespace(platform="linux"))
+    calls.clear()
+    shim._limits(64, 5)()
+    assert calls == [(9, (64 << 20, 64 << 20)), (0, (5, 10))]
 
 
 # ------------------------------------------------------------------ Debian packages
@@ -341,7 +554,8 @@ def test_it_draws_every_source_as_svg_png_and_pdf(tmp_path):
     assert (out / "graphs" / "system.png").read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
     assert (out / "graphs" / "system.pdf").read_bytes().startswith(b"%PDF-")
     kinds = sorted({(o.name, o.kind) for o in outcome.outputs})
-    assert kinds == [("pdf", "pdf"), ("png", "image"), ("summary", "data"), ("svg", "image")]
+    assert kinds == [("more", "data"), ("pdf", "pdf"), ("png", "image"), ("summary", "data"),
+                     ("svg", "image")]
     rows = {r["source"]: r for r in _summary(out)["graphs"]}
     assert rows["sub/ring.gv"]["outputs"] == ["graphs/sub/ring.svg", "graphs/sub/ring.png",
                                               "graphs/sub/ring.pdf"]
@@ -421,3 +635,142 @@ def test_when_nothing_can_be_drawn_it_fails_and_says_why(tmp_path):
     assert "could not draw any" in outcome.detail
     assert any("broken.gv" in p for p in outcome.problems)
     assert not (out / "graphs").exists() or not any((out / "graphs").rglob("*.svg"))
+
+
+
+# Its other formats and its own options (its layout engine, attributes), from the task.
+def test_its_formats_and_options_come_from_the_task(tmp_path):
+    from adapters.graphviz_adapter import runner
+    from tests.entries.test_sbom_config_doc_entries import _ctx
+
+    ctx = _ctx("graphviz", tmp_path, task="formats: svg, json, xdot\ngraphviz: -Kneato "
+                                           "-Grankdir=LR -Nshape=box\n")
+    (ctx.workspace / "a.dot").write_text("digraph { a -> b }\n")
+    argv = list(runner.RUNNER.prepare(ctx).argv)
+    assert argv[argv.index("--formats") + 1] == "svg,json,xdot"
+    assert {"--opt=-Kneato", "--opt=-Grankdir=LR", "--opt=-Nshape=box"} <= set(argv)
+    (tmp_path / "task.md").write_text("graphviz: -o /etc/x\n")
+    with pytest.raises(ValueError, match="Haskap sets"):
+        runner.RUNNER.prepare(ctx)
+
+
+# Graphviz's own tools as "pipe:" lines, in order, before dot draws the result (kept as
+# <name>.piped.gv); only its tools, never one writing elsewhere, a gvpr program of the working
+# copy alone.
+def test_its_tools_pipe_each_source_before_it_is_drawn(tmp_path):
+    from types import SimpleNamespace
+
+    from adapters.graphviz_adapter import runner
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "p.gvpr").write_text("N { label = name }\n")
+    ctx = SimpleNamespace(workspace=ws)
+    assert runner.pipe_of(ctx, "pipe: unflatten -l 3\npipe: tred\n") == [
+        ["unflatten", "-l", "3"], ["tred"]]
+    assert runner.pipe_of(ctx, "pipe: gvpr -c -f p.gvpr\n") == [
+        ["gvpr", "-c", "-f", str((ws / "p.gvpr").resolve())]]
+    for bad in ("pipe: rm -rf /\n", "pipe: tred -o x\n", "pipe: gvpr -f ../x\n"):
+        with pytest.raises(ValueError):
+            runner.pipe_of(ctx, bad)
+
+
+@pytest.mark.skipif(not _ready(), reason="Graphviz is not installed here, or no sandbox")
+def test_tred_removes_a_redundant_edge_in_its_jail(tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "g.dot").write_text("digraph { a -> b; b -> c; a -> c; }\n")
+    task = tmp_path / "task.md"
+    task.write_text("pipe: tred\nformats: svg\n")
+    outcome, out, _ = render(ws, tmp_path, {"task": task})
+    assert outcome.status == "completed", outcome
+    piped = (out / "graphs" / "g.piped.gv").read_text()
+    assert "a -> b" in piped and "b -> c" in piped and "a -> c" not in piped
+    assert (out / "graphs" / "g.svg").read_text().count("class=\"edge\"") == 2
+
+
+# Debian's arm64 build carries no plugin configuration and no run path: the project's x64 build
+# without its config8 stands in for it (its programs then find no plugin: "dot -c needs to be
+# run"), and in its jail the shim gives each program its libraries and a configuration of the
+# run's own, so every layout and tool still works.
+@pytest.mark.skipif(not _ready(), reason="Graphviz is not installed here, or no sandbox")
+def test_a_build_laid_out_as_debians_draws_in_its_jail(tmp_path):
+    own = install.installed(_entry())
+    # Inside the run's own folder, which its jail may read.
+    debian = tmp_path / "debian"
+    shutil.copytree(own, debian, symlinks=True)
+    (debian / "lib" / "graphviz" / "config8").unlink()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "g.dot").write_text("digraph { a -> b; b -> c; a -> c; }\n")
+    (ws / "n.dot").write_text("digraph { layout=neato; a -> b -> c; c -> a }\n")
+    task = tmp_path / "task.md"
+    task.write_text("pipe: tred\n")
+    outcome, out, _ = render(ws, tmp_path, {"task": task}, installed=debian)
+    assert outcome.status == "completed", outcome
+    assert "drew 2 of 2" in outcome.detail
+    for name in ("g", "n"):
+        assert "<svg" in (out / "graphs" / f"{name}.svg").read_text()
+        assert (out / "graphs" / f"{name}.png").read_bytes().startswith(b"\x89PNG")
+        assert (out / "graphs" / f"{name}.pdf").read_bytes().startswith(b"%PDF-")
+    assert "a -> c" not in (out / "graphs" / "g.piped.gv").read_text()
+    assert not (debian / "lib" / "graphviz" / "config8").exists()
+
+
+# Its Linux arm64 build on an arm64 userland: Debian's pinned packages, fetched and unpacked by
+# the real installer, run by the adapter's own program under user-mode emulation
+# (HASKAP_QEMU_AARCH64, a qemu-aarch64; HASKAP_ARM64_SYSROOT, an arm64 Debian root with the
+# libraries Graphviz loads from the computer: cairo, pango, expat, ltdl, gd, rsvg, webp...): dot
+# -c writes its plugin configuration, every layout engine draws in each format, and its graph
+# tools pipe. Skipped without both, and snapshot.debian.org and launchpad.net (its GTS, which
+# redirects to launchpadlibrarian.net) for its downloads (HASKAP_NETWORK_ALLOW).
+@pytest.mark.skipif(not (__import__("os").environ.get("HASKAP_QEMU_AARCH64")
+                         and __import__("os").environ.get("HASKAP_ARM64_SYSROOT")
+                         and {"snapshot.debian.org", "launchpad.net",
+                              "launchpadlibrarian.net"} <= set(__import__("os").environ.get(
+                                  "HASKAP_NETWORK_ALLOW", "").split(","))),
+                    reason="no arm64 emulator and sysroot (HASKAP_QEMU_AARCH64, "
+                           "HASKAP_ARM64_SYSROOT), or not its download hosts "
+                           "(HASKAP_NETWORK_ALLOW)")
+def test_its_linux_arm64_build_draws_on_an_arm64_userland(tmp_path):
+    import os
+
+    qemu, root = os.environ["HASKAP_QEMU_AARCH64"], os.environ["HASKAP_ARM64_SYSROOT"]
+    i = _entry().manifest.install
+    work = tmp_path / "install"
+    for d in [i.release["linux-arm64"], *i.extra["linux-arm64"]]:
+        got = tmp_path / Path(d.url).name
+        install._fetch(d.url, d.sha256, got, "", d.size or 0)
+        install._place(d, got, work)
+    assert not (work / "lib" / "graphviz" / "config8").exists()
+    # Each of its programs started by the emulator, from where the installer put it.
+    (work / "bin").rename(work / "arm64")
+    (work / "bin").mkdir()
+    for p in sorted((work / "arm64").iterdir()):
+        w = work / "bin" / p.name
+        w.write_text(f'#!/bin/sh\nexec "{qemu}" -L "{root}" "{p}" "$@"\n')
+        w.chmod(0o755)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    engines = ("dot", "neato", "fdp", "sfdp", "circo", "twopi", "osage", "patchwork")
+    for k in engines:
+        (ws / f"{k}.dot").write_text(f"digraph {{ layout={k}; a -> b; b -> c; a -> c }}\n")
+    shim = Path(entry_run.__file__).parents[2] / "adapters" / "graphviz_adapter" / "shim" \
+        / "haskap_graphviz_render.py"
+    out = tmp_path / "out"
+    # (No address-space limit: the emulator reserves the guest's whole address space.)
+    done = subprocess.run(
+        [sys.executable, "-I", str(shim), "--dot", str(work / "bin" / "dot"), "--libs",
+         str(work / "lib"), "--pipe", json.dumps([["tred"], ["unflatten", "-l", "2"]]),
+         "--out", str(out), "--sources", str(ws), "--formats", "svg,png,pdf,jpg,json",
+         "--timeout", "300", "--memory-mb", "0"],
+        capture_output=True, text=True, timeout=1800, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    summary = json.loads((out / "render.json").read_text())
+    assert summary["rendered"] == len(engines), summary
+    for k in engines:
+        assert "<svg" in (out / "graphs" / f"{k}.svg").read_text()
+        assert (out / "graphs" / f"{k}.png").read_bytes().startswith(b"\x89PNG")
+        assert (out / "graphs" / f"{k}.pdf").read_bytes().startswith(b"%PDF-")
+        assert (out / "graphs" / f"{k}.jpg").read_bytes().startswith(b"\xff\xd8")
+        assert "a -> c" not in (out / "graphs" / f"{k}.piped.gv").read_text()

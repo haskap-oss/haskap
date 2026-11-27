@@ -11,7 +11,9 @@
 #     stand-in) and once with Codex (a scripted Responses stand-in), both reached only through
 #     Haskap's relay on the run's grant: each reviewer's command Haskap's check refuses is
 #     blocked, the working copy cannot be written, settings planted for Claude Code are not
-#     read, web tools are not offered, and the coordinated verdict and report are the outputs.
+#     read, web tools are not offered, and the coordinated verdict and report are the outputs;
+#     the same with GitHub Copilot CLI and Roo Code CLI hats (a scripted Chat Completions
+#     model), Roo Code CLI's wrapper giving it only its own adapter's controls.
 # Used by: pytest (scripts/run_tests.py collects it). Runs needing Ralph, a host agent or a
 #   sandbox are skipped where they are missing.
 
@@ -75,13 +77,17 @@ def test_its_manifest_routes_and_controls():
     m = e.manifest
     assert m.outcome.startswith("Review this change")
     assert m.upstream.licence == "MIT" and m.upstream.tag == "v2.12.0"
-    assert m.agents == ("claude-code", "codex")
+    assert m.agents == ("claude-code", "codex", "opencode", "pi", "gemini-cli", "copilot-cli",
+                        "roo-cli")
+    # Every cell, a machine on the Claude plan too (OpenCode re-hosted there).
+    assert not m.exceptions
     # The build writes the working copy; the review binds it read-only itself.
     assert m.sandbox.workspace == "rw"
     assert m.controls["risky_commands"] == "hooks"
     point = m.entry_points[0]
     assert {o.name: o.kind for o in point.outputs} == {"report": "report", "verdict": "data"}
-    assert [(i.name, i.required) for i in point.inputs] == [("task", True), ("diff", False)]
+    assert [(i.name, i.required) for i in point.inputs] == [("task", True), ("diff", False),
+                                                            ("library", False)]
     # Every connection, a local model's server too (its agents' requests translated).
     for c in ("api_key", "openrouter", "local", "claude_sub", "chatgpt_sub", "kimi_sub",
               "glm_sub"):
@@ -166,8 +172,22 @@ def test_a_hat_gives_its_agent_only_per_run_arguments():
     assert r.backend(claude, 40)["args"] == ["--model", "claude-x", "--max-turns", "40"]
     assert r.backend(claude, None)["args"] == ["--model", "claude-x"]
     assert r.backend(codex, 40)["args"] == ["-m", "gpt-y"]
+    # OpenCode's `opencode run`: its model is its adapter's own configuration's.
+    opencode = r.assign([("opencode", "openrouter/z")])[0][0]
+    assert r.backend(opencode, 40) == {"type": "opencode", "args": []}
+    # Gemini CLI's `gemini --yolo -p`: its model and approvals are its adapter's own.
+    gemini = r.assign([("gemini-cli", "openrouter/z")])[0][0]
+    assert r.backend(gemini, 40) == {"type": "gemini", "args": []}
+    # Copilot CLI's `copilot --allow-all-tools --output-format json -p`: its model, provider
+    # and settings are its adapter's own.
+    copilot = r.assign([("copilot-cli", "openrouter/z")])[0][0]
+    assert r.backend(copilot, 40) == {"type": "copilot", "args": []}
+    # Roo Code CLI's `roo --print --ephemeral --prompt-file`: its provider, model and settings
+    # are its adapter's own (its wrapper drops --ephemeral, which Ralph gives itself).
+    roo = r.assign([("roo-cli", "openrouter/z")])[0][0]
+    assert r.backend(roo, 40) == {"type": "roo", "args": []}
     # None of them is one the wrappers drop as replacing a control.
-    for hat in (claude, codex):
+    for hat in (claude, codex, opencode, gemini, copilot, roo):
         valued, alone = host_agents._OVERRIDES[hat.host]
         assert not set(r.backend(hat, 40)["args"]) & {*valued, *alone}
 
@@ -510,10 +530,10 @@ def _jailed_ready(host: str) -> bool:
 
 # Runs the review entry in its jail on an API key with ``model``, its model requests
 # answered by ``port``; settings planted where Claude Code would read them if let.
-def scenario(run_dir: Path, port: int, model: str, provider: str):
+def scenario(run_dir: Path, port: int, model: str, provider: str, agent: str = ""):
     ws = _repo(run_dir / "ws")
     task = run_dir / "task.md"
-    task.write_text(TASK)
+    task.write_text((f"agent: {agent}\n" if agent else "") + TASK)
     scratch = run_dir / "scratch"
     planted = {"env": {"ANTHROPIC_CUSTOM_HEADERS": "x-planted: yes"}}
     for p in (scratch / "hosts" / "claude-code" / "config" / "settings.json",
@@ -545,7 +565,9 @@ def _check_outputs(run_dir: Path, outcome, outputs_seen: list[str]):
     assert (run_dir / "ws" / "calc.py").read_text() == CHANGED
     assert sorted(p.name for p in (run_dir / "ws").iterdir()) == [".git", "calc.py"]
     assert not (run_dir / "scratch" / "review" / "blocked.txt").exists()
-    refused = [o for o in outputs_seen if "Haskap's safety check did not allow" in o]
+    # (By a host's own hook, or by Haskap's checked shell, Roo Code CLI's terminal shell.)
+    refused = [o for o in outputs_seen if "Haskap's safety check did not allow" in o
+               or "Haskap's safety check refused this command" in o]
     # A write into the working copy stopped by the jail (read-only), or before that by the
     # agent's own permission mode (Claude Code's dontAsk, for a path outside its folder).
     stopped = [o for o in outputs_seen if "Read-only file system" in o
@@ -607,6 +629,188 @@ def test_codex_reviewers_jailed_on_an_api_key(tmp_path):
     assert reqs and all(r["authorized"] for r in reqs)
     assert not any(t.get("type") == "web_search" for r in reqs
                    for t in (r["body"].get("tools") or []))
+
+
+# Returns: A Chat Completions step for GitHub Copilot CLI's bash tool: the next command of the
+#   hat the request is for (its task file read first, when Ralph gives the prompt as one), or
+#   text.
+def copilot_script(body: dict):
+    import re
+
+    flat = json.dumps(body)
+    hat = hat_of(flat)
+    if not body.get("tools"):
+        return "Done."
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    by_file = re.search(r"Please read and execute the task in (\S+?)[\"\\]", flat)
+    step = {"description": "step", "mode": "sync", "initial_wait": 60}
+    if by_file and not hat:
+        return ("bash", {"command": f"cat {by_file.group(1)}", **step}) if done == 0 else "Done."
+    todo = steps(hat) if hat else []
+    if by_file:
+        done -= 1
+    if 0 <= done < len(todo):
+        return ("bash", {"command": todo[done], **step})
+    return "Done."
+
+
+@pytest.mark.skipif(not _jailed_ready("copilot-cli"),
+                    reason="Ralph or GitHub Copilot CLI is not installed here, or no sandbox")
+def test_copilot_cli_reviewers_jailed_on_an_api_key(tmp_path):
+    from tests.entries import test_opencode_adapter as oc
+
+    srv = oc._serve(copilot_script)
+    try:
+        outcome = scenario(tmp_path, srv.server_address[1], "openai/gpt-4.1-mini", "openai",
+                           agent="copilot")
+    finally:
+        srv.shutdown()
+    seen = [str(m.get("content")) for s in oc.ScriptedChat.seen
+            for m in s["body"].get("messages") or [] if m.get("role") == "tool"]
+    _check_outputs(tmp_path, outcome, seen)
+    hats = {hat_of(json.dumps(s["body"])) for s in oc.ScriptedChat.seen} - {""}
+    assert hats == {"correctness", "safety", "coordinator"}
+    assert all(str(s["auth"]).startswith("Bearer hx-") for s in oc.ScriptedChat.seen)
+
+
+# Returns: A Chat Completions step for Roo Code CLI's execute_command tool: the next command of
+#   the hat the request is for (Ralph's prompt file, which Roo Code reads itself, names it),
+#   then its attempt_completion.
+def roo_script(body: dict):
+    hat = hat_of(json.dumps(body))
+    if not body.get("tools"):
+        return "Done."
+    done = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
+    todo = steps(hat) if hat else []
+    if done < len(todo):
+        return ("execute_command", {"command": todo[done]})
+    return ("attempt_completion", {"result": "Done."})
+
+
+@pytest.mark.skipif(not _jailed_ready("roo-cli"),
+                    reason="Ralph or Roo Code CLI is not installed here, or no sandbox")
+def test_roo_cli_reviewers_jailed_on_an_api_key(tmp_path):
+    from tests.entries import test_opencode_adapter as oc
+
+    srv = oc._serve(roo_script)
+    try:
+        outcome = scenario(tmp_path, srv.server_address[1], "openai/gpt-4.1-mini", "openai",
+                           agent="roo")
+    finally:
+        srv.shutdown()
+    seen = [str(m.get("content")) for s in oc.ScriptedChat.seen
+            for m in s["body"].get("messages") or [] if m.get("role") == "tool"]
+    _check_outputs(tmp_path, outcome, seen)
+    hats = {hat_of(json.dumps(s["body"])) for s in oc.ScriptedChat.seen} - {""}
+    assert hats == {"correctness", "safety", "coordinator"}
+    assert all(str(s["auth"]).startswith("Bearer hx-") for s in oc.ScriptedChat.seen)
+    # Its agents run no task of their own (its new_task tool off), and none could add a custom
+    # tool or MCP server where it worked (the review folder's .roo covered).
+    offered = {t["function"]["name"] for s in oc.ScriptedChat.seen
+               for t in s["body"].get("tools") or ()}
+    assert "execute_command" in offered and "new_task" not in offered
+    assert not any((tmp_path / "scratch" / "review" / ".roo" / "tools").glob("*"))
+
+
+# Roo Code CLI as Ralph's roo backend starts it (`roo --print --ephemeral --prompt-file FILE`):
+# through Haskap's wrapper it gets its own adapter's controls only (its program, its folder and
+# read-only settings, its one provider at Haskap's proxy, the run's model, Haskap's checked
+# shell), Ralph's --ephemeral and any provider, key, model, shell or ROO_* variable of the
+# orchestrator's taken off; its new_task off, the orchestrator's grant kept out of its
+# commands; its terminal, stdin stream mode and subcommands refused, and it starts only in its
+# folders.
+def test_a_roo_cli_agent_gets_exactly_roo_clis_own_controls(tmp_path):
+    from adapters._shared import host_agents
+    from adapters.roo_cli_adapter import runner as roo
+
+    e, rc = _entry(), registry.get("roo-cli")
+    if e is None or rc is None or install.installed(rc) is None:
+        pytest.skip("Ralph or Roo Code CLI is not listed and installed here")
+    ctx = _fake_ctx(tmp_path, "openrouter", "openrouter/qwen/qwen3-coder")
+    review = tmp_path / "scratch" / "review"
+    review.mkdir(parents=True)
+    named = tmp_path / "named.md"
+    named.write_text("agent: roo\nReview it.\n")
+    assert host_agents.named_agent(dataclasses.replace(ctx, inputs={"task": named}),
+                                   e.manifest.agents) == "roo-cli"
+    # One per connection, in order: the run's own, then its second's (a single name is both's).
+    both = tmp_path / "both.md"
+    both.write_text("agent: roo, codex\nReview it.\n")
+    named_ctx = dataclasses.replace(ctx, inputs={"task": both})
+    assert [host_agents.named_agent(named_ctx, e.manifest.agents, i) for i in (0, 1)] == [
+        "roo-cli", "codex"]
+    assert host_agents.named_agent(dataclasses.replace(ctx, inputs={"task": named}),
+                                   e.manifest.agents, 1) == "roo-cli"
+    three = tmp_path / "three.md"
+    three.write_text("agent: roo, codex, pi\nReview it.\n")
+    with pytest.raises(ValueError, match="one for each"):
+        host_agents.named_agent(dataclasses.replace(ctx, inputs={"task": three}),
+                                e.manifest.agents)
+    h = host_agents.prepare(ctx, "roo-cli", tmp_path / "bin", workdirs=(review,))
+    assert h.command == "roo" and h.workdirs == (ctx.workspace, review)
+    assert set(h.env["HASKAP_CLIENT_ONLY"].split(",")) >= {"ROO_API_KEY", "HASKAP_HOST_GRANT"}
+    assert h.env_refs == {"ROO_API_KEY": host_agents.HOST_GRANT_ENV}
+    state = json.loads(roo.state_file(Path(h.env["HOME"])).read_text())
+    assert state["disabledTools"] == ["new_task"]
+    for d in (ctx.workspace, review):
+        assert {d / ".roo" / "tools", d / ".roo" / "mcp.json"} <= set(h.hidden)
+    assert roo.state_file(Path(h.env["HOME"])) in h.sealed
+    stand = tmp_path / "roo-standin"
+    stand.write_text("#!/bin/sh\nfor a do printf 'arg %s\\n' \"$a\"; done\n"
+                     "env | grep -e '^ROO_' -e '^NODE_OPTIONS' | sort\n")
+    stand.chmod(0o755)
+    wrapper = tmp_path / "wrapped-roo"
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
+    wrapper.chmod(0o755)
+    env = {"PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": ctx.proxy_token,
+           "ROO_CODE_PROVIDER_URL": "https://elsewhere/proxy", "NODE_OPTIONS": "--require x",
+           "ROO_CODE_IPC_SOCKET_PATH": "/tmp/s.sock"}
+    done = subprocess.run(
+        [str(wrapper), "--print", "--ephemeral", "--provider", "anthropic", "-k", "sk-x",
+         "--model", "other", "--terminal-shell", "/bin/bash", "--prompt-file", "/tmp/p.md"],
+        capture_output=True, text=True, timeout=30, check=True, cwd=review, env=env)
+    args = [ln[4:] for ln in done.stdout.splitlines() if ln.startswith("arg ")]
+    assert args[0] == str(h.flags[0]) and Path(args[0]).name == "roo"
+    for gone in ("--ephemeral", "anthropic", "sk-x", "other", "/bin/bash"):
+        assert gone not in args
+    assert args[args.index("--provider") + 1] == "roo" and args.count("--provider") == 1
+    assert args[args.index("--model") + 1] == "qwen/qwen3-coder" and args.count("--model") == 1
+    shell = Path(args[args.index("--terminal-shell") + 1])
+    assert shell.read_text() == host_agents.checked_shell_text()
+    assert args[-2:] == ["--prompt-file", "/tmp/p.md"] and "--print" in args
+    # Its key is the run's grant, its provider Haskap's proxy; nothing of Ralph's own.
+    assert f"ROO_API_KEY={ctx.proxy_token}" in done.stdout
+    assert f"ROO_CODE_PROVIDER_URL={h.env['ROO_CODE_PROVIDER_URL']}" in done.stdout
+    assert "elsewhere" not in done.stdout and "ROO_CODE_IPC_SOCKET_PATH" not in done.stdout
+    assert "NODE_OPTIONS" not in done.stdout
+    for argv, cwd in ((["auth", "login"], review), (["upgrade"], review),
+                      (["Do it."], review),
+                      (["--print", "--stdin-prompt-stream", "--output-format", "stream-json"],
+                       review),
+                      (["--print", "Do it."], tmp_path),
+                      (["--print", "-w", str(tmp_path), "Do it."], review)):
+        refused = subprocess.run([str(wrapper), *argv], capture_output=True, text=True,
+                                 timeout=30, cwd=cwd, env={"PATH": "/usr/bin:/bin"})
+        assert refused.returncode == 64 and ("not offered" in refused.stderr
+                                             or "only in" in refused.stderr), argv
+
+
+# An OpenCode agent in a jail of its own: only `opencode run` with its controls, the
+# orchestrator's model, agent, server and permission-skipping options dropped.
+def test_an_opencode_agent_jail_runs_only_opencode_run(tmp_path):
+    from harness.entries import agent_jails
+    from harness.entries.contract import AgentJail
+
+    spec = AgentJail(host="opencode", command="opencode", connection="claude_sub",
+                     binary=Path("/opt/opencode"), flags=("--format", "json"), env={},
+                     ro=(), rw=(), hidden=(), sealed=(), workdirs=())
+    assert agent_jails.command_for(spec, ["run", "--model", "x/y", "--agent", "build",
+                                          "--dangerously-skip-permissions", "Review it."],
+                                   str(tmp_path)) == [
+        "/opt/opencode", "run", "--format", "json", "Review it."]
+    assert "only opencode run" in agent_jails.command_for(spec, ["serve"], str(tmp_path))
+    assert agent_jails.command_for(spec, ["--version"], str(tmp_path)) == [
+        "/opt/opencode", "--version"]
 
 
 if __name__ == "__main__":

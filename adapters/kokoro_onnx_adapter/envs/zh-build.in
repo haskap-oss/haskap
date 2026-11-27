@@ -1,0 +1,11 @@
+# adapters/kokoro_onnx_adapter/envs/zh-build.in
+# Purpose: The build requirements of the packages its environment builds from source with
+#   setuptools (zh.builds: jieba), installed only into the copy
+#   of its environment the build runs in (install.source_build_requirements), compiled into
+#   zh-build.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       zh-build.in -o zh-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

@@ -1,0 +1,7 @@
+# adapters/paper_qa_adapter/envs/zotero-overrides.txt
+# Purpose: The zotero layer's dependencies published only as source, kept out of its wheel lock
+#   and built at install instead (zotero.builds): pyzotero's bibtexparser and feedparser's
+#   sgmllib3k.
+# Used by: zotero.in's compile command (--overrides zotero-overrides.txt).
+bibtexparser ; sys_platform == 'never'
+sgmllib3k ; sys_platform == 'never'

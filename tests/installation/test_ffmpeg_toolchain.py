@@ -87,10 +87,13 @@ def test_its_pin_is_a_pypi_wheel_on_every_linux_machine():
         assert len(decl["ffmpeg_sha256"]) == 64
     assert "x86_64" in raw["url"] and "aarch64" in raw["aarch64"]["url"]
     assert raw["member"] == MEMBER
-    # VideoLingo fetches the same wheel's FFmpeg and FFprobe.
-    ff = next(d for d in registry.get("videolingo").manifest.install.data if d.to == "ffmpeg/bin")
-    assert (ff.url, ff.sha256, ff.size, ff.member) == (raw["url"], raw["sha256"], raw["size"],
-                                                       MEMBER)
+    # VideoLingo fetches the same wheels' FFmpeg and FFprobe (its release download for each
+    # platform).
+    rel = registry.get("videolingo").manifest.install.release
+    for key, want in (("linux-x64", raw), ("linux-arm64", raw["aarch64"])):
+        ff = rel[key]
+        assert ff.to == "ffmpeg/bin" and ff.member == MEMBER
+        assert (ff.url, ff.sha256) == (want["url"], want["sha256"])
 
 
 def test_installs_the_program_its_licence_and_source_note_only(served):

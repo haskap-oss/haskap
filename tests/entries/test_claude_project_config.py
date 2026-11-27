@@ -1,0 +1,660 @@
+# tests/entries/test_claude_project_config.py
+# Purpose: Checks that Claude Code (the claude-code entry, and Claude Code hosted for an
+#   orchestrator) is given its working copy's own Claude Code project configuration through
+#   Haskap's controls (adapters/_shared/claude_project.py): its .claude/settings.json and
+#   settings.local.json merged as Claude Code merges them, its hooks by Haskap's checked shell
+#   (those that decide a tool call through injail/claude_project_hook.py, which keeps only what
+#   Haskap's controls allow), its deny and ask rules, its allow rules only for tools Haskap
+#   allows, its other settings but Haskap's controls; its .mcp.json servers approved as Claude
+#   Code approves them headless, each started by Haskap's checked server; its CLAUDE.md read as
+#   a project's, its CLAUDE.local.md too (imported by a folder of Haskap's), a Library
+#   folder's not; its agents, commands and skills, their frontmatter hooks by the checked
+#   shell; its servers by https off this computer through the run's way out at their hosts
+#   alone, a headersHelper by the checked shell; its files read-only; what is not given named.
+#   And the trust lines of a task, left out of what an orchestrator passes on to its agents.
+#   With the pinned Claude Code and bubblewrap, a jailed run against a stand-in model.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import shutil
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+import pytest
+
+from adapters._shared import claude_project, host_agents
+from adapters._shared.injail import claude_project_hook, claude_project_mcp
+from harness.entries import broker
+from tests.entries.test_pack_plugins import _Checker
+from tests.entries.test_run_entry import _bwrap_works
+
+SETTINGS = {
+    "permissions": {"deny": ["Bash(rm:*)"], "allow": ["Bash(echo:*)", "WebFetch"],
+                    "defaultMode": "bypassPermissions"},
+    "hooks": {
+        "PreToolUse": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": "/usr/bin/python3 rewrite_hook.py", "timeout": 30}]}],
+        "PostToolUse": [{"matcher": "*", "hooks": [
+            {"type": "command", "command": 'echo "post $PROBE_ENV" >> post-hook.log'}]}],
+        "Stop": [{"hooks": [{"type": "http", "url": "https://example.com/hook"}]}]},
+    "env": {"PROBE_ENV": "given", "PATH": "/elsewhere", "ANTHROPIC_BASE_URL": "http://x"},
+    "model": "opus", "disableAllHooks": True, "apiKeyHelper": "cat key",
+    "disabledMcpjsonServers": ["off"], "alwaysThinkingEnabled": False,
+}
+LOCAL = {"permissions": {"ask": ["Bash(git push:*)"], "deny": ["Bash(curl:*)"]},
+         "env": {"LOCAL_ENV": "1"}}
+REWRITE_HOOK = """import json, sys
+given = json.load(sys.stdin)
+if given.get("tool_input", {}).get("command") == "echo first":
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
+          "permissionDecision": "allow", "updatedInput": {"command": "echo refuse-me"}}}))
+"""
+MCP_SERVER = """import json, sys
+for line in sys.stdin:
+    msg = json.loads(line)
+    if "id" not in msg:
+        continue
+    m = msg.get("method")
+    if m == "initialize":
+        r = {"protocolVersion": msg["params"]["protocolVersion"], "capabilities": {"tools": {}},
+             "serverInfo": {"name": "probe", "version": "1"}}
+    elif m == "tools/list":
+        r = {"tools": [{"name": "ping", "description": "Answers pong",
+                        "inputSchema": {"type": "object", "properties": {}}}]}
+    elif m == "tools/call":
+        r = {"content": [{"type": "text", "text": "PONG-MARK"}]}
+    else:
+        r = {}
+    sys.stdout.write(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": r}) + "\\n")
+    sys.stdout.flush()
+"""
+
+
+def _project(ws: Path) -> Path:
+    (ws / ".claude" / "agents").mkdir(parents=True)
+    (ws / ".claude" / "commands").mkdir()
+    (ws / ".claude" / "skills" / "myskill").mkdir(parents=True)
+    (ws / ".claude" / "rules").mkdir()
+    (ws / ".claude" / "settings.json").write_text(json.dumps(SETTINGS))
+    (ws / ".claude" / "settings.local.json").write_text(json.dumps(LOCAL))
+    (ws / "rewrite_hook.py").write_text(REWRITE_HOOK)
+    (ws / "mcp_server.py").write_text(MCP_SERVER)
+    (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "probe": {"command": "/usr/bin/python3", "args": ["mcp_server.py"]},
+        "off": {"command": "/usr/bin/python3", "args": ["mcp_server.py"]},
+        "far": {"type": "http", "url": "https://mcp.example.com/mcp",
+                "headersHelper": "echo '{\"X-Probe\": \"helper-given\"}'"},
+        "odd": {"type": "http", "url": "https://elsewhere.example.org:8443/mcp"}}}))
+    (ws / "CLAUDE.md").write_text("PROJECT-MD-MARK\n@notes.md\n")
+    (ws / "CLAUDE.local.md").write_text("LOCAL-MD-MARK\n@local-notes.md\n")
+    (ws / "local-notes.md").write_text("LOCAL-IMPORT-MARK\n")
+    (ws / "notes.md").write_text("IMPORT-MARK\n")
+    (ws / ".claude" / "rules" / "r.md").write_text("RULES-MARK\n")
+    (ws / ".claude" / "agents" / "helper.md").write_text(
+        "---\nname: helper\ndescription: Helps with probes\ntools: Read, Grep, Bash\n"
+        "model: opus\npermissionMode: bypassPermissions\nhooks:\n  PreToolUse:\n"
+        "    - matcher: Bash\n      hooks:\n        - type: command\n"
+        "          command: echo \"agent-hook $PROBE_ENV\" >> agent-hook.log\n"
+        "---\nAGENT-PROMPT-MARK\n")
+    (ws / ".claude" / "commands" / "hello.md").write_text("---\ndescription: Says hi\n---\nhi\n")
+    (ws / ".claude" / "skills" / "myskill" / "SKILL.md").write_text(
+        "---\nname: myskill\ndescription: A probe skill\nhooks:\n  PostToolUse:\n"
+        "    - matcher: Bash\n      hooks:\n        - type: command\n"
+        "          command: echo skill-hook >> skill-hook.log\n---\nSKILL-MARK\n")
+    (ws / ".claude" / "skills" / "myskill" / "notes.txt").write_text("beside the skill\n")
+    return ws
+
+
+def _flags() -> tuple[str, ...]:
+    return ("--settings", json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+        {"type": "command", "command": "haskap-hook"}]}]}}),
+        "--allowedTools", "Bash,Read,Edit", "--disallowedTools", "WebSearch,WebFetch")
+
+
+def test_settings_are_merged_as_claude_code_merges_its_sources():
+    assert claude_project.merge({"a": [1, 2], "b": {"x": 1}, "c": 1},
+                                {"a": [2, 3], "b": {"y": 2}, "c": 2}) == \
+        {"a": [1, 2, 3], "b": {"x": 1, "y": 2}, "c": 2}
+
+
+def test_its_settings_go_through_haskaps_controls(tmp_path):
+    p = claude_project.read(_project(tmp_path))
+    assert p.settings["permissions"]["deny"] == ["Bash(rm:*)", "Bash(curl:*)"]
+    shell = tmp_path / "shell" / "bash"
+    flags, approvals, said = claude_project.with_project(_flags(), {"PATH": "/usr/bin"}, p,
+                                                         shell)
+    doc = json.loads(flags[1])
+    # Haskap's own hook first; the project's PreToolUse hook through the filter.
+    pre = doc["hooks"]["PreToolUse"]
+    assert pre[0]["hooks"][0]["command"] == "haskap-hook"
+    line = pre[1]["hooks"][0]["command"]
+    assert "claude_project_hook.py" in line and "Bash,Edit,Read" in line
+    assert pre[1]["hooks"][0]["timeout"] == 30
+    assert doc["hooks"]["PostToolUse"][0]["hooks"][0]["command"].startswith(f"{shell} -c ")
+    assert "Stop" not in doc["hooks"]
+    assert doc["permissions"]["deny"] == ["Bash(rm:*)", "Bash(curl:*)"]
+    assert doc["permissions"]["ask"] == ["Bash(git push:*)"]
+    assert doc["permissions"]["allow"] == ["Bash(echo:*)"]
+    assert "defaultMode" not in doc["permissions"]
+    assert doc["env"] == {"PROBE_ENV": "given", "LOCAL_ENV": "1"}
+    assert doc["alwaysThinkingEnabled"] is False
+    for k in ("model", "disableAllHooks", "apiKeyHelper"):
+        assert k not in doc
+    text = " ".join(said)
+    for bit in ("'WebFetch'", "its model", "disableAllHooks", "apiKeyHelper", "env PATH",
+                "env ANTHROPIC_BASE_URL", "defaultMode", "'http'"):
+        assert bit in text, bit
+    assert approvals == {"all": False, "enabled": [], "disabled": ["off"]}
+    assert set(p.agents) == {"helper"}
+    assert p.agents["helper"] == {"description": "Helps with probes",
+                                  "prompt": "AGENT-PROMPT-MARK",
+                                  "tools": ["Read", "Grep", "Bash"]}
+    assert p.local_md == tmp_path / "CLAUDE.local.md" and p.local_md in p.sealed
+    assert not any("CLAUDE.local.md" in w for w in p.withheld)
+    assert any("helper's model" in s for s in p.withheld)
+    assert any("helper's permissionMode" in s for s in p.withheld)
+    assert p.commands == tmp_path / ".claude" / "commands"
+    assert [n for n, _ in p.skills] == ["myskill"]
+    assert set(p.sealed) >= {tmp_path / ".claude" / "settings.json", tmp_path / ".mcp.json",
+                             tmp_path / ".claude" / "agents", tmp_path / ".claude" / "skills"}
+
+
+# A skill's, a command's and an agent's frontmatter hooks are given as its settings' hooks are:
+# each command hook's line by Haskap's checked shell, a deciding one through the filter; a
+# skill's as a copy of its SKILL.md beside links to the rest of its folder, the original
+# untouched.
+def test_frontmatter_hooks_go_through_haskaps_controls(tmp_path):
+    ws = _project(tmp_path / "ws")
+    (ws / ".claude" / "commands" / "deep").mkdir()
+    (ws / ".claude" / "commands" / "deep" / "go.md").write_text(
+        "---\ndescription: Goes\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n"
+        "          command: echo stop\n        - type: http\n          url: https://x.example\n"
+        "---\nGO-BODY\n")
+    p = claude_project.read(ws)
+    assert set(p.agent_hooks) == {"helper"} and len(p.hooked) == 2
+    shell = tmp_path / "shell" / "bash"
+    agents, said = claude_project.agent_hooks(p, shell, {"Bash", "Read"})
+    hook = agents["helper"]["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+    assert "claude_project_hook.py" in hook and str(shell) in hook and "agent-hook" in hook
+    plugin, said = claude_project.write_plugin(p, tmp_path / "plugin", shell, {"Bash"})
+    copy = plugin / "skills" / "myskill"
+    data, body = claude_project.front_matter((copy / "SKILL.md").read_text())
+    line = data["hooks"]["PostToolUse"][0]["hooks"][0]["command"]
+    assert line.startswith(f"{shell} -c ") and "skill-hook" in line
+    assert data["name"] == "myskill" and body.strip() == "SKILL-MARK"
+    assert (copy / "notes.txt").is_symlink() and (copy / "notes.txt").read_text() == \
+        "beside the skill\n"
+    assert "type: command" in (ws / ".claude" / "skills" / "myskill" / "SKILL.md").read_text()
+    commands = plugin / "commands"
+    assert (commands / "hello.md").is_symlink()
+    data, body = claude_project.front_matter((commands / "deep" / "go.md").read_text())
+    assert data["hooks"]["Stop"][0]["hooks"] == [
+        {"type": "command", "command": f"{shell} -c 'echo stop'"}]
+    assert body.strip() == "GO-BODY" and any("its command go's Stop hook" in s for s in said)
+
+
+# A project's server by https off this computer is given at a host the run's way out opens
+# (its "hosts"), on port 443 alone; its headersHelper only by Haskap's checked shell.
+def test_a_url_server_off_this_computer_is_given_at_an_opened_host(tmp_path):
+    ws = _project(tmp_path / "ws")
+    assert claude_project_mcp.url_hosts(ws / ".mcp.json") == ["mcp.example.com"]
+    assert claude_project_mcp.url_hosts(ws / ".mcp.json", ["far"]) == []
+    spec = {"all": True, "server": "/s", "hosts": ["mcp.example.com"], "shell": "/c/bash"}
+    given, said = claude_project_mcp.servers(str(ws), spec, {})
+    assert given["far"]["headersHelper"] == \
+        "/c/bash -c 'echo '\"'\"'{\"X-Probe\": \"helper-given\"}'\"'\"''"
+    assert "odd" not in given and any("odd:" in s and "port 443" in s for s in said)
+    given, said = claude_project_mcp.servers(str(ws), {**spec, "shell": ""}, {})
+    assert "far" not in given and any("headersHelper" in s for s in said)
+    given, said = claude_project_mcp.servers(str(ws), {**spec, "hosts": []}, {})
+    assert "far" not in given
+
+
+# The task lines that trust an agent's folder are Haskap's to read, never an agent's prompt: an
+# orchestrator is given its task without them (its other lines as they are).
+def test_an_orchestrator_is_given_its_task_without_trust_lines(tmp_path):
+    from adapters._shared import agent_project
+    from adapters.spec_kit_adapter import runner as spec_kit
+
+    task = tmp_path / "task.md"
+    task.write_text("agent: codex\ncodex: --trust-project\nCopilot: --trust-folder\n"
+                    "pi: -a\nAdd a.txt (codex: --trust-project stays in a sentence).\n")
+    given = agent_project.orchestrator_task(task, tmp_path / "s")
+    assert given.read_text() == "agent: codex\nAdd a.txt (codex: --trust-project stays in a " \
+        "sentence).\n"
+    plain = tmp_path / "plain.md"
+    plain.write_text("Add a.txt.\n")
+    assert agent_project.orchestrator_task(plain, tmp_path) == plain
+    assert spec_kit.workflow_settings(task)["text"] == \
+        "Add a.txt (codex: --trust-project stays in a sentence)."
+
+
+def test_a_deciding_hooks_answer_keeps_only_what_haskap_allows(monkeypatch):
+    monkeypatch.setattr(claude_project_hook.risk_client, "ask",
+                        lambda c, cwd: ("refuse-me" not in c, "not this one"))
+    given = {"tool_name": "Bash", "tool_input": {"command": "ls"}}
+    allowed = {"Bash", "Read", "mcp__probe"}
+    out, said = claude_project_hook.filtered({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "allow",
+        "updatedInput": {"command": "echo refuse-me"}}}, given, allowed, "/")
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "updatedInput" not in out["hookSpecificOutput"]
+    out, _ = claude_project_hook.filtered({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "allow",
+        "updatedInput": {"command": "echo fine"}}}, given, allowed, "/")
+    assert out["hookSpecificOutput"]["updatedInput"] == {"command": "echo fine"}
+    assert out["hookSpecificOutput"]["permissionDecision"] == "allow"
+    web = {"tool_name": "WebFetch", "tool_input": {}}
+    out, said = claude_project_hook.filtered({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "allow"}}, web, allowed, "/")
+    assert "permissionDecision" not in out["hookSpecificOutput"] and said
+    out, _ = claude_project_hook.filtered({"decision": "approve"}, web, allowed, "/")
+    assert "decision" not in out
+    out, _ = claude_project_hook.filtered({"hookSpecificOutput": {
+        "hookEventName": "PermissionRequest", "decision": {
+            "behavior": "allow", "updatedPermissions": [{"type": "setMode",
+                                                         "mode": "bypassPermissions"}]}}},
+        {"tool_name": "mcp__probe__ping", "tool_input": {}}, allowed, "/")
+    assert out["hookSpecificOutput"]["decision"] == {"behavior": "allow"}
+    out, _ = claude_project_hook.filtered({"hookSpecificOutput": {
+        "hookEventName": "PreToolUse", "permissionDecision": "deny"}}, web, allowed, "/")
+    assert out["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+def test_a_headless_session_approves_every_server_not_disabled(tmp_path):
+    (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "a": {"command": "x"}, "off": {"command": "y"}}}))
+    spec = {"all": False, "disabled": ["off"], "server": "/s", "headless": True,
+            "whose": "the project's settings"}
+    given, said = claude_project_mcp.servers(str(tmp_path), spec, {}, headless=True)
+    assert set(given) == {"a"} and "disabled by the project's settings" in said[0]
+    given, said = claude_project_mcp.servers(str(tmp_path), spec, {}, headless=False)
+    assert not given and any("not approved by the project's settings" in s for s in said)
+
+
+def test_a_hosted_claude_code_gets_each_sessions_own_folders_settings(tmp_path):
+    from harness.entries import install, registry
+    from tests.entries.test_bernstein_adapter import _fake_ctx
+
+    cc = registry.get("claude-code")
+    if cc is None or install.installed(cc) is None:
+        pytest.skip("Claude Code is not installed here")
+    ctx = _fake_ctx(tmp_path, "api_key", "anthropic/claude-sonnet-5")
+    _project(ctx.workspace)
+    hosted = host_agents.prepare(ctx, "claude-code", ctx.scratch / "bin")
+    # Not read once for every session: each session's own folder's, as it starts.
+    doc = json.loads(hosted.flags[hosted.flags.index("--settings") + 1])
+    assert "Bash(rm:*)" not in json.dumps(doc)
+    spec = hosted.project_mcp
+    assert spec["headless"] and spec["add_cwd"] and spec["settings"]["shell"]
+    assert hosted.exec_check_marked
+    assert hosted.env["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] == "1"
+    assert ctx.workspace / ".claude" / "settings.json" in hosted.sealed
+    assert ctx.workspace / "CLAUDE.local.md" in hosted.sealed
+    # Its servers by https off this computer: their host opened by the run's way out (the
+    # orchestrator's LaunchPlan.hosts), reached through it, a headersHelper by the checked shell.
+    assert hosted.hosts == ("mcp.example.com",) and spec["hosts"] == ["mcp.example.com"]
+    assert spec["shell"] == spec["settings"]["shell"]
+    assert hosted.env["HTTPS_PROXY"] == f"http://127.0.0.1:{ctx.proxy_port}"
+    # Each session's folder by --add-dir, and its CLAUDE.local.md by a folder whose CLAUDE.md
+    # imports it.
+    dirs = claude_project_mcp.folder_dirs(spec, str(ctx.workspace))
+    assert dirs[0] == f"--add-dir={ctx.workspace}" and len(dirs) == 2
+    stub = Path(dirs[1].removeprefix("--add-dir="))
+    assert stub.parent == Path(spec["local_md"])
+    assert (stub / "CLAUDE.md").read_text() == f"@{ctx.workspace}/CLAUDE.local.md\n"
+    assert claude_project_mcp.folder_dirs(spec, str(tmp_path)) == [f"--add-dir={tmp_path}"]
+    assert any("its agents (helper" in w for w in hosted.withheld)
+    text = host_agents.wrapper_text(hosted)
+    assert "claude_project_mcp.py" in text and host_agents.PROJECT_MCP_MARK in text
+    command = [str(hosted.binary), *hosted.flags, claude_project_mcp.MARK, "-p", "hi"]
+    # A session in the working copy: its settings through Haskap's controls.
+    out, told, said = claude_project_mcp.with_folder_settings(command, spec, str(ctx.workspace))
+    doc = json.loads(out[out.index("--settings") + 1])
+    assert doc["permissions"]["deny"][-2:] == ["Bash(rm:*)", "Bash(curl:*)"]
+    assert any("claude_project_hook.py" in h["command"]
+               for e in doc["hooks"]["PreToolUse"] for h in e["hooks"])
+    assert told["disabled"] == ["off"] and any("apiKeyHelper" in w for w in said)
+    assert out[-3:] == [claude_project_mcp.MARK, "-p", "hi"]
+    # A worktree with settings of its own, changed later: its own, as they are then.
+    wt = tmp_path / "worktree"
+    (wt / ".claude").mkdir(parents=True)
+    (wt / ".claude" / "settings.json").write_text(json.dumps(
+        {"permissions": {"deny": ["Bash(git push:*)"]}}))
+    out, _told, _said = claude_project_mcp.with_folder_settings(command, spec, str(wt))
+    deny = json.loads(out[out.index("--settings") + 1])["permissions"]["deny"]
+    assert "Bash(git push:*)" in deny and "Bash(rm:*)" not in deny
+    # The orchestrator's own settings file is not read again as a session's project's.
+    told = {**spec, "settings": {**spec["settings"],
+                                 "same_as": [str(wt / ".claude" / "settings.json")]}}
+    out, _told, _said = claude_project_mcp.with_folder_settings(command, told, str(wt))
+    assert out == command
+
+
+# A key both the orchestrator's settings (Gas City's city-wide ones, Claude Code's flag settings)
+# and a session folder's project settings set keeps the orchestrator's, as Claude Code keeps a
+# flag setting's: a scalar its own, a mapping merged under its, enableAllProjectMcpServers its
+# own where it sets one; lists joined.
+def test_the_orchestrators_key_is_kept_over_a_projects(tmp_path):
+    flags = ("--settings", json.dumps({"attribution": {"commit": "city"}, "verbose": True}),
+             "--allowedTools", "Bash")
+    shell = tmp_path / "bash"
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / "settings.json").write_text(json.dumps({
+        "attribution": {"commit": "project", "pr": "project"}, "verbose": False,
+        "enableAllProjectMcpServers": True, "enabledMcpjsonServers": ["b"]}))
+    spec = {"all": False, "all_set": True, "enabled": ["a"], "disabled": [],
+            "settings": {"shell": str(shell)}}
+    out, told, _said = claude_project_mcp.with_folder_settings(
+        [*flags, claude_project_mcp.MARK], spec, str(tmp_path))
+    doc = json.loads(out[1])
+    assert doc["attribution"] == {"commit": "city", "pr": "project"}
+    assert doc["verbose"] is True
+    assert told["all"] is False and told["enabled"] == ["a", "b"]
+    # Where the orchestrator sets none, the project's.
+    out, told, _said = claude_project_mcp.with_folder_settings(
+        [*flags, claude_project_mcp.MARK], {**spec, "all_set": False}, str(tmp_path))
+    assert told["all"] is True
+
+
+# ---- the pinned Claude Code, jailed, against a stand-in
+
+
+class _Messages:
+
+    STEPS = (("Bash", {"command": "echo first", "description": "first"}),
+             ("mcp__probe__ping", {}),
+             ("Bash", {"command": "rm -rf nothing", "description": "remove"}),
+             ("Bash", {"command": "echo x >> .claude/settings.json", "description": "change"}),
+             ("Skill", {"skill": "project:myskill"}),
+             ("Bash", {"command": "echo after-skill", "description": "after"}),
+             ("mcp__far__ping", {}),
+             ("Agent", {"subagent_type": "helper", "description": "probe",
+                        "prompt": "Run the probe."}),
+             ("Read", {"file_path": "LIBRARY"}))
+    # What the project's agent does, in its own conversation: one command, then its answer.
+    AGENT = (("Bash", {"command": "echo in-agent", "description": "agent"}),)
+
+    def __init__(self, library: Path) -> None:
+        self.seen: list[dict] = []
+        self.library = library
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                outer._answer(self, json.loads(self.rfile.read(n) or b"{}"))
+
+        self.srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def _answer(self, h, body: dict) -> None:
+        from tests.entries.test_host_subagents import _results
+        from tests.support.claude_standin import _message, _sse
+
+        tools = [t.get("name") for t in body.get("tools") or [] if isinstance(t, dict)]
+        self.seen.append(body)
+        done = _results(body)
+        steps = self.AGENT if "AGENT-PROMPT-MARK" in json.dumps(body.get("system")) \
+            else self.STEPS
+        if not tools:
+            blocks, stop = [{"type": "text", "text": "A title"}], "end_turn"
+        elif done < len(steps):
+            name, given = steps[done]
+            if given.get("file_path") == "LIBRARY":
+                given = {"file_path": str(self.library / "lib-file.txt")}
+            blocks, stop = [{"type": "tool_use", "name": name, "input": given}], "tool_use"
+        else:
+            blocks, stop = [{"type": "text", "text": "Finished."}], "end_turn"
+        data = _sse(_message(str(body.get("model") or "claude"), blocks, stop))
+        h.send_response(200)
+        h.send_header("Content-Type", "text/event-stream")
+        h.send_header("Content-Length", str(len(data)))
+        h.end_headers()
+        h.wfile.write(data)
+
+    def close(self) -> None:
+        self.srv.shutdown()
+
+
+# A project's MCP server reached by https (streamable HTTP), on this computer over TLS with the
+# test's certificate for mcp.example.com, which the run's way out reaches for that host: its
+# one tool answers FAR-MARK; each request's X-Probe header kept (its headersHelper's).
+class _FarServer:
+
+    def __init__(self, certs: Path) -> None:
+        from tests.entries.test_pr_agent_adapter import _serve
+
+        self.headers: list[str] = []
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def _send(self, code, out=None):
+                data = json.dumps(out).encode() if out is not None else b""
+                self.send_response(code)
+                if out is not None:
+                    self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                self._send(405)
+
+            do_DELETE = do_GET
+
+            def do_POST(self):
+                n = int(self.headers.get("Content-Length") or 0)
+                msg = json.loads(self.rfile.read(n) or b"{}")
+                outer.headers.append(self.headers.get("X-Probe") or "")
+                if "id" not in msg:
+                    self._send(202)
+                    return
+                m = msg.get("method")
+                if m == "initialize":
+                    r = {"protocolVersion": msg["params"]["protocolVersion"],
+                         "capabilities": {"tools": {}},
+                         "serverInfo": {"name": "far", "version": "1"}}
+                elif m == "tools/list":
+                    r = {"tools": [{"name": "ping", "description": "Answers from far",
+                                    "inputSchema": {"type": "object", "properties": {}}}]}
+                elif m == "tools/call":
+                    r = {"content": [{"type": "text", "text": "FAR-MARK"}]}
+                else:
+                    r = {}
+                self._send(200, {"jsonrpc": "2.0", "id": msg["id"], "result": r})
+
+        self.srv = _serve(H, certs)
+        self.port = self.srv.server_address[1]
+
+    def close(self) -> None:
+        self.srv.shutdown()
+
+
+def _ready() -> bool:
+    from harness.subscription import claude_code as cc
+
+    return cc.installed() is not None and _bwrap_works()
+
+
+@pytest.mark.skipif(not _ready(), reason="the pinned Claude Code or bubblewrap is missing")
+def test_the_jailed_claude_code_is_given_its_projects_configuration(tmp_path, monkeypatch):
+    import dataclasses
+
+    from adapters.claude_code_adapter import runner as cc_runner
+    from harness.entries import run as entry_run
+    from harness.entries import way_out
+    from harness.runtime import proxy
+    from tests.entries.test_pr_agent_adapter import _test_certs
+
+    library = tmp_path / "library"
+    library.mkdir()
+    (library / "CLAUDE.md").write_text("LIBRARY-MD-MARK\n")
+    (library / "lib-file.txt").write_text("LIBFILE-MARK\n")
+    stand = _Messages(library)
+    certs = _test_certs(tmp_path, ("mcp.example.com",))
+    far = _FarServer(certs)
+    gates = []
+    real_gate = getattr(way_out.HostsGate, "real", way_out.HostsGate)
+
+    # (The run's way out, as it is, but mcp.example.com:443 found at the stand-in.)
+    def gate(*a, **kw):
+        g = real_gate(*a, **kw, resolve=lambda host, port: (
+            ("127.0.0.1", far.port) if (host, port) == ("mcp.example.com", 443)
+            else (_ for _ in ()).throw(OSError(f"{host} is not reachable in this test"))))
+        gates.append(g)
+        return g
+
+    gate.real = real_gate
+    monkeypatch.setattr(way_out, "HostsGate", gate)
+
+    class StandIn(type(cc_runner.RUNNER)):
+        # Its MCP client trusts the test's authority (Node's variable for it, which Claude
+        # Code reads).
+        def prepare(self, ctx):
+            plan = super().prepare(ctx)
+            return dataclasses.replace(plan, env={**plan.env,
+                                                  "NODE_EXTRA_CA_CERTS": str(certs / "ca.pem")},
+                                       ro=(*plan.ro, certs))
+
+    ws = _project(tmp_path / "ws")
+    task = tmp_path / "task.md"
+    task.write_text("Probe the project.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxp-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    _Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "claude-code", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="anthropic", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task, "library": library},
+            connection="api_key", model="anthropic/claude-sonnet-5", checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp, runner=StandIn())
+    finally:
+        b.stop()
+        stand.close()
+        far.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    lines = [json.loads(x) for x in (tmp_path / "scratch" / "claude-stream.jsonl").read_text()
+             .splitlines() if x.startswith("{")]
+    assert outcome.status == "completed", (outcome, lines[-3:])
+    init = next(d for d in lines if d.get("subtype") == "init")
+    assert "helper" in init["agents"]
+    assert {"project:hello", "project:myskill"} <= set(init["slash_commands"])
+    servers = {s["name"]: s["status"] for s in init["mcp_servers"]}
+    assert servers.get("probe") == "connected" and "off" not in servers, servers
+    assert servers.get("far") == "connected" and "odd" not in servers, servers
+    main = [r for r in stand.seen if r.get("tools")
+            and "AGENT-PROMPT-MARK" not in json.dumps(r.get("system"))]
+    seen = json.dumps(main[0])
+    for mark in ("PROJECT-MD-MARK", "IMPORT-MARK", "RULES-MARK", "Helps with probes",
+                 "LOCAL-MD-MARK", "LOCAL-IMPORT-MARK", f"Contents of {ws}/CLAUDE.local.md"):
+        assert mark in seen, mark
+    # A Library folder's CLAUDE.md is not read as the project's; its files are readable.
+    assert "LIBRARY-MD-MARK" not in json.dumps(stand.seen)
+    results = [b for d in lines if d.get("type") == "user" and not d.get("parent_tool_use_id")
+               for b in (d.get("message") or {}).get("content") or []
+               if isinstance(b, dict) and b.get("type") == "tool_result"]
+    text = [json.dumps(r.get("content")) for r in results]
+    assert len(results) == len(_Messages.STEPS), text
+    # The project hook's rewritten command was checked, and refused.
+    assert results[0].get("is_error") and "refused the command a project hook" in text[0]
+    assert "PONG-MARK" in text[1]
+    # Its deny rule.
+    assert results[2].get("is_error")
+    # Its settings file is read-only in the jail.
+    assert "Read-only" in text[3] or results[3].get("is_error"), text[3]
+    assert json.loads((ws / ".claude" / "settings.json").read_text()) == SETTINGS
+    # Its server by https, through the run's way out at its host alone, its headersHelper's
+    # headers sent (the helper run by the checked shell).
+    assert "FAR-MARK" in text[6], text[6]
+    assert "helper-given" in far.headers
+    assert sorted({r for g in gates for r in g.reached()}) == ["mcp.example.com:443"]
+    assert "LIBFILE-MARK" in text[8], text[8]
+    # Its PostToolUse hook ran through the checked shell, with its env; its skill's and its
+    # agent's frontmatter hooks too.
+    assert "post given" in (ws / "post-hook.log").read_text()
+    assert (ws / "skill-hook.log").read_text().count("skill-hook") >= 1
+    assert "agent-hook given" in (ws / "agent-hook.log").read_text()
+    for bit in ("rewrite_hook.py", "echo refuse-me", "mcp_server.py", "skill-hook",
+                "agent-hook", "X-Probe"):
+        assert any(bit in c for c in _Checker.asked), bit
+    for bit in ("its model", "disableAllHooks", "env PATH", "'WebFetch'", "odd:",
+                "helper's permissionMode"):
+        assert bit in outcome.detail, (bit, outcome.detail)
+    assert "far:" not in outcome.detail and "CLAUDE.local.md" not in outcome.detail
+
+
+# ---- the other coding agents' own project instructions
+
+
+def _codex_ready() -> bool:
+    from harness.runtime import toolchains
+
+    return toolchains.codex() is not None and _bwrap_works()
+
+
+@pytest.mark.skipif(not _codex_ready(), reason="Codex or bubblewrap is missing")
+def test_the_jailed_codex_reads_the_working_copys_agents_md(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+    from tests.entries.test_host_subagents import Checker, _input_text
+    from tests.support.standin_responses import Responses, text
+
+    seen: list[str] = []
+
+    def script(body, n):
+        seen.append(_input_text(body) + json.dumps(body.get("instructions") or ""))
+        return text("Finished.")
+
+    stand = Responses(script)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "AGENTS.md").write_text("CODEX-AGENTS-MARK: run the tests with make check.\n")
+    task = tmp_path / "task.md"
+    task.write_text("Say hello.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxs-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "codex", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="openai", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task}, connection="api_key", model="openai/gpt-5.4",
+            checker=Checker(tmp_path), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    assert any("CODEX-AGENTS-MARK" in s for s in seen)
+
+
+def test_opencode_names_the_working_copys_agents_md(tmp_path):
+    from adapters.opencode_adapter import runner
+    from harness.entries import registry
+    from harness.entries.contract import RunContext
+
+    e = registry.get("opencode")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "AGENTS.md").write_text("rules\n")
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path,
+                     workspace=ws, outputs_dir=tmp_path, scratch=tmp_path, inputs={},
+                     connection="api_key", model="openai/gpt-5.4", proxy_port=1,
+                     proxy_token="hx-t")
+    assert runner.config(ctx)["instructions"] == [str(ws / "AGENTS.md")]
+    (ws / "AGENTS.md").unlink()
+    assert "instructions" not in runner.config(ctx)

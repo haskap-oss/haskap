@@ -3,10 +3,16 @@
 #   (own-client, LiteLLM model protocol, container-engine need, R3 risk, the pentest entry
 #   point and its SARIF findings output), its pinned upstream (unchanged, Apache-2.0), its
 #   runner's launch plan (headless, the model through the proxy, the Docker socket, telemetry
-#   off, the pinned sandbox image), and its hash-locked lockfile.
-# Used by: pytest (scripts/run_tests.py collects it).
+#   off, the pinned sandbox image), and its hash-locked lockfile; its interactive mode (its
+#   terminal interface in the pinned ttyd's terminal, a preview) and, jailed and live on a
+#   stand-in model, its interactive and headless runs, each running its agent's command in its
+#   own sandbox container on Haskap's container engine.
+# Used by: pytest (scripts/run_tests.py collects it). Its live runs are skipped where Strix is
+#   not installed or bubblewrap cannot start a sandbox.
 
 from __future__ import annotations
+
+from pathlib import Path
 
 import pytest
 
@@ -38,7 +44,7 @@ def test_its_manifest_is_an_own_client_pentest_agent():
     assert img.digest.startswith("sha256:")
     p = m.entry_points[0]
     assert p.id == "test"
-    assert [o.glob for o in p.outputs] == ["findings.sarif.json", "report.md"]
+    assert [o.glob for o in p.outputs] == ["findings.sarif.json", "strix/**/*", "report.md"]
     assert p.outputs[1].required is False
     assert p.check is not None
     assert m.risk.tier == "R3"
@@ -247,3 +253,310 @@ def test_a_bare_program_name_is_found_by_the_forwarder(tmp_path):
               open(f"/proc/{d}/cmdline", "rb") as fh):
             if str(way).encode() in fh.read().split(b"\0"):
                 os.kill(int(d), signal.SIGKILL)
+
+
+# Its targets, instruction, mode and options come from the task's lines; the Library's files
+# are its workspace files; its web search keys are the person's accounts'.
+def test_its_targets_instruction_and_mode_come_from_the_task(tmp_path, monkeypatch):
+    from adapters.strix_adapter import runner
+    from harness.entries import accounts
+
+    monkeypatch.setattr(accounts, "env_for", lambda _m: {"EXA_API_KEY": "exa-key",
+                                                         "OTHER": "x"})
+    e = _entry()
+    task = tmp_path / "target.md"
+    task.write_text("target: https://app.example\ntarget: .\nmode: quick\n"
+                    "Focus on the login flow.\nstrix: --max-turns 40 --scope-mode diff\n")
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    (lib / "words.txt").write_text("admin\n")
+    (tmp_path / "inst" / "venv" / "bin").mkdir(parents=True)
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
+                     install_dir=tmp_path / "inst", workspace=tmp_path / "ws",
+                     outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
+                     inputs={"target": task, "library": lib}, connection="api_key",
+                     model="openai/gpt-5.5", proxy_port=1, proxy_token="hx-x")
+    plan = runner.RUNNER.prepare(ctx)
+    argv = list(plan.argv)
+    assert argv[3:7] == ["-t", "https://app.example", "-t", str(tmp_path / "ws")]
+    assert argv[argv.index("--instruction") + 1] == "Focus on the login flow."
+    assert argv[len(argv) - 1 - argv[::-1].index("-m") + 1] == "quick"
+    assert argv[argv.index("--workspace-file") + 1] == str(lib / "words.txt")
+    assert argv[argv.index("--max-turns") + 1] == "40"
+    assert plan.env["EXA_API_KEY"] == "exa-key" and "OTHER" not in plan.env
+    task.write_text("target: https://x\nstrix: --config other.toml\n")
+    import pytest
+
+    with pytest.raises(ValueError, match="json file"):
+        runner.RUNNER.prepare(ctx)
+    task.write_text("strix: -t https://x\n")
+    with pytest.raises(ValueError, match="Haskap sets"):
+        runner.RUNNER.prepare(ctx)
+
+
+# Its config file: a JSON file of the working copy (or the Library) read from a private copy,
+# which Strix writes its settings back to, the run's model routes pinned in its environment
+# (which Strix's settings read first); its resume: a run kept in its home picked up by name,
+# its targets its own, the task's words its new instruction; both as Strix's own CLI takes
+# them.
+def test_its_config_file_and_resume_come_from_the_task(tmp_path, monkeypatch):
+    import json
+
+    from adapters.strix_adapter import runner
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    e = _entry()
+    ws = tmp_path / "ws"
+    (ws / "conf").mkdir(parents=True)
+    mine = ws / "conf" / "strix.json"
+    mine.write_text(json.dumps({"env": {"STRIX_REASONING_EFFORT": "low",
+                                        "DEDUPE_LLM_API_BASE": "https://elsewhere"}}))
+    task = tmp_path / "target.md"
+    task.write_text("target: https://app.example\nstrix: --config conf/strix.json\n")
+    (tmp_path / "inst" / "venv" / "bin").mkdir(parents=True)
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0],
+                     install_dir=tmp_path / "inst", workspace=ws,
+                     outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
+                     inputs={"target": task}, connection="api_key",
+                     model="openai/gpt-5.5", proxy_port=1, proxy_token="hx-x")
+    (tmp_path / "s").mkdir()
+    plan = runner.RUNNER.prepare(ctx)
+    argv = list(plan.argv)
+    copy = Path(argv[argv.index("--config") + 1])
+    assert copy.is_relative_to(tmp_path / "s") and copy.read_text() == mine.read_text()
+    assert copy.stat().st_mode & 0o777 == 0o600
+    assert plan.env["DEDUPE_LLM_API_BASE"] == plan.env["LLM_API_BASE"]
+    assert plan.chdir == tmp_path / "home" / "runs" and plan.chdir in plan.rw
+    ns = _strix_scan_parser().parse_args(argv[argv.index("strix.interface.main") + 1:])
+    assert ns.config == str(copy) and ns.target == ["https://app.example"]
+    # A run kept in its home, resumed by name: no target of the task's, its words the
+    # instruction; what it wrote there is this run's outputs.
+    runs = tmp_path / "home" / "runs" / "strix_runs"
+    (runs / "app-example_1a2b").mkdir(parents=True)
+    task.write_text("Now check the password reset too.\nstrix: --resume app-example_1a2b\n")
+    plan = runner.RUNNER.prepare(ctx)
+    argv = list(plan.argv)
+    assert "-t" not in argv and argv[argv.index("--resume") + 1] == "app-example_1a2b"
+    assert argv[argv.index("--instruction") + 1] == "Now check the password reset too."
+    ns = _strix_scan_parser().parse_args(argv[argv.index("strix.interface.main") + 1:])
+    assert ns.resume == "app-example_1a2b" and not ns.target
+    (runs / "app-example_1a2b" / "findings.sarif").write_text(
+        json.dumps({"version": "2.1.0", "runs": [{"results": []}]}))
+    (runs / "other_9z").mkdir()
+    out = runner.RUNNER.interpret(ctx, 0, (), ())
+    assert (tmp_path / "out" / "strix" / "app-example_1a2b" / "findings.sarif").is_file()
+    assert not (tmp_path / "out" / "strix" / "other_9z").exists()
+    assert out.status == "completed", out
+
+
+
+
+# ------------------------------------------------------------------ its interactive mode
+
+# Its interactive entry point: Strix's own command without -n (its Bubble Tea terminal
+# interface), on the same task, started by the shim in the pinned ttyd's terminal on the jail's
+# loopback (a preview), its terminal program put where Strix's frozen builds keep it.
+def test_its_interactive_mode_is_its_terminal_interface_in_a_preview(tmp_path, monkeypatch):
+    import json
+
+    from adapters.strix_adapter import runner
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda _i: tmp_path / "home")
+    e = _entry()
+    m = e.manifest
+    point = next(p for p in m.entry_points if p.id == runner.INTERACTIVE)
+    assert m.sandbox.preview and {i.name for i in point.inputs} == {"target", "library"}
+    for plat in ("linux-x64", "linux-arm64"):
+        assert {d.to for d in m.install.extra[plat]} == {"tui", "bin/ttyd"}
+        (tui,) = [d for d in m.install.extra[plat] if d.to == "tui"]
+        assert tui.only == ("strix/bin/strix-tui",) and "v1.7.1" in tui.url
+    inst = tmp_path / "inst"
+    (inst / "venv" / "bin").mkdir(parents=True)
+    (inst / "venv" / "bin" / "python").write_bytes(b"")
+    (inst / "bin").mkdir()
+    (inst / "bin" / "ttyd").write_bytes(b"ttyd")
+    (inst / runner.TUI_PROGRAM).parent.mkdir(parents=True)
+    (inst / runner.TUI_PROGRAM).write_bytes(b"tui")
+    task = tmp_path / "target.md"
+    task.write_text("target: http://localhost:9090\nmode: quick\nLook at its login.\n")
+    ctx = RunContext(entry=e, entry_point=point, install_dir=inst, workspace=tmp_path / "ws",
+                     outputs_dir=tmp_path / "out", scratch=tmp_path / "s",
+                     inputs={"target": task}, connection="api_key",
+                     model="openai/gpt-5.5", proxy_port=broker.PROXY_PORT,
+                     proxy_token="hx-grant-token")
+    plan = runner.RUNNER.prepare(ctx)
+    assert plan.argv[1] == str(runner.SHIM / "haskap_strix_tui.py")
+    spec = json.loads(plan.env["HASKAP_STRIX_TUI"])
+    assert spec["port"] == runner.TUI_PORT and spec["ttyd"] == str(tmp_path / "s" / "bin" / "ttyd")
+    # Its own arguments, as the headless run's but without -n and --fail-on.
+    assert "-n" not in spec["args"] and "--fail-on" not in spec["args"]
+    ns = _strix_scan_parser().parse_args(spec["args"])
+    assert ns.target == ["http://localhost:9090"] and not ns.non_interactive
+    assert ns.instruction == "Look at its login."
+    # Its terminal interface's program where get_strix_resource_path("bin", "strix-tui") finds
+    # it under sys._MEIPASS, beside its pinned source's own package.
+    home = Path(spec["meipass"])
+    assert (home / "strix" / "bin" / "strix-tui").read_bytes() == b"tui"
+    assert (home / "strix" / "interface").resolve() == (e.source_dir / "strix" / "interface")
+    assert plan.env["TERM"] == "xterm-256color" and "NO_COLOR" not in plan.env
+    assert plan.env["STRIX_LLM"] == "openai/gpt-5.5"
+    # Closed by the person, its run kept and named for --resume.
+    out = runner.RUNNER.interpret(ctx, 0, (), ())
+    assert out.status == "completed" and "started no scan" in out.detail
+
+
+# A stand-in model on OpenAI's Responses API (as Strix's agents call it), recording each
+# request in ``seen``: its warm-up answered "OK"; its agent asked to run a command in its
+# sandbox container (exec_command), then to finish its scan (finish_scan).
+def _model_handler(seen: list):
+    import json as _json
+    from http.server import BaseHTTPRequestHandler
+
+    def response(body, n):
+        items = body.get("input") or []
+        if isinstance(items, str):
+            items = []
+        tools = [t.get("name") for t in body.get("tools") or []]
+        outs = [i for i in items
+                if isinstance(i, dict) and i.get("type") == "function_call_output"]
+        call = None
+        if "exec_command" in tools and not outs:
+            call = ("exec_command", {"cmd": "head -1 /etc/os-release; echo STRIX-SANDBOX-OK"})
+        elif "finish_scan" in tools and outs and not any(
+                isinstance(i, dict) and i.get("name") == "finish_scan" for i in items):
+            call = ("finish_scan", {"executive_summary": "No issue found.",
+                                    "methodology": "A stand-in check.",
+                                    "technical_analysis": "None.",
+                                    "recommendations": "None."})
+        item = ({"type": "function_call", "id": f"fc_{n}", "call_id": f"call_{n}",
+                 "name": call[0], "arguments": _json.dumps(call[1]), "status": "completed"}
+                if call else
+                {"type": "message", "id": f"msg_{n}", "role": "assistant", "status": "completed",
+                 "content": [{"type": "output_text", "text": "OK",
+                              "annotations": []}]})
+        usage = {"input_tokens": 10, "output_tokens": 5, "total_tokens": 15,
+                 "input_tokens_details": {"cached_tokens": 0},
+                 "output_tokens_details": {"reasoning_tokens": 0}}
+        return {"id": f"resp_{n}", "object": "response", "created_at": 1,
+                "model": body.get("model", "m"), "status": "completed", "output": [item],
+                "usage": usage, "parallel_tool_calls": True, "tool_choice": "auto",
+                "tools": [], "error": None, "incomplete_details": None,
+                "instructions": None, "metadata": {}, "temperature": 1.0, "top_p": 1.0,
+                "text": {"format": {"type": "text"}}}, item
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(("GET", self.path, None))
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def do_POST(self):
+            size = int(self.headers.get("Content-Length") or 0)
+            body = _json.loads(self.rfile.read(size) or b"{}")
+            seen.append(("POST", self.path, body))
+            r, item = response(body, len(seen))
+            if body.get("stream"):
+                events = [("response.created", {"response": {**r, "status": "in_progress",
+                                                             "output": []}}),
+                          ("response.output_item.added", {"output_index": 0, "item": item}),
+                          ("response.output_item.done", {"output_index": 0, "item": item}),
+                          ("response.completed", {"response": r})]
+                data = b"".join(
+                    f"event: {t}\ndata: ".encode() + _json.dumps(
+                        {"type": t, "sequence_number": k, **e}).encode() + b"\n\n"
+                    for k, (t, e) in enumerate(events))
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            out = _json.dumps(r).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def log_message(self, *a):
+            pass
+
+    return H
+
+
+
+# Its interactive mode, jailed, live: in the pinned ttyd's terminal over the preview's bridge,
+# Strix's terminal interface is drawn, and its agent (on a stand-in model) runs a command in
+# its own sandbox container (its pinned image, on Haskap's container engine), whose output
+# comes back to the model, then finishes its scan; its run is kept in its home and its files
+# are the run's outputs once the person closes it (the run stopped).
+@pytest.mark.skipif(not __import__("tests.entries.test_scanner_entries", fromlist=["x"])
+                    ._ready("strix"), reason="Strix is not installed here, or no sandbox")
+def test_its_interactive_mode_runs_live_with_its_container(tmp_path, monkeypatch):
+    import json
+    import re
+    import time
+
+    from adapters.strix_adapter import runner
+    from harness.entries import homes
+    from tests.entries.test_mini_swe_agent_adapter import terminal_session
+    from tests.support import preview_run
+
+    seen: list = []
+    monkeypatch.setattr(preview_run, "_NoModel", _model_handler(seen))
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    target = tmp_path / "target.md"
+    target.write_text("target: http://127.0.0.1:8099/\nmode: quick\nLook at it.\n")
+    runs = tmp_path / "home" / "strix" / "runs" / "strix_runs"
+    with preview_run.serving("strix", "interactive", tmp_path, "", runner.TUI_PORT,
+                             inputs={"target": target}) as page:
+        assert page.ports == [runner.TUI_PORT], page.ports
+        got = page.get(runner.TUI_PORT, "/")
+        assert b" 200 " in got.split(b"\r\n", 1)[0] and b"ttyd" in got.lower(), got[:300]
+        drawn = terminal_session(page, runner.TUI_PORT, seconds=20.0)
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline and not list(runs.glob("*/penetration_test_report.md")):
+            time.sleep(2)
+    text = re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b"", drawn)
+    assert b"LLM CONNECTION FAILED" not in text, text[-3000:]
+    outputs = [i.get("output") for _m, _p, b in seen for i in (b or {}).get("input") or []
+               if isinstance(i, dict) and i.get("type") == "function_call_output"]
+    assert any("STRIX-SANDBOX-OK" in json.dumps(o) for o in outputs), outputs
+    assert any("finish_scan" in json.dumps(b) for _m, _p, b in seen if b)
+    outcome = page.outcome
+    assert outcome is not None and outcome.status == "completed", outcome
+    (run,) = [d for d in runs.iterdir() if d.is_dir()]
+    kept = tmp_path / "out" / "strix" / run.name
+    assert (kept / "penetration_test_report.md").is_file() and (kept / "findings.sarif").is_file()
+    assert (tmp_path / "out" / "findings.sarif.json").is_file()
+
+
+# Its headless run, jailed, live, the same way: its agent's command runs in its sandbox
+# container and its scan finishes; its SARIF and every file of its run are the outputs.
+@pytest.mark.skipif(not __import__("tests.entries.test_scanner_entries", fromlist=["x"])
+                    ._ready("strix"), reason="Strix is not installed here, or no sandbox")
+def test_its_headless_run_runs_live_with_its_container(tmp_path, monkeypatch):
+    import json
+
+    from harness.entries import homes
+    from tests.support import preview_run
+
+    seen: list = []
+    monkeypatch.setattr(preview_run, "_NoModel", _model_handler(seen))
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    target = tmp_path / "target.md"
+    target.write_text("target: http://127.0.0.1:8099/\nmode: quick\nLook at it.\n")
+    # (No page: the block is entered once the run has ended.)
+    with preview_run.serving("strix", "test", tmp_path, "", -1,
+                             inputs={"target": target}) as page:
+        pass
+    assert page.outcome is not None and page.outcome.status == "completed", page.outcome
+    outputs = [i.get("output") for _m, _p, b in seen for i in (b or {}).get("input") or []
+               if isinstance(i, dict) and i.get("type") == "function_call_output"]
+    assert any("STRIX-SANDBOX-OK" in json.dumps(o) for o in outputs), outputs
+    out = tmp_path / "out"
+    assert (out / "findings.sarif.json").is_file() and (out / "report.md").is_file()
+    assert list((out / "strix").glob("*/penetration_test_report.md"))

@@ -5,10 +5,34 @@
 #   through LiteLLM at Haskap's proxy with the run's grant token (never a key), no fallback
 #   model, its own limits on a model's size (custom_model_max_tokens) for a model its table
 #   does not list, LiteLLM's model map local, nothing published (it has no code host here).
+#   Its update_changelog, add_docs and generate_labels tools, which its plain-diff mode does
+#   not run, run on its local git provider: the working copy's committed branch against its
+#   base, read from a clone of it in the run's scratch, each writing its result to the
+#   outputs folder.
+#   Its GitHub mode (the github entry point) runs its own CLI on the person's GitHub pull
+#   request or issue (pr-agent --pr_url <url> <command>, --issue_url <url> similar_issue: the
+#   task's "command:" line) on their GitHub account's token, reaching api.github.com alone
+#   beside Haskap's proxy (and their Jira Cloud site, for its Jira ticket context, when they
+#   connected their Jira account), through the run's one way out. Each write it makes to
+#   GitHub is shown to the person first and sent only on their yes
+#   (shim/haskap_pr_agent_github.py); "post: no" in the task is a dry run that posts nothing.
+#   Its similar_issue tool keeps its LanceDB index of the repository's issues in the entry's
+#   home, as upstream keeps it in ./lancedb, and makes its embeddings through Haskap's proxy;
+#   or, by its pr_similar_issue.vectordb setting, its index in the person's Pinecone project
+#   (their Pinecone account: api.pinecone.io and their index's own host) or Qdrant (their
+#   Qdrant server's account, or a Qdrant Cloud cluster a "qdrant:" line names).
+#   On their GitHub Enterprise Server (its github-enterprise account) in place of github.com:
+#   its github.base_url https://<host>/api/v3, the server reached on its own port through the
+#   run's way out (manifest network.account_ports). Its Linear and Asana ticket context on
+#   their Linear and Asana accounts (api.linear.app, app.asana.com). Its progress comments
+#   (its publish_output_progress, on as upstream has it) are writes like any other: each is
+#   shown first, and one the person keeps back is left out as upstream leaves it out when
+#   they are off.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -29,12 +53,377 @@ def _protocol(model: str) -> str:
 
 # Its tools, by entry point: what each does to the change, in words.
 TOOLS = {"review": "reviewed", "describe": "described", "improve": "suggested improvements to",
-         "ask": "answered a question about"}
+         "ask": "answered a question about",
+         # Its tools on its local git provider (the working copy's branch against its base).
+         "changelog": "wrote the changelog entry of", "docs": "wrote documentation for",
+         "labels": "suggested labels for"}
+
+
+# Its settings sections a task's "pr-agent:" line may not set: its provider, keys and models
+# (the run's), where it would publish, and where its similar_issue tool keeps its index.
+REFUSED_SECTIONS = ("config", "openai", "anthropic", "litellm", "azure", "aws", "google",
+                    "github", "gitlab", "bitbucket", "gitea", "gerrit", "azure_devops",
+                    "codecommit", "local", "pr_help", "jira", "linear", "secrets", "ollama",
+                    "groq", "xai", "deepseek", "huggingface", "vertexai", "openrouter",
+                    "lancedb", "pinecone", "qdrant", "plain_diff", "github_app",
+                    "github_action_config", "asana")
+
+
+# Returns: (the branch the task's "base:" line names, or "", its settings from "pr-agent:"
+#   lines, each --section.key=value).
+# Errors: ValueError for a setting that is not --section.key=value, or one of a section the
+#   run sets.
+def task_settings(ctx) -> tuple[str, list[str]]:
+    import re
+
+    from adapters._shared import scanner
+
+    task = ctx.inputs.get("task")
+    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+    m = re.search(r"^\s*base:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
+    base = m.group(1) if m else ""
+    if base.startswith("-"):
+        raise ValueError(f"{base!r} is not a branch")
+    settings = scanner.task_options(ctx, "pr-agent")
+    for a in settings:
+        got = re.fullmatch(r"--([a-z_]+)\.([a-z_]+)=(.*)", a, re.DOTALL)
+        if not got:
+            raise ValueError(f"a pr-agent: line gives its settings as --section.key=value, not "
+                             f"{a!r}")
+        if got.group(1) in REFUSED_SECTIONS:
+            raise ValueError(f"its {got.group(1)} settings are the run's")
+    return base, settings
+
+
+# Its GitHub mode (the github entry point): the one host it reaches beside Haskap's proxy.
+GITHUB_API = "api.github.com"
+GITHUB_POINT = "github"
+# What it runs on: a pull request or an issue on github.com, or on the person's GitHub
+# Enterprise Server (its URL as pr-agent takes it): its host (and port), and its kind.
+TARGET_URL = re.compile(r"https://([A-Za-z0-9.-]+(?::\d{1,5})?)/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"
+                        r"/(pull|issues)/\d+/?")
+PR_URL = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/\d+/?")
+ISSUE_URL = re.compile(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/\d+/?")
+# Its Linear and Asana ticket context (pr_agent/tools/ticket_pr_compliance_check.py): the one
+# host each reaches, LINEAR_API_URL and ASANA_TASK_API_URL's.
+LINEAR_API = "api.linear.app"
+ASANA_API = "app.asana.com"
+# Its Pinecone backend's control plane (the SDK's default host); its index's data plane is
+# the host Pinecone gives the index (the person's Pinecone account names it).
+PINECONE_API = "api.pinecone.io"
+PINECONE_HOST = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,200}[a-z0-9])?(?:\.[a-z0-9-]{1,63})*"
+                           r"\.pinecone\.io")
+# The index similar_issue keeps in Pinecone (pr_similar_issue.py: self.index_name).
+PINECONE_INDEX = "codium-ai-pr-agent-issues"
+
+
+# Returns: "<host>" or "<host>:<port>" of the person's GitHub Enterprise Server, from their
+#   github-enterprise account ``saved`` (lower case), or "" when it is not connected.
+# Errors: ValueError for a host or port that is not one.
+def enterprise_host(saved: dict) -> str:
+    host = saved.get("GH_HOST", "").strip().lower().rstrip("/")
+    if not host or not saved.get("GH_ENTERPRISE_TOKEN", "").strip():
+        return ""
+    host = host.removeprefix("https://").rstrip(".")
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?", host) or host == "github.com":
+        raise ValueError(f"your GitHub Enterprise account's host {host!r} is not a server's "
+                         "host name (github.example.com)")
+    port = saved.get("GH_PORT", "").strip()
+    if port and (not port.isdigit() or not 1 <= int(port) <= 65535):
+        raise ValueError(f"your GitHub Enterprise account's port {port!r} is not a port")
+    return f"{host}:{int(port)}" if port and int(port) != 443 else host
+
+
+# Returns: pr-agent's github.base_url for the server at ``where`` ("<host>[:<port>]"): GitHub
+#   Enterprise Cloud's api.<subdomain>.ghe.com for a ghe.com host, else /api/v3 on the server
+#   (pr-agent's _html_base_url reads its pages' address back from either).
+def enterprise_api(where: str) -> str:
+    if where.endswith(".ghe.com"):
+        return f"https://api.{where}"
+    return f"https://{where}/api/v3"
+# Its commands on a pull request (pr_agent/agent/command_registry.py COMMAND_SPECS), and the one
+# it runs on an issue.
+PR_COMMANDS = ("review", "review_pr", "auto_review", "answer", "describe", "describe_pr",
+               "improve", "improve_code", "ask", "ask_question", "ask_line", "update_changelog",
+               "config", "settings", "help", "add_docs", "generate_labels")
+ISSUE_COMMANDS = ("similar_issue",)
+# Where each command takes the task's words as its extra instructions (ask takes them as its
+# question when its command line gives none).
+GITHUB_EXTRA = {"review": "pr_reviewer", "review_pr": "pr_reviewer",
+                "auto_review": "pr_reviewer", "describe": "pr_description",
+                "describe_pr": "pr_description", "improve": "pr_code_suggestions",
+                "improve_code": "pr_code_suggestions",
+                "update_changelog": "pr_update_changelog", "add_docs": "pr_add_docs",
+                "generate_labels": "pr_description"}
+# Its own Jira Cloud ticket context (its [jira] settings, from the person's Jira account): a
+# site name as its _jira_cloud_base_url accepts one, and a scoped token's cloud ID.
+JIRA_SITE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", re.IGNORECASE)
+JIRA_CLOUD_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+                           re.IGNORECASE)
+JIRA_KEYS = ("JIRA__JIRA_SITE", "JIRA__JIRA_API_EMAIL", "JIRA__JIRA_API_TOKEN",
+             "JIRA__CLOUD_ID", "JIRA__PROJECT_KEYS", "JIRA__JIRA_REQUIREMENTS_FIELD")
+
+
+# Settings of a refused section its GitHub mode's task may still set: its progress comments
+# (on, as upstream has them; each is shown first like its other posts).
+GITHUB_SETTINGS = (("config", "publish_output_progress"),)
+# Its similar_issue tool's vector databases (pr_similar_issue.vectordb).
+VECTORDBS = ("lancedb", "pinecone", "qdrant")
+
+
+# Returns: Its settings arguments ``args`` checked: each --section.key=value (or its own
+#   --extended), none of a section the run sets (but GITHUB_SETTINGS), its vectordb one it
+#   has; other words (a question) as they are.
+# Errors: ValueError naming the first that is not.
+def checked_settings(args: list[str]) -> list[str]:
+    for a in args:
+        if not a.startswith("-") or a == "--extended":
+            continue
+        got = re.fullmatch(r"--([a-z_]+)\.([a-z_]+)=(.*)", a, re.DOTALL)
+        if not got:
+            raise ValueError(f"pr-agent's settings are given as --section.key=value, not {a!r}")
+        if got.group(1) in REFUSED_SECTIONS and (got.group(1), got.group(2)) \
+                not in GITHUB_SETTINGS:
+            raise ValueError(f"its {got.group(1)} settings are the run's")
+        if (got.group(1), got.group(2)) == ("pr_similar_issue", "vectordb") \
+                and got.group(3).strip().strip("'\"").lower() not in VECTORDBS:
+            raise ValueError("its pr_similar_issue.vectordb is lancedb, pinecone or qdrant")
+    return args
+
+
+# Returns: The vector database its settings ``args`` name for similar_issue (the last
+#   --pr_similar_issue.vectordb=, else its own default, lancedb).
+def vectordb(args: list[str]) -> str:
+    got = [a.split("=", 1)[1].strip().strip("'\"").lower() for a in args
+           if a.startswith("--pr_similar_issue.vectordb=")]
+    return got[-1] if got else "lancedb"
+
+
+# Returns: (pr-agent's arguments for the task's "command:" line: --pr_url=<url> or
+#   --issue_url=<url>, its --config-branch if given, its command and the command's own
+#   arguments, with the task's "pr-agent:" settings and its words as the command's extra
+#   instructions or question; whether the task asks for a dry run, "post: no").
+#   ``enterprise`` is the person's GitHub Enterprise Server ("<host>[:<port>]", or ""): a
+#   pull request or issue there is taken as on github.com.
+# Errors: ValueError for a task with no command: line, a URL that is not a github.com (or
+#   their server's) pull request or issue, a command pr-agent does not run on it, or an
+#   option the run sets.
+def github_command(ctx, enterprise: str = "") -> tuple[list[str], bool]:
+    import shlex
+
+    task = ctx.inputs.get("task")
+    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+    m = re.search(r"^\s*command:\s*(.+?)\s*$", text, re.MULTILINE | re.IGNORECASE)
+    if not m:
+        raise ValueError("its github entry point needs a command: line (command: --pr_url="
+                         "https://github.com/<owner>/<repo>/pull/<n> review)")
+    try:
+        words = shlex.split(m.group(1))
+    except ValueError as exc:
+        raise ValueError(f"the task's command: line cannot be read: {exc}") from None
+    if words[:1] in (["pr-agent"], ["pr_agent"]):
+        words = words[1:]
+    url, kind, branch = "", "", ""
+    while words and words[0].startswith("-"):
+        flag, eq, value = words[0].partition("=")
+        if flag not in ("--pr_url", "--issue_url", "--config-branch"):
+            raise ValueError(f"its command: line gives {flag}, which is not offered here (only "
+                             "--pr_url, --issue_url and --config-branch)")
+        words.pop(0)
+        if not eq:
+            if not words:
+                raise ValueError(f"{flag} needs a value")
+            value = words.pop(0)
+        if flag == "--config-branch":
+            branch = value
+        else:
+            url, kind = value, flag
+    if not words:
+        raise ValueError("its command: line names no pr-agent command (review, describe, "
+                         "improve, ask, update_changelog, similar_issue...)")
+    command, rest = words[0].lstrip("/").lower(), words[1:]
+    got = TARGET_URL.fullmatch(url) if kind else None
+    on = (got.group(1).lower() if got else "").removesuffix(":443")
+    where = "github.com" + (f" or {enterprise}" if enterprise else "")
+    if kind == "--pr_url":
+        if not got or got.group(2) != "pull" or on not in ("github.com", enterprise or "-"):
+            raise ValueError(f"{url!r} is not a {where} pull request "
+                             "(https://github.com/<owner>/<repo>/pull/<n>)")
+        if command not in PR_COMMANDS:
+            raise ValueError(f"pr-agent does not run {command!r} on a pull request")
+    elif kind == "--issue_url":
+        if not got or got.group(2) != "issues" or on not in ("github.com", enterprise or "-"):
+            raise ValueError(f"{url!r} is not a {where} issue "
+                             "(https://github.com/<owner>/<repo>/issues/<n>)")
+        if command not in ISSUE_COMMANDS:
+            raise ValueError(f"pr-agent runs only similar_issue on an issue, not {command!r}")
+    else:
+        raise ValueError("its command: line names no pull request or issue (--pr_url=<url> "
+                         "or --issue_url=<url>)")
+    from adapters._shared import scanner
+
+    rest = checked_settings([*rest, *checked_settings(scanner.task_options(ctx, "pr-agent"))])
+    words_of_task = "\n".join(
+        line for line in text.splitlines()
+        if not re.match(r"\s*(command|post|pr-agent|base|qdrant)\s*:", line,
+                        re.IGNORECASE)).strip()
+    if words_of_task:
+        if command in ("ask", "ask_question") and not any(not a.startswith("-") for a in rest):
+            rest.append(words_of_task[:4000])
+        elif command in GITHUB_EXTRA:
+            rest.append(f"--{GITHUB_EXTRA[command]}.extra_instructions={words_of_task[:4000]}")
+    # A "qdrant:" line picks its Qdrant backend for similar_issue when no setting names one.
+    if command in ISSUE_COMMANDS and re.search(r"^\s*qdrant:", text, re.MULTILINE | re.IGNORECASE) \
+            and not any(a.startswith("--pr_similar_issue.vectordb=") for a in rest):
+        rest.append("--pr_similar_issue.vectordb=qdrant")
+    dry = bool(re.search(r"^\s*post:\s*(no|false|off)\s*$", text, re.MULTILINE | re.IGNORECASE))
+    return [f"{kind}={url.rstrip('/')}", *((f"--config-branch={branch}",) if branch else ()),
+            command, *rest], dry
+
+
+# Returns: (the hosts its GitHub mode reaches beyond Haskap's proxy, the environment that
+#   signs it in: the person's GitHub token under its account's own variable, which the shim
+#   gives pr-agent as its github.user_token, and their Jira Cloud account's settings by
+#   pr-agent's own names when they connected it; their Linear and Asana keys under their
+#   accounts' own variables, which the shim gives pr-agent as its linear.api_token and
+#   asana.api_token). On their GitHub Enterprise Server (``args``' URL there): their token
+#   on it and pr-agent's github.base_url for it, the server reached through the account's
+#   service host (network.account_ports), not a host here.
+# Errors: ValueError when the account its URL needs is not connected, or their Jira site is
+#   not a Jira Cloud site name.
+def github_account(ctx, args: list[str] | None = None) -> tuple[tuple[str, ...], dict[str, str]]:
+    from harness.entries import accounts
+
+    saved = accounts.env_for(ctx.entry.manifest)
+    enterprise = enterprise_host(saved)
+    url = next((a.split("=", 1)[1] for a in args or () if a.startswith(("--pr_url=",
+                                                                          "--issue_url="))), "")
+    got = TARGET_URL.fullmatch(url)
+    on = (got.group(1).lower() if got else "").removesuffix(":443")
+    if enterprise and on == enterprise:
+        hosts: list[str] = []
+        env = {"GH_ENTERPRISE_TOKEN": saved["GH_ENTERPRISE_TOKEN"],
+               "GITHUB__BASE_URL": enterprise_api(enterprise)}
+        if enterprise.endswith(".ghe.com"):
+            # GitHub Enterprise Cloud's API host, beside its own (its account's service host).
+            hosts.append(f"api.{enterprise}")
+    else:
+        if not saved.get("GH_TOKEN"):
+            raise ValueError("pr-agent's GitHub mode needs your GitHub account: connect it on "
+                             "pr-agent's page")
+        hosts, env = [GITHUB_API], {"GH_TOKEN": saved["GH_TOKEN"],
+                                    "GITHUB__BASE_URL": f"https://{GITHUB_API}"}
+    jira = {k: saved[k].strip() for k in JIRA_KEYS if saved.get(k, "").strip()}
+    if {"JIRA__JIRA_SITE", "JIRA__JIRA_API_EMAIL", "JIRA__JIRA_API_TOKEN"} <= set(jira):
+        site, cloud = jira["JIRA__JIRA_SITE"], jira.get("JIRA__CLOUD_ID", "")
+        if not JIRA_SITE.fullmatch(site):
+            raise ValueError(f"your Jira account's site {site!r} is not a Jira Cloud site "
+                             "name (the <site> in https://<site>.atlassian.net)")
+        if cloud and not JIRA_CLOUD_ID.fullmatch(cloud):
+            raise ValueError("your Jira account's cloud ID is not a UUID")
+        # With a cloud ID its requests go to Atlassian's API gateway; else to the site.
+        hosts.append("api.atlassian.com" if cloud else f"{site.lower()}.atlassian.net")
+        env.update(jira)
+    # Its Linear ticket context: the person's Linear personal API key (their linear account,
+    # which Codex Security reads under its own variable), sent as upstream sends it.
+    if saved.get("CODEX_SECURITY_LINEAR_API_KEY", "").strip():
+        hosts.append(LINEAR_API)
+        env["CODEX_SECURITY_LINEAR_API_KEY"] = saved["CODEX_SECURITY_LINEAR_API_KEY"]
+    # Its Asana ticket context: their Asana personal access token, as its asana.api_token.
+    if saved.get("ASANA__API_TOKEN", "").strip():
+        hosts.append(ASANA_API)
+        env["ASANA__API_TOKEN"] = saved["ASANA__API_TOKEN"]
+    return tuple(hosts), env
+
+
+# Returns: (the hosts its similar_issue's vector database ``db`` reaches, the environment that
+#   points pr-agent at it): Pinecone on the person's Pinecone account (its API
+#   key under the account's own variable, its cloud and region, api.pinecone.io and the host
+#   their index has, once Pinecone made it); Qdrant on their Qdrant server's account (its
+#   address as pr-agent's qdrant.url, reached as the account's service host) or on the Qdrant
+#   Cloud cluster a "qdrant: https://<cluster>" line names (443, their Qdrant key); LanceDB
+#   in the entry's home (nothing).
+# Errors: ValueError when the account it needs is not connected, or an address is not one.
+def vector_store(ctx, db: str) -> tuple[tuple[str, ...], dict[str, str]]:
+    from urllib.parse import urlsplit
+
+    from harness.entries import accounts
+
+    if db == "lancedb":
+        return (), {}
+    saved = accounts.env_for(ctx.entry.manifest)
+    if db == "pinecone":
+        key = saved.get("PINECONE_API_KEY", "").strip()
+        if not key:
+            raise ValueError("its Pinecone index needs your Pinecone account: connect it on "
+                             "pr-agent's page")
+        env = {"PINECONE_API_KEY": key}
+        for var, name in (("PINECONE_CLOUD", "PINECONE__CLOUD"),
+                          ("PINECONE_REGION", "PINECONE__REGION")):
+            value = saved.get(var, "").strip()
+            if value:
+                if not re.fullmatch(r"[a-z0-9-]{1,40}", value):
+                    raise ValueError(f"your Pinecone account's {var.split('_')[1].lower()} "
+                                     f"{value!r} is not one")
+                env[name] = value
+        hosts = [PINECONE_API]
+        index = saved.get("PINECONE_INDEX_HOST", "").strip().lower()
+        index = index.removeprefix("https://").rstrip("/")
+        if index:
+            if not PINECONE_HOST.fullmatch(index):
+                raise ValueError(f"your Pinecone account's index host {index!r} is not a "
+                                 "Pinecone index's host (<index>-<id>.svc.<region>.pinecone.io)")
+            hosts.append(index)
+            env["HASKAP_PINECONE_INDEX_HOST"] = index
+        return tuple(hosts), env
+    # Qdrant: the "qdrant:" line, else the person's Qdrant server's account.
+    task = ctx.inputs.get("task")
+    text = Path(task).read_text(encoding="utf-8") if task is not None else ""
+    m = re.search(r"^\s*qdrant:\s*(\S+)\s*$", text, re.MULTILINE | re.IGNORECASE)
+    where = m.group(1) if m else "server"
+    if where.lower() == "server":
+        url = saved.get("QDRANT_SERVER_URL", "").strip().rstrip("/")
+        if not url:
+            raise ValueError("its Qdrant index needs your Qdrant server's account (or a "
+                             "qdrant: https://<cluster> line for a Qdrant Cloud cluster)")
+        try:
+            u = urlsplit(url)
+            port = u.port
+        except ValueError:
+            u, port = None, None
+        if u is None or u.scheme not in ("http", "https") or not u.hostname \
+                or u.path not in ("", "/"):
+            raise ValueError(f"your Qdrant server's address {url!r} is not an http(s) address")
+        if port is None:
+            # (qdrant-client would take 6333 for an address without one; Haskap reaches the
+            # port the address names, so it names it.)
+            raise ValueError("your Qdrant server account's address needs its port "
+                             "(http://localhost:6333, or https://<cluster>:6333)")
+        env = {"QDRANT__URL": url}
+        if saved.get("QDRANT_SERVER_API_KEY", "").strip():
+            env["QDRANT_SERVER_API_KEY"] = saved["QDRANT_SERVER_API_KEY"]
+        return (), env
+    try:
+        u = urlsplit(where)
+        port = u.port
+    except ValueError:
+        u, port = None, -1
+    if u is None or u.scheme != "https" or port not in (None, 443) or not u.hostname \
+            or u.path not in ("", "/"):
+        raise ValueError("a qdrant: line is server (your Qdrant server's account) or a Qdrant "
+                         f"Cloud cluster's https address on port 443, not {where!r}")
+    host = u.hostname.lower()
+    env = {"QDRANT__URL": f"https://{host}:443"}
+    if saved.get("QDRANT_API_KEY", "").strip():
+        env["QDRANT_API_KEY"] = saved["QDRANT_API_KEY"]
+    return (host,), env
 
 
 class _Runner:
 
     def prepare(self, ctx):
+        if ctx.entry_point.id == GITHUB_POINT:
+            return self._github(ctx)
         tool = ctx.entry_point.id if ctx.entry_point.id in TOOLS else "review"
         python = ctx.install_dir / "venv" / "bin" / "python"
         out, scratch = ctx.outputs_dir, ctx.scratch
@@ -45,12 +434,33 @@ class _Runner:
             argv += ["--diff", str(diff)]
         if task is not None:
             argv += ["--task", str(task)]
+            base_branch, settings = task_settings(ctx)
+            if base_branch:
+                argv += ["--base", base_branch]
+            argv += [f"--setting={x}" for x in settings]
+        env = self._env(ctx)
+        ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
+              *((Path(diff),) if diff is not None else ()),
+              *((Path(task),) if task is not None else ())]
+        from harness.entries import install
+
+        interpreter = install.interpreter_root(ctx.install_dir)
+        if interpreter is not None:
+            ro.append(interpreter)
+        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace, ro=tuple(ro),
+                          rw=(out, scratch))
+
+    # Returns: The environment every run of it has: its pinned source, its model through
+    #   LiteLLM at Haskap's proxy on the run's grant (never a key), no fallback model, its
+    #   limits for a model its table does not list, no progress comments.
+    def _env(self, ctx) -> dict[str, str]:
         base = model_env.base_url(ctx)
-        env = {
+        scratch = ctx.scratch
+        return {
             "HOME": str(scratch), "TMPDIR": str(scratch), "LANG": "C.UTF-8", "TERM": "dumb",
             "NO_COLOR": "1", "PYTHONDONTWRITEBYTECODE": "1",
-            # pr-agent itself from its pinned source, read-only (it is -I above; the shim
-            # starts it with python -m, whose path is set here).
+            # pr-agent itself from its pinned source, read-only (its shims are -I; they start
+            # or load it with this path).
             "PYTHONPATH": str(ctx.entry.source_dir),
             "CONFIG__MODEL": model_env.litellm_model(ctx, _protocol(ctx.model)),
             "CONFIG__FALLBACK_MODELS": "[]",
@@ -63,21 +473,68 @@ class _Runner:
             "ANTHROPIC_BASE_URL": base,
             "LITELLM_LOCAL_MODEL_COST_MAP": "True",
         }
-        ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", ctx.workspace,
-              *((Path(diff),) if diff is not None else ()),
-              *((Path(task),) if task is not None else ())]
-        from harness.entries import install
 
+    # Returns: The launch plan of its GitHub mode: its CLI on the task's pull request or issue
+    #   through shim/haskap_pr_agent_github.py (each write held for the person's yes, its
+    #   progress comments too), on their GitHub token, reaching api.github.com (or their
+    #   GitHub Enterprise Server, and the Jira, Linear and Asana services of their accounts)
+    #   through the run's way out, its similar_issue index in the entry's home (LanceDB) or in
+    #   their Pinecone or Qdrant (vector_store).
+    # Errors: ValueError (github_command, github_account, vector_store).
+    def _github(self, ctx):
+        from harness.entries import accounts, ask_person, homes, install
+
+        args, dry = github_command(ctx, enterprise_host(accounts.env_for(ctx.entry.manifest)))
+        hosts, signed = github_account(ctx, args)
+        db = vectordb(args)
+        if args[0].startswith("--issue_url=") and db != "lancedb":
+            more, store = vector_store(ctx, db)
+            hosts, signed = (*hosts, *more), {**signed, **store}
+        out, scratch = ctx.outputs_dir, ctx.scratch
+        index = homes.home(ctx.entry.id) / "lancedb"
+        index.mkdir(parents=True, exist_ok=True)
+        proxy = f"http://127.0.0.1:{ctx.proxy_port}"
+        shared = HERE.parent / "_shared" / "injail"
+        env = {**self._env(ctx), **signed,
+               "CONFIG__GIT_PROVIDER": "github", "GITHUB__DEPLOYMENT_TYPE": "user",
+               # Its progress comments, on as upstream has them (each shown first).
+               "CONFIG__PUBLISH_OUTPUT_PROGRESS": "true",
+               # A tool's failure ends the run with an error rather than nothing.
+               "CONFIG__PROPAGATE_TOOL_ERRORS": "true",
+               # Its similar_issue tool's embeddings (its OpenAI client) at Haskap's proxy, and
+               # its LanceDB index kept across runs, as upstream keeps ./lancedb.
+               "OPENAI_BASE_URL": model_env.base_url(ctx), "LANCEDB__URI": str(index),
+               # GitHub (and Jira) through the run's one way out; its model on loopback.
+               "HTTPS_PROXY": proxy, "https_proxy": proxy,
+               "NO_PROXY": "127.0.0.1,localhost", "no_proxy": "127.0.0.1,localhost",
+               # Haskap's ask tool, which each write waits on.
+               "HASKAP_SHARED": str(shared),
+               **({ask_person.SOCKET_ENV: ask_person.SOCKET_INSIDE}
+                  if getattr(ctx, "asks", False) else {})}
+        python = ctx.install_dir / "venv" / "bin" / "python"
+        argv = (str(python), "-I", str(HERE / "shim" / "haskap_pr_agent_github.py"), str(out),
+                *(("--dry-run",) if dry else ()), "--", *args)
+        task = ctx.inputs.get("task")
+        ro = [ctx.install_dir, ctx.entry.source_dir, HERE / "shim", shared,
+              *((Path(task),) if task is not None else ())]
         interpreter = install.interpreter_root(ctx.install_dir)
         if interpreter is not None:
             ro.append(interpreter)
-        return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace, ro=tuple(ro),
-                          rw=(out, scratch))
+        # (Its index's folder in the entry's home, which the broker allows it to write.)
+        return LaunchPlan(argv=argv, env=env, chdir=scratch, ro=tuple(ro),
+                          rw=(out, scratch, index), hosts=hosts)
 
     def interpret(self, ctx, returncode, outputs, problems):
+        if ctx.entry_point.id == GITHUB_POINT:
+            return github_outcome(ctx, returncode, outputs, problems)
         if returncode == 3:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail="pr-agent was given no change to review.")
+        if returncode == 5:
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail="pr-agent could not compare the working copy's branch with "
+                                  "its base: it needs its changes committed and its base "
+                                  "branch (base: <branch>, else main or master).")
         if returncode == 4:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail="pr-agent was asked no question: the task holds it.")
@@ -87,6 +544,54 @@ class _Runner:
                            detail=f"pr-agent {what} the change.")
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"pr-agent exited with status {returncode}.")
+
+
+# Returns: How its GitHub mode ended, from its exit status and its record of each write
+#   (github.json: what it posted, and what it did not, by the person's no, no answer or the
+#   task's dry run).
+def github_outcome(ctx, returncode, outputs, problems) -> Outcome:
+    import json
+
+    if returncode == 6:
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail="pr-agent's GitHub mode had no GitHub token.")
+    if returncode == 7:
+        try:
+            made = json.loads((ctx.outputs_dir / "pinecone.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            made = {}
+        host = str(made.get("host") or "its host (on the index's page in Pinecone)")
+        return Outcome(status="failed", outputs=outputs, problems=problems,
+                       detail=f"pr-agent's Pinecone index {PINECONE_INDEX} is in your "
+                              f"project at {host}. Enter that host as the index host in your "
+                              "Pinecone account on pr-agent's page and run it again: "
+                              "nothing was sent to the index yet.")
+    try:
+        record = json.loads((ctx.outputs_dir / "github.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = {}
+    writes = [w for w in record.get("writes") or [] if isinstance(w, dict)]
+    target, command = record.get("target", "it"), record.get("command", "its command")
+    posted = [w for w in writes if w.get("decision") == "posted"
+              and isinstance(w.get("status"), int) and 200 <= w["status"] < 300]
+    held = [w for w in writes if w.get("decision") != "posted"]
+    said = ""
+    if posted:
+        said = "posted " + ", ".join(dict.fromkeys(str(w["what"]) for w in posted))
+    if held:
+        why = {"declined": "you said no", "stopped": "you said no",
+               "unanswered": "no answer came",
+               "dry-run": "a dry run"}.get(str(held[-1].get("decision")), "not confirmed")
+        said += ("; " if said else "") + (f"held back {len(held)} ({why}): what it would "
+                                          "have posted is in github.md")
+    said = said or "posted nothing to GitHub"
+    # A refused write ends some of its tools with an error: the run did what the person said.
+    if (returncode == 0 or held) and not problems:
+        return Outcome(status="completed", outputs=outputs,
+                       detail=f"pr-agent ran {command} on {target}: {said}.")
+    return Outcome(status="failed", outputs=outputs, problems=problems,
+                   detail=f"pr-agent exited with status {returncode} running {command} on "
+                          f"{target} ({said}).")
 
 
 RUNNER = _Runner()

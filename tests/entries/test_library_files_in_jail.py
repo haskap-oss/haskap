@@ -174,6 +174,11 @@ def test_an_input_from_the_library_that_is_a_link_or_missing_is_refused(tmp_path
     assert entry_run.library_folder(plain, {"library": real}) is None
 
 
+# Entry points that serve a viewer alone, no agent working on files (Kimi CLI's tracing
+# visualizer: what it imports is uploaded in the person's own browser): they take none.
+VIEWERS = {("kimi-cli", "vis")}
+
+
 def test_the_agents_that_read_files_take_library_files():
     entries = registry.entries()
     for eid, e in entries.items():
@@ -181,6 +186,9 @@ def test_the_agents_that_read_files_take_library_files():
         if m.kind not in ("host-agent", "skill-pack"):
             continue
         for p in m.entry_points:
+            if (eid, p.id) in VIEWERS:
+                assert library_inputs.port_for(p, "") == "", (eid, p.id)
+                continue
             port = library_inputs.port_for(p, "")
             assert port, (eid, p.id)
             assert library_inputs.port_for(p, "pdf") == port
@@ -189,9 +197,10 @@ def test_the_agents_that_read_files_take_library_files():
                        ("ralph-orchestrator", "build"), ("gascity", "collaborate")):
         p = next(x for x in entries[eid].manifest.entry_points if x.id == point)
         assert library_inputs.port_for(p, "") == "library", eid
-    # A scanner that only reads the working copy still takes none: said plainly on a plan.
-    gitleaks = entries["gitleaks"].manifest.entry_points[0]
-    assert library_inputs.port_for(gitleaks, "") == ""
+    # An entry point the Library has no part in (mutmut tests the working copy's own code)
+    # takes none: said plainly on a plan.
+    mutmut = entries["mutmut"].manifest.entry_points[0]
+    assert library_inputs.port_for(mutmut, "") == ""
     # An entry's own input of documents is still the one a document goes to.
     pdf = entries["pdf-math-translate"].manifest.entry_points[0]
     assert library_inputs.port_for(pdf, "pdf") == "documents"
@@ -212,3 +221,42 @@ def test_a_library_input_is_never_documents_to_work_on_or_an_earlier_steps_folde
     bad["entry_points"][0]["inputs"][1] = {"name": "library", "kind": "data", "required": False}
     with pytest.raises(ValueError, match="takes only files from the person's Library"):
         manifest.EntryManifest.model_validate(bad)
+
+
+# An entry point that works on files takes the person's Library files as that input when it is
+# not given (library_as: its documents, sources, media, data); one that names anything but a
+# files input of a point that takes the Library is refused. The scanners that take paths check
+# the Library files beside the working copy.
+def test_library_files_are_what_a_converter_works_on_and_what_a_scanner_checks(tmp_path):
+    from types import SimpleNamespace
+
+    from adapters._shared import scanner
+    from adapters.ruff_adapter import runner as ruff
+
+    entries = registry.entries()
+    for eid, point, as_ in (("docling", "convert", "documents"), ("d2", "render", "sources"),
+                            ("auto-editor", "cut-silence", "media"), ("duckdb", "query", "data"),
+                            ("paper-qa", "answer", "documents"), ("ocrmypdf", "ocr", "pdf")):
+        p = next(x for x in entries[eid].manifest.entry_points if x.id == point)
+        assert p.library_as == as_, eid
+    with pytest.raises(ValueError, match="library_as"):
+        manifest.EntryPoint(id="x", argv=("x",), outputs=(),
+                            inputs=(manifest.Port(name="task", kind="task"),),
+                            library_as="task")
+    lib = tmp_path / "library"
+    lib.mkdir()
+    ctx = SimpleNamespace(inputs={"library": lib}, workspace=tmp_path, outputs_dir=tmp_path,
+                          install_dir=tmp_path, scratch=tmp_path, entry=entries["ruff"])
+    assert scanner.targets(ctx) == [".", str(lib)]
+    assert scanner.targets(SimpleNamespace(inputs={})) == ["."]
+    from unittest import mock
+
+    with mock.patch.object(scanner, "program", lambda c: "/x/ruff"):
+        assert str(lib) in ruff.RUNNER.prepare(ctx).argv
+    for eid in ("ruff", "typos", "opengrep", "osv-scanner", "lychee", "bandit", "shellcheck",
+                "markdownlint-cli2", "vale", "guarddog"):
+        # (Its fix and format entry points change the working copy: no Library files there;
+        # nor Bandit's baseline, which compares the working copy's last commit with its parent.)
+        for p in entries[eid].manifest.entry_points:
+            if p.workspace != "rw" and (eid, p.id) != ("bandit", "baseline"):
+                assert library_inputs.port_for(p, "") == "library", (eid, p.id)

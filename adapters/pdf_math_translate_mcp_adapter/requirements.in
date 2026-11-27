@@ -1,0 +1,50 @@
+# adapters/pdf_math_translate_mcp_adapter/requirements.in
+# (A copy of adapters/pdf_math_translate_adapter/requirements.in, with requirements.lock and
+#   overrides.txt beside it: the PDFMathTranslate entry's environment, its mcp extra among it,
+#   the one its MCP server runs in.)
+# Purpose: PDFMathTranslate's dependencies as its pinned pyproject.toml declares them
+#   ([project].dependencies at v1.9.11), its web interface's too (gradio, gradio_pdf: its
+#   pdf2zh/gui.py, for --interactive, the app entry point), compiled with overrides.txt into
+#   requirements.lock:
+#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-10-30 \
+#     --exclude-newer-package tencentcloud-sdk-python-tmt=2025-07-12 \
+#     --exclude-newer-package tencentcloud-sdk-python-common=2025-07-12 \
+#     --exclude-newer-package bitstring=2025-07-12 \
+#     --overrides overrides.txt requirements.in -o requirements.lock
+#   Three packages are held at the versions of the pinned release's date (2025-07-11), because
+#   later ones break its imports: Tencent's translation SDK dropped TextTranslateRequest
+#   (3.1.x), and bitstring 5 dropped the BitStream babeldoc imports.
+# Used by: maintainers, when the pin moves. The source itself is run from oss/
+#   (source_use: path).
+requests
+pymupdf<1.25.3
+tqdm
+tenacity
+numpy
+ollama
+xinference-client
+deepl
+openai>=1.0.0
+azure-ai-translation-text<=1.0.1
+huggingface_hub
+onnx
+onnxruntime
+opencv-python-headless
+tencentcloud-sdk-python-tmt
+pdfminer-six==20250416
+pikepdf
+peewee>=3.17.8
+fontTools
+babeldoc>=0.1.22, <0.3.0
+rich
+# Its web interface (pdf2zh -i: the app entry point).
+gradio<5.36
+gradio_pdf>=0.0.21
+# Its own extras (pyproject.toml [project.optional-dependencies]): backend (pdf2zh --flask and
+# --celery: its HTTP API and the Celery worker behind it, the api entry point) and mcp
+# (pdf2zh --mcp: its MCP server, the pdf-math-translate-mcp skill pack's).
+flask
+celery
+redis
+mcp>=1.6.0

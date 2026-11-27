@@ -1,0 +1,30 @@
+# adapters/godogen_adapter/envs/assets-image.in
+# Purpose: godogen_assets' image part (qwen-image: Qwen-Image-2.1), its image/requirements.txt as
+#   its image/setup.sh installs it into image/.venv (Python 3.12): torch 2.14.0 (PyPI's build,
+#   CUDA 13), torchvision, transformers, accelerate, bitsandbytes, torchao and the rest at its
+#   tested versions; diffusers from git at its pinned commit (8b3c707e: QwenImage21Pipeline is
+#   in no release yet) is published only as source, so kept out of this lock
+#   (assets-image-overrides.txt) and built in the install's jail (assets-image.builds), its own
+#   requirements listed below. Installed only on a computer with an NVIDIA GPU (gpu: nvidia).
+#   The nvidia-* and cuda-* wheels are under NVIDIA's own licence, not a free one.
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 --override assets-image-overrides.txt assets-image.in -o assets-image.lock
+# Used by: maintainers, when a pin moves.
+torch==2.14.0
+torchvision==0.29.0
+transformers==5.17.0
+diffusers
+accelerate==1.15.0
+bitsandbytes==0.50.2
+torchao==0.18.0
+huggingface_hub==1.32.0
+hf_xet==1.6.0
+pillow==12.3.0
+sentencepiece==0.2.2
+protobuf==7.36.2
+# diffusers' own requirements (its setup.py install_requires).
+importlib_metadata
+filelock
+numpy
+regex
+requests
+safetensors>=0.8.0

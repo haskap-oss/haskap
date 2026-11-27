@@ -37,13 +37,18 @@ entry_points:
     summary: >-
       Evolves your program against your evaluator and keeps the best: evolved.<ext> in the
       workspace and its score in best.json. First task lines may give "generations: N"
-      (default 10, at most 100) and "max_cost: X" (its own cap in USD, default 1).
+      (default 10, at most 100), "max_cost: X" (its own cap in USD, default 1), and
+      "evaluation_jobs: N", "proposal_jobs: N", "db_workers: N" (its concurrency; default its
+      own, scaled to this computer).
     argv: [python, -I, shim/haskap_shinka_run.py]
     inputs:
       # What to improve, and what matters (its task system message).
       - {name: task, kind: task}
       # A folder holding evaluate.py and initial.<ext>; without it, its workspace.
       - {name: program, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: program
     outputs:
       # Its best program, put into the workspace as evolved.<ext>.
       - {name: solution, kind: files}
@@ -52,6 +57,19 @@ entry_points:
       - {name: best, kind: data, glob: best.json}
       - {name: report, kind: report, glob: report.md}
     timeout_s: 7200
+  - id: view
+    summary: >-
+      Opens its own viewer (shinka_visualize) while it runs: the evolution tree, programs and
+      scores of every run it kept for the task folder.
+    argv: [python, -m, shinka.webui.visualization]
+    # It calls no model.
+    model: false
+    inputs:
+      - {name: task, kind: task, required: false}
+      - {name: program, kind: files, required: false}
+    outputs:
+      - {name: notes, kind: data, glob: "*.json", required: false}
+    timeout_s: 28800
 models:
   # Its "local/<model>@<url>" OpenAI-compatible connection: Chat Completions at the proxy.
   protocol: openai-chat
@@ -68,10 +86,17 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its novelty search's embeddings (its default text-embedding-3-small), at Haskap's proxy:
+  # OpenAI's on an OpenAI API key, else Haskap's own embedding model (harness.runtime.embeddings).
+  embeddings: true
 sandbox:
   # It writes its best program into the workspace; its task folder is copied into its own
   # scratch, where its programs and your evaluator run.
   workspace: rw
+  # Each run's results (its programs database), kept for its viewer and to resume (resume: on).
+  home: true
+  # Its viewer (the view entry point), opened from the run's page while it runs.
+  preview: true
 compute:
   local: true
   machine: true
@@ -113,9 +138,10 @@ usage:
 # _run_fix_patch_async, _update_best_solution_async; database/async_dbase.py; core/config.py:
 # patch types diff, full and cross at 0.6, 0.3 and 0.1, up to 3 resamples), as this adapter runs
 # it (shim/haskap_shinka_run.py: shinka.cli.run with 10 generations by default (a task sets 1
-# to 100), one proposal and one evaluation at a time, its own cost cap ($1 by default), no
-# embeddings (so no novelty check) and no meta summaries). Generation 0 is your initial
-# program.
+# to 100), its own concurrency (up to 6 proposals, 4 evaluations and 2 database workers at a
+# time, scaled to the computer; a task's evaluation_jobs:, proposal_jobs: and db_workers: lines
+# set them), its own cost cap ($1 by default), its embedding novelty search and its meta
+# recommendations). Generation 0 is your initial program.
 graph:
   rows:
     - id: start

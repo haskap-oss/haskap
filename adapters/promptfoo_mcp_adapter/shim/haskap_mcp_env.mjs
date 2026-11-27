@@ -1,0 +1,88 @@
+// adapters/promptfoo_mcp_adapter/shim/haskap_mcp_env.mjs
+// Purpose: Loaded by Node first, before shim/haskap_node_preload.mjs and promptfoo's MCP server
+//   (`node --import <this> --import <preload> entrypoint.js mcp --transport stdio`, the pack's
+//   pack.mcp), it gives the server, started by its host agent, the environment promptfoo's own
+//   entry gives promptfoo (adapters/promptfoo_adapter/runner.py), from what its host's jail has:
+//   * its tools' model routes under their own names: a route variable the host's own client
+//     reads too (Claude Code's ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY) reaches the host only
+//     as HASKAP_TOOL__<name> (harness.entries.run.with_routes); here it is given its own name,
+//     as the host's shell gives it to each command (adapters/_shared/injail/tool_shell.py);
+//   * none of the host's own grant: the variables HASKAP_CLIENT_ONLY names are removed first;
+//   * Haskap's in-jail helpers (HASKAP_INJAIL: its PreToolUse hook, which the preload gives the
+//     agent SDKs of a config's providers), at adapters/_shared/injail beside this adapter;
+//   * Transformers.js's model cache (HASKAP_TRANSFORMERS_CACHE, read by the preload) in its
+//     HOME, the run's scratch, as its database of evals is (~/.promptfoo);
+//   * on the person's promptfoo Cloud account (PROMPTFOO_API_KEY, its remote generation on),
+//     the account's email in its global settings (~/.promptfoo/promptfoo.yaml account.email),
+//     as `promptfoo auth login` saves it: from the account's own GET /api/v1/users/me, as that
+//     login asks it (src/globalConfig/cloud.ts validateApiToken). Its red team's remote
+//     generation asks for that email first and, without it, prompts on its standard input,
+//     which here is its MCP stream. The key itself is never written. When it cannot be had,
+//     nothing is written and promptfoo does as it would.
+//   A variable already set is kept. Nothing else is changed.
+// Used by: the promptfoo-mcp skill pack's MCP server (adapters/promptfoo_mcp_adapter/
+//   manifest.yaml pack.mcp).
+
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+const PREFIX = 'HASKAP_TOOL__';
+
+for (const name of (process.env.HASKAP_CLIENT_ONLY || '').split(',')) {
+  if (name.trim()) {
+    delete process.env[name.trim()];
+  }
+}
+delete process.env.HASKAP_CLIENT_ONLY;
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith(PREFIX)) {
+    const name = key.slice(PREFIX.length);
+    const value = process.env[key];
+    delete process.env[key];
+    if (name) {
+      process.env[name] = value;
+    }
+  }
+}
+if (!process.env.HASKAP_INJAIL) {
+  const injail = fileURLToPath(new URL('../../_shared/injail', import.meta.url));
+  if (existsSync(`${injail}/pretooluse_hook.py`)) {
+    process.env.HASKAP_INJAIL = injail;
+  }
+}
+if (!process.env.HASKAP_TRANSFORMERS_CACHE && process.env.HOME) {
+  process.env.HASKAP_TRANSFORMERS_CACHE = `${process.env.HOME}/.cache/promptfoo-transformers`;
+}
+
+// (Its settings folder: PROMPTFOO_CONFIG_DIR, else ~/.promptfoo, as src/util/config/manage.ts.)
+async function savedCloudEmail() {
+  const key = process.env.PROMPTFOO_API_KEY;
+  if (!key || process.env.PROMPTFOO_DISABLE_REMOTE_GENERATION || !process.env.HOME) {
+    return;
+  }
+  const dir = process.env.PROMPTFOO_CONFIG_DIR || `${process.env.HOME}/.promptfoo`;
+  const file = `${dir}/promptfoo.yaml`;
+  const saved = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  if (/^account:/m.test(saved)) {
+    return;
+  }
+  const host = (process.env.PROMPTFOO_CLOUD_API_URL || 'https://api.promptfoo.app').replace(
+    /\/+$/,
+    '',
+  );
+  try {
+    const res = await fetch(`${host}/api/v1/users/me`, {
+      headers: { Authorization: `Bearer ${key}` },
+      signal: AbortSignal.timeout(15000),
+    });
+    const email = res.ok ? (await res.json())?.user?.email : undefined;
+    if (typeof email === 'string' && /^[^\s@]+@[^\s@]+$/.test(email)) {
+      mkdirSync(dir, { recursive: true });
+      const sep = saved && !saved.endsWith('\n') ? '\n' : '';
+      appendFileSync(file, `${sep}account:\n  email: ${JSON.stringify(email)}\n`);
+    }
+  } catch {
+    // (Not reached, or no answer: promptfoo then does as it does without the email.)
+  }
+}
+await savedCloudEmail();

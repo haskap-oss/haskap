@@ -1,0 +1,17 @@
+# adapters/paper_qa_adapter/envs/zotero.in
+# Purpose: PaperQA's zotero extra (pyzotero 1.11.0, which its paperqa.contrib.ZoteroDB reads
+#   the person's Zotero library through; its other package, paper-qa-pymupdf, is in the main
+#   environment), as a layer over its main environment (install.environments "zotero",
+#   layered: each finds the other's packages, the main one's first), because two of what it
+#   needs are published only as source: bibtexparser 1.4.4 and feedparser's sgmllib3k 1.0.0
+#   (zotero-overrides.txt keeps them out), built at install (zotero.builds); so the layer is
+#   installed on Linux only, where Haskap builds in bubblewrap's sandbox. Compiled into
+#   zotero.lock with the main lockfile and PaperQA's own versions (zotero-constraints.txt) as
+#   its constraints, then the packages the main lockfile pins removed:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header -c ../requirements.lock \
+#       -c zotero-constraints.txt --overrides zotero-overrides.txt zotero.in -o zotero.lock
+# Used by: maintainers, when a pin moves.
+pyzotero==1.11.0
+# bibtexparser's own dependency, which its override keeps the compile from seeing.
+pyparsing==3.3.2

@@ -50,7 +50,9 @@
 # "refused", "reason"}; then the run may send {"op": "pause" | "resume" | "stop"}; the
 # broker ends with {"event": "exited", "returncode", "stopped"}. A launch may ask for
 # less than its manifest gives, never more: "no_way_out" starts it with no network at all
-# (an orchestrator whose agents each have a jail and a way out of their own), and
+# (an orchestrator whose agents each have a jail and a way out of their own), "sender"
+# starts it with none of its manifest's sandbox needs (a browser, a display: a sender of its
+# own on this computer, harness.entries.senders), and
 # "stream" sends its stdout and stderr as {"event": "out", "fd", "data" (base64)} while it
 # runs and takes its stdin from {"op": "stdin", "data"} and {"op": "stdin_eof"} (one of
 # those agents, its stdio relayed to the orchestrator: harness.entries.agent_jails).
@@ -84,8 +86,16 @@ LINES_SENT = 2000
 SOCKET_ENV = "HASKAP_ENTRY_BROKER"
 PROXY_INSIDE = "/run/haskap-proxy.sock"
 RISK_INSIDE = "/run/haskap-risk.sock"
+# Where a jail on a machine reaches the socket home its preview's bridge dials, for its live
+# preview and its exposed port (preview_bridge.py --dial; harness.entries.inbound
+# serve_machine_bridge).
+PREVIEW_DIAL_INSIDE = "/run/haskap-preview.sock"
 # The Docker-compatible socket Haskap serves an entry that starts containers of its own.
 DOCKER_INSIDE = "/run/haskap-docker.sock"
+# Where a jail with the container daemon has the socket its sandbox serves its loopback ports on
+# (its containers' published ports: podman_engine.PodmanEngine.ports), for the kind shim's
+# forwarder (adapters/_shared/injail/daemon_ports.py), named to it as HASKAP_DAEMON_PORTS.
+DAEMON_PORTS_INSIDE = "/run/haskap-docker-ports.sock"
 # The container engine's socket a skill pack's container tool asks (pack.container_tools),
 # and the environment naming it and the pack's container tools to it
 # (adapters/_shared/injail/container_tool.py).
@@ -129,22 +139,32 @@ def _real(raw: str) -> Path:
 #   can be covered, and removed after the run if still empty (_Launch.unmake). Inside a
 #   read-only bind nothing can be made or moved, so a hidden folder that is not there is
 #   left as it is, and a sealed one is already read-only. A folder inside another one
-#   covered is covered by it. A sealed path may also be a single regular file.
+#   covered is covered by it. A sealed path may also be a single regular file. Each of its
+#   ``swapped`` files ((Haskap's copy, the file it is seen as): a project's file Haskap gives
+#   rewritten, LaunchPlan.swapped) has the copy bound read-only over the file, both regular
+#   files reached through no link, the copy inside one of its sealed paths, the folders on the
+#   way to the file bound again as for a cover, so neither can be moved aside.
 # Errors: Refused for a folder outside its binds, not absolute or normal, or reached
-#   through a link or a file; or a sealed folder that is not there.
-def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named
-            ) -> tuple[list[tuple[str, ...]], list[Path]]:
+#   through a link or a file; or a sealed folder that is not there; or a swapped file or copy
+#   that is not as above.
+def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
+            swapped: list[tuple[Path, Path]] = ()) -> tuple[list[tuple[str, ...]], list[Path]]:
     binds = [(n, r, False) for n, r in ro_named] + [(n, r, True) for n, r in rw_named]
-    items = sorted({*((p, "hidden") for p in hidden), *((p, "sealed") for p in sealed)},
+    copies = {dest: copy for copy, dest in swapped}
+    items = sorted({*((p, "hidden") for p in hidden), *((p, "sealed") for p in sealed),
+                    *((p, "swapped") for p in copies)},
                    key=lambda it: (len(it[0].parts), str(it[0]), it[1]))
     out: list[tuple[str, ...]] = []
     make: list[Path] = []
     rebound: set[Path] = set()
     done: list[Path] = []
+    hid: list[Path] = []
     for named, kind in items:
         if not named.is_absolute() or Path(os.path.normpath(named)) != named:
             raise Refused(f"not an absolute, normal path: {named}")
-        if any(d == named or d in named.parents for d in done):
+        if kind == "swapped" and any(d == named or d in named.parents for d in hid):
+            raise Refused(f"{named}, which Haskap gives as its own copy, is in a hidden folder")
+        if kind != "swapped" and any(d == named or d in named.parents for d in done):
             continue
         under = [(n, r, w) for n, r, w in binds if n in named.parents]
         if not under:
@@ -159,8 +179,11 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named
             try:
                 st = os.lstat(host)
             except FileNotFoundError:
-                if kind == "sealed" and last:
+                if kind in ("sealed", "swapped") and last:
                     raise Refused(f"{named}, which it may only read, is not there") from None
+                if kind == "swapped":
+                    raise Refused(f"{named}, which Haskap gives as its own copy, is not there") \
+                        from None
                 if not writable:
                     skip = True
                     break
@@ -168,22 +191,55 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named
                     make.append(host)
             else:
                 # A sealed path may be one file (an interactive Codex's configuration file,
-                # adapters/_shared/host_agents.py); every other is a folder, none a link.
-                file_ok = last and kind == "sealed" and stat.S_ISREG(st.st_mode)
-                if stat.S_ISLNK(st.st_mode) or not (stat.S_ISDIR(st.st_mode) or file_ok):
+                # adapters/_shared/host_agents.py), as is a swapped one; every other is a
+                # folder, none a link.
+                file_ok = last and kind in ("sealed", "swapped") and stat.S_ISREG(st.st_mode)
+                if stat.S_ISLNK(st.st_mode) or not (stat.S_ISDIR(st.st_mode) or file_ok) \
+                        or (last and kind == "swapped" and not file_ok):
                     raise Refused(f"{inside} is a link or not a folder, so Haskap cannot keep "
                                   f"{named} as it must be")
             if not last and writable and inside not in rebound:
                 rebound.add(inside)
                 out.append(("--bind", str(host), str(inside)))
+        if kind == "swapped":
+            out.append(("--ro-bind", str(_swap_copy(copies[named], sealed, binds)),
+                        str(named)))
+            continue
         if skip or (kind == "sealed" and not writable):
             continue
         done.append(named)
         if kind == "hidden":
+            hid.append(named)
             out += [("--tmpfs", str(named)), ("--remount-ro", str(named))]
         else:
             out.append(("--ro-bind", str(host), str(named)))
     return out, make
+
+
+# Returns: Where Haskap's copy ``copy`` of a swapped file (_covers) is on this computer: a
+#   regular file reached through no link, inside one of the launch's ``sealed`` paths, under one
+#   of its ``binds``.
+# Errors: Refused otherwise.
+def _swap_copy(copy: Path, sealed: list[Path], binds) -> Path:
+    if not copy.is_absolute() or Path(os.path.normpath(copy)) != copy:
+        raise Refused(f"not an absolute, normal path: {copy}")
+    if not any(s == copy or s in copy.parents for s in sealed):
+        raise Refused(f"{copy}, a copy Haskap gives in a file's place, is not among what it seals")
+    under = [(n, r, w) for n, r, w in binds if n in copy.parents]
+    if not under:
+        raise Refused(f"{copy} is not inside what it may use")
+    b_named, b_real, _w = max(under, key=lambda b: (len(b[0].parts), b[2]))
+    host = b_real
+    try:
+        for part in copy.relative_to(b_named).parts:
+            host = host / part
+            if stat.S_ISLNK(os.lstat(host).st_mode):
+                raise Refused(f"{copy} is reached through a link")
+        if not stat.S_ISREG(os.lstat(host).st_mode):
+            raise Refused(f"{copy} is not a file")
+    except FileNotFoundError:
+        raise Refused(f"{copy}, a copy Haskap gives in a file's place, is not there") from None
+    return host
 
 
 # The computer's own build tools a plan may have hidden (LaunchPlan.system_build_tools False):
@@ -463,6 +519,28 @@ class _Launch:
     # Sockets here of services its jail on a machine reaches through the tunnel home
     # (the skill check: harness.entries.rendered_skills).
     tunnels: tuple[Path, ...] = ()
+    # On a machine, for an entry that needs the container daemon (sandbox.needs
+    # "container-daemon"): what the machine starts it with there (remote.Launch.daemon:
+    # the socket's stand-in path bound into its jail, its image store's name, its memory
+    # limit, the pinned Podman release to ship), or None.
+    daemon: dict | None = None
+    # On a machine, for an entry (or its skill pack) that needs the container engine
+    # (sandbox.needs "container-engine"): what the machine's agent starts it with there
+    # (remote.Launch.engine: the socket's stand-in path bound into its jail, its image store's
+    # name, its pinned images, its memory limit, and for a pack's container tools the run's
+    # places and covers its containers are given), or None. Likewise its skill pack's service
+    # stack (remote.Launch.stack), whose way out (``closers``: its egress gate) stays here.
+    machine_engine: dict | None = None
+    machine_stack: dict | None = None
+    # On a machine, for an entry or its skill pack with accounts: what its jail there is given
+    # of them and the run's KeyGate (harness.entries.intercept.KeyPlan, remote.Launch.keys),
+    # or None.
+    machine_keys: object = None
+    # On a machine, for a skill pack with programs of the person's own (pack.own_programs: its
+    # own and its companions'): each folder as the person saved it, found and checked there by
+    # the machine's agent and bound read-only in its jail (remote.Launch.own_programs).
+    machine_own: tuple = ()
+    closers: tuple = ()
     # Its skill pack's service stack (sandbox.stack, harness.runtime.service_stack; started
     # by _serve before the host, torn down when it ends) and the gate to the stack's MCP
     # server (harness.entries.stack_gate), or None.
@@ -544,6 +622,10 @@ class _Launch:
             with contextlib.suppress(Exception):
                 self.engine.close()
             self.engine = None
+        for close in self.closers:
+            with contextlib.suppress(Exception):
+                close()
+        self.closers = ()
         for p in reversed(self.made):
             with contextlib.suppress(OSError):
                 p.rmdir()
@@ -799,6 +881,8 @@ class Broker:
         argv = [str(a) for a in plan.get("argv") or []]
         if not argv:
             raise Refused("nothing to start")
+        # (On a machine: its own programs' folders there, _Launch.machine_own.)
+        machine_own: list[dict] = []
         from harness.paths import harness_root
 
         shared = (self.base or harness_root()) / "adapters" / "_shared" / "injail"
@@ -811,6 +895,16 @@ class Broker:
             # Claude Code its own plugin agents and hooks), read-only (harness.entries.packs),
             # only for a listed pack this entry hosts.
             readable += [p for _n, p in _pack_skills(str(req["pack"]), entry.id, self.base)]
+        # An entry whose own client runs the person's local model in its process (manifest
+        # models.local_inference): the local models Haskap installed, read-only.
+        if getattr(getattr(entry.manifest, "models", None), "local_inference", False):
+            from harness.local_llm import catalogue as local_catalogue
+            from harness.runtime import toolchains as _toolchains
+
+            root = _toolchains.install_root()
+            if root.is_dir():
+                readable += [p.resolve() for p in root.glob(f"{local_catalogue.MODEL_PREFIX}*")
+                             if p.is_dir()]
         # An orchestrator's sub-agents (manifest ``agents``): each host agent's pinned
         # installation, read-only (adapters/_shared/host_agents.py).
         for host in getattr(entry.manifest, "agents", ()):
@@ -818,6 +912,13 @@ class Broker:
             sub_dir = install.installed(sub) if sub is not None else None
             if sub_dir is not None:
                 readable.append(sub_dir.resolve())
+                # Its adapter's own files its launch binds read-only (OpenCode's plugin,
+                # pi's extension).
+                readable.append(sub.adapter_dir.resolve())
+                # The interpreter its environment was made from (its python is a link to it).
+                sub_python = install.interpreter_root(sub_dir)
+                if sub_python is not None:
+                    readable.append(sub_python.resolve())
         # A pack that gives its host an engine's programs (harness.entries.packs.tools): its
         # installation read-only, and a link per program first on PATH.
         pack_entry, pack_mounts = _pack_tool_mounts(req, self.base)
@@ -832,6 +933,16 @@ class Broker:
         # The home it keeps across its runs (manifest sandbox.home: what it learns), named
         # here, never by the run.
         writable += _homes(entry)
+        # (And read-only where its run binds part of it so: the project's own dependencies
+        # installed there, adapters/_shared/project_deps.py.)
+        readable += _homes(entry)
+        # Its optional data sets that are here (install.optional_data: fetched when a run
+        # asked for them), read-only.
+        for name in getattr(getattr(entry.manifest, "install", None), "optional_data",
+                            None) or {}:
+            ready = install.optional_ready(entry, name)
+            if ready is not None:
+                readable.append(ready.resolve())
         # The stored sign-in it gets is the one every Claude Code of the account uses: it holds
         # it while it may renew it (harness.entries.signin_hold), as Haskap's own do.
         holds_signin = bool(req.get("signin") and entry.manifest.sandbox.signin == "claude-code"
@@ -877,8 +988,17 @@ class Broker:
         # in-jail forwarder; none at all for an entry that calls no model and reaches no host
         # of its own (decided by its manifest, whatever socket the run names).
         offline = (getattr(getattr(entry.manifest, "models", None), "protocol", "") == "none"
-                   and not _hosts(entry.manifest) and not _web(entry.manifest))
-        proxy_sock = (None if offline or req.get("no_way_out")
+                   and not _hosts(entry.manifest) and not _web(entry.manifest)
+                   # (Nor one that reaches the person's app, network.target, or whose entry
+                   # point reads the public web, EntryPoint.web: ZAP's scans and its proxy,
+                   # each through the way out the run gives, by its rules.)
+                   and getattr(getattr(entry.manifest, "network", None), "target",
+                               "none") != "app"
+                   and not any(getattr(p, "web", "") == "public"
+                               for p in getattr(entry.manifest, "entry_points", ()) or ()))
+        # (A run that names no socket gives it none: an entry point that calls no model,
+        # EntryPoint.model, of an entry whose others do.)
+        proxy_sock = (None if offline or req.get("no_way_out") or not req.get("proxy_socket")
                       else self._tmp_path(str(req.get("proxy_socket") or "")))
         mounts = ([("--ro-bind", str(real), str(named)) for named, real in ro_named]
                   + [("--bind", str(real), str(named)) for named, real in rw_named])
@@ -909,6 +1029,20 @@ class Broker:
         # A skill pack's own needs (a display for its engine) are its host's run's too.
         pack_m = pack_entry.manifest if pack_entry is not None else None
         sandbox_needs = _needs(entry.manifest) + _needs(pack_m)
+        if req.get("sender"):
+            # A sender of its own (harness.entries.senders): none of its needs, only its plan's
+            # places and the way out the run names.
+            sandbox_needs = ()
+        # Its optional needs (sandbox.optional_needs), given where this computer can give them,
+        # else left out without refusing it.
+        for x in () if req.get("sender") else (entry.manifest, pack_m):
+            for need in getattr(getattr(x, "sandbox", None), "optional_needs", ()) or ():
+                if need in sandbox_needs or remote or not sys.platform.startswith("linux"):
+                    continue
+                from harness.entries import needs as opt_needs
+
+                if not opt_needs.problem(need):
+                    sandbox_needs += (need,)
         # On a machine a display is an X server of its own there (harness.entries
         # .remote); a container root is given only on this computer so far.
         if remote and "container" in sandbox_needs:
@@ -931,11 +1065,16 @@ class Broker:
         root, image_env = _container_root(entry.manifest)
         env = {**image_env, **{str(k): str(v) for k, v in (plan.get("env") or {}).items()}}
         env.setdefault("PATH", "/usr/bin:/bin")
+        # ONNX Runtime's own telemetry (the 1DS upload its Linux wheels carry from 1.31, to
+        # Microsoft's events host) off for every entry, by its own switch: an entry that reads
+        # the public web would otherwise send it out through its way out.
+        env.setdefault("ORT_DISABLE_TELEMETRY", "1")
         # The third-party accounts its skill pack declares (manifest accounts: an itch.io key
         # for butler, a lab platform's token) that the person connected in the pack's Setup
         # (harness.entries.accounts), under each tool's own variable. They pass to the jail as
         # the grant tokens do, beside the stripped environment (never in argv or env, which
-        # strip any credential), and only on this computer: they never go to a machine.
+        # strip any credential), and only on this computer: they never go to a machine, whose
+        # jail is given a placeholder for each (machine_keys, below).
         pack_secrets: dict[str, str] = {}
         if pack_m is not None and pack_m.pack is not None and pack_m.accounts and not remote:
             from harness.entries import accounts as entry_accounts
@@ -947,8 +1086,23 @@ class Broker:
             # installation (a TeX tree of its own, TEXMFHOME). One that is a path in its
             # installation which this platform's installation does not have (a browser pinned
             # for Linux x86-64 only) is not set, so the tool looks where it always does.
+            # Its optional data sets that are here (fetched on a run of it that needed them:
+            # harness.entries.run), read-only at their own paths, for its tools to load.
+            for name in getattr(pack_m.install, "optional_data", None) or {}:
+                ready = install.optional_ready(pack_entry, name)
+                if ready is not None:
+                    mounts.append(("--ro-bind", str(ready.resolve()), str(ready.resolve())))
             inst = None
             for k, v in pack_m.pack.env.items():
+                optional = re.fullmatch(r"\{optional:([a-z0-9][a-z0-9_-]{0,63})\}(/.*)?", v)
+                if optional:
+                    # The folder of one of its optional data sets (install.optional_data),
+                    # when it is here (fetched on a run that needed it: harness.entries.run,
+                    # bound read-only below); not set while it is not.
+                    ready = install.optional_ready(pack_entry, optional.group(1))
+                    if ready is None:
+                        continue
+                    v = str(ready.resolve()) + (optional.group(2) or "")
                 if "{install}" in v:
                     inst = inst or install.installed(pack_entry)
                     if inst is None:
@@ -961,26 +1115,44 @@ class Broker:
             # The companion packs it uses where the person installed them (pack.companions:
             # the Android SDK for Game Dev Skills' Godot), their tools after its own and their
             # settings never over its own.
-            more, companion_env = _companions(pack_entry, self.base, pack_mounts)
+            # A companion's own account with its vendor (its pack.account: SteamCMD's Steam
+            # folder) is given as its own runs are, on this computer only.
+            # Programs of the person's own (pack.own_programs: Unity's editors, Unreal Engine),
+            # the pack's and its companions', from the folders the person named, read-only at
+            # their own paths; on a machine the machine's folders at those paths, checked and
+            # bound there by its agent (machine_own).
+            jail_home = Path(env.get("HOME") or os.path.expanduser("~"))
+            own_path: list[str] = []
+            more, companion_env = _companions(pack_entry, self.base, pack_mounts,
+                                              home=None if remote else jail_home,
+                                              path=own_path,
+                                              machine_own=machine_own if remote else None)
             pack_mounts = [*pack_mounts, *more]
             for k, v in companion_env.items():
                 env.setdefault(k, v)
+            if pack_m.pack.own_programs and not remote:
+                more, own_env, its_path = _own_program_mounts(pack_entry)
+                pack_mounts = [*pack_mounts, *more]
+                own_path[:0] = its_path
+                for k, v in own_env.items():
+                    env.setdefault(k, v)
+            elif pack_m.pack.own_programs:
+                given_there, own_env, its_path = _own_programs_for_machine(pack_entry)
+                machine_own[:0] = given_there
+                own_path[:0] = its_path
+                for k, v in own_env.items():
+                    env.setdefault(k, v)
+            if own_path:
+                env["PATH"] = ":".join([*dict.fromkeys(own_path), env["PATH"]])
             if pack_m.pack.account is not None and not remote:
                 # Its own account with its vendor (harness.entries.vendor_signins): Haskap's folder
                 # for it, read-write in the jail at its own path, its tools pointed at it by
                 # their own settings. The sign-in stays on this computer: a machine's run has
                 # none, and its tools work signed out.
-                from harness.entries import vendor_signins as accounts
-
-                where = accounts.ensure(pack_m.id).resolve()
-                mounts.append(("--bind", str(where), str(where)))
-                for k, v in accounts.env(pack_m.pack.account, where).items():
+                more, account_env = _account_mounts(pack_m.id, pack_m.pack.account, jail_home)
+                mounts += more
+                for k, v in account_env.items():
                     env.setdefault(k, v)
-                # The vendor’s own folders under a home (pack.account home), from that folder,
-                # read-write at their places in the jail’s home.
-                for kept, at in accounts.home_binds(pack_m.pack.account, where,
-                                                    Path(env.get("HOME") or os.path.expanduser("~"))):
-                    mounts.append(("--bind", str(kept), str(at)))
         if pack_m is not None and pack_m.pack is not None and pack_m.pack.libraries:
             # The libraries its tools' builds link against (manifest pack.libraries): their
             # pkg-config files and the libraries themselves, read-only in its installation
@@ -1016,8 +1188,29 @@ class Broker:
             pybin = python_bin(pack_entry, install.installed(pack_entry))
             if pybin is not None:
                 env["PATH"] = f"{pybin}:{env['PATH']}"
+                # On this computer's NVIDIA GPU, when its manifest takes the GPU: each GPU
+                # environment of its own (install.environments with gpu) installed on this
+                # first run given the GPU when it is not yet, each layer of them (layered)
+                # before it on PATH; the CPU one if that fails. One that is not a layer (a
+                # skill's own CUDA stack, DiffDock's ESMFold) is where its brief names it.
+                for gpu_env in (install.gpu_environments(pack_entry)
+                                if not remote and _gpu_mounts(pack_entry.manifest) else ()):
+                    try:
+                        layer = install.gpu_environment(pack_entry,
+                                                        install.installed(pack_entry), gpu_env)
+                    except install.InstallError:
+                        layer = None
+                    if layer is not None and \
+                            pack_entry.manifest.install.environments[gpu_env].layered:
+                        env["PATH"] = f"{layer / 'bin'}:{env['PATH']}"
             if any(m[0] == "--symlink" for m in pack_mounts):
                 env["PATH"] = f"{TOOLS_INSIDE}:{env['PATH']}"
+        if pack_m is not None and pack_m.pack is not None and pack_m.pack.checkout is not None \
+                and not remote:
+            # Its checkout kept across its runs (pack.checkout: godogen_assets' tools, made by
+            # the run before its host starts), after its GPU environments were installed
+            # above, so a link to one that is here now is bound.
+            mounts += _checkout_mounts(pack_entry, env)
         if not remote:
             # On a machine its GPU is the machine's, found there (remote_agent).
             mounts += _gpu_mounts(entry.manifest) or (_gpu_mounts(pack_m) if pack_m else [])
@@ -1054,17 +1247,47 @@ class Broker:
             for k, v in browser.env().items():
                 env.setdefault(k, v)
             argv = browser.wrap(argv, _system_python())
+        # A confirmed target app on this computer's loopback (the run's network target: a
+        # server the person runs here): a listener on its port in the jail's own loopback,
+        # carried to the way out as a CONNECT to exactly it (injail/target_forward.py).
+        forwarded: list[int] = []
+        for t in req.get("target_forward") or ():
+            host, port = str((t or [""])[0]), (t or [0, 0])[1]
+            if host not in ("127.0.0.1", "localhost", "::1") or not isinstance(port, int) \
+                    or isinstance(port, bool) or not 1 <= port <= 65535 \
+                    or port in (PROXY_PORT, jail.WEB_TCP_PORT, jail.WEB_DNS_PORT):
+                raise Refused(f"its target app to forward is not a loopback port: {t!r}")
+            if not str(req.get("proxy_socket") or ""):
+                raise Refused("its target app is reached through its way out, and it has none")
+            forwarded.append(port)
+        if forwarded:
+            fwd = str(shared / "target_forward.py")
+            mounts.append(("--ro-bind", fwd, fwd))
+            argv = [_system_python(), "-I", fwd, "--way-out", str(PROXY_PORT),
+                    *(x for t in req.get("target_forward") or ()
+                      for x in ("--target", f"{'127.0.0.1' if t[0] == 'localhost' else t[0]}:{t[1]}")),
+                    "--", *argv]
         preview_dir = str(req.get("preview_dir") or "")
-        if preview_dir and not remote and (entry.manifest.sandbox.preview or (
-                pack_m is not None and pack_m.sandbox.preview)):
+        # On a machine, its live preview and the port its entry point exposes to this computer
+        # (run.py's inbound.serve_machine_bridge): the bridge there opens connections home
+        # through this socket, tunnelled home (remote.Launch.tunnels), each carrying one
+        # connection in (or the ports listening there out).
+        preview_sock = str(req.get("preview_socket") or "")
+        preview_dial = self._tmp_path(preview_sock) if preview_sock else None
+        if preview_dial is not None and not (remote and preview_dir):
+            raise Refused("a preview's socket home is for a jail on a machine, with its "
+                          "preview's bridge")
+        if preview_dir and (not remote or preview_dial is not None) and (
+                entry.manifest.sandbox.preview or (
+                    pack_m is not None and pack_m.sandbox.preview)):
             # Its live preview (manifest sandbox.preview): the bridge in its jail, in a folder of
             # the run's it may write, bound at its own path (harness.ui.previews reads it).
-            if sys.platform == "win32":
+            if sys.platform == "win32" and not remote:
                 raise Refused(f"{entry.manifest.name} shows a live preview, which needs a "
                               "network namespace of its own for the page it serves; Windows "
                               "gives a program none without an administrator, so Haskap does "
                               "not give it there")
-            if sys.platform == "darwin":
+            if sys.platform == "darwin" and not remote:
                 # The bridge serves the page on a port inside the jail's own network. A Mac
                 # jail has none: its port would be the whole Mac's, and a Seatbelt policy
                 # cannot hold a listener to loopback (macos_seatbelt.inherited_listener_rules),
@@ -1077,8 +1300,52 @@ class Broker:
                 raise Refused(f"its preview folder must be one it may write: {where}")
             Path(where).mkdir(parents=True, exist_ok=True)
             mounts.append(("--bind", str(where), str(where)))
+            # The bridge itself, read-only at its own path, whatever the entry binds.
+            bridge = str(shared / "preview_bridge.py")
+            mounts.append(("--ro-bind", bridge, bridge))
+            # Its own plumbing's ports (LaunchPlan.preview_exclude) are not a page for the
+            # person: neither listed nor served, as Haskap's own proxy port is not.
+            own = [x for p in forwarded for x in ("--exclude", str(p))]
+            for p in plan.get("preview_exclude") or ():
+                if not isinstance(p, int) or isinstance(p, bool) or not 1024 <= p <= 65535:
+                    raise Refused(f"its preview's excluded port is not a port: {p!r}")
+                own += ["--exclude", str(p)]
+            # Haskap's own ports in the jail: its proxy's, and the web forwarder's and DNS
+            # answerer's of a jail that reads the public web (harness.runtime.netjail).
+            if preview_dial is not None:
+                mounts.append(("--bind", str(preview_dial), PREVIEW_DIAL_INSIDE))
+                own += ["--dial", PREVIEW_DIAL_INSIDE]
             argv = [_system_python(), "-I", str(shared / "preview_bridge.py"), str(where),
-                    "--exclude", str(PROXY_PORT), "--", *argv]
+                    "--exclude", str(PROXY_PORT), "--exclude", str(jail.WEB_TCP_PORT),
+                    "--exclude", str(jail.WEB_DNS_PORT), *own, "--", *argv]
+        inbound_dir = str(req.get("inbound_dir") or "")
+        if inbound_dir:
+            # Its servers the person's own services call into (manifest network.inbound:
+            # Hermes Agent's webhooks): the same bridge in a folder of its own, which Haskap's
+            # listeners on this computer reach (harness.entries.inbound), only for its ports.
+            if not getattr(getattr(entry.manifest, "network", None), "inbound", ()):
+                raise Refused(f"{entry.manifest.name} runs no server for a service to call into")
+            if remote or not sys.platform.startswith("linux"):
+                raise Refused(f"{entry.manifest.name}'s webhooks are carried into its jail on "
+                              "Linux on this computer only")
+            ports = req.get("inbound_ports") or ()
+            if not ports or any(not isinstance(p, int) or isinstance(p, bool)
+                                or not 1024 <= p <= 65535
+                                or p in (PROXY_PORT, jail.WEB_TCP_PORT, jail.WEB_DNS_PORT)
+                                for p in ports):
+                raise Refused(f"its webhook ports are not ports it may serve: {ports!r}")
+            where = _real(inbound_dir)
+            if not _within(where, writable):
+                raise Refused(f"its webhooks' folder must be one it may write: {where}")
+            Path(where).mkdir(parents=True, exist_ok=True)
+            mounts.append(("--bind", str(where), str(where)))
+            bridge = str(shared / "preview_bridge.py")
+            if ("--ro-bind", bridge, bridge) not in mounts:
+                mounts.append(("--ro-bind", bridge, bridge))
+            argv = [_system_python(), "-I", bridge, str(where),
+                    "--exclude", str(PROXY_PORT), "--exclude", str(jail.WEB_TCP_PORT),
+                    "--exclude", str(jail.WEB_DNS_PORT),
+                    *(x for p in forwarded for x in ("--exclude", str(p))), "--", *argv]
         # Public web pages, for an entry (or a pack) that reads them itself: its jail's network
         # sends every connection to ports 80 and 443, and every DNS query, to its way out
         # (jail.Forward ``transparent``, harness.runtime.netjail), so its tools need no proxy
@@ -1096,7 +1363,7 @@ class Broker:
         if risk:
             mounts.append(("--bind", str(self._tmp_path(risk)), RISK_INSIDE))
             env["HASKAP_RISK_SOCKET"] = RISK_INSIDE
-        tunnelled: list[Path] = []
+        tunnelled: list[Path] = [*((preview_dial,) if preview_dial is not None else ())]
         meter_sock = str(req.get("meter_socket") or "")
         if meter_sock:
             # Haskap's count of its agents' requests (harness.entries.meter_service), which
@@ -1144,28 +1411,80 @@ class Broker:
                 raise Refused("agents in jails of their own run only on this computer so far")
             mounts.append(("--bind", str(self._tmp_path(agents)), SOCKET_INSIDE))
             env["HASKAP_AGENT_SOCKET"] = SOCKET_INSIDE
+        # (Before the container daemon, which gives its containers this socket too.)
+        signin = None
+        if holds_signin:
+            from harness.entries import signin_hold
+
+            if entry.id == "claude-code":
+                # The plan's own client: Claude Code starts as its jail does.
+                signin = signin_hold.StartHold()
+            else:
+                # An orchestrator: Claude Code starts when it chooses, through Haskap's
+                # wrapper, which asks this service first.
+                signin = signin_hold.Service(self.private_tmp)
+                mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
         engine = None
+        daemon_req = machine_engine = machine_stack = None
+        closers: list = []
         if "container-engine" in _needs(entry.manifest) and not remote:
             engine = self._engine_for(entry, risk, proxy_sock)
             mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
             env.setdefault("DOCKER_HOST", f"unix://{DOCKER_INSIDE}")
         elif "container-engine" in _needs(entry.manifest) and remote:
-            raise Refused(f"{entry.manifest.name} starts containers of its own, which Haskap "
-                          "serves only on this computer so far")
+            # On a machine the same engine runs there, started by the machine's agent before
+            # the jail (harness.entries.remote): its pinned images pulled there by digest into
+            # the entry's own image store (kept between its runs), its containers' way out and
+            # every exec's check the run's tunnels home; its socket there is bound where this
+            # stand-in path is.
+            machine_engine = _machine_engine(entry.manifest, self.private_tmp,
+                                             way_out=proxy_sock is not None)
+            mounts.append(("--bind", machine_engine["socket"], DOCKER_INSIDE))
+            env.setdefault("DOCKER_HOST", f"unix://{DOCKER_INSIDE}")
         if "container-daemon" in sandbox_needs:
             # A real container daemon for the containers its skills build and run (sandbox.needs
             # "container-daemon": harness.runtime.podman_engine), a sandbox of its own outside
             # this jail: its socket bound in as the Docker socket, the pinned Docker CLI, kind
             # and Podman (as its client) on the PATH.
-            owner = pack_m if pack_m is not None and "container-daemon" in _needs(pack_m) \
+            owner = pack_m if pack_m is not None and "container-daemon" in (
+                *_needs(pack_m), *(getattr(pack_m.sandbox, "optional_needs", ()) or ())) \
                 else entry.manifest
-            if remote:
-                raise Refused(f"{owner.name} builds and runs containers, which Haskap serves "
-                              "only on this computer so far")
-            if engine is not None:
+            if engine is not None or machine_engine is not None:
                 raise Refused(f"{entry.manifest.name} needs two container engines")
-            engine = self._daemon_for(owner, proxy_sock, rw)
-            mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
+            if remote:
+                # On a machine its daemon runs there, started by the machine's agent before the
+                # jail (harness.entries.remote: the same sandbox and settings as here, its
+                # image store the machine's own for this entry); its socket there is bound
+                # where this stand-in path is.
+                from harness.runtime import podman_engine
+
+                try:
+                    podman = podman_engine.podman_home().parent.parent
+                except podman_engine.DaemonError as exc:
+                    raise Refused(f"{owner.name} builds and runs containers, and {exc}") from exc
+                stand = Path(self.private_tmp) / f"daemon-{os.urandom(6).hex()}.sock"
+                # Its containers' published ports (kind's API server), for the jail's kubectl:
+                # the daemon's sandbox there serves them on a socket beside its own, bound
+                # where this stand-in path is.
+                ports_stand = stand.with_name(stand.stem + "-ports.sock")
+                daemon_req = {"socket": str(stand), "store": owner.id,
+                              "memory_mb": int(owner.compute.memory_mb or 4096),
+                              "podman": str(podman), "ports": str(ports_stand)}
+                mounts.append(("--bind", str(stand), DOCKER_INSIDE))
+                mounts.append(("--bind", str(ports_stand), DAEMON_PORTS_INSIDE))
+                env.setdefault("HASKAP_DAEMON_PORTS", DAEMON_PORTS_INSIDE)
+            else:
+                try:
+                    engine = self._daemon_for(owner, proxy_sock, rw, mounts)
+                except Refused:
+                    if signin is not None and hasattr(signin, "close"):
+                        signin.close()
+                    raise
+                mounts.append(("--bind", str(engine.path), DOCKER_INSIDE))
+                # Its containers' published ports (kind's API server), for the jail's kubectl.
+                if engine.ports.exists():
+                    mounts.append(("--bind", str(engine.ports), DAEMON_PORTS_INSIDE))
+                    env.setdefault("HASKAP_DAEMON_PORTS", DAEMON_PORTS_INSIDE)
             for k, v in _daemon_env().items():
                 env.setdefault(k, v)
             more = _daemon_tools()
@@ -1209,30 +1528,52 @@ class Broker:
                 if name in env:
                     env[name] = ",".join([env[name], *sorted(
                         intercept_mod.hosts_in(intercept_dir))])
-        transparent = reads_web or intercept_dir is not None
+        # Its WHOIS look-ups (network.whois): port 43 redirected to its way out too.
+        whois = _whois(entry.manifest) or (pack_m is not None and _whois(pack_m))
+        # Its mail checks (network.mail): port 25 redirected to its way out too.
+        mail = bool(getattr(getattr(entry.manifest, "network", None), "mail", False))
+        # The person's own service hosts' ports its accounts name (network.account_ports):
+        # redirected to its way out too, which reaches only those hosts on them.
+        declared = {k: v for x in (entry.manifest, pack_m) if x is not None
+                    for k, v in (getattr(getattr(x, "network", None), "account_ports", None)
+                                 or {}).items()}
+        asked = req.get("service_ports") or ()
+        if asked and not declared:
+            raise Refused(f"{entry.manifest.name} names no service hosts of its accounts")
+        if any(not isinstance(p, int) or isinstance(p, bool) or not 1 <= p <= 65535 or p == 53
+               for p in asked):
+            raise Refused("its service hosts' ports are not TCP ports")
+        service_ports = tuple(sorted({*asked, *((25,) if mail else ())}))
+        transparent = reads_web or whois or bool(service_ports) or intercept_dir is not None
         forward = None if proxy_sock is None else jail.Forward(
             socket=proxy_sock,
             forwarder=Path(netjail_forward.__file__) if transparent else FORWARDER,
             port=PROXY_PORT, python=_system_python(), inside=PROXY_INSIDE,
-            transparent=transparent, intercept=intercept_dir)
+            transparent=transparent, intercept=intercept_dir, whois=whois,
+            extra_ports=service_ports)
         if forward is None:
             mounts.append(("--unshare-net",))
         # Its covers, after every other bind: folders it must see empty and cannot write
         # (with the jail's root read-only), and folders it may read but never change.
         covers, to_make = _covers([Path(str(p)) for p in plan.get("hidden") or []],
                                   [Path(str(p)) for p in plan.get("sealed") or []],
-                                  ro_named, rw_named)
+                                  ro_named, rw_named,
+                                  [(Path(str(c)), Path(str(d)))
+                                   for c, d in plan.get("swapped") or []])
         if pack_m is not None and "container-engine" in _needs(pack_m):
             # A pack whose programs run on its pinned images (pack.container_tools): an engine
             # of its own for this launch, its socket bound in for its container tool.
-            if remote:
-                raise Refused(f"{pack_m.name}'s programs run on its pinned images, which "
-                              "Haskap gives only on this computer so far")
-            if engine is not None:
+            if engine is not None or machine_engine is not None or daemon_req is not None:
                 raise Refused(f"{entry.manifest.name} and {pack_m.name} each need a container "
                               "engine of their own")
-            engine = self._pack_engine_for(pack_entry, risk, rw_named, covers)
-            mounts.append(("--bind", str(engine.path), CONTAINER_INSIDE))
+            if remote:
+                # On a machine its engine runs there (as the entry engine above), its containers
+                # given the machine's copies of the same places and covers as here.
+                machine_engine = self._pack_engine_remote(pack_entry, rw_named, covers)
+                mounts.append(("--bind", machine_engine["socket"], CONTAINER_INSIDE))
+            else:
+                engine = self._pack_engine_for(pack_entry, risk, rw_named, covers)
+                mounts.append(("--bind", str(engine.path), CONTAINER_INSIDE))
             env[CONTAINER_SOCKET_ENV] = CONTAINER_INSIDE
             env[CONTAINER_TOOLS_ENV] = json.dumps(packs_mod.container_tools(pack_entry))
         stack = gate = None
@@ -1241,23 +1582,28 @@ class Broker:
             # stack for this launch (started by _serve before the host), and the gate to its
             # MCP server, the only way to it, bound in for the host's bridge.
             if remote:
-                raise Refused(f"{pack_m.name} runs its own server stack, which Haskap gives "
-                              "only on this computer so far")
-            stack, gate = self._stack_for(pack_entry, risk, req, rw_named)
-            if gate is not None:
-                mounts.append(("--bind", str(gate.path), packs_mod.STACK_MCP_INSIDE))
-        signin = None
-        if holds_signin:
-            from harness.entries import signin_hold
-
-            if entry.id == "claude-code":
-                # The plan's own client: Claude Code starts as its jail does.
-                signin = signin_hold.StartHold()
+                # On a machine its stack runs there, started by the machine's agent before the
+                # jail (harness.entries.remote), with its gate there; its way out (its egress
+                # gate) stays here, reached through the tunnel home.
+                machine_stack, egress = self._stack_remote(pack_entry, req, rw_named)
+                if egress is not None:
+                    closers.append(egress.close)
+                if machine_stack.get("gate"):
+                    mounts.append(("--bind", machine_stack["gate"],
+                                   packs_mod.STACK_MCP_INSIDE))
             else:
-                # An orchestrator: Claude Code starts when it chooses, through Haskap's
-                # wrapper, which asks this service first.
-                signin = signin_hold.Service(self.private_tmp)
-                mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
+                stack, gate = self._stack_for(pack_entry, risk, req, rw_named)
+                if gate is not None:
+                    mounts.append(("--bind", str(gate.path), packs_mod.STACK_MCP_INSIDE))
+        machine_keys = None
+        if remote:
+            # On a machine its accounts' keys (its pack's, its own, its pack's remote MCP
+            # servers') stay here: its jail there holds a placeholder for each whose service
+            # Haskap stands in for, and the run's KeyGate (harness.entries.intercept), between
+            # the tunnel home and its way out, puts the key in each request to that service's
+            # hosts; its jail there trusts the gate's authority (made for this run, its
+            # certificate alone bound in). A key of any other service is not given there.
+            machine_keys = self._machine_keys(entry, pack_m, proxy_sock, mounts, env, closers)
         cache, cache_report = self._cache_for(entry, pack_entry, remote, mounts, env)
         if plan.get("no_system_build_tools"):
             # Its builds use only the pinned toolchain it is given: the computer's own
@@ -1266,7 +1612,13 @@ class Broker:
         mounts += covers
         layout = jail.JailSpec(chdir=chdir, mounts=tuple(mounts), forward=forward, root=root,
                                root_ro=bool(plan.get("hidden")),
-                               mac_grants=tuple(str(g) for g in plan.get("mac_grants") or ()))
+                               mac_grants=tuple(str(g) for g in plan.get("mac_grants") or ()),
+                               # Another machine's programs it is given (install.emulators:
+                               # Google's x86-64 Android SDK on an ARM computer), here or on
+                               # a machine of the same platform (remote.py ships each
+                               # emulator and the machine's agent registers it there).
+                               emulate=_emulators(entry, pack_entry, self.base),
+                               emulate_python=_system_python())
         # Credentials are stripped (subprocess_env), whatever variable holds them; a
         # Haskap grant token is not one (it is worth nothing outside the run's proxy, and
         # only until the grant is revoked), so a variable holding exactly one passes, under
@@ -1274,6 +1626,56 @@ class Broker:
         tokens = {k: v for k, v in env.items() if GRANT_TOKEN.fullmatch(v)}
         # Its pack's connected accounts, never over a variable its host set.
         tokens.update({k: v for k, v in pack_secrets.items() if k not in env})
+        if pack_m is not None and pack_m.pack is not None and pack_m.accounts and not remote:
+            # And its pack's accounts' files (accounts Field.file: promptfoo MCP's Google
+            # service account), which its run wrote as private files named by their variables
+            # (run._write_account_files): such a variable where the file it names holds
+            # exactly that account's content.
+            from harness.entries import accounts as pack_accounts
+
+            for k, content in pack_accounts.files_for(pack_m).items():
+                try:
+                    if env.get(k) and Path(env[k]).read_text(encoding="utf-8") == content:
+                        tokens[k] = env[k]
+                except OSError:
+                    pass
+        if machine_keys is not None:
+            # On a machine: its pack's accounts as its jail there is given them (placeholders
+            # for the keys), and every key its adapter put in its environment (its own
+            # accounts', under their own variables or inside another value) replaced there by
+            # its placeholder, or taken out when it is not given there.
+            if pack_m is not None and pack_m.pack is not None:
+                tokens.update({k: v for k, v in machine_keys.given.get(pack_m.id, {}).items()
+                               if k not in env})
+            for k, v in list(env.items()):
+                kept = machine_keys.scrub(v)
+                if kept == v:
+                    continue
+                if kept:
+                    env[k] = tokens[k] = kept
+                else:
+                    env.pop(k)
+                    tokens.pop(k, None)
+        # Its own connected accounts' keys (manifest accounts), where its adapter gave one to
+        # its program under that account's own variable with exactly that account's value
+        # (promptfoo's REPLICATE_API_TOKEN, Trivy's GITHUB_TOKEN): the person's, connected
+        # for it, on this computer only.
+        if getattr(entry.manifest, "accounts", ()) and not remote:
+            from harness.entries import accounts as own_accounts
+
+            mine = own_accounts.env_for(entry.manifest)
+            tokens.update({k: v for k, v in env.items() if v and mine.get(k) == v})
+            # Its accounts' files (a service account's JSON: accounts Field.file), which its
+            # run wrote as private files named by their variables (run._write_account_files):
+            # such a variable where the file it names holds exactly that account's content.
+            for k, content in own_accounts.files_for(entry.manifest).items():
+                try:
+                    same = bool(env.get(k)) and Path(env[k]).read_text(
+                        encoding="utf-8") == content
+                except OSError:
+                    same = False
+                if same:
+                    tokens[k] = env[k]
         from harness.entries import needs as entry_needs
 
         gpu = entry_needs.gpu_mode(entry.manifest)
@@ -1287,7 +1689,7 @@ class Broker:
         except OSError as exc:
             _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens, risk=None,
                     gpu=gpu, made=tuple(made), engine=engine, stack=stack, gate=gate,
-                    signin=signin, cache=cache).unmake()
+                    signin=signin, cache=cache, closers=tuple(closers)).unmake()
             raise Refused(f"the empty folder {d} it must see could not be made: "
                           f"{exc.strerror}") from exc
         memory_mb = 0
@@ -1303,7 +1705,8 @@ class Broker:
                 # Never started without its limit.
                 _Launch(entry=entry, layout=layout, argv=argv, env=env, tokens=tokens,
                         risk=None, gpu=gpu, made=tuple(made), engine=engine, stack=stack,
-                        gate=gate, signin=signin, cache=cache).unmake()
+                        gate=gate, signin=signin, cache=cache,
+                        closers=tuple(closers)).unmake()
                 what = "on its image with a memory limit" if root is not None else \
                     "with a memory and process limit"
                 raise Refused(f"{entry.manifest.name} runs {what}, and {why}")
@@ -1313,7 +1716,39 @@ class Broker:
                        made=tuple(made), memory_mb=memory_mb, tasks_max=tasks_max,
                        engine=engine, tunnels=tuple(tunnelled), stack=stack, gate=gate,
                        signin=signin, login_shell=login if remote else "",
-                       cache=cache, cache_report=cache_report, endpoints=tuple(endpoints))
+                       cache=cache, cache_report=cache_report, endpoints=tuple(endpoints),
+                       daemon=daemon_req, machine_engine=machine_engine,
+                       machine_stack=machine_stack, machine_keys=machine_keys,
+                       machine_own=tuple(machine_own), closers=tuple(closers))
+
+    # Returns: The KeyPlan of a launch of ``entry`` (with skill pack ``pack_m``, or None) on a
+    #   machine (harness.entries.intercept.plan), its KeyGate started (``gate``) when it gives a
+    #   placeholder and its jail has a way out (``proxy_sock``, the gate's upstream): the gate's
+    #   authority (its certificate and a bundle with this computer's, never a key) bound
+    #   read-only in ``mounts`` at intercept.KEYS_CA_INSIDE, its TLS clients pointed at it in
+    #   ``env``, and the gate closed and that folder removed by ``closers``. None when neither
+    #   names an account.
+    def _machine_keys(self, entry, pack_m, proxy_sock, mounts: list, env: dict,
+                      closers: list):
+        from harness.entries import intercept as intercept_mod
+
+        pack = pack_m if pack_m is not None and pack_m.pack is not None else None
+        if not getattr(entry.manifest, "accounts", ()) and not getattr(pack, "accounts", ()):
+            return None
+        keys = intercept_mod.plan(pack, entry.manifest)
+        if keys.swaps and proxy_sock is not None:
+            import shutil
+
+            gate = intercept_mod.KeyGate(proxy_sock, keys.swaps, parent=self.private_tmp)
+            closers.append(gate.close)
+            where = Path(self.private_tmp) / f"keys-ca-{os.urandom(6).hex()}"
+            gate.write_ca(where)
+            closers.append(lambda: shutil.rmtree(where, ignore_errors=True))
+            mounts.append(("--ro-bind", str(where), intercept_mod.KEYS_CA_INSIDE))
+            env.update(intercept_mod.keys_env(Path(intercept_mod.KEYS_CA_INSIDE), env))
+            keys.gate = gate
+            keys.ca_dir = where
+        return keys
 
     # The model cache a launch of ``entry`` (with skill pack ``pack``, or None) keeps between
     # runs (manifest cache, the pack's or its own: harness.entries.entry_cache), named here from
@@ -1353,10 +1788,14 @@ class Broker:
     #   (support.MAC_EXEC_CHECK: there is no unprivileged equivalent of seccomp user
     #   notification); a launch that only asked for a record of its execs runs without one,
     #   which the run is told ("exec_record" of _protections), as it is a record and not a
-    #   protection.
+    #   protection. A launch whose plan has exec_check_marked (its processes marked for the
+    #   check are checked at exec: a Roo Code project's MCP servers) has a guard that enforces
+    #   for them alone, where the kernel can (execve_guard's marked), its risk service their
+    #   check; where it cannot, they run confined only, as the plan's adapter says.
     def _exec_guard(self, got: _Launch, req: dict):
         enforce, record = self._guard_wanted(got, req)
-        if not enforce and record is None:
+        marked = bool((req.get("plan") or {}).get("exec_check_marked")) and got.risk is not None
+        if not enforce and record is None and not marked:
             return None
         if sys.platform == "darwin":
             from harness.entries import support
@@ -1373,8 +1812,10 @@ class Broker:
         try:
             guard = execve_guard.ExecGuard(
                 decide=execve_guard.service(str(got.risk)) if got.risk else None,
-                record=record, agent=got.entry.id, enforce=enforce)
+                record=record, agent=got.entry.id, enforce=enforce, marked=marked)
         except execve_guard.Unavailable as exc:
+            if not enforce and record is None:
+                return None
             raise Refused(f"the exec check cannot run here: {exc}") from exc
         guard.trust(got.argv)
         # And what the jail starts it behind (the forwarder, or env_exec), exactly.
@@ -1445,9 +1886,25 @@ class Broker:
     #   out the run's way out (``proxy_sock``, or none), the run's writable places (``rw``) the
     #   only files of the run its containers may bind, held to the manifest's memory limit.
     # Errors: Refused when it cannot run here or does not start (its log's end said).
-    def _daemon_for(self, m, proxy_sock, rw):
+    def _daemon_for(self, m, proxy_sock, rw, mounts=()):
         from harness import paths
+        from harness.entries import ask_person, meter_service, rendered_skills, signin_hold
         from harness.runtime import podman_engine
+
+        # What a container of the run may be given beside the run's writable places: the
+        # jail's own read-only places (bound at their own paths: its installations, adapter
+        # helpers, pinned programs), read-only; the jail's other writable places at their own
+        # paths (an agent's own sign-in folder); and the run's service sockets at the jail's
+        # paths (an orchestrator's agents in containers check each command and skill there, ask
+        # for the plan's sign-in and count their requests). Nothing the jail itself does not
+        # have.
+        sockets = {RISK_INSIDE, meter_service.SOCKET_INSIDE, ask_person.SOCKET_INSIDE,
+                   rendered_skills.SOCKET_INSIDE, signin_hold.SOCKET_INSIDE}
+        three = [x for x in mounts if len(x) == 3]
+        readable = [x[1] for x in three if x[0] == "--ro-bind" and x[1] == x[2]]
+        given = [(x[1], x[2]) for x in three if x[0] == "--bind" and x[2] in sockets]
+        own = [Path(x[1]) for x in three if x[0] == "--bind" and x[1] == x[2]
+               and os.path.isdir(x[1])]
 
         why = podman_engine.problem()
         if why:
@@ -1456,8 +1913,12 @@ class Broker:
         try:
             return podman_engine.PodmanEngine(
                 work, paths.data_dir() / "container-storage" / m.id, way_out=proxy_sock,
-                writable=[p for p in rw if _within(p, self.writable)],
-                memory_mb=int(m.compute.memory_mb or 4096), socket_dir=self.private_tmp)
+                writable=list(dict.fromkeys(
+                    [*(p for p in rw if _within(p, self.writable)), *own])),
+                readable=readable, sockets=given, also_ports=(PROXY_PORT,),
+                memory_mb=int(m.compute.memory_mb or 4096), socket_dir=self.private_tmp,
+                # The GPU for its containers when it takes one and this computer has one.
+                devices=[a for op, a, *_ in _gpu_mounts(m) if op == "--dev-bind"])
         except podman_engine.DaemonError as exc:
             raise Refused(f"{m.name}'s container daemon could not start: {exc}") from exc
 
@@ -1625,13 +2086,100 @@ class Broker:
                 from exc
         return stack, gate
 
+    # Returns: On a machine, what its agent starts skill pack ``pack``'s container tools'
+    #   engine with there (remote.Launch.engine), from the same parts as _pack_engine_for
+    #   here: its pinned images, its memory limit, no way out, the run's places its host may
+    #   write (``rw_named``) and the pack's read-only folders (each mapped to the machine's
+    #   copy there), and the same covers as its host's jail.
+    # Errors: Refused when the pack is not installed as pinned.
+    def _pack_engine_remote(self, pack, rw_named, covers) -> dict:
+        m = pack.manifest
+        try:
+            image_binds = packs_mod.container_mounts(pack)
+        except ValueError as exc:
+            raise Refused(str(exc)) from exc
+        got = _machine_engine(m, self.private_tmp, way_out=False)
+        got["binds"] = [(str(real), str(named), False) for named, real in rw_named
+                        if _within(real, self.writable)]
+        got["image_binds"] = {ref: [(str(s), str(t), bool(r)) for s, t, r in rows]
+                              for ref, rows in image_binds.items()}
+        got["covers"] = [tuple(str(a) for a in g) for g in covers]
+        return got
+
+    # Returns: (on a machine, what its agent starts skill pack ``pack``'s service stack with
+    #   there (remote.Launch.stack), from the pack's manifest alone as _stack_for here: its
+    #   pinned images, its steps and end jobs with their adapter folders (read-only), shared
+    #   volumes, state folder and, for an end job, the run's outputs folder (which must be one
+    #   the launch may write: ``rw_named``), one new secret for every "{secret}", its MCP gate's
+    #   settings and the stand-in path its socket there is bound where; its egress gate here,
+    #   reached through the tunnel home, or None).
+    # Errors: Refused when a folder is not the adapter's, or the outputs folder is not one the
+    #   launch may write.
+    def _stack_remote(self, pack, req: dict, rw_named):
+        from harness.entries.manifest import STACK_SECRET
+        from harness.runtime import service_stack
+
+        m = pack.manifest
+        st = m.sandbox.stack
+        outputs = None
+        if any(s.outputs for s in st.end):
+            raw = str(req.get("outputs") or "")
+            if not raw:
+                raise Refused(f"{m.name}'s stack exports into the run's outputs folder, and "
+                              "none was named")
+            outputs = _real(raw)
+            if not any(outputs == real for _n, real in rw_named) or \
+                    not _within(outputs, self.writable):
+                raise Refused(f"its outputs folder {raw} is not one it may write")
+        adapter = pack.adapter_dir.resolve()
+        secret = service_stack.new_secret()
+
+        def step(s) -> dict:
+            binds = []
+            for inside, rel in sorted(s.mounts.items()):
+                real = (adapter / rel).resolve()
+                if adapter not in real.parents or not real.is_dir():
+                    raise Refused(f"{m.name}: {rel} is not a folder of its adapter")
+                binds.append({"kind": "adapter", "src": str(real), "inside": inside})
+            for inside, vol in sorted(s.volumes.items()):
+                binds.append({"kind": "volume", "name": vol, "inside": inside})
+            if s.state:
+                binds.append({"kind": "state", "inside": s.state})
+            if s.outputs:
+                binds.append({"kind": "outputs", "src": str(outputs), "inside": s.outputs})
+            return {"name": s.name, "image": s.image, "argv": list(s.argv), "user": s.user,
+                    "workdir": s.workdir,
+                    "env": {k: v.replace(STACK_SECRET, secret) for k, v in s.env.items()},
+                    "port": s.port, "ready_file": s.ready_file, "job": s.job,
+                    "timeout_s": s.timeout_s, "binds": binds}
+
+        got = {"store": pack.id, "name": pack.id, "memory_mb": int(st.memory_mb),
+               "images": {img.ref: img.digest for img in st.images},
+               "assembled": _assembled_locks(st.images),
+               "steps": [step(s) for s in st.steps], "end": [step(s) for s in st.end],
+               "mcp": None, "gate": "", "egress": "", "records": []}
+        if st.mcp is not None:
+            got["mcp"] = {"port": st.mcp.port, "path": st.mcp.path, "tools": list(st.mcp.tools),
+                          "code_tools": dict(st.mcp.code_tools),
+                          "language": st.mcp.code_language, "token_file": st.mcp.token_file,
+                          "token_param": st.mcp.token_param}
+            got["gate"] = str(Path(self.private_tmp) / f"stack-gate-{os.urandom(6).hex()}.sock")
+        egress = None
+        if st.egress:
+            # Its services' one way out, here: the hosts its manifest names, on port 443, each
+            # connection given to the run with the stack's own events.
+            egress = _StackEgress(m.network.hosts, parent=self.private_tmp, entry_id=pack.id)
+            egress.emit = got["records"].append
+            got["egress"] = str(egress.path)
+        return got, egress
+
     # Returns: A virtual display (not yet started) for ``req``'s entry when its manifest
     #   needs one, else None.
     # Errors: Refused when this computer has no X server for it.
     def display_for(self, req: dict):
         entry = registry.get(str(req.get("entry") or ""), self.base)
         pack = registry.get(str(req.get("pack") or ""), self.base) if req.get("pack") else None
-        if entry is None or "display" not in (
+        if entry is None or req.get("sender") or "display" not in (
                 _needs(entry.manifest) + _needs(pack.manifest if pack is not None else None)):
             return None
         from harness.runtime import display
@@ -1650,7 +2198,13 @@ class Broker:
     # Errors: Refused for a place outside the run's writable places, or no pinned browser.
     def browser_for(self, req: dict, on_event=None):
         entry = registry.get(str(req.get("entry") or ""), self.base)
-        if entry is None or "browser" not in _needs(entry.manifest):
+        if entry is not None and "browser" not in _needs(entry.manifest) and req.get("pack"):
+            # A skill pack that needs the browser (one whose MCP server drives it): its host's
+            # run is given the pack's, as run._browser_of counts the pack's needs.
+            pack = registry.get(str(req["pack"]), self.base)
+            if pack is not None and "browser" in _needs(pack.manifest):
+                entry = pack
+        if entry is None or "browser" not in _needs(entry.manifest) or req.get("sender"):
             return None
         from harness.runtime import browser_relay
 
@@ -1684,13 +2238,25 @@ class Broker:
             raise Refused("no folder was given for its browser's downloads")
         downloads = place(asked["downloads"], "downloads folder")
         uploads = tuple(place(u, "upload folder") for u in asked.get("uploads") or ())
+        # A profile it keeps (LaunchPlan.browser_profile): a folder inside the home Haskap
+        # keeps for the entry, never the home itself, never through a link.
+        profile = None
+        if asked.get("profile"):
+            raw = Path(os.path.normpath(str(asked["profile"])))
+            homes_of = _homes(entry)
+            if not raw.is_absolute() or raw.is_symlink() or not homes_of or \
+                    raw.resolve() in homes_of or not _within(raw.resolve(), homes_of):
+                raise Refused("its browser's profile must be a folder of the home Haskap "
+                              f"keeps for it: {asked['profile']}")
+            raw.mkdir(mode=0o700, parents=True, exist_ok=True)
+            profile = raw.resolve()
         try:
             pages = int(asked.get("max_pages", browser_relay.PAGE_LIMIT))
         except (TypeError, ValueError):
             pages = browser_relay.PAGE_LIMIT
         return browser_relay.BrowserService(
             binary, record=record, downloads=downloads, uploads=uploads, max_pages=pages,
-            on_event=on_event, entry_id=entry.id, parent=self.private_tmp)
+            on_event=on_event, entry_id=entry.id, parent=self.private_tmp, profile=profile)
 
     # Stops ``proc``'s whole jail: a resume and a stop to all of it, a kill after STOP_GRACE.
     #   On macOS also every process under its policy's mark, also once ``proc`` itself has
@@ -2055,6 +2621,10 @@ class Broker:
             browser = self.browser_for(req, from_browser)
             got = self._launch(req, remote=True, browser=browser)
             enforce, record = self._guard_wanted(got, req)
+            # Its processes marked for the exec check (LaunchPlan.exec_check_marked: a Roo Code
+            # project's MCP servers) checked at exec there too, as here (_exec_guard).
+            marked = bool((req.get("plan") or {}).get("exec_check_marked")) \
+                and got.risk is not None
             machine = str(req["machine"])
             # A stand-in machine's transport (tests), else the machine's Incus
             # (harness.machines.placement).
@@ -2065,13 +2635,15 @@ class Broker:
                 writable=[*self.writable, *_homes(got.entry)], risk=got.risk, gpu=got.gpu,
                 proxy=got.layout.forward.socket if got.layout.forward else None,
                 guard=({"enforce": enforce, "agent": got.entry.id,
-                        "record": str(record) if record else ""}
-                       if enforce or record else None),
+                        "record": str(record) if record else "", "marked": marked}
+                       if enforce or record or marked else None),
                 display="display" in _needs(got.entry.manifest) + _needs(
                     _pack_manifest(req, self.base)),
                 display_pinned=_pinned_display(),
                 memory_mb=got.memory_mb, tasks_max=got.tasks_max,
-                login_shell=got.login_shell,
+                login_shell=got.login_shell, daemon=got.daemon, engine=got.machine_engine,
+                stack=got.machine_stack, keys=got.machine_keys,
+                own_programs=list(got.machine_own),
                 tunnels=(*((browser.socket,) if browser is not None else ()), *got.tunnels))
             if browser is not None:
                 browser.start()
@@ -2235,11 +2807,12 @@ def _pack_tool_mounts(req: dict, base: Path | None):
         if root is None:
             raise Refused(f"{pack.manifest.name}'s MCP server is not installed as pinned")
         root = root.resolve()
-        interpreter = install.interpreter_root(root)
         adapter = pack.adapter_dir.resolve()
         out.append(("--ro-bind", str(adapter), str(adapter)))
-        if interpreter is not None:
-            # Bound where it really is, at the path its environment's python links to.
+        # Each interpreter its environments were made from (its own, and each of its other
+        # environments', install.environments), bound where it really is, at the path its
+        # environment's python links to.
+        for interpreter in install.interpreter_roots(root):
             out.append(("--ro-bind", str(interpreter.resolve()), str(interpreter)))
     if root is not None:
         out += [("--ro-bind", str(root), str(root)),
@@ -2256,10 +2829,24 @@ def _pack_tool_mounts(req: dict, base: Path | None):
 
 # Returns: The settings a jail with the container daemon gets: the Docker CLI and Podman (as its
 #   remote client) pointed at its socket, the Docker CLI's classic builder (the daemon builds;
-#   no BuildKit container is pulled), and kind on Podman's provider.
+#   no BuildKit container is pulled), kind on Podman's provider, and the way out's address for
+#   a build's steps.
 def _daemon_env() -> dict[str, str]:
+    from harness.runtime import podman_engine, toolchains
+
+    cli = toolchains.pinned_tool("docker_cli")
+    kind = toolchains.pinned_tool("kind")
     return {"DOCKER_HOST": f"unix://{DOCKER_INSIDE}", "CONTAINER_HOST": f"unix://{DOCKER_INSIDE}",
-            "DOCKER_BUILDKIT": "0", "KIND_EXPERIMENTAL_PROVIDER": "podman"}
+            "DOCKER_BUILDKIT": "0", "KIND_EXPERIMENTAL_PROVIDER": "podman",
+            # The way out as its containers reach it, which Haskap's docker shim gives a
+            # build's RUN steps as their proxy.
+            "HASKAP_CONTAINER_PROXY": (f"http://{podman_engine.WAY_OUT_ADDRESS}:"
+                                       f"{podman_engine.PROXY_PORT}"),
+            # The pinned CLI behind Haskap's docker shim (DOCKER_SHIM).
+            **({"HASKAP_DOCKER_CLI": str(cli.resolve())} if cli is not None else {}),
+            # The pinned kind behind the same shim run as `kind` (its create cluster given the
+            # way out as containers reach it as its proxy).
+            **({"HASKAP_KIND_CLI": str(kind.resolve())} if kind is not None else {})}
 
 
 # The pinned programs a jail with the container daemon is given, by command name, and the pinned
@@ -2282,8 +2869,21 @@ def _daemon_tools() -> list[tuple[str, ...]]:
         home = toolchains.pinned_tool_home(tool).resolve()
         if ("--ro-bind", str(home), str(home)) not in out:
             out.append(("--ro-bind", str(home), str(home)))
-        out.append(("--symlink", str(found.resolve()), f"{TOOLS_INSIDE}/{name}"))
+        # `docker` is Haskap's shim in front of the pinned CLI (injail/docker_user.sh: this
+        # account's own --user given as the daemon's root, which is this account), and `kind`
+        # the same shim in front of the pinned kind (its create cluster given the way out).
+        shim = name in ("docker", "kind")
+        target = DOCKER_SHIM if shim else found.resolve()
+        if shim and ("--ro-bind", str(DOCKER_SHIM.parent),
+                     str(DOCKER_SHIM.parent)) not in out:
+            out.append(("--ro-bind", str(DOCKER_SHIM.parent), str(DOCKER_SHIM.parent)))
+        out.append(("--symlink", str(target), f"{TOOLS_INSIDE}/{name}"))
     return out
+
+
+# The `docker` a jail with the container daemon runs, in front of the pinned CLI.
+DOCKER_SHIM = Path(__file__).resolve().parents[2] / "adapters" / "_shared" / "injail" \
+    / "docker_user.sh"
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``’s runs the vendor programs
@@ -2294,10 +2894,52 @@ def _daemon_tools() -> list[tuple[str, ...]]:
 #   arguments) already links that name, and its settings (its pack.env, "{install}" filled in).
 #   A companion not installed or not accepted is left out, so the pack runs as it does without
 #   it (a companion that itself only brings a vendor program, Android Skills’ SDK, gives that
-#   program alone). ([], {}) for a pack with none.
+#   program alone). With ``home`` (the jail's home; None on a machine, where a sign-in never
+#   goes), a companion given here that has its own account with its vendor (its pack.account:
+#   SteamCMD's Steam folder) is given that account as its own runs are (_account_mounts), so
+#   its tools are signed in where the person signed it in; a folder under the home the pack's
+#   own account also keeps is the pack's. ([], {}) for a pack with none.
 # Errors: Refused when a program it needs is not installed as pinned or its licence not accepted.
-def _companions(pack, base: Path | None,
-                taken: list[tuple[str, ...]]) -> tuple[list[tuple[str, ...]], dict[str, str]]:
+# Returns: The emulators (install.emulators, harness.runtime.binfmt_jail) a jail of ``entry``
+#   (and of ``pack``, the pack it hosts, with the vendor programs it needs and its companions
+#   given: _companions) is given on this computer's platform, as (machine, emulator program)
+#   pairs, each in an installation here as pinned; () for none (every entry but those whose
+#   vendor publishes its programs for another machine alone).
+def _emulators(entry, pack, base: Path | None) -> tuple[tuple[str, str], ...]:
+    from harness.entries import licence_accept
+
+    here = install.platform_key()
+    found: list = [entry] if entry is not None else []
+    p = pack.manifest.pack if pack is not None else None
+    if pack is not None:
+        found.append(pack)
+    if p is not None:
+        found += [registry.requirement(rid, base) for rid in p.requires]
+        for cid in p.companions:
+            other = registry.get(cid, base)
+            if other is not None:
+                found += [o for o in (registry.requirements_of(other, base) or (other,))
+                          if licence_accept.accepted(o)]
+    out: dict[str, str] = {}
+    for e in found:
+        # (getattr: an entry's stand-in in tests, or a manifest with no install, has none.)
+        emulators = getattr(getattr(getattr(e, "manifest", None), "install", None),
+                            "emulators", None) or {}
+        wants = emulators.get(here)
+        root = install.installed(e) if wants else None
+        if root is None:
+            continue
+        for machine, program in sorted(wants.items()):
+            target = (root / program).resolve()
+            if target.is_file() and target.is_relative_to(root.resolve()):
+                out.setdefault(machine, str(target))
+    return tuple(sorted(out.items()))
+
+
+def _companions(pack, base: Path | None, taken: list[tuple[str, ...]], *,
+                home: Path | None = None, path: list[str] | None = None,
+                machine_own: list | None = None
+                ) -> tuple[list[tuple[str, ...]], dict[str, str]]:
     p = pack.manifest.pack if pack is not None else None
     if p is None or not (p.companions or p.requires):
         return [], {}
@@ -2306,8 +2948,37 @@ def _companions(pack, base: Path | None,
     names = {Path(m[2]).name for m in taken if m[0] == "--symlink"}
     out: list[tuple[str, ...]] = []
     env: dict[str, str] = {}
+    own = p.account.home if p.account is not None else ()
+    accounts_given: set[str] = {pack.id}
 
     def given(other, root, found) -> None:
+        if home is not None and other.id not in accounts_given:
+            accounts_given.add(other.id)
+            acct = other.manifest.pack.account
+            if acct is not None:
+                more, acct_env = _account_mounts(other.id, acct, home, skip=own)
+                out.extend(more)
+                for k, v in acct_env.items():
+                    env.setdefault(k, v)
+            if other.manifest.pack.own_programs:
+                more, own_env, its_path = _own_program_mounts(other)
+                out.extend(more)
+                if path is not None:
+                    path.extend(its_path)
+                for k, v in own_env.items():
+                    env.setdefault(k, v)
+        elif machine_own is not None and other.id not in accounts_given \
+                and other.manifest.pack.own_programs:
+            # On a machine: its own programs' folders there, checked and bound by its agent.
+            accounts_given.add(other.id)
+            there, own_env, its_path = _own_programs_for_machine(other)
+            machine_own.extend(there)
+            if path is not None:
+                path.extend(its_path)
+            for k, v in own_env.items():
+                env.setdefault(k, v)
+        if root is None:
+            return
         out.append(("--ro-bind", str(root), str(root)))
         for name, prog in found:
             if name not in names:
@@ -2343,10 +3014,58 @@ def _companions(pack, base: Path | None,
                 root, found = packs.tools(other)
             except ValueError:
                 continue
-            if root is None or other.source_refusal():
+            if other.source_refusal():
+                continue
+            if root is None:
+                # A companion with no programs of its own to give (Unreal Engine's, which is the
+                # person's own install): its account and own programs alone, where it is
+                # installed (its terms record restored) and its terms accepted.
+                if install.installed(other) is not None:
+                    given(other, None, ())
                 continue
             given(other, root, found)
     return out, env
+
+
+# Returns: (the jail arguments, the environment, the folders for PATH) giving ``entry``'s own
+#   programs (pack.own_programs) that the person named (harness.entries.own_programs.mounts).
+# Errors: Refused when a folder the person named fails its checks.
+def _own_program_mounts(entry) -> tuple[list[tuple[str, ...]], dict[str, str], list[str]]:
+    from harness.entries import own_programs
+
+    try:
+        return own_programs.mounts(entry)
+    except own_programs.Refused as exc:
+        raise Refused(f"{entry.manifest.name}: {exc}") from exc
+
+
+# Returns: (what a machine's agent finds, checks and binds of ``entry``'s own programs, their
+#   environment, their PATH folders): harness.entries.own_programs.for_machine.
+# Errors: Refused for a saved path that is not an absolute plain path.
+def _own_programs_for_machine(entry) -> tuple[list[dict], dict[str, str], list[str]]:
+    from harness.entries import own_programs
+
+    try:
+        return own_programs.for_machine(entry)
+    except own_programs.Refused as exc:
+        raise Refused(f"{entry.manifest.name}: {exc}") from exc
+
+
+# Returns: (the jail arguments, the environment) giving entry ``entry_id``'s own account with
+#   its vendor (pack.account, harness.entries.vendor_signins) to a jail whose home is ``home``:
+#   Haskap's folder for it read-write at its own path, the account's settings for its tools, and
+#   the vendor's own folders under a home (pack.account home) from that folder, read-write at
+#   their places under ``home``, except those named in ``skip``.
+def _account_mounts(entry_id: str, account, home: Path, *,
+                    skip: tuple[str, ...] = ()) -> tuple[list[tuple[str, ...]], dict[str, str]]:
+    from harness.entries import vendor_signins as accounts
+
+    where = accounts.ensure(entry_id).resolve()
+    out: list[tuple[str, ...]] = [("--bind", str(where), str(where))]
+    for kept, at in accounts.home_binds(account, where, home):
+        if at.relative_to(home).as_posix() not in skip:
+            out.append(("--bind", str(kept), str(at)))
+    return out, accounts.env(account, where)
 
 
 # Returns: (the jail arguments, the environment) giving pack ``pack``'s scripts the host
@@ -2486,6 +3205,55 @@ def _workdir_mounts(pack, workdir: str, rw: list[Path]) -> list[tuple[str, ...]]
     return out
 
 
+# Returns: The mounts of ``pack``'s checkout (manifest pack.checkout, made before the run by
+#   harness.entries.packs.prepare_checkout): the checkout read-write at its own path, then each
+#   of its links' installation folders read-only over it where the installation has that
+#   folder (an environment installed only with an NVIDIA GPU); and, when one of its links is
+#   bound (or it has none), sets in ``env`` its variable, its PATH folders first, and for one
+#   with a hub HF_HUB_CACHE and HF_HUB_OFFLINE; nothing when it is not made or its source is
+#   not here now (packs.checkout_source: an optional data set not fetched). The optional data
+#   sets its links lead to are bound read-only at their own paths with the pack's others.
+# Errors: Refused when the pack is not installed as pinned.
+def _checkout_mounts(pack, env: dict) -> list[tuple[str, ...]]:
+    from harness.entries import packs
+
+    c = pack.manifest.pack.checkout
+    where = packs.checkout_dir(pack)
+    if where is None or not (where / packs.CHECKOUT_MARK).is_file():
+        # Not made for this run (its installation has no such folder): nothing of it.
+        return []
+    try:
+        source = packs.checkout_source(pack)
+    except ValueError as exc:
+        raise Refused(str(exc)) from exc
+    if source is None:
+        # Its source is not here now (an optional data set the person has not said yes to,
+        # or one removed since the copy was made): nothing of it.
+        return []
+    root = install.installed(pack)
+    if root is None:
+        raise Refused(f"{pack.manifest.name} is not installed as pinned")
+    real, root = where.resolve(), root.resolve()
+    out: list[tuple[str, ...]] = [("--bind", str(real), str(real))]
+    for at, rel in sorted(c.links.items()):
+        src = (root / rel).resolve()
+        if root not in src.parents:
+            raise Refused(f"{pack.manifest.name}: {rel} is not in its installation")
+        if src.is_dir():
+            out.append(("--ro-bind", str(src), str(real / at)))
+    if c.links and len(out) == 1:
+        # None of its parts is installed here (each only with an NVIDIA GPU): the host is told
+        # nothing of it, so it works as without a checkout.
+        return out
+    env[c.env] = str(real)
+    if c.path:
+        env["PATH"] = ":".join([*(str(real / p) for p in c.path), env["PATH"]])
+    if c.hub:
+        env.setdefault("HF_HUB_CACHE", str(real / c.hub))
+        env.setdefault("HF_HUB_OFFLINE", "1")
+    return out
+
+
 # A service stack's way out (manifest sandbox.stack.egress): the run's hosts gate for the
 # hosts its manifest names, each connection it allows or refuses also given to the run as an
 # event of the stack's (``emit``, the stack's records once it is made).
@@ -2503,6 +3271,32 @@ def _StackEgress(hosts, **kw):
                            **({"why": why} if why else {})})
 
     return Egress(tuple(hosts), **kw)
+
+
+# Returns: {ref: the lock here} of each of ``images`` that Haskap assembles for this computer's
+#   platform (manifest Image.assembled, harness.runtime.deb_image: MLT's arm64 image), which a
+#   machine of the same platform assembles there from that lock (harness.entries.remote).
+def _assembled_locks(images) -> dict[str, str]:
+    from harness.runtime import deb_image
+
+    out = {}
+    for img in images:
+        lock = deb_image.lock_for(img, install.platform_key())
+        if lock is not None:
+            out[img.ref] = str(lock)
+    return out
+
+
+# Returns: What a machine's agent starts the container engine of manifest ``m`` with there
+#   (remote.Launch.engine): the stand-in path (in ``tmp``) its socket there is bound where, its
+#   image store's name there (the entry's own, kept between its runs), its pinned images, its
+#   memory limit, and whether its containers have the run's way out (``way_out``).
+def _machine_engine(m, tmp, *, way_out: bool) -> dict:
+    return {"socket": str(Path(tmp) / f"engine-{os.urandom(6).hex()}.sock"), "store": m.id,
+            "images": {img.ref: img.digest for img in m.sandbox.engine_images},
+            "assembled": _assembled_locks(m.sandbox.engine_images),
+            "memory_mb": int(m.compute.memory_mb), "way_out": bool(way_out),
+            "binds": [], "image_binds": {}, "covers": []}
 
 
 # Returns: {"PKG_CONFIG_PATH", "LIBRARY_PATH"} for skill pack ``pack``'s libraries (manifest
@@ -2560,6 +3354,11 @@ def _web(m) -> bool:
     return getattr(getattr(m, "network", None), "web", "none") == "public"
 
 
+# Returns: Whether manifest ``m`` looks domains up with WHOIS itself (network.whois).
+def _whois(m) -> bool:
+    return bool(getattr(getattr(m, "network", None), "whois", False))
+
+
 # Returns: The jail root of an entry that needs a container (its pinned image, pulled and
 #   unpacked: harness.runtime.container) and the image's environment; (None, {}) for any
 #   other entry.
@@ -2597,7 +3396,57 @@ def _gpu_mounts(m) -> list[tuple[str, ...]]:
     found = gpu.devices()
     if not found.nodes and mode == "required":
         raise Refused(f"{m.name} {gpu.problem(found)}")
-    return list(found.mounts())
+    found, more = _nvidia(found)
+    return [*found.mounts(), *more]
+
+
+# The setuid helper NVIDIA's driver ships to make its device nodes (nvidia-modprobe), where
+# the driver's packages install it.
+NVIDIA_MODPROBE = ("/usr/bin/nvidia-modprobe", "/bin/nvidia-modprobe")
+
+
+# Returns: (``found`` again, the more read-only /sys arguments) for an NVIDIA GPU among
+#   ``found``'s nodes (its /dev/nvidiactl), as NVIDIA's container toolkit gives a container
+#   one: /dev/nvidia-uvm made first when it is not there yet, by running the driver's
+#   nvidia-modprobe as CUDA itself does (nvidia-modprobe -u -c=0) on its first use, which it
+#   cannot do from inside a jail (no new privileges there: a setuid helper does not gain root),
+#   and the nodes found again (``reprobe``); then each NVIDIA GPU's PCI device folder in /sys
+#   (/proc/driver/nvidia/gpus names them; NVML and CUDA read them), read-only, when the
+#   folders harness.runtime.gpu gives do not hold it already (it gives a DRM card's only).
+#   The driver's libraries (libcuda, libnvidia-ml, ...) need nothing more: the jail shows the
+#   host's /usr and /lib read-only (harness.runtime.host_view), the driver's own install
+#   places, with the loader's cache; /proc/driver/nvidia is in the jail's own /proc. Nothing
+#   for a GPU other than NVIDIA's (([], found) unchanged).
+def _nvidia(found, *, dev: Path = Path("/dev"), proc: Path = Path("/proc"),
+            sys_root: Path = Path("/sys"), modprobe: tuple[str, ...] = NVIDIA_MODPROBE,
+            reprobe=None) -> tuple:
+    if not any(n.name == "nvidiactl" for n in found.nodes):
+        return found, []
+    if not (dev / "nvidia-uvm").exists():
+        program = next((p for p in modprobe if os.path.isfile(p) and os.access(p, os.X_OK)),
+                       None)
+        if program is not None:
+            try:
+                made = subprocess.run([program, "-u", "-c=0"], env={"PATH": "/usr/bin:/bin"},
+                                      stdin=subprocess.DEVNULL, capture_output=True,
+                                      timeout=30, check=False).returncode == 0
+            except (OSError, subprocess.TimeoutExpired):
+                made = False
+            if made:
+                from harness.runtime import gpu
+
+                found = (reprobe or gpu.devices)()
+    more: list[tuple[str, ...]] = []
+    given = [*found.sys]
+    gpus = proc / "driver" / "nvidia" / "gpus"
+    for g in sorted(gpus.iterdir()) if gpus.is_dir() else ():
+        real = Path(os.path.realpath(sys_root / "bus" / "pci" / "devices" / g.name))
+        if not real.is_dir() or not str(real).startswith(str(sys_root) + "/") \
+                or any(real == s or s in real.parents for s in given):
+            continue
+        given.append(real)
+        more.append(("--ro-bind", str(real), str(real)))
+    return found, more
 
 
 # Returns: harness.entries.signin_hold.StartHold (imported when first needed).

@@ -1,0 +1,8 @@
+# adapters/godogen_adapter/envs/assets-lipsync.in
+# Purpose: godogen_assets' lipsync part (lipsync: MediaPipe's Face Landmarker), its
+#   lipsync/setup.sh's environment (lipsync/.venv, Python 3.12: "mediapipe does not install
+#   into Blender's Python"): mediapipe 1.0.1 and what it needs. It runs on the CPU. Installed
+#   once godogen_assets is here (install.environments optional), on any computer.
+#   Compiled: uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 assets-lipsync.in -o assets-lipsync.lock
+# Used by: maintainers, when a pin moves.
+mediapipe==1.0.1

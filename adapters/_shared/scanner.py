@@ -48,16 +48,91 @@ def env(ctx: RunContext, **extra: str) -> dict[str, str]:
             "PATH": "/usr/bin:/bin", **extra}
 
 
+# Returns: Whether the run may read the scanned project's own configuration (its rules,
+#   ignore files, inline ignores), as the tool would without Haskap: in a person's own run,
+#   yes; acting as a check of a result or the run's working copy (RunContext.as_check), no, so
+#   what it checks cannot loosen its rules.
+def honours_project(ctx: RunContext) -> bool:
+    return not getattr(ctx, "as_check", False)
+
+
+# Returns: The tool's own options the task's "<name>:" lines give ("ruff: --select E,F
+#   --line-length 100"), in order, each line read as a shell would split it.
+# Errors: ValueError for a line it cannot read, or an option in ``refused`` (what Haskap sets
+#   for the run: its output, its report format, its config when acting as a check...), given
+#   alone, as --opt=value, or attached to its short form (-ovalue).
+def task_options(ctx: RunContext, name: str, refused: Iterable[str] = ()) -> list[str]:
+    import re
+    import shlex
+
+    inputs = getattr(ctx, "inputs", None) or {}
+    # (Its task, or an entry's that names it otherwise: Codex Security's "target".)
+    task = inputs.get("task") or inputs.get("target")
+    if task is None:
+        return []
+    text = Path(task).read_text(encoding="utf-8", errors="replace")
+    refused = frozenset(refused)
+    shorts = tuple(r for r in refused if len(r) == 2 and r[0] == "-" and r[1] != "-")
+    out: list[str] = []
+    for m in re.finditer(rf"^\s*{re.escape(name)}\s*:[ \t]*(.+?)[ \t]*$", text,
+                         re.MULTILINE | re.IGNORECASE):
+        try:
+            args = shlex.split(m.group(1))
+        except ValueError as exc:
+            raise ValueError(f"the task's {name}: line cannot be read: {exc}") from None
+        for a in args:
+            flag = a.split("=", 1)[0]
+            if flag in refused or (a.startswith(shorts) and not a.startswith("--")
+                                   and shorts):
+                raise ValueError(f"the task's {name}: line gives {flag}, which Haskap sets for "
+                                 "the run")
+        out += args
+    return out
+
+
 # Returns: The launch plan for ``argv`` (whose first item is the pinned program), the
 #   working copy bound read-only and its working directory (or ``chdir``: the scratch, for
 #   a program that reads its configuration from where it starts), ``ro`` added read-only
 #   (its rules or configuration), the outputs folder and scratch writable.
+# Returns: What a scanner that takes several paths checks: its working copy (``here``: its
+#   own name for it, "." where it runs there), and the person's Library files when the run was
+#   given them (its "library" input, bound read-only by harness.entries.run).
+def targets(ctx: RunContext, here: str = ".") -> list[str]:
+    library = (getattr(ctx, "inputs", None) or {}).get("library")
+    return [here, *((str(library),) if library is not None else ())]
+
+
+# Returns: (argv, ro) of a scanner that takes one target a run, on the working copy and, when
+#   the run is given files from the person's Library, those too: ``command`` with "{target}"
+#   (the target's path), "{name}" ("workspace" or "library"), "{out}" (its own SARIF file, when
+#   ``sarif`` names the merged one) and "{tag}" ("" for the working copy, "-library" for the
+#   Library), run once a target by
+#   injail/each_target.py with SARIF runs merged into ``sarif``; with no Library, ``command``
+#   itself on the working copy (``sarif`` its own file). ``ro`` is what it adds read-only.
+def each_target(ctx: RunContext, command: Iterable[str], *,
+                sarif: Path | None = None) -> tuple[list[str], tuple[Path, ...]]:
+    library = (getattr(ctx, "inputs", None) or {}).get("library")
+    command = [str(a) for a in command]
+    if library is None:
+        return ([a.replace("{target}", str(ctx.workspace)).replace("{tag}", "")
+                 .replace("{name}", "workspace").replace("{out}", str(sarif or ""))
+                 for a in command], ())
+    each = Path(__file__).resolve().parent / "injail" / "each_target.py"
+    return (["/usr/bin/python3", "-I", str(each),
+             *(("--sarif", str(sarif)) if sarif is not None else ()),
+             "--target", f"workspace={ctx.workspace}", "--target", f"library={library}",
+             "--", *command], (each, Path(library)))
+
+
 def plan(ctx: RunContext, argv: Iterable[str], environment: dict[str, str], *,
-         ro: Iterable[Path] = (), chdir: Path | None = None) -> LaunchPlan:
+         ro: Iterable[Path] = (), chdir: Path | None = None,
+         writes: bool = False) -> LaunchPlan:
+    # ``writes``: a fix or format entry point, whose change to the working copy is its result
+    # (its manifest's workspace rw), the working copy bound writable.
     return LaunchPlan(argv=tuple(str(a) for a in argv), env=environment,
                       chdir=chdir or ctx.workspace,
-                      ro=(ctx.install_dir, ctx.workspace, *ro),
-                      rw=(ctx.outputs_dir, ctx.scratch))
+                      ro=(ctx.install_dir, *(() if writes else (ctx.workspace,)), *ro),
+                      rw=(*((ctx.workspace,) if writes else ()), ctx.outputs_dir, ctx.scratch))
 
 
 # Returns: (the number of results in SARIF file ``path``, "") or (0, why it is not SARIF

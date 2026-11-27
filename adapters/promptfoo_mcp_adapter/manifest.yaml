@@ -1,0 +1,328 @@
+# adapters/promptfoo_mcp_adapter/manifest.yaml
+# Purpose: promptfoo MCP ("Test my prompts with my coding agent"): promptfoo 0.125.1's own MCP
+#   server (`promptfoo mcp --transport stdio`, src/commands/mcp/), unmodified on the pinned
+#   Node, given to a host agent (Claude Code, Codex or OpenCode) as a skill pack. The host
+#   calls its tools to check configs, run evaluations and assertions, test and compare
+#   providers, generate datasets, test cases and red-team probes, and read its evals and logs.
+#   Its own model calls (a config's providers, its graders and generators) go through Haskap's
+#   proxy on the run's grants, by its tool routes, as the promptfoo entry's do.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run (its tool routes and interception), adapters/claude_code_adapter/
+#   runner.py, adapters/codex_adapter/runner.py and adapters/opencode_adapter/runner.py (its MCP
+#   server), tests/entries/test_promptfoo_mcp_adapter.py.
+#
+# The promptfoo entry runs promptfoo itself (own-client: judge, eval, view, scan-model,
+# command); this pack is the same pinned promptfoo's MCP server for an agent, which Haskap gives
+# a host only through a skill pack's pack.mcp. Both are pinned to the same commit and install
+# the same packages (package.json and package-lock.json, copies of the promptfoo entry's) on the
+# same Node. An entry keeps its source in catalog_upstream/<its id>, so this pack's is its own
+# copy of the same part of the commit (LICENSE, README.md, package.json, src/:
+# scripts/upstream_import.py --keep), byte for byte the promptfoo entry's.
+#
+# Its server is started by Node with two preloads (pack.mcp args): shim/haskap_mcp_env.mjs (its
+# tools' routes under their own names, none of its host's grant, Haskap's in-jail helpers, the
+# Transformers.js cache in its HOME), then shim/haskap_node_preload.mjs (a copy of the promptfoo
+# entry's: the agent SDKs of a config's providers get Haskap's PreToolUse hook, Transformers.js
+# its cache). Its telemetry and update check are off by its own settings (pack.mcp env); its
+# sharing and remote generation too, as the promptfoo entry has them without a promptfoo Cloud
+# account, and with the person's account connected (accounts: promptfoo-cloud, its key as
+# PROMPTFOO_API_KEY in its host's environment) both are its own defaults again, as there
+# (pack.mcp by_account: those settings left out, share_evaluation offered).
+# Its database of evals and its cache are its upstream defaults in its HOME (~/.promptfoo): the
+# run's scratch, since a skill pack has no home kept across runs.
+#
+# Its tools (src/commands/mcp/server.ts: registerTools; tools/*.ts: server.tool): all 14;
+# share_evaluation, which uploads an eval to promptfoo Cloud, only with the person's promptfoo
+# Cloud account connected.
+schema: 1
+id: promptfoo-mcp
+name: promptfoo MCP
+summary: >-
+  Your coding agent tests prompts with promptfoo's own MCP tools: it checks a
+  promptfooconfig.yaml, runs evaluations and single assertions, tests and compares providers,
+  generates datasets, test cases and red-team probes, and reads the results and logs. Its model
+  calls go through Haskap's proxy on the run's grants.
+outcome: Test my prompts with my coding agent
+kind: skill-pack
+shelf: research
+group: experiment
+upstream:
+  repo: https://github.com/promptfoo/promptfoo
+  commit: 8569e72ed6cf7737082a6042be8d925e40f9739d
+  tag: 0.125.1
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Ian Webster and the promptfoo contributors
+# The part of the commit the promptfoo entry keeps (LICENSE, README.md, package.json, src/),
+# unmodified.
+source:
+  path: catalog_upstream/promptfoo-mcp
+install:
+  # promptfoo 0.125.1 from the npm registry with its whole dependency tree, exactly as the
+  # promptfoo entry's package-lock.json pins it (copied here unchanged, with its package.json:
+  # its optional packages for its providers and natives named so they are installed): npm ci
+  # checks each package against its sha512 integrity and runs no install script.
+  method: npm-ci
+  lockfile: package-lock.json
+  node: "24.21.0"
+  optional_packages: true
+  # Its pinned Node, and its browser provider's browser (Chrome Headless Shell 156.0.8078.4,
+  # the build Playwright 1.64.1 pins), the promptfoo entry's own downloads by the same sha256.
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
+    darwin-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-x64.tar.xz
+        sha256: 0ae5a24c24bb7d015cd816c5036b3f90f2945aa872fcf54e58da054753b3a299
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-x64/bin/node, node-v24.21.0-darwin-x64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
+        sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
+pack:
+  hosts: [claude-code, codex, opencode]
+  tools: {}
+  mcp:
+    promptfoo:
+      # The pinned Node 24.21.0 in its installation.
+      command: node/bin/node
+      args: ["--import", "{adapter}/shim/haskap_mcp_env.mjs",
+             "--import", "{adapter}/shim/haskap_node_preload.mjs",
+             "{install}/node_modules/promptfoo/dist/src/entrypoint.js",
+             "mcp", "--transport", "stdio"]
+      # The promptfoo entry's settings (adapters/promptfoo_adapter/runner.py: QUIET,
+      # optional_env): its telemetry, update check, sharing and remote generation off (the
+      # last three on with the person's promptfoo Cloud account: by_account); its
+      # browser provider's pinned browser; Node's fetch through the jail's way out; the
+      # Claude Agent SDK's Claude Code without its update check or other traffic; the Codex its
+      # Codex SDK runs (Linux x86-64: the build its package ships there).
+      env:
+        PROMPTFOO_DISABLE_TELEMETRY: "1"
+        PROMPTFOO_DISABLE_UPDATE: "1"
+        PROMPTFOO_DISABLE_SHARING: "1"
+        PROMPTFOO_DISABLE_REMOTE_GENERATION: "1"
+        PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION: "1"
+        DO_NOT_TRACK: "1"
+        PLAYWRIGHT_BROWSERS_PATH: "{install}/browsers"
+        PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        NODE_USE_ENV_PROXY: "1"
+        DISABLE_AUTOUPDATER: "1"
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+        HASKAP_CODEX_BIN: "{install}/node_modules/@openai/codex-linux-x64/vendor/x86_64-unknown-linux-musl/bin/codex"
+      tools:
+        - list_evaluations
+        - get_evaluation_details
+        - run_evaluation
+        - validate_promptfoo_config
+        - test_provider
+        - compare_providers
+        - run_assertion
+        - generate_dataset
+        - generate_test_cases
+        - redteam_generate
+        - redteam_run
+        - list_logs
+        - read_logs
+      # With the person's promptfoo Cloud account connected, as the promptfoo entry has it
+      # (CLOUD_SWITCHES): its sharing and remote generation its own defaults again, and its
+      # share_evaluation tool, which uploads an eval to the account, offered.
+      by_account:
+        promptfoo-cloud:
+          tools: [share_evaluation]
+          unset: [PROMPTFOO_DISABLE_SHARING, PROMPTFOO_DISABLE_REMOTE_GENERATION,
+                  PROMPTFOO_DISABLE_REDTEAM_REMOTE_GENERATION]
+  # The providers a config names, and promptfoo's own default graders and generators (OpenAI's),
+  # each reached through Haskap's proxy on a grant of the run, paid by the person's own key of
+  # that provider (on the Claude or ChatGPT plan, Anthropic's or OpenAI's by the plan's own
+  # client), under the run's spending cap: the promptfoo entry's routes (models.tool_routes)
+  # and its interception of the providers whose hosts promptfoo hard-codes. (Its ollama:
+  # providers are not routed here: the promptfoo entry reaches them through an Ollama API its
+  # own program starts in its jail.)
+  tool_routes:
+    - {provider: openai, base_url_env: OPENAI_BASE_URL, key_env: OPENAI_API_KEY, plan: true}
+    - {provider: anthropic, base_url_env: ANTHROPIC_BASE_URL, key_env: ANTHROPIC_API_KEY,
+       plan: true}
+    - {provider: gemini, base_url_env: GOOGLE_GEMINI_BASE_URL, key_env: GOOGLE_API_KEY}
+    - {provider: openrouter, base_url_env: OPENROUTER_BASE_URL, key_env: OPENROUTER_API_KEY}
+    - {provider: kimi, base_url_env: MOONSHOT_BASE_URL, key_env: MOONSHOT_API_KEY}
+    - {provider: qwen, base_url_env: DASHSCOPE_BASE_URL, key_env: DASHSCOPE_API_KEY}
+  intercept: [generativelanguage.googleapis.com, openrouter.ai, api.moonshot.ai,
+              dashscope-intl.aliyuncs.com]
+  brief: brief.md
+entry_points:
+  - id: test
+    summary: >-
+      Does what the task asks with promptfoo's MCP tools (checks a config, runs an evaluation,
+      tests providers, generates test cases or red-team probes) and reports what it found.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      # What it found: each result, failure and reason.
+      - {name: report, kind: report, glob: report.md}
+      # A config or test cases it wrote, when the task asks.
+      - {name: change, kind: files, required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # The promptfoo entry's hosts: promptfoo Cloud (its sharing and remote generation, on the
+  # person's account); its providers on the person's accounts (replicate:, fal:, elevenlabs:,
+  # perplexity:, huggingface:) and Hugging Face's datasets for its test data; Hugging Face's
+  # file hosts, where its transformers: providers' models come from. Each on 443 through its
+  # host's one way out, each connection recorded.
+  hosts: [api.promptfoo.app, www.promptfoo.app, api.replicate.com, queue.fal.run, fal.run,
+          rest.alpha.fal.ai, api.elevenlabs.io, api.perplexity.ai, router.huggingface.co,
+          huggingface.co, datasets-server.huggingface.co, cdn-lfs.hf.co, cdn-lfs-us-1.hf.co,
+          cdn-lfs-eu-1.hf.co, us.aws.cdn.hf.co, cas-bridge.xethub.hf.co,
+          cas-server.xethub.hf.co, transfer.xethub.hf.co]
+  # The remote test data its evaluations name only as they run (a config's Google Sheets,
+  # SharePoint files and Azure blobs, as the promptfoo entry's viewer reads them), when the
+  # run's task asks for it ("remote tests: on", harness.entries.run.REMOTE_ASKED):
+  # docs.google.com and the hosts its export answers from (way_out.INPUT_PATTERNS), and
+  # Google's token and Sheets API hosts on the person's Google service account (a sheet shared
+  # with it); the person's SharePoint site (its account's SHAREPOINT_BASE_URL) and Microsoft's
+  # sign-in host on their Entra app's certificate; their Azure Storage account's Blob host
+  # (its connection string's BlobEndpoint, else <AccountName>.blob.<EndpointSuffix>); a blob
+  # whose storage account only its az://<account>/... address names (by the SAS in it, or as
+  # their Entra app on its client secret, with Microsoft's sign-in host), by its pattern
+  # (way_out.REQUEST_PATTERNS: <account>.blob.core.windows.net, where src/util/azureBlob.ts
+  # reaches it); each for that run alone, each connection recorded.
+  input_hosts: true
+  on_request:
+    "": [docs.google.com, "*.blob.core.windows.net"]
+    google-service-account: [oauth2.googleapis.com, sheets.googleapis.com]
+    sharepoint: ["{SHAREPOINT_BASE_URL}", login.microsoftonline.com]
+    azure-storage: ["{AZURE_STORAGE_CONNECTION_STRING}"]
+    azure-app: [login.microsoftonline.com, "*.blob.core.windows.net"]
+  # A custom Blob endpoint its connection string names on a port of its own (BlobEndpoint=
+  # https://<host>:<port>): that host on that port (harness.entries.run.account_services).
+  account_ports:
+    AZURE_STORAGE_CONNECTION_STRING: [443]
+# Its providers on the person's own accounts and promptfoo Cloud, as the promptfoo entry's (each
+# key under the variable promptfoo reads, given to its host's jail: harness.entries.broker),
+# and the Google service account its private sheets are read on (its JSON a private file of
+# the run, GOOGLE_APPLICATION_CREDENTIALS naming it).
+accounts: [promptfoo-cloud, replicate, fal, elevenlabs, perplexity, huggingface,
+           google-service-account, sharepoint, azure-storage, azure-app]
+account_use:
+  promptfoo-cloud: {why: "Share evals to promptfoo Cloud, and generate red-team probes with its remote generation."}
+  replicate: {why: "Evaluate models on Replicate with its replicate: provider."}
+  fal: {why: "Evaluate image models on fal.ai with its fal: provider."}
+  elevenlabs: {why: "Evaluate ElevenLabs voices and agents with its elevenlabs: provider."}
+  perplexity: {why: "Evaluate Perplexity's models with its perplexity: provider."}
+  huggingface: {why: "Evaluate Hugging Face's hosted models, and load test data from its datasets."}
+  google-service-account: {why: "Load test cases from private Google Sheets a config names (a service account the sheet is shared with), in a run whose task says \"remote tests: on\"."}
+  sharepoint: {why: "Load test cases from CSV files on your SharePoint site a config names (your Entra app's certificate), in a run whose task says \"remote tests: on\"."}
+  azure-storage: {why: "Load test cases from blobs in your Azure Storage account a config names (az://), on its connection string, in a run whose task says \"remote tests: on\"."}
+  azure-app: {why: "Load test cases from Azure Blob Storage (az://) a config names as your Microsoft Entra app (its client secret), in a run whose task says \"remote tests: on\"."}
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "Its evaluations run the scripts a promptfooconfig.yaml names (script assertions, script providers) inside its host's sandbox, as promptfoo's own evals do; the commands its host runs itself are checked first."
+    - "Its model calls (a config's providers, its graders and generators) go through Haskap's proxy on the run's grants, paid by your own keys of those providers, under the run's spending cap; its telemetry and update check are off by its own settings, and its sharing and remote generation too unless you connect your promptfoo Cloud account."
+    - "A config's agent providers (anthropic:claude-agent-sdk, openai:codex-sdk) run their model's shell commands in the sandbox, each shown to Haskap's command check first (their PreToolUse hook)."
+    - "Its red-team tools generate and send attack prompts to the target a config names: only one you are allowed to test."
+tests:
+  offline: [tests/entries/test_promptfoo_mcp_adapter.py]
+# Its own steps, from promptfoo's MCP server (src/commands/mcp/server.ts and tools/*.ts) and
+# this adapter's brief (brief.md: validate the config, run what the task asks, read the
+# results, write report.md), on your coding agent as this pack's host. promptfoo calls a model
+# only for a config's providers, graders and generators. No fixed number of turns.
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: server
+          kind: tool
+          label: promptfoo's server
+          note: Its 13 tools, 14 on Cloud
+          does: Starts promptfoo's MCP server over stdio on the pinned Node.
+    - id: decide
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following its brief
+          does: Decides which of promptfoo's tools to call next, from what it has learned so far.
+    - id: act
+      label: Test
+      steps:
+        - id: validate
+          kind: check
+          label: Validate config
+          note: validate_promptfoo_config
+          does: Checks a promptfooconfig.yaml against promptfoo's schema.
+        - id: evaluate
+          kind: tool
+          label: Evaluate
+          note: Evals, assertions, providers
+          does: >-
+            Runs an evaluation, a single assertion or a provider test, its providers and graders
+            reached through Haskap's proxy.
+        - id: generate
+          kind: tool
+          label: Generate
+          note: Datasets, tests, red team
+          when: When the task asks for test data or a red team.
+          when_tag: If asked
+          does: Generates a dataset, test cases or red-team probes, and runs a red team.
+        - id: results
+          kind: tool
+          label: Results and logs
+          note: Its database of evals
+          does: Lists its evaluations, reads one's details, and reads its logs.
+  loops:
+    - {id: turns, rows: [decide, act], label: Turns until it is done}
+  edges:
+    - {from: server, to: agent}
+    - {from: agent, to: [validate, evaluate, generate, results]}
+    - {from: validate, to: agent, back: true, label: "The result: its next turn"}
+    - {from: evaluate, to: agent, back: true, label: "The result: its next turn"}
+    - {from: generate, to: agent, back: true, label: "The result: its next turn"}
+    - {from: results, to: agent, back: true, label: "The result: its next turn"}
+    - {from: agent, to: end, label: When it writes report.md}

@@ -147,7 +147,7 @@ install:
 pack:
   # Claude Code first: it is the Claude plan's own client, and the plugin's own; Codex is the
   # ChatGPT plan's.
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   # Each runs the Python scripts the repository ships (its checks, ledgers and exports); each
   # command is checked first.
   skills:

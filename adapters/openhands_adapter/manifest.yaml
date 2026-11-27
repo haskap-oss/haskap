@@ -55,6 +55,16 @@ install:
       to: pylibs
       strip: 1
       only: [func_timeout-4.3.5/func_timeout, func_timeout-4.3.5/LICENSE]
+    # Its public skills (OpenHands/extensions, MIT, unmodified at commit 87bd17d7fdcf, by the
+    # sha256 of its source archive): the repository its SDK's load_public_skills clones, read
+    # from here instead (its own EXTENSIONS_PATH), for a task that asks for them
+    # ("public-skills: on").
+    - url: https://codeload.github.com/OpenHands/extensions/tar.gz/87bd17d7fdcfc25917a38dc055ea0d4837effd55
+      sha256: d875cc3d686cbfdef57612002ace3217048b0dba8511b6a6188a44fb97ffde48
+      size: 2902588
+      unpack: tar.gz
+      to: extensions
+      strip: 1
 entry_points:
   - id: solve
     summary: Makes the change the task asks for in the working copy.
@@ -63,10 +73,15 @@ entry_points:
       - {name: task, kind: task}
       # Files from the person's Library, read-only, outside the working copy
       # (harness.record.library_inputs; harness.entries.run binds them and names
-      # each in the task).
+      # each in the task). Optional task lines: "preset: gemini|gpt5|planning" (its other
+      # presets; default its default agent) and "tools: glob, grep, apply_patch, gemini,
+      # planning_file_editor, ask_oracle, tom" (its tools beyond its preset's; runner.TOOLS,
+      # and REFUSED_TOOLS for the three it is not given and why).
       - {name: library, kind: files, required: false}
     outputs:
       - {name: change, kind: files}
+      # Its plan, by its planning preset (or its planning_file_editor tool).
+      - {name: plan, kind: report, glob: PLAN.md, required: false}
     timeout_s: 3600
 models:
   protocol: litellm
@@ -86,6 +101,9 @@ sandbox:
   workspace: rw
   # Its browser tool's browser, in a jail of its own behind Haskap's relay.
   needs: [browser]
+  # OpenHands' own user folder (~/.openhands upstream, its OH_PERSISTENCE_DIR) for its Tom
+  # agent ("tools: tom"): its user model and the conversations it indexes, kept across runs.
+  home: true
 compute:
   local: true
   machine: true

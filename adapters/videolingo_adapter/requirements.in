@@ -6,16 +6,25 @@
 #   wheels spaCy publishes (16 languages: Italian's and Greek's are CC BY-NC-SA, not open
 #   source, and are left out), and Kokoro TTS (kokoro-onnx 0.6.1 with the versions its own
 #   entry is tested with) for the dubbing voice.
-#   Left out: its Streamlit page and installer (streamlit, streamlit-searchbox, InquirerPy,
-#   static-ffmpeg: FFmpeg is pinned in the manifest), yt-dlp (no download from video sites),
+#   And yt-dlp (its download from video sites: api.py's source URL, core/_1_ytdlp.py) with its
+#   default extras and Deno, which it runs for YouTube's JavaScript challenges; and its
+#   Streamlit page (st.py: streamlit, streamlit-searchbox), the "app" entry point.
+#   Left out: its installer (InquirerPy, static-ffmpeg: FFmpeg is pinned in the manifest),
 #   g2p-en (an optional fallback whose NLTK data it would download; its regex fallback is
-#   used), Demucs, WhisperX and the Apple-only MLX packages.
-#   Compiled with
-#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#   used), WhisperX (which its installer leaves out too) and the Apple-only MLX packages.
+#   Compiled for each platform it runs on, PLATFORM x86_64-manylinux_2_28 and
+#   aarch64-manylinux_2_28 in turn, with
+#   uv pip compile --python-version 3.12 --python-platform PLATFORM \
 #     --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-01 \
-#     --exclude-newer-package phonemizer=2026-11-15 requirements.in -o requirements.lock
+#     --exclude-newer-package phonemizer=2026-11-15 --overrides overrides.txt \
+#     requirements.in -o PLATFORM.lock
 #   so every package is at least two weeks older than the pin (phonemizer 3.6.0 as Kokoro
-#   TTS's entry pins it).
+#   TTS's entry pins it); then merged into one (Linux x86-64's lock exactly, the rest each with
+#   its platform's marker):
+#   python scripts/merge_locks.py -o requirements.lock linux-x64=x86_64-manylinux_2_28.lock \
+#     linux-arm64=aarch64-manylinux_2_28.lock
+#   On Linux arm64 Demucs' sphn, which publishes no aarch64 wheel, is kept out of the wheel lock
+#   (overrides.txt) and built from its source at install (sphn-builds.txt).
 # Used by: maintainers, when the pin moves.
 librosa>=0.11,<2
 numpy>=2.1,<3
@@ -37,13 +46,23 @@ budoux>=0.10,<0.11
 fonttools>=4.68,<5
 autocorrect-py>=2.14,<3
 edge-tts>=7.2.8,<8
+streamlit>=1.49.1,<2
+streamlit-searchbox>=0.1.24,<0.2
+# Its vocal separation (core/asr_backend/demucs_vl.py), which its installer adds by default:
+# before recognition when demucs: is on, and for the dubbing's background track always.
+demucs>=4.1.0,<5
 qwen-asr==0.0.6
 silero-vad>=6.2.3,<6.3
 transformers>=4.57.6,<5
 huggingface-hub>=0.36.2,<1
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
-torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
-torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+# PyTorch 2.8.0 as the PyTorch project's own CPU-only builds, for x86-64 and for arm64 (its
+# arm64 torchaudio and torchvision builds are the CPU-only ones without the +cpu name).
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.8.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.23.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
 syllables>=1.1.5,<2
 pypinyin>=0.55,<1
 xmltodict>=1.0.4,<2
@@ -68,3 +87,4 @@ fi_core_news_md @ https://github.com/explosion/spacy-models/releases/download/fi
 pl_core_news_md @ https://github.com/explosion/spacy-models/releases/download/pl_core_news_md-3.8.0/pl_core_news_md-3.8.0-py3-none-any.whl
 ro_core_news_md @ https://github.com/explosion/spacy-models/releases/download/ro_core_news_md-3.8.0/ro_core_news_md-3.8.0-py3-none-any.whl
 mk_core_news_md @ https://github.com/explosion/spacy-models/releases/download/mk_core_news_md-3.8.0/mk_core_news_md-3.8.0-py3-none-any.whl
+yt-dlp[default,deno]==2026.10.26

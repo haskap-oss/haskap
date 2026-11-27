@@ -1,0 +1,4 @@
+# adapters/godogen_adapter/envs/assets-sfx-overrides.txt
+# Purpose: stable-audio-3, published only as its commit's source, kept out of the wheel lock and built from its archive instead (assets-sfx.builds).
+# Used by: maintainers, when a pin moves.
+stable-audio-3 ; sys_platform == "never"

@@ -984,7 +984,9 @@ function catalogWorkflow(body, e){
   if (need.length || opt.length || billed.length) {
     const dd = catalogFact(dl, 'Accounts', ''); dd.dataset.part = 'catalog-accounts';
     if (need.length) dd.append(el('div', null, 'Needs your ' + need.map(a => a.name).join(', ') + '.'));
-    if (opt.length) { const o = el('div', null, 'Optional: ' + opt.map(a => a.name).join(', ')); o.dataset.part = 'catalog-accounts-optional'; dd.append(o); }
+    // (Up to four names, else the first three and how many more.)
+    const optNames = opt.map(a => a.name);
+    if (opt.length) { const o = el('div', null, 'Optional: ' + (optNames.length <= 4 ? optNames.join(', ') : optNames.slice(0, 3).join(', ') + ' and ' + (optNames.length - 3) + ' more')); o.dataset.part = 'catalog-accounts-optional'; dd.append(o); }
     if (billed.length) { const b = el('p', 'cat-risk-about', billed.join(', ') + ': billed to your account, outside your spending limit.'); b.dataset.part = 'catalog-accounts-billed'; dd.append(b); }
   }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';

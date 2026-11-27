@@ -1,0 +1,13 @@
+# adapters/docling_adapter/build-requirements.in
+# Purpose: The build requirements of the package its environment builds from source with
+#   setuptools (source-builds.txt: openai-whisper), installed only into the copy of its
+#   environment the build runs in (install.source_build_requirements), compiled into
+#   build-requirements.lock:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-06 \
+#       build-requirements.in -o build-requirements.lock
+#   The same lock on Linux arm64: compiled with --python-platform aarch64-manylinux_2_28 it gives
+#   these versions and hashes exactly.
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel

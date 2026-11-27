@@ -10,12 +10,16 @@
 #   key; Haskap's grant guard keeps it from every program it starts and its own process
 #   non-dumpable, so no command can read it), its iterations bounded, and every command its terminal runs checked first by
 #   Haskap's safety check through the SDK's documented PreToolUse hook (Claude Code's hook
-#   contract: exit 2 blocks), run with the system Python. Nothing of OpenHands is changed.
+#   contract: exit 2 blocks), run with the system Python. Its other presets (gemini, gpt5,
+#   planning: HASKAP_OH_PRESET) and the tools the task adds (HASKAP_OH_TOOLS), as its SDK
+#   wires them: its Oracle the run's model in its LLM registry, its plan at HASKAP_OH_PLAN.
+#   Nothing of OpenHands is changed.
 # Used by: adapters/openhands_adapter/runner.py (run inside the entry's jail with its own
 #   Python: python haskap_openhands.py TASK_FILE).
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -36,6 +40,34 @@ from pydantic import SecretStr
 
 # The variable the run's grant token is given in (adapters/openhands_adapter/runner.py).
 TOKEN_ENV = "HASKAP_OH_TOKEN"
+# The module that registers each tool a task may add (adapters/openhands_adapter/runner.py
+# TOOLS), by its registered name.
+TOOL_MODULES = {
+    "terminal": "openhands.tools.terminal", "file_editor": "openhands.tools.file_editor",
+    "task_tracker": "openhands.tools.task_tracker", "glob": "openhands.tools.glob",
+    "grep": "openhands.tools.grep", "apply_patch": "openhands.tools.apply_patch",
+    "read_file": "openhands.tools.gemini", "write_file": "openhands.tools.gemini",
+    "edit": "openhands.tools.gemini", "list_directory": "openhands.tools.gemini",
+    "planning_file_editor": "openhands.tools.planning_file_editor",
+    "ask_oracle": "openhands.tools.ask_oracle", "tom_consult": "openhands.tools.tom_consult",
+    "sleeptime_compute": "openhands.tools.tom_consult"}
+
+
+# Returns: The agent of its preset ``name`` (openhands.tools.preset), on ``llm``.
+def preset_agent(name: str, llm, cli_mode: bool):
+    if name == "gemini":
+        from openhands.tools.preset.gemini import get_gemini_agent
+
+        return get_gemini_agent(llm=llm, cli_mode=cli_mode)
+    if name == "gpt5":
+        from openhands.tools.preset.gpt5 import get_gpt5_agent
+
+        return get_gpt5_agent(llm=llm, cli_mode=cli_mode)
+    if name == "planning":
+        from openhands.tools.preset.planning import get_planning_agent
+
+        return get_planning_agent(llm=llm)
+    return get_default_agent(llm=llm, cli_mode=cli_mode)
 
 
 def main(argv: list[str]) -> int:
@@ -47,8 +79,50 @@ def main(argv: list[str]) -> int:
               base_url=os.environ["HASKAP_OH_BASE_URL"],
               api_key=SecretStr(token), num_retries=2)
     cdp = os.environ.get("HASKAP_BROWSER_CDP", "")
-    # Its CLI mode (no browser) only where the run has no browser of Haskap's.
-    agent = get_default_agent(llm=llm, cli_mode=not cdp)
+    # Its preset (its default agent unless the task names another), in its CLI mode (no
+    # browser) only where the run has no browser of Haskap's.
+    agent = preset_agent(os.environ.get("HASKAP_OH_PRESET") or "default", llm, cli_mode=not cdp)
+    from openhands.sdk.context.agent_context import AgentContext
+
+    update: dict = {
+        # The project's own skills (.openhands/skills, AGENTS.md) and its memory, as its CLI
+        # loads them.
+        "agent_context": AgentContext(
+            load_project_skills=True, load_memory=True,
+            # Its public skills, as the task asks: read from the pinned copy EXTENSIONS_PATH
+            # names, by the marketplace it names (all of them for "all").
+            **({"load_public_skills": True,
+                **({"marketplace_path": None if os.environ["HASKAP_OH_MARKETPLACE"] == "all"
+                    else f"marketplaces/{os.environ['HASKAP_OH_MARKETPLACE']}.json"}
+                   if os.environ.get("HASKAP_OH_MARKETPLACE") else {})}
+               if os.environ.get("HASKAP_OH_PUBLIC_SKILLS") == "1" else {})),
+    }
+    tools = list(agent.tools)
+    if os.environ.get("HASKAP_OH_SUBAGENTS") == "1":
+        # Its sub-agents (its task tool set and built-in agents), as the task asks.
+        from openhands.tools.task import TaskToolSet
+
+        tools.append(Tool(name=TaskToolSet.name))
+    # The tools the task adds to its preset's, each registered by importing its own module.
+    import importlib
+
+    for name in json.loads(os.environ.get("HASKAP_OH_TOOLS") or "[]"):
+        importlib.import_module(TOOL_MODULES[name])
+        if not any(t.name == name for t in tools):
+            tools.append(Tool(name=name))
+    plan = os.environ.get("HASKAP_OH_PLAN")
+    if plan:
+        # Its planning file editor's plan (its plan_path): the run's report.
+        tools = [Tool(name=t.name, params={**t.params, "plan_path": plan})
+                 if t.name == "planning_file_editor" else t for t in tools]
+    update["tools"] = tools
+    servers = json.loads(os.environ.get("HASKAP_OH_MCP") or "{}")
+    if servers:
+        # Haskap's own MCP servers (its web tools, its ask tool).
+        from openhands.sdk.mcp.config import MCPServer
+
+        update["mcp_config"] = {name: MCPServer.model_validate(x) for name, x in servers.items()}
+    agent = agent.model_copy(update=update)
     if cdp:
         from openhands.tools.browser_use import BrowserToolSet
 
@@ -65,6 +139,15 @@ def main(argv: list[str]) -> int:
         agent=agent, workspace=os.getcwd(), hook_config=hooks,
         persistence_dir=os.environ.get("HASKAP_OH_STATE"),
         max_iteration_per_run=int(os.environ.get("HASKAP_OH_MAX_ITERATIONS", "60")))
+    if "ask_oracle" in json.loads(os.environ.get("HASKAP_OH_TOOLS") or "[]"):
+        # Its Oracle: the LLM profile named "oracle" its tool resolves through the
+        # conversation's LLM registry, given there as the run's model at the proxy, held in
+        # this process (no profile file is written, so no command can read its key).
+        from openhands.tools.ask_oracle.definition import ORACLE_PROFILE_NAME
+        from openhands.tools.ask_oracle.impl import ORACLE_USAGE_PREFIX
+
+        conversation.llm_registry.add(llm.model_copy(update={
+            "usage_id": f"{ORACLE_USAGE_PREFIX}:{ORACLE_PROFILE_NAME}"}))
     conversation.send_message(task)
     conversation.run()
     print("OpenHands finished its task.")

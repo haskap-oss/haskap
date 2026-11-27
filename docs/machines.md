@@ -64,10 +64,47 @@ no agent or X forwarding, and ends when Haskap does.
 * **Its sandbox:** inside the instance, the step runs as the unprivileged `haskap` user in the
   same bubblewrap sandbox, built by the same code as here, with its pinned trees shipped and
   checked by digest, the command check at the kernel, and a display of its own when it needs one.
+* **What an entry needs there:** Gas City needs git (in haskap-base) and memory for its 8 GB
+  scope; its tmux, jq and lsof are the machine's own when it has all three, else its pinned
+  Debian 13 builds (glibc 2.39 or later), shipped with the run.
+* **Claude Code on the Claude plan:** real Claude Code runs there holding only the run's grant;
+  its requests come home through the tunnel to Haskap's proxy, which accepts only Claude Code's
+  own Messages API requests and sends each with your Claude sign-in. The sign-in never leaves
+  this computer.
 * **Its way out:** each socket it needs (Haskap's model proxy or allow-list gate, the command
   check, a browser's relay) is an Incus proxy device in the instance whose other end is this PC's
   own socket, through an SSH reverse tunnel. Every model request is admitted and charged here; the
   machine holds only the run's grant.
+* **Its live preview:** an entry's live preview (a page it serves inside its sandbox, such as
+  ZAP's API page or its GUI) opens from the run's page as it does for a run on this PC: Open
+  live preview serves it on the same port of this computer, only to the browser that opened it
+  from Haskap. The sandbox's bridge on the machine keeps a few connections open home through the
+  same tunnel, and each connection from your browser is joined to one of them and to that port
+  inside the sandbox there; the ports listening there are listed on the run's page as they are
+  here. A port Haskap uses itself, or one the entry's adapter excludes, is never listed or
+  reached. A port an entry exposes to this computer (ZAP's proxy) is carried the same way.
+* **Its accounts' keys:** never sent to the machine. Its sandbox there holds a placeholder for
+  each key, a random value of the key's own shape for this run only (a key file or a JSON key: a
+  file of the same shape, a private key in it made for the run). Its requests to that account's
+  own service go home through the same tunnel, where Haskap stands in for the service (a
+  certificate of an authority made for the run, trusted only in that sandbox and its
+  containers), puts the real key where the service takes it, signs again a request the sandbox
+  signed with the placeholder (AWS, Tencent Cloud, Azure Storage's shared key, a JWT or an Entra
+  app's certificate assertion; a large upload as it streams), and sends it on through the run's
+  way out to the real service, its certificate checked here. An AWS presigned link the run
+  writes for you (in its answer or a file) is signed again with the real key when its files come
+  back to this computer, good for the same request and time the run made it for. A link signed over headers whose values nothing
+  the run wrote gives cannot be signed again; the run's outcome says so, naming its host and
+  those headers. Mail (IMAP, SMTP), IRC and databases
+  (PostgreSQL, MySQL, MariaDB) are stood in for by their own protocols: the server gets the real
+  password from here. Each request is recorded. A key nothing on the machine could use without
+  holding it (a key file's password, an offline licence) is not given there, and the run says so.
+  A machine needs nftables (`nft`) for entries whose network is transparent.
+* **Programs you installed yourself** (Unity editors, Unreal Engine) are used on a machine from
+  the same path there: install them on the machine at the folder you named in the entry's
+  Setup. Haskap checks that folder there and gives it read-only to the run.
+* **Another machine's programs** (Google's x86-64 Android SDK on arm64) run on a machine through
+  the installation's pinned emulator; that machine needs Linux 6.7 or later.
 * **Its results:** packed in the instance with a fingerprint for the archive and each file,
   pulled with Incus's file pull, and kept only when every fingerprint matches. Its outputs are
   then checked here as always.

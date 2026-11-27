@@ -679,7 +679,7 @@ def test_a_result_at_a_private_address_is_not_read(tmp_path, monkeypatch):
 def test_its_manifest_declares_the_quick_answer():
     m = registry.load_one(ENTRY).manifest
     point = next(p for p in m.entry_points if p.id == "quick")
-    assert [(i.name, i.required) for i in point.inputs] == [("task", True)]
+    assert [(i.name, i.required) for i in point.inputs] == [("task", True), ("library", False)]
     assert [(o.name, o.kind) for o in point.outputs] == [("answer", "report"),
                                                         ("sources", "data")]
     assert "quick" in m.graph.entry_points and m.entry_points[0].id == "research"

@@ -59,9 +59,18 @@
 #   terminal, is not among its allowed tools.
 #   Project notes from Haskap's memory (the "notes" input) are a CLAUDE.md in its scratch,
 #   given by --append-system-prompt-file; the working copy and its own CLAUDE.md are untouched.
+#   The working copy's own Claude Code configuration, which no setting sources withhold (its
+#   .claude/settings.json and settings.local.json, .mcp.json, CLAUDE.md files, agents, commands
+#   and skills), is given through Haskap's controls (_project, adapters/_shared/claude_project
+#   .py): its hooks by Haskap's checked shell, its permissions and other settings but Haskap's
+#   controls, its MCP servers through Haskap's checked server (approved as Claude Code approves
+#   them headless), its CLAUDE.md files read by it as a project's, its agents by --agents, its
+#   commands and skills as the plugin "project"; its files read-only, what is not given named in
+#   the run's outcome.
 #   Files from the person's Library (the "library" input) are a folder outside the working
-#   copy, bound read-only and named in its task by harness.entries.run; --add-dir lets it open
-#   them.
+#   copy, bound read-only and named in its task by harness.entries.run; its settings'
+#   permissions.additionalDirectories let it open them (not --add-dir, which would have it read
+#   a CLAUDE.md there as the project's: _library_settings).
 #   A person's saved agent doing a turn (ctx.capabilities: harness.host.saved_agents) is given
 #   only the built-in tools its capabilities name (narrowed, BY_CAPABILITY), the others refused
 #   by name; its words and skills come as the notes file above, and its last message is kept as
@@ -113,6 +122,11 @@ NOTES = "haskap-notes"
 # Code reads ANTHROPIC_AUTH_TOKEN before ANTHROPIC_API_KEY, with ANTHROPIC_BASE_URL, so a skill
 # pack's tools keep ANTHROPIC_API_KEY for their own grant.
 OWN_KEY = "ANTHROPIC_AUTH_TOKEN"
+# The variable its own grant is in on the Claude plan on a machine: Claude Code's documented
+# OAuth token (CLAUDE_CODE_OAUTH_TOKEN), so it sends each request as it does on a Claude sign-in
+# (its OAuth beta, its own headers), to Haskap's proxy, which relays it with the plan's sign-in
+# (harness.subscription.claude_relay).
+RELAY_KEY = "CLAUDE_CODE_OAUTH_TOKEN"
 # What its own client reads that a pack's tool route may set (_Runner.client_env).
 CLIENT_ENV = ("ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN")
 # Haskap's command prefix for its shell (CLAUDE_CODE_SHELL_PREFIX), in the injail folder.
@@ -131,6 +145,18 @@ BY_CAPABILITY = {"read_files": ("Read", "Glob", "Grep", "LS"),
                  "run_commands": ("Bash",), "run_tests": ("Bash",)}
 # Where a saved agent's last message is kept, in its outputs folder: its answer, handed on.
 ANSWER = "answer.md"
+# In its scratch: the working copy's own agents (--agents), the plugin naming its commands and
+# skills, and what of its own Claude Code configuration is not given (_project).
+PROJECT_AGENTS = "project-agents.json"
+PROJECT_PLUGIN = "project-plugin"
+NOT_GIVEN = "project-claude-not-given.json"
+PROJECT_MCP_LOG = "project-mcp.jsonl"
+# The folder in its scratch whose CLAUDE.md imports the working copy's CLAUDE.local.md
+# (claude_project.local_md_stub).
+PROJECT_LOCAL_MD = "project-local-md"
+# The input naming a launch made for an orchestrator (adapters/_shared/host_agents.py), which
+# gives the working copy's own configuration itself, after the orchestrator's.
+HOSTED = "hosted"
 
 
 # Returns: (the built-in tools a saved agent with ``capabilities`` is allowed, of ``tools``; the
@@ -188,7 +214,7 @@ class _Runner:
         settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
             {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT}]}],
             **_meter_hooks(shared)},
-            "disableSkillShellExecution": True}
+            "disableSkillShellExecution": True, **_library_settings(ctx)}
         stream = ctx.scratch / STREAM
         tools, pack_args, pack_ro, denied, made = TOOLS, [], (), DENIED, None
         if ctx.skills:
@@ -249,8 +275,7 @@ class _Runner:
                  *mcp_args[:2], "--strict-mcp-config", "--permission-mode", "dontAsk",
                  "--allowedTools", ",".join(tools), "--disallowedTools", ",".join(denied),
                  *(["--max-turns", str(bound)] if (bound := request_bound(ctx)) else []),
-                 *pack_args, *_notes_args(ctx),
-                 *_library_args(ctx)]
+                 *pack_args, *_notes_args(ctx)]
         # Its stream (every message with its usage) kept whole in its scratch for
         # ``interpret``: a shell started as `exec`, the arguments passed as arguments.
         if plan:
@@ -303,7 +328,18 @@ class _Runner:
                                       "ANTHROPIC_DEFAULT_SONNET_MODEL",
                                       "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare))
         rw = [ctx.workspace, ctx.outputs_dir, ctx.scratch]
-        if plan:
+        if plan and getattr(ctx, "compute", "local") == "machine":
+            # On a machine its own sign-in stays on this computer: it reaches Haskap's proxy here
+            # (through the machine's tunnel) holding only the run's grant as its OAuth token, so
+            # it makes its requests exactly as on a Claude sign-in, and the proxy sends each,
+            # checked to be in its own shape, with the plan's sign-in (harness.subscription
+            # .claude_relay). Its configuration folder is its scratch's, empty of any sign-in.
+            env["CLAUDE_CONFIG_DIR"] = str(ctx.scratch / "config")
+            (ctx.scratch / "config").mkdir(parents=True, exist_ok=True)
+            env.update({"ANTHROPIC_BASE_URL": f"http://127.0.0.1:{ctx.proxy_port}",
+                        RELAY_KEY: ctx.proxy_token,
+                        "HASKAP_CLIENT_ONLY": f"{OWN_KEY},{RELAY_KEY}"})
+        elif plan:
             config = cc.config_dir()
             env["CLAUDE_CONFIG_DIR"] = str(config)
             out = f"http://127.0.0.1:{ctx.proxy_port}"
@@ -333,6 +369,14 @@ class _Runner:
                 window = model_env.context_window(ctx)
                 if window:
                     env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = str(window)
+        # The working copy's own Claude Code project configuration (its settings, MCP servers,
+        # instructions, agents, commands and skills), which no setting sources withhold, given
+        # through Haskap's controls (adapters/_shared/claude_project.py), its files read-only.
+        inner, own_project = _project(ctx, inner, env, shared, bare)
+        if plan:
+            argv = [*argv[:argv.index("--") + 1], *inner]
+        else:
+            argv = [*argv[:4], *inner]
         # The plugin folder naming the skills offered is read-only to it, so it cannot add a
         # skill (or a hook, a command, an agent) to it while it runs.
         # On a Mac the pinned Claude Code is Haskap's own copy under the person's home
@@ -343,8 +387,11 @@ class _Runner:
                           ro=(ctx.install_dir, shared, *own, *pack_ro), rw=tuple(rw),
                           sealed=((ctx.scratch / PACK_PLUGIN,
                                    *((ctx.scratch / PACK_PLUGINS,) if made is not None else ()))
-                                  if ctx.skills else ()),
-                          meter_bound=request_bound(ctx) or request_limit.NO_LIMIT)
+                                  if ctx.skills else ()) + own_project["sealed"],
+                          meter_bound=request_bound(ctx) or request_limit.NO_LIMIT,
+                          exec_check_marked=own_project["marked"],
+                          # Its project's own MCP servers' hosts (_project_hosts).
+                          hosts=own_project["hosts"])
 
     def interpret(self, ctx, returncode, outputs, problems):
         result = _result(ctx.scratch / STREAM)
@@ -361,11 +408,12 @@ class _Runner:
             " (stop_reason: refusal)" if result.get("stop_reason") == "refusal" else "")
         if returncode == 0 and not problems and result and not result.get("is_error"):
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"Claude Code finished its task{said}.{tail}")
+                           detail=f"Claude Code finished its task{said}.{_not_given(ctx)}"
+                                  + tail)
         why = str(result.get("subtype") or result.get("result") or "")[:500]
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"Claude Code exited with status {returncode}{said}"
-                              + (f": {why}" if why else "."))
+                              + (f": {why}" if why else ".") + _not_given(ctx))
 
 
 # Returns: The hooks of Haskap's meter on its requests and its sub-agents'
@@ -396,16 +444,25 @@ def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
     pack = registry.get(ctx.pack) if ctx.pack else None
     servers = {**(packs.mcp_servers(pack) if pack is not None else {}),
                **web_tool.servers(ctx), **ask_tool.servers(ctx)}
-    if not servers:
+    # The pack's remote MCP servers on the person's connected accounts: the token in the
+    # header Claude Code fills from its own environment (${VAR}), never written here.
+    remote = packs.remote_mcp_servers(pack) if pack is not None else {}
+    if not servers and not remote:
         return [], {}
     config = ctx.scratch / "pack-mcp.json"
-    # Each server's environment with its own grant's variable emptied (OWN_KEY): whatever
+    # Each server's environment with its grant's variables emptied (OWN_KEY, RELAY_KEY): whatever
     # Claude Code passes a server of its own environment, no server holds the grant token.
     config.write_text(json.dumps({"mcpServers": {
-        name: {"type": "stdio", "command": s["command"], "args": s["args"],
-               "env": {**s["env"], OWN_KEY: ""}}
-        for name, s in servers.items()}}), encoding="utf-8")
+        **{name: {"type": "stdio", "command": s["command"], "args": s["args"],
+                  "env": {**s["env"], OWN_KEY: "", RELAY_KEY: ""}}
+           for name, s in servers.items()},
+        **{name: {"type": "http", "url": r["url"], **({"headers": {
+            r["header"]: (r["scheme"] + " " if r["scheme"] else "") + "${" + r["token_env"] + "}"}}
+            if r["token_env"] else {})}
+           for name, r in remote.items()}}}), encoding="utf-8")
     allowed = [f"mcp__{name}__{t}" for name, s in servers.items() for t in s["tools"]]
+    # Every tool of a remote server (its own, which the service decides).
+    allowed += [f"mcp__{name}" for name in remote]
     code = {f"mcp__{name}__{t}": arg for name, s in servers.items()
             for t, arg in s["code_tools"].items()}
     if code:
@@ -416,6 +473,172 @@ def _mcp(ctx, settings: dict, hook: str) -> tuple[list[str], dict[str, str]]:
 
 # Its earlier name (a pack's servers alone), kept for the tests that call it so.
 _pack_mcp = _mcp
+
+
+# Returns: (its command ``inner`` with the working copy's own Claude Code project configuration
+#   given through Haskap's controls (adapters/_shared/claude_project.py), ``env`` updated for it;
+#   {"sealed": the project files and Haskap's folders for them, kept read-only for the run,
+#   "marked": whether a project MCP server may start, so its programs are checked at exec}).
+#   Its settings into its --settings (hooks by Haskap's checked shell, permissions, other
+#   settings); its .mcp.json servers, approved as Claude Code approves them headless (every
+#   one its settings do not disable), each started by Haskap's checked server
+#   (injail/claude_project_mcp.py, which then becomes its command); its CLAUDE.md files read
+#   by it as a project's (--add-dir of its working folder,
+#   CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD), its CLAUDE.local.md by a folder of Haskap's
+#   whose CLAUDE.md imports it (PROJECT_LOCAL_MD); its agents by --agents; its commands and
+#   skills as the plugin "project" (but on a skill pack's run, whose skills are its only ones).
+#   What is not given is written to NOT_GIVEN in its scratch, for the run's outcome.
+def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str
+             ) -> tuple[list[str], dict]:
+    from adapters._shared import claude_project, host_agents
+    from adapters._shared.injail import claude_project_mcp
+
+    if ctx.inputs.get(HOSTED):
+        # Hosted for an orchestrator: host_agents gives it, after the orchestrator's own.
+        return inner, {"sealed": (), "marked": False, "hosts": ()}
+    project = claude_project.read(ctx.workspace)
+    said = list(project.withheld)
+    sealed: tuple[Path, ...] = ()
+    marked = False
+    hosts: tuple[str, ...] = ()
+    # Its CLAUDE.md, .claude/CLAUDE.md, .claude/rules and their imports, read by Claude Code
+    # itself, as "project instructions": the pinned binary reads an added folder's with no
+    # setting sources when this is set.
+    env["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = "1"
+    inner = [*inner, f"--add-dir={ctx.workspace}"]
+    if project.local_md is not None:
+        # Its CLAUDE.local.md (a local setting source's, which would run its local settings'
+        # hooks unchecked): imported by the CLAUDE.md of a folder of Haskap's given beside it,
+        # so Claude Code reads it itself, after the project's own, read-only.
+        stub = claude_project.local_md_stub(str(project.local_md),
+                                            str(ctx.scratch / PROJECT_LOCAL_MD))
+        if stub is None:
+            said.append("its CLAUDE.local.md (its folder's path has a character an import "
+                        "cannot name)")
+        else:
+            sealed += (ctx.scratch / PROJECT_LOCAL_MD,)
+            inner = [*inner, f"--add-dir={stub}"]
+    shell = None
+    if project.settings or (ctx.workspace / claude_project.MCP_JSON).is_file() \
+            or project.agent_hooks or project.hooked:
+        shell = host_agents.write_checked_shell(ctx.scratch / "project-shell")
+        sealed += (shell.parent,)
+    if project.settings or (ctx.workspace / claude_project.MCP_JSON).is_file():
+        at = {k: inner.index(k) + 1 for k in ("--settings", "--allowedTools",
+                                              "--disallowedTools")}
+        flags = tuple(x for k, i in at.items() for x in (k, inner[i]))
+        flags, approvals, left = claude_project.with_project(flags, env, project, shell)
+        said += left
+        inner[at["--settings"]] = flags[1]
+        if (ctx.workspace / claude_project.MCP_JSON).is_file():
+            # Headless, Claude Code approves every .mcp.json server its settings do not
+            # disable (its non_interactive approval): the same here, each server through
+            # Haskap's checked server, its programs checked at exec.
+            server = host_agents.write_checked_server(ctx.scratch / "project-server")
+            sealed += (server.parent,)
+            given = json.loads(flags[1]).get("env") or {}
+            # Its servers by https off this computer: their hosts opened by the run's way out
+            # for this run alone, each connection recorded (LaunchPlan.hosts), and reached
+            # through it (HTTPS_PROXY: its MCP client honours the proxy variables).
+            hosts, left = _project_hosts(ctx, approvals["disabled"], given)
+            said += left
+            if hosts:
+                way = f"http://127.0.0.1:{ctx.proxy_port}"
+                for k in ("HTTPS_PROXY", "https_proxy"):
+                    env.setdefault(k, way)
+                for k in ("NO_PROXY", "no_proxy"):
+                    env.setdefault(k, "127.0.0.1,localhost")
+            spec = {"all": True, "enabled": approvals["enabled"],
+                    "disabled": approvals["disabled"], "server": str(server),
+                    "risk_socket": ctx.risk_socket or "", "env": given,
+                    "log": str(ctx.scratch / PROJECT_MCP_LOG),
+                    "whose": "the project's settings", "hosts": hosts,
+                    # (A server's headersHelper by Haskap's checked shell.)
+                    "shell": str(shell)}
+            inner = ["/usr/bin/python3", "-I", str(shared / "claude_project_mcp.py"),
+                     json.dumps(spec), "--", *inner, claude_project_mcp.MARK]
+            marked = True
+    if project.agents:
+        # (Its agents' frontmatter hooks as its settings' are: by Haskap's checked shell.)
+        agents, left = claude_project.agent_hooks(project, shell, _session_tools(inner))
+        said += left
+        path = ctx.scratch / PROJECT_AGENTS
+        path.write_text(json.dumps(agents), encoding="utf-8")
+        sealed += (path,)
+        inner += ["--agents", str(path)]
+    if (project.skills or project.commands is not None) and ctx.skills:
+        said.append("its commands and skills (a skill pack's are its run's only skills)")
+    elif project.skills or project.commands is not None:
+        i = inner.index("--allowedTools") + 1
+        if "Skill" not in inner[i].split(","):
+            inner[i] = f"{inner[i]},Skill"
+        # (A command's or skill's frontmatter hooks as its settings' are: a copy of its file.)
+        plugin, left = claude_project.write_plugin(project, ctx.scratch / PROJECT_PLUGIN,
+                                                   shell, _session_tools(inner))
+        said += left
+        sealed += (plugin,)
+        inner += ["--plugin-dir", str(plugin)]
+        said.append("its commands and skills under the plugin name \"project\" "
+                    "(\"/project:<name>\": Claude Code names a plugin's so)")
+        j = inner.index("--disallowedTools") + 1
+        if project.asks and "AskUserQuestion" not in inner[j].split(","):
+            # Its question tool needs a terminal: refused, so no command's allowed-tools brings
+            # it back (Haskap's own ask tool asks the person).
+            inner[j] = f"{inner[j]},AskUserQuestion"
+        if project.names_model:
+            env.update(dict.fromkeys(("ANTHROPIC_DEFAULT_HAIKU_MODEL",
+                                      "ANTHROPIC_DEFAULT_SONNET_MODEL",
+                                      "ANTHROPIC_DEFAULT_OPUS_MODEL"), bare))
+    sealed += tuple(project.sealed)
+    (ctx.scratch / NOT_GIVEN).write_text(json.dumps(said), encoding="utf-8")
+    return inner, {"sealed": tuple(dict.fromkeys(sealed)), "marked": marked, "hosts": hosts}
+
+
+# Returns: (the hosts of the working copy's own .mcp.json servers by https off this computer
+#   (injail/claude_project_mcp.url_hosts: port 443, not disabled, a ${VAR} reference given
+#   only from its own settings' env, ``env``, so no variable of the session's, its grant among
+#   them, can name a host), each a host the run's way out may open for this run (never a model
+#   provider's, at most MAX_HOSTS with its manifest's own); those it may not, each said).
+def _project_hosts(ctx, disabled, env: dict) -> tuple[tuple[str, ...], list[str]]:
+    from adapters._shared import claude_project
+    from adapters._shared.injail import claude_project_mcp
+    from harness.entries.manifest import MAX_HOSTS, MODEL_HOSTS
+
+    found = [h for h in claude_project_mcp.url_hosts(ctx.workspace / claude_project.MCP_JSON,
+                                                     disabled, env)
+             if not (ctx.proxy_token and ctx.proxy_token in h)]
+    room = MAX_HOSTS - len(ctx.entry.manifest.network.hosts)
+    kept = [h for h in found if h not in MODEL_HOSTS][:max(room, 0)]
+    said = [f"its MCP servers at {h} (" + ("a model provider's host, which only Haskap's "
+            "proxy reaches" if h in MODEL_HOSTS else f"more than {MAX_HOSTS} hosts") + ")"
+            for h in found if h not in kept]
+    return tuple(kept), said
+
+
+# Returns: The tools its command ``inner`` lets it use (its --allowedTools less its
+#   --disallowedTools), which a project hook's answer may allow (injail/claude_project_hook.py).
+def _session_tools(inner: list[str]) -> set[str]:
+    from adapters._shared.injail import claude_settings
+
+    return claude_settings._claude_tools(inner)
+
+
+# Returns: " Not given of the working copy's own Claude Code configuration: ..." naming what
+#   _project did not give, or "".
+def _not_given(ctx) -> str:
+    try:
+        said = json.loads((ctx.scratch / NOT_GIVEN).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    # And the project MCP servers its helper did not start (injail/claude_project_mcp.py's log).
+    try:
+        for line in (ctx.scratch / PROJECT_MCP_LOG).read_text(encoding="utf-8").splitlines():
+            said += [f"its MCP server {s}" for s in json.loads(line).get("not_given") or []
+                     if f"its MCP server {s}" not in said]
+    except (OSError, ValueError, AttributeError):
+        pass
+    return (" Not given of the working copy's own Claude Code configuration: "
+            + "; ".join(said) + ".") if said else ""
 
 
 # Returns: The longest one MCP tool call may take, in milliseconds: as long as a question to
@@ -431,12 +654,18 @@ def _ask_timeout_ms() -> int:
 #   folder of its scratch, never the working copy, and added to its system prompt by its
 #   documented flag, so the person's own CLAUDE.md is neither read differently nor changed;
 #   [] for a run with none.
-# Returns: The arguments that let it read the files from the person's Library it is given
-#   (its "library" input: a folder outside its working copy, which harness.entries.run binds
-#   read-only and names in its task): --add-dir, so its own permissions let it open them.
-def _library_args(ctx) -> list[str]:
+# Returns: The settings that let it read the files from the person's Library it is given (its
+#   "library" input: a folder outside its working copy, which harness.entries.run binds
+#   read-only and names in its task): the folder as one of its permissions'
+#   additionalDirectories (a working folder of its own, as --add-dir would make it), not by
+#   --add-dir, whose folders the pinned 2.1.328 also reads CLAUDE.md files from when
+#   CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD is set (the working copy's own instructions,
+#   _project), which it would not read from a folder the person opened beside it; {} for a
+#   run with none.
+def _library_settings(ctx) -> dict:
     folder = ctx.inputs.get("library")
-    return ["--add-dir", str(folder)] if folder is not None else []
+    return {"permissions": {"additionalDirectories": [str(folder)]}} if folder is not None \
+        else {}
 
 
 def _notes_args(ctx) -> list[str]:

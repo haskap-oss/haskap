@@ -4,8 +4,8 @@
 # catalog_upstream/scientific-skills, are offered read-only to a host agent entry, which does the
 # work under the host's adapter and Haskap's controls.
 #
-# Imported whole (scripts/upstream_import.py, 2026-11-20): all 177 of its skills and the
-# licence, 155 of them offered. generate-image, infographics and research-lookup ask OpenRouter
+# Imported whole (scripts/upstream_import.py, 2026-11-20): all 174 of its skills with a free
+# licence (three more are entries of their own, below), every one offered. generate-image, infographics and research-lookup ask OpenRouter
 # themselves (openrouter.ai written into their scripts): Haskap stands in for openrouter.ai in
 # the host's jail and gives OPENROUTER_API_KEY as a grant token of the run (pack.intercept,
 # pack.tool_routes), so their requests go through its proxy on the run's OpenRouter connection,
@@ -40,23 +40,46 @@
 # timesfm-forecasting (its checkpoints pinned by sha256 and installed) and matlab (its Python
 # tools and code; MATLAB itself is the person's own, proprietary and licensed per person, and
 # GNU Octave is not installed).
-# Kept but not offered (22), each for its reason:
-# * pathml: python-javabridge (only source) builds against a JDK, which is not pinned here.
-# * pufferlib: its build downloads raylib from GitHub while it builds, which the install's jail
-#   (no network) does not allow.
-# * tiledbvcf: TileDB-VCF is not published on PyPI.
-# * mageck, qiime2-amplicon: conda only.
-# * nextflow, pacsomatic: Nextflow (Java) with pipelines fetched at run time and containers.
-# * cellprofiler, relion: desktop and HPC applications Haskap does not install.
-# * autoskill: it watches the person's screen through Screenpipe, a desktop recorder.
-# * open-notebook: a server with its own database (SurrealDB) and web app.
-# * pi-agent: another coding agent (pi) with its own provider sign-ins.
-# * latchbio-integration, paperzilla: their own command-line tools (latch with Docker for its
-#   images; pz from its own installer) are not installed.
-# * ginkgo-cloud-lab, fictiv: they work through the vendor's logged-in web app.
-# * bgpt-paper-search: a remote MCP server of its own, which a pack does not give its host.
-# * omero-integration: omero-py needs zeroc-ice 3.6, which has no wheel for Python 3.12.
-# * diffdock: its code is not published as a package and its weights are not installed.
+# Offered since (18), each on what it runs, pinned and installed with it (envs/<name>.in and
+# .builds say what and why):
+# * pathml (Python 3.11): python-javabridge built from source against the pinned Temurin JDK 17
+#   (build_path, JAVA_HOME), which its Bio-Formats reader also runs on; mageck (Python 3.11):
+#   MAGeCK 0.5.9.5 from its SourceForge archive, RRA and mageckGSEA built with the pinned GNU
+#   Make on Zig; pufferlib (Python 3.11): PufferLib 3.0.0 with its Ocean environments, the
+#   Raylib and Box2D archives its setup.py would download pinned beside it, its PuffeRL
+#   kernel built against GCC 13's libstdc++ headers (the C++ library PyTorch uses);
+# * omero-integration: omero-py 5.22.1 on Glencoe Software's ZeroC IcePy 3.6.5 wheel, and
+#   OMERO.java's importer libraries for `omero import`; tiledbvcf: TileDB-Py and the TileDB
+#   Cloud client, bcftools 1.24 built from its release archive on Zig, and TileDB-VCF's own
+#   images (TileDB-VCF is published only through Conda and those images); diffdock: DiffDock
+#   v1.1.3's source at its tag's commit, its environment (Python 3.10, PyTorch 1.13.1 on the
+#   CPU, PyG's builds), its released models and the ESM2 650M weights it embeds receptors with,
+#   and for its ESMFold path on an NVIDIA GPU its CUDA 11.7 environment (OpenFold's extension
+#   built with the pinned CUDA toolchain) and the ESMFold weights, fetched on first use;
+# * nextflow (Nextflow 26.04.6's launcher on the JDK, nf-core tools 4.1.0, nf-test 0.9.5) and
+#   pacsomatic (nf-core/pacsomatic on that Nextflow); qiime2-amplicon and cellprofiler, on
+#   their projects' own images (QIIME 2 2026.7, CellProfiler 4.2.8), as their skills run them:
+#   their containers run on Haskap's container daemon (sandbox.needs container-daemon: the
+#   pinned rootless Podman in a sandbox of its own, the Docker CLI on the host's PATH), the
+#   images pulled through the public-web way out as their skills pull them;
+# * paperzilla (pz 0.7.1, signed in from this entry's Setup: pack.account), pi-agent (Pi 0.99.2
+#   and the packages its SKILL.md names, on the pinned Node 24: node-packages/), and
+#   latchbio-integration (latch 2.77.1, the person's token: accounts), open-notebook (the
+#   person's own instance: accounts), ginkgo-cloud-lab and fictiv (their logged-in web apps, as
+#   their SKILL.md works them "in the user's browser": the browser Haskap runs for the run in a
+#   jail of its own behind its relay, sandbox.needs browser, given to the pack's host by the
+#   broker; the browser tools they ask for, shim/haskap_browser_mcp.py as the pack's MCP server
+#   "browser"; the person signs in, or types a card, themselves in its live view, opened from
+#   the run's page as its preview; every login, payment and purchase waits for the person's
+#   Allow at the relay; the sign-in kept in the browser's profile in the pack's home).
+# * relion: RELION 5.0.1's CPU programs built from its tag's commit, with MPICH 4.3.2, FFTW
+#   3.3.10, LLVM's OpenMP runtime, zlib, libtiff and libpng, each from its release archive,
+#   statically, on the pinned Zig, CMake, Ninja and Make (install.builds).
+# * autoskill (its own environment: envs/autoskill.in, as its SKILL.md makes one): it reads the person's own
+#   Screenpipe recorder at http://localhost:3030 on this computer and drafts on their LM Studio
+#   at localhost:1234 (network.local_ports: each reached from its host's jail through the way
+#   out, only those ports), or on the run's model (its claude backend, through the proxy); its
+#   embedding model pinned (install.data).
 # Not imported here (left out of catalog_upstream/scientific-skills, so never downloaded with
 # this entry), because their licences are not free: each is offered as its own entry in the
 # non-free area, at the same commit, not here:
@@ -126,6 +149,87 @@ install:
       size: 1322898824
       unpack: file
       to: models/timesfm-3.0-pytorch/model.safetensors
+    # autoskill's embedding model: sentence-transformers/all-MiniLM-L6-v2 (Apache-2.0), the one
+    # its config.yaml names, at its repository's commit 1110a243, each file by its sha256
+    # (taken 2026-11-26); its brief points embeddings.model at the folder, so nothing is
+    # downloaded while it runs.
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/1_Pooling/config.json
+      sha256: 4be450dde3b0273bb9787637cfbd28fe04a7ba6ab9d36ac48e92b11e350ffc23
+      size: 190
+      unpack: file
+      to: models/all-MiniLM-L6-v2/1_Pooling/config.json
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/config.json
+      sha256: 953f9c0d463486b10a6871cc2fd59f223b2c70184f49815e7efbcab5d8908b41
+      size: 612
+      unpack: file
+      to: models/all-MiniLM-L6-v2/config.json
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/config_sentence_transformers.json
+      sha256: 061ca9d39661d6c6d6de5ba27f79a1cd5770ea247f8d46412a68a498dc5ac9f3
+      size: 116
+      unpack: file
+      to: models/all-MiniLM-L6-v2/config_sentence_transformers.json
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/modules.json
+      sha256: 84e40c8e006c9b1d6c122e02cba9b02458120b5fb0c87b746c41e0207cf642cf
+      size: 349
+      unpack: file
+      to: models/all-MiniLM-L6-v2/modules.json
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/sentence_bert_config.json
+      sha256: fc1993fde0a95c24ec6c022539d41cf6e2f7c9721e5415d6fb6897472a9cd4b7
+      size: 53
+      unpack: file
+      to: models/all-MiniLM-L6-v2/sentence_bert_config.json
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/special_tokens_map.json
+      sha256: 303df45a03609e4ead04bc3dc1536d0ab19b5358db685b6f3da123d05ec200e3
+      size: 112
+      unpack: file
+      to: models/all-MiniLM-L6-v2/special_tokens_map.json
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/tokenizer.json
+      sha256: be50c3628f2bf5bb5e3a7f17b1f74611b2561a3a27eeab05e5aa30f411572037
+      size: 466247
+      unpack: file
+      to: models/all-MiniLM-L6-v2/tokenizer.json
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/tokenizer_config.json
+      sha256: acb92769e8195aabd29b7b2137a9e6d6e25c476a4f15aa4355c233426c61576b
+      size: 350
+      unpack: file
+      to: models/all-MiniLM-L6-v2/tokenizer_config.json
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/vocab.txt
+      sha256: 07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3
+      size: 231508
+      unpack: file
+      to: models/all-MiniLM-L6-v2/vocab.txt
+    - url: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/1110a243fdf4706b3f48f1d95db1a4f5529b4d41/model.safetensors
+      sha256: 53aa51172d142c89d9012cce15ae4d6cc0ca6895895114379cacb4fab128d9db
+      size: 90868376
+      unpack: file
+      to: models/all-MiniLM-L6-v2/model.safetensors
+    # diffdock: DiffDock v1.1.3's source (its tag's commit, 9a22cbcb, as its SKILL.md names it;
+    # the tag has no release asset, and this archive is the tag's tree byte for byte), run from
+    # the read-only installation (PYTHONPATH), never changed; its released DiffDock-L models
+    # (score and confidence, its v1.1 release asset) laid out as its default_inference_args.yaml
+    # names them; and the ESM2 650M weights fair-esm loads its receptors' embeddings with (Meta's
+    # own files, from TORCH_HOME), so nothing is downloaded while it docks.
+    - url: https://github.com/gcorso/DiffDock/archive/9a22cbcbc7612c7565c80e8399d9be298971f156.tar.gz
+      sha256: de0f6913c0192a0282ac6b735a92f1a65f45de4ffcee027127e5c7a26a9d9b7c
+      size: 1244964
+      unpack: tar.gz
+      to: diffdock
+      strip: 1
+    - url: https://github.com/gcorso/DiffDock/releases/download/v1.1/diffdock_models.zip
+      sha256: 5a95b6a1555be47ab1d6f0a8ffd25152f7fe32f5956005bb821e13e7a37d4a3d
+      size: 129825226
+      unpack: zip
+      to: models/diffdock/v1.1
+    - url: https://dl.fbaipublicfiles.com/fair-esm/models/esm2_t33_650M_UR50D.pt
+      sha256: ea9d0522b335a8778dea6535a65301f10208dece28cd5865482b0b1fc446168c
+      size: 2604537549
+      unpack: file
+      to: models/torch/hub/checkpoints/esm2_t33_650M_UR50D.pt
+    - url: https://dl.fbaipublicfiles.com/fair-esm/regression/esm2_t33_650M_UR50D-contact-regression.pt
+      sha256: 8ffe6edbd4173dc8d45c2cd5cb27d43aad77ec26b4c768200c58ae1f96693575
+      size: 3687
+      unpack: file
+      to: models/torch/hub/checkpoints/esm2_t33_650M_UR50D-contact-regression.pt
   extra:
     linux-x64:
       # The poster and slide packages TinyTeX lacks, from TeX Live 2025's frozen final archive
@@ -186,6 +290,265 @@ install:
         unpack: tar.gz
         to: uv
         strip: 1
+      # Eclipse Temurin JDK 17.0.21.1+2 (Android SDK's pin), by GitHub's sha256 of the release
+      # asset: pathml's Java bridge (built against it) and Bio-Formats, Nextflow and nf-test,
+      # and OMERO's importer (JAVA_HOME, pack.env).
+      - url: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz
+        sha256: 0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4
+        size: 193630735
+        unpack: tar.gz
+        to: jdk
+        strip: 1
+      # GNU Make 4.4.1, Ubuntu 26.04's package (Trail of Bits Skills' pin), by the sha256 in its
+      # archive's Packages index: MAGeCK's setup.py and bcftools' build run `make`.
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/m/make-dfsg/make_4.4.1-3_amd64.deb
+        sha256: a86f39d57a32b7c919c0ad721fc2f17ab533a42fda348c8d81a4eea1577a014f
+        size: 196620
+        unpack: deb
+        to: make
+      # nextflow: Nextflow 26.04.6 (the release its SKILL.md names), its self-contained
+      # launcher, by GitHub's sha256; nf-test 0.9.5 (its launcher and jar), by GitHub's sha256.
+      - url: https://github.com/nextflow-io/nextflow/releases/download/v26.04.6/nextflow-26.04.6-dist
+        sha256: 182a63c74074e2dc7956ffa3c8cd59de952ed2c44394e21faf5e1736b945444c
+        size: 42355106
+        unpack: file
+        to: nextflow/nextflow
+      - url: https://github.com/askimed/nf-test/releases/download/v0.9.5/nf-test-0.9.5.tar.gz
+        sha256: b7679eb90cdc9642bfa89e9634db02ce6e699de53ad35ef0e2f4847634fc1641
+        size: 16757768
+        unpack: tar.gz
+        to: nf-test
+      # paperzilla: Paperzilla's pz 0.7.1, by GitHub's sha256 (its checksums file agrees).
+      - url: https://github.com/paperzilla-ai/pz/releases/download/v0.7.1/pz_linux_amd64.tar.gz
+        sha256: f32694d79e9d605cd55fe211a3d0ae6bc592e3ca02f593b80fdb26e065a265ee
+        size: 2645879
+        unpack: tar.gz
+        to: pz
+      # pi-agent: Node 24.21.0 whole (npm too, for Pi's own package commands), the pin Anthropic
+      # Skills uses, by its SHASUMS256's sha256.
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        size: 31890184
+        unpack: tar.xz
+        to: node
+        strip: 1
+      # tiledbvcf: bcftools 1.24 with its bundled htslib 1.24, the samtools project's own
+      # release archive by its sha256, built below (install.builds).
+      - url: https://github.com/samtools/bcftools/releases/download/1.24/bcftools-1.24.tar.bz2
+        sha256: 8caddc22610ee2851666047c859bb91da0c1e32d0c2ec553db6f153ad130e46f
+        size: 8272861
+        unpack: tar.bz2
+        to: bcftools-src
+        strip: 1
+      # omero-integration: OMERO.java 5.6.18 (ice36), the importer's Java libraries `omero
+      # import` loads (--clientdir), by the sha256 OME's own SHASUMS publishes.
+      - url: https://downloads.openmicroscopy.org/omero/5.6.18/artifacts/OMERO.java-5.6.18-ice36.zip
+        sha256: 2df50eb9f23ab67f77452b0cdb490f219f0108c6e355d6017d79548a56a94de5
+        size: 131839910
+        unpack: zip
+        to: omero-java
+        strip: 1
+      # pufferlib: GCC 13.3's libstdc++ headers (Ubuntu 24.04's libstdc++-13-dev, the GCC
+      # PyTorch's wheel is built with), by the sha256 in its archive's Packages index: its
+      # PuffeRL kernel is built against them in place of Zig's libc++ (envs/pufferlib.builds).
+      - url: https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-13/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.1_amd64.deb
+        sha256: ee5633e863e19c3381ed97842ce35ed32ede96a3d1ae4e94c051d3036fe21347
+        size: 2419834
+        unpack: deb
+        only: [usr/include]
+        to: libstdcxx
+      # relion: RELION 5.0.1 (its tag's commit, d476e6f6, as its SKILL.md names it; the tag has
+      # no release asset), GitHub's archive of that commit by its sha256 (taken 2026-11-26),
+      # built below with the libraries it links, each its project's own release archive by
+      # sha256: LLVM 22.1.8's OpenMP runtime (the release Zig 0.17.1's Clang is; only its
+      # openmp/ and cmake/ folders unpacked), FFTW 3.3.10, zlib 1.3.2, libtiff 4.7.2, libpng
+      # 1.6.59 and MPICH 4.3.2.
+      - url: https://github.com/3dem/relion/archive/d476e6f6a4f1f37627c06ace5227fc374c0c2b05.tar.gz
+        sha256: 2bffb64875b7c6bec2a7cf04ff4af8f41643435478d0c6aee2ce0671f2fc2a3e
+        size: 3415534
+        unpack: tar.gz
+        to: relion-src/relion
+        strip: 1
+      - url: https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/llvm-project-22.1.8.src.tar.xz
+        sha256: 922f1817a0df7b1489272d18134ee0087a8b068828f87ac63b9861b1a9965888
+        size: 167061596
+        unpack: tar.xz
+        to: relion-src/llvm
+        strip: 1
+        only: [llvm-project-22.1.8.src/openmp, llvm-project-22.1.8.src/cmake]
+      - url: https://www.fftw.org/fftw-3.3.10.tar.gz
+        sha256: 56c932549852cddcfafdab3820b0200c7742675be92179e59e6215b340e26467
+        size: 4144100
+        unpack: tar.gz
+        to: relion-src/fftw
+        strip: 1
+      - url: https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz
+        sha256: bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+        size: 1502830
+        unpack: tar.gz
+        to: relion-src/zlib
+        strip: 1
+      - url: https://download.osgeo.org/libtiff/tiff-4.7.2.tar.gz
+        sha256: 672bd7d10aee4606171afb864f3570b83340f6a33e2c186dc0512f7145ffdf6a
+        size: 4083368
+        unpack: tar.gz
+        to: relion-src/tiff
+        strip: 1
+      - url: https://download.sourceforge.net/libpng/libpng-1.6.59.tar.xz
+        sha256: d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389
+        size: 1074540
+        unpack: tar.xz
+        to: relion-src/libpng
+        strip: 1
+      # MPICH's own release asset on GitHub (mpich.org serves the same file, by the same
+      # sha256, but refuses a download without a browser's name).
+      - url: https://github.com/pmodels/mpich/releases/download/v4.3.2/mpich-4.3.2.tar.gz
+        sha256: 47d774587a7156a53752218c811c852e70ac44db9c502dc3f399b4cb817e3818
+        size: 37697007
+        unpack: tar.gz
+        to: relion-src/mpich
+        strip: 1
+  # bcftools 1.24 from its release archive, in a sandbox with no network on the pinned Zig and
+  # Make (CRAM's bz2, lzma and libcurl paths off: its VCF and BCF work needs none of them).
+  builds:
+    linux-x64:
+      - name: bcftools 1.24
+        source: bcftools-src
+        path: [make/usr/bin]
+        toolchains: [zig]
+        steps:
+          - [sh, ./configure, "--prefix={install}/bcftools", --disable-bz2, --disable-lzma,
+             --disable-libcurl, --without-curses]
+          - [make, -j4]
+          - [make, install, "prefix={install}/bcftools"]
+          - [make, -C, htslib-1.24, install, "prefix={install}/bcftools"]
+        makes: [bcftools/bin/bcftools, bcftools/bin/bgzip, bcftools/bin/tabix]
+      # relion's libraries, each static into {install}/relion-deps, then RELION's CPU programs
+      # (no GUI, no CUDA, no model weights) statically linked into {install}/relion/bin, on the
+      # pinned Zig, CMake, Ninja and Make, in a sandbox with no network; each removes its
+      # source and build folders when done. -fno-sanitize=undefined: Zig's Clang otherwise
+      # adds UBSan checks where a project's own flags name no optimisation level (MPICH's
+      # Hydra), which nothing links. -g0: no debug information (it is ten times the program).
+      - name: LLVM OpenMP runtime 22.1.8
+        source: relion-src/llvm/openmp
+        toolchains: [zig, cmake, ninja]
+        env: {CFLAGS: "-O2 -g0 -fno-sanitize=undefined", CXXFLAGS: "-O2 -g0 -fno-sanitize=undefined"}
+        steps:
+          - [cmake, -S, ., -B, build, -DCMAKE_BUILD_TYPE=Release,
+             "-DCMAKE_INSTALL_PREFIX={install}/relion-deps", -DLIBOMP_ENABLE_SHARED=OFF,
+             -DOPENMP_ENABLE_LIBOMPTARGET=OFF, -DLIBOMP_OMPD_SUPPORT=OFF, -DLIBOMP_USE_HWLOC=OFF,
+             -DOPENMP_ENABLE_OMPT_TOOLS=OFF, -DLIBOMP_OMPT_SUPPORT=OFF]
+          - [cmake, --build, build, -j8]
+          - [cmake, --install, build]
+          - [rm, -rf, "{install}/relion-src/llvm"]
+        makes: [relion-deps/lib/libomp.a, relion-deps/include/omp.h]
+      - name: FFTW 3.3.10
+        source: relion-src/fftw
+        path: [make/usr/bin]
+        toolchains: [zig]
+        env: {CFLAGS: "-O3 -g0 -fno-sanitize=undefined"}
+        steps:
+          - [sh, ./configure, "--prefix={install}/relion-deps", --disable-shared, --enable-static,
+             --disable-fortran, --enable-sse2, --enable-avx, --enable-avx2]
+          - [make, -j8]
+          - [make, install]
+          - [make, distclean]
+          - [sh, ./configure, "--prefix={install}/relion-deps", --disable-shared, --enable-static,
+             --disable-fortran, --enable-float, --enable-sse, --enable-sse2, --enable-avx,
+             --enable-avx2]
+          - [make, -j8]
+          - [make, install]
+          - [rm, -rf, "{install}/relion-src/fftw"]
+        makes: [relion-deps/lib/libfftw3.a, relion-deps/lib/libfftw3f.a, relion-deps/include/fftw3.h]
+      - name: zlib 1.3.2
+        source: relion-src/zlib
+        path: [make/usr/bin]
+        toolchains: [zig]
+        env: {CFLAGS: "-O2 -g0 -fno-sanitize=undefined"}
+        steps:
+          - [sh, ./configure, "--prefix={install}/relion-deps", --static]
+          - [make, -j8]
+          - [make, install]
+          - [rm, -rf, "{install}/relion-src/zlib"]
+        makes: [relion-deps/lib/libz.a]
+      - name: libtiff 4.7.2
+        source: relion-src/tiff
+        path: [make/usr/bin]
+        toolchains: [zig]
+        env: {CFLAGS: "-O2 -g0 -fno-sanitize=undefined"}
+        steps:
+          - [sh, ./configure, "--prefix={install}/relion-deps", --disable-shared, --enable-static,
+             "--with-zlib-include-dir={install}/relion-deps/include",
+             "--with-zlib-lib-dir={install}/relion-deps/lib", --disable-jpeg, --disable-old-jpeg,
+             --disable-lzma, --disable-zstd, --disable-webp, --disable-lerc, --disable-jbig,
+             --disable-libdeflate, --disable-cxx, --disable-tools, --disable-tests,
+             --disable-contrib, --disable-docs]
+          - [make, -j8]
+          - [make, install]
+          - [rm, -rf, "{install}/relion-src/tiff"]
+        makes: [relion-deps/lib/libtiff.a]
+      - name: libpng 1.6.59
+        source: relion-src/libpng
+        path: [make/usr/bin]
+        toolchains: [zig]
+        env: {CFLAGS: "-O2 -g0 -fno-sanitize=undefined", CPPFLAGS: "-I{install}/relion-deps/include",
+              LDFLAGS: "-L{install}/relion-deps/lib"}
+        steps:
+          - [sh, ./configure, "--prefix={install}/relion-deps", --disable-shared, --enable-static,
+             --disable-tools, --without-binconfigs]
+          - [make, -j8]
+          - [make, install]
+          - [rm, -rf, "{install}/relion-src/libpng"]
+        makes: [relion-deps/lib/libpng16.a]
+      - name: MPICH 4.3.2
+        source: relion-src/mpich
+        path: [make/usr/bin]
+        toolchains: [zig]
+        env: {CFLAGS: "-O2 -g0 -fno-sanitize=undefined", CXXFLAGS: "-O2 -g0 -fno-sanitize=undefined"}
+        steps:
+          - [sh, ./configure, "--prefix={install}/relion-deps", --disable-fortran, --disable-shared,
+             --enable-static, "--with-device=ch3:nemesis", --disable-doc, --enable-fast=O2,
+             --without-cuda, --without-hip, --without-ze]
+          - [make, -j8]
+          - [make, install]
+          - [rm, -rf, "{install}/relion-src/mpich"]
+        makes: [relion-deps/bin/mpirun, relion-deps/bin/hydra_pmi_proxy, relion-deps/lib/libmpi.a]
+      - name: RELION 5.0.1
+        source: relion-src/relion
+        toolchains: [zig, cmake, ninja]
+        env: {CFLAGS: "-O2 -g0 -fno-sanitize=undefined",
+              CXXFLAGS: "-O2 -g0 -fno-sanitize=undefined -I{install}/relion-deps/include",
+              FFTW_INCLUDE: "{install}/relion-deps/include", FFTW_LIB: "{install}/relion-deps/lib"}
+        steps:
+          - [cmake, -S, ., -B, build, -DCMAKE_POLICY_VERSION_MINIMUM=3.5,
+             -DCMAKE_BUILD_TYPE=Release, -DGUI=OFF, -DCUDA=OFF, -DALTCPU=OFF, -DFETCH_WEIGHTS=OFF,
+             -DCMAKE_SKIP_RPATH=ON, "-DCMAKE_INSTALL_PREFIX={install}/relion",
+             "-DCMAKE_PREFIX_PATH={install}/relion-deps",
+             "-DMPI_C_COMPILER={install}/relion-deps/bin/mpicc",
+             "-DMPI_CXX_COMPILER={install}/relion-deps/bin/mpicxx",
+             -DMPI_C_LIB_NAMES=mpi, "-DMPI_CXX_LIB_NAMES=mpicxx;mpi",
+             "-DMPI_mpi_LIBRARY={install}/relion-deps/lib/libmpi.a",
+             "-DMPI_mpicxx_LIBRARY={install}/relion-deps/lib/libmpicxx.a",
+             "-DMPI_C_HEADER_DIR={install}/relion-deps/include",
+             "-DMPI_CXX_HEADER_DIR={install}/relion-deps/include",
+             -DOpenMP_C_FLAGS=-fopenmp, -DOpenMP_CXX_FLAGS=-fopenmp, -DOpenMP_C_LIB_NAMES=omp,
+             -DOpenMP_CXX_LIB_NAMES=omp, "-DOpenMP_omp_LIBRARY={install}/relion-deps/lib/libomp.a",
+             "-DTIFF_INCLUDE_DIR={install}/relion-deps/include",
+             "-DTIFF_LIBRARY={install}/relion-deps/lib/libtiff.a",
+             "-DZLIB_ROOT={install}/relion-deps",
+             "-DPNG_PNG_INCLUDE_DIR={install}/relion-deps/include",
+             "-DPNG_LIBRARY={install}/relion-deps/lib/libpng16.a",
+             "-DCMAKE_EXE_LINKER_FLAGS=-lpthread -ldl -s",
+             "-DCMAKE_CXX_STANDARD_LIBRARIES={install}/relion-deps/lib/libz.a",
+             "-DCMAKE_C_STANDARD_LIBRARIES={install}/relion-deps/lib/libz.a"]
+          - [cmake, --build, build, -j8]
+          - [cmake, --install, build]
+          - [rm, -rf, "{install}/relion-src"]
+        makes: [relion/bin/relion_refine_mpi, relion/bin/relion_postprocess,
+                relion/bin/relion_image_handler]
+  # pi-agent's Pi and the packages its SKILL.md names (node-packages/package.json), by npm ci
+  # on the pinned Node, every package by its integrity hash.
+  node_packages: node-packages/package-lock.json
   program: tex/bin/x86_64-linux/pdftex
   # Its scientific Python (requirements.in says what and why), every wheel by its hash.
   lockfile: requirements.lock
@@ -250,10 +613,102 @@ install:
                build_requirements: envs/velocity-build.lock}
     datalad: {lockfile: envs/datalad.lock}
     timesfm: {lockfile: envs/timesfm.lock}
+    # autoskill's own environment, as its SKILL.md makes one (httpx, PyYAML,
+    # sentence-transformers, PyTorch on the CPU).
+    autoskill: {lockfile: envs/autoskill.lock}
+    # The skills offered since: pathml's Java bridge built against the installation's JDK and
+    # MAGeCK's RRA with its Make (build_path), PufferLib with the archives its setup.py fetches
+    # ('+' lines), omero-py on its IcePy wheel, DiffDock's own stack (Python 3.10).
+    mageck: {lockfile: envs/mageck.lock, python: "3.11", builds: envs/mageck.builds,
+             build_requirements: envs/mageck-build.lock, build_path: [make/usr/bin]}
+    pathml: {lockfile: envs/pathml.lock, python: "3.11", builds: envs/pathml.builds,
+             build_requirements: envs/pathml-build.lock, build_path: [jdk/bin],
+             preload: ["{site}/openslide_bin/libopenslide.so.1"]}
+    pufferlib: {lockfile: envs/pufferlib.lock, python: "3.11", builds: envs/pufferlib.builds,
+                build_requirements: envs/pufferlib-build.lock}
+    omero: {lockfile: envs/omero.lock, builds: envs/omero.builds}
+    tiledb: {lockfile: envs/tiledb.lock}
+    diffdock: {lockfile: envs/diffdock.lock, python: "3.10", builds: envs/diffdock.builds,
+               build_requirements: envs/diffdock-build.lock}
+    # DiffDock's ESMFold path (--protein_sequence), on an NVIDIA GPU: its whole environment.yml
+    # stack on CUDA 11.7 (PyTorch 1.13.1+cu117, PyG's cu117 builds, fair-esm[esmfold],
+    # DeepSpeed 0.5.9, DLLogger, OpenFold @4b410596 with its CUDA extension compiled by the
+    # pinned CUDA 11.7 toolchain), installed only on a computer with an NVIDIA GPU (gpu:
+    # nvidia); CUDA 11.7's runtime library preloaded for OpenFold's extension.
+    diffdock-cuda: {lockfile: envs/diffdock-cuda.lock, python: "3.10",
+                    builds: envs/diffdock-cuda.builds, gpu: nvidia, cuda: "11.7",
+                    platforms: [linux-x64],
+                    preload: ["{site}/nvidia/cuda_runtime/lib/libcudart.so.11.0"]}
+    latch: {lockfile: envs/latch.lock}
+    nfcore: {lockfile: envs/nfcore.lock}
+  optional_data:
+    # ESMFold v1 (esmfold_3B_v1: its folding trunk and structure module) and the ESM-2 3B
+    # model it embeds a sequence with (esm2_t36_3B_UR50D, its contact regression beside it),
+    # Meta's own files at fair-esm's own addresses (MIT), each by its sha256; with the ESM-2
+    # 650M files DiffDock embeds receptors with (the same files install.data holds, taken
+    # from Haskap's data store, not downloaded again), laid out as TORCH_HOME's
+    # hub/checkpoints, where fair-esm loads them from. Fetched before a run on an NVIDIA GPU,
+    # once the person says yes (8.4 GB), then kept; named to the host by
+    # DIFFDOCK_ESMFOLD_TORCH_HOME (pack.env).
+    esmfold:
+      why: "ESMFold v1 and the ESM-2 3B model: DiffDock's folding of a protein from its sequence alone (--protein_sequence), on an NVIDIA GPU."
+      first_use: true
+      gpu: nvidia
+      files:
+        - url: https://dl.fbaipublicfiles.com/fair-esm/models/esmfold_3B_v1.pt
+          sha256: e9a52579027e77d2d2e0a18218e755821f395730e86624cab9413dc117f5ca62
+          size: 2771653574
+          unpack: file
+          to: hub/checkpoints/esmfold_3B_v1.pt
+        - url: https://dl.fbaipublicfiles.com/fair-esm/models/esm2_t36_3B_UR50D.pt
+          sha256: 7de8b4082ba15891959ab368b77ce3886697af1efb16d3c9e9e7b0c5d3f07500
+          size: 5678116398
+          unpack: file
+          to: hub/checkpoints/esm2_t36_3B_UR50D.pt
+        - url: https://dl.fbaipublicfiles.com/fair-esm/regression/esm2_t36_3B_UR50D-contact-regression.pt
+          sha256: 4da500eab246481dc9c8c95bc7b1d02f2803d761c380b0e95186d4a07d0fc84e
+          size: 6759
+          unpack: file
+          to: hub/checkpoints/esm2_t36_3B_UR50D-contact-regression.pt
+        - url: https://dl.fbaipublicfiles.com/fair-esm/models/esm2_t33_650M_UR50D.pt
+          sha256: ea9d0522b335a8778dea6535a65301f10208dece28cd5865482b0b1fc446168c
+          size: 2604537549
+          unpack: file
+          to: hub/checkpoints/esm2_t33_650M_UR50D.pt
+        - url: https://dl.fbaipublicfiles.com/fair-esm/regression/esm2_t33_650M_UR50D-contact-regression.pt
+          sha256: 8ffe6edbd4173dc8d45c2cd5cb27d43aad77ec26b4c768200c58ae1f96693575
+          size: 3687
+          unpack: file
+          to: hub/checkpoints/esm2_t33_650M_UR50D-contact-regression.pt
 pack:
   # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
   hosts: [claude-code, codex, opencode]
+  # bgpt-paper-search's server: its free access on every run, its paid access with the person's
+  # own BGPT key once connected.
+  remote_mcp:
+    bgpt: {account: bgpt, url: "https://bgpt.pro/mcp/stream", token_env: BGPT_API_KEY,
+           token_optional: true}
+  # fictiv's and ginkgo-cloud-lab's browser tools (their SKILL.md: "a browser-automation tool"
+  # with page text, find, JavaScript and file upload, as their original host Claude in Chrome
+  # has them), on the browser Haskap runs for the run behind its relay (HASKAP_BROWSER_CDP):
+  # shim/haskap_browser_mcp.py on the pack's own Python (websockets, aiohttp). Its
+  # browser_javascript runs in the page, in the browser's own jail, never on the host;
+  # browser_handover opens the browser's live view for the person (sandbox.preview, port 7690).
+  mcp:
+    browser:
+      command: venv/bin/python
+      args: ["-I", "{adapter}/shim/haskap_browser_mcp.py"]
+      env:
+        HASKAP_SIGNIN_PORT: "7690"
+      tools: [browser_navigate, browser_get_page_text, browser_find, browser_click,
+              browser_type, browser_select, browser_press_key, browser_javascript,
+              browser_upload, browser_screenshot, browser_tabs, browser_wait, browser_dialog,
+              browser_handover]
   skills:
+    - name: bgpt-paper-search
+      path: skills/bgpt-paper-search
+      risk: R0
+      note: "Its BGPT server (the bgpt MCP server here) is free; your BGPT key adds its paid access."
     - {name: aeon, path: skills/aeon, risk: R0}
     - {name: analytical-method-validation, path: skills/analytical-method-validation, risk: R1}
     - {name: anndata, path: skills/anndata, risk: R0}
@@ -404,6 +859,62 @@ pack:
       risk: R1
       note: >-
         Its TimesFM 2.5 and 3.0 checkpoints are pinned by sha256 and installed with it.
+    - {name: mageck, path: skills/mageck, risk: R1}
+    - {name: pathml, path: skills/pathml, risk: R1}
+    - name: pufferlib
+      path: skills/pufferlib
+      risk: R1
+      note: >-
+        PufferLib 3.0.0 with its Ocean environments and PuffeRL trainer is installed with this
+        entry; it trains on the CPU here (its CUDA kernel needs NVIDIA's compiler).
+    - name: relion
+      path: skills/relion
+      risk: R1
+      note: >-
+        RELION 5.0.1's CPU programs and MPICH are built from their pinned sources with this
+        entry; its refinement runs with MPI on this computer, and its Python tools (Blush,
+        ModelAngelo, DynaMight) and GPU builds are not installed.
+    - name: diffdock
+      path: skills/diffdock
+      risk: R1
+      note: >-
+        DiffDock v1.1.3, its models and the ESM2 weights are installed with this entry and dock
+        on the CPU from a protein's structure; from a sequence alone (ESMFold) it runs on an
+        NVIDIA GPU, as upstream's code does, with its CUDA environment (OpenFold built for it)
+        and the ESMFold weights (8.4 GB, fetched once you say yes on the first such run).
+    - name: tiledbvcf
+      path: skills/tiledbvcf
+      risk: R2
+      note: >-
+        Its local datasets run in TileDB-VCF's own image on Haskap's container daemon (Linux),
+        with bcftools for its inputs; its TileDB Cloud cohorts use your account once you
+        connect it in this entry's Setup.
+    # Each runs its project's own containers on Haskap's container daemon (sandbox.needs).
+    - name: nextflow
+      path: skills/nextflow
+      risk: R1
+      note: >-
+        Nextflow 26.04.6, nf-core tools and nf-test are installed with this entry; pipelines,
+        plugins and images come from where they are published, and -profile docker runs on
+        Haskap's container daemon. Seqera Platform reporting uses your token once connected.
+    - name: pacsomatic
+      path: skills/pacsomatic
+      risk: R1
+      note: >-
+        It runs nf-core/pacsomatic with -profile docker on Haskap's container daemon, on this
+        computer with its local executor (no cluster scheduler is here), within the run's
+        memory limit.
+    - name: qiime2-amplicon
+      path: skills/qiime2-amplicon
+      risk: R1
+      note: >-
+        QIIME 2 2026.7 runs in its official image on Haskap's container daemon (Linux).
+    - name: cellprofiler
+      path: skills/cellprofiler
+      risk: R1
+      note: >-
+        CellProfiler 4.2.8 runs headless in its official image on Haskap's container daemon
+        (Linux).
     # Each asks OpenRouter itself (an image model, or Perplexity's Sonar), through Haskap's
     # proxy on the run's OpenRouter connection, under the run's spending limit.
     - {name: generate-image, path: skills/generate-image, risk: R1}
@@ -534,6 +1045,59 @@ pack:
       note: >-
         It downloads its models from Hugging Face when it runs; its packages
         are installed with this entry.
+    - name: omero-integration
+      path: skills/omero-integration
+      risk: R2
+      note: >-
+        It works on your own OMERO server once you connect it in this entry's Setup, on its
+        Ice port (4064, or the port you give) or its WebSocket address (wss://, port 443).
+    - name: latchbio-integration
+      path: skills/latchbio-integration
+      risk: R3
+      note: >-
+        It builds, registers and runs workflows on your Latch workspace (billed to it) once you
+        connect your token in this entry's Setup; it registers with --no-remote on Haskap's
+        container daemon, as remote registration needs SSH.
+    - name: paperzilla
+      path: skills/paperzilla
+      risk: R2
+      note: >-
+        It reads your Paperzilla projects with pz once you sign in to Paperzilla in this
+        entry's Setup.
+    - name: open-notebook
+      path: skills/open-notebook
+      risk: R2
+      note: >-
+        It works on your own Open Notebook once you connect its address in this entry's Setup,
+        on this computer's localhost too.
+    - name: autoskill
+      path: skills/autoskill
+      risk: R2
+      note: >-
+        It reads your own Screenpipe history on this computer (port 3030, its token from this
+        entry's Setup) and drafts skills on your LM Studio (port 1234) or on the run's model.
+    - name: pi-agent
+      path: skills/pi-agent
+      risk: R1
+      note: >-
+        Pi 0.99.2 and the packages its skill names are installed with this entry; its model
+        calls to Anthropic, OpenAI or OpenRouter go through Haskap's proxy on the run's
+        connection.
+    - name: ginkgo-cloud-lab
+      path: skills/ginkgo-cloud-lab
+      risk: R1
+      note: >-
+        It chooses protocols, prepares inputs, checks prices and orders on Ginkgo Cloud Lab in
+        Haskap's browser: you sign in yourself in its live view (from the run's page) once,
+        and that sign-in is kept; every sign-in, payment and order waits for your Allow.
+    - name: fictiv
+      path: skills/fictiv
+      risk: R1
+      note: >-
+        It checks your CAD files, then quotes and orders them in your Fictiv account in
+        Haskap's browser: you sign in (and type a new card) yourself in its live view, from
+        the run's page, and the sign-in is kept; every sign-in, payment and order waits for
+        your Allow.
   # Its own programs on its host's PATH: TeX (with the helpers it starts itself, such as
   # mktexpk drawing a font at a size) and pdftoppm.
   tools:
@@ -569,6 +1133,133 @@ pack:
     pdftoppm: poppler/usr/bin/pdftoppm
     uv: uv/uv
     uvx: uv/uvx
+    # The JDK (pathml, Nextflow, OMERO's importer), Nextflow and nf-test (whose launcher looks
+    # for its jar beside the name it was started by), pz, bcftools with htslib's bgzip and
+    # tabix, and Node for Pi.
+    java: jdk/bin/java
+    nextflow: nextflow/nextflow
+    nf-test: nf-test/nf-test
+    nf-test.jar: nf-test/nf-test.jar
+    pz: pz/pz
+    bcftools: bcftools/bin/bcftools
+    bgzip: bcftools/bin/bgzip
+    tabix: bcftools/bin/tabix
+    node: node/bin/node
+    npm: node/lib/node_modules/npm/bin/npm-cli.js
+    npx: node/lib/node_modules/npm/bin/npx-cli.js
+    pi: node-packages/node_modules/@earendil-works/pi-coding-agent/dist/cli.js
+    # relion: MPICH's launcher (Hydra finds its proxy beside the name it was started by) and
+    # RELION's programs.
+    mpirun: relion-deps/bin/mpirun
+    mpiexec: relion-deps/bin/mpiexec
+    hydra_pmi_proxy: relion-deps/bin/hydra_pmi_proxy
+    relion_align_symmetry: relion/bin/relion_align_symmetry
+    relion_align_tiltseries: relion/bin/relion_align_tiltseries
+    relion_align_tiltseries_mpi: relion/bin/relion_align_tiltseries_mpi
+    relion_autopick: relion/bin/relion_autopick
+    relion_autopick_mpi: relion/bin/relion_autopick_mpi
+    relion_backproject_2d: relion/bin/relion_backproject_2d
+    relion_batchrun: relion/bin/relion_batchrun
+    relion_batchrun_mpi: relion/bin/relion_batchrun_mpi
+    relion_class_ranker: relion/bin/relion_class_ranker
+    relion_convert_star: relion/bin/relion_convert_star
+    relion_convert_to_tiff: relion/bin/relion_convert_to_tiff
+    relion_convert_to_tiff_mpi: relion/bin/relion_convert_to_tiff_mpi
+    relion_ctf_mask_test: relion/bin/relion_ctf_mask_test
+    relion_ctf_refine: relion/bin/relion_ctf_refine
+    relion_ctf_refine_mpi: relion/bin/relion_ctf_refine_mpi
+    relion_ctf_toolbox: relion/bin/relion_ctf_toolbox
+    relion_delete_blobs_2d: relion/bin/relion_delete_blobs_2d
+    relion_demodulate: relion/bin/relion_demodulate
+    relion_estimate_gain: relion/bin/relion_estimate_gain
+    relion_external_reconstruct: relion/bin/relion_external_reconstruct
+    relion_filament_selection: relion/bin/relion_filament_selection
+    relion_find_tiltpairs: relion/bin/relion_find_tiltpairs
+    relion_flex_analyse: relion/bin/relion_flex_analyse
+    relion_flex_analyse_mpi: relion/bin/relion_flex_analyse_mpi
+    relion_helix_inimodel2d: relion/bin/relion_helix_inimodel2d
+    relion_helix_toolbox: relion/bin/relion_helix_toolbox
+    relion_helix_vote_classes: relion/bin/relion_helix_vote_classes
+    relion_image_handler: relion/bin/relion_image_handler
+    relion_import: relion/bin/relion_import
+    relion_localsym: relion/bin/relion_localsym
+    relion_localsym_mpi: relion/bin/relion_localsym_mpi
+    relion_mask_create: relion/bin/relion_mask_create
+    relion_merge_particles: relion/bin/relion_merge_particles
+    relion_motion_refine: relion/bin/relion_motion_refine
+    relion_motion_refine_mpi: relion/bin/relion_motion_refine_mpi
+    relion_movie_reconstruct: relion/bin/relion_movie_reconstruct
+    relion_mrc2vtk: relion/bin/relion_mrc2vtk
+    relion_particle_reposition: relion/bin/relion_particle_reposition
+    relion_particle_select: relion/bin/relion_particle_select
+    relion_particle_subtract: relion/bin/relion_particle_subtract
+    relion_particle_subtract_mpi: relion/bin/relion_particle_subtract_mpi
+    relion_particle_symmetry_expand: relion/bin/relion_particle_symmetry_expand
+    relion_pipeliner: relion/bin/relion_pipeliner
+    relion_plot_delocalisation: relion/bin/relion_plot_delocalisation
+    relion_postprocess: relion/bin/relion_postprocess
+    relion_postprocess_mpi: relion/bin/relion_postprocess_mpi
+    relion_prepare_subtomo: relion/bin/relion_prepare_subtomo
+    relion_preprocess: relion/bin/relion_preprocess
+    relion_preprocess_mpi: relion/bin/relion_preprocess_mpi
+    relion_project: relion/bin/relion_project
+    relion_pseudotomo_expansion: relion/bin/relion_pseudotomo_expansion
+    relion_reconstruct: relion/bin/relion_reconstruct
+    relion_reconstruct_mpi: relion/bin/relion_reconstruct_mpi
+    relion_refine: relion/bin/relion_refine
+    relion_refine_mpi: relion/bin/relion_refine_mpi
+    relion_run_align_tiltseries: relion/bin/relion_run_align_tiltseries
+    relion_run_align_tiltseries_mpi: relion/bin/relion_run_align_tiltseries_mpi
+    relion_run_ctffind: relion/bin/relion_run_ctffind
+    relion_run_ctffind_mpi: relion/bin/relion_run_ctffind_mpi
+    relion_run_motioncorr: relion/bin/relion_run_motioncorr
+    relion_run_motioncorr_mpi: relion/bin/relion_run_motioncorr_mpi
+    relion_schemer: relion/bin/relion_schemer
+    relion_stack_create: relion/bin/relion_stack_create
+    relion_star_datablock_ctfdat: relion/bin/relion_star_datablock_ctfdat
+    relion_star_datablock_singlefiles: relion/bin/relion_star_datablock_singlefiles
+    relion_star_datablock_stack: relion/bin/relion_star_datablock_stack
+    relion_star_handler: relion/bin/relion_star_handler
+    relion_star_loopheader: relion/bin/relion_star_loopheader
+    relion_star_plottable: relion/bin/relion_star_plottable
+    relion_star_printtable: relion/bin/relion_star_printtable
+    relion_suggest_tvalue: relion/bin/relion_suggest_tvalue
+    relion_tiltpair_plot: relion/bin/relion_tiltpair_plot
+    relion_tomo_Wiener_divide: relion/bin/relion_tomo_Wiener_divide
+    relion_tomo_add_spheres: relion/bin/relion_tomo_add_spheres
+    relion_tomo_align: relion/bin/relion_tomo_align
+    relion_tomo_align_mpi: relion/bin/relion_tomo_align_mpi
+    relion_tomo_bin_stack: relion/bin/relion_tomo_bin_stack
+    relion_tomo_catalogue_tomos: relion/bin/relion_tomo_catalogue_tomos
+    relion_tomo_compute_FCC: relion/bin/relion_tomo_compute_FCC
+    relion_tomo_convert_projections: relion/bin/relion_tomo_convert_projections
+    relion_tomo_dark_erase: relion/bin/relion_tomo_dark_erase
+    relion_tomo_delete_blobs: relion/bin/relion_tomo_delete_blobs
+    relion_tomo_discover_motif: relion/bin/relion_tomo_discover_motif
+    relion_tomo_find_fiducials: relion/bin/relion_tomo_find_fiducials
+    relion_tomo_find_lattice: relion/bin/relion_tomo_find_lattice
+    relion_tomo_fit_bfactors: relion/bin/relion_tomo_fit_bfactors
+    relion_tomo_fit_blobs_3d: relion/bin/relion_tomo_fit_blobs_3d
+    relion_tomo_import_coordinates: relion/bin/relion_tomo_import_coordinates
+    relion_tomo_local_particle_refine: relion/bin/relion_tomo_local_particle_refine
+    relion_tomo_make_optimisation_set: relion/bin/relion_tomo_make_optimisation_set
+    relion_tomo_powspec: relion/bin/relion_tomo_powspec
+    relion_tomo_predict_tilt_series: relion/bin/relion_tomo_predict_tilt_series
+    relion_tomo_reconstruct_particle: relion/bin/relion_tomo_reconstruct_particle
+    relion_tomo_reconstruct_particle_mpi: relion/bin/relion_tomo_reconstruct_particle_mpi
+    relion_tomo_reconstruct_tomogram: relion/bin/relion_tomo_reconstruct_tomogram
+    relion_tomo_reconstruct_tomogram_mpi: relion/bin/relion_tomo_reconstruct_tomogram_mpi
+    relion_tomo_refine_ctf: relion/bin/relion_tomo_refine_ctf
+    relion_tomo_refine_ctf_mpi: relion/bin/relion_tomo_refine_ctf_mpi
+    relion_tomo_refine_mag: relion/bin/relion_tomo_refine_mag
+    relion_tomo_sample_manifold: relion/bin/relion_tomo_sample_manifold
+    relion_tomo_split_optics: relion/bin/relion_tomo_split_optics
+    relion_tomo_subtomo: relion/bin/relion_tomo_subtomo
+    relion_tomo_subtomo_mpi: relion/bin/relion_tomo_subtomo_mpi
+    relion_tomo_taper: relion/bin/relion_tomo_taper
+    relion_tomo_template_pick: relion/bin/relion_tomo_template_pick
+    relion_tomo_test: relion/bin/relion_tomo_test
+    relion_tomo_tomo_ctf: relion/bin/relion_tomo_tomo_ctf
   python: venv
   brief: brief.md
   # Its scripts' OpenRouter requests: openrouter.ai is written into them, so Haskap stands in
@@ -580,6 +1271,9 @@ pack:
   intercept: [openrouter.ai, api.openai.com, api.anthropic.com]
   env:
     TEXMFHOME: "{install}/texmf-extra"
+    # DiffDock's ESMFold weights (install.optional_data esmfold), its TORCH_HOME for
+    # --protein_sequence on an NVIDIA GPU; not set until they are here.
+    DIFFDOCK_ESMFOLD_TORCH_HOME: "{optional:esmfold}"
     TEXMFVAR: "~/.texlive2026/texmf-var"
     TEXMFCONFIG: "~/.texlive2026/texmf-config"
     # Its libraries' own switches: no telemetry, no update checks.
@@ -590,10 +1284,30 @@ pack:
     UV_OFFLINE: "1"
     UV_NO_INDEX: "1"
     PIP_NO_INDEX: "1"
+    # The pinned JDK, for pathml's Java bridge, Nextflow and OMERO's importer.
+    JAVA_HOME: "{install}/jdk"
+    # Pi's own switches: no install telemetry, no version check.
+    PI_TELEMETRY: "0"
+    PI_SKIP_VERSION_CHECK: "1"
+    # MPICH's own address for its ranks on this computer (relion): a run's jail cannot look up
+    # its host name.
+    MPIR_CVAR_CH3_INTERFACE_HOSTNAME: "127.0.0.1"
+  # paperzilla's own sign-in: pz keeps its tokens (renewed as it runs) in the account folder.
+  account:
+    name: Paperzilla account
+    vendor: Paperzilla
+    adds: Signing in lets paperzilla read your projects, feeds and recommendations.
+    signin_how: terminal
+    env:
+      PZ_TOKENS_PATH: "{account}/tokens.json"
+    signin: "PZ_TOKENS_PATH={account}/tokens.json {install}/pz/pz login"
+    state_file: tokens.json
+    state_key: ""
 # The person's accounts with the services its skills use, connected in this entry's Setup.
 accounts: [benchling, dnanexus, genomic-intelligence, labarchives, lamin, modal, paperclip,
            parallel, tamarind, zotero, protocols-io, alphagenome, exa, adaptyv, huggingface,
-           esm-forge]
+           esm-forge, bgpt, omero, tiledb-cloud, latch, seqera, open-notebook, screenpipe,
+           lm-studio]
 entry_points:
   - id: research
     summary: Writes, critiques or checks scientific work in the working copy, following the pack's skills.
@@ -613,8 +1327,35 @@ network:
   search: none
   # Its public databases and services, through the public-web way out (see above).
   web: public
+  # The person's own servers its accounts name, on their ports: omero-integration's OMERO.server
+  # on its Ice port (4064, or the OMERO_PORT the account names); open-notebook's API at the
+  # address the account gives (on this computer's loopback too).
+  account_ports:
+    OMERO_HOST: [4064]
+    OPEN_NOTEBOOK_URL: [5055]
+  # autoskill's: the person's own Screenpipe recorder (3030) and LM Studio server (1234) on
+  # this computer, its config.yaml's defaults, reached from its host's jail.
+  local_ports: [3030, 1234]
 sandbox:
   workspace: rw
+  # A real container daemon for the containers its few container skills run (Nextflow's and
+  # pacsomatic's -profile docker, QIIME 2, CellProfiler, TileDB-VCF, latch's local builds):
+  # harness.runtime.podman_engine, given where this computer can (optional: every other skill
+  # runs without it, and so does a run where it cannot be given).
+  optional_needs: [container-daemon]
+  # fictiv's and ginkgo-cloud-lab's browser, in a jail of its own behind Haskap's relay
+  # (harness.runtime.browser_relay): the one Haskap pins for its relay (config/toolchains.yaml
+  # relay_browser), given to its host's run (harness.entries.broker.browser_for gives a pack's
+  # browser need to its host). Every page is checked, counted and recorded; a login, a payment
+  # or a purchase waits for the person.
+  needs: [browser]
+  # Its browser's kept profile (its user_data_dir, the person's sign-ins to Fictiv and Ginkgo
+  # Cloud Lab), a folder of the home Haskap keeps for the pack (browser-profiles/sign-in),
+  # given to the browser's own jail by the relay, never to its host's.
+  home: true
+  # The browser's live view (browser_handover, port 7690) the person opens from the run's page
+  # to sign in or type a card themselves.
+  preview: true
 compute:
   local: true
   machine: true
@@ -635,10 +1376,12 @@ controls:
 risk:
   tier: R3
   reasons:
-    - "With your accounts connected, some skills spend or order on your behalf: Adaptyv Bio experiments, and jobs billed on Modal, DNAnexus and Tamarind Bio. Each command is checked first."
+    - "With your accounts connected, some skills spend or order on your behalf: Adaptyv Bio experiments, and jobs billed on Modal, DNAnexus, Tamarind Bio, Latch and TileDB Cloud. Each command is checked first."
     - Its skills run the scripts they bundle on its scientific Python and TeX, and the service SDKs their SKILL.md pins, installed with it (each wheel checked against its hash); each command is checked first.
     - "Its public databases are read through the public-web way out (network.web: public): what it looks up is seen by those services, as when the skills are run by hand."
     - Its pictures and research lookups are model requests of their own on your OpenRouter connection, through Haskap's proxy, inside the run's spending limit.
+    - "fictiv and ginkgo-cloud-lab work your Fictiv and Ginkgo Cloud Lab accounts in Haskap's browser, in a jail of its own: you sign in, and type a new card, yourself in its live view; every page is checked against the public-address rules, counted and recorded, and every sign-in, payment and order waits for your Allow, whatever your approval mode. Orders there cost you money and are usually not cancellable."
+    - "Its container steps (Nextflow and nf-core pipelines, QIIME 2, CellProfiler, TileDB-VCF, latch's builds) run on a real container daemon (rootless Podman, in a sandbox of its own). The images come from public registries and what runs inside them is code no one here has read; the containers reach the web only through Haskap's one way out, each connection recorded, and see only the run's own folders."
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_scientific_skills.py]
   live: [claude_sub, chatgpt_sub]

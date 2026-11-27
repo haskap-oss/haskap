@@ -1,9 +1,12 @@
 # adapters/lighthouse_ci_adapter/manifest.yaml
 # Lighthouse CI: Google's Lighthouse in continuous integration, run unmodified on a static
-# site, or on public pages the task names, in the pinned Chrome Headless Shell: each page's
+# site, on public pages the task names or on the person's own app (a target), in the pinned
+# Chrome Headless Shell: each page's
 # performance, accessibility, best practices and SEO, asserted against its own recommended
 # preset. Its failed assertions
-# are SARIF, so it can act as a check. It calls no model and uploads nothing.
+# are SARIF, so it can act as a check. It calls no model and uploads only when the task asks
+# (lhci upload), posting GitHub status checks only when the task asks and the person says yes
+# to what it would post; its own server (lhci server) is its server entry point.
 schema: 1
 id: lighthouse-ci
 name: Lighthouse CI
@@ -25,10 +28,12 @@ upstream:
 source:
   path: catalog_upstream/lighthouse-ci
 install:
-  # @lhci/cli 0.16.1 (with Lighthouse 13.6.0) from the npm registry with its whole dependency
-  # tree, exactly as package-lock.json pins it (made by the pinned npm with
+  # @lhci/cli 0.16.1 (with Lighthouse 13.6.0), and @lhci/server 0.16.1 with sqlite3 6.0.1 for
+  # its server (`lhci server`, as its docs install it), from the npm registry with their whole
+  # dependency tree, exactly as package-lock.json pins it (made by the pinned npm with
   # `npm install --package-lock-only --ignore-scripts --omit=optional`): npm ci checks each
-  # package against its sha512 integrity and runs no install script (none of its 342 has one).
+  # package against its sha512 integrity and runs no install script (of its 441, only sqlite3
+  # has one, whose binary is pinned below).
   method: npm-ci
   lockfile: package-lock.json
   node: "24.21.0"
@@ -37,6 +42,11 @@ install:
   # sha256 that of the zip at Playwright's CDN and at Google's own storage.googleapis.com/
   # chrome-for-testing-public/156.0.8078.4/ (whose published MD5 matched), and Node 24.21.0 as
   # config/toolchains.yaml pins it (nodejs.org's SHASUMS256.txt): its program and licence only.
+  # And its server's database driver, sqlite3 6.0.1 (BSD-3-Clause, SQLite in the public
+  # domain; the version Lighthouse CI's own lockfile names): its install script, which npm ci
+  # does not run, would fetch its project's prebuilt N-API binary (build/Release/
+  # node_sqlite3.node) from its GitHub release; that same file is pinned here by the sha256
+  # GitHub records for it and placed where its install script puts it.
   extra:
     linux-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
@@ -50,6 +60,11 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      - url: https://github.com/TryGhost/node-sqlite3/releases/download/v6.0.1/sqlite3-v6.0.1-napi-v6-linux-x64.tar.gz
+        sha256: 3b2aba05ec737aeed4d686b7309df57b1c93a217c8d7f3a09aa952a87db071b6
+        size: 1188992
+        unpack: tar.gz
+        to: node_modules/sqlite3
     linux-arm64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
         sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
@@ -62,6 +77,11 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      - url: https://github.com/TryGhost/node-sqlite3/releases/download/v6.0.1/sqlite3-v6.0.1-napi-v6-linux-arm64.tar.gz
+        sha256: 57b036cc4fd1664be6995d8c3d0ed740a89d8eedfa7c07b7198d1551327f6bb9
+        size: 1151250
+        unpack: tar.gz
+        to: node_modules/sqlite3
     darwin-x64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
         sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
@@ -74,6 +94,11 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-x64/bin/node, node-v24.21.0-darwin-x64/LICENSE]
+      - url: https://github.com/TryGhost/node-sqlite3/releases/download/v6.0.1/sqlite3-v6.0.1-napi-v6-darwin-x64.tar.gz
+        sha256: 04c9e612a9fce5f62f1a779b44cb75f4d944c02dde615dbd8a1dff51569a2570
+        size: 1036227
+        unpack: tar.gz
+        to: node_modules/sqlite3
     darwin-arm64:
       - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
         sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
@@ -86,25 +111,71 @@ install:
         to: node
         strip: 1
         only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+      - url: https://github.com/TryGhost/node-sqlite3/releases/download/v6.0.1/sqlite3-v6.0.1-napi-v6-darwin-arm64.tar.gz
+        sha256: 65ddb932a774b7beaba9d97dc3c5a3750ae9405e96ee52b8ec9beec7c8eea597
+        size: 997629
+        unpack: tar.gz
+        to: node_modules/sqlite3
 entry_points:
   - id: check
     summary: >-
-      Runs Lighthouse on every page of the site (at most 10), or on the public pages the task
-      names, and asserts the results.
+      Runs Lighthouse on every page of the site (at most 10), on the public pages the task
+      names, or on your own app, and asserts the results.
     argv: [python3, -I, shim/haskap_lhci.py]
     inputs:
       # A folder holding the static site; without it, its workspace.
       - {name: site, kind: files, required: false}
-      # Optional: public pages to check instead, "url: https://…" one a line.
+      # Optional: public pages to check instead, "url: https://…" one a line; "lhci-collect:"
+      # and "lhci-assert:" lines (--numberOfRuns=3, --settings.preset=desktop, --preset=...);
+      # an "lhci-upload:" line uploads the results (--target=lhci to your LHCI server, on its
+      # account; --target=temporary-public-storage, public links; --target=filesystem); a
+      # "github-status: account" (your GitHub account), "github-status: app" (your
+      # Lighthouse CI GitHub App token) or "github-status: enterprise" (your GitHub
+      # Enterprise Server account) line has that upload post each page's result as a
+      # GitHub status check on the site's commit, after you say yes to what it would post.
       - {name: task, kind: task, required: false}
+      # Your own app, its address (http://127.0.0.1:3000/, http://192.168.1.20:8080/app):
+      # checked as its first page, the one address its jail may reach besides the public web
+      # (network target: app), confirmed by you, every connection recorded. Its other pages
+      # by url: lines on the same address.
+      - {name: target, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: site
     outputs:
       # Each page's category scores.
       - {name: scores, kind: data, glob: lighthouse.json}
       # Each failed assertion as SARIF 2.1.0 (the preset's error: error; warn: warning),
       # so it can act as a check.
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Lighthouse's full report of each page (its HTML and JSON).
+      - {name: reports, kind: data, glob: "reports/*", required: false}
+      # What its upload said, the links it made (links.json) and, for its filesystem target,
+      # the reports it wrote.
+      - {name: upload, kind: data, glob: "upload/**/*", required: false}
     timeout_s: 1800
     check: {findings: findings}
+  - id: server
+    summary: >-
+      Opens Lighthouse CI's own server (its dashboard of every build, kept across runs) in
+      your browser while it runs; given a site folder, url: lines or your app, it first checks
+      those pages and uploads the build to it.
+    argv: [python3, -I, shim/haskap_lhci.py, --serve]
+    inputs:
+      - {name: site, kind: files, required: false}
+      # Optional: url: lines, "lhci-collect:"/"lhci-assert:" lines as for a check, and
+      # "lhci-server:" lines (--basicAuth.username=... --basicAuth.password=...).
+      - {name: task, kind: task, required: false}
+      # Your own app's address, checked first, as for a check.
+      - {name: target, kind: task, required: false}
+      - {name: library, kind: files, required: false}
+    library_as: site
+    outputs:
+      - {name: scores, kind: data, glob: lighthouse.json, required: false}
+      - {name: reports, kind: data, glob: "reports/*", required: false}
+      - {name: upload, kind: data, glob: "upload/**/*", required: false}
+    # Served as long as you use it, up to a working day.
+    timeout_s: 28800
 models:
   protocol: none
   connections:
@@ -121,10 +192,44 @@ network:
   search: none
   # Public pages the task names, and what a page loads from the public web: through Haskap's
   # public-web way out (public addresses on ports 80 and 443, every connection checked,
-  # counted against the run's web limit and recorded). Nothing is uploaded.
+  # counted against the run's web limit and recorded); and an upload the task asks for (the
+  # person's LHCI server, or temporary-public-storage's us-central1-lighthouse-infrastructure
+  # .cloudfunctions.net) the same way; its GitHub status checks the same way too (api.github
+  # .com, or the Lighthouse CI GitHub App's service on that cloudfunctions host; a .ghe.com
+  # server's api.<host>).
   web: public
+  # The person's LHCI server, by the address its account gives (its host on the URL's own
+  # port, lhci server's default 9001 being the one it listens on unless told otherwise; one
+  # on this computer's loopback listened for in the jail), through the same way out, each
+  # connection recorded.
+  # Its GitHub Enterprise status checks: the person's server, by the host their GitHub
+  # Enterprise Server account names (on 443, or its GH_PORT), a name on their private network
+  # too, each connection recorded.
+  account_ports:
+    LHCI_SERVER_BASE_URL: [9001]
+    GH_HOST: [443]
+  # Your own app under test (its target input), on any port, a private or this computer's
+  # address too (harness.entries.way_out).
+  target: app
+# Its upload to the person's own LHCI server: its address and project's build token (as
+# `lhci wizard` gave them), and its basic-auth login when it has one; its GitHub status
+# checks on the person's GitHub account (a token that may write commit statuses, given as
+# LHCI_GITHUB_TOKEN) or on the token the Lighthouse CI GitHub App gave them
+# (LHCI_GITHUB_APP_TOKEN), or on their GitHub Enterprise Server account (its token as
+# LHCI_GITHUB_TOKEN, its server's API, https://<host>/api/v3, as --githubApiHost).
+accounts: [lhci-server, github, lhci-github-app, github-enterprise]
+account_use:
+  lhci-server: {why: "Uploads its results to your own Lighthouse CI server (an lhci-upload: --target=lhci line)."}
+  github: {why: "Posts each page's result as a GitHub status check on your site's commit (a github-status: account line), after you say yes."}
+  lhci-github-app: {why: "Posts each page's result as a status check through the Lighthouse CI GitHub App (a github-status: app line), after you say yes."}
+  github-enterprise: {why: "Posts each page's result as a status check on your site's commit on your own GitHub Enterprise Server (a github-status: enterprise line), after you say yes."}
 sandbox:
   workspace: ro
+  # Its server's SQLite database and project (the server entry point), kept across runs.
+  home: true
+  # Its server's dashboard (the server entry point), opened by the person from the run's page
+  # (Haskap's preview).
+  preview: true
 compute:
   local: true
   machine: true
@@ -141,11 +246,13 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
-    - Reads the site read-only and writes only its scores and findings; calls no model, uploads nothing (lhci upload is never run) and reaches only public pages, through Haskap's public-web way out (its own server is on the jail's loopback). The browser is the exposed part, so it runs in the jail, whose only way out is that gate.
+    - Reads the site read-only and writes only its scores and findings; calls no model and reaches only public pages, through Haskap's public-web way out (its own server is on the jail's loopback), and the person's own app when they give it as its target. The browser is the exposed part, so it runs in the jail, whose only way out is that gate.
+    - It uploads only when the task asks (lhci upload, to the person's own LHCI server on their account, or to temporary-public-storage, whose report links anyone holding them can open); never while acting as a check.
+    - "It posts GitHub status checks on the site's commit only when the task asks, and only after the person says yes to the statuses it would post; a later status replaces one it posted."
 tests:
-  offline: [tests/entries/test_appearance_entries.py]
+  offline: [tests/entries/test_appearance_entries.py, tests/entries/test_lighthouse_ci_adapter.py]
 # Its own steps, from Lighthouse CI (packages/cli/src/collect/collect.js: runCommand,
 # startServerAndDetermineUrls, runOnUrl; collect/node-runner.js: runUntilSuccess, 3 attempts;
 # collect/fallback-server.js; packages/cli/src/assert/assert.js;

@@ -1,0 +1,14 @@
+# adapters/kokoro_onnx_adapter/envs/zh.in
+# Purpose: Its Chinese: misaki (misaki-fork, the G2P kokoro-onnx's examples/chinese.py uses) with
+#   its zh extra (jieba, pypinyin, cn2an), as a layer over its main environment
+#   (install.environments "zh", layered: each finds the other's packages, the main one's first),
+#   compiled into zh.lock with the main lockfile as its constraints, then the packages the main
+#   lockfile pins removed:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-19 \
+#       -c ../requirements.lock --overrides zh-overrides.txt zh.in -o zh.lock
+#   jieba, published only as source (zh-overrides.txt keeps it out), is built at install
+#   (zh.builds); so the layer is installed on Linux only, where Haskap builds in bubblewrap's
+#   sandbox (install.environments' platforms).
+# Used by: maintainers, when a pin moves.
+misaki-fork[zh]==0.9.6

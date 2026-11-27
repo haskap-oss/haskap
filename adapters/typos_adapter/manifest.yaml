@@ -55,12 +55,28 @@ entry_points:
   - id: check
     summary: Checks the words and file names of the working copy for common misspellings.
     argv: [typos, --isolated, --format, sarif]
+    inputs:
+      # Optional: "typos: <its options>" lines (--locale en-gb, --hidden, --no-ignore, --binary, --exclude...).
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # SARIF 2.1.0 written by typos itself (--format sarif), checked by the runner.
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
     timeout_s: 1800
     # It can act as a check of a result or the working copy; its findings decide it.
     check: {findings: findings}
+  - id: fix
+    summary: Corrects the typos it finds in the working copy (typos --write-changes).
+    argv: [typos, --write-changes]
+    # Its fixes, a change to a copy of the working copy, are its result.
+    workspace: rw
+    inputs:
+      # Optional: "typos: <its options>" lines.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 1800
 models:
   protocol: none
   connections:

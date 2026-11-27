@@ -74,6 +74,10 @@ def test_on_a_codex_host_academic_research_skills_gets_its_own_openai_grant(tmp_
 
 
 def _host_plan(tmp_path, monkeypatch, host: str, pack_id: str):
+    # A pack's own MCP servers (claude-seo's banana) play no part in its routes' variables.
+    from harness.entries import packs
+
+    monkeypatch.setattr(packs, "mcp_servers", lambda pack: {})
     if host == "codex":
         return _codex_plan(tmp_path, monkeypatch, pack_id, "api_key", "openai/gpt-5.5")[1]
     if host == "claude-code":

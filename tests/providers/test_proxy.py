@@ -71,8 +71,12 @@ def test_an_unknown_route_is_not_recognised(path):
 # valid grant, and the call is recorded as "route not permitted".
 def test_an_unknown_route_is_refused_even_with_a_valid_grant(proxy):
     token = proxy.state.mint(role="planner")[0]
-    assert _post(proxy.base_url, "/v1/embeddings", token) == 403
+    assert _post(proxy.base_url, "/v1/fine_tuning/jobs", token) == 403
     assert any(c.status == 403 and "route not permitted" in c.reason
+               for c in proxy.state.calls)
+    # Embeddings are an entry's that makes them (network.embeddings), never a role's grant.
+    assert _post(proxy.base_url, "/v1/embeddings", token) == 403
+    assert any(c.status == 403 and "does not make embeddings" in c.reason
                for c in proxy.state.calls)
 
 

@@ -1,3 +1,4 @@
 # adapters/aide_adapter/overrides.txt
-# Purpose: Dependencies published only as source, left out (see requirements.in).
+# Purpose: Overrides of its dependencies' own requirements for the compile; none now (bayespy
+#   and gym, published only as source, are built at install: source-builds.txt).
 # Used by: requirements.in's compile command.

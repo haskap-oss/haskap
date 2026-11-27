@@ -1,0 +1,7 @@
+# adapters/scientific_skills_adapter/envs/pathml-build.in
+# Purpose: The build requirements of pathml.builds (python-javabridge's pyproject: setuptools, Cython below 3, NumPy below 2, the last from pathml.lock), installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... -c pathml.lock pathml-build.in -o pathml-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools
+wheel
+cython<3

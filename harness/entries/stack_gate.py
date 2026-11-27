@@ -17,7 +17,8 @@
 #     host never holds it.
 #   Being outside the host's jail, the gate cannot be gone around: a request the host's
 #   programs make to its socket themselves is checked the same.
-# Used by: harness.entries.broker (one gate per launch of such a pack),
+# Used by: harness.entries.broker (one gate per launch of such a pack), on a machine
+#   harness.entries.remote_agent (the gate runs there, beside the stack),
 #   tests/entries/test_service_stack.py.
 
 from __future__ import annotations
@@ -53,21 +54,26 @@ class Gate:
     # code call; ``emit`` records each refusal.
     def __init__(self, upstream: Path, *, path: str, tools, code_tools: dict, language: str,
                  token=None, token_param: str = "", risk=None, emit=None,
-                 socket_dir: Path | None = None) -> None:
+                 socket_dir: Path | None = None, socket_path: Path | None = None) -> None:
         self.upstream, self.path_ = Path(upstream), path
         self.tools, self.code_tools = frozenset(tools), dict(code_tools)
         self.language = language
         self.token, self.token_param = token, token_param
         self.risk, self.emit = risk, (emit or (lambda _e: None))
-        self._dir = Path(tempfile.mkdtemp(prefix="hsg-", dir=socket_dir))
+        # On a machine (harness.entries.remote_agent) at the path its run's jail binds
+        # (``socket_path``, its folder the gate's own).
+        if socket_path is not None:
+            self._dir = Path(socket_path).parent
+            self._dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+            self.path = Path(socket_path)
+        else:
+            self._dir = Path(tempfile.mkdtemp(prefix="hsg-", dir=socket_dir))
+            self.path = self._dir / "g.sock"
         os.chmod(self._dir, 0o700)
-        self.path = self._dir / "g.sock"
+        from harness.runtime.sock_compat import bind_private
+
         self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        old = os.umask(0o177)
-        try:
-            self._srv.bind(str(self.path))
-        finally:
-            os.umask(old)
+        bind_private(self._srv, str(self.path))
         self._srv.listen(32)
         self._closed = threading.Event()
         threading.Thread(target=self._accept, daemon=True, name="stack-gate").start()

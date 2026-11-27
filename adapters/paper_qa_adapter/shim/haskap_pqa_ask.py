@@ -5,15 +5,22 @@
 #   answer record (answer.json: status, answer, references, the evidence it used and from
 #   which file). PaperQA's own command line only logs its answer, so this is how its answer
 #   becomes a file; nothing of PaperQA is changed. Every setting is a documented one: its
-#   three models (answer, evidence summaries, agent) one LiteLLM model at the given base
-#   URL, its embeddings the local sparse keyword embedding (no embeddings endpoint), no
-#   metadata lookups (parsing.use_doc_details off), text-only parsing, its index in the
-#   given folder. With --web (a run with a search grant), it first searches the web once for
-#   the question through Haskap's search service (HASKAP_SEARCH_URL), has Haskap open each
-#   page found (HASKAP_FETCH_URL; both on the run's one way out, counted against the run's
+#   models (answer, evidence summaries, agent, enrichment) one LiteLLM model at the given base
+#   URL, its embeddings its preset's at Haskap's embeddings route (routed), its metadata
+#   lookups only with --details, its pictures and tables parsed as its own default does
+#   (multimodal, described by its enrichment model), its index in the given folder, its
+#   PDFs read by the reader --reader names (its own packages: pypdf, its default; pypdf with
+#   pdfplumber's figures and tables, "pypdf-enhanced"; PyMuPDF; Docling; Nvidia's
+#   nemotron-parse), as its parsing.parse_pdf setting. With --web (a run with a search
+#   grant), it first searches the web once for the question through Haskap's search service
+#   (HASKAP_SEARCH_URL), has Haskap open each page found (HASKAP_FETCH_URL; both on the run's one way out, counted against the run's
 #   search and fetch limits) and writes each page's text as a text paper (web-<n>.txt,
 #   naming its title and URL) into the papers folder, so PaperQA reads them like any paper;
-#   the report and answer record say which file is which page.
+#   the report and answer record say which file is which page. With --zotero (ZoteroDB's
+#   iterate options) or --qdrant (its QdrantVectorStore: Qdrant's local mode or a server), it
+#   answers through its Docs API instead (docs.aadd each paper, then docs.aquery, as its
+#   README's examples do): the papers of the person's Zotero library added under their
+#   citation keys, the passages kept in and read back from the Qdrant collection.
 # Used by: adapters/paper_qa_adapter/runner.py (this folder is on PYTHONPATH inside the
 #   jail; run as ``python -m haskap_pqa_ask``). Runs under the entry's own Python.
 #
@@ -33,6 +40,43 @@ from pathlib import Path
 # The most results one search asks for, and the most of a page's text a paper keeps.
 WEB_RESULTS = 5
 PAGE_CHARS = 200_000
+
+# Its PDF readers (its packages/), by the name a task gives one: the function its
+# parsing.parse_pdf setting names. pypdf is the one a plain install of PaperQA reads with
+# (its other readers installed beside it, its own default would be PyMuPDF's), so it is
+# named whenever no other is asked for; pypdf-enhanced is pypdf with pdfplumber, which its
+# reader uses whenever it can import it (its enhanced extra).
+READERS = {"pypdf": "paperqa_pypdf.parse_pdf_to_pages",
+           "pypdf-enhanced": "paperqa_pypdf.parse_pdf_to_pages",
+           "pymupdf": "paperqa_pymupdf.parse_pdf_to_pages",
+           "docling": "paperqa_docling.parse_pdf_to_pages",
+           "nemotron": "paperqa_nemotron.parse_pdf_to_pages"}
+
+
+# The account keys its nemotron reader reads from its environment, as upstream documents them
+# (paper-qa-nemotron's NVIDIA_API_KEY; aiobotocore's AWS credentials on SageMaker).
+# And its Zotero papers' (the person's Zotero API key, library ID and type) and its Qdrant
+# server's API key.
+# And the person's own servers': their Qdrant server's address and key, and Zotero desktop's
+# local API's address. And the person's Semantic Scholar key, which its metadata lookups send
+# (its clients/semantic_scholar.py reads SEMANTIC_SCHOLAR_API_KEY).
+ACCOUNT_KEYS = ("NVIDIA_API_KEY", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY",
+                "AWS_SESSION_TOKEN", "ZOTERO_API_KEY", "ZOTERO_LIBRARY_ID",
+                "ZOTERO_LIBRARY_TYPE", "QDRANT_API_KEY", "QDRANT_SERVER_URL",
+                "QDRANT_SERVER_API_KEY", "ZOTERO_LOCAL_URL", "SEMANTIC_SCHOLAR_API_KEY")
+
+
+# Puts the account keys of the file HASKAP_PQA_ACCOUNTS names (the runner's, in the run's
+# scratch) into this process's environment, where its readers read them.
+def load_accounts() -> None:
+    path = os.environ.pop("HASKAP_PQA_ACCOUNTS", "")
+    if not path:
+        return
+    with open(path, encoding="utf-8") as fh:
+        got = json.load(fh)
+    for k, v in (got.items() if isinstance(got, dict) else ()):
+        if k in ACCOUNT_KEYS and isinstance(v, str):
+            os.environ[k] = v
 
 
 # Returns: The answer of Haskap's service at the address in environment variable ``where``
@@ -89,17 +133,52 @@ def settings_for(args: argparse.Namespace):
         params["allowed_openai_params"] = ["tools", "tool_choice"]
     config = {"model_list": [{"model_name": args.model, "litellm_params": params}],
               "router_kwargs": {"timeout": args.timeout, "num_retries": 3}}
-    return Settings(
-        llm=args.model, llm_config=config,
-        summary_llm=args.model, summary_llm_config=config,
-        embedding="sparse",
-        answer={"max_concurrent_requests": args.max_concurrent},
-        parsing={"use_doc_details": False, "multimodal": False,
-                 "enrichment_llm": args.model, "enrichment_llm_config": config},
-        agent={"agent_llm": args.model, "agent_llm_config": config,
-               "index": {"paper_directory": args.papers,
-                         "index_directory": args.index}},
-    )
+    # Its preset (its configs/: high_quality, fast, wikicrow...), then the run's model in every
+    # place one is named, the task's settings, its embeddings at Haskap's proxy (routed), and
+    # its metadata lookups when asked for.
+    base = Settings.from_name(args.preset) if args.preset else Settings()
+    doc = base.model_dump(mode="python")
+    doc.update(llm=args.model, llm_config=config, summary_llm=args.model,
+               summary_llm_config=config)
+    doc.setdefault("answer", {})["max_concurrent_requests"] = args.max_concurrent
+    parsing = doc.setdefault("parsing", {})
+    # Its pictures and tables read as its own default does (multimodal, enriched by its
+    # enrichment model: the run's), unless the task's settings say otherwise.
+    parsing.update(use_doc_details=bool(args.details), enrichment_llm=args.model,
+                   enrichment_llm_config=config, parse_pdf=READERS[args.reader])
+    agent = doc.setdefault("agent", {})
+    agent.update(agent_llm=args.model, agent_llm_config=config)
+    agent.setdefault("index", {}).update(paper_directory=args.papers,
+                                          index_directory=args.index)
+    for item in args.setting or ():
+        key, _, raw = item.partition("=")
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            value = raw
+        node = doc
+        parts = key.split(".")
+        for part in parts[:-1]:
+            node = node.setdefault(part, {})
+        node[parts[-1]] = value
+    doc["embedding"] = routed(str(doc.get("embedding") or "text-embedding-3-small"))
+    return Settings(**doc)
+
+
+# Returns: PaperQA's embedding ``name`` with its dense model on LiteLLM's OpenAI route, which is
+#   Haskap's proxy here (OPENAI_API_BASE): OpenAI's own models by their own names (LiteLLM's
+#   map knows their size), another provider's (ollama/granite3-dense) as openai/<its name>;
+#   sparse as it is.
+def routed(name: str) -> str:
+    if name.startswith("hybrid-"):
+        return "hybrid-" + routed(name[len("hybrid-"):])
+    if name == "sparse" or name.startswith("st-"):
+        return name
+    name = name.removeprefix("litellm-")
+    provider, _, bare = name.partition("/")
+    if not bare:
+        return name if name.startswith("text-embedding-") else f"openai/{name}"
+    return name if provider == "openai" else f"openai/{bare}"
 
 
 # Returns: The report's Markdown: the question, PaperQA's answer with its citation keys,
@@ -135,6 +214,122 @@ def files_of(session, papers: Path) -> dict[str, str]:
     return out
 
 
+# Its `pqa search`: the papers' index (built, or brought up to date with the folder, as its
+# own get_directory_index does) searched for ``words`` with its full-text search; writes
+# report.md (each matching paper, best first) and search.json.
+# Returns: 0 with matches, 3 with none.
+def search(words: str, args) -> int:
+    import asyncio
+
+    from paperqa.agents.main import index_search
+    from paperqa.agents.search import get_directory_index
+
+    settings = settings_for(args)
+    index = asyncio.run(get_directory_index(settings=settings))
+    found = asyncio.run(index_search(words, index_name=index.index_name,
+                                     index_directory=settings.agent.index.index_directory))
+    rows = []
+    for docs, filename in found:
+        cited = [d.formatted_citation or d.citation for d in getattr(docs, "docs", {}).values()]
+        rows.append({"file": filename, "citations": cited})
+    out = Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    lines = [f"# Search: {words}", ""]
+    lines += ([f"{n}. `{r['file']}`" + (f": {r['citations'][0]}" if r["citations"] else "")
+               for n, r in enumerate(rows, 1)] or ["No paper matches."])
+    (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (out / "search.json").write_text(json.dumps({"query": words, "index": index.index_name,
+                                                 "results": rows}, indent=2) + "\n",
+                                     encoding="utf-8")
+    print(f"{len(rows)} paper(s) match")
+    return 0 if rows else 3
+
+
+# The paper types its Docs API reads from the papers folder (its index's own default files).
+PAPER_TYPES = (".pdf", ".txt", ".md", ".html", ".docx", ".pptx", ".xlsx")
+
+
+# Returns: The Docs its answer starts from: with ``spec`` (--qdrant), a Docs whose texts index
+#   is its QdrantVectorStore, in Qdrant's local mode at spec["path"], on the person's own
+#   Qdrant server (spec["where"] "server": QDRANT_SERVER_URL, with QDRANT_SERVER_API_KEY when
+#   it has one), or on the server at spec["where"] (port 443, the person's QDRANT_API_KEY
+#   when connected), its collection's
+#   documents and passages loaded when it already holds them (QdrantVectorStore.load_docs);
+#   else a plain Docs.
+async def starting_docs(spec: dict | None):
+    from paperqa import Docs, QdrantVectorStore
+
+    if not spec:
+        return Docs()
+    from qdrant_client import AsyncQdrantClient
+
+    if spec["where"] == "local":
+        client = AsyncQdrantClient(path=spec["path"])
+    elif spec["where"] == "server":
+        client = AsyncQdrantClient(url=os.environ["QDRANT_SERVER_URL"],
+                                   api_key=os.environ.get("QDRANT_SERVER_API_KEY") or None)
+    else:
+        client = AsyncQdrantClient(url=spec["where"], port=443, https=True,
+                                   api_key=os.environ.get("QDRANT_API_KEY") or None)
+    name = spec["collection"]
+    if await client.collection_exists(name):
+        return await QdrantVectorStore.load_docs(client, name)
+    return Docs(texts_index=QdrantVectorStore(client=client, collection_name=name))
+
+
+# Adds the papers of its Zotero library that ``options`` (--zotero: ZoteroDB.iterate's) find
+# to ``docs``, as its README shows (paperqa.contrib.ZoteroDB, each PDF downloaded to
+# ``storage`` once and added with its Zotero citation key as its name), on the person's
+# Zotero API key and library ID; or, with options["desktop"], the library of Zotero desktop on
+# this computer through its local API (pyzotero's local mode: its own library, users/0, at the
+# address ZOTERO_LOCAL_URL gives; its PDFs are in ``storage`` already, put there from the
+# person's Zotero data folder by the runner, so none is downloaded).
+# Returns: {citation key: {"title", "file"}} of the papers added.
+async def zotero_papers(docs, options: dict, storage: str, settings) -> dict[str, dict]:
+    from paperqa.contrib import ZoteroDB
+
+    options = dict(options)
+    if options.pop("desktop", False):
+        zotero = ZoteroDB(library_type="user", library_id="0", api_key="", storage=storage,
+                          local=True)
+        # pyzotero's local mode is at Zotero's default address; the person's, when another.
+        zotero.endpoint = os.environ["ZOTERO_LOCAL_URL"].rstrip("/") + "/api"
+    else:
+        zotero = ZoteroDB(library_type=os.environ.get("ZOTERO_LIBRARY_TYPE") or "user",
+                          library_id=os.environ["ZOTERO_LIBRARY_ID"],
+                          api_key=os.environ["ZOTERO_API_KEY"], storage=storage)
+    out: dict[str, dict] = {}
+    for item in zotero.iterate(**options):
+        from paperqa.utils import md5sum
+
+        if md5sum(item.pdf) not in docs.docs:
+            await docs.aadd(item.pdf, docname=item.key, settings=settings)
+        out[item.key] = {"title": item.title, "file": item.pdf.name}
+    print(f"Zotero papers: {len(out)}")
+    return out
+
+
+# Answers ``question`` through its Docs API (docs.aadd each paper, then docs.aquery, as its
+# README's own examples do), for a run whose papers or passages are its Zotero library's or
+# its Qdrant vector store's: its agent clears the Docs it is given when it starts
+# (PaperQAEnvironment._reset_docs), so these are read this way. Each paper of the papers folder
+# is added unless the Docs already holds it (by its content, its own document key).
+# Returns: (its session, its Zotero papers, the Docs).
+async def docs_answer(question: str, args, settings):
+    from paperqa.utils import md5sum
+
+    docs = await starting_docs(json.loads(args.qdrant) if args.qdrant else None)
+    for p in sorted(Path(args.papers).rglob("*")):
+        if p.is_file() and p.suffix.lower() in PAPER_TYPES and md5sum(p) not in docs.docs:
+            await docs.aadd(p, settings=settings)
+    zotero = (await zotero_papers(docs, json.loads(args.zotero), args.zotero_storage, settings)
+              if args.zotero else {})
+    if not docs.docs:
+        return None, zotero, docs
+    session = await docs.aquery(question, settings=settings)
+    return session, zotero, docs
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Ask PaperQA a question over a folder of papers.")
     ap.add_argument("--question", required=True)
@@ -145,37 +340,91 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--api-base", required=True)
     ap.add_argument("--max-concurrent", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=60.0)
+    ap.add_argument("--preset", default="")
+    ap.add_argument("--details", action="store_true",
+                    help="look its papers up (Crossref, Semantic Scholar, OpenAlex, Unpaywall)")
+    ap.add_argument("--setting", action="append", default=[])
+    ap.add_argument("--reader", choices=sorted(READERS), default="pypdf",
+                    help="its PDF reader (its parsing.parse_pdf); pypdf by default")
     ap.add_argument("--web", action="store_true",
                     help="first add the pages a web search finds as text papers")
+    ap.add_argument("--search", action="store_true",
+                    help="its `pqa search`: the papers' index searched for the words")
+    ap.add_argument("--zotero", default="",
+                    help="its Zotero papers: ZoteroDB.iterate's options, as JSON")
+    ap.add_argument("--zotero-storage", default="",
+                    help="where ZoteroDB keeps the PDFs it downloads")
+    ap.add_argument("--qdrant", default="",
+                    help="its Qdrant vector store: where and its collection, as JSON")
     args = ap.parse_args(argv)
+    load_accounts()
+    if args.reader != "pypdf-enhanced":
+        # Its pypdf reader as it reads without its enhanced extra: pdfplumber not importable.
+        sys.modules.setdefault("pdfplumber", None)
     question = args.question.strip()
+    if args.search:
+        return search(question, args)
     web = web_papers(question, Path(args.papers)) if args.web else {}
     if args.web:
         print(f"Web pages added as papers: {len(web)}")
-    if not any(p.is_file() for p in Path(args.papers).rglob("*")):
+    sourced = bool(args.zotero or args.qdrant)
+    if not sourced and not any(p.is_file() for p in Path(args.papers).rglob("*")):
         print("PaperQA has no paper to read: none was given and the web search found none")
         return 3
-    from paperqa import ask
+    settings = settings_for(args)
+    zotero: dict[str, dict] = {}
+    if sourced:
+        import asyncio
 
-    response = ask(question, settings=settings_for(args))
-    session = response.session
+        from paperqa.agents import configure_cli_logging
+        from paperqa.prompts import CANNOT_ANSWER_PHRASE
+
+        configure_cli_logging(settings)
+
+        # Returns: (its session, its Zotero papers), its Qdrant client closed.
+        async def answered():
+            session, papers, docs = await docs_answer(question, args, settings)
+            close = getattr(docs.texts_index, "aclose", None)
+            if close is not None:
+                await close()
+            return session, papers
+
+        session, zotero = asyncio.run(answered())
+        if session is None:
+            print("PaperQA has no paper to read: none was given, found or kept")
+            return 3
+        status = "unsure" if CANNOT_ANSWER_PHRASE in (session.answer or "") else "success"
+    else:
+        from paperqa import ask
+
+        response = ask(question, settings=settings)
+        session, status = response.session, str(response.status)
+    parse_pdf = settings.parsing.parse_pdf
     files = files_of(session, Path(args.papers))
+    files.update({key: f"zotero/{z['file']}" for key, z in zotero.items()
+                  if any(c.text.doc.docname == key for c in session.contexts)})
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     (out / "report.md").write_text(report_of(question, session, files, web),
                                    encoding="utf-8")
     record = {
-        "status": str(response.status), "question": question, "answer": session.answer,
+        "status": status, "question": question, "answer": session.answer,
         "references": session.references, "has_successful_answer":
             session.has_successful_answer,
         "evidence": [{"document": c.text.doc.docname, "file": files.get(c.text.doc.docname),
                       "chunk": c.text.name, "score": c.score, "summary": c.context}
                      for c in session.contexts],
         "web_pages": web,
+        "zotero_papers": zotero,
+        # Its vector store: Qdrant's (where and its collection), or its own NumPy one.
+        "qdrant": ({k: v for k, v in json.loads(args.qdrant).items() if k != "path"}
+                   if args.qdrant else None),
+        # Its PDF reader: the parse_pdf function its settings named.
+        "pdf_reader": args.reader,
+        "parse_pdf": f"{parse_pdf.__module__}.{parse_pdf.__qualname__}",
     }
     (out / "answer.json").write_text(json.dumps(record, indent=2, default=str) + "\n",
                                      encoding="utf-8")
-    status = str(response.status)
     print(f"PaperQA finished: {status}")
     if status == "fail":
         return 1

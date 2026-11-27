@@ -1,0 +1,4 @@
+# adapters/godogen_adapter/envs/assets-voice-overrides.txt
+# Purpose: qwen-tts, published here only as its git commit's source, kept out of the wheel lock and built from its archive instead (assets-voice.builds).
+# Used by: maintainers, when a pin moves.
+qwen-tts ; sys_platform == "never"

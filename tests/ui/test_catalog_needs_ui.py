@@ -54,7 +54,8 @@ SIZES = ((1280, 900), (390, 844))
 # Stand-in stars: the stand-in entry has the most in its group, so its place shows the rule.
 STARS = {"gamedev-skills": 9_000, "godogen": 7_000, "godot-ai": 3_000, "example-vendor": 90_000,
          "android-skills": 50_000}
-HERMES_LINE = "Messaging from your phone needs a Telegram bot, Discord bot or Slack app."
+HERMES_LINE = ("Messaging from your phone needs a Telegram bot, Discord bot, Slack app or one "
+               "of 23 more.")
 
 
 def _overflows(page) -> bool:
@@ -164,8 +165,12 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
                     underName: first[0].tagName === 'H4' && first[1].dataset.part === 'catalog-needs',
                     runsOn: /Runs on/.test(document.querySelector('[data-part=catalog]').textContent)
                       || !!document.querySelector('[data-part=catalog-runs-on]')}""")
+        # (SteamCMD, the Unity CLI and Unreal Engine, in the catalog since 2026-11-26, each
+        # needing its vendor's terms or the person's own install, after every entry that needs
+        # nothing: as tests/ui/test_catalog_needs.py's test_the_catalog_orders_each_group.)
         assert got["order"] == ["gamedev-skills", "godogen", "godot-ai",
-                                "claude-code-game-studios", "example-vendor", "android-skills"], got
+                                "claude-code-game-studios", "example-vendor", "android-skills",
+                                "steamcmd", "unity-cli", "unreal-engine"], got
         assert got["unity"] == [["Needs from you: an Example account", "false"]], got
         assert got["sdk"] == [["Needs from you: accept the Android SDK licence", "false"]], got
         assert got["godogen"] == [] and got["underName"] and not got["runsOn"], got

@@ -46,7 +46,7 @@ def test_auto_editor_is_a_tool_that_calls_no_model():
     assert m.controls["risky_commands"] == "no-commands" and m.sandbox.workspace == "ro"
     assert m.risk.tier == "R0"
     assert {o.name: (o.kind, o.glob) for o in m.entry_points[0].outputs} == {
-        "video": ("video", "edited.mp4")}
+        "video": ("video", "edited.mp4"), "edit": ("data", "edited*")}
     b = m.install.release["linux-x64"]
     assert b.url.endswith("/31.9.0/auto-editor-linux-x86_64") and b.unpack == "file"
     assert b.sha256 == "5a921b1396ebf72e27d4bec106894782b739b30a908bd195d63a42e80524548e"
@@ -123,3 +123,146 @@ def test_the_jail_cuts_the_silence_out_of_its_example_clip(tmp_path):
     assert artifacts.check_file("video", edited) == ""
     assert 0 < edited.stat().st_size < clip.stat().st_size
     assert _entry().source_refusal() == ""
+
+
+
+# Its timeline export for an editor, from an export: line, with an option of its own.
+def test_the_jail_exports_a_premiere_timeline_of_its_example_clip(tmp_path):
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    clip = tmp_path / "talk.mp4"
+    shutil.copyfile(_entry().source_dir / "example.mp4", clip)
+    task = tmp_path / "task.md"
+    task.write_text("export: premiere\nauto-editor: --margin 0.2sec\n")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    try:
+        outcome = entry_run.run_entry(
+            "auto-editor", "cut-silence", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=0, provider="", workspace=ws, outputs_dir=tmp_path / "out",
+            scratch=tmp_path / "scratch", inputs={"task": task, "media": clip},
+            connection="api_key", model="", checker=_Checker(),
+            broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+    finally:
+        b.stop()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    assert outcome.status == "completed", outcome
+    xml = (tmp_path / "out" / "edited.xml").read_text()
+    assert "<xmeml" in xml
+    # An export it does not have is refused.
+    with pytest.raises(ValueError, match="exports"):
+        _runner_prepare_export(tmp_path)
+
+
+def _runner_prepare_export(tmp_path):
+    from harness.entries.contract import RunContext
+
+    e = _entry()
+    clip = tmp_path / "x.mp4"
+    clip.write_bytes(b"")
+    task = tmp_path / "t2.md"
+    task.write_text("export: avid\n")
+    ctx = RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path,
+                     workspace=tmp_path, outputs_dir=tmp_path / "o", scratch=tmp_path / "s",
+                     inputs={"task": task, "media": clip}, connection="api_key", model="",
+                     proxy_port=0, proxy_token="")
+    from unittest import mock
+
+    from adapters._shared import scanner
+
+    with mock.patch.object(scanner, "program", lambda c: "/x/auto-editor"):
+        _runner().RUNNER.prepare(ctx)
+
+
+# Several media given: joined into one edit, as its own command line joins the files it is
+# given.
+def test_several_media_are_joined_into_one_edit(tmp_path):
+    r = _runner()
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    for n in ("a.mp4", "b.mov"):
+        (ws / n).write_bytes(b"x")
+    assert r.media(SimpleNamespace(inputs={}, workspace=ws)) == [ws / "a.mp4", ws / "b.mov"]
+
+
+# Its own commands (inspect: info, levels...) on its example clip, in its jail.
+@pytest.mark.skipif(not _ready(), reason="auto-editor or bubblewrap is missing")
+def test_the_jail_runs_its_info_and_levels_commands(tmp_path):
+    import json
+
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy, risk_checker
+
+    class Allow:
+        async def check(self, action, **kw):
+            return risk_checker.Decision(True, "fine")
+
+    clip = tmp_path / "talk.mp4"
+    shutil.copyfile(_entry().source_dir / "example.mp4", clip)
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    for command, name in (("info", "info.json"), ("levels", "levels.txt")):
+        task = tmp_path / f"{command}.md"
+        task.write_text(f"command: {command}\n")
+        out = tmp_path / f"out-{command}"
+        ptmp = Path(tempfile.mkdtemp(prefix="hxa-", dir="/tmp"))
+        b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp,
+                          writable=[tmp_path]).start()
+        try:
+            outcome = entry_run.run_entry(
+                "auto-editor", "inspect", proxy_state=proxy.ProxyState({}, generations={}),
+                proxy_port=0, provider="", workspace=ws, outputs_dir=out,
+                scratch=tmp_path / f"scratch-{command}", inputs={"task": task, "media": clip},
+                connection="api_key", model="", checker=Allow(),
+                broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp)
+        finally:
+            b.stop()
+            shutil.rmtree(ptmp, ignore_errors=True)
+        assert outcome.status == "completed", outcome
+        text = (out / name).read_text()
+        if command == "info":
+            (about,) = json.loads(text).values()
+            assert about["video"][0]["codec"] == "h264"
+        else:
+            assert "@start" in text
+
+
+# Its whisper on a model fetched once into Haskap's data store (optional data), each file it is
+# given transcribed in turn into transcript-<n>.<format>.
+def test_its_transcribe_runs_its_whisper_on_the_fetched_model(tmp_path, monkeypatch):
+    from harness.entries import install as entry_install
+    from harness.entries.contract import RunContext
+
+    e = _entry()
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "ggml-small.bin").write_bytes(b"x")
+    monkeypatch.setattr(entry_install, "optional_ready",
+                        lambda entry, name: models if name == "whisper-small" else None)
+    from adapters._shared import scanner
+
+    monkeypatch.setattr(scanner, "program", lambda ctx: tmp_path / "inst" / "auto-editor")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    for n in ("a.mp4", "b.mp4"):
+        (ws / n).write_bytes(b"x")
+    task = tmp_path / "task.md"
+    task.write_text("model: small\nformat: json\nwhisper: --prompt 'Haskap, Lonicera'\n")
+    point = next(p for p in e.manifest.entry_points if p.id == "transcribe")
+    plan = _runner().RUNNER.prepare(RunContext(
+        entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=ws,
+        outputs_dir=tmp_path / "out", scratch=tmp_path / "s", inputs={"task": task},
+        connection="api_key", model="", proxy_port=0, proxy_token=""))
+    script = plan.argv[2]
+    assert script.count(" whisper ") == 2 and str(models / "ggml-small.bin") in script
+    assert "transcript-1.json" in script and "transcript-2.json" in script
+    assert "'Haskap, Lonicera'" in script and models in plan.ro
+    task.write_text("model: huge\n")
+    with pytest.raises(ValueError, match="model:"):
+        _runner().RUNNER.prepare(RunContext(
+            entry=e, entry_point=point, install_dir=tmp_path / "inst", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "s", inputs={"task": task},
+            connection="api_key", model="", proxy_port=0, proxy_token=""))

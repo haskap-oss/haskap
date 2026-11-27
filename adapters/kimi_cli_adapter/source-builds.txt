@@ -1,0 +1,10 @@
+# adapters/kimi_cli_adapter/source-builds.txt
+# Purpose: Its dependency published only as source (overrides.txt keeps it out of the wheel
+#   lock), PyPI's archive by its sha256, built into a wheel in the install's jail with no
+#   network and installed into its environment (install.source_builds,
+#   harness.entries.py_source_build); its build requirements are in build-requirements.lock:
+#   * ripgrepy 2.2.0 (GPL-3.0, a separate package installed unmodified): a Python interface to
+#     ripgrep that kimi-cli 1.51.0 declares (pyproject.toml) and pins, though none of its code
+#     imports it (its Grep tool runs the rg program itself).
+# Used by: adapters/kimi_cli_adapter/manifest.yaml (install.source_builds).
+https://files.pythonhosted.org/packages/80/8a/023e7c432634a6090a26ace319a37a2a73aac8fa6a7bf142fd7b3ec8fd3b/ripgrepy-2.2.0.tar.gz --hash=sha256:4c43c61384f257660007acd271a5d8e4abe9be0b069c418d091f7299e080ca9d

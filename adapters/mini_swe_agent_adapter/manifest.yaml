@@ -24,6 +24,32 @@ install:
   lockfile: requirements.lock
   python: "3.12"
   source_use: package
+  # Its inspector's terminal (the inspect entry point) and the JSON viewer it opens a step in,
+  # for the platforms a live preview runs on (Linux; a Mac gives none). ttyd 1.7.7 (tsl0922/ttyd,
+  # MIT): the project's own static builds, the sha256 its release's SHA256SUMS gives (the same
+  # pins as VHS's). jless 0.9.0 (PaulJuliusMartinez/jless, MIT), its `e`/`E` keys' viewer: the
+  # project's own Linux x86-64 build (its only Linux one; it publishes no checksums, so the
+  # sha256 is the one the download had when pinned, 2026-11-26), which reads the computer's
+  # libxcb for its clipboard; on Linux arm64 its inspector says jless is not installed, as it
+  # does wherever it is not.
+  extra:
+    linux-x64:
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+        sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+        size: 1362040
+        unpack: file
+        to: bin/ttyd
+      - url: https://github.com/PaulJuliusMartinez/jless/releases/download/v0.9.0/jless-v0.9.0-x86_64-unknown-linux-gnu.zip
+        sha256: a1e0eb63ef347adc649989ac5c7d2dc896df6d494622b953c86e3a248e733a93
+        size: 1136617
+        unpack: zip
+        to: bin
+    linux-arm64:
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
+        sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+        size: 1370112
+        unpack: file
+        to: bin/ttyd
 entry_points:
   - id: solve
     summary: Makes the change the task asks for in the working copy.
@@ -38,6 +64,38 @@ entry_points:
       - {name: change, kind: files}
       - {name: trajectory, kind: data, glob: trajectory.traj.json, required: false}
     timeout_s: 3600
+  - id: swebench
+    summary: >-
+      Runs mini-swe-agent on SWE-bench (mini-extra swebench, or swebench-single for one
+      instance): each instance in its own container on Haskap's container daemon, its predictions
+      (preds.json, for SWE-bench's evaluation) and each instance's trajectory kept.
+    argv: [python, -m, haskap_mswea_extra, swebench]
+    inputs:
+      # Optional lines: "swebench: <its options>" (--subset lite|verified|full|multimodal|
+      # multilingual|smith|rebench|_test, a Hugging Face dataset or a dataset folder of the
+      # working copy; --split dev|test; --slice 0:5; --filter <regex>; --shuffle; -w N;
+      # --redo-existing; -i <instance> for one instance, as swebench-single), "config:" (its
+      # swebench, swebench_backticks or swebench_xml, or a YAML file of the working copy) and
+      # "set: key=value" (its -c).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: predictions, kind: data, glob: preds.json, required: false}
+      - {name: trajectories, kind: data, glob: "**/*.traj.json", required: false}
+      - {name: log, kind: data, glob: minisweagent.log, required: false}
+    timeout_s: 86400
+  - id: inspect
+    summary: >-
+      Opens its trajectory inspector (mini-extra inspector, its terminal UI) in a terminal in
+      your browser while it runs: every trajectory its runs kept, step by step.
+    argv: [bin/ttyd]
+    # It calls no model.
+    model: false
+    inputs:
+      # Trajectories (.traj.json) from your Library; without them, every one its runs kept.
+      - {name: trajectories, kind: files, required: false}
+    outputs:
+      - {name: notes, kind: data, glob: "*.json", required: false}
+    timeout_s: 28800
 models:
   protocol: litellm
   env: {key: OPENAI_API_KEY}
@@ -53,13 +111,31 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its benchmarks' datasets (SWE-bench's, from the Hugging Face Hub: its API and its file
+  # hosts) and their instances' images (Docker Hub's registry, its token service and its
+  # content delivery hosts, pulled by its container daemon through the same way out), each on
+  # port 443.
+  hosts: [huggingface.co, cas-bridge.xethub.hf.co, cas-server.xethub.hf.co,
+          transfer.xethub.hf.co, us.aws.cdn.hf.co, cdn-lfs.hf.co, cdn-lfs-us-1.hf.co,
+          cdn-lfs-eu-1.hf.co, registry-1.docker.io, auth.docker.io,
+          production.cloudflare.docker.com, production.cloudfront.docker.com]
 sandbox:
   workspace: rw
+  # Its benchmarks' containers (the swebench entry point: one per instance, as its docker
+  # environment starts them): Haskap's container daemon, rootless Podman in a sandbox of its
+  # own (harness.runtime.podman_engine), reached by its `docker`; given where this computer can
+  # (its solve runs without it).
+  optional_needs: [container-daemon]
+  # The trajectories its runs kept, for its inspector; its benchmarks' Hugging Face cache.
+  home: true
+  # Its inspector's terminal (the inspect entry point), opened from the run's page.
+  preview: true
 compute:
   local: true
   machine: true
   gpu: none
-  memory_mb: 2048
+  # A benchmark instance's container (its repository's test suite) beside its agent.
+  memory_mb: 8192
 controls:
   pause: proxy-hold-and-stop
   resume: restart
@@ -71,7 +147,8 @@ controls:
 risk:
   tier: R0
   reasons:
-    - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it; it has no network but Haskap's model proxy."
+    - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it; it has no network but Haskap's model proxy and, for its benchmarks, the Hugging Face Hub and Docker Hub, each connection recorded."
+    - "Its SWE-bench runs work in containers on Haskap's container daemon, in a sandbox of its own whose only way out is the run's; every command it runs in them is checked first."
 tests:
   offline: [tests/entries/test_mini_swe_agent_adapter.py]
   live: [api_key, openrouter, claude_sub, chatgpt_sub]

@@ -69,6 +69,732 @@ install:
       size: 12459924
       unpack: file
       to: assets/SourceHanSerifKR-Regular.ttf
+    # Argos Translate's package index (argospm-index, MIT or CC0), at a pinned commit: what its
+    # Argos translator (service: argos) reads to find a language pair's package, given to
+    # argostranslate as its own ARGOS_PACKAGE_INDEX (a file: address), so it is never
+    # fetched from GitHub when it runs.
+    - url: https://raw.githubusercontent.com/argosopentech/argospm-index/ff90de60728f7c1338ff6b75974e4c89b2442d22/index.json
+      sha256: a65ae909a97ddc89a01cbf0596932dc6415df9815a11d85fe8240b367926b7b0
+      size: 34612
+      unpack: file
+      to: assets/argos/index.json
+  environments:
+    # Its Argos Translate translator (service: argos): argostranslate and what it declares
+    # (CTranslate2, SentencePiece, Stanza on PyTorch's CPU build, MiniSBD, spaCy), a layer its
+    # main Python imports from too (envs/argos.in).
+    argos: {lockfile: envs/argos.lock, layered: true}
+  # Argos Translate's per-language-pair packages (service: argos), every pair its pinned index
+  # lists (index.json above): each fetched into Haskap's data store the first time a run asks
+  # for that pair, never at install (each from Argos's own download host, checked against its
+  # sha256 and size), and laid where argostranslate looks before it downloads one (its
+  # downloads cache, by the file name it would give it), so it installs it from there with no
+  # network. With each, the MiniSBD sentence splitter model for its source language (MiniSBD,
+  # AGPL-3.0, LibreTranslate's, from its own release; argostranslate's own choice of model
+  # for that language: sbd.py MiniSBDSentencizer), which argostranslate's ARGOS_CHUNK_TYPE
+  # MINISBD setting uses: its Stanza splitter, the default, fetches Stanza's resources.json
+  # from GitHub every time it starts, whatever is on disk. Each package's licence is Argos's
+  # (MIT or CC0) or its training data's (the German pair is Helsinki-NLP's Opus-MT, CC-BY-4.0).
+  optional_data:
+    argos-ar_en:
+      why: "Argos Translate Arabic to English (package 1.0), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ar_en-1_0.argosmodel,
+           sha256: bc98cd4e27ca1cebfae9b7086b2ebc635e4dbed45e7cb5f0891cb7d22feacfad, size: 81869670, unpack: file, to: translate-ar_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ar.onnx,
+           sha256: 44a1847101e1adf667d4b9e1c7a0178d0af016ce33d8e5fc58aea1340c26835f, size: 181459, unpack: file, to: minisbd/ar.onnx}
+    argos-az_en:
+      why: "Argos Translate Azerbaijani to English (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-az_en-1_5.argosmodel,
+           sha256: 6d5c5d44d268433aaa33b75ac0e50b857bb20350652dcf5b5dbbe10e07990981, size: 120826770, unpack: file, to: translate-az_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/tr.onnx,
+           sha256: d569f9893e2d13f4950fc0faa4393a8ffa80c3b7838fbaf789e3f0b14ebc36cc, size: 180717, unpack: file, to: minisbd/tr.onnx}
+    argos-bg_en:
+      why: "Argos Translate Bulgarian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-bg_en-1_9.argosmodel,
+           sha256: a9fd00e8d67fbe6dd9cf07012a284d51916f2d0480a4bfe8add9ba7fd4375055, size: 72511292, unpack: file, to: translate-bg_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/bg.onnx,
+           sha256: deb5c80eb0d8a2d1f11d6e13ac6385ae492320e480effe162b47d78755f5e4c2, size: 180111, unpack: file, to: minisbd/bg.onnx}
+    argos-bn_en:
+      why: "Argos Translate Bengali to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-bn_en-1_9.argosmodel,
+           sha256: 1fdc080e676a930bae436b82bf856077191b1497c086d3d3d15cf63a7ad476fe, size: 70704005, unpack: file, to: translate-bn_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/hi.onnx,
+           sha256: 16924ea9912aec3d6759dbf0652a82508a8e3ec840b20941b30d264eba1798d1, size: 178129, unpack: file, to: minisbd/hi.onnx}
+    argos-ca_en:
+      why: "Argos Translate Catalan to English (package 1.7), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ca_en-1_7.argosmodel,
+           sha256: d1fd06e9f3d919440b05470b3268b8c9077f15519f2a375e19d78825020c8771, size: 75431251, unpack: file, to: translate-ca_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ca.onnx,
+           sha256: 23cd5d6b0528c0ccddc77bc0b1160ab5169cf2bf46e61c48b25a3718983b059d, size: 182270, unpack: file, to: minisbd/ca.onnx}
+    argos-cs_en:
+      why: "Argos Translate Czech to English (package 1.9.6), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-cs_en-1_9_6.argosmodel,
+           sha256: f1683b1ac5e826c7e3db2b0ea5d73191cdd695d6523b112363d8a769203dcb62, size: 71354355, unpack: file, to: translate-cs_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/cs.onnx,
+           sha256: e7f118124fed59b3d07203c030dc3b3ff676882531a633364da22fbf78c95f10, size: 183759, unpack: file, to: minisbd/cs.onnx}
+    argos-da_en:
+      why: "Argos Translate Danish to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-da_en-1_9.argosmodel,
+           sha256: cf0e4ddc78a6cc4c9093fcd8b5f22285fc5d0a8fe8650940cdc913da6295c585, size: 69084740, unpack: file, to: translate-da_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/da.onnx,
+           sha256: 3a7593d774f854900248ddd65468b95f0fc8244d6484648546057cd3e3da87b0, size: 178110, unpack: file, to: minisbd/da.onnx}
+    argos-de_en:
+      why: "Argos Translate German to English (package 1.3), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-de_en-1_3.argosmodel,
+           sha256: becc2b0011f8249fcb89be9ecb75ba0d876b1fab93c28ee6ff0420936897d637, size: 150512831, unpack: file, to: translate-de_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/de.onnx,
+           sha256: 00320fe47a79269bf4a85b4e3aa9a4b367fcc2528af23aa41cbad0203b35d1e7, size: 189791, unpack: file, to: minisbd/de.onnx}
+    argos-el_en:
+      why: "Argos Translate Greek to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-el_en-1_9.argosmodel,
+           sha256: 51fa664c561a25d48150ab1d334e2f43e43c082c37bc82222b7c98804614563c, size: 72161252, unpack: file, to: translate-el_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/el.onnx,
+           sha256: 1039c155b3bed5efb9824a28ffbf297dfe2d81135508172c4a50fe3bf696e97f, size: 183945, unpack: file, to: minisbd/el.onnx}
+    argos-en_ar:
+      why: "Argos Translate English to Arabic (package 1.0), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ar-1_0.argosmodel,
+           sha256: e2a6e84337f7ebbb55f9dc61dcba3a861c0d786ae5a46fa198fd8d6473f5c775, size: 88502631, unpack: file, to: translate-en_ar.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_az:
+      why: "Argos Translate English to Azerbaijani (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_az-1_5.argosmodel,
+           sha256: 04599eef1e4beda939a800735203e2b973cfe44d6452564617dfa1dbcde306fd, size: 124622164, unpack: file, to: translate-en_az.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_bg:
+      why: "Argos Translate English to Bulgarian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_bg-1_9.argosmodel,
+           sha256: 28401fbb5f94e1ce8a54e3005beea9d5f08767d67e3e0900940e08722cfc275a, size: 72324211, unpack: file, to: translate-en_bg.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_bn:
+      why: "Argos Translate English to Bengali (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_bn-1_9.argosmodel,
+           sha256: 2b70f590df0170315323442816391552519b6f0d3aa6c2d1184b562a682465a7, size: 70958134, unpack: file, to: translate-en_bn.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ca:
+      why: "Argos Translate English to Catalan (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ca-1_9.argosmodel,
+           sha256: 67a1ef9e3bab7e1b39b7a75d30aa18beb251489a895b12d8be61c14eab6fca18, size: 72211311, unpack: file, to: translate-en_ca.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_cs:
+      why: "Argos Translate English to Czech (package 1.9.6), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_cs-1_9_6.argosmodel,
+           sha256: f2f5b93fc5a5aa3aa6bece99e0fa9f80487bb9a2ea4e0c3def58d6a4af37c81f, size: 67275814, unpack: file, to: translate-en_cs.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_da:
+      why: "Argos Translate English to Danish (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_da-1_9.argosmodel,
+           sha256: 58c22c1b2f78cdfcb1777cccd88c7959c9eef57647a00440148574d6626d6393, size: 67523692, unpack: file, to: translate-en_da.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_de:
+      why: "Argos Translate English to German (package 1.3), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_de-1_3.argosmodel,
+           sha256: 6cd847f0c06c9c66013e6b0932e07fd54a6d90894659c02bf6c5247b72fb25b1, size: 150508297, unpack: file, to: translate-en_de.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_el:
+      why: "Argos Translate English to Greek (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_el-1_9.argosmodel,
+           sha256: ac5a359363b14490a2c6614e6c5ae4a58a8bbbc739b17a4cb3616fe46f2c329b, size: 69660890, unpack: file, to: translate-en_el.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_eo:
+      why: "Argos Translate English to Esperanto (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_eo-1_5.argosmodel,
+           sha256: b6c13a02fce1fe93fd4a79fdbd68418469e411ed3c82c93365aef6fd222cccc5, size: 124626527, unpack: file, to: translate-en_eo.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_es:
+      why: "Argos Translate English to Spanish (package 1.0), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_es-1_0.argosmodel,
+           sha256: d698d0ef87ad70d5d184b7fa6965905bf4368f09a2bb9ffb165a79bac96af0c4, size: 87503191, unpack: file, to: translate-en_es.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_et:
+      why: "Argos Translate English to Estonian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_et-1_9.argosmodel,
+           sha256: a9497b139efb09d59861e11219e7be4b2fc884b878d700945080a038889cda88, size: 156422931, unpack: file, to: translate-en_et.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_eu:
+      why: "Argos Translate English to Basque (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_eu-1_9.argosmodel,
+           sha256: f49b7a2586485072766961b75956d32b884099c231d64ae0775d29480080dabb, size: 75768884, unpack: file, to: translate-en_eu.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_fa:
+      why: "Argos Translate English to Persian (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_fa-1_5.argosmodel,
+           sha256: 9960466e7c3ea1732ef8a2260e8f25581498e9b4c3319b442ee1ea8ba0264466, size: 124013736, unpack: file, to: translate-en_fa.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_fi:
+      why: "Argos Translate English to Finnish (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_fi-1_9.argosmodel,
+           sha256: 172c32485b89233983d1bd4d9e73fc22924ec0cb59bae4c97e299fdd4f083e0e, size: 69132412, unpack: file, to: translate-en_fi.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_fr:
+      why: "Argos Translate English to French (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_fr-1_9.argosmodel,
+           sha256: 3a65ed83364f4e7b06e30f9dd823db1934899ed3ce839e63f46dc7b09dc797b4, size: 65472327, unpack: file, to: translate-en_fr.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ga:
+      why: "Argos Translate English to Irish (package 1.1), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ga-1_1.argosmodel,
+           sha256: 32dbf8e9b02de42bdbd7c1b1ce550f1a819c28afcbae3ec523aff43cbbd25b37, size: 98857193, unpack: file, to: translate-en_ga.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_gl:
+      why: "Argos Translate English to Galician (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_gl-1_9.argosmodel,
+           sha256: e920c7c8e9f7a810d08518c8741f871a5647a2a8a8f686957fdc255e27553083, size: 75779528, unpack: file, to: translate-en_gl.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_he:
+      why: "Argos Translate English to Hebrew (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_he-1_5.argosmodel,
+           sha256: f4b75e20bd51ccef54f2e09d684f40b7f70e3682a6f17ae42dc9d496bbce4d17, size: 125594693, unpack: file, to: translate-en_he.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_hi:
+      why: "Argos Translate English to Hindi (package 1.1), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_hi-1_1.argosmodel,
+           sha256: 60470a003a9c7339db8c060ed8eafc7cf999ba90dfa5dceebd8d0a4f75f1d3f0, size: 106752178, unpack: file, to: translate-en_hi.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_hu:
+      why: "Argos Translate English to Hungarian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_hu-1_9.argosmodel,
+           sha256: 63cd48e94fce5041fb0b3ef6394900a5f4ea014f90f9509e57bf10d79d8bbb10, size: 67859271, unpack: file, to: translate-en_hu.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_id:
+      why: "Argos Translate English to Indonesian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_id-1_9.argosmodel,
+           sha256: fe5773201222806cfc802a094c5758ada6c25e10dbdd306d0c46bf200aac25fd, size: 68010209, unpack: file, to: translate-en_id.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_it:
+      why: "Argos Translate English to Italian (package 1.0), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_it-1_0.argosmodel,
+           sha256: dde2180001a47904ecbbd688a41e35db8a040e4fd5b52e4f29b4bb499516ab32, size: 87660780, unpack: file, to: translate-en_it.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ja:
+      why: "Argos Translate English to Japanese (package 1.1), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ja-1_1.argosmodel,
+           sha256: 16300cc4eaa85320520cabcf433b63d01be40ef6966251de72043a083408f716, size: 120470284, unpack: file, to: translate-en_ja.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ko:
+      why: "Argos Translate English to Korean (package 1.1), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ko-1_1.argosmodel,
+           sha256: e03d8e65e6d44525ec5808c3409fcf8728c76c2c76925372b6d3dc3278de17fc, size: 120789009, unpack: file, to: translate-en_ko.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ky:
+      why: "Argos Translate English to Kyrgyz (package 1.4), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ky-1_4.argosmodel,
+           sha256: 0dfcd45f516e86799771a8f5998888b18f267cb18886682ef3e91036ea593d8d, size: 162834659, unpack: file, to: translate-en_ky.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_lt:
+      why: "Argos Translate English to Lithuanian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_lt-1_9.argosmodel,
+           sha256: d15e1f3cc1042adcc7907234b3a9e6fd19fee20e9f3de6ff5515a31f0b59bedc, size: 67740148, unpack: file, to: translate-en_lt.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_lv:
+      why: "Argos Translate English to Latvian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_lv-1_9.argosmodel,
+           sha256: c95a467af846f67531685c57ff42f10548fc2eaf5e7c59f50c05e95a6e00ce73, size: 68206333, unpack: file, to: translate-en_lv.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ms:
+      why: "Argos Translate English to Malay (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ms-1_9.argosmodel,
+           sha256: c09e2aa67cb1067ca52f71665f38e16a4b4566154a7fe11b18bf77d9dc6d1c7d, size: 69068181, unpack: file, to: translate-en_ms.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_nb:
+      why: "Argos Translate English to Norwegian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_nb-1_9.argosmodel,
+           sha256: 57968230195e64e07ed44f3becc9222b9c7f23e88b6cebaeba3d4b56d3d140fc, size: 66218935, unpack: file, to: translate-en_nb.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_nl:
+      why: "Argos Translate English to Dutch (package 1.8), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_nl-1_8.argosmodel,
+           sha256: 91406f040619fb519e16af9c304709e9f3195297e626eec6924d62c7c981a33b, size: 71504559, unpack: file, to: translate-en_nl.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_pb:
+      why: "Argos Translate English to Portuguese (Brazil) (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_pb-1_9.argosmodel,
+           sha256: 1d1cd5e9540c6b38c258bed002a42d3b311b8a189acb74feaa311ef30d175c5b, size: 66179201, unpack: file, to: translate-en_pb.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_pl:
+      why: "Argos Translate English to Polish (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_pl-1_9.argosmodel,
+           sha256: 85d865369326b6d8220876fbd7bc552fa5ec8b99e81161fab4a26f78187cedbc, size: 67294886, unpack: file, to: translate-en_pl.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_pt:
+      why: "Argos Translate English to Portuguese (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_pt-1_9.argosmodel,
+           sha256: 0c5350a2fa5b923de1346edc0d42e08e38bab2e33cede3a0b9a48eb4281ad8a9, size: 66179184, unpack: file, to: translate-en_pt.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ro:
+      why: "Argos Translate English to Romanian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ro-1_9.argosmodel,
+           sha256: bf8909d2b1e734f73ef4e892fd53c68fa4a96853b5b786b16da596a5ed258003, size: 71049078, unpack: file, to: translate-en_ro.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ru:
+      why: "Argos Translate English to Russian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ru-1_9.argosmodel,
+           sha256: 591d743ae103752b88ffc38785c50421320f4eff93c8967e0d3d2e14d4e27811, size: 195746693, unpack: file, to: translate-en_ru.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_sk:
+      why: "Argos Translate English to Slovak (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_sk-1_9.argosmodel,
+           sha256: 937a73ea56435772a60623959b4f3873dbe65c3de7446f3462919a32c62fd788, size: 71114489, unpack: file, to: translate-en_sk.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_sl:
+      why: "Argos Translate English to Slovenian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_sl-1_9.argosmodel,
+           sha256: 19bd9c6188f5a36722aac4ed1601b4824b10081efa25fff39de50f1879c37f57, size: 69632517, unpack: file, to: translate-en_sl.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_sq:
+      why: "Argos Translate English to Albanian (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_sq-1_9.argosmodel,
+           sha256: 4d58f26f3e223cc0d35e784e00d496a552c355ba74fe4bee45f7e337561ad312, size: 69657647, unpack: file, to: translate-en_sq.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_sv:
+      why: "Argos Translate English to Swedish (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_sv-1_5.argosmodel,
+           sha256: d697224b443d212a04d24eb2ea0b615cb663eb24d4d21b70979673507b4d1e49, size: 107585048, unpack: file, to: translate-en_sv.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_sw:
+      why: "Argos Translate English to Swahili (package 1.11), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_sw-1_11.argosmodel,
+           sha256: 994bf9e19f00dd1566ad59e95879a7ea24de19f7b4fc89ab0dcce860580353f2, size: 75782172, unpack: file, to: translate-en_sw.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_th:
+      why: "Argos Translate English to Thai (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_th-1_9.argosmodel,
+           sha256: b0fd94eceb04b967b91c2c7d8d1f7b5493c25362e43027a52649242385d0b2a3, size: 66978916, unpack: file, to: translate-en_th.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_tl:
+      why: "Argos Translate English to Tagalog (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_tl-1_9.argosmodel,
+           sha256: 0915f9e7ae617b085c88bc3ac9213e4915008fd2dbb423fcfcd3724f77c5d86b, size: 69282709, unpack: file, to: translate-en_tl.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_tr:
+      why: "Argos Translate English to Turkish (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_tr-1_5.argosmodel,
+           sha256: 2d553a00880a0c21dea5b1c375535659e6bf18c9bf2ce9847c2a2fd2ff50316a, size: 124742526, unpack: file, to: translate-en_tr.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_uk:
+      why: "Argos Translate English to Ukranian (package 1.4), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_uk-1_4.argosmodel,
+           sha256: 037ebc690c0f7287bff01b09006f76707d7089134205a91ef3d823a3c73811e3, size: 119889246, unpack: file, to: translate-en_uk.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_ur:
+      why: "Argos Translate English to Urdu (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_ur-1_9.argosmodel,
+           sha256: 5ca67bf37de95941e0eb8b6ad07db197023d13290ab5bd61851d3edc31f0a859, size: 69226461, unpack: file, to: translate-en_ur.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_vi:
+      why: "Argos Translate English to Vietnamese (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_vi-1_9.argosmodel,
+           sha256: 86957101aa4099aa9a1a7492e41987d938d3cf0fdaf4fb684c0797a9d567dd16, size: 67770159, unpack: file, to: translate-en_vi.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_zh:
+      why: "Argos Translate English to Chinese (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_zh-1_9.argosmodel,
+           sha256: 433e7c4f034d87fbe2353161e05f18646d7999452f801a4e1f0378522b9850ab, size: 70743021, unpack: file, to: translate-en_zh.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-en_zt:
+      why: "Argos Translate English to Chinese (traditional) (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-en_zt-1_9.argosmodel,
+           sha256: b97b6532196c4421240c0788cb711cc1fe5e5ecbde553c937193d13e5c67826c, size: 70743045, unpack: file, to: translate-en_zt.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-eo_en:
+      why: "Argos Translate Esperanto to English (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-eo_en-1_5.argosmodel,
+           sha256: 56cd5977acfc7626bc99f2d1d60c5016f5102d6118403fa2f87933778a188b5d, size: 119504066, unpack: file, to: translate-eo_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-es_en:
+      why: "Argos Translate Spanish to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-es_en-1_9.argosmodel,
+           sha256: c54df2b62fceaf54a3ce5d97db6bf56efd7940063329f6778f4212d2acb370d4, size: 285208831, unpack: file, to: translate-es_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/es.onnx,
+           sha256: 9774dd5ed1bd2d0566fa8d12ee59fd1d2c57b97127d004e03aa2b7b1cc6b2652, size: 193234, unpack: file, to: minisbd/es.onnx}
+    argos-es_pt:
+      why: "Argos Translate Spanish to Portuguese (package 1.0), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-es_pt-1_0.argosmodel,
+           sha256: c772951dee3917f799b701bde0612331f54e1aa09d709dd057bee6b41bb04936, size: 67510435, unpack: file, to: translate-es_pt.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/es.onnx,
+           sha256: 9774dd5ed1bd2d0566fa8d12ee59fd1d2c57b97127d004e03aa2b7b1cc6b2652, size: 193234, unpack: file, to: minisbd/es.onnx}
+    argos-et_en:
+      why: "Argos Translate Estonian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-et_en-1_9.argosmodel,
+           sha256: 385c288fa814f60734a0668672f205b71e1e81c5a5d4862b96a41dba649618f0, size: 156230482, unpack: file, to: translate-et_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/et.onnx,
+           sha256: 4ff771c2a6b3a71e871ab9b8a73e14f9da72010dd452213dd0f200ae82622b0b, size: 182796, unpack: file, to: minisbd/et.onnx}
+    argos-eu_en:
+      why: "Argos Translate Basque to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-eu_en-1_9.argosmodel,
+           sha256: 8660002a61a6fb23c67f4b454bf615ecc95557acdf93086b20b785734b374271, size: 75734576, unpack: file, to: translate-eu_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/eu.onnx,
+           sha256: 2906031dfd3e6f581d649fdee1b12e49a5cc6687e94cd29bc6652e3d77e6b2f1, size: 177154, unpack: file, to: minisbd/eu.onnx}
+    argos-fa_en:
+      why: "Argos Translate Persian to English (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-fa_en-1_5.argosmodel,
+           sha256: ee79b584708fefff1cf61181fcb89b9c207b3bfeb2287c5610c3399dd034074c, size: 118419119, unpack: file, to: translate-fa_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/fa.onnx,
+           sha256: c4ad2f9221ee600aaa3817d34e5287a917774be2430cb76c305e5fa1e9db01d7, size: 183356, unpack: file, to: minisbd/fa.onnx}
+    argos-fi_en:
+      why: "Argos Translate Finnish to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-fi_en-1_9.argosmodel,
+           sha256: 7be1ad3a02c160ac1a2a33697b59a20ae49cbfe92f4cb34fd6185841a7bd00fe, size: 69019776, unpack: file, to: translate-fi_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/fi.onnx,
+           sha256: cf273a1395d7e60a00d0ce4a3fe2d403fe424ab0a0f56866b97f24dc8154a35d, size: 189321, unpack: file, to: minisbd/fi.onnx}
+    argos-fr_en:
+      why: "Argos Translate French to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-fr_en-1_9.argosmodel,
+           sha256: 3b3052fee6bb1e8e8e632a26a723eb2a2c7710dfe73ba61ffd9b83e85d4f14c1, size: 66585033, unpack: file, to: translate-fr_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/fr.onnx,
+           sha256: f9392ffd67104d9d633c9254e5095048ce64da6a04212d3dc02940425f8c3af4, size: 193461, unpack: file, to: minisbd/fr.onnx}
+    argos-ga_en:
+      why: "Argos Translate Irish to English (package 1.1), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ga_en-1_1.argosmodel,
+           sha256: 1c38c173a9e885fc4bd1fc9c683a2d213eba810b77dad46c3152f640fab7a7ee, size: 95546270, unpack: file, to: translate-ga_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ga.onnx,
+           sha256: fe7628940f842acdff1a95502572959c39e7adfeb179c8700bed007070ae9eae, size: 177703, unpack: file, to: minisbd/ga.onnx}
+    argos-gl_en:
+      why: "Argos Translate Galician to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-gl_en-1_9.argosmodel,
+           sha256: 2bf8e715366e906260ba1ef77f1f935555e0dcc40f013add9a8801767f1aa34e, size: 75843745, unpack: file, to: translate-gl_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/gl.onnx,
+           sha256: 946e05fd52090674089f9bd72e86ba8f1bec770775f72fc0b8cf855225ca07f3, size: 181918, unpack: file, to: minisbd/gl.onnx}
+    argos-he_en:
+      why: "Argos Translate Hebrew to English (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-he_en-1_5.argosmodel,
+           sha256: ff8ac0ce734a82f8508ff39eaa90c110f66a2df3a93f03cf6ca72c4a60093470, size: 115704948, unpack: file, to: translate-he_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/he.onnx,
+           sha256: 33f23c01c140dad455a74159bf4288e0e429d57335fecf3594f5f4653173b9a0, size: 184715, unpack: file, to: minisbd/he.onnx}
+    argos-hi_en:
+      why: "Argos Translate Hindi to English (package 1.1), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-hi_en-1_1.argosmodel,
+           sha256: f99eadf297073c0f5a320df5d634ebb73e9ab0b819404edf7bd0a0daf6b1ce43, size: 102381771, unpack: file, to: translate-hi_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/hi.onnx,
+           sha256: 16924ea9912aec3d6759dbf0652a82508a8e3ec840b20941b30d264eba1798d1, size: 178129, unpack: file, to: minisbd/hi.onnx}
+    argos-hu_en:
+      why: "Argos Translate Hungarian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-hu_en-1_9.argosmodel,
+           sha256: aa47290c64ba26a59dff60da464a4eb4466841241594b4dd023ab597b9f6faba, size: 71809926, unpack: file, to: translate-hu_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/hu.onnx,
+           sha256: bb654e8c296c820b11add875f69e240a8e2b3024a201cf7194089d78e9618c28, size: 177603, unpack: file, to: minisbd/hu.onnx}
+    argos-id_en:
+      why: "Argos Translate Indonesian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-id_en-1_9.argosmodel,
+           sha256: b494f6109dd7ceae32cb44cc721a14039abce938dc773a70087e73301ef4fed4, size: 68650073, unpack: file, to: translate-id_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/id.onnx,
+           sha256: 10d29d9261c0a0a50334754d33d0272df71eba1522ef174b337e7869d364c80e, size: 191396, unpack: file, to: minisbd/id.onnx}
+    argos-it_en:
+      why: "Argos Translate Italian to English (package 1.0), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-it_en-1_0.argosmodel,
+           sha256: d2dd23b8b702f612b8127f07c7a0391f5f2a8b93344e6ddc9dd93c81824e85cb, size: 87190224, unpack: file, to: translate-it_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/it.onnx,
+           sha256: ada440b5097f2099a6e9cf0673674805f8f95236a02910466c54f6afd8dd218f, size: 182756, unpack: file, to: minisbd/it.onnx}
+    argos-ja_en:
+      why: "Argos Translate Japanese to English (package 1.1), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ja_en-1_1.argosmodel,
+           sha256: 623e3477959a815eb0a5ef53e09079ae8f1f9d3bbcd230473baf28c03fb83335, size: 117155716, unpack: file, to: translate-ja_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ja.onnx,
+           sha256: 5ef874606b0afe24cc799b737ba1d9c09259e80ddee7646fc557a8f9e0e1017c, size: 698618, unpack: file, to: minisbd/ja.onnx}
+    argos-ko_en:
+      why: "Argos Translate Korean to English (package 1.1), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ko_en-1_1.argosmodel,
+           sha256: 6da8f3db6ca40f42b1875570a1c06856f6e17c7ef62845d85de217ba548c1471, size: 118852077, unpack: file, to: translate-ko_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ko.onnx,
+           sha256: a8b8789c7056d535d276489dcda539f313069ed37d7b2779ee9f9e43db842adb, size: 305683, unpack: file, to: minisbd/ko.onnx}
+    argos-ky_en:
+      why: "Argos Translate Kyrgyz to English (package 1.4), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ky_en-1_4.argosmodel,
+           sha256: 3fd9eeb55989b000a5e75a8f2120140fa1f40cd2106b8fb247eab32506520e15, size: 146483387, unpack: file, to: translate-ky_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ky.onnx,
+           sha256: a778b5785413331208aaa04d2527a82a388fab832a635a22b593809274a81b53, size: 179615, unpack: file, to: minisbd/ky.onnx}
+    argos-lt_en:
+      why: "Argos Translate Lithuanian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-lt_en-1_9.argosmodel,
+           sha256: 8ae06df7e47a344c9e58edfd92156333d7e4e69ede9adb7a77c17bcfa498dac7, size: 71408160, unpack: file, to: translate-lt_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/lt.onnx,
+           sha256: d7de76b4be3a3e2f2a3f0b26300db67d98f22f5f81f151f98cc7d022fd4b9246, size: 178284, unpack: file, to: minisbd/lt.onnx}
+    argos-lv_en:
+      why: "Argos Translate Latvian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-lv_en-1_9.argosmodel,
+           sha256: a61c1b467ce51f5449496fc6a4e01fba098a1a3b1f1dafcafb12a512a3aef485, size: 71393221, unpack: file, to: translate-lv_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/lv.onnx,
+           sha256: 014ce50e62c8f98d3eb53a5e94a0a8baeaedd88bae94840f6fe7329588fdd8de, size: 179326, unpack: file, to: minisbd/lv.onnx}
+    argos-ms_en:
+      why: "Argos Translate Malay to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ms_en-1_9.argosmodel,
+           sha256: 4582268f79c733749a58566f5d796cf7749000633fddf406b3c23e808ebcb3b0, size: 68979493, unpack: file, to: translate-ms_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-nb_en:
+      why: "Argos Translate Norwegian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-nb_en-1_9.argosmodel,
+           sha256: ee2e3b3541abecb51566b095d3409d97c61b920c9e37956d211fb8b9e9e7d027, size: 67407741, unpack: file, to: translate-nb_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/nb.onnx,
+           sha256: e2e7a8936d6890567378d1ead9c4b1ba48bb0b84fda07569de19b39e3a02ca82, size: 178634, unpack: file, to: minisbd/nb.onnx}
+    argos-nl_en:
+      why: "Argos Translate Dutch to English (package 1.8), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-nl_en-1_8.argosmodel,
+           sha256: f49ac90c5812e0cb86a2858f4cfa61accec8709612728e6f805f0771c9a91e0e, size: 69944805, unpack: file, to: translate-nl_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/nl.onnx,
+           sha256: b04ea4f625abd5ee3097f1a54490dc95bca0a6ef1920c38c1239784e6892aaf7, size: 181569, unpack: file, to: minisbd/nl.onnx}
+    argos-pb_en:
+      why: "Argos Translate Portuguese (Brazil) to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-pb_en-1_9.argosmodel,
+           sha256: 578e9c504595ac85f8e8e0b31e4f53c84e38e7638db8c3c8df384d05eac2671b, size: 69447841, unpack: file, to: translate-pb_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/pt.onnx,
+           sha256: db0a8c8f273fde33b902aa660356549986de7b83f881e8538c49dceb1feb1f2f, size: 182290, unpack: file, to: minisbd/pt.onnx}
+    argos-pl_en:
+      why: "Argos Translate Polish to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-pl_en-1_9.argosmodel,
+           sha256: 07eda9edbd6ae5121df7c1d7bd847030423269b8c5056f1c222495c4a81e1721, size: 71696499, unpack: file, to: translate-pl_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/pl.onnx,
+           sha256: 884e77a008668f67df61e44836ade2ef16764a0ff922d3b7b30c3249c5896fcc, size: 183035, unpack: file, to: minisbd/pl.onnx}
+    argos-pt_en:
+      why: "Argos Translate Portuguese to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-pt_en-1_9.argosmodel,
+           sha256: ae76df6f650895c16f2b582065014fab496755ca846ecb19fae81d51f332a38e, size: 69447231, unpack: file, to: translate-pt_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/pt.onnx,
+           sha256: db0a8c8f273fde33b902aa660356549986de7b83f881e8538c49dceb1feb1f2f, size: 182290, unpack: file, to: minisbd/pt.onnx}
+    argos-pt_es:
+      why: "Argos Translate Portuguese to Spanish (package 1.0), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-pt_es-1_0.argosmodel,
+           sha256: 72bdf5ef169f4321a810a03fe8639b207c925434d2abc90dfa6adc9a42197180, size: 67509195, unpack: file, to: translate-pt_es.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/pt.onnx,
+           sha256: db0a8c8f273fde33b902aa660356549986de7b83f881e8538c49dceb1feb1f2f, size: 182290, unpack: file, to: minisbd/pt.onnx}
+    argos-ro_en:
+      why: "Argos Translate Romanian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ro_en-1_9.argosmodel,
+           sha256: 21dba44a9a2455d385264ff103e9eaa5bfc6c0b83eef69e6d1df4c497bcd00af, size: 70545301, unpack: file, to: translate-ro_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ro.onnx,
+           sha256: c7fdd00e0d663134fcfc768f7664407c4c775ebf04b33f7fe1b0431be5e14ca0, size: 180275, unpack: file, to: minisbd/ro.onnx}
+    argos-ru_en:
+      why: "Argos Translate Russian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ru_en-1_9.argosmodel,
+           sha256: e9ba8bf722d10a4a4c39f74289d5938fd47eac08dbe4ed0afd22d89445a5c3ac, size: 156239112, unpack: file, to: translate-ru_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ru.onnx,
+           sha256: 53c65ef031698d99fd0c736275eeb3c37f4694613c5c0d4423745741b0843138, size: 181514, unpack: file, to: minisbd/ru.onnx}
+    argos-sk_en:
+      why: "Argos Translate Slovak to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-sk_en-1_9.argosmodel,
+           sha256: 864f50eec15c0bb2978130cec3457d16ae5645a2737d58a3c290dcb63aa0eae5, size: 71441991, unpack: file, to: translate-sk_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/sk.onnx,
+           sha256: 5120818d2a661f82bcbcb2a0a5d6934a227eeadafe498867ba80e6ada4080731, size: 182704, unpack: file, to: minisbd/sk.onnx}
+    argos-sl_en:
+      why: "Argos Translate Slovenian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-sl_en-1_9.argosmodel,
+           sha256: dc7d0b60329aaa941067bb14068f977e4cf10b86c336a36bb6b14e912d49371d, size: 71989365, unpack: file, to: translate-sl_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/sl.onnx,
+           sha256: d40c20286b7883147b2f4c53e65bc8405a3bb28e0c17d8eed9f7ea64ae979e64, size: 179743, unpack: file, to: minisbd/sl.onnx}
+    argos-sq_en:
+      why: "Argos Translate Albanian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-sq_en-1_9.argosmodel,
+           sha256: 3cdafddb8067bc056d7495639830d1551d2c2a892d27531a8aac789cd0b15884, size: 70457340, unpack: file, to: translate-sq_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/sq.onnx,
+           sha256: 38f7a91b56bb1bf81f6ab774c42c8984948a5cd7270f6aba4600686eb0bfaadb, size: 179457, unpack: file, to: minisbd/sq.onnx}
+    argos-sv_en:
+      why: "Argos Translate Swedish to English (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-sv_en-1_5.argosmodel,
+           sha256: b4afa5e9ad1834e80bf3f87c74f497bab118d358dbf174320d3e5acdfcdae2f8, size: 94928329, unpack: file, to: translate-sv_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/sv.onnx,
+           sha256: d71e501161222d5908900798962a82228224e4c5e8b40fd2b3418280fa6accf9, size: 176889, unpack: file, to: minisbd/sv.onnx}
+    argos-sw_en:
+      why: "Argos Translate Swahili to English (package 1.11), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-sw_en-1_11.argosmodel,
+           sha256: 2db0e60b4af88a60a540469190c2fd549d9d007389e93259f74c27817c3b5448, size: 75702951, unpack: file, to: translate-sw_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-th_en:
+      why: "Argos Translate Thai to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-th_en-1_9.argosmodel,
+           sha256: b6642c07389b156f568aa08c64140243bc1b1926f82df2559a2eae08316f84ce, size: 71737116, unpack: file, to: translate-th_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/th.onnx,
+           sha256: 62b94ddf5af61ddde4e99dbb4087be71135e26b897e898e5bcb8679842691450, size: 879969, unpack: file, to: minisbd/th.onnx}
+    argos-tl_en:
+      why: "Argos Translate Tagalog to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-tl_en-1_9.argosmodel,
+           sha256: fa5638666100e86aaba09095b990ad5ab1209f6636efe00924aa14e06458dc7c, size: 71472754, unpack: file, to: translate-tl_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/en.onnx,
+           sha256: 6fa9f3a3b201687bd43e329b2b0736789efc97b37883b5b759b31988dca9f353, size: 188043, unpack: file, to: minisbd/en.onnx}
+    argos-tr_en:
+      why: "Argos Translate Turkish to English (package 1.5), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-tr_en-1_5.argosmodel,
+           sha256: 15217905586561fac843efb5730aabff9a1534d5a9aa3f6ebcc0f9641394ac2d, size: 120561223, unpack: file, to: translate-tr_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/tr.onnx,
+           sha256: d569f9893e2d13f4950fc0faa4393a8ffa80c3b7838fbaf789e3f0b14ebc36cc, size: 180717, unpack: file, to: minisbd/tr.onnx}
+    argos-uk_en:
+      why: "Argos Translate Ukrainian to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-uk_en-1_9.argosmodel,
+           sha256: 374fd797fd403875c241d018398c77f239b092c6ba5ed7488320838fa1532850, size: 76077099, unpack: file, to: translate-uk_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/uk.onnx,
+           sha256: e4ef6e40816766834f7a7f39b068e733fe842e70babfdab699950ef01131a158, size: 186172, unpack: file, to: minisbd/uk.onnx}
+    argos-ur_en:
+      why: "Argos Translate Urdu to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-ur_en-1_9.argosmodel,
+           sha256: 0d722bb7c4686a58ad1361202b192294cb939518d6f851741e68b36bb2e56d73, size: 69679858, unpack: file, to: translate-ur_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/ur.onnx,
+           sha256: 859d912cc12461f5a6bf230d3c002ea0ee57f22da7823b90b17a20ef57894d2f, size: 179384, unpack: file, to: minisbd/ur.onnx}
+    argos-vi_en:
+      why: "Argos Translate Vietnamese to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-vi_en-1_9.argosmodel,
+           sha256: ebd51b7189b13eccb9238a5777de1d343008c4c05284a8b89610242364433953, size: 65895840, unpack: file, to: translate-vi_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/vi.onnx,
+           sha256: d2b3b1e87464ab65ce6195de45fc545ee4df667c84fff246cb177e9fc71e6cc3, size: 973908, unpack: file, to: minisbd/vi.onnx}
+    argos-zh_en:
+      why: "Argos Translate Chinese to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-zh_en-1_9.argosmodel,
+           sha256: 62e7af5a3a48b530e47b7b3e5c78c2de79073ecd815750d2bf3ab35b4a67da2d, size: 74481402, unpack: file, to: translate-zh_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/zh-hans.onnx,
+           sha256: b2a6e45ebb43df44ac3c8e4100ea1cb30ec8319c5698b678ed3f203e5edc5d0e, size: 616442, unpack: file, to: minisbd/zh-hans.onnx}
+    argos-zt_en:
+      why: "Argos Translate Chinese (traditional) to English (package 1.9), for service: argos."
+      files:
+        - {url: https://argos-net.com/v1/translate-zt_en-1_9.argosmodel,
+           sha256: a9ea826d801f059dd47f1f47b6c1dc9d762519a80ea3afd2a982130a42a25486, size: 74498034, unpack: file, to: translate-zt_en.argosmodel}
+        - {url: https://github.com/LibreTranslate/MiniSBD/releases/download/v0.0.1/zh-hant.onnx,
+           sha256: ca42ad9655f982aa372e7a4f5e1b04dea43b8fd27c85fc0520190da44206d108, size: 624497, unpack: file, to: minisbd/zh-hant.onnx}
 entry_points:
   - id: translate
     summary: >-
@@ -77,10 +803,15 @@ entry_points:
     argv: [python, -m, pdf2zh.pdf2zh]
     inputs:
       # Names the target language ("into French", or "to: fr") and optionally the source
-      # ("from German"; English otherwise).
+      # ("from German"; English otherwise); a "service:" line picks another translator
+      # (google, bing, deepl, azure, tencent, or argos: Argos Translate offline, its pinned
+      # package for the pair fetched the first time a run asks for it).
       - {name: task, kind: task}
       # A folder of PDFs; without it, the PDFs in its workspace.
       - {name: documents, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: documents
     outputs:
       # For each PDF <name>.pdf, in its outputs folder: translated/<name>-mono.pdf (the
       # translation) and translated/<name>-dual.pdf (each original page followed by its
@@ -88,6 +819,33 @@ entry_points:
       - {name: translated, kind: pdf, glob: "translated/*-mono.pdf"}
       - {name: bilingual, kind: pdf, glob: "translated/*-dual.pdf"}
     timeout_s: 3600
+  - id: app
+    summary: >-
+      Opens its own page (pdf2zh -i) while it runs: you upload PDFs, pick the languages and
+      the translator there, and download each translation.
+    argv: [python, -m, pdf2zh.pdf2zh, --interactive]
+    inputs:
+      # Optional: an "argos: en-de, de-en" line has those Argos Translate pairs' pinned
+      # packages ready on its page (with every pair fetched before).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: translations, kind: data, glob: "pdf2zh_files/**/*", required: false}
+    timeout_s: 28800
+  - id: api
+    summary: >-
+      Serves its own HTTP API (pdf2zh --flask, with its Celery worker) while it runs: your
+      programs post a PDF with its languages and translator to /v1/translate, follow its
+      progress, and download the translated and bilingual copies.
+    argv: [python, shim/haskap_pdf2zh_api.py]
+    inputs:
+      # Optional: an "argos: en-de, de-en" line has those Argos Translate pairs' pinned
+      # packages ready for its requests' "service": "argos" (with every pair fetched before).
+      - {name: task, kind: task, required: false}
+    outputs:
+      # What it translated, kept when it is stopped (each task's <id>-mono.pdf and
+      # <id>-dual.pdf, from its results), beside what its API gave back.
+      - {name: translations, kind: data, glob: "translations/*.pdf", required: false}
+    timeout_s: 28800
 models:
   protocol: openai-chat
   env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY, model: OPENAI_MODEL}
@@ -103,10 +861,25 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its other translators, when a service: line picks one: Google's and Bing's web
+  # translators, and DeepL's, Azure's and Tencent's APIs on the person's accounts (Argos
+  # Translate needs none: its pinned packages are fetched by Haskap, not in its jail).
+  hosts: [translate.google.com, www.bing.com, api.deepl.com, api-free.deepl.com,
+          api.cognitive.microsofttranslator.com, api.translator.azure.cn,
+          tmt.tencentcloudapi.com]
+
+# DeepL, for its DeepL translator (service: deepl), on your account.
+accounts: [deepl, azure-translator, tencent-tmt]
+account_use:
+  deepl: {why: "Translate with DeepL's API instead of the run's model (service: deepl)."}
+  azure-translator: {why: "Translate with Azure's Translator instead of the run's model (service: azure)."}
+  tencent-tmt: {why: "Translate with Tencent's Machine Translation instead of the run's model (service: tencent)."}
 sandbox:
   # It only reads the workspace (its PDFs when no documents folder is given); it writes
   # its translations into its outputs folder.
   workspace: ro
+  # Its own page (the app entry point), opened from the run's page while it runs.
+  preview: true
 compute:
   local: true
   machine: true

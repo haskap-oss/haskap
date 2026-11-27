@@ -7,11 +7,18 @@
 //   documented failure (a rejected execute.before fails that call alone, and the model is
 //   told why); it never runs. Anything that cannot be decided (no socket, no answer in time,
 //   an answer it cannot read, a shell call whose command it cannot find) is rejected too.
-//   Every shell OpenCode starts (its shell tool's, a sub-agent's) is spawned without the
+//   Every shell OpenCode starts is checked too, in the shell domain's create.before hook (which
+//   cannot fail, but may change the command): a shell its shell tool's call already had allowed
+//   starts as it is; any other (its terminal's `!` shell mode) is asked about, and a refused one
+//   becomes a command that only says so and fails. Every shell OpenCode starts (its shell tool's, a sub-agent's) is spawned without the
 //   variables HASKAP_CLIENT_ONLY names (the run's grant token: its provider's alone), through
 //   the shell domain's create.before hook, which may change the shell's environment, and is
 //   started as Haskap's confined shell (HASKAP_CONFINED_SHELL), so it runs in a Landlock
 //   domain of its own and cannot read OpenCode's start environment or memory through /proc.
+//   A skill pack's MCP tool that runs code (HASKAP_CODE_TOOLS: {OpenCode's tool id: the argument
+//   holding the code, or {arg, language}}) is asked about the same way first, its code shown as
+//   the command it is (`python3 -c '<code>'`, or GDScript as Godot runs it), exactly as Claude
+//   Code's hook shows it (adapters/_shared/injail/pretooluse_hook.py).
 // Used by: adapters/opencode_adapter/runner.py (named in the run's OpenCode configuration,
 //   "plugins"). Runs inside the entry's jail, in OpenCode's own runtime; imports only Node's
 //   standard modules, so nothing is installed for it.
@@ -84,6 +91,38 @@ export function commandOf(input) {
   return typeof value.command === "string" ? value.command : undefined
 }
 
+// Returns: {tool id: spec} of the pack's MCP tools that run code, from HASKAP_CODE_TOOLS ({} when
+//   unset or unreadable: then no tool is taken for one).
+export function codeTools(env = process.env) {
+  try {
+    const parsed = JSON.parse(env.HASKAP_CODE_TOOLS || "{}")
+    return parsed && typeof parsed === "object" ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+// Quotes `text` for a POSIX shell, as Python's shlex.quote does.
+function shQuote(text) {
+  if (text === "") return "''"
+  return /^[A-Za-z0-9_@%+=:,./-]+$/.test(text) ? text : "'" + text.replace(/'/g, "'\"'\"'") + "'"
+}
+
+// Returns: The command line Haskap's check is shown for a code tool's call: its code as the
+//   Python it is, or GDScript as Godot runs it (pretooluse_hook.py's _shown).
+export function shownCode(spec, input) {
+  let value = input
+  if (typeof value === "string") {
+    try { value = JSON.parse(value) } catch { value = {} }
+  }
+  const arg = typeof spec === "string" ? spec : spec.arg
+  const language = typeof spec === "string" ? "python" : spec.language
+  const code = value && typeof value === "object" ? value[arg] : undefined
+  const text = typeof code === "string" ? code : JSON.stringify(code === undefined ? "" : code)
+  if (language === "gdscript") return `godot --headless --script /dev/stdin <<'GDSCRIPT'\n${text}\nGDSCRIPT`
+  return "python3 -c " + shQuote(typeof code === "string" ? code : (code === undefined ? "" : text))
+}
+
 // Returns: The working directory a shell call names, or `fallback`.
 function workdirOf(input, fallback) {
   const value = typeof input === "string" ? (() => { try { return JSON.parse(input) } catch { return {} } })() : input
@@ -115,19 +154,52 @@ export function confined(event, shell = process.env.HASKAP_CONFINED_SHELL) {
   return event
 }
 
+// Returns: A shell command that runs nothing but says Haskap refused `reason` and fails (126),
+//   in place of a command the check did not allow (the shell domain's create.before event
+//   cannot fail, but its command may be changed before the shell starts).
+export function refusedCommand(reason) {
+  const said = `Haskap's safety check did not allow this command: ${reason}`
+  return `printf '%s\\n' '${said.replace(/'/g, "'\\''")}' >&2; exit 126`
+}
+
+// Checks one shell about to start (the shell domain's create.before event), in place: a
+// command the tool hook already allowed (`allowed`, consumed) starts as it is; any other (the
+// terminal's `!` shell mode, a shell started by anything else) is asked about first, and one
+// the check does not allow is replaced by refusedCommand. Returns the event.
+export async function checkShell(event, allowed, ask_ = ask) {
+  if (!event || typeof event.command !== "string") return event
+  if (allowed.has(event.command)) {
+    allowed.delete(event.command)
+    return event
+  }
+  const { allowed: ok, reason } = await ask_(event.command, event.cwd || process.cwd())
+  if (!ok) event.command = refusedCommand(reason)
+  return event
+}
+
 export default {
   id: "haskap.command-check",
   // Registers the check on every tool call: a shell call (by its tool name, or any call whose
   // input carries a command) is asked about before it runs; other tools pass. And every shell
-  // it starts is given its environment without the run's grant token.
+  // it starts is checked again unless that call was (checkShell), and given its environment
+  // without the run's grant token.
   async setup(ctx) {
     const home = (ctx.location && ctx.location.directory) || process.cwd()
     const hidden = clientOnly()
+    const coded = codeTools()
+    // The commands the tool hook allowed whose shell has not started yet.
+    const allowedCommands = new Set()
     await ctx.shell.hook("create.before", async (event) => {
+      await checkShell(event, allowedCommands)
       withoutClientOnly(event, hidden)
       confined(event)
     })
     await ctx.tool.hook("execute.before", async (event) => {
+      if (Object.prototype.hasOwnProperty.call(coded, event.tool)) {
+        const { allowed, reason } = await ask(shownCode(coded[event.tool], event.input), home)
+        if (!allowed) throw new Error(`Haskap's safety check did not allow this code: ${reason}`)
+        return
+      }
       const command = commandOf(event.input)
       if (!SHELL_TOOLS.has(event.tool) && command === undefined) return
       if (command === undefined) {
@@ -135,6 +207,7 @@ export default {
       }
       const { allowed, reason } = await ask(command, workdirOf(event.input, home))
       if (!allowed) throw new Error(`Haskap's safety check did not allow this command: ${reason}`)
+      allowedCommands.add(command)
     })
   },
 }

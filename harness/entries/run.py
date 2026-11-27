@@ -34,6 +34,7 @@ import contextlib
 import importlib.util
 import json
 import os
+import re
 import sys
 import threading
 import time
@@ -42,6 +43,7 @@ from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
 from harness.entries import broker, proxy_grant_ttl, registry, risk_service, support
+from harness.entries.manifest import workspace_of
 from harness.entries.contract import Connection, Outcome, RunContext, Runner
 from harness.runtime import (
     execve_guard,
@@ -106,7 +108,9 @@ def _target_addr(m, inputs: dict[str, Path]) -> tuple[str, int] | None:
         return None
     from urllib.parse import urlsplit
 
-    url = Path(target_file).read_text(encoding="utf-8").strip()
+    # (Its first non-empty line: a target file may carry the entry's own lines after it.)
+    url = next((ln.strip() for ln in Path(target_file).read_text(encoding="utf-8").splitlines()
+                if ln.strip()), "")
     try:
         u = urlsplit(url)
     except ValueError:
@@ -116,6 +120,118 @@ def _target_addr(m, inputs: dict[str, Path]) -> tuple[str, int] | None:
         return None
     port = u.port or (443 if u.scheme == "https" else 80)
     return (host, port)
+
+
+# This computer's loopback, as a service host's name.
+_LOOPBACK = ("127.0.0.1", "localhost", "::1")
+
+
+# Returns: {host: ports} of the services a run of manifest ``m`` (with skill pack ``pack``, or
+#   None) reaches beside its own hosts: the service hosts its accounts and its pack's name
+#   (account_services), and the local servers of the person's on this computer its pack's
+#   skills read (the pack's network.local_ports, at 127.0.0.1: Scientific Skills' autoskill
+#   reads Screenpipe on 3030 and LM Studio on 1234).
+def run_services(m, pack) -> dict[str, tuple[int, ...]]:
+    services = dict(account_services(m))
+    if pack is None:
+        return services
+    for h, ps in account_services(pack.manifest).items():
+        services[h] = tuple(sorted({*services.get(h, ()), *ps}))
+    own = tuple(getattr(pack.manifest.network, "local_ports", ()) or ())
+    if own:
+        services["127.0.0.1"] = tuple(sorted({*services.get("127.0.0.1", ()), *own}))
+    return services
+
+
+# Returns: The launch request's fields for ``services`` (run_services) and the run's confirmed
+#   target app (``target_addr``, or None): the ports of the services off this computer, which
+#   its jail's network sends to its way out ("service_ports"), and the loopback addresses of
+#   those on it and of a target there, each listened for in its jail and carried to the way
+#   out ("target_forward").
+def service_request(services: dict[str, tuple[int, ...]],
+                    target_addr: tuple[str, int] | None) -> dict:
+    out: dict = {}
+    away = sorted({p for h, ps in services.items() if h not in _LOOPBACK for p in ps})
+    if away:
+        out["service_ports"] = away
+    here = [[h, p] for h, ps in sorted(services.items()) if h in _LOOPBACK for p in ps]
+    if target_addr is not None and target_addr[0] in _LOOPBACK:
+        here.append([target_addr[0], int(target_addr[1])])
+    seen: set[int] = set()
+    here = [t for t in here if not (t[1] in seen or seen.add(t[1]))]
+    if here:
+        out["target_forward"] = here
+    return out
+
+
+# Returns: {host: ports} of the person's own service hosts the connected accounts of manifest
+#   ``m`` name (network.account_ports: the host in each named variable, on its ports, and on
+#   the port the account's own <PREFIX>_PORT names beside a <PREFIX>_HOST or <PREFIX>_SERVER);
+#   {} when none is connected.
+def account_services(m) -> dict[str, tuple[int, ...]]:
+    named = getattr(m.network, "account_ports", None) or {}
+    if not named:
+        return {}
+    from harness.entries import accounts
+
+    env = accounts.env_for(m)
+    out: dict[str, set[int]] = {}
+    for var, ports in named.items():
+        if var.endswith("_CONNECTION_STRING"):
+            # A connection string's service endpoints (Azure Storage's BlobEndpoint=https://
+            # ...: a custom domain or private endpoint): each one's host on its own port (else
+            # its scheme's). One with none (its default hosts) adds nothing here.
+            from harness.entries.intercept import connection_endpoints
+
+            for _scheme, host, port in connection_endpoints(str(env.get(var) or "")):
+                host = "127.0.0.1" if host == "localhost" else host
+                out.setdefault(host, set()).add(int(port))
+            continue
+        if var.endswith("_URL"):
+            # An address the account gives as a URL (Hermes Agent's SIGNAL_HTTP_URL,
+            # SIMPLEX_WS_URL): its host on its own port (else its scheme's).
+            from urllib.parse import urlsplit
+
+            try:
+                u = urlsplit(str(env.get(var) or "").strip())
+                host, port = (u.hostname or "").lower().rstrip("."), u.port
+            except ValueError:
+                continue
+            port = port or {"https": 443, "wss": 443, "http": 80, "ws": 80}.get(u.scheme)
+            if host and port and port != 53 and re.fullmatch(r"[a-z0-9.:-]{1,253}", host):
+                # (This computer's loopback by name is reached at its address, which the
+                # jail's listener for it asks its way out for.)
+                host = "127.0.0.1" if host == "localhost" else host
+                out.setdefault(host, set()).add(int(port))
+            continue
+        host = str(env.get(var) or "").strip().lower().rstrip(".")
+        own = set(ports)
+        if not var.endswith(("_HOST", "_SERVER")) and (
+                host.startswith(("https://", "http://"))
+                or re.fullmatch(r"[a-z0-9.-]{1,253}:[0-9]{1,5}", host)):
+            # A host the account gives with a scheme or a port (a container registry's
+            # authority: registry.lan:5000, https://registry.lan/): its host, on the
+            # manifest's ports and its own. (A <PREFIX>_HOST or _SERVER takes its port from
+            # <PREFIX>_PORT, below.)
+            from urllib.parse import urlsplit
+
+            try:
+                u = urlsplit(host if "://" in host else f"//{host}")
+                host, port = (u.hostname or "").rstrip("."), u.port
+            except ValueError:
+                continue
+            if port and port != 53:
+                own.add(int(port))
+            host = "127.0.0.1" if host == "localhost" else host
+        if not host or not re.fullmatch(r"[a-z0-9.-]{1,253}", host):
+            continue
+        prefix = var.rsplit("_", 1)[0]
+        given = str(env.get(f"{prefix}_PORT") or "").strip()
+        if var.endswith(("_HOST", "_SERVER")) and given.isdigit() \
+                and 1 <= int(given) <= 65535 and int(given) != 53:
+            own.add(int(given))
+        out.setdefault(host, set()).update(own)
+    return {h: tuple(sorted(p)) for h, p in out.items()}
 
 
 # Returns: The Runner the entry's adapter defines (adapters/<id>_adapter/runner.py,
@@ -218,7 +334,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
               workspace_skills: tuple[tuple[str, Path], ...] = (),
               steering=None, timeout_s: int | None = None, cap: dict | None = None,
               stops: tuple[str, ...] = (), watch_files: bool = True,
-              capabilities: frozenset[str] | None = None, _vm=None) -> Outcome:
+              capabilities: frozenset[str] | None = None, as_check: bool = False,
+              _vm=None) -> Outcome:
     if sys.platform == "darwin" and _vm is None and not machine:
         # On a Mac, an entry macOS cannot hold natively runs in this Mac's Linux VM
         # (harness.machines.vm_session), held for this run and released when it ends.
@@ -276,11 +393,30 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                                encoding="utf-8")
             inputs = {**inputs, "task": briefed}
         m = entry.manifest
+        # Its optional data its host's runs use (install.optional_data first_use), fetched now
+        # the first time a run may use it, a large one once the person says yes.
+        _pack_first_use(pack, checker, emit, machine)
+        # And its environments for a set fetched now (install.environments with_data).
+        _pack_later_environments(pack, emit, machine)
+        if not machine:
+            # Its checkout kept across its runs (pack.checkout), its Hub cache of the sets
+            # fetched above made anew; on this computer only.
+            try:
+                packs.prepare_checkout(pack)
+            except (ValueError, OSError) as exc:
+                raise EntryRefused(str(exc)) from exc
     # Files from the person's Library (its input manifest.LIBRARY_INPUT: a folder of read-only
     # copies harness.host.graph staged outside the working copy): named in the task, each with
     # what it is, and bound read-only in its jail (below, after its runner's plan).
     library = library_folder(point, inputs)
-    if library is not None and inputs.get("task") is not None:
+    library_input = bool(library is not None and point.library_as
+                         and inputs.get(point.library_as) is None)
+    if library_input:
+        # Its Library files are what it works on, as that input (its documents, its sources)
+        # would be, when that input is not given; its task (which some read as settings or as
+        # the text itself) is left as it is.
+        inputs = {**inputs, point.library_as: library}
+    if library is not None and inputs.get("task") is not None and not library_input:
         scratch.mkdir(parents=True, exist_ok=True)
         noted = scratch / "library-task.md"
         noted.write_text(Path(inputs["task"]).read_text(encoding="utf-8").rstrip() + "\n\n"
@@ -314,7 +450,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     for d in (outputs_dir, scratch):
         d.mkdir(parents=True, exist_ok=True)
     # An entry that calls no model holds no grant and has no way to the proxy.
-    calls_model = getattr(m.models, "protocol", "") != "none"
+    from harness.entries.manifest import calls_model as _calls
+
+    calls_model = _calls(m, point)
     # How many model requests it may make (its step's own cap, then the person's choice for its
     # pack, its own, and every entry: harness.runtime.request_limit), lowered by a saved
     # agent's own limit (cap["at_most"]); where the person changes it, for a run it stops.
@@ -332,15 +470,19 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # Whether it makes speech with OpenAI's voices (network.speech, its own or its pack's).
     makes_speech = bool(getattr(m.network, "speech", False)
                         or (pack is not None and getattr(pack.manifest.network, "speech", False)))
+    # Whether it makes embeddings (network.embeddings, its own or its pack's).
+    makes_embeddings = bool(getattr(m.network, "embeddings", False) or (
+        pack is not None and getattr(pack.manifest.network, "embeddings", False)))
     token, grant_id = (_model_grant(m, proxy_state, entry.id, provider, connection, call_id,
                                     images=makes_images, gemini=uses_gemini,
-                                    speech=makes_speech)
+                                    speech=makes_speech, embeddings=makes_embeddings)
                        if calls_model else ("", ""))
     # A second connection's grant: the same admitted call, so the same budget and bounds.
     more, second_grants = (), []
     if second_connection:
         token2, grant2 = _model_grant(m, proxy_state, entry.id, second[0], second_connection,
-                                      call_id, images=makes_images)
+                                      call_id, images=makes_images,
+                                      embeddings=makes_embeddings)
         more = (Connection(connection=second_connection, model=second[1],
                            proxy_token=token2),)
         second_grants = [grant2]
@@ -377,9 +519,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             tok, gid = (_model_grant(m, proxy_state, entry.id, _plan_route(connection),
                                      connection, call_id, rehost_on=connection)
                         if on_plan else
-                        _model_grant(m, proxy_state, entry.id, prov, "api_key", call_id,
+                        _model_grant(m, proxy_state, entry.id, prov,
+                                     # The person's local model is its own connection.
+                                     "local" if prov == "local" else "api_key", call_id,
                                      images=makes_images, gemini=uses_gemini,
-                                     search=tool_search, speech=makes_speech))
+                                     search=tool_search, speech=makes_speech,
+                                     embeddings=makes_embeddings))
             tool_tokens[prov] = tok
             tool_grants.append(gid)
     # A grant of its own for Haskap's search service, for an entry that needs web search
@@ -390,11 +535,26 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
     # Public web pages, for an entry (or a pack's host) that reads them itself, within the
     # run's web limit.
     reads_web = any(getattr(n, "web", "none") == "public" for n in nets)
+    # An entry point of its own that reads the public web where its entry does not (ZAP's
+    # intercepting proxy, which reaches whatever site the person's own browser asks it for):
+    # within the most the run's limit may be unless the run sets its own (a person's browsing
+    # makes many connections).
+    point_web = getattr(point, "web", "") == "public" and not reads_web
+    reads_web = reads_web or point_web
     # A skill pack's own hosts (its tools reach them, from its host's jail), beside its
     # host's.
     pack_hosts = tuple(h for h in (pack.manifest.network.hosts if pack else ())
                        if h not in m.network.hosts)
-    web_limit = (max(0, min(int(getattr(proxy_state, "web_limit", 0) or WEB_LIMIT),
+    # The hosts of its remote MCP servers whose accounts the person connected (manifest
+    # pack.remote_mcp), on port 443 only, beside them.
+    if pack is not None and pack.manifest.pack is not None and pack.manifest.pack.remote_mcp:
+        from harness.entries import packs as _packs
+
+        remote = [r["host"] for r in _packs.remote_mcp_servers(pack).values()]
+        pack_hosts = tuple(dict.fromkeys((*pack_hosts,
+                                          *(h for h in remote if h not in m.network.hosts))))
+    web_limit = (max(0, min(int(getattr(proxy_state, "web_limit", 0)
+                                or (MAX_WEB_LIMIT if point_web else WEB_LIMIT)),
                             MAX_WEB_LIMIT)) if reads_web else None)
     searches = any(getattr(n, "search", "none") == "haskap" for n in nets)
     fetches = not searches and any(getattr(n, "fetch", "none") == "haskap" for n in nets)
@@ -413,10 +573,15 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # pages alone, search_refusal saying why it cannot search.
             search_token, search_grant, _ = _search_grant(
                 m, proxy_state, entry.id, provider, call_id, fetch_only=True)
-    risky = m.controls["risky_commands"] in ("environment-shim", "hooks", "execve-audit")
+    risky = m.controls["risky_commands"] in ("environment-shim", "hooks", "execve-audit") \
+        or "container-engine" in m.sandbox.needs
+    # (An entry whose own containers run commands, ZAP's scans in its pinned image: Haskap's
+    # container engine checks each exec there, so its run has the check even where its own
+    # jail runs no command of the model's: risky_commands no-commands.)
     used = [connection, *(c.connection for c in more)] if calls_model else []
     ran = False
     account_env = None
+    account_files: dict = {}
     ctx = None
     counted = None
     meter = None
@@ -430,7 +595,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             search_token=search_token, search_refusal=search_refusal,
             # Every run can ask the person a question and wait for the answer
             # (harness.entries.ask_person, its socket bound in by the broker).
-            asks=True, capabilities=capabilities, request_limit=limit.value)
+            asks=True, capabilities=capabilities, request_limit=limit.value,
+            compute="machine" if machine else "local", as_check=as_check)
         try:
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
@@ -475,6 +641,16 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # .env file under its host's home, in the run's private scratch, removed when the
             # run ends (pack.accounts_env).
             account_env = _write_accounts_env(pack.manifest, plan, scratch)
+        # Its accounts' files (a service account's JSON: accounts Field.file), each a private
+        # file in the run's scratch, its variable naming it; removed when the run ends. On a
+        # machine the copy sent there is one of the same shape, its keys placeholders
+        # (harness.entries.intercept.KeyPlan, harness.entries.remote._without_keys).
+        account_files = _write_account_files((pack or entry).manifest, plan, scratch)
+        if account_files:
+            from dataclasses import replace as _replace_files
+
+            plan = _replace_files(plan, env={**dict(plan.env),
+                                             **{k: str(v) for k, v in account_files.items()}})
         if pack is not None and makes_images and token:
             # A skill pack that makes images: its tools find OpenAI's Images API at the proxy,
             # on the run's grant (harness.runtime.images), unless its host set them itself.
@@ -483,6 +659,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             plan = _replace_env(plan, env={
                 "OPENAI_BASE_URL": f"http://127.0.0.1:{broker.PROXY_PORT}",
                 "OPENAI_API_KEY": token, **dict(plan.env)})
+        if grant_id and hasattr(proxy_state, "set_model"):
+            # The run's model on its grant, which a model listing on it names (GET /v1/models).
+            proxy_state.set_model(grant_id, model)
         if plan.model_names and grant_id:
             # The names its client is given for the run's model, read back as it by the proxy.
             bare = model.split("/", 1)[1] if "/" in model else model
@@ -490,6 +669,22 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 proxy_state.name_models(grant_id, plan.model_names, bare)
             except ValueError as exc:
                 raise EntryRefused(f"{m.name} cannot run this: {exc}") from exc
+        if plan.plan_rehosted and grant_id:
+            # Its agent reaches the plan re-hosted (OpenCode on it, where the plan's own client
+            # cannot go): its grant is re-hosted there, as the agent's own run's would be.
+            proxy_state.set_rehost(grant_id, connection)
+        # The plan's own client on a machine: its requests, in its own shape alone, relayed by
+        # the proxy here with the plan's sign-in, which never leaves this computer
+        # (harness.subscription.claude_relay).
+        if machine and grant_id and support.relayed_on_machine(m, connection) \
+                and not plan.plan_rehosted \
+                and not getattr(proxy_state, "set_relay", lambda _g: False)(grant_id):
+            raise EntryRefused(f"{m.name} cannot reach its plan from a machine: its grant "
+                               "could not be relayed")
+        if plan.gemini_client and grant_id:
+            # Its agent's model client speaks Gemini's API (a hosted Gemini CLI): its Gemini
+            # requests are the run's model's, on the run's provider.
+            proxy_state.set_client(grant_id, "gemini")
         if plan.meter_bound and limit.value != request_limit.RECOMMENDED:
             # Its requests counted by Haskap's meter: held to the number the person chose
             # (counted still, with no bound that stops it, when they chose no limit).
@@ -506,6 +701,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         mine = [c for c in used if c not in apart]
         # The connection its own client reaches through the plan's allow-list route ("" for
         # none), and whether any other needs the proxy beside it.
+        # Hosts it reaches only when its task asks for them (network.on_request: promptfoo
+        # MCP's remote test data), given as hosts its inputs name.
+        plan = _on_request(m, pack, plan, inputs)
         # Hosts its run's own inputs name (its remote MCP servers), for an entry whose manifest
         # reaches them (network.input_hosts): through its one way out beside its own, recorded.
         given_hosts = _input_hosts(m, pack, plan)
@@ -514,13 +712,93 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             emit({"event": "adapter_control", "control": "hosts_allowed",
                   "hosts": list(given_hosts), "grant_id": grant_id,
                   "reason": "the run's inputs name " + ", ".join(given_hosts)})
-        gate_conn = next((c for c in mine if _through_gate(m, c)), "")
-        proxied = any(not _through_gate(m, c) for c in mine)
+        # Hosts its account's service makes as it runs, named only then (LaunchPlan
+        # .host_patterns: a Browser Use Cloud browser's), and those a pack's MCP server's
+        # account-only tools reach (pack.mcp by_account), each declared for an account of its
+        # manifest the person connected (way_out.ACCOUNT_PATTERNS), for this run alone.
+        host_patterns, account_hosts, why_patterns = _account_patterns(
+            m, pack, plan, _asked_on_request(m, pack, inputs)[1])
+        if account_hosts:
+            pack_hosts = tuple(dict.fromkeys((*pack_hosts, *account_hosts)))
+        if host_patterns or account_hosts:
+            emit({"event": "adapter_control", "control": "hosts_allowed",
+                  "hosts": list(account_hosts), "patterns": list(host_patterns),
+                  "grant_id": grant_id, "reason": why_patterns})
+            if pack is not None and not pack.manifest.network.hosts:
+                # (A pack with hosts of its own has these set by the broker.)
+                from dataclasses import replace as _replace_proxy
+
+                way = f"http://127.0.0.1:{broker.PROXY_PORT}"
+                plan = _replace_proxy(plan, env={
+                    "HTTPS_PROXY": way, "https_proxy": way, "NO_PROXY": "127.0.0.1,localhost",
+                    "no_proxy": "127.0.0.1,localhost", **dict(plan.env)})
+        # Of those, the ones its inputs name by an http:// URL (LaunchPlan.http_hosts): port
+        # 80 too, plain HTTP, public addresses only, within the run's web limit.
+        http_hosts = tuple(h for h in dict.fromkeys(str(x).strip().lower()
+                                                    for x in (plan.http_hosts or ()))
+                           if h in given_hosts)
+        # (An orchestrator whose agent reaches the plan re-hosted goes through the proxy there.)
+        # (The plan's own client on a machine is relayed through the proxy, its sign-in kept
+        # here: support.relayed_on_machine.)
+        gated_ok = (lambda c: _through_gate(m, c) and not (plan.plan_rehosted
+                                                           and c == connection)
+                    and not (machine and support.relayed_on_machine(m, c)))
+        gate_conn = next((c for c in mine if gated_ok(c)), "")
+        proxied = any(not gated_ok(c) for c in mine)
         gated = bool(gate_conn)
         target_addr = _target_addr(m, inputs)
+        services = run_services(m, pack)
+        # Its servers the person's own services call into, where their accounts are
+        # connected (manifest network.inbound): listened for on this computer, on Linux (a Mac
+        # jail has no network of its own to carry them into); not on a machine.
+        from harness.entries import inbound
+
+        inbound_at = (inbound.listeners(m) if sys.platform.startswith("linux") and not machine
+                      else [])
+        # A loopback port of its jail its entry point exposes to this computer for this run
+        # alone (LaunchPlan.exposed_port: ZAP's proxy, which the person points their own
+        # browser at): listened for on this computer's loopback (at the same port, else a free
+        # one), each connection carried in through its preview's bridge, its address given to
+        # it (HASKAP_EXPOSED_ADDRESS) and recorded. On a machine, carried there through the
+        # connections its bridge keeps open home through a tunnel (inbound.serve_machine_bridge,
+        # as its live preview is).
+        exposed = int(getattr(plan, "exposed_port", 0) or 0)
+        exposed_at = None
+        if exposed:
+            if not getattr(point, "exposes", False) or not m.sandbox.preview:
+                raise EntryRefused(f"{m.name}'s {point.id} exposes no port to this computer")
+            if not machine and not sys.platform.startswith("linux"):
+                raise EntryRefused(f"{m.name}'s {point.id} serves this computer from a jail on "
+                                   "Linux, on this computer or on a machine")
+            if not 1024 <= exposed <= 65535 or exposed in tuple(plan.preview_exclude):
+                raise EntryRefused(f"{m.name} cannot expose port {exposed}")
+            exposed_at = inbound.exposed(exposed)
+            from dataclasses import replace as _replace_exposed
+
+            plan = _replace_exposed(plan, env={
+                **dict(plan.env),
+                "HASKAP_EXPOSED_ADDRESS": "%s:%d" % exposed_at.getsockname()[:2]})
+        own = tuple(getattr(pack.manifest.network, "local_ports", ()) or ()) if pack else ()
+        if own:
+            emit({"event": "adapter_control", "control": "local_server",
+                  "ports": list(own), "grant_id": grant_id,
+                  "reason": f"{pack.manifest.name}'s skills read the person's own local "
+                            "servers on this computer's ports "
+                            + ", ".join(str(p) for p in own)})
+        if target_addr is None and getattr(plan, "local_port", 0):
+            # One of its project's own local servers on this computer, which its task picked
+            # (manifest network.local_ports).
+            if plan.local_port not in getattr(m.network, "local_ports", ()):
+                raise EntryRefused(f"{m.name} may reach only the local servers its manifest "
+                                   f"names, not port {plan.local_port}")
+            target_addr = ("127.0.0.1", int(plan.local_port))
+            emit({"event": "adapter_control", "control": "local_server",
+                  "port": int(plan.local_port), "grant_id": grant_id,
+                  "reason": f"its task uses its local server on this computer's port "
+                            f"{plan.local_port}"})
         cut_off = (bool(apart) and not mine and not search_token
                    and not m.network.hosts and not pack_hosts and not reads_web
-                   and target_addr is None)
+                   and target_addr is None and not host_patterns)
         gates: list = []
         way_out = (contextlib.nullcontext(None) if cut_off else
                    _way_out(m, gate_conn or connection, gated, tmp, emit, grant_id,
@@ -532,13 +810,14 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                             record=(Path(checker.run_dir) / way_out_record()
                                     if getattr(checker, "run_dir", None) else None),
                             web_limit=web_limit, extra_hosts=pack_hosts,
-                            target=target_addr))
+                            target=target_addr, services=services, http_hosts=http_hosts,
+                            host_patterns=host_patterns))
         grant_of = {connection: grant_id,
                     **{x.connection: g for x, g in zip(more, second_grants)}}
         exec_record = (str(Path(checker.run_dir) / execve_guard.RECORD_NAME)
                        if getattr(checker, "run_dir", None) else "")
         browser = _browser_of(m, pack, checker, scratch, plan, proxy_state, emit,
-                              (pack or entry).id)
+                              (pack or entry).id, workspace=workspace)
         # Its step's notes and spending cap on its grants, at the proxy; on a connection whose
         # requests do not pass the proxy, its notes are given by its inside point's hook.
         from harness.entries import injection
@@ -556,7 +835,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         hook_notes = (steering, delivery.split(":", 1)[1], delivery.split(":", 1)[0]) \
             if steering is not None and delivery.startswith(("hook:", "session:")) else None
         live = _Live(m, point, steering, emit, grant_id, proxy_state, model_grants, checker,
-                     workspace if m.sandbox.workspace == "rw" else None, outputs_dir,
+                     workspace if workspace_of(m, point) == "rw" else None, outputs_dir,
                      stops if steering is not None else (), watch_files)
         request_lines = list(live.patterns)
         # A search of its that is billed to a key counts toward its step's cap too.
@@ -597,12 +876,45 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                           if plan.agent_jails and steers else None)))
             # The person asked a question by its tool, the run held until they answer
             # (harness.entries.ask_person): kept in the run's folder, where its page reads it.
-            from harness.entries import ask_person
+            from harness.entries import ask_person, senders
 
+            # Its tools' senders on this computer (harness.entries.senders: browser-use's
+            # browser_feedback), asked through the same socket.
             asking = stack.enter_context(ask_person.serve(
                 Path(getattr(checker, "run_dir", None) or scratch),
                 entry_id=(pack or entry).id,
-                step=str(getattr(steering, "step", "") or ""), parent=tmp))
+                step=str(getattr(steering, "step", "") or ""), parent=tmp,
+                senders=senders.for_run(
+                    (pack, entry), broker_path=broker_path, tmp=tmp,
+                    folder=scratch / "senders",
+                    emit=lambda e: emit({**e, "grant_id": grant_id}),
+                    record=(Path(checker.run_dir) / way_out_record()
+                            if getattr(checker, "run_dir", None) else None))))
+            # On a machine, its live preview (manifest sandbox.preview, its own or its pack's):
+            # the connections its jail's bridge there keeps open home through a tunnel (the
+            # broker's preview_socket), joined here to each one the person's browser opens, and
+            # the ports listening there, kept in its preview folder here as its bridge keeps
+            # them on this computer (harness.ui.previews reads it alike).
+            preview_dial = None
+            if machine and (m.sandbox.preview
+                            or (pack is not None and pack.manifest.sandbox.preview)):
+                import secrets as _secrets_dial
+
+                try:
+                    preview_dial = inbound.dial_socket(
+                        Path(tmp) / f"preview-{_secrets_dial.token_hex(4)}.sock")
+                    stack.enter_context(inbound.serve_machine_bridge(preview_dial,
+                                                                     scratch / PREVIEW_DIR))
+                except OSError as exc:
+                    # (Its exposed port has no other way there; a preview alone is said.)
+                    if exposed_at is not None:
+                        exposed_at.close()
+                        raise EntryRefused(f"{m.name}'s {point.id} cannot reach its jail on "
+                                           f"the machine from this computer: {exc}") from exc
+                    preview_dial = None
+                    emit({"event": "adapter_control", "control": "preview_unavailable",
+                          "reason": f"{m.name}'s live preview cannot be served on this "
+                                    f"computer from the machine: {exc}"})
             agents = (_agent_jails(stack, plan.agent_jails, grant_of, tmp, emit, proxy_port,
                                    broker_path, risk if risky else None, exec_record, base,
                                    gates, meter)
@@ -614,7 +926,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                          "rw": [str(p) for p in plan.rw],
                          "hidden": [str(p) for p in plan.hidden],
                          "sealed": [str(p) for p in plan.sealed],
+                         **({"swapped": [[str(c), str(d)] for c, d in plan.swapped]}
+                            if plan.swapped else {}),
                          **({"login_shell": str(plan.login_shell)} if plan.login_shell else {}),
+                         **({"exec_check_marked": True} if plan.exec_check_marked else {}),
+                         **({"preview_exclude": [int(p) for p in plan.preview_exclude]}
+                            if plan.preview_exclude else {}),
                          **({} if plan.system_build_tools
                             else {"no_system_build_tools": True}),
                          **({"mac_grants": list(plan.mac_grants)} if plan.mac_grants else {})},
@@ -622,6 +939,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # the manifest), or none even so when its agents each have their own.
                 "proxy_socket": _as_tmp(relay, tmp) if relay else "",
                 **({"no_way_out": True} if cut_off else {}),
+                # The ports of the person's own service hosts; those on this computer's
+                # loopback and its confirmed target app there (a server the person runs
+                # here), each a listener on its port in the jail, carried to the way out.
+                # (Port 80, which its http_hosts are reached on, already goes to the way out
+                # from a transparent jail: harness.runtime.netjail.)
+                **service_request(services, target_addr),
                 # The socket its agents in jails of their own are started through.
                 **({"agents_socket": _as_tmp(agents.path, tmp)} if agents else {}),
                 # Its own plan sign-in in its sandbox: only on a plan reached through a gate.
@@ -656,12 +979,32 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 **({"preview_dir": str(scratch / PREVIEW_DIR)}
                    if m.sandbox.preview or (pack is not None and pack.manifest.sandbox.preview)
                    else {}),
+                # On a machine, the socket its preview's bridge there opens home through its
+                # tunnel (inbound.serve_machine_bridge's).
+                **({"preview_socket": _as_tmp(Path(preview_dial.getsockname()), tmp)}
+                   if preview_dial is not None else {}),
                 # The project's own log lines its signal rules name, sent as they come.
                 **({"lines": request_lines} if request_lines else {}),
                 **({"skills_socket": _as_tmp(skills_svc.path, tmp),
                     "skills_dir": str(Path(plan.offered_skills).parent / "calls")}
                    if skills_svc is not None else {}),
+                # Its servers the person's own services call into (manifest network.inbound):
+                # the bridge's folder in its jail and their ports there.
+                **({"inbound_dir": str(scratch / inbound.DIR),
+                    "inbound_ports": [p for _h, p, _a in inbound_at]} if inbound_at else {}),
             }
+            if inbound_at:
+                # Listened for on this computer while it runs, each connection carried in.
+                try:
+                    stack.enter_context(inbound.serve(inbound_at, scratch / inbound.DIR, emit))
+                except OSError as exc:
+                    raise EntryRefused(f"{m.name}: {exc}") from exc
+            if exposed_at is not None:
+                # Its exposed port, served while it runs through its preview's bridge (on a
+                # machine, the one here that joins the bridge's connections home).
+                stack.enter_context(inbound.serve_exposed(
+                    exposed_at, exposed, scratch / PREVIEW_DIR, emit,
+                    f"{m.name}'s {point.id}", machine=bool(machine)))
             emit({"event": "adapter_started", "entry_id": (pack or entry).id,
                   "entry_point": point.id, "commit": (pack or entry).manifest.pin,
                   "connection": connection, "model": model, "grant_id": grant_id,
@@ -742,6 +1085,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # Its tools' keys are not left behind (pack.accounts_env).
             with contextlib.suppress(OSError):
                 account_env.unlink(missing_ok=True)
+        for f in (account_files or {}).values():
+            with contextlib.suppress(OSError):
+                f.unlink(missing_ok=True)
         if not ran:
             with contextlib.suppress(Exception):
                 _grants_ended(revoked, (pack or entry).id, "failed", emit)
@@ -789,6 +1135,12 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                    proxy_state.requests_on(model_grants)
                    if model_grants and hasattr(proxy_state, "requests_on") else 0)
         outcome = _at_limit(outcome, limit, m, made, where_limit)
+        if said := [str(p) for p in exited.get("problems") or () if p]:
+            # What Haskap could not do for it (on a machine: a presigned URL it wrote that
+            # could not be signed again with the key here).
+            from dataclasses import replace as _replace_said
+
+            outcome = _replace_said(outcome, problems=(*outcome.problems, *said))
     except BaseException:
         with contextlib.suppress(Exception):
             _grants_ended(revoked, (pack or entry).id, "failed", emit)
@@ -833,6 +1185,164 @@ def _in_mac_vm(asked: dict) -> Outcome | None:
             return run_entry(**{**asked, "_vm": vm})
     except vm_session.VmRefused as exc:
         raise EntryRefused(str(exc)) from exc
+
+
+# A skill pack's optional data set larger than this is fetched only once the person says yes.
+FIRST_USE_ASK_BYTES = 1 << 30
+
+
+# Fetches the optional data sets skill pack ``pack`` offers its host on first use
+# (install.optional_data with first_use) before its run starts, each that is not here yet and
+# that this run may use: none on a machine (its sets are this computer's); a set for an NVIDIA
+# GPU (gpu "nvidia") only when the pack takes the GPU and this computer has one. Each is
+# fetched by its pinned sha256s and sizes into Haskap's data store (harness.entries.install
+# .fetch_optional) and kept for later runs; the broker binds it read-only and names it to the
+# host (pack.env "{optional:<name>}"). One larger than FIRST_USE_ASK_BYTES, or under terms of
+# its own (``terms``), is fetched only once the person has turned it on, an answer kept once
+# (harness.entries.optional_terms): in the pack's Setup, or on a run's page, where it is asked
+# about at most once and never waited for (_ask_once: the run goes on without it at once, and
+# a yes there is fetched by the next run). Turned off, or asked and not answered, it is never
+# asked about on a run again, only offered in the Setup. A pack whose checkout is an optional set of
+# its own (pack.checkout optional: godogen_assets, accepted before it is fetched) is asked for
+# that set first, and the sets laid out in the checkout (its hub's and data's) are fetched only
+# once it is here. Each fetched or left is an ``adapter_control`` event.
+def _pack_first_use(pack, checker, emit, machine: str = "") -> None:
+    sets = getattr(getattr(pack.manifest, "install", None), "optional_data", None) or {}
+    wanted = [n for n, d in sorted(sets.items()) if d.first_use]
+    if not wanted or machine:
+        return
+    from harness.entries import install, needs, optional_terms
+
+    c = getattr(getattr(pack.manifest, "pack", None), "checkout", None)
+    first = c.optional if c is not None else ""
+    in_checkout = ({n for n, d in sets.items() if d.hub} | set(c.data.values())) if first \
+        else set()
+    gpu_given = needs.gpu_mode(pack.manifest) != "none" and install.nvidia_here()
+    run_dir = getattr(checker, "run_dir", None)
+    for name in sorted(wanted, key=lambda n: n != first):
+        d = sets[name]
+        if (d.gpu and not gpu_given) or install.optional_ready(pack, name) is not None:
+            continue
+        if name in in_checkout and install.optional_ready(pack, first) is None:
+            emit({"event": "adapter_control", "control": "optional_data", "set": name,
+                  "fetched": False, "bytes": sum(f.size or 0 for f in d.files),
+                  "reason": f"not fetched: it is for {first}, which is not here"})
+            continue
+        size = sum(f.size or 0 for f in d.files)
+        if d.account and not install._account_token(d.account):
+            # A gated set fetched with the person's own account (its token), which is not
+            # connected: left, said so, never asked about until it is.
+            emit({"event": "adapter_control", "control": "optional_data", "set": name,
+                  "fetched": False, "bytes": size,
+                  "reason": f"not fetched: it is downloaded with your {d.account} account, "
+                            f"which can be connected in {pack.manifest.name}'s Setup"})
+            continue
+        if optional_terms.needs_yes(d, FIRST_USE_ASK_BYTES):
+            said = _earlier_answer(pack, name)
+            if said != "on":
+                setup = f"it can be turned on in {pack.manifest.name}'s Setup"
+                if not said and run_dir:
+                    _ask_once(Path(run_dir), pack, name, d, size)
+                    why = ("asked about on this run's page; this run goes on without it (a yes "
+                           f"there is downloaded by the next run), and {setup}")
+                elif said == "off":
+                    why = f"turned off; {setup}"
+                else:
+                    why = f"not turned on (asked about once, not answered); {setup}"
+                emit({"event": "adapter_control", "control": "optional_data", "set": name,
+                      "fetched": False, "bytes": size, "reason": f"not fetched: {why}"})
+                continue
+        try:
+            install.fetch_optional(pack, name)
+        except install.InstallError as exc:
+            emit({"event": "adapter_control", "control": "optional_data", "set": name,
+                  "fetched": False, "bytes": size, "reason": f"it could not be fetched: {exc}"})
+            continue
+        emit({"event": "adapter_control", "control": "optional_data", "set": name,
+              "fetched": True, "bytes": size,
+              "reason": f"fetched on first use, checked against its pinned sha256s: {d.why}"})
+
+
+# Installs the environments of skill pack ``pack`` that wait for one of its optional data sets
+# (install.environments with_data, on any computer: harness.entries.install.later_environments)
+# once that set is here, on the first run after it is fetched, before its host starts; none on
+# a machine. Each installed, or failed (the run goes on without it), is an ``adapter_control``
+# event.
+def _pack_later_environments(pack, emit, machine: str = "") -> None:
+    from harness.entries import install
+
+    names = install.later_environments(pack) if not machine else []
+    root = install.installed(pack) if names else None
+    for name in names if root is not None else ():
+        if install.gpu_environment_ready(pack, root, name) is not None:
+            continue
+        try:
+            got = install.later_environment(pack, root, name)
+        except install.InstallError as exc:
+            emit({"event": "adapter_control", "control": "environment", "environment": name,
+                  "installed": False, "reason": f"it could not be installed: {exc}"})
+            continue
+        if got is not None:
+            emit({"event": "adapter_control", "control": "environment", "environment": name,
+                  "installed": True, "reason": "installed on the first run after its "
+                  f"{pack.manifest.install.environments[name].with_data} was fetched"})
+
+
+# Returns: The person's answer kept about ``pack``'s set ``name`` (harness.entries.optional_terms:
+#   "on", "off", "asked", or "" for none): one asked about on an earlier run's page whose
+#   question has an answer now takes that answer (recorded, where "run").
+def _earlier_answer(pack, name: str) -> str:
+    from harness.entries import ask_person, optional_terms
+
+    said = optional_terms.answer(pack, name)
+    got = optional_terms.record(pack, name) or {}
+    if said == "asked" and got.get("run_dir") and got.get("question"):
+        try:
+            took = ask_person.take(Path(got["run_dir"]), str(got["question"]))
+        except (OSError, ValueError):
+            took = None
+        if took is not None:
+            said = "on" if took.get("choice") == 0 else "off"
+            optional_terms.decide(pack, name, said, where="run", who=str(took.get("by") or ""))
+    return said
+
+
+# Asks the person once, on the run's page, whether to turn on ``pack``'s optional data set
+# ``name`` (``d``, ``size`` bytes: what it adds, its size, its terms), and goes on at once: the
+# question is recorded as asked (harness.entries.optional_terms), so no later run asks it
+# again, and its answer is taken while the question is open (a thread that waits for it, up to
+# an entry question's time limit) or by a later run (_earlier_answer). A yes is fetched by the
+# next run that can use it; either way the Setup can change it.
+def _ask_once(run_dir: Path, pack, name: str, d, size: int) -> None:
+    from harness.entries import ask_person, optional_terms
+
+    terms = f" It is under {d.terms}, which you accept by saying yes." if d.terms else ""
+    q = ask_person.ask(
+        run_dir, f"{pack.manifest.name} can use {d.why} Turn it on ({size / 1e9:.1f} GB, "
+                 f"downloaded by its next run and kept)?{terms} This run goes on without it; "
+                 f"you can change this in {pack.manifest.name}'s Setup.",
+        [{"label": "Turn it on", "detail": "downloaded by the next run, checked against its "
+                                           "pinned sha256"},
+         {"label": "Not now", "detail": "asked again only from its Setup"}],
+        other=False, entry_id=pack.id, step="setup")
+    optional_terms.decide(pack, name, "asked", where="run",
+                          more={"run_dir": str(run_dir), "question": q["id"]})
+
+    def wait() -> None:
+        deadline = time.monotonic() + ask_person.question_max_s()
+        got = None
+        while time.monotonic() < deadline:
+            got = ask_person.take(run_dir, q["id"])
+            if got is not None:
+                break
+            time.sleep(1)
+        if got is not None and optional_terms.answer(pack, name) == "asked":
+            optional_terms.decide(pack, name, "on" if got.get("choice") == 0 else "off",
+                                  where="run", who=str(got.get("by") or ""))
+        ask_person.finish(run_dir, q["id"], "answered" if got else "unanswered", got=got,
+                          why="" if got else "no answer came in time")
+
+    threading.Thread(target=wait, name=f"haskap-ask-{name}", daemon=True).start()
 
 
 # Returns: The name of the run's record of connections to an entry's own hosts.
@@ -941,6 +1451,28 @@ def _tool_routes(m, pack) -> tuple[tuple, tuple]:
 #   (harness.entries.accounts.env_for) into its tools' .env file (m.pack.accounts_env, under
 #   ``plan``'s HOME, which is in the run's private ``scratch``), mode 0600 in a 0700 folder.
 #   Nothing is logged.
+# Returns: {variable: the private file written} for ``m``'s connected accounts whose field is a
+#   file (accounts.files_for), each in the run's scratch, mode 0600; {} for none.
+def _write_account_files(m, plan, scratch: Path) -> dict[str, Path]:
+    from harness.entries import accounts
+
+    files = accounts.files_for(m)
+    if not files:
+        return {}
+    folder = Path(scratch).resolve() / "account-files"
+    folder.mkdir(parents=True, exist_ok=True, mode=0o700)
+    out: dict[str, Path] = {}
+    for name, content in files.items():
+        # (A certificate and its key, PEM, as .pem; a service account's JSON as .json.)
+        pem = content.lstrip().startswith("-----BEGIN")
+        target = folder / f"{name.lower()}{'.pem' if pem else '.json'}"
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | file_lock.NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        out[name] = target
+    return out
+
+
 # Returns: The file written, or None when no account of it is connected.
 # Errors: EntryRefused when its home is not in the run's scratch, or a value is not one line.
 def _write_accounts_env(m, plan, scratch: Path) -> Path | None:
@@ -1016,7 +1548,8 @@ def _intercept_dir(tmp: Path, hosts, tokens: dict) -> Path:
 
 def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
                  call_id: str, images: bool = False, gemini: bool = False,
-                 search: bool = False, speech: bool = False, rehost_on: str = "") -> tuple[str, str]:
+                 search: bool = False, speech: bool = False, embeddings: bool = False,
+                 rehost_on: str = "") -> tuple[str, str]:
     # (``rehost_on``: a tool route's calls answered by plan ``connection``'s own client,
     # ToolRoute.plan, whatever the entry's own route on that plan is.)
     rehosted = bool(rehost_on) or m.models.connections.get(connection) == "rehost"
@@ -1031,7 +1564,98 @@ def _model_grant(m, proxy_state, entry_id: str, provider: str, connection: str,
     return proxy_state.mint(role=f"entry:{entry_id}", entry_id=entry_id, adapter=provider,
                             call_id=call_id, ttl=proxy_grant_ttl(), hosted_tools=hosted,
                             rehost=connection if rehosted else "", images=images,
-                            gemini=gemini, speech=speech)
+                            gemini=gemini, speech=speech, embeddings=embeddings,
+                            # Speech recognised through OpenRouter (network.transcription).
+                            **({"transcription": True}
+                               if getattr(m.network, "transcription", False) else {}),
+                            # An entry whose own client speaks Gemini's API (Gemini CLI):
+                            # its Gemini requests are its model's, on the run's provider.
+                            client=("gemini" if getattr(m.models, "protocol", "") == "gemini"
+                                    and not rehost_on else ""))
+
+
+# A task's line asking for the hosts a manifest reaches only on request (network.on_request):
+# "remote tests: on".
+REMOTE_ASKED = r"^\s*remote[ _-]tests?:\s*(on|yes|true)\s*$"
+
+
+# Returns: ``plan`` with the hosts manifest ``m`` and its pack's reach only on request
+#   (network.on_request) among the hosts its inputs name (LaunchPlan.hosts, with their patterns,
+#   way_out.INPUT_PATTERNS), and the host patterns they name (way_out.REQUEST_PATTERNS) among
+#   its LaunchPlan.host_patterns, when the task in ``inputs`` asks for them (REMOTE_ASKED):
+#   each manifest's "" hosts, and those of each account of it the person connected; ``plan``
+#   as it is otherwise.
+def _on_request(m, pack, plan, inputs):
+    from dataclasses import replace as _replace_asked
+
+    from harness.entries import way_out
+
+    asked, named = _asked_on_request(m, pack, inputs)
+    hosts = [h for h in asked if h not in (plan.hosts or ())]
+    patterns = [p for h in hosts for p in way_out.INPUT_PATTERNS.get(h, ())]
+    patterns = [p for p in dict.fromkeys((*patterns, *named))
+                if p not in (plan.host_patterns or ())]
+    if not hosts and not patterns:
+        return plan
+    return _replace_asked(plan, hosts=(*(plan.hosts or ()), *hosts),
+                          host_patterns=(*(plan.host_patterns or ()), *patterns))
+
+
+# Returns: (the hosts, the host patterns) manifest ``m`` and its pack's network.on_request give
+#   the run whose task in ``inputs`` asks for them (REMOTE_ASKED): each manifest's "" ones, and
+#   those of each account of it the person connected ("{VARIABLE}": the host its setting names,
+#   _account_host); ((), ()) when the task does not ask.
+def _asked_on_request(m, pack, inputs) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    owners = [o for o in (m, pack.manifest if pack is not None else None)
+              if o is not None and getattr(o.network, "on_request", None)]
+    task = (inputs or {}).get("task")
+    if not owners or task is None:
+        return (), ()
+    try:
+        text = Path(task).read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return (), ()
+    if not re.search(REMOTE_ASKED, text, re.MULTILINE | re.IGNORECASE):
+        return (), ()
+    from harness.entries import accounts, way_out
+
+    hosts: list[str] = []
+    patterns: list[str] = []
+    for o in owners:
+        env = None
+        for key, given in o.network.on_request.items():
+            if not key or (key in (o.accounts or ()) and accounts.connected(key)):
+                for h in given:
+                    if h in way_out.REQUEST_PATTERNS:
+                        patterns.append(h)
+                        continue
+                    if h.startswith("{"):
+                        # The host the account's own setting names.
+                        env = accounts.env_for(o) if env is None else env
+                        h = _account_host(h.strip("{}"), str(env.get(h.strip("{}")) or ""))
+                    if h:
+                        hosts.append(h)
+    return tuple(dict.fromkeys(hosts)), tuple(dict.fromkeys(patterns))
+
+
+# Returns: The https host (on 443) account setting ``var`` with value ``value`` names, for
+#   network.on_request's "{VARIABLE}": for a connection string (…_CONNECTION_STRING: Azure
+#   Storage's), its Blob service's (its BlobEndpoint's, else <AccountName>.blob.<EndpointSuffix>,
+#   none for the local emulator's), as Azure's SDKs reach it; else the address's host (a site's
+#   URL, or a bare host). "" for none.
+def _account_host(var: str, value: str) -> str:
+    from harness.entries.intercept import _https_host
+
+    if var.endswith("_CONNECTION_STRING"):
+        fields = {k.strip().lower(): v.strip() for k, _, v in
+                  (seg.partition("=") for seg in value.split(";") if "=" in seg)}
+        if fields.get("blobendpoint"):
+            return _https_host(fields["blobendpoint"])
+        name = fields.get("accountname", "").lower()
+        if not name or fields.get("usedevelopmentstorage", "").lower() == "true":
+            return ""
+        return _https_host(f"{name}.blob.{fields.get('endpointsuffix') or 'core.windows.net'}")
+    return _https_host(value)
 
 
 # Returns: The hosts ``plan`` (LaunchPlan.hosts) asks its way out to reach, each a plain host
@@ -1055,6 +1679,84 @@ def _input_hosts(m, pack, plan) -> tuple[str, ...]:
     if len(hosts) + len(m.network.hosts) > MAX_HOSTS:
         raise EntryRefused(f"{m.name} may reach at most {MAX_HOSTS} hosts")
     return hosts
+
+
+# Returns: (the host patterns, the fixed hosts, why) its account's service reaches for the run
+#   of manifest ``m`` (with skill pack ``pack``, or None) with ``plan``: the patterns its plan
+#   asks for (LaunchPlan.host_patterns), and, for a pack whose MCP server has tools only an
+#   account of its gives (pack.mcp by_account), that account's patterns and hosts
+#   (way_out.ACCOUNT_PATTERNS, ACCOUNT_HOSTS); each only while that account is connected for
+#   its manifest; and a pattern a service its run's inputs name (LaunchPlan.hosts) answers
+#   from (way_out.INPUT_PATTERNS: a Google Sheet's export), given beside that host. ((), (),
+#   "") for most.
+# Errors: EntryRefused for a pattern its plan asks for that no account of its manifest the
+#   person connected declares, nor a host its plan names answers from, nor its task asked for
+#   (``requested``: the patterns network.on_request gives the run, _asked_on_request).
+def _account_patterns(m, pack, plan, requested: tuple[str, ...] = ()
+                      ) -> tuple[tuple[str, ...], tuple[str, ...], str]:
+    from harness.entries import way_out
+
+    asked = tuple(dict.fromkeys(str(p).strip().lower()
+                                for p in (getattr(plan, "host_patterns", ()) or ())))
+    by_account = {a for s in ((pack.manifest.pack.mcp if pack is not None
+                               and pack.manifest.pack is not None else {}) or {}).values()
+                  for a in s.by_account if a in way_out.ACCOUNT_PATTERNS}
+    if not asked and not by_account:
+        return (), (), ""
+    from harness.entries import accounts
+
+    def connected(manifest) -> set[str]:
+        saved = accounts.env_for(manifest)
+        return {a for a in (getattr(manifest, "accounts", ()) or ())
+                if (acc := accounts.ACCOUNTS.get(a)) is not None
+                and all(saved.get(f.env) for f in acc.fields if f.required)}
+
+    mine = connected(m) | (connected(pack.manifest) if pack is not None else set())
+    patterns: list[str] = []
+    hosts: list[str] = []
+    names: list[str] = []
+    given = sorted({str(h).strip().lower() for h in (getattr(plan, "hosts", ()) or ())})
+    servers: list[str] = []
+    from_inputs: list[str] = []
+    from_request: list[str] = []
+    for p in asked:
+        served = next((h for h in given if any(
+            way_out.covers(d, p) for d in way_out.INPUT_PATTERNS.get(h, ()))), "")
+        if served:
+            from_inputs.append(p)
+            servers.append(served)
+            continue
+        if any(way_out.covers(d, p) for d in requested):
+            # Named only as it runs by what it reads, which its task asked for.
+            from_request.append(p)
+            continue
+        owner = next((a for a in sorted(mine) if any(
+            way_out.covers(d, p) for d in way_out.ACCOUNT_PATTERNS.get(a, ()))), "")
+        if not owner:
+            raise EntryRefused(f"{m.name} may reach hosts named as {p} only on the account "
+                               "whose service makes them, which is not connected")
+        patterns.append(p)
+        names.append(owner)
+    for a in sorted(by_account & mine):
+        patterns += way_out.ACCOUNT_PATTERNS[a]
+        hosts += way_out.ACCOUNT_HOSTS.get(a, ())
+        names.append(a)
+    if not patterns and not hosts and not from_inputs and not from_request:
+        return (), (), ""
+    whys = []
+    if patterns or hosts:
+        titles = ", ".join(dict.fromkeys(accounts.ACCOUNTS[a].name for a in names))
+        whys.append(f"your {titles} account's service: " + ", ".join(
+            [*dict.fromkeys(hosts), *dict.fromkeys(patterns)]) + " (made as it runs)")
+    if from_inputs:
+        whys.append("what its inputs name (" + ", ".join(dict.fromkeys(servers)) + ") answers "
+                    "from: " + ", ".join(dict.fromkeys(from_inputs)))
+    if from_request:
+        whys.append("what it reads names as it runs, which its task asked for (remote "
+                    "tests: on): " + ", ".join(dict.fromkeys(from_request)))
+    return (tuple(dict.fromkeys((*patterns, *from_inputs, *from_request))),
+            tuple(dict.fromkeys(hosts)),
+            "; ".join(whys) + ", for this run alone")
 
 
 # Returns: The provider route a plan connection's re-hosted requests are answered on
@@ -1150,11 +1852,28 @@ class _KeepAlive:
 def _way_out(m, connection: str, gated: bool, tmp: Path, emit, grant_id: str,
              proxy_port: int | None, relay_too: bool = False, gates: list | None = None,
              record: Path | None = None, web_limit: int | None = None,
-             extra_hosts: tuple[str, ...] = (), target: tuple[str, int] | None = None):
+             extra_hosts: tuple[str, ...] = (), target: tuple[str, int] | None = None,
+             services: dict[str, tuple[int, ...]] | None = None,
+             http_hosts: tuple[str, ...] = (), host_patterns: tuple[str, ...] = ()):
     hosts = (*m.network.hosts, *extra_hosts)
     # Public web pages too (network.web: public), within ``web_limit`` connections.
     web = ({"web": True, "web_limit": WEB_LIMIT if web_limit is None else web_limit}
            if web_limit is not None or getattr(m.network, "web", "none") == "public" else {})
+    # Its WHOIS look-ups (network.whois): port 43 to WHOIS servers' addresses.
+    if getattr(m.network, "whois", False):
+        web = {**web, "whois": True}
+    # Its mail checks (network.mail): MX look-ups, and port 25 to the mail servers they name.
+    if getattr(m.network, "mail", False):
+        web = {**web, "mail": True}
+    # The person's own service hosts its accounts name (network.account_ports).
+    if services:
+        web = {**web, "services": services}
+    # Hosts its run's inputs name by an http:// URL (LaunchPlan.http_hosts): port 80 too.
+    if http_hosts:
+        web = {**web, "http_hosts": tuple(http_hosts)}
+    # Hosts its account's service makes as it runs, by pattern (LaunchPlan.host_patterns).
+    if host_patterns:
+        web = {**web, "host_patterns": tuple(host_patterns)}
     if proxy_port is None and not hosts and not web and target is None:
         return contextlib.nullcontext(None)
     if not gated and not hosts and not web and target is None:
@@ -1337,7 +2056,8 @@ class _BrowserRun:
 #   scratch), its downloads go to a folder of its own beside it, and it may visit the pages
 #   the run's page-visit limit has left (``proxy_state.page_limit``, set by the run, else
 #   browser_relay.PAGE_LIMIT, less the pages this run's record already counts).
-def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_id: str):
+def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_id: str,
+                workspace: Path | None = None):
     import uuid
 
     from harness.runtime import browser_relay
@@ -1345,6 +2065,21 @@ def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_
     needs = tuple(m.sandbox.needs) + (tuple(pack.manifest.sandbox.needs) if pack else ())
     if "browser" not in needs:
         return None
+    import dataclasses
+
+    if pack is not None and "browser" not in m.sandbox.needs and dataclasses.is_dataclass(plan):
+        # A skill pack's browser, given to its host's run (whose plan names neither): the
+        # working copy is the folder a page may be given files from, and a pack that keeps a
+        # home keeps its browser's profile there (its sign-ins: browser-profiles/sign-in),
+        # given to the browser's own jail only (broker.browser_for checks it is the pack's).
+        if not getattr(plan, "browser_uploads", ()) and workspace is not None:
+            plan = dataclasses.replace(plan, browser_uploads=(Path(workspace),))
+        if getattr(pack.manifest.sandbox, "home", False) and \
+                not getattr(plan, "browser_profile", None):
+            from harness.entries import homes
+
+            plan = dataclasses.replace(
+                plan, browser_profile=homes.home(pack.id) / "browser-profiles" / "sign-in")
     folder = Path(getattr(checker, "run_dir", None) or scratch)
     limit = getattr(proxy_state, "page_limit", None)
     if not isinstance(limit, int) or isinstance(limit, bool) or limit < 0:
@@ -1354,7 +2089,9 @@ def _browser_of(m, pack, checker, scratch: Path, plan, proxy_state, emit, entry_
     downloads.mkdir(parents=True, exist_ok=True)
     request = {"record": str(folder / browser_relay.RECORD), "downloads": str(downloads),
                "uploads": [str(p) for p in getattr(plan, "browser_uploads", ()) or ()],
-               "max_pages": left}
+               "max_pages": left,
+               **({"profile": str(plan.browser_profile)}
+                  if getattr(plan, "browser_profile", None) else {})}
     return _BrowserRun(request, folder, emit, entry_id)
 
 
@@ -1545,8 +2282,9 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                              + ("; on the machine" if first.get("machine") else "")),
                   **({"machine": True} if first.get("machine") else {}),
                   "grant_id": grant_id})
-        for ev in first.get("stack_events") or []:
-            # Its skill pack's server stack: each step up, and the stack's memory limit.
+        for ev in [*(first.get("stack_events") or []), *(first.get("key_events") or [])]:
+            # Its skill pack's server stack: each step up, and the stack's memory limit. On a
+            # machine, what its jail there holds of each account (harness.entries.intercept).
             if isinstance(ev, dict):
                 emit({**ev, "grant_id": grant_id})
         if first.get("memory"):
@@ -1664,8 +2402,9 @@ def _launch_and_wait(request: dict, broker_path: str, proxy_state, grant_id: str
                 browser.event(ev, grant_id)
         exited = next((a for a in answers if a.get("event") == "exited"),
                       {"event": "exited", "returncode": -1, "stopped": True})
-        for ev in exited.get("stack_events") or []:
-            # Its server stack's gate refusals, its end jobs, its peak memory.
+        for ev in [*(exited.get("stack_events") or []), *(exited.get("key_events") or [])]:
+            # Its server stack's gate refusals, its end jobs, its peak memory. On a machine,
+            # each request its accounts' keys were put in here (harness.entries.intercept).
             if isinstance(ev, dict):
                 emit({**ev, "grant_id": grant_id})
         # What its model cache kept of this run, each new file's sha256 recorded.

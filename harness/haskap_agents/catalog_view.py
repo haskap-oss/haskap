@@ -539,7 +539,14 @@ def skill_text(entry_id: str, skill: str, base: Path | None = None) -> str:
     s = next((s for s in e.manifest.pack.skills if s.name == skill), None)
     if s is None:
         raise SkillUnavailable("offered", f"{e.manifest.name} does not offer the skill {skill}")
-    return (e.source_dir / s.path / "SKILL.md").read_text(encoding="utf-8")
+    from harness.entries import packs
+
+    # (One of a companion's, from that entry's pinned source where it is installed.)
+    root = packs.skill_root(e, s, e.source_dir)
+    if root is None:
+        raise SkillUnavailable("source", f"{e.manifest.name}'s {skill} is {s.source}'s, "
+                               "which is not installed here")
+    return (root / s.path / "SKILL.md").read_text(encoding="utf-8")
 
 
 # Returns: What an agent is given for ``skill`` of skill pack ``entry_id``: a line naming the

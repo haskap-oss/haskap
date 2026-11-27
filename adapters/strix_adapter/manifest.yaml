@@ -45,6 +45,38 @@ install:
   # Run from the read-only pinned source: building it as a package compiles its Go terminal
   # interface (a hatch build hook needing Go), which headless runs (-n) never use.
   source_use: path
+  # Its interactive entry point's two programs, for the platforms a live preview runs on
+  # (Linux): its terminal interface (strix/bin/strix-tui, its Bubble Tea sidecar), the
+  # project's own build of it from its v1.7.1 release's platform wheel (the sha256 GitHub
+  # records for each asset; every other file of the wheel's strix/ is byte for byte the pinned
+  # source's), only that program unpacked; and ttyd 1.7.7 (tsl0922/ttyd, MIT), the project's
+  # own static builds, the sha256 its release's SHA256SUMS gives (mutmut's and VHS's pins),
+  # the terminal it runs in.
+  extra:
+    linux-x64:
+      - url: https://github.com/usestrix/strix/releases/download/v1.7.1/strix_agent-1.7.1-py3-none-manylinux_2_17_x86_64.whl
+        sha256: 9bd25a9e4aae210face742747244069801ea1d045d9cc8773c03634cfe55f98d
+        size: 4329040
+        unpack: zip
+        only: [strix/bin/strix-tui]
+        to: tui
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.x86_64
+        sha256: 8a217c968aba172e0dbf3f34447218dc015bc4d5e59bf51db2f2cd12b7be4f55
+        size: 1362040
+        unpack: file
+        to: bin/ttyd
+    linux-arm64:
+      - url: https://github.com/usestrix/strix/releases/download/v1.7.1/strix_agent-1.7.1-py3-none-manylinux_2_17_aarch64.whl
+        sha256: 8b6f36a412e461ac50cf72cdaec96cb0eca54398b68f78e21005633d980983d5
+        size: 4102007
+        unpack: zip
+        only: [strix/bin/strix-tui]
+        to: tui
+      - url: https://github.com/tsl0922/ttyd/releases/download/1.7.7/ttyd.aarch64
+        sha256: b38acadd89d1d396a0f5649aa52c539edbad07f4bc7348b27b4f4b7219dd4165
+        size: 1370112
+        unpack: file
+        to: bin/ttyd
 entry_points:
   - id: test
     summary: >-
@@ -53,11 +85,29 @@ entry_points:
     argv: [python, -m, strix.interface.main]
     inputs:
       - {name: target, kind: task}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Every file of its run: its report, each vulnerability's report, CSV, JSON, coverage.
+      - {name: run, kind: data, glob: "strix/**/*", required: false}
       - {name: report, kind: data, glob: report.md, required: false}
     timeout_s: 7200
     check: {findings: findings}
+  - id: interactive
+    summary: >-
+      Opens Strix's interactive mode in a terminal in your browser while it tests the target:
+      its live view of each agent's work, a chat with its agents, and each vulnerability as
+      it is found.
+    argv: [python, -m, strix.interface.main]
+    inputs:
+      - {name: target, kind: task}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json, required: false}
+      - {name: run, kind: data, glob: "strix/**/*", required: false}
+      - {name: report, kind: data, glob: report.md, required: false}
+    timeout_s: 28800
 models:
   protocol: litellm
   env: {base_url: OPENAI_BASE_URL, key: OPENAI_API_KEY, model: STRIX_LLM}
@@ -74,17 +124,33 @@ network:
   models: proxy-only
   search: none
   target: app
+  # Its own web search, on the person's Perplexity or Exa account when one is connected.
+  hosts: [api.perplexity.ai, api.exa.ai]
+# Its web search's providers (strix/tools/web_search), on the person's own account.
+accounts: [perplexity, exa]
+account_use:
+  perplexity: {why: "Its agents search the web with Perplexity's API."}
+  exa: {why: "Its agents search the web, and read pages, with Exa's API."}
 sandbox:
   workspace: rw
+  # Its runs (its ./strix_runs/), kept across runs so a later one resumes one (--resume).
+  home: true
   needs: [container-engine]
+  # Its interactive entry point's terminal (the pinned ttyd on the jail's loopback), opened
+  # from the run's page.
+  preview: true
   engine_images:
+    # Strix's own image at the tag its settings name (strix/config/settings.py: STRIX_IMAGE),
+    # pinned by the digest of its image index, which holds its linux/amd64 and linux/arm64
+    # builds; each computer pulls its own (harness.runtime.container).
     - ref: ghcr.io/usestrix/strix-sandbox
-      digest: "sha256:69755eba2748fef0e998077018b71733a1f75fb2690bb6662c8a23612ac4f74a"
+      digest: "sha256:c8e70302ba4a69b678b4001c909b134d8d0b84625d7b23feed59ece02672c1d2"
       tag: "1.4.1"
 compute:
   local: true
   machine: true
-  platforms: [linux-x64]
+  # Its image has an arm64 build (above), and its lockfile's wheels all have aarch64 builds.
+  platforms: [linux-x64, linux-arm64]
   gpu: none
   memory_mb: 4096
 controls:
@@ -105,15 +171,6 @@ risk:
     - Strix's containers run as Haskap container sandboxes (pinned image, every command
       risk-checked, memory-limited, torn down after the run).
     - Its containers reach only the target app plus the proxy for model requests.
-exceptions:
-  - {connection: api_key, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: openrouter, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: local, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: claude_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: chatgpt_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: kimi_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: glm_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
-  - {connection: copilot_sub, compute: [machine], reason: "The container engine for the containers it starts is given only on this computer, not on a machine."}
 tests:
   offline: [tests/entries/test_strix_adapter.py]
 # Its own steps, from Strix (strix/interface/main.py and cli.py; strix/core/runner.py:

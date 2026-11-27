@@ -594,7 +594,9 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                 # Its step's modifiers: a time limit, a spending cap, a hold after its own step.
                 **({"timeout_s": int(limit)} if limit else {}),
                 **({"cap": dict(cap)} if cap else {}),
-                **({"stops": stops} if stops else {}))
+                **({"stops": stops} if stops else {}),
+                # As a check: the scanned project's own configuration is not read.
+                **({"as_check": True} if as_check is not None else {}))
         finally:
             proxy_mod._PROXY.reset(token)
             watching.set()
@@ -609,8 +611,9 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
                                         f"out: {later[-1]}")
             continue
         break
-    if not rec.get("blocker") and m.models is not None \
-            and getattr(m.models, "protocol", "") != "none":
+    from harness.entries.manifest import calls_model
+
+    if not rec.get("blocker") and m.models is not None and calls_model(m, point):
         moved = _declined(run, node, visit, m, entry_id, model, rec, calls_before, copy_before,
                           workspace, _moved)
         if moved is not None and moved.get("model"):
@@ -626,7 +629,7 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
               "problems": list(rec.get("problems") or []), "entry": entry_id,
               "entry_point": point.id, "declared": declared, "shared": shared,
               "workspace": _rel(workspace, run.run_dir), "model": model,
-              "calls_model": getattr(m.models, "protocol", "") != "none",
+              "calls_model": calls_model(m, point),
               # (A skill pack has no models of its own: its host's requests are its own.)
               "rehosted": m.models is not None
               and m.models.connections.get(support.connection_of(route)) == "rehost"}

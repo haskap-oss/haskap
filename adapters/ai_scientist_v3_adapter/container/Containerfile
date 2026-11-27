@@ -1,0 +1,126 @@
+# adapters/ai_scientist_v3_adapter/container/Containerfile
+# Purpose: AI-Scientist-v3's agent image (its container.image), as its own
+#   src/docker/agent-cli/Dockerfile makes it, from pinned parts only, built on Haskap's container
+#   daemon (harness.runtime.podman_engine) the first time a run needs it and kept in the entry's
+#   image store, so upstream stays unmodified:
+#   * its base, python:3.12-slim on Debian bookworm, by the digest of its image index;
+#   * its Debian packages (the same list, Chromium and TeX Live included, and drawio's) from one
+#     dated snapshot of Debian's archive, so each is the same every build;
+#   * drawio 30.0.2, its release's .deb checked against the sha256 upstream pins, with its
+#     xvfb-run launcher as upstream writes it;
+#   * its Python packages (scholarly, httpx: its literature search's fallback), hash-locked
+#     (image-requirements.lock);
+#   * a `python3` at /usr/bin as well, where Haskap's command-check hook is started from;
+#   * apt run as root in the build (APT::Sandbox::User): on Haskap's daemon this account is
+#     the only id, so apt's own _apt user does not exist there;
+#   * its `agent` user (uid 1000) and /workspace (made before it is the working folder: on
+#     Haskap's daemon, where this account is the only id, no folder can be given to uid 1000;
+#     its containers are started as this account, the daemon's root, as on a Docker host they
+#     are started as the person's own id).
+#   * Node (24.21.0, the builds Haskap pins for its Headless CLI, x86-64 or arm64 as the image's
+#     own, by its sha256) with npm, as its image has Node;
+#   * Autoillustrate 0.4.8 (its concept figures), the release its image installs, with its whole
+#     npm tree locked (autoillustrate/package-lock.json: every package by its registry integrity,
+#     no install scripts), at its image's path (/usr/local/lib/node_modules/autoillustrate,
+#     /usr/local/bin/autoillustrate), and its Python venv from Autoillustrate's own hash-locked
+#     requirements.txt, with its image's settings (VENV_PY, AUTOILLUSTRATE_CHROME,
+#     AUTOILLUSTRATE_HEADLESS_BIN, HEADLESS_BIN).
+#   Its agents' CLIs and Headless are not built in: the run gives each agent container Haskap's
+#   own pinned copies, read-only, its agents wrapped in Haskap's controls, and the pinned
+#   Headless at its image's /usr/local/bin/headless (adapters/ai_scientist_v3_adapter/shim/
+#   haskap_docker.py).
+# Used by: adapters/ai_scientist_v3_adapter/shim/haskap_agsci_run.py (builds it when it is not
+#   in the image store), tests/entries/test_ai_scientist_containers.py.
+
+FROM docker.io/library/python@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64
+
+ENV DEBIAN_FRONTEND=noninteractive
+ARG SNAPSHOT=20261110T000000Z
+ARG DRAWIO_VERSION=30.0.2
+ARG DRAWIO_SHA256_AMD64=cb44a6770c7dcaef9adbf370beb365b740bde8c4c6e2de9d7a56824cd9ea49af
+ARG DRAWIO_SHA256_ARM64=cd57f501853846834a7f10f85c39ab5217f4aeb71320f309ccc5b02dcabfaa83
+ARG NODE_VERSION=24.21.0
+ARG NODE_SHA256_X64=fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+ARG NODE_SHA256_ARM64=6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+
+RUN set -eux; \
+    echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99haskap-one-id; \
+    rm -f /etc/apt/sources.list; \
+    find /etc/apt/sources.list.d -type f \( -name '*.list' -o -name '*.sources' \) -delete; \
+    for suite in bookworm bookworm-updates; do \
+      echo "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/$SNAPSHOT $suite main" \
+        >> /etc/apt/sources.list; \
+    done; \
+    echo "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian-security/$SNAPSHOT bookworm-security main" \
+      >> /etc/apt/sources.list; \
+    apt-get update -o Acquire::Retries=5; \
+    apt-get install -y --no-install-recommends \
+      bash ca-certificates chromium curl git jq procps xz-utils \
+      texlive-bibtex-extra texlive-fonts-recommended texlive-latex-base texlive-latex-extra \
+      texlive-latex-recommended \
+      xvfb xauth \
+      libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libcups2 \
+      libdbus-1-3 libdrm2 libgbm1 libgtk-3-0 libnspr4 libnss3 libpango-1.0-0 \
+      libxcomposite1 libxdamage1 libxfixes3 libxkbcommon0 libxrandr2 \
+      libxshmfence1 libx11-xcb1 libgdk-pixbuf-2.0-0 libcairo2; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) sha="$DRAWIO_SHA256_AMD64" ;; \
+      arm64) sha="$DRAWIO_SHA256_ARM64" ;; \
+      *) echo "drawio is published for amd64 and arm64 only, not $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/drawio.deb \
+      "https://github.com/jgraph/drawio-desktop/releases/download/v${DRAWIO_VERSION}/drawio-${arch}-${DRAWIO_VERSION}.deb"; \
+    echo "${sha}  /tmp/drawio.deb" | sha256sum -c -; \
+    apt-get install -y --no-install-recommends /tmp/drawio.deb; \
+    rm -f /tmp/drawio.deb; \
+    rm -rf /var/lib/apt/lists/*; \
+    { \
+      echo '#!/bin/sh'; \
+      echo 'for d in /usr/bin/drawio /opt/drawio/drawio; do'; \
+      echo '  [ -x "$d" ] && exec xvfb-run -a --server-args="-screen 0 5000x5000x24" "$d" --no-sandbox --disable-gpu "$@";'; \
+      echo 'done'; \
+      echo 'echo "drawio: desktop binary not found" >&2; exit 127'; \
+    } > /usr/local/bin/drawio; \
+    chmod 0755 /usr/local/bin/drawio; \
+    case "$arch" in \
+      amd64) node_arch=x64; node_sha="$NODE_SHA256_X64" ;; \
+      arm64) node_arch=arm64; node_sha="$NODE_SHA256_ARM64" ;; \
+      *) echo "Haskap pins Node for x86-64 and arm64 only, not $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSL -o /tmp/node.tar.xz \
+      "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-${node_arch}.tar.xz"; \
+    echo "${node_sha}  /tmp/node.tar.xz" | sha256sum -c -; \
+    tar -xJf /tmp/node.tar.xz -C /usr/local --strip-components=1 --no-same-owner \
+      "node-v${NODE_VERSION}-linux-${node_arch}/bin" "node-v${NODE_VERSION}-linux-${node_arch}/lib"; \
+    rm -f /tmp/node.tar.xz; \
+    node --version; npm --version
+
+COPY autoillustrate/package.json autoillustrate/package-lock.json /opt/autoillustrate/
+RUN set -eux; \
+    cd /opt/autoillustrate; \
+    npm ci --ignore-scripts --no-audit --no-fund --cache /tmp/npm-cache; \
+    rm -rf /tmp/npm-cache; \
+    ln -s /opt/autoillustrate/node_modules/autoillustrate /usr/local/lib/node_modules/autoillustrate; \
+    ln -s ../lib/node_modules/autoillustrate/dist/cli.js /usr/local/bin/autoillustrate; \
+    test "$(autoillustrate --version)" = 0.4.8; \
+    python -m venv /opt/autoillustrate-venv; \
+    /opt/autoillustrate-venv/bin/pip install --no-cache-dir --require-hashes \
+      -r /usr/local/lib/node_modules/autoillustrate/requirements.txt
+ENV HEADLESS_BIN=/usr/local/bin/headless \
+    AUTOILLUSTRATE_HEADLESS_BIN=/usr/local/bin/headless \
+    AUTOILLUSTRATE_CHROME=/usr/bin/chromium \
+    VENV_PY=/opt/autoillustrate-venv/bin/python
+
+COPY image-requirements.lock /tmp/image-requirements.lock
+RUN pip install --no-cache-dir --require-hashes --no-deps -r /tmp/image-requirements.lock \
+    && rm /tmp/image-requirements.lock \
+    && { [ -e /usr/bin/python3 ] || ln -s /usr/local/bin/python3 /usr/bin/python3; } \
+    && useradd -m -u 1000 agent \
+    && chmod 755 /home/agent \
+    && mkdir -p /workspace
+
+USER agent
+ENV PATH="/home/agent/.local/bin:${PATH}"
+WORKDIR /workspace
+CMD ["bash"]

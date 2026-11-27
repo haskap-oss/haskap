@@ -1,0 +1,362 @@
+# adapters/unity_cli_adapter/manifest.yaml
+# Purpose: Unity CLI ("Build a Unity game"): Unity's own command line interface (`unity`, 1.1.0)
+#   with Game Dev Skills' nine unity-* skills, given to a host agent (Claude Code, Codex or
+#   OpenCode), which writes a Unity project's C# and assets and compiles, tests and builds it
+#   with the person's own Unity editors through the Unity CLI. Game Dev Skills and Claude Code
+#   Game Studios use it where it is installed (their pack.companions).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.broker (_companions, _own_program_mounts), harness.entries.own_programs (the
+#   editors folder), harness.entries.vendor_signins (its Unity folders),
+#   tests/entries/test_unity_unreal.py.
+#
+# Non-free: the Unity CLI and the Unity editors are Unity's own programs, used under Unity's
+# Terms of Service with the person's own Unity account and licence. Unity's terms (last updated
+# November 16, 2026) forbid, in 17.2, "(ff) Access, invoke, query, instruct or otherwise
+# interact with any Offering ... by means of any AI agent, ... command line interface, ... or
+# any other automated, machine or non-human caller, unless such access is via Authorized
+# Agentic Access", and section 26 defines that as access "(i) ... routed through a gateway or
+# interface operated or designated by Unity for such purpose, including the Unity command line
+# interface; (ii) the agent ... authorized by Unity ... agents and other automated callers that
+# you operate are authorized for access through the Unity command line interface ...; and (iii)
+# such access complies with the Terms". So the agent here drives Unity only through the Unity
+# CLI (`unity build`, `unity test`, `unity run`, `unity open`, `unity command`), never by
+# starting the editor program itself (brief.md), and the editor folder is not on its PATH. It is
+# an entry of its own in the non-free area (harness.entries.areas), and Haskap installs it only
+# once the person has read and accepted Unity's terms in its Setup (install.accept,
+# harness.entries.licence_accept). Its source record (nonfree_upstream/unity-cli) is a vendor
+# terms record of the terms' text, taken from Unity's page (unity.com/legal/terms-of-service) as
+# the text of its one <div data-block-type="mangoRichText"> (an html_element extract,
+# harness.entries.upstream: the page's scripts and build ids change around it), by its sha256
+# (read 2026-11-26). Game Dev Skills (Apache-2.0) does not carry it; the skills this entry gives
+# are that pack's unity-*, read unmodified from its pinned source (pack.skills_from).
+#
+# The Unity CLI is one program per computer, which Unity publishes on its CDN with each
+# version's manifest naming its sha256 (public-cdn.cloud.unity3d.com/hub/prod/cli/1.1.0/
+# latest.json, read 2026-11-26; the same as its install script, unity.com/install.sh, checks):
+# pinned here by that sha256, never updated by itself (its update notice off, UNITY_NO_UPDATE_
+# CHECK; `unity self-update` cannot write its read-only installation). Its usage analytics and
+# crash reports are off by its own DO_NOT_TRACK switch (its data collection page,
+# docs.unity.com/en-us/unity-cli/data-collection-privacy-controls).
+#
+# The editors are the person's own, installed with Unity Hub or `unity install` with their
+# licence (Haskap cannot ship them): the folder they name in this entry's Setup (Unity Hub's
+# Editor folder, one folder per version, the unity-editors account's plain field) is checked
+# and bound read-only into the jail at its own path (pack.own_programs,
+# harness.entries.own_programs), named as UNITY_EDITORS_FOLDER, so `unity ... --editor-path
+# "$UNITY_EDITORS_FOLDER/<version>/Editor/Unity"` finds it; nothing of it is put on the PATH.
+# On a machine the editors are the machine's own, installed there at the same path, checked
+# there by the same checks and bound the same way (harness.entries.remote; never shipped).
+#
+# Sign-in: the Unity CLI keeps the person's Unity sign-in and the editors' licence in its own
+# folders under a home (~/.config/unityhub, the CLI's own on Linux: its accounts and settings;
+# ~/.local/share/unity-keyring, its credential file store; ~/.config/unity3d and
+# ~/.local/share/unity3d, the editors'), kept in Haskap's folder for this entry (pack.account
+# home) and read-write in its runs (and, as a companion, in Game Dev Skills' and Game Studios'
+# runs). Haskap's `unity` (bin/unity) starts the CLI with the kernel's keyrings refused to it:
+# the CLI 1.1.0 keeps its sign-in in the kernel keyring when one answers (`unity doctor`'s
+# credential store "keyutils"), and a key added in a sandbox is that sandbox's alone; refused,
+# it keeps it in its file store (UNITY_INSECURE_STORAGE), whose credentials.json is the
+# signed-in marker. Its sign-in (bin/unity-signin, Haskap's) runs in a sandbox of its own with
+# that folder as its home, in a guided terminal on the page: Unity's browser sign-in (`unity
+# auth login`: the page shows its sign-in link, to open in a browser on this computer or any
+# other; the CLI waits on Unity's own channel for it, with no callback to this computer, and
+# the sandbox shares this computer's network besides), then Unity Personal (`unity license
+# activate --personal --accept-eula`) only when the person answers yes to the Unity Editor
+# Software Terms it names; or a Unity service account's key ID and secret (`unity auth login
+# --client-id ... --secret-from-stdin`, Unity's way for automation), or a licence serial
+# (`unity license activate --serial`), each passed to the Unity CLI and never kept by Haskap.
+schema: 1
+id: unity-cli
+name: Unity CLI
+summary: >-
+  Builds Unity games with your own Unity editors through Unity's own command line interface:
+  C# scripts, input, physics, animation, navigation, tilemaps and ScriptableObjects, compiled,
+  tested and built with `unity`, with the unity-* skills.
+outcome: Build a Unity game
+kind: skill-pack
+shelf: games
+group: games
+upstream:
+  kind: vendor-terms
+  # Unity's Terms of Service, which the Unity CLI and the person's editors are used under: the
+  # text its source record pins (nonfree_upstream/unity-cli).
+  repo: https://unity.com/legal/terms-of-service
+  commit: ""
+  # The date the terms say they were last updated ("Last updated: November 16, 2026").
+  tag: "2026-11-16"
+  licence: LicenseRef-Unity-Terms-of-Service
+  licence_files: [TERMS.txt]
+  authors: Unity Technologies (the Unity CLI); Abhishek Barali and the awesome-gamedev-agent-skills contributors (the skills, Apache-2.0)
+source:
+  path: nonfree_upstream/unity-cli
+install:
+  method: release
+  # The terms the person accepts in its Setup before it is installed.
+  accept:
+    title: Unity Terms of Service
+    file: TERMS.txt
+    sha256: ca412d2523182af32e6ebc426cb3249853b371b79ff7bedde36679dd56c09e14
+  release:
+    # The Unity CLI 1.1.0, by the sha256 its version's manifest names.
+    linux-x64:
+      url: https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.1.0/unity-linux-x64
+      sha256: 780c785eda7479eed2edb8d151c490bf33b540ebb08972965e8d48263bb68ab0
+      size: 45467456
+      unpack: file
+      to: unity-cli/unity
+    linux-arm64:
+      url: https://public-cdn.cloud.unity3d.com/hub/prod/cli/1.1.0/unity-linux-arm64
+      sha256: f981954e87c08cef32df5084acaea0cc88c714db2e238ab9a42f0b46ea872a51
+      size: 39565688
+      unpack: file
+      to: unity-cli/unity
+  program: bin/unity
+  builds:
+    linux-x64: &builds
+      # The program made runnable where it is (nothing of Unity's changed) and started by
+      # Haskap's `unity` (bin/unity) with the kernel's keyrings refused to it (add_key,
+      # request_key and keyctl fail as no such call, as in a container): the CLI 1.1.0 keeps
+      # its sign-in in the kernel keyring when it can (its credential store "keyutils", which
+      # `unity doctor` names), and a key added in one sandbox is in that sandbox's own user
+      # namespace alone, gone when it ends; refused, it keeps it in its file store under
+      # ~/.local/share/unity-keyring (UNITY_INSECURE_STORAGE), in the Unity account folder
+      # every run of it reads. And Haskap's sign-in for it, in the guided terminal: Unity's
+      # browser sign-in (`unity auth login`, which shows its sign-in link and waits on Unity's
+      # own channel for the browser to finish, on this computer or any other: no callback to
+      # this computer), then Unity Personal if the person accepts its terms; a service
+      # account's key ID and secret, or a licence serial, each passed to the Unity CLI's own
+      # command on its standard input or arguments; or Unity Personal alone.
+      - name: Unity CLI
+        source: unity-cli
+        steps:
+          - - sh
+            - -c
+            - |
+              set -e
+              chmod 755 unity
+              mkdir -p '{install}/bin'
+              cat > '{install}/bin/unity-without-keyring.py' <<'EOF'
+              # Haskap's (adapters/unity_cli_adapter/manifest.yaml): runs the program it is
+              # given with the kernel's keyrings refused to it (a seccomp filter: add_key,
+              # request_key and keyctl fail with ENOSYS; every other call allowed).
+              import ctypes, os, struct, sys
+              ARCH = {"x86_64": (0xC000003E, (248, 249, 250)),
+                      "aarch64": (0xC00000B7, (217, 218, 219))}
+              audit, calls = ARCH[os.uname().machine]
+              n = len(calls)
+              ins = [(0x20, 0, 0, 4), (0x15, 1, 0, audit), (0x06, 0, 0, 0x7FFF0000),
+                     (0x20, 0, 0, 0)]
+              ins += [(0x15, n - i, 0, c) for i, c in enumerate(calls)]
+              ins += [(0x06, 0, 0, 0x7FFF0000), (0x06, 0, 0, 0x00050000 | 38)]
+              raw = b"".join(struct.pack("=HBBI", *i) for i in ins)
+              buf = ctypes.create_string_buffer(raw, len(raw))
+              class Prog(ctypes.Structure):
+                  _fields_ = [("len", ctypes.c_ushort), ("filter", ctypes.c_void_p)]
+              prog = Prog(len(ins), ctypes.cast(buf, ctypes.c_void_p))
+              libc = ctypes.CDLL(None, use_errno=True)
+              if libc.prctl(38, 1, 0, 0, 0) != 0 or \
+                      libc.prctl(22, 2, ctypes.byref(prog), 0, 0) != 0:
+                  sys.exit("haskap: the Unity CLI was not started: its keyring could not be "
+                           "kept from it")
+              os.execv(sys.argv[1], sys.argv[1:])
+              EOF
+              cat > '{install}/bin/unity' <<'EOF'
+              #!/bin/sh
+              # Haskap's `unity` (adapters/unity_cli_adapter/manifest.yaml): the pinned Unity
+              # CLI, unchanged, with the kernel's keyrings refused to it, so its sign-in is kept
+              # in its file in the Unity account folder.
+              here="$(dirname "$(readlink -f "$0")")"
+              exec /usr/bin/python3 -I "$here/unity-without-keyring.py" "$here/../unity-cli/unity" "$@"
+              EOF
+              chmod 755 '{install}/bin/unity'
+              cat > '{install}/bin/unity-signin' <<'EOF'
+              #!/bin/sh
+              # Haskap's Unity sign-in (adapters/unity_cli_adapter/manifest.yaml): Unity's own
+              # browser sign-in, a service account (Unity's way for automation), a licence
+              # serial or Unity Personal, each through the Unity CLI's own commands; nothing
+              # typed is kept here.
+              set -e
+              unity="$(dirname "$(readlink -f "$0")")/unity"
+              # Unity Personal, only once the person accepts its terms here.
+              personal() {
+                echo "Unity Personal is Unity's free licence, under the Unity Editor Software Terms: https://unity.com/legal/editor-terms-of-service/software"
+                printf 'Do you accept those terms and activate Unity Personal (yes or no)? '
+                read -r yes || exit 2
+                case "$yes" in
+                  yes|Yes|YES|y|Y) "$unity" license activate --personal --accept-eula;;
+                  *) echo "Unity Personal was not activated.";;
+                esac
+              }
+              printf 'Sign in in your browser (1), with a Unity service account (2), activate a licence serial (3), or activate Unity Personal (4): '
+              read -r how || exit 2
+              case "$how" in
+                1)
+                  echo "Open the sign-in link below in your browser, on this computer or any other, and sign in there."
+                  BROWSER=true "$unity" auth login --insecure-storage
+                  printf 'Activate Unity Personal too (yes or no)? '
+                  read -r also || exit 0
+                  case "$also" in yes|Yes|YES|y|Y) personal;; esac
+                  ;;
+                2)
+                  printf 'Service account key ID: '
+                  read -r id || exit 2
+                  case "$id" in ""|*[!A-Za-z0-9_.@-]*) echo "That is not a key ID."; exit 2;; esac
+                  printf 'Service account secret key (password): '
+                  read -r secret || exit 2
+                  printf '%s' "$secret" | "$unity" auth login --client-id "$id" \
+                    --secret-from-stdin --insecure-storage
+                  ;;
+                3)
+                  printf 'Unity licence serial (password): '
+                  read -r serial || exit 2
+                  case "$serial" in ""|*[!A-Za-z0-9-]*) echo "That is not a serial."; exit 2;; esac
+                  "$unity" license activate --serial "$serial"
+                  ;;
+                4) personal;;
+                *) echo "Answer 1, 2, 3 or 4."; exit 2;;
+              esac
+              EOF
+              chmod 755 '{install}/bin/unity-signin'
+        makes: [bin/unity, bin/unity-signin, bin/unity-without-keyring.py]
+    linux-arm64: *builds
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # Game Dev Skills' unity-*, from that pack's pinned source (Apache-2.0).
+  skills_from: gamedev-skills
+  skills:
+    - {name: unity-csharp-scripting, path: skills/unity/unity-csharp-scripting, risk: R1, note: &editor "Its compile and test checks run with your own Unity editor through the Unity CLI once you name your editors folder and sign in with your Unity licence in this entry's Setup."}
+    - {name: unity-build-pipeline, path: skills/unity/unity-build-pipeline, risk: R1, note: *editor}
+    - {name: unity-build-size, path: skills/unity/unity-build-size, risk: R1, note: *editor}
+    - {name: unity-input-system, path: skills/unity/unity-input-system, risk: R1, note: *editor}
+    - {name: unity-physics, path: skills/unity/unity-physics, risk: R1, note: *editor}
+    - {name: unity-animation, path: skills/unity/unity-animation, risk: R1, note: *editor}
+    - {name: unity-navmesh, path: skills/unity/unity-navmesh, risk: R1, note: *editor}
+    - {name: unity-tilemap-2d, path: skills/unity/unity-tilemap-2d, risk: R1, note: *editor}
+    - {name: unity-scriptableobjects, path: skills/unity/unity-scriptableobjects, risk: R1, note: *editor}
+  tools:
+    unity: bin/unity
+  brief: brief.md
+  # Its own switches: no update notice (it is pinned) and no usage analytics or crash reports.
+  env:
+    UNITY_NO_UPDATE_CHECK: "1"
+    DO_NOT_TRACK: "1"
+  # The person's own Unity editors (Unity Hub's Editor folder), read-only at their own path.
+  own_programs:
+    - name: Unity editors
+      account: unity-editors
+      field: UNITY_EDITORS_FOLDER
+      marks: ["*/Editor/Unity"]
+  # The person's own Unity sign-in and licence: the folders Unity keeps under a home, kept in
+  # Haskap's folder for this entry, read-write in its host's jail.
+  account:
+    name: Unity account
+    vendor: Unity
+    adds: signing in with your Unity licence lets it compile, test and build your project with your own Unity editor
+    home: [.config/unity3d, .local/share/unity3d, .local/share/unity-keyring, .config/unityhub]
+    # Its credentials in a file in that folder: no system keyring is reachable in a jail.
+    env:
+      UNITY_INSECURE_STORAGE: "1"
+      UNITY_NO_UPDATE_CHECK: "1"
+      DO_NOT_TRACK: "1"
+    signin: "{install}/bin/unity-signin"
+    signout: "{install}/bin/unity auth logout"
+    # The Unity CLI's own credential file (written by its sign-in); never read.
+    state_file: home/.local/share/unity-keyring/credentials.json
+    state_key: ""
+    # A serial activated alone (`unity license activate --serial`, no sign-in): the Unity
+    # Licensing Client's serial-based licence file, at Unity's documented Linux path; never read.
+    state_also: [home/.local/share/unity3d/Unity/Unity_lic.ulf]
+accounts: [unity-editors]
+account_use:
+  unity-editors: {why: "Compile, test and build with your own Unity editors (Unity Hub's Editor folder)."}
+entry_points:
+  - id: build
+    summary: >-
+      Writes and changes the Unity project's C# scripts and assets as the task asks, following
+      the unity-* skills, and compiles, tests and builds it with your own Unity editor through
+      the Unity CLI.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # Unity's services (its sign-in, licensing, the Package Manager's registry, the editors'
+  # downloads), more hosts than a manifest names: through the public-web way out, each
+  # connection checked, recorded and counted.
+  web: public
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  platforms: [linux-x64, linux-arm64]
+  gpu: none
+  memory_mb: 8192
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "It drives your own Unity editor, read-only where you installed it, through the Unity CLI only, as Unity's terms require of an agent; each command is checked first."
+    - "Its builds and the Package Manager reach Unity's services with your Unity sign-in through the public-web way out; each connection is recorded."
+    - "It runs Unity's own programs, which are not open source, under Unity's Terms of Service, which you accept before it is installed; Haskap asks before a plan uses it whether your Unity licence covers the work."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_unity_unreal.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from the unity-* skills it gives (catalog_upstream/gamedev-skills/skills/unity:
+# unity-csharp-scripting's agent checks, unity-build-pipeline's build).
+graph:
+  rows:
+    - id: code
+      label: Write it
+      steps:
+        - id: dev
+          kind: agent
+          label: Unity developer
+          note: Your coding agent
+          does: >-
+            Writes the project's C# scripts, assets and settings as the task asks, following
+            the unity-* skills.
+    - id: checks
+      label: Check it
+      steps:
+        - id: compile
+          kind: tool
+          label: unity run / unity test
+          note: Your Unity editor
+          when: When your editors folder is named and you are signed in.
+          when_tag: If Unity is set up
+          does: >-
+            Compiles the scripts and runs the project's EditMode and PlayMode tests in your own
+            editor through the Unity CLI, reading the log for errors.
+    - id: ship
+      label: Build
+      steps:
+        - id: build
+          kind: tool
+          label: unity build
+          note: Your Unity editor
+          when: When the task asks for a build.
+          when_tag: If building
+          does: Builds the player for the target the task names, into the outputs folder.
+  loops:
+    - {id: rounds, rows: [code, checks], label: Until it compiles and its tests pass}
+  edges:
+    - {from: dev, to: compile}
+    - {from: compile, to: dev, back: true, label: "An error or a failed test: fix it"}
+    - {from: compile, to: build, label: When it passes}

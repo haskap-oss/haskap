@@ -1,34 +1,133 @@
 # adapters/vale_adapter/runner.py
 # Purpose: How Haskap starts Vale (its project's own pinned release build, unmodified) and
 #   reads how it ended. Everything is set through its documented options: the working copy's
-#   Markdown and text files checked against Vale's own rules and the pinned styles the task
+#   files of every format it reads (FORMATS) checked against Vale's own rules and the pinned styles the task
 #   picks (Microsoft by default; Google, write-good, proselint, Readability and alex too),
 #   by Haskap's configuration alone (--config; its global configuration is not read), every
 #   alert reported (suggestions too), as Vale's JSON. Its alerts are also written as SARIF
 #   2.1.0 (error, warning and suggestion as error, warning and note), so it can act as a check
 #   (harness.checks.findings).
-#   The checked project cannot switch its rules off: its prose files are copied into the
-#   scratch (and only they), so a .vale.ini or styles of its own are not read, and its inline
+#   In a person's own run a project with a .vale.ini of its own is checked by it, as Vale
+#   checks it (its styles, vocabularies and globs, its inline comments honoured), in the
+#   working copy itself; the task's "vale:" lines give its other options (--minAlertLevel,
+#   --filter, --glob, --ext...). Acting as a check (RunContext.as_check), and for a project
+#   with no configuration of its own, its prose files are copied into the scratch (and only
+#   they), so a .vale.ini or styles of its own are not read, and acting as a check its inline
 #   `<!-- vale off -->` comments are made inert in the copy (the same lines, so every alert's
 #   line is the file's own).
+#   A project whose configuration names packages (its .vale.ini's Packages) is copied into the
+#   scratch, and Vale's own `vale sync` fetches them from their publishers (its package
+#   library on GitHub, or the URL each names) through the jail's one way out into the copy's
+#   StylesPath before it runs there, as its documentation has a project run it; acting as a
+#   check nothing is fetched. Its other commands are entry points of their own: `fix`
+#   (`vale fix --apply`: every alert with one unambiguous fix fixed in the working copy, its
+#   report of what it applied and skipped kept) and `metrics` (`vale ls-metrics`: each file's
+#   words, sentences, paragraphs and markup counts, as its JSON).
+#   Every format Vale reads is read (FORMATS): those it parses itself (Markdown, MDX, MyST,
+#   Quarto, QDoc, Org, HTML, notebooks, text, and source code's comments by the pinned
+#   tree-sitter grammars), and those it reads through another program, each pinned in its
+#   installation and found on its PATH as Vale looks for it (READERS: Docutils' rst2html,
+#   Asciidoctor on Ruby, the DITA Open Toolkit on Java, xsltproc, typst2vast). Haskap's own
+#   configuration checks every one of them but XML, which Vale reads only through the XSLT
+#   transform a project's own configuration names; a project's own configuration reads them
+#   all, XML too. A project with DITA files is checked in a copy of it in the scratch, since
+#   Vale writes its DITA map beside them.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 from adapters._shared import outputs as collect_outputs
 from adapters._shared import scanner
 from harness.entries.contract import Outcome
 
+SHIM = Path(__file__).resolve().parent / "shim" / "haskap_vale_run.py"
 REPORT = "vale.json"
-SUFFIXES = (".md", ".markdown", ".txt")
+# The reports of its other commands: `fix --apply` and `ls-metrics`.
+FIX_REPORT = "vale-fix.json"
+METRICS = "vale-metrics.json"
+# The names its configuration search looks for at the top of a project, in its order
+# (internal/core/config.go: configNames, then nestedConfigNames).
+CONFIG_NAMES = (".vale", "_vale", "vale.ini", ".vale.ini", "_vale.ini", ".config/vale.ini")
+# The folders Vale itself never walks (internal/core/util.go), left out of the run's copy of
+# a project it syncs packages for.
+NOT_WALKED = {"node_modules", ".git"}
+# The most a project copied for its packages may hold.
+MAX_PROJECT_BYTES = 1024 * 1024 * 1024
+# Each format Haskap's own configuration checks, by Vale's own patterns of a file's extension
+#   (internal/core/format.go: FormatByExtension, matched against "." and the extension, case
+#   and all), and the program of READERS Vale reads it through (None: Vale parses it itself).
+#   XML (.xml, .xsd) is left out: Vale reads it only through the XSLT transform a project's
+#   own configuration names (Transform); its data formats (YAML, JSON, TOML) too, which Vale
+#   reads as prose only by a project's own [formats] or views.
+FORMATS = (
+    # Markup and text.
+    (r"\.(?:md|mdown|markdown|markdn|[Rr]md)$", None),
+    (r"\.(?:mdx)$", None),
+    (r"\.(?:myst)$", None),
+    (r"\.(?:qdoc|qdocinc)$", None),
+    (r"\.(?:qmd)$", None),
+    (r"\.(?:org)$", None),
+    (r"\.(?:html|htm|shtml|xhtml)$", None),
+    (r"\.(?:ipynb)$", None),
+    (r"\.(?:txt)$", None),
+    (r"\.(?:adoc|asciidoc|asc)$", "asciidoctor"),
+    (r"\.(?:rst|rest)$", "rst2html"),
+    (r"\.(?:dita)$", "dita"),
+    (r"\.(?:typ)$", "typst2vast"),
+    # Source code: its comments (and docstrings), by its tree-sitter grammar.
+    (r"\.(?:[rc]?py[3w]?|[Ss][Cc]onstruct)$", None),
+    (r"\.(?:clj|cljs|cljc|cljd)$", None),
+    (r"\.(?:cpp|cc|c|cp|cxx|c\+\+|h|hpp|h\+\+)$", None),
+    (r"\.(?:css)$", None),
+    (r"\.(?:cs|csx)$", None),
+    (r"\.(?:ex|exs)$", None),
+    (r"\.(?:go)$", None),
+    (r"\.(?:hs)$", None),
+    (r"\.(?:java|bsh)$", None),
+    (r"\.(?:jl)$", None),
+    (r"\.(?:kt|kts)$", None),
+    (r"\.(?:js|jsx|mjs|cjs)$", None),
+    (r"\.(?:lua)$", None),
+    (r"\.(?:qml)$", None),
+    (r"\.(?:php)$", None),
+    (r"\.(?:pl|pm|pod)$", None),
+    (r"\.(?:proto)$", None),
+    (r"\.(?:ps1|psm1|psd1)$", None),
+    (r"\.(?:rb|Gemfile|Rakefile|Brewfile|gemspec)$", None),
+    (r"\.(?:rs)$", None),
+    (r"\.(?:r|R)$", None),
+    (r"\.(?:sass|scss|less)$", None),
+    (r"\.(?:scala|sbt)$", None),
+    (r"\.(?:swift)$", None),
+    (r"\.(?:ts|tsx|mts|cts)$", None),
+)
+# The programs Vale reads other formats through, each by the names it looks for on its PATH
+#   (internal/lint: rst.go rstExe, adoc.go, dita.go, xml.go, typst.go): the files of the
+#   installation it needs (all of them there, else the format is not read here), and the
+#   installation's folders put on Vale's PATH for it. rst2html and xsltproc are started
+#   through a launcher of the run's own (launchers).
+READERS = {
+    "rst2html": (("venv/bin/python",), ()),
+    "asciidoctor": (("ruby/bin/ruby", "asciidoctor/bin/asciidoctor"),
+                    ("ruby/bin", "asciidoctor/bin")),
+    "dita": (("jre/bin/java", "dita-ot/bin/dita"), ("jre/bin", "dita-ot/bin")),
+    "xsltproc": (("xslt/bin/xsltproc",), ()),
+    "typst2vast": (("typst2vast/typst2vast",), ("typst2vast",)),
+}
+# Where the tree-sitter grammars are in the installation (its styles' config/grammars, where
+# `vale sync` puts them), named to Vale for a project's own StylesPath too
+# (VALE_GRAMMARS_PATH, internal/lint/code_ts.go: grammarLoader).
+GRAMMARS = "styles/config/grammars"
 # Folders that are not the project's own writing.
 SKIPPED = {".git", "node_modules", ".venv", "venv", "site-packages", ".tox", "dist", "build"}
-MAX_BYTES = 64 * 1024 * 1024
+MAX_BYTES = 256 * 1024 * 1024
 # Its inline switches (`<!-- vale off -->`, `<!-- vale Microsoft.We = NO -->`), made inert.
 SWITCH = re.compile(r"<!--(\s*)vale\b", re.IGNORECASE)
 LEVELS = {"error": "error", "warning": "warning", "suggestion": "note"}
@@ -38,17 +137,23 @@ DEFAULT_STYLES = ("Microsoft",)
 # Its own exit codes with --no-exit: 0 it ran (alerts or none); anything else, it failed.
 FAILED = {1: "it could not run (a bad option, configuration or file)",
           2: "it could not run (a bad option, configuration or file)"}
+# Its options the task may not give: the run's report; and, acting as a check, what would read
+# another configuration or leave alerts or files out.
+REFUSED = ("--output", "--no-exit", "--config", "--apply")
+CHECK_REFUSED = ("--minAlertLevel", "--filter", "--glob", "--ext", "--ignore-syntax",
+                 "--sources")
 
 
 # Copies the prose files of ``workspace`` (no links, nothing in SKIPPED) into ``dest`` at the
 #   same paths, each inline switch made inert.
 # Returns: How many it copied.
 # Errors: ValueError past MAX_BYTES.
-def copy_prose(workspace: Path, dest: Path) -> int:
+def copy_prose(workspace: Path, dest: Path, inert: bool = True,
+               read: frozenset[str] | None = None) -> int:
     n = size = 0
     for p in sorted(workspace.rglob("*")):
         rel = p.relative_to(workspace)
-        if (p.suffix.lower() not in SUFFIXES or p.is_symlink() or not p.is_file()
+        if (not checked(p.name, read) or p.is_symlink() or not p.is_file()
                 or SKIPPED.intersection(rel.parts[:-1])):
             continue
         size += p.stat().st_size
@@ -56,9 +161,84 @@ def copy_prose(workspace: Path, dest: Path) -> int:
             raise ValueError(f"the working copy's prose is over {MAX_BYTES >> 20} MB")
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         text = p.read_text(encoding="utf-8", errors="replace")
-        (dest / rel).write_text(SWITCH.sub(r"<!--\1haskap-ignored", text), encoding="utf-8")
+        (dest / rel).write_text(SWITCH.sub(r"<!--\1haskap-ignored", text) if inert else text,
+                                encoding="utf-8")
         n += 1
     return n
+
+
+# Returns: Whether Haskap's own configuration checks a file named ``name``: its extension is
+#   one of FORMATS (as Vale reads extensions: from the last dot), read by Vale itself or by a
+#   program in ``read`` (all of READERS when None).
+def checked(name: str, read: frozenset[str] | None = None) -> bool:
+    dot = name.rfind(".")
+    if dot < 0:
+        return False
+    ext = name[dot:]
+    for pattern, reader in FORMATS:
+        if re.search(pattern, ext):
+            return reader is None or read is None or reader in read
+    return False
+
+
+# Returns: The programs of READERS installation ``inst`` holds (on a Mac, xsltproc is the
+#   computer's own /usr/bin/xsltproc).
+def readers(inst: Path) -> frozenset[str]:
+    found = {name for name, (files, _path) in READERS.items()
+             if all((inst / f).is_file() for f in files)}
+    if Path("/usr/bin/xsltproc").is_file() and sys.platform == "darwin":
+        found.add("xsltproc")
+    return frozenset(found)
+
+
+# Writes the run's launchers into folder ``bin`` (first on Vale's PATH) for the programs of
+#   ``read`` that need one, as their own installers would write them: rst2html, Docutils'
+#   own command (its console script, as pip writes it), its first line naming the
+#   installation's Python, which Vale reads to keep one Python reading every document
+#   (internal/lint/rst.go: rstInterpreter); xsltproc, Ubuntu's build, with its libraries'
+#   folder named (its build names none of its own).
+# Returns: ``bin``.
+def launchers(inst: Path, bin: Path, read: frozenset[str]) -> Path:
+    import shlex
+
+    bin.mkdir(parents=True, exist_ok=True)
+    made = {}
+    if "rst2html" in read:
+        made["rst2html"] = (f"#!{inst / 'venv' / 'bin' / 'python'}\n"
+                            "import sys\nfrom docutils.core import rst2html\n"
+                            "if __name__ == '__main__':\n    sys.exit(rst2html())\n")
+    if "xsltproc" in read and (inst / "xslt" / "bin" / "xsltproc").is_file():
+        made["xsltproc"] = ("#!/bin/sh\nLD_LIBRARY_PATH="
+                            f"{shlex.quote(str(inst / 'xslt' / 'lib'))} exec "
+                            f"{shlex.quote(str(inst / 'xslt' / 'bin' / 'xsltproc'))} \"$@\"\n")
+    for name, text in made.items():
+        (bin / name).write_text(text, encoding="utf-8")
+        (bin / name).chmod(0o755)
+    return bin
+
+
+# Returns: (Vale's environment's PATH, JAVA_HOME and VALE_GRAMMARS_PATH for installation
+#   ``inst`` with the programs ``read``, their launchers in ``bin``; what its jail must read
+#   besides the installation: the Python its rst2html runs on).
+def reading_env(inst: Path, bin: Path, read: frozenset[str]) -> tuple[dict[str, str],
+                                                                     tuple[Path, ...]]:
+    from harness.entries import install
+
+    path = [str(launchers(inst, bin, read))]
+    path += [str(inst / d) for name in sorted(read) for d in READERS[name][1]]
+    env = {"PATH": ":".join([*dict.fromkeys(path), "/usr/bin", "/bin"]),
+           "VALE_GRAMMARS_PATH": str(inst / GRAMMARS)}
+    if "dita" in read:
+        env["JAVA_HOME"] = str(inst / "jre")
+    interpreter = install.interpreter_root(inst) if "rst2html" in read else None
+    return env, (interpreter,) if interpreter else ()
+
+
+# Returns: Whether ``workspace`` holds a DITA file Vale would read (not in NOT_WALKED).
+def has_dita(workspace: Path) -> bool:
+    return any(p.is_file() and not p.is_symlink()
+               and not NOT_WALKED.intersection(p.relative_to(workspace).parts)
+               for p in workspace.rglob("*.dita"))
 
 
 # Returns: The styles the task picks ("styles: Google, write-good"), else DEFAULT_STYLES.
@@ -78,28 +258,173 @@ def styles(ctx) -> tuple[str, ...]:
     return tuple(dict.fromkeys(known[s.lower()] for s in picked))
 
 
+# Returns: The project's own configuration file at the top of ``workspace`` (the first of
+#   CONFIG_NAMES that is a regular file), or None.
+def project_config(workspace: Path) -> Path | None:
+    for name in CONFIG_NAMES:
+        p = workspace / name
+        if p.is_file() and not p.is_symlink():
+            return p
+    return None
+
+
+# Returns: (the packages configuration file ``ini`` names in its Packages, as Vale reads them
+#   (internal/core/config.go: GetPackages: its core section's Packages, comma-separated),
+#   its StylesPath as written, or "").
+def packages(ini: Path) -> tuple[list[str], str]:
+    found, path, section = [], "", ""
+    for line in ini.read_text(encoding="utf-8", errors="replace").splitlines():
+        s = line.strip()
+        if s.startswith("["):
+            section = s
+            continue
+        if section or "=" not in s or s.startswith((";", "#")):
+            continue
+        key, _, value = s.partition("=")
+        if key.strip() == "Packages":
+            found = [p.strip() for p in value.split(",") if p.strip()]
+        elif key.strip() == "StylesPath" and not path:
+            path = value.strip()
+    return found, path
+
+
+# Returns: The hosts the packages ``names`` fetch from beyond its manifest's own (each one a
+#   URL names: Vale fetches it as given).
+# Errors: ValueError for a URL that is not https (its way out is 443 only).
+def package_hosts(names: list[str]) -> tuple[str, ...]:
+    from urllib.parse import urlsplit
+
+    hosts = []
+    for name in names:
+        if "://" not in name:
+            continue
+        u = urlsplit(name)
+        if u.scheme != "https" or not u.hostname:
+            raise ValueError(f"Vale's package {name!r} is fetched over https only here")
+        hosts.append(u.hostname.lower())
+    return tuple(dict.fromkeys(hosts))
+
+
+# Copies ``workspace`` (no links, not NOT_WALKED) into ``dest``, at the same paths.
+# Errors: ValueError past MAX_PROJECT_BYTES.
+def copy_project(workspace: Path, dest: Path) -> None:
+    size = 0
+    for p in sorted(workspace.rglob("*")):
+        rel = p.relative_to(workspace)
+        if NOT_WALKED.intersection(rel.parts) or p.is_symlink() or not p.is_file():
+            continue
+        size += p.stat().st_size
+        if size > MAX_PROJECT_BYTES:
+            raise ValueError(f"the project is over {MAX_PROJECT_BYTES >> 20} MB to copy for "
+                             "its Vale packages")
+        (dest / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(p, dest / rel)
+
+
+# Returns: The prose files of ``workspace`` copy_prose would copy, as paths relative to it.
+def prose_files(workspace: Path, read: frozenset[str] | None = None) -> list[str]:
+    return [p.relative_to(workspace).as_posix() for p in sorted(workspace.rglob("*"))
+            if checked(p.name, read) and not p.is_symlink() and p.is_file()
+            and not SKIPPED.intersection(p.relative_to(workspace).parts[:-1])]
+
+
+# Returns: Vale's command for entry point ``point`` ("fix": `fix --apply`; otherwise its lint,
+#   every alert reported as JSON, its status 0 whatever it finds) on ``targets``, after
+#   ``config`` (its --config, or none) and the task's ``options``.
+def command(vale: str, point: str, config: list[str], options: list[str],
+            targets: list[str]) -> list[str]:
+    if point == "fix":
+        return [vale, *config, "--no-global", *options, "--output", "JSON", "fix", "--apply",
+                *targets]
+    return [vale, *config, "--no-global", "--no-exit", "--no-wrap", *options, "--output",
+            "JSON", *targets]
+
+
 class _Runner:
 
     def prepare(self, ctx):
         inst = ctx.install_dir
+        point = getattr(getattr(ctx, "entry_point", None), "id", "lint")
+        own = scanner.honours_project(ctx)
+        options = scanner.task_options(ctx, "vale", REFUSED + (() if own else CHECK_REFUSED))
+        vale = str(scanner.program(ctx))
+        out = ctx.outputs_dir / {"fix": FIX_REPORT, "metrics": METRICS}.get(point, REPORT)
+        # A shell started as `exec`, the arguments passed as arguments: its JSON kept whole.
+        run = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_VALE_JSON"', "sh"]
+        # The programs it reads other formats through, on its PATH (and their launchers).
+        read = readers(inst)
+        reading, more = reading_env(inst, ctx.scratch / "readers", read)
+        env = scanner.env(ctx, HASKAP_VALE_JSON=str(out), **reading)
+        if point == "metrics":
+            # Its ls-metrics reads no configuration (cmd/vale/command.go: printMetrics), only
+            # its --glob and --normalize; the working copy itself, or the Library's files
+            # given (a folder, else the file's).
+            given = ctx.inputs.get("library")
+            where = Path(given) if given is not None else None
+            if where is not None and where.is_file():
+                where = where.parent
+            argv = [*run, vale, *options, "ls-metrics", str(where) if where else "."]
+            return scanner.plan(ctx, argv, env, ro=[*more, *([where] if where else [])])
+        writes = point == "fix"
+        config = project_config(ctx.workspace) if own else None
+        if config is not None:
+            names, styles_path = packages(config)
+            if not names and not has_dita(ctx.workspace):
+                # The project's own configuration, in the working copy itself.
+                argv = [*run, *command(vale, point, [], options, ["."])]
+                return scanner.plan(ctx, argv, env, ro=more, writes=writes)
+            # Its packages, synced by Vale into its StylesPath in a copy of the project (the
+            # working copy stays as it is), then its command there; a fix's change written
+            # back to the working copy. A project with DITA files is checked in the copy too:
+            # Vale writes the map it reads them by (and a copy of one its ignore patterns
+            # change) beside them (internal/lint/dita.go: prepareDITA).
+            project = ctx.scratch / "project"
+            if project.exists():
+                shutil.rmtree(project)
+            project.mkdir(parents=True)
+            copy_project(ctx.workspace, project)
+            sync = ["--sync"] if names else []
+            if styles_path and not Path(styles_path).is_absolute():
+                sync += ["--styles", str(project / config.parent.relative_to(ctx.workspace)
+                                         / styles_path)]
+            back = ["--back", str(ctx.workspace)] if writes else []
+            # Its helper syncs, then runs its command (and writes a fix back).
+            argv = ["/usr/bin/python3", "-I", str(SHIM), "--out", str(out), *sync, *back, "--",
+                    *command(vale, point, [], options, ["."])]
+            plan = scanner.plan(ctx, argv, env, ro=(SHIM, *more), chdir=project,
+                                writes=writes)
+            return dataclasses.replace(plan, hosts=package_hosts(names)) if names else plan
+        # Haskap's own configuration: every file it copies (or fixes) is one of FORMATS whose
+        # reader is here, so one section reads them all.
+        ini = ctx.scratch / "haskap-vale.ini"
+        ini.write_text(f"StylesPath = {inst / 'styles'}\nMinAlertLevel = suggestion\n\n"
+                       "[*]\nBasedOnStyles = " + ", ".join(("Vale", *styles(ctx))) + "\n",
+                       encoding="utf-8")
+        mine = ["--config", str(ini)]
+        if writes:
+            # Its fixes in the working copy itself, to its prose files (those a lint checks;
+            # with none, an empty folder, so no other file is read).
+            none = ctx.scratch / "no-prose"
+            none.mkdir(parents=True, exist_ok=True)
+            argv = [*run, *command(vale, point, mine, options,
+                                   prose_files(ctx.workspace, read) or [str(none)])]
+            return scanner.plan(ctx, argv, env, ro=more, writes=True)
         prose = ctx.scratch / "prose"
         if prose.exists():
             shutil.rmtree(prose)
         prose.mkdir(parents=True)
-        copy_prose(ctx.workspace, prose)
-        ini = ctx.scratch / "haskap-vale.ini"
-        ini.write_text(f"StylesPath = {inst / 'styles'}\nMinAlertLevel = suggestion\n\n"
-                       "[*.{md,markdown,txt}]\nBasedOnStyles = "
-                       + ", ".join(("Vale", *styles(ctx))) + "\n",
-                       encoding="utf-8")
-        inner = [str(scanner.program(ctx)), "--config", str(ini), "--no-global", "--no-exit",
-                 "--no-wrap", "--output", "JSON", "."]
-        # A shell started as `exec`, the arguments passed as arguments: its JSON kept whole.
-        argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_VALE_JSON"', "sh", *inner]
-        env = scanner.env(ctx, HASKAP_VALE_JSON=str(ctx.outputs_dir / REPORT))
-        return scanner.plan(ctx, argv, env, chdir=prose)
+        copy_prose(ctx.workspace, prose, inert=not own, read=read)
+        library = (getattr(ctx, "inputs", None) or {}).get("library")
+        if library is not None:
+            # The person's Library files too, beside the working copy's (library/).
+            copy_prose(Path(library), prose / "library", inert=not own, read=read)
+        argv = [*run, *command(vale, point, mine, options, ["."])]
+        return scanner.plan(ctx, argv, env, ro=more, chdir=prose)
 
     def interpret(self, ctx, returncode, outputs, problems):
+        point = getattr(getattr(ctx, "entry_point", None), "id", "lint")
+        if point in ("fix", "metrics"):
+            return self._other(ctx, point, returncode, outputs, problems)
         if returncode != 0:
             why = FAILED.get(returncode, "")
             return Outcome(status="failed", outputs=outputs, problems=problems,
@@ -125,6 +450,34 @@ class _Runner:
         n = sum(len(v) for v in data.values() if isinstance(v, list))
         return Outcome(status="completed", outputs=outputs,
                        detail=f"Vale found {n} prose alerts" + ("." if n else " (none)."))
+
+    # Returns: How its `fix --apply` or `ls-metrics` run ended, from its status and JSON.
+    def _other(self, ctx, point, returncode, outputs, problems):
+        name = FIX_REPORT if point == "fix" else METRICS
+        try:
+            text = (ctx.outputs_dir / name).read_text(encoding="utf-8").strip()
+            # (Its fix prints null when no file had an alert to fix.)
+            data = json.loads(text) if text else None
+            usable = data is not None or point == "fix"
+        except (OSError, ValueError):
+            data, usable = None, False
+        if returncode != 0 or not usable:
+            why = FAILED.get(returncode, "")
+            return Outcome(status="failed", outputs=outputs, problems=problems,
+                           detail=f"Vale exited with status {returncode}"
+                           + (f": {why}" if why else "") + ("." if returncode else
+                                                            ", its report not usable."))
+        if point == "metrics":
+            return Outcome(status="completed", outputs=outputs, problems=problems,
+                           detail="Vale counted the words, sentences and markup of the "
+                                  "working copy's files.")
+        rows = data if isinstance(data, list) else []
+        applied = sum(int(r.get("Applied") or 0) for r in rows if isinstance(r, dict))
+        skipped = sum(len(r.get("Skipped") or []) for r in rows if isinstance(r, dict))
+        return Outcome(status="completed", outputs=outputs, problems=problems,
+                       detail=f"Vale applied {applied} fixes"
+                       + (f"; {skipped} alerts had no single fix and were left." if skipped
+                          else "."))
 
 
 # Returns: Vale's JSON ``data`` ({file: [alert, ...]}) as a SARIF 2.1.0 log: each alert a

@@ -465,6 +465,17 @@ def works_best(m) -> list[dict]:
 #   (pack.companion_uses: Game Dev Skills' Android export), as catalog_needs.feature_needs_of's:
 #   "text" ("Android export needs Android Skills, installed with the Android SDK licence
 #   accepted"), "met" (what it brings is here and its licence accepted), "entry" (the companion's
+# Returns: The name entry ``held``'s terms go by in words ("the Steam Subscriber Agreement",
+#   "the Android SDK License"), from its licence (harness.entries.areas.shown); "its licence"
+#   when it has no name of its own.
+def _terms_name(held) -> str:
+    from harness.entries import areas
+
+    lic = str(getattr(getattr(held.manifest, "upstream", None), "licence", "") or "")
+    named = areas.shown(lic) if lic else ""
+    return f"the {named}" if named and named != lic else f"the {held.manifest.name} licence"
+
+
 #   id, linked to its card), "companion" (its name).
 def companion_needs(m) -> list[dict]:
     from harness.entries import install, licence_accept, registry
@@ -483,7 +494,9 @@ def companion_needs(m) -> list[dict]:
         name = other.manifest.name
         out.append({"kind": "companion", "entry": other.id, "companion": name,
                     "text": f"{use} needs {name}, installed"
-                    + (f" with the {held.manifest.name} licence accepted" if asks else ""),
+                    # (Its terms by their own name: the Steam Subscriber Agreement, Unity's
+                    # Terms of Service, the Android SDK License.)
+                    + (f" with {_terms_name(held)} accepted" if asks else ""),
                     "without": f"{m.name} works without it", "accounts": [], "met": met,
                     "state": "", "setup": "",
                     "done": f"✓ {use}: {' and '.join(x.manifest.name for x in given)} installed"

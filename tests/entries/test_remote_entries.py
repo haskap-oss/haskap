@@ -1,6 +1,6 @@
 # tests/entries/test_remote_entries.py
 # Purpose: The catalog's own entries on a machine, for real: each entry whose adapter now
-#   runs it on a machine (the scanners, the renderers, Docling, zipline, Spec Kit, the
+#   runs it on a machine (the scanners, the renderers, Docling, Spec Kit, the
 #   appearance pack) is run through harness.entries.run with ``machine`` set, its pinned
 #   installation shipped and kept there by digest, its jail built by the same code, the
 #   kernel-level exec check there for an execve-audit entry, its outputs brought back and
@@ -27,17 +27,9 @@ from harness.entries import run as entry_run
 from harness.entries.contract import RunContext
 from harness.runtime import jail, proxy
 from tests.entries.test_run_entry import _bwrap_works
-from tests.support.unlisted import list_for_test
 
 pytestmark = pytest.mark.skipif(not _bwrap_works(),
                                 reason="bubblewrap cannot start a sandbox here")
-
-
-# zipline-reloaded is not listed (finance is not Haskap's): its run on a machine is
-# tested as it was, answered for by the registry in each test.
-@pytest.fixture(autouse=True)
-def _listed_here(monkeypatch):
-    list_for_test(monkeypatch, "zipline-reloaded")
 
 
 def _installed(entry_id: str) -> bool:
@@ -142,17 +134,6 @@ HTML_GOOD = ("<!doctype html><html lang='en'><head><title>About</title></head><b
              "<main><h1>About</h1><p>We sell berries.</p></main></body></html>\n")
 
 
-# zipline's toy: buy 100 shares on the first bar, on January 2024's NYSE sessions (made
-# here: price 100 + i on session i; the 15th, Martin Luther King Jr. Day, closed).
-ZIPLINE_STRATEGY = ("from zipline.api import order, symbol\n\n\ndef initialize(context):\n"
-                    "    context.done = False\n\n\ndef handle_data(context, data):\n"
-                    "    if not context.done:\n        order(symbol('AAA'), 100)\n"
-                    "        context.done = True\n")
-ZIPLINE_PRICES = "date,open,high,low,close,volume\n" + "".join(
-    f"2024-01-{d:02d},{100 + i},{100 + i},{100 + i},{100 + i},1000000\n"
-    for i, d in enumerate([2, 3, 4, 5, 8, 9, 10, 11, 12, 16, 17, 18, 19, 22, 23, 24, 25, 26,
-                           29, 30, 31]))
-
 # Each entry, the folders and task its run is given, and what its outputs must show.
 CASES = {
     "gitleaks": {"ws": {"app.py": "print('no secret here')\n"},
@@ -174,10 +155,6 @@ CASES = {
             p.read_text() for p in out.rglob("*.md"))},
     "spec-kit": {"ws": {"README.md": "# My project\n"},
                  "task": "Set it up.\nintegration: codex\n", "expect": lambda out: True},
-    "zipline-reloaded": {"ws": {"strategy.py": ZIPLINE_STRATEGY, "data/AAA.csv": ZIPLINE_PRICES},
-                         "task": "capital: 10000\n",
-                         "expect": lambda out: json.loads((out / "performance.json").read_text())[
-                             "metrics"]["trades"] == 1},
     "axe-core": {"ws": {"index.html": HTML_BAD, "about.html": HTML_GOOD},
                  "expect": lambda out: any(out.rglob("*.sarif*"))},
     "lighthouse-ci": {"ws": {"index.html": HTML_BAD, "about.html": HTML_GOOD},
@@ -246,11 +223,13 @@ def test_it_runs_on_a_saved_machine_and_its_outputs_are_checked_here(machine, tm
         # copy, so it is checked like any program rather than taken as the one trusted here.
         assert rows and all(r["decision"] == "allow" for r in rows), json.dumps(rows)
         # (And env_exec, which starts it there with its environment read from a descriptor,
-        # as on this computer: harness.runtime.env_exec.)
+        # as on this computer: harness.runtime.env_exec; with its way out to GitHub, the in-jail
+        # forwarder, which reads it from a descriptor the same way: --env-fd.)
         assert {Path(r["argv"][0]).name for r in rows} <= {"bwrap", "python", "python3"}, \
             json.dumps(rows)
-        assert all(r["argv"][2] == jail.ENV_EXEC_INSIDE for r in rows
-                   if Path(r["argv"][0]).name == "python3"), json.dumps(rows)
+        assert all(r["argv"][2] == jail.ENV_EXEC_INSIDE
+                   or (r["argv"][2] == "/run/haskap-forward.py" and r["argv"][3] == "--env-fd")
+                   for r in rows if Path(r["argv"][0]).name == "python3"), json.dumps(rows)
         assert (ws / ".specify" / "integration.json").is_file()
 
 

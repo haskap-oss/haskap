@@ -18,6 +18,16 @@
 #     this one), so every model request is admitted and charged here and the command check is
 #     the same service. The machine is sent a grant token and nothing else: no provider key,
 #     no plan token, no sign-in (a plan reached through its own sign-in is refused remotely);
+#   * account keys (an entry's own, its skill pack's, its pack's remote MCP servers' tokens):
+#     never sent either. Its jail there holds a placeholder for each key whose service Haskap
+#     stands in for (harness.entries.intercept.KeyPlan), and the tunnel of its way out leads to
+#     the run's KeyGate here, which puts the key in each request to that service's own hosts
+#     (TLS ended here with a certificate of the run's own authority, trusted in that jail alone,
+#     then on through the run's way out to the real host) and records each; any other key is
+#     not given there. Every key is taken out of what is shipped (the run's places, its
+#     environment) before it leaves, replaced by its placeholder or by nothing; a SigV4
+#     presigned URL its jail signed with a placeholder and wrote into what it hands the person
+#     is signed again with the key as what it wrote is brought back (intercept.resign_outputs);
 #   * the grant kept from its commands as here: its environment reaches its program through a
 #     descriptor (JailSpec.env_fd; bubblewrap and the forwarder there start with the broker's
 #     START_ENV), its login shell (Haskap's confined shell) is named in a passwd the machine
@@ -25,6 +35,13 @@
 #     (its "started" event's protections), 0 where that kernel cannot confine commands;
 #   * the kernel-level exec check (harness.runtime.execve_guard) runs on the machine,
 #     asking the same risk service through the tunnel; its record is brought back;
+#   * another machine's programs (install.emulators: Google's x86-64 Android SDK on an arm64
+#     machine): each emulator shipped as a pinned tree and registered there in a binfmt_misc
+#     of the jail's own user namespace (harness.runtime.binfmt_jail, in the kit), as here; a
+#     machine whose kernel cannot (before Linux 6.7) is refused with the reason;
+#   * programs of the person's own (pack.own_programs: Unity's editors, Unreal Engine): the
+#     machine's folder at the path the person saved, checked there by its agent with the same
+#     checks as here and bound read-only at that path (never shipped);
 #   * a virtual display (sandbox.needs "display") is an Xvfb of its own there, in a jail
 #     of its own with no network, built here by the same code as on this computer
 #     (harness.runtime.display: the pinned Xvfb shipped like any tree, else the machine's
@@ -79,9 +96,30 @@ _KIT = (("harness/runtime/host_view.py", "harness/runtime/host_view.py"),
         ("adapters/_shared/injail/risk_client.py", "adapters/_shared/injail/risk_client.py"),
         # A transparent way out's network (harness.runtime.netjail), made there before the jail.
         ("harness/runtime/netjail.py", "harness/runtime/netjail.py"),
+        # Another machine's programs' emulators (install.emulators), registered there in the
+        # jail's own binfmt_misc before it starts.
+        ("harness/runtime/binfmt_jail.py", "harness/runtime/binfmt_jail.py"),
+        # The container daemon's sandbox (harness.runtime.podman_engine's), made there before
+        # the jail for an entry that needs one.
+        ("harness/runtime/podman_sandbox.py", "harness/runtime/podman_sandbox.py"),
         # The Landlock ABI the machine's kernel offers its commands (the run's record).
-        ("adapters/_shared/injail/confine.py", "adapters/_shared/injail/confine.py"))
-_KIT_PACKAGES = ("harness", "harness/runtime", "adapters", "adapters/_shared",
+        ("adapters/_shared/injail/confine.py", "adapters/_shared/injail/confine.py"),
+        # The container engine (harness.runtime.container_engine) and a skill pack's service
+        # stack (harness.runtime.service_stack, its holder and its MCP gate), started there
+        # before the jail for an entry that needs one, with what they import (the image pull
+        # and its checks, the jail's flags and its check, the memory limit's scope).
+        *((f, f) for f in ("harness/paths.py", "harness/runtime/confine.py",
+                           "harness/runtime/confine_check.py", "harness/runtime/container.py",
+                           "harness/runtime/container_engine.py",
+                           # (An image assembled from a lock: MLT's arm64 image.)
+                           "harness/runtime/deb_image.py",
+                           "harness/runtime/credentials.py", "harness/runtime/jail.py",
+                           "harness/runtime/legacy_names.py", "harness/runtime/memory_limit.py",
+                           "harness/runtime/run_env.py", "harness/runtime/served.py",
+                           "harness/runtime/service_stack.py", "harness/runtime/stack_holder.py",
+                           "harness/runtime/netjail_forward.py", "harness/runtime/sock_compat.py",
+                           "harness/entries/stack_gate.py")))
+_KIT_PACKAGES = ("harness", "harness/runtime", "harness/entries", "adapters", "adapters/_shared",
                  "adapters/_shared/injail")
 # Where an archive shipped or brought back is spooled while it is made or read: Haskap's cache
 # folder on disk (never /tmp, which may be memory: an entry's installation can be gigabytes),
@@ -217,7 +255,7 @@ class Launch:
     proxy: Path | None = None          # the way out here (relay or gate), or None
     risk: Path | None = None           # the risk service here, or None
     gpu: str = "none"
-    guard: dict | None = None          # {"enforce", "agent", "record" (here)} or None
+    guard: dict | None = None          # {"enforce", "agent", "record" (here), "marked"} or None
     forbidden: list[Path] = field(default_factory=list)
     # Whether it needs a virtual display, and the pinned X server here (harness.runtime
     # .display.pinned(), shipped when the machine has no Xvfb of its own; None for none).
@@ -232,6 +270,31 @@ class Launch:
     # Its login shell (Haskap's confined shell, LaunchPlan.login_shell, checked by the
     # broker), named there in a passwd of the machine's own user; "" for none.
     login_shell: str = ""
+    # Its container daemon (sandbox.needs "container-daemon"), started there by the agent
+    # before the jail and stopped after: {"socket": the stand-in path its jail binds at the
+    # Docker socket, "store": its image store's name, "memory_mb", "podman": the pinned
+    # Podman release here, shipped like any tree}; None for none.
+    daemon: dict | None = None
+    # Its container engine (sandbox.needs "container-engine": its own, or its skill pack's for
+    # the pack's container tools), started there by the agent before the jail and stopped after
+    # (broker._machine_engine: {"socket": the stand-in path its jail binds, "store": its image
+    # store's name, "images": {ref: digest}, "memory_mb", "way_out", "binds", "image_binds",
+    # "covers"}); None for none.
+    engine: dict | None = None
+    # Its skill pack's service stack (sandbox.needs "service-stack"), started there by the agent
+    # before the jail, its end jobs run after it and torn down then (broker.Broker._stack_remote:
+    # its images, steps, MCP gate and the stand-in path its socket is bound where, its egress
+    # gate's socket here and the list its events are added to); None for none.
+    stack: dict | None = None
+    # What its jail there is given of its accounts (harness.entries.intercept.KeyPlan: the keys
+    # replaced in what is shipped, what the run records of each account, and the KeyGate its
+    # way out's tunnel leads to, when it has one); kept here, never sent. None for none.
+    keys: object | None = None
+    # Programs of the person's own it uses (pack.own_programs: Unity's editors, an Unreal
+    # Engine): each folder at the path the person saved, the machine's own there, checked by its
+    # agent as here (harness.entries.own_programs) and bound read-only at that path in its jail
+    # ({"name", "path", "marks", "bin", "writes", "field"}); never shipped.
+    own_programs: list = field(default_factory=list)
 
 
 # One machine, through ``transport``; ``root`` is its folder for Haskap (default
@@ -306,6 +369,12 @@ class Machine:
             return "the machine has no /usr/bin/python3 (the sandbox's way out runs on it)"
         if not f.get("tar_filter"):
             return "the machine's python3 is too old to unpack archives safely"
+        if getattr(launch.spec, "emulate", ()) and not f.get("binfmt"):
+            # Another machine's programs (install.emulators) run through an emulator registered
+            # in a binfmt_misc of the jail's own user namespace there, as here.
+            return (f"{launch.entry_name} runs another machine's programs, and the machine's "
+                    "kernel cannot give a sandbox its own binfmt_misc (Linux 6.7 or later)"
+                    + (f": {f.get('binfmt_problem')}" if f.get("binfmt_problem") else ""))
         if launch.guard and launch.guard.get("enforce") and not self.guard_ok():
             return (f"{launch.entry_name} checks every command at exec, which needs Linux "
                     "seccomp user notification and Python 3.12 on the machine")
@@ -313,6 +382,11 @@ class Machine:
             return (f"{launch.entry_name} runs with a memory and process limit, and the saved "
                     "machine's systemd user manager cannot set one there"
                     + (f" ({f.get('scope_problem')})" if f.get("scope_problem") else ""))
+        if (launch.engine or launch.stack) and not f.get("scope") \
+                and not self.limits_held_by_instance:
+            return (f"{launch.entry_name} runs containers on its pinned images, each held to a "
+                    "memory limit, and the saved machine's systemd user manager cannot set one "
+                    "there" + (f" ({f.get('scope_problem')})" if f.get("scope_problem") else ""))
         if launch.display and launch.display_pinned is None and not f.get("xvfb"):
             return (f"{launch.entry_name} needs a virtual display, and the machine has no "
                     "Xvfb (Ubuntu: sudo apt install xvfb)")
@@ -325,8 +399,8 @@ class Machine:
 
     # Returns: The path there of the copy of tree ``real`` (a folder or a file here), shipped
     #   when the machine has no copy with its digest (checked there either way).
-    def tree(self, real: Path) -> str:
-        digest = tree_digest(real)
+    def tree(self, real: Path, digest: str = "") -> str:
+        digest = digest or tree_digest(real)
         dest = f"{self.probe()['root']}/trees/{digest}"
         if self._agent("have", digest, dest, ok=(0, 3, 4)).returncode != 0:
             self._ship(real, digest, dest)
@@ -479,6 +553,27 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
             raise RemoteRefused(f"{launch.entry_name}'s sandbox needs {op}, which Haskap "
                                 "gives only on this computer so far")
         src = Path(group[1])
+        if launch.daemon is not None and str(src) == launch.daemon["socket"]:
+            # Its container daemon's socket there, made by the agent before the jail.
+            plan.mounts.append((op, f"{run_dir}/dsock/podman.sock", *group[2:]))
+            continue
+        if launch.daemon is not None and str(src) == launch.daemon.get("ports"):
+            # Its containers' published ports (kind's API server, for the jail's kubectl),
+            # served by the daemon's sandbox there beside its socket before the jail starts
+            # (harness.runtime.podman_engine.sandbox_spec "ports").
+            from harness.runtime.podman_engine import PORTS_SOCKET
+
+            plan.mounts.append((op, f"{run_dir}/dsock/{PORTS_SOCKET}", *group[2:]))
+            continue
+        if launch.engine is not None and str(src) == launch.engine["socket"]:
+            # Its container engine's socket there, made by the agent before the jail.
+            plan.mounts.append((op, f"{run_dir}/esock/e.sock", *group[2:]))
+            continue
+        if launch.stack is not None and launch.stack.get("gate") \
+                and str(src) == launch.stack["gate"]:
+            # Its stack's MCP gate's socket there, made by the agent before the jail.
+            plan.mounts.append((op, f"{run_dir}/gsock/g.sock", *group[2:]))
+            continue
         if launch.risk is not None and src == launch.risk:
             there = f"{run_dir}/risk.sock"
             plan.forwards.append((there, str(src)))
@@ -488,14 +583,111 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
         elif any(src == w or w in src.parents for w in launch.writable):
             there = f"{run_dir}/places/{i}"
             m.sh(f"mkdir -p -m 700 -- {shlex.quote(run_dir + '/places')}")
-            digest = tree_digest(src)
-            m._ship(src, digest, there)
+            with _without_keys(src, launch.keys) as sent:
+                m._ship(sent, tree_digest(sent), there)
             if op == "--bind":
                 plan.back.append((there, src))
         else:
-            there = m.tree(src)
+            # A pinned tree (an installation, an adapter, an upstream copy): never one that
+            # holds an account key (checked once per tree and set of keys).
+            digest = tree_digest(src)
+            _assert_no_keys(src, digest, launch)
+            there = m.tree(src, digest)
         plan.mounts.append((op, there, *group[2:]))
     return plan
+
+
+# Returns: ``env`` with every account key of ``keys`` (harness.entries.intercept.KeyPlan, or
+#   None) replaced by its placeholder; a variable that held only a key not given is left out.
+def _env_without_keys(env: dict[str, str], keys) -> dict[str, str]:
+    if keys is None:
+        return dict(env)
+    out = {}
+    for k, v in env.items():
+        kept = keys.scrub(v)
+        if kept or not v:
+            out[k] = kept
+    return out
+
+
+# Yields: ``src`` (a run's place here) as it is shipped: itself when no file in it holds an
+#   account key of ``keys`` (harness.entries.intercept.KeyPlan, or None), else a copy (in the
+#   spool folder, removed after) in which each key is replaced by its placeholder, or by
+#   nothing when it is not given (a tool's .env its adapter wrote, a config file). Links are
+#   copied as links, never followed.
+@contextlib.contextmanager
+def _without_keys(src: Path, keys):
+    swaps = [(v.encode(), r.encode()) for v, r in (keys.replacing().items() if keys else ())
+             if v]
+    if not swaps or not _holds_key(src, swaps):
+        yield src
+        return
+    d = Path(tempfile.mkdtemp(prefix="hx-keys-", dir=spool_dir()))
+    try:
+        copy = d / "t"
+        if src.is_dir() and not src.is_symlink():
+            shutil.copytree(src, copy, symlinks=True,
+                            ignore=lambda _d, names: [n for n in names
+                                                      if os.fsencode(n) in SKIP])
+            files = [p for p in copy.rglob("*") if p.is_file() and not p.is_symlink()]
+        else:
+            shutil.copy2(src, copy, follow_symlinks=False)
+            files = [] if copy.is_symlink() else [copy]
+        for f in files:
+            data = f.read_bytes()
+            kept = data
+            for v, r in swaps:
+                kept = kept.replace(v, r)
+            if kept != data:
+                mode = stat.S_IMODE(f.stat().st_mode)
+                os.chmod(f, mode | stat.S_IWUSR)
+                f.write_bytes(kept)
+                os.chmod(f, mode)
+        yield copy
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+# The pinned trees found to hold no key of a set of keys: {(tree digest, keys' digest)}.
+_CLEAN: set[tuple[str, str]] = set()
+
+
+# Errors: RemoteRefused when pinned tree ``src`` (its digest ``digest``) holds an account key of
+#   ``launch``'s (none should: they are installations and Haskap's own files).
+def _assert_no_keys(src: Path, digest: str, launch: Launch) -> None:
+    import hashlib
+
+    keys = launch.keys
+    swaps = [(v.encode(), r.encode()) for v, r in (keys.replacing().items() if keys else ())
+             if v]
+    if not swaps:
+        return
+    fp = hashlib.sha256(b"\0".join(sorted(v for v, _ in swaps))).hexdigest()
+    if (digest, fp) in _CLEAN:
+        return
+    if _holds_key(src, swaps):
+        raise RemoteRefused(f"{launch.entry_name}: {src} would carry one of its account keys to "
+                            "the machine, so it is not sent")
+    _CLEAN.add((digest, fp))
+
+
+# Returns: Whether a file in ``src`` (or ``src`` itself) holds one of ``swaps``' keys.
+def _holds_key(src: Path, swaps) -> bool:
+    if src.is_symlink() or not src.is_dir():
+        files = [] if src.is_symlink() else [src]
+    else:
+        files = (p for p in src.rglob("*")
+                 if not any(os.fsencode(part) in SKIP for part in p.relative_to(src).parts))
+    for f in files:
+        if f.is_symlink() or not f.is_file():
+            continue
+        try:
+            data = f.read_bytes()
+        except OSError:
+            continue
+        if any(v in data for v, _ in swaps):
+            return True
+    return False
 
 
 # Returns: ``cmd`` (the jail command built here) with this computer's system places taken
@@ -530,23 +722,46 @@ def run(m: Machine, launch: Launch, send, ops, on_start=None) -> None:
     # Haskap's folder there and each run's are the user's alone.
     m.sh(f"mkdir -p -m 700 -- {shlex.quote(root)} && chmod 700 -- {shlex.quote(root)} && "
          f"mkdir -p -m 700 -- {shlex.quote(root + '/runs')} {shlex.quote(run_dir)}")
+    # Its pinned images' one way out there (a container engine's or a service stack's).
+    pins = {**((launch.engine or {}).get("images") or {}),
+            **((launch.stack or {}).get("images") or {})}
+    # An image assembled from a lock there (harness.runtime.deb_image): its base image's pin.
+    pins.update(_assembled_bases(launch))
+    pull = PullGate(pins) if pins else None
     try:
-        exited = _run(m, launch, run_dir, send, ops, on_start, jail, FORWARDER)
+        exited = _run(m, launch, run_dir, send, ops, on_start, jail, FORWARDER, pull)
     finally:
+        if pull is not None:
+            pull.close()
         with contextlib.suppress(RemoteRefused, OSError, subprocess.TimeoutExpired):
             m._agent("clean", run_dir)
     # Sent once the run's folder there is gone and what it wrote is back here.
     send(exited)
 
 
+# Returns: The own programs part of a run's request: {"programs": launch.own_programs,
+#   "secret_rel": the secret places under a home (own_programs.secret_rel), "root": Haskap's
+#   folder there}, or None.
+def _own_programs_request(m: Machine, launch: Launch):
+    if not launch.own_programs:
+        return None
+    from harness.entries import own_programs
+
+    return {"programs": [dict(p) for p in launch.own_programs],
+            "secret_rel": own_programs.secret_rel(), "root": m.probe()["root"]}
+
+
 # Returns: The "exited" event to send (after the run's folder there is removed).
 def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
-         forwarder: Path) -> dict:
+         forwarder: Path, pull=None) -> dict:
     plan = _map_mounts(m, launch, run_dir)
     forward = None
     if launch.spec.forward is not None:
         there = f"{run_dir}/proxy.sock"
-        plan.forwards.append((there, str(launch.spec.forward.socket)))
+        # Through the run's KeyGate when its jail holds placeholders for account keys.
+        gate = getattr(launch.keys, "gate", None)
+        plan.forwards.append((there, str(gate.path if gate is not None
+                                         else launch.spec.forward.socket)))
         from dataclasses import replace
 
         # Its in-jail relay: the transparent way out's own (netjail_forward), else the
@@ -565,6 +780,11 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
                   else launch.display_pinned)
         display = _display_request(m, server, run_dir, jail)
         plan.mounts.append(("--bind", display["dir"], "/tmp/.X11-unix"))
+    daemon = _daemon_request(m, launch, plan, run_dir) if launch.daemon is not None else None
+    if pull is not None:
+        plan.forwards.append((f"{run_dir}/pull.sock", str(pull.path)))
+    engine = _engine_request(m, launch, plan, run_dir) if launch.engine is not None else None
+    stack = _stack_request(m, launch, plan, run_dir) if launch.stack is not None else None
     # Its environment reaches its program through a descriptor there too (ENV_FD), behind the
     # forwarder or env_exec (shipped like any tree), never in the start environment of
     # bubblewrap or the forwarder there (harness.runtime.env_exec).
@@ -582,12 +802,23 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
             "cannot be built"))
     except Exception as exc:  # noqa: BLE001 - confine_check refusals included
         raise RemoteRefused(str(exc)) from None
+    if forward is not None and forward.transparent:
+        cmd = _transparent_for_machine(m, cmd, jail)
     netjail = None
     if forward is not None and forward.transparent:
         # The jail's network is made there by netjail (shipped in the kit), started by the
         # agent before bubblewrap: what is sent is the jail command alone.
-        netjail = {"tcp": int(cmd[3]), "dns": int(cmd[4])}
-        cmd = cmd[6:]
+        # (With its WHOIS look-ups' port too: netjail.py's --whois.)
+        # (And the person's service hosts' ports: netjail.py's --ports.)
+        at, whois, ports = 5, False, ""
+        while cmd[at] in ("--whois", "--ports"):
+            if cmd[at] == "--whois":
+                whois, at = True, at + 1
+            else:
+                ports, at = cmd[at + 1], at + 2
+        netjail = {"tcp": int(cmd[3]), "dns": int(cmd[4]), **({"whois": True} if whois else {}),
+                   **({"ports": [int(p) for p in ports.split(",") if p]} if ports else {})}
+        cmd = cmd[at + 1:]
     sent, view_at = _without_view(cmd)
     with tempfile.TemporaryDirectory(prefix="hx-kit-") as d:
         kit = m.tree(build_kit(Path(d)))
@@ -597,6 +828,8 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         started = jail.started(spec, launch.argv)
         trust = [launch.argv] + ([started] if started != list(launch.argv) else [])
         guard = {"enforce": bool(launch.guard.get("enforce")), "agent": launch.guard["agent"],
+                 # Its marked processes checked at exec (execve_guard's marked), as here.
+                 "marked": bool(launch.guard.get("marked")),
                  "record": f"{run_dir}/execve-audit.jsonl" if launch.guard.get("record")
                  else "", "risk": f"{run_dir}/risk.sock" if launch.risk else "",
                  "trust": trust}
@@ -604,13 +837,23 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
 
     # Bubblewrap there starts with START_ENV; the program's environment is written to ENV_FD.
     request = {"kit": kit, "argv": sent, "view_at": view_at, "env": dict(START_ENV),
-               "program_env": launch.env, "env_fd": ENV_FD,
+               "program_env": _env_without_keys(launch.env, launch.keys), "env_fd": ENV_FD,
                # Its login shell, named in a passwd the machine writes for its own user.
                "login": ({"shell": launch.login_shell, "prefix": f"{run_dir}/login"}
                          if launch.login_shell else None),
                "gpu": launch.gpu, "sockets": [there for there, _ in plan.forwards],
                "netjail": netjail,
-               "guard": guard, "display": display,
+               "guard": guard, "display": display, "daemon": daemon, "engine": engine,
+               "stack": stack,
+               # Another machine's programs it runs (install.emulators): each emulator, shipped
+               # as a pinned tree of its own, registered there by the kit's binfmt_jail in a
+               # binfmt_misc of the jail's own user namespace before its network and bubblewrap
+               # start, as harness.runtime.jail.emulated does here.
+               # Its own programs' folders there (never shipped), and the secret places under a
+               # home its agent guards them from (harness.entries.own_programs).
+               "own_programs": _own_programs_request(m, launch),
+               "emulate": [[str(machine), m.tree(Path(program))]
+                           for machine, program in getattr(launch.spec, "emulate", ())],
                "limit": ({"memory_mb": int(launch.memory_mb),
                           "tasks_max": int(launch.tasks_max or 0)}
                          if launch.memory_mb and not m.limits_held_by_instance else None)}
@@ -627,11 +870,19 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         _finish(session)
         reason = first.get("reason") or _lost(session)
         raise RemoteRefused(f"{launch.entry_name} did not start on the machine: {reason}")
+    # Its stack's events (each step up; its egress's connections, here) so far.
+    records = (launch.stack or {}).get("records")
+    told = len(records) if records is not None else 0
+    stack_events = [*(first.get("stack_events") or []), *(records or [])[:told]]
     send({"event": "started", "pid": first.get("pid"), "machine": True,
           # Which protections keep the grant from its commands there (the machine's own
           # Landlock ABI: remote_agent).
           **({"protections": first["protections"]} if first.get("protections") else {}),
-          **({"memory": first["memory"]} if first.get("memory") else {})})
+          **({"memory": first["memory"]} if first.get("memory") else {}),
+          **({"stack_events": stack_events} if launch.stack is not None else {}),
+          # What its jail there was given of each account (a placeholder, or nothing).
+          **({"key_events": list(launch.keys.said)} if getattr(launch.keys, "said", None)
+             else {})})
     stopped = threading.Event()
 
     def relay() -> None:
@@ -653,7 +904,22 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
     if exited.get("event") != "exited":
         exited = {"event": "exited", "returncode": -1, "stopped": stopped.is_set(),
                   "output": "the connection to the machine was lost: " + _lost(session)}
+    if records is not None and (records[told:] or exited.get("stack_events")):
+        # Its stack's end jobs, gate refusals and peak memory there, and its egress's
+        # connections here since it started.
+        exited = {**exited, "stack_events": [*(exited.get("stack_events") or []),
+                                             *records[told:]]}
     problem = _bring_back(m, plan, launch, run_dir, guard)
+    gate = getattr(launch.keys, "gate", None)
+    signed = list(getattr(launch.keys, "resigned", None) or ())
+    if (gate is not None and gate.records) or signed:
+        # Each request the gate put an account's key in, here, and each presigned URL signed
+        # again in what the run wrote (intercept.resign_outputs).
+        exited = {**exited, "key_events": [*(gate.records if gate is not None else ()),
+                                           *signed]}
+    if left := [str(r["problem"]) for r in signed if r.get("problem")]:
+        # A presigned URL that could not be signed again here, said in the run's outcome.
+        exited = {**exited, "problems": [*(exited.get("problems") or ()), *left]}
     if problem:
         exited = {**exited, "returncode": -1,
                   "output": (str(exited.get("output") or "") + "\n" + problem).strip()}
@@ -678,6 +944,12 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
             for i, (_there, here) in enumerate(plan.back):
                 got = Path(d) / str(i)
                 if os.path.lexists(got):
+                    if getattr(launch.keys, "swaps", None):
+                        # Presigned URLs its jail made with an account's placeholder, signed
+                        # again with the key here (harness.entries.intercept.resign_outputs).
+                        from harness.entries import intercept
+
+                        launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
                     mirror(got, here)
             if record and launch.guard and launch.guard.get("record"):
                 got = Path(d) / str(len(plan.back))
@@ -687,6 +959,339 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
         except OSError as exc:
             return f"what the entry wrote could not be put back here: {exc}"
     return ""
+
+
+# Returns: ``cmd`` (a transparent way out's jail command built here) as the machine runs it:
+#   the resolver configuration it binds (jail.RESOLV_CONF, a file of Haskap's here) the machine's
+#   copy of it, and the user its namespace maps back to the machine's own user (its uid and gid
+#   there, not this computer's).
+def _transparent_for_machine(m: Machine, cmd: list[str], jail) -> list[str]:
+    facts = m.probe()
+    out = list(cmd)
+    resolv = str(jail.RESOLV_CONF)
+    copy = m.tree(Path(resolv)) if resolv in out else ""
+    for i, a in enumerate(out):
+        if a == resolv:
+            out[i] = copy
+        elif a in ("--uid", "--gid") and i > 0 and i + 1 < len(out) and \
+                "--unshare-user" in out[max(0, i - 3):i]:
+            out[i + 1] = str(facts.get("uid" if a == "--uid" else "gid", out[i + 1]))
+    return out
+
+# Returns: The container daemon part of a run's request (harness.runtime.podman_engine's
+#   settings and sandbox, built here by the same code as on this computer, for the machine's
+#   paths): the pinned Podman release shipped like any tree; its image store the machine's own
+#   for this entry (kept between its runs there); its work folder and socket in the run's
+#   folder; its way out the run's (the same tunnel home its jail has); and, at the paths the
+#   run's programs name them by, the machine's copies of the run's read-only and writable
+#   places and the run's service sockets (tunnels home), as its jail has them.
+def _daemon_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> dict:
+    from harness.entries import ask_person, meter_service, rendered_skills, signin_hold
+    from harness.entries.broker import DOCKER_INSIDE, PROXY_PORT, RISK_INSIDE
+    from harness.runtime import podman_engine
+
+    release = m.tree(Path(launch.daemon["podman"]))
+    local_home = podman_engine.podman_home()
+    home = f"{release}/{local_home.relative_to(Path(launch.daemon['podman'])).as_posix()}"
+    work = f"{run_dir}/daemon"
+    store = f"{m.probe()['root']}/container-storage/{launch.daemon['store']}"
+    sock = f"{run_dir}/dsock/podman.sock"
+    services = {RISK_INSIDE, meter_service.SOCKET_INSIDE, ask_person.SOCKET_INSIDE,
+                rendered_skills.SOCKET_INSIDE, signin_hold.SOCKET_INSIDE}
+    from harness.entries import intercept
+
+    readable, writable, sockets = [], [], []
+    trust: dict[str, str] = {}
+    for want, there in _pairs(launch, plan):
+        if len(want) != 3 or want[0] not in ("--ro-bind", "--bind"):
+            continue
+        if want[2] == intercept.KEYS_CA_INSIDE and getattr(launch.keys, "gate", None) is not None:
+            # The run's authority (its jail holds account keys' placeholders, its way out the
+            # run's KeyGate, as its containers' is): in the daemon's sandbox, and given to every
+            # container it runs with the variables that point TLS clients at it.
+            readable.append((there[1], want[2]))
+            trust = intercept.ca_env(Path(intercept.KEYS_CA_INSIDE))
+        elif want[2] in services:
+            sockets.append((there[1], want[2]))
+        elif want[1] == want[2] and want[2] != DOCKER_INSIDE:
+            (readable if want[0] == "--ro-bind" else writable).append((there[1], want[2]))
+    way_out = f"{run_dir}/proxy.sock" if launch.spec.forward is not None else None
+    # The machine's system Python (Machine.problem requires it), which its sandbox sees.
+    return {"files": podman_engine.configs(
+                Path(home), Path(work), Path(store), python="/usr/bin/python3", env=trust,
+                volumes=(intercept.KEYS_CA_INSIDE,) if trust else ()),
+            "spec": podman_engine.sandbox_spec(
+                home, work, store, sock, way_out=way_out, readable_at=readable,
+                writable_at=writable, sockets_at=sockets, also_ports=(PROXY_PORT,),
+                system=None, uid=int(m.probe().get("uid") or 0), gid=0,
+                # Containers in cgroups of their own where the daemon's scope is delegated
+                # (remote_agent: Delegate=yes); otherwise in the daemon's, as before.
+                cgroups=True),
+            "work": work, "storage": store, "socket": sock,
+            "memory_mb": int(launch.daemon["memory_mb"])}
+
+
+# Returns: Each mount of the jail as built here with the one there that replaces it
+#   (_map_mounts; what _run adds after them, a display's folder, is not among them).
+def _pairs(launch: Launch, plan: _Plan) -> list[tuple[tuple, tuple]]:
+    return list(zip(launch.spec.mounts, plan.mounts[:len(launch.spec.mounts)], strict=True))
+
+
+# Returns: The path there of ``here``, a place of the run's jail (one of its binds) or a path
+#   in one: its copy there, as the jail there has it (the deepest bind that holds it).
+# Errors: RemoteRefused when the jail has no bind holding it.
+def _machine_path(launch: Launch, plan: _Plan, here: str) -> str:
+    want_p, best = Path(here), None
+    for want, there in _pairs(launch, plan):
+        if len(want) != 3 or want[0] not in ("--ro-bind", "--bind"):
+            continue
+        src = Path(want[1])
+        if (want_p == src or src in want_p.parents) and (
+                best is None or len(src.parts) > len(best[0].parts)):
+            best = (src, there[1])
+    if best is None:
+        raise RemoteRefused(f"{launch.entry_name}'s containers are given {here}, which its "
+                            "sandbox on the machine does not have")
+    rel = want_p.relative_to(best[0]).as_posix()
+    return best[1] if rel == "." else f"{best[1]}/{rel}"
+
+
+# Returns: Whether the machine's own systemd user scope holds each container (or the stack) to
+#   its memory limit there: where it can (as here); else the limit is the Incus instance's
+#   (Machine.problem refuses a machine with neither).
+def _scoped(m: Machine) -> bool:
+    return bool(m.probe().get("scope"))
+
+
+# Returns: The container engine part of a run's request (harness.runtime.container_engine's,
+#   started there by the agent with the same settings as broker._engine_for and
+#   _pack_engine_for here): its pinned images, pulled there by digest through the run's pull
+#   gate home (PullGate) into its image store, the entry's own there (kept between its runs);
+#   its work folder and socket in the run's folder; its containers' way out the run's (the same
+#   tunnel home its jail has) and every exec checked by the run's risk service (through its
+#   tunnel home); its memory limit; and for a pack's container tools the machine's copies of the
+#   run's places and of the pack's folders, and the jail's own covers as they are there.
+# Errors: RemoteRefused for a place its jail there does not have.
+def _engine_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> dict:
+    from harness.entries.broker import FORWARDER, PROXY_PORT
+
+    e = launch.engine
+    pairs = _pairs(launch, plan)
+    covers = []
+    for g in e.get("covers") or ():
+        at = next((there for want, there in pairs if tuple(want) == tuple(g)), None)
+        if at is None:
+            raise RemoteRefused(f"{launch.entry_name}'s containers' covers are not its "
+                                "sandbox's")
+        covers.append(list(at))
+    way_out = bool(e.get("way_out")) and launch.spec.forward is not None
+    return {"images": dict(e["images"]), "assembled": _assembled(m, e),
+            "store": f"{m.probe()['root']}/container-images/{e['store']}",
+            "work": f"{run_dir}/engine", "socket": f"{run_dir}/esock/e.sock",
+            "way_out": f"{run_dir}/proxy.sock" if way_out else "", "port": PROXY_PORT,
+            "forwarder": m.tree(Path(FORWARDER)) if way_out else "",
+            "risk": f"{run_dir}/risk.sock" if launch.risk is not None else "",
+            "memory_mb": int(e.get("memory_mb") or 0) if _scoped(m) else 0,
+            "binds": [[_machine_path(launch, plan, s), t, bool(ro)]
+                      for s, t, ro in e.get("binds") or ()],
+            "image_binds": {ref: [[m.tree(Path(s)), t, bool(ro)] for s, t, ro in rows]
+                            for ref, rows in (e.get("image_binds") or {}).items()},
+            "covers": covers, "pull": f"{run_dir}/pull.sock",
+            # Its containers trust the run's authority too, when its jail holds placeholders
+            # for account keys (their way out is the same KeyGate's).
+            **_engine_keys(launch, plan, way_out)}
+
+
+# Returns: {"binds", "env"} additions of a container engine's request that give its containers the
+#   run's authority (its folder's copy there read-only at intercept.KEYS_CA_INSIDE, the variables
+#   that point TLS clients at it), when the run's jail holds placeholders behind a KeyGate and its
+#   containers have its way out; {} otherwise.
+def _engine_keys(launch: Launch, plan: _Plan, way_out: bool) -> dict:
+    keys = launch.keys
+    where = getattr(keys, "ca_dir", None)
+    if not way_out or getattr(keys, "gate", None) is None or where is None:
+        return {}
+    from harness.entries import intercept
+
+    e = launch.engine
+    binds = [[_machine_path(launch, plan, s), t, bool(ro)] for s, t, ro in e.get("binds") or ()]
+    binds.append([_machine_path(launch, plan, str(where)), intercept.KEYS_CA_INSIDE, True])
+    return {"binds": binds, "env": intercept.ca_env(Path(intercept.KEYS_CA_INSIDE))}
+
+# Returns: The service stack part of a run's request (harness.runtime.service_stack's, started
+#   there by the agent with the same steps as broker._stack_for here): its pinned images,
+#   pulled there as a container engine's are (into the pack's own image store there); each
+#   step's adapter folders shipped like any tree (read-only), its volumes and state folder new
+#   in the run's folder there, an end job's outputs folder the machine's copy of the run's (which
+#   comes home with the rest); its MCP gate there (its socket where the jail binds it, every code
+#   call checked by the run's risk service through its tunnel home); its egress the gate here,
+#   through a tunnel home of its own.
+# Errors: RemoteRefused for a place its jail there does not have.
+def _stack_request(m: Machine, launch: Launch, plan: _Plan, run_dir: str) -> dict:
+    st = launch.stack
+
+    def binds(rows) -> list:
+        out = []
+        for b in rows:
+            if b["kind"] == "adapter":
+                out.append({"kind": "path", "src": m.tree(Path(b["src"])),
+                            "inside": b["inside"], "ro": True})
+            elif b["kind"] == "outputs":
+                out.append({"kind": "path", "src": _machine_path(launch, plan, b["src"]),
+                            "inside": b["inside"], "ro": False})
+            else:
+                out.append(dict(b))
+        return out
+
+    if st.get("egress"):
+        plan.forwards.append((f"{run_dir}/egress.sock", st["egress"]))
+    return {"name": st["name"], "images": dict(st["images"]), "assembled": _assembled(m, st),
+            "store": f"{m.probe()['root']}/container-images/{st['store']}",
+            "work": f"{run_dir}/stack", "sockets": f"{run_dir}/ssock",
+            "memory_mb": int(st.get("memory_mb") or 0) if _scoped(m) else 0,
+            "steps": [{**s, "binds": binds(s["binds"])} for s in st["steps"]],
+            "end": [{**s, "binds": binds(s["binds"])} for s in st["end"]],
+            "mcp": st.get("mcp"), "gate": f"{run_dir}/gsock/g.sock" if st.get("gate") else "",
+            "egress": f"{run_dir}/egress.sock" if st.get("egress") else "",
+            "risk": f"{run_dir}/risk.sock" if launch.risk is not None else "",
+            "pull": f"{run_dir}/pull.sock"}
+
+
+# Returns: {ref: {"lock": the lock's copy there, "debs": the folder there holding its Debian
+#   packages by sha256}} of each image of ``part`` (an engine's or a stack's request here) that
+#   is assembled from a lock (its "assembled": {ref: lock here}): the lock shipped as a pinned
+#   tree, and its packages fetched here (harness.runtime.deb_image.fetch_deb, each checked by
+#   its size and sha256, kept in Haskap's cache) and shipped as one, so the machine assembles the
+#   same image from the same bytes without reaching Debian itself.
+def _assembled(m: Machine, part: dict) -> dict:
+    from harness.runtime import deb_image
+
+    out = {}
+    for ref, lock_here in sorted((part.get("assembled") or {}).items()):
+        lock = deb_image.load_lock(Path(lock_here))
+        cache = _deb_cache()
+        with tempfile.TemporaryDirectory(prefix="hx-debs-", dir=spool_dir()) as d:
+            for deb in lock.get("debs") or []:
+                deb_image.fetch_deb(deb, cache)
+                shutil.copy2(cache / f"{deb['sha256']}.deb", Path(d) / f"{deb['sha256']}.deb")
+            debs = m.tree(Path(d))
+        out[ref] = {"lock": m.tree(Path(lock_here)), "debs": debs}
+    return out
+
+
+# Returns: Haskap's cache folder of Debian packages by sha256 (deb_image's ``cache``).
+def _deb_cache() -> Path:
+    from harness.paths import cache_dir
+
+    d = cache_dir() / "deb-packages"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+# Returns: {base ref: base digest} of each image of ``launch`` assembled from a lock there.
+def _assembled_bases(launch: Launch) -> dict[str, str]:
+    from harness.runtime import deb_image
+
+    out = {}
+    for part in (launch.engine or {}, launch.stack or {}):
+        for lock_here in (part.get("assembled") or {}).values():
+            base = deb_image.load_lock(Path(lock_here))["base"]
+            out[str(base["ref"])] = str(base["digest"])
+    return out
+
+
+# The one way a machine's agent pulls a run's pinned images (a container engine's or a service
+# stack's) when the machine has no network of its own (an Incus instance's): a Unix socket here,
+# reached there through a tunnel home, that fetches for it only what a pull of those pins asks,
+# from their registries, anonymously: a manifest or blob of a pinned repository by digest
+# (``/v2/<repo>/manifests/sha256:...`` or ``/blobs/sha256:...``, never by tag) and an anonymous
+# token from the realm one of those registries named in its challenge. Anything else is refused.
+# Only Accept and Authorization (that anonymous token) are passed on; redirects (a blob's
+# storage) are followed here (harness.runtime.container._urlopen: https only, Authorization not
+# sent on). Every byte is checked there against its digest (harness.runtime.container.pull), so
+# a pull through this gate is the same pinned image as one here.
+# One request per connection: a JSON line {"url", "headers"}; the answer a JSON line {"status",
+# "headers"}, then the body until the connection ends.
+class PullGate:
+
+    def __init__(self, images: dict[str, str]) -> None:
+        from harness.runtime import container
+
+        self.allowed = {container.Pin(ref=r, digest=d).where() for r, d in images.items()}
+        self.realms: set[str] = set()
+        # What it fetched and refused: (url, status), for the run's record and tests.
+        self.seen: list[tuple[str, int]] = []
+        self._dir = Path(tempfile.mkdtemp(prefix="hxp-"))
+        os.chmod(self._dir, 0o700)
+        self.path = self._dir / "p.sock"
+        self._srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self._srv.bind(str(self.path))
+        os.chmod(self.path, 0o600)
+        self._srv.listen(16)
+        threading.Thread(target=self._accept, daemon=True, name="pull-gate").start()
+
+    def close(self) -> None:
+        from harness.runtime import served
+
+        served.close(self._srv)
+        with contextlib.suppress(OSError):
+            self.path.unlink()
+        with contextlib.suppress(OSError):
+            os.rmdir(self._dir)
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                conn, _ = self._srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._one, args=(conn,), daemon=True).start()
+
+    # Returns: (registry host, repository) of a pinned repository ``url`` asks by digest, or
+    #   None.
+    def _pinned(self, url: str) -> tuple[str, str] | None:
+        import re
+        from urllib.parse import urlsplit
+
+        u = urlsplit(url)
+        m = re.fullmatch(r"/v2/(.+)/(manifests|blobs)/sha256:[0-9a-f]{64}", u.path)
+        if u.scheme != "https" or u.query or u.fragment or m is None:
+            return None
+        where = (u.hostname or "", m.group(1))
+        return where if where in self.allowed else None
+
+    def _one(self, conn: socket.socket) -> None:
+        from harness.runtime import container
+
+        with conn:
+            try:
+                conn.settimeout(120)
+                f = conn.makefile("rb")
+                req = json.loads(f.readline(64 * 1024) or b"{}")
+                url = str(req.get("url") or "")
+                asked = req.get("headers") if isinstance(req.get("headers"), dict) else {}
+                headers = {k: str(v) for k, v in asked.items() if k in ("Accept",
+                                                                         "Authorization")}
+                pinned = self._pinned(url)
+                if pinned is None and not (url.startswith("https://")
+                                           and url.split("?", 1)[0] in self.realms):
+                    self.seen.append((url, 403))
+                    conn.sendall(json.dumps({"status": 403, "headers": {}}).encode() + b"\n")
+                    return
+                status, h, body = container._urlopen(url, headers)
+                self.seen.append((url, status))
+                if status == 401 and pinned is not None:
+                    realm = container._challenge(h.get("www-authenticate", "")).get("realm", "")
+                    if realm.startswith("https://"):
+                        self.realms.add(realm)
+                keep = {k: v for k, v in h.items()
+                        if k in ("www-authenticate", "content-type", "content-length")}
+                conn.sendall(json.dumps({"status": status, "headers": keep}).encode() + b"\n")
+                with contextlib.closing(body):
+                    for chunk in iter(lambda: body.read(1 << 20), b""):
+                        conn.sendall(chunk)
+            except (OSError, ValueError, container.ImageError):
+                return
 
 
 # Returns: The display part of a run's request for X server ``server`` (harness.runtime

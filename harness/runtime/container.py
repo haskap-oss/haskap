@@ -90,8 +90,16 @@ def pin_of(image) -> Pin:
     return Pin(ref=image.ref, digest=image.digest)
 
 
-# Returns: The folder pulled images are kept in (under the toolchains' install root).
+# The folder pulled images are kept in when it is not this computer's: on a machine, the
+# entry's own image store there (harness.entries.remote_agent sets it), else None.
+IMAGES_ROOT: Path | None = None
+
+
+# Returns: The folder pulled images are kept in (under the toolchains' install root, or
+#   IMAGES_ROOT when it is set).
 def images_root() -> Path:
+    if IMAGES_ROOT is not None:
+        return Path(IMAGES_ROOT)
     from harness.runtime import toolchains
 
     return toolchains.install_root() / "images"
@@ -112,6 +120,16 @@ def installed(pin: Pin) -> tuple[Path, dict] | None:
         return None
     if marker.get("ref") != pin.ref or marker.get("digest") != pin.digest:
         return None
+    # An image Haskap assembled for a platform its project publishes none for
+    # (harness.runtime.deb_image): only while its lock is the one it was assembled from.
+    made = marker.get("assembled")
+    if made is not None:
+        try:
+            same = hashlib.sha256(Path(made["lock"]).read_bytes()).hexdigest() == made["sha256"]
+        except (OSError, KeyError, TypeError):
+            same = False
+        if not same:
+            return None
     rootfs = d / "rootfs"
     return (rootfs, marker.get("config") or {}) if rootfs.is_dir() else None
 

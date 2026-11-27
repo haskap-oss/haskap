@@ -1,0 +1,20 @@
+{
+  "repo": "https://github.com/RooCodeInc/Roo-Code",
+  "commit": "3e237e60616a1ea9c0b8477de3a74ba942de7af2",
+  "tag": "cli-v0.1.17",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-26",
+  "tree_sha256": "11b14ee73f7fa7a9a6168918c649ad2dc865af5a8198e33a231bba2c10cb8cb2",
+  "paths": [
+    ".github/workflows/cli-release.yml",
+    ".nvmrc",
+    "LICENSE",
+    "apps/cli",
+    "package.json",
+    "packages",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "src",
+    "turbo.json"
+  ]
+}

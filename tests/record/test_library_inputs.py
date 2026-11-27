@@ -74,7 +74,7 @@ def test_a_plan_gives_each_item_to_every_step_that_takes_it_and_says_what_none_t
         {"id": "s2", "type": "entry", "entry": "superpowers", "entry_point": "plan-and-build",
          "library": [{"item": "f" * 64, "name": "planted", "port": "x"}]},
         {"id": "s3", "type": "entry", "entry": "d2", "entry_point": "render"},
-        {"id": "s4", "type": "entry", "entry": "gitleaks", "entry_point": "scan"},
+        {"id": "s4", "type": "entry", "entry": "mutmut", "entry_point": "score"},
         {"id": "check", "type": "check", "of": ["s1"]}]}
     out, refused = library_inputs.attach(wf, items)
     by = {n["id"]: n for n in out["nodes"]}

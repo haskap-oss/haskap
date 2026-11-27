@@ -2,17 +2,16 @@
 # Purpose: The count of an entry's model requests that Haskap keeps itself, outside the
 #   entry's jail, where no process of the entry can change it: for an entry whose agents run
 #   as interactive sessions with no turn limit of their own and reach their plan through the
-#   plan's own client (Gas Town's sessions on the Claude plan, where the way out sees only TLS
-#   connections, not requests). A hook in each session (adapters/gastown_adapter/shim/
-#   haskap_gastown_meter.py) reports the ids of the session's model requests (its assistant
-#   messages) to a socket bound into the jail; Haskap keeps the union of every id reported per
+#   plan's own client (Gas City's sessions on the Claude plan, where the way out sees only TLS
+#   connections, not requests). Each session reports the ids of its model requests (its
+#   assistant messages) to a socket bound into the jail; Haskap keeps the union of every id reported per
 #   session, so a report can only add requests: one that names fewer (a transcript rewritten or
 #   deleted) lowers nothing, and nothing resets it. When the count passes the launch's bound
 #   (LaunchPlan.meter_bound), Haskap stops the entry itself (harness.entries.run), whatever the
 #   entry's own programs do. The count is written to the run's meter.json, outside the jail's
 #   binds.
 # Used by: harness.entries.run (one service per entry run whose LaunchPlan has a meter
-#   bound), adapters/gastown_adapter (its hook and its collaborate program), tests/entries.
+#   bound), adapters/gascity_adapter (its collaborate program), tests/entries.
 #
 # Protocol: one JSON line per connection. {"op": "add", "session", "role", "ids": [...],
 #   "usage": {id: {...}}, "models": [...]} adds; {"op": "total"} reads; the answer is

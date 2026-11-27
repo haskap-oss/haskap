@@ -138,6 +138,11 @@ network:
   # Haskap's search and fetch, offered as its web tools when the run's settings allow
   # them (adapters/_shared/web_tool.py); its own web search and fetch stay off.
   search: haskap
+  # The plugin packages a project's own opencode.json names (npm or git "plugins" entries,
+  # which OpenCode installs itself): npm's registry, and the https host of each git one, on
+  # 443 through Haskap's way out, for Haskap's install of them by the pinned npm before it
+  # starts (no install script runs; each checked as it loads), recorded with the run.
+  input_hosts: true
 sandbox:
   workspace: rw
 compute:

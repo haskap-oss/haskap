@@ -152,7 +152,8 @@ def test_its_manifest_calls_no_model_and_draws_typed_pictures():
     assert m.install.program == "packages/node_modules/@mermaid-js/mermaid-cli/src/cli.js"
     (point,) = m.entry_points
     assert [(o.name, o.kind) for o in point.outputs] == [
-        ("svg", "image"), ("png", "image"), ("pdf", "pdf"), ("summary", "data")]
+        ("svg", "image"), ("png", "image"), ("pdf", "pdf"), ("markdown", "data"),
+        ("summary", "data")]
 
 
 def test_it_pins_the_same_chrome_and_node_as_playwright_test():
@@ -286,6 +287,28 @@ def test_it_draws_every_source_as_svg_png_and_pdf(tmp_path):
     assert _browsers() <= running
 
 
+# Its Markdown mode ("markdown: on"): each Markdown file with ```mermaid blocks drawn by mmdc's
+# own Markdown mode, a copy with each block a picture, the pictures beside it.
+@needs_mermaid
+def test_its_markdown_mode_draws_each_documents_diagrams_in_place(tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "docs").mkdir(parents=True)
+    (ws / "docs" / "design.md").write_text(
+        "# Design\n\n```mermaid\nflowchart LR\n  web --> api\n```\n\nThe end.\n")
+    (ws / "plain.md").write_text("# No diagrams here\n")
+    task = tmp_path / "task.md"
+    task.write_text("markdown: on\nformats: svg\n")
+    before = _tree(ws)
+    outcome, out, _ = render(ws, tmp_path, {"task": task})
+    assert outcome.status == "completed", outcome
+    doc = (out / "markdown" / "docs" / "design.md").read_text()
+    assert "```mermaid" not in doc and "The end." in doc and ".svg" in doc
+    pictures = sorted(p.name for p in (out / "markdown" / "docs").glob("*.svg"))
+    assert pictures and "api" in (out / "markdown" / "docs" / pictures[0]).read_text()
+    assert not (out / "markdown" / "plain.md").exists()
+    assert _tree(ws) == before
+
+
 @needs_mermaid
 def test_it_draws_the_tasks_mermaid_blocks_when_given_no_file(tmp_path):
     ws = tmp_path / "ws"
@@ -330,3 +353,29 @@ def test_when_nothing_can_be_drawn_it_fails_and_says_why(tmp_path):
     assert "could not draw any" in outcome.detail
     assert any("broken.mmd" in p and "Parse error" in p for p in outcome.problems)
     assert not (out / "diagrams").exists() or not any((out / "diagrams").rglob("*.svg"))
+
+
+# Its options from the task (its theme, size, background, its configuration file of the working
+# copy), its formats; a configuration that would loosen its securityLevel is refused.
+def test_its_options_and_formats_come_from_the_task(tmp_path):
+    from adapters.mermaid_cli_adapter import runner
+    from tests.entries.test_sbom_config_doc_entries import _ctx
+
+    ctx = _ctx("mermaid-cli", tmp_path, task="formats: svg\nmermaid: -t dark -b transparent "
+                                              "-c mermaid.json\n")
+    (ctx.workspace / "a.mmd").write_text("graph TD; a-->b\n")
+    (ctx.workspace / "mermaid.json").write_text('{"theme": "forest"}')
+    ctx.scratch.mkdir(parents=True, exist_ok=True)
+    (ctx.install_dir / "node" / "bin").mkdir(parents=True, exist_ok=True)
+    (ctx.install_dir / "node" / "bin" / "node").write_text("")
+    from unittest import mock
+
+    with mock.patch.object(runner, "puppeteer_options", lambda _i: {}), \
+            mock.patch("pathlib.Path.is_file", lambda self: True):
+        argv = list(runner.RUNNER.prepare(ctx).argv)
+    assert argv[argv.index("--formats") + 1] == "svg"
+    assert "--opt=-t" in argv and "--opt=dark" in argv
+    assert f"--opt={(ctx.workspace / 'mermaid.json').resolve()}" in argv
+    (ctx.workspace / "mermaid.json").write_text('{"securityLevel": "loose"}')
+    with pytest.raises(ValueError, match="securityLevel"):
+        runner.task_options(ctx)

@@ -1,0 +1,22 @@
+# config/transcription-prices.yaml
+# Purpose: The pinned prices of speech recognised through Haskap's proxy (/audio/transcriptions,
+#   harness.runtime.transcription), and the bounds its worst case is reserved at.
+# Used by: harness.runtime.transcription.
+#
+# OpenRouter's speech-to-text API (POST /api/v1/audio/transcriptions), paid by an OpenRouter API
+# key: each model's price per hour of the audio sent, as OpenRouter lists it (read 2026-11-26):
+# microsoft/mai-transcribe-2 at "Azure: $0.10/hour" on its model page, "pricing": {"prompt":
+# "0.1"} (dollars an hour) in /api/v1/models?output_modalities=transcription and its endpoints
+# listing (one endpoint, Azure); its own guide's example, 6.4 seconds for $0.000178, is the
+# same rate. Its answers report usage.cost (charged when given) and usage.seconds.
+pinned: "2026-11-26"
+sources:
+  openrouter:
+    - https://openrouter.ai/microsoft/mai-transcribe-2
+    - https://openrouter.ai/api/v1/models?output_modalities=transcription
+    - https://openrouter.ai/docs/guides/overview/multimodal/stt.md
+# Haskap's bound on how a request's audio is billed: its measured length rounded up to the whole
+# second, and never less than this many seconds.
+min_billed_seconds: 1
+openrouter:
+  microsoft/mai-transcribe-2: {per_hour: 0.10}

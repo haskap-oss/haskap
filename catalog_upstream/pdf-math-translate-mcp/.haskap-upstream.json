@@ -1,0 +1,14 @@
+{
+  "repo": "https://github.com/PDFMathTranslate/PDFMathTranslate",
+  "commit": "0f0618d3303d064d97e7adb77557b21236c6cee0",
+  "tag": "v1.9.11",
+  "licence": "AGPL-3.0-only",
+  "imported": "2026-11-26",
+  "tree_sha256": "966d801a5e03ba17a94af75e668042ea82f8574d5953fc4629b8e85ab0e73204",
+  "paths": [
+    "LICENSE",
+    "README.md",
+    "pdf2zh",
+    "pyproject.toml"
+  ]
+}

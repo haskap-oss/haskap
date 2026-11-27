@@ -87,9 +87,11 @@ def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_pa
                                                      "Accounts"], got
         # Its accounts are named before it is installed: its gateway's bots in the Optional row
         # (Setup has them once it is installed), the other optional ones on one quiet line.
-        assert ("Messaging from your phone needs a Telegram bot, Discord bot or Slack app. Hermes "
-                "works without it. Its Setup has this once Hermes Agent is installed.") in got["text"], got
-        assert "Optional: Nous Portal, fal.ai" in got["text"] and "Uninstall" not in got["text"], got
+        assert ("Messaging from your phone needs a Telegram bot, Discord bot, Slack app or one of "
+                "23 more. Hermes works without it. Its Setup has this once Hermes Agent is "
+                "installed.") in got["text"], got
+        assert "Optional: Nous Portal, fal.ai, ElevenLabs and 15 more" in got["text"] \
+            and "Uninstall" not in got["text"], got
         assert "Runs on" not in got["text"], got
         page.js("location.hash = '#settings/system';"
                 " await until(() => document.querySelector('[data-part=settings-card]'), 15000);"
@@ -125,10 +127,11 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
                     jobs: s.querySelector('[data-part=entry-setup-schedules]').innerText,
                     kept: s.querySelector('[data-part=memory-entry-summary]').innerText,
                     runs: !!s.querySelector('[data-part=entry-setup-platforms]') || /Runs on/.test(s.innerText)}""")
-        assert ["telegram", "0"] in got["accounts"] and len(got["accounts"]) == 5, got
-        assert got["groups"] == ["For its messaging gateway: Telegram, Discord, Slack",
-                                 "Optional extras: Nous Portal, fal.ai"], got
-        assert got["billed"] == ["nous-portal", "fal"], got
+        # Its 26 messaging platforms, then its 18 optional extras (its tools' services).
+        assert ["telegram", "0"] in got["accounts"] and len(got["accounts"]) == 44, got
+        assert got["groups"] == ["For its messaging gateway: Telegram, Discord, Slack and 23 more",
+                                 "Optional extras: Nous Portal, fal.ai, ElevenLabs and 15 more"], got
+        assert got["billed"][:2] == ["nous-portal", "fal"] and "tavily" in got["billed"], got
         assert got["services"] == ["gateway"] and got["start"] == 0, got
         assert "Morning summary" in got["jobs"] and "every day at 08:00" in got["jobs"], got
         assert "Turn off" in got["jobs"], got

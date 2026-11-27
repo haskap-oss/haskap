@@ -12,7 +12,8 @@
 #   Python: python -I haskap_pr_agent.py TOOL WORKSPACE OUT SCRATCH [--diff D] [--task T]).
 #
 # Exit codes: pr-agent's own; 3 when there is no change to review; 4 when `ask` is given no
-#   question (the task is the question).
+#   question (the task is the question); 5 when its local git provider's tools cannot compare
+#   the working copy's branch with its base (uncommitted changes, no such base).
 
 from __future__ import annotations
 
@@ -36,6 +37,17 @@ OUTPUTS = {"review": ("review.md", "review.json"),
            "ask": ("answer.md", "")}
 # Where each tool takes extra instructions from the task (ask takes the task as its question).
 EXTRA = {"review": "pr_reviewer", "describe": "pr_description", "improve": "pr_code_suggestions"}
+# Its tools that its plain-diff mode does not run, which need its local git provider (the
+# working copy's branch against its base, as LocalGitProvider compares them), by entry point:
+# (its command, its output file, the provider's setting naming the file it writes it to, the
+# settings section its extra instructions are in).
+LOCAL_TOOLS = {"changelog": ("update_changelog", "changelog.md", "review_path",
+                             "pr_update_changelog"),
+               "docs": ("add_docs", "docs.md", "improve_path", "pr_add_docs"),
+               "labels": ("generate_labels", "labels.md", "review_path", "pr_description")}
+# The base its branch is compared with when the task names none: the first of these the
+# working copy has.
+DEFAULT_BASES = ("main", "master")
 
 
 def _git(repo: Path, safe: list[str], *args: str) -> tuple[str, int]:
@@ -83,6 +95,84 @@ def workspace_change(workspace: Path) -> str:
     return shown
 
 
+# Returns: The working copy's branch against ``base`` (git diff base...HEAD, its own
+#   changes since it left that branch); "" when there are none or there is no such branch.
+def branch_change(workspace: Path, base: str) -> str:
+    if not (workspace / ".git").exists() or not base or base.startswith("-"):
+        return ""
+    safe = safe_settings(workspace)
+    flags = ["--no-ext-diff", "--no-textconv", "--no-color"]
+    shown, code = _git(workspace, safe, "diff", *flags, f"{base}...HEAD", "--")
+    return shown if code == 0 else ""
+
+
+# Returns: (a clone of the working copy in ``scratch`` holding its branch, checked out, and
+#   ``base`` as a local branch, as LocalGitProvider reads them; "") or (None, why not). The
+#   clone shares the working copy's objects (git clone --shared, read-only) and has no
+#   configuration, hooks or attributes file of the working copy's own, so nothing of the
+#   repository runs while pr-agent's GitPython reads it. Like LocalGitProvider, a working copy
+#   with uncommitted changes to its tracked files is refused, and a base it does not have.
+def local_clone(workspace: Path, scratch: Path, base: str) -> tuple[Path | None, str]:
+    if not (workspace / ".git").exists():
+        return None, "pr-agent's local git provider needs a git repository as the working copy"
+    safe = safe_settings(workspace)
+    status, _ = _git(workspace, safe, "status", "--porcelain", "--untracked-files=no")
+    if status.strip():
+        return None, ("The repository is not in a clean state. Please commit or stash pending "
+                      "changes.")
+    if not base:
+        base = next((b for b in DEFAULT_BASES if _git(
+            workspace, safe, "rev-parse", "--verify", "-q", f"refs/heads/{b}")[1] == 0), "")
+        if not base:
+            return None, "Name the branch to compare with in the task (base: <branch>)."
+    head, code = _git(workspace, safe, "rev-parse", "--verify", "-q", "HEAD^{commit}")
+    if code != 0:
+        return None, "The working copy has no commit."
+    target, code = _git(workspace, safe, "rev-parse", "--verify", "-q", f"{base}^{{commit}}")
+    if code != 0:
+        return None, f"Branch: {base} does not exist"
+    branch, code = _git(workspace, safe, "symbolic-ref", "-q", "--short", "HEAD")
+    branch = branch.strip() if code == 0 else ""
+    repo = scratch / "repo"
+    out = subprocess.run(["git", "-c", "safe.directory=*", "clone", "--quiet", "--shared",
+                          "--no-checkout",
+                          "--template=", "--", str(workspace), str(repo)],
+                         capture_output=True, text=True, errors="replace",
+                         env={**os.environ, **GIT_ENV}, stdin=subprocess.DEVNULL, check=False)
+    if out.returncode != 0:
+        return None, f"The working copy could not be read: {out.stderr.strip()[-300:]}"
+    plain = ["-c", "core.fsmonitor=false", "-c", "core.attributesFile=/dev/null"]
+    checkout = ["checkout", "-q", "-B", branch, head.strip()] if branch else [
+        "checkout", "-q", "--detach", head.strip()]
+    if _git(repo, plain, *checkout)[1] != 0:
+        return None, "The working copy's branch could not be checked out."
+    if base != branch and _git(repo, plain, "branch", "-f", "--", base, target.strip())[1] != 0:
+        return None, f"Branch: {base} could not be read."
+    return repo, base
+
+
+# Runs its tool ``tool`` (LOCAL_TOOLS) on its local git provider: the working copy's branch
+# against ``base`` (a clone of it, local_clone), its output written to the outputs folder in
+# place of the repository (its local.*_path settings), nothing pushed or published (the local
+# provider has no code host; it commits nothing).
+# Returns: pr-agent's exit status, or 5 when the working copy cannot be compared (why on
+#   stderr).
+def run_local(tool: str, a, text: str) -> int:
+    command, name, path_key, section = LOCAL_TOOLS[tool]
+    repo, base = local_clone(a.workspace, a.scratch, a.base)
+    if repo is None:
+        print(base, file=sys.stderr)
+        return 5
+    env = {**os.environ, **GIT_ENV, "CONFIG__GIT_PROVIDER": "local",
+           f"LOCAL__{path_key.upper()}": str(a.out / name),
+           # A tool's failure ends the run with an error rather than an empty file.
+           "CONFIG__PROPAGATE_TOOL_ERRORS": "true"}
+    cmd = [sys.executable, "-m", "pr_agent.cli", f"--pr_url={base}", command, *a.setting]
+    if text:
+        cmd.append(f"--{section}.extra_instructions={text[:4000]}")
+    return subprocess.run(cmd, cwd=repo, env=env, check=False).returncode
+
+
 def given_change(diff: Path) -> str:
     if diff.is_file():
         return diff.read_text(encoding="utf-8", errors="replace")
@@ -90,16 +180,31 @@ def given_change(diff: Path) -> str:
     return "".join(p.read_text(encoding="utf-8", errors="replace") for p in files)
 
 
+# Returns: The task's words (its base: and pr-agent: lines are its options, not its words); ""
+#   without a task.
+def task_words(task: Path | None) -> str:
+    text = task.read_text(encoding="utf-8").strip() if task is not None else ""
+    return "\n".join(line for line in text.splitlines()
+                     if not line.lstrip().lower().startswith(("base:", "pr-agent:"))).strip()
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("tool", choices=sorted(OUTPUTS))
+    ap.add_argument("tool", choices=sorted([*OUTPUTS, *LOCAL_TOOLS]))
     ap.add_argument("workspace", type=Path)
     ap.add_argument("out", type=Path)
     ap.add_argument("scratch", type=Path)
     ap.add_argument("--diff", type=Path)
     ap.add_argument("--task", type=Path)
+    # The branch its change is against (the task's "base:" line), and its own settings
+    # (--section.key=value, from the task's "pr-agent:" lines).
+    ap.add_argument("--base", default="")
+    ap.add_argument("--setting", action="append", default=[])
     a = ap.parse_args(argv)
-    change = given_change(a.diff) if a.diff else workspace_change(a.workspace)
+    if a.tool in LOCAL_TOOLS:
+        return run_local(a.tool, a, task_words(a.task))
+    change = given_change(a.diff) if a.diff else (
+        branch_change(a.workspace, a.base) if a.base else workspace_change(a.workspace))
     if not change.strip():
         print("There is no change to review: give a diff, or a working copy with one.",
               file=sys.stderr)
@@ -109,8 +214,8 @@ def main(argv: list[str] | None = None) -> int:
     md, js = OUTPUTS[a.tool]
     cmd = [sys.executable, "-m", "pr_agent.cli", "--diff-file", str(diff),
            "--output", str(a.out / md), *(("--json-output", str(a.out / js)) if js else ()),
-           a.tool]
-    text = a.task.read_text(encoding="utf-8").strip() if a.task is not None else ""
+           a.tool, *a.setting]
+    text = task_words(a.task)
     if a.tool == "ask":
         if not text:
             print("There is no question: the task is the question to ask about the change.",

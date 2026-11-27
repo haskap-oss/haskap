@@ -153,6 +153,7 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
               cardTags: [...new Set([...p.querySelectorAll('[data-part=catalog-card]')].map(c => c.tagName))],
               zap: p.querySelector('[data-part=catalog-card][data-entry=zaproxy]').closest('[data-part=catalog-shelf]').dataset.shelf,
               godogen: [...p.querySelectorAll('[data-entry=godogen] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
+              godogenInstalled: !!(catalogData.entries.find(x => x.id === 'godogen') || {}).installed,
               graphviz: [...p.querySelectorAll('[data-entry=graphviz] .cat-card-acts button')].map(b => [b.textContent, b.disabled]),
               why: (p.querySelector('[data-entry=graphviz] [data-part=catalog-no-graph]') || {}).textContent}""")
         assert cat["current"] == "page" and cat["h2"] == "Catalog" and not cat["jump"]
@@ -161,7 +162,10 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         assert cat["blurb"].startswith("Design and build games")
         assert cat["groups"] == ["Coding agents", "Skills for your coding agent", "Teams of agents", "Testing"]
         assert cat["secureGroups"] == 3 and cat["cardTags"] == ["DIV"] and cat["zap"] == "secure"
-        assert cat["godogen"] == [["View workflow", False], ["View graph", False]]
+        # Godogen has an install of its own (its Python environments and tools) since
+        # 2026-11-26: Install follows the two views until it is installed here.
+        assert cat["godogen"] == [["View workflow", False], ["View graph", False]] + (
+            [] if cat["godogenInstalled"] else [["Install", False]])
         assert cat["graphviz"] == [["View workflow", False], ["View graph", True]]
         assert cat["why"] == "Its graph is not drawn yet"
         # The arrow keys, Home and End move between the tabs, each showing its shelf.

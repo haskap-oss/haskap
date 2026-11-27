@@ -431,7 +431,7 @@ class BrowserService:
     def __init__(self, browser: Path, *, record: Path | None, downloads: Path,
                  uploads: tuple[Path, ...] = (), max_pages: int = PAGE_LIMIT,
                  on_event=None, entry_id: str = "", local: bool | None = None,
-                 parent: Path | None = None) -> None:
+                 parent: Path | None = None, profile: Path | None = None) -> None:
         if local is None:
             from harness.paths import local_only
 
@@ -440,6 +440,10 @@ class BrowserService:
         self.local = bool(local)
         self.downloads = Path(downloads)
         self.uploads = tuple(Path(u) for u in uploads)
+        # A profile it keeps across launches (its user_data_dir), or None for a fresh one in
+        # its jail's own /tmp; held by this launch alone while it runs (``_profile_lock``).
+        self.profile = Path(os.path.realpath(profile)) if profile is not None else None
+        self._profile_lock: int = -1
         self.max_pages = max(0, min(int(max_pages), MAX_PAGE_LIMIT))
         self.on_event = on_event or (lambda _e: None)
         self.launch = uuid.uuid4().hex[:12]
@@ -571,6 +575,7 @@ class BrowserService:
             if not (self.browser.is_file() and os.access(self.browser, os.X_OK)):
                 raise BrowserError(f"the pinned browser is not at {self.browser}")
             self.downloads.mkdir(parents=True, exist_ok=True)
+            self._hold_profile()
             if MAC:
                 self._start_mac(BrowserGate)
                 return self
@@ -606,6 +611,24 @@ class BrowserService:
                 raise
             raise BrowserError(f"the browser could not be started: {exc}") from exc
         return self
+
+    # Holds the kept profile for this launch alone (one Chrome at a time writes a profile).
+    # Errors: BrowserError while another launch holds it.
+    def _hold_profile(self) -> None:
+        if self.profile is None:
+            return
+        import fcntl
+
+        self.profile.mkdir(mode=0o700, parents=True, exist_ok=True)
+        fd = os.open(self.profile.parent / f".{self.profile.name}.lock",
+                     os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            raise BrowserError(f"its browser profile {self.profile.name!r} is in use by "
+                               "another run") from None
+        self._profile_lock = fd
 
     # macOS's start (see the module header): the browser checked to be the verified Chrome, the
     # Chrome policy's controls passed, its gate on loopback, the browser under sandbox-exec held
@@ -692,7 +715,7 @@ class BrowserService:
             raise BrowserError("the browser relay needs Google Chrome on this Mac, one that "
                                "passes its signature checks")
         scratch = self.mac_scratch()
-        profile = self.dir / "profile"
+        profile = self.profile or self.dir / "profile"
         # Made before Chrome starts: Chrome resolves --user-data-dir to an absolute real path
         # and, when it cannot, falls back to its default user data folder under HOME, which no
         # grant covers ("Failed to get the path for 1001", chrome::DIR_USER_DATA).
@@ -700,7 +723,7 @@ class BrowserService:
         inner = ["/usr/bin/env", f"MAC_CHROMIUM_TMPDIR={scratch}", "/bin/sh", "-c",
                  'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null', str(self.browser),
                  *mac_flags(profile, self.gate_url)]
-        writable = [self.dir, self.downloads]
+        writable = [self.dir, self.downloads, *((self.profile,) if self.profile else ())]
         # Its policy's mark: the limit counts, and its supervisor ends, every Chrome process,
         # also one spawned out of its process group (macos_seatbelt.mark_rules).
         self.mark = macos_seatbelt.new_mark()
@@ -718,11 +741,15 @@ class BrowserService:
         from harness.runtime import jail
 
         mounts = [jail.ro(self.browser.parent), jail.rw(self.downloads),
-                  *(jail.ro(u) for u in self.uploads)]
+                  *(jail.ro(u) for u in self.uploads),
+                  *((jail.rw(self.profile),) if self.profile else ())]
         forward = jail.Forward(socket=self.gate.path, forwarder=FORWARDER, port=GATE_PORT,
                                python=_system_python(), inside=PROXY_INSIDE)
+        flags = CHROME_FLAGS if self.profile is None else tuple(
+            f"--user-data-dir={self.profile}" if f.startswith("--user-data-dir=") else f
+            for f in CHROME_FLAGS)
         inner = ["/bin/sh", "-c", 'exec "$0" "$@" 3<&0 4>&1 </dev/null >/dev/null',
-                 str(self.browser), *CHROME_FLAGS]
+                 str(self.browser), *flags]
         return jail.argv(jail.JailSpec(chdir=Path("/"), mounts=tuple(mounts), forward=forward),
                          inner, missing=BrowserError(
                              "bubblewrap (bwrap) is not installed, so the browser cannot be "
@@ -759,6 +786,13 @@ class BrowserService:
             with contextlib.suppress(Exception):
                 c.ws.close()
         p = self.proc
+        if p is not None and p.poll() is None and self.profile is not None:
+            # A kept profile: the browser closes itself first, writing what it holds
+            # (cookies, storage) to the profile, as when its window is closed.
+            with contextlib.suppress(Exception):
+                self._call("Browser.close", timeout=STOP_GRACE)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                p.wait(timeout=STOP_GRACE)
         if p is not None and p.poll() is None:
             with contextlib.suppress(ProcessLookupError, PermissionError):
                 os.killpg(p.pid, 15)
@@ -786,6 +820,10 @@ class BrowserService:
         import shutil
 
         shutil.rmtree(self.dir, ignore_errors=True)
+        if self._profile_lock >= 0:
+            with contextlib.suppress(OSError):
+                os.close(self._profile_lock)
+            self._profile_lock = -1
 
     # ------------------------------------------------------------------ the browser's side
 

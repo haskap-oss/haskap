@@ -79,7 +79,7 @@ def test_codex_is_started_only_as_codex_exec_in_its_folders():
 
 
 def test_the_codex_tui_is_refused_even_inside_an_orchestrator_session(tmp_path):
-    # Gas Town starts Codex as an interactive TUI; Haskap's wrapper refuses it, because the
+    # An orchestrator may start Codex as an interactive TUI; Haskap's wrapper refuses it, because the
     # pinned Codex 0.160.0 TUI's `!command` shell escape runs a command with no PreToolUse
     # hook, no sandbox and the proxy stripped, and cannot be turned off by config. Only
     # `codex exec` (checked) is offered. Proven by running the real wrapper.

@@ -1,10 +1,13 @@
 # adapters/ai_scientist_v3_adapter/shim/haskap_agsci_run.py
 # Purpose: Runs AI-Scientist-v3's pipeline (catalog_upstream/ai-scientist-v3, unmodified) once, through
 #   its own command, `agsci run <task folder> key=value...` (src.agsci.main), inside the entry's
-#   jail: its task folder (the one given, else the example the task names, else one it drafts
-#   from the task's words), its agent Claude Code with the run's model, no container, its run
-#   folder under the outputs folder (study/), and the budgets the task's settings lines give.
-#   Then writes Haskap's record (run.json: each phase's state, where its paper is) and a
+#   jail: its task folder (the one given, else the example the task names, else one holding
+#   only the task's words, which its task_drafting phase drafts the rest of), its agent (the
+#   one Haskap chose, with the run's model), its own container mode (its default) on Haskap's
+#   container daemon with its agent image (built here from the adapter's pinned Containerfile
+#   the first time the daemon does not have it), its own default phases, its run folder under
+#   the outputs folder (study/), and the budgets and Hydra overrides the task's settings lines
+#   give. Then writes Haskap's record (run.json: each phase's state, where its paper is) and a
 #   summary (summary.md) from what it printed and wrote.
 # Used by: adapters/ai_scientist_v3_adapter/runner.py (the entry point's command).
 #
@@ -31,24 +34,53 @@ SETTINGS = {
     "repairs": "paper.paper_max_repair_rounds",
     "refs": "paper.paper_min_refs",
 }
-# The phases it runs without a container (its own config refuses task_drafting and
-# final_evaluation unless container.enabled=true, and Haskap gives it no Docker).
-ALL_PHASES = "investigation,ablations,posthoc,paper"
-_LINE = re.compile(r"^\s*(ideas|replications|analyses|ablations|repairs|refs|paper|example)"
-                   r"\s*:\s*([\w.-]+)\s*$",
+# Its pipeline's own default phases (src/pipeline/config.py PipelineExecutionConfig.phases).
+DEFAULT_PHASES = "task_drafting,investigation,ablations,final_evaluation,posthoc,paper"
+_LINE = re.compile(r"^\s*(ideas|replications|analyses|ablations|repairs|refs|paper|example|agent|"
+                   r"phases)\s*:\s*([\w.,-]+)\s*$",
                    re.IGNORECASE)
+# A Hydra override of its own (`investigation.execution.workers=2`, `paper.review_rounds=1`,
+# `+preset=grpo`), as a leading line of the task.
+_OVERRIDE = re.compile(r"^\s*([+~]?[A-Za-z_][\w-]*(?:\.[\w-]+)*=\S.*?)\s*$")
+# What Haskap sets itself and a task's override may not: its agent and model (the run's), its
+# container (Haskap's daemon and image), where it writes, and its run's id.
+OWNED = ("agent.name", "agent.model", "container.enabled", "container.image",
+         "container.env_file", "container.auth_root", "paths.results_root", "run_id")
 _PHASE_END = re.compile(r"\bphase_end\b.*?\bphase_name=(\w+).*?\bstatus=(\w+)")
 
 
-# Returns: (the task's words, its settings {name: value}) from its text: leading settings lines
-#   are taken off.
-def settings_of(text: str) -> tuple[str, dict[str, str]]:
+# Returns: (the task's words, its settings {name: value}, its Hydra overrides) from its text:
+#   leading settings and override lines are taken off.
+# Errors: ValueError for an override of what Haskap sets itself (OWNED).
+def settings_of(text: str) -> tuple[str, dict[str, str], list[str]]:
     lines = text.strip().splitlines()
     got: dict[str, str] = {}
-    while lines and (m := _LINE.match(lines[0])):
-        got[m.group(1).lower()] = m.group(2)
+    overrides: list[str] = []
+    while lines:
+        if m := _LINE.match(lines[0]):
+            got[m.group(1).lower()] = m.group(2)
+        elif m := _OVERRIDE.match(lines[0]):
+            key = m.group(1).split("=", 1)[0].lstrip("+~")
+            if any(key == o or key.startswith(o + ".") for o in OWNED):
+                raise ValueError(f"{key} is set by Haskap for the run")
+            overrides.append(m.group(1))
+        else:
+            break
         lines = lines[1:]
-    return "\n".join(lines).strip(), got
+    return "\n".join(lines).strip(), got, overrides
+
+
+# Returns: The problem building its agent image ``tag`` from ``context`` on the run's container
+#   daemon (through `docker`, its output on ours), or "" when the daemon has it.
+def ensure_image(tag: str, context: Path) -> str:
+    have = subprocess.run(["docker", "image", "inspect", tag], capture_output=True, text=True,
+                          check=False, timeout=120)
+    if have.returncode == 0:
+        return ""
+    print(f"Building its agent image {tag} (the first run only)", flush=True)
+    built = subprocess.run(["docker", "build", "--pull=false", "-t", tag, "-f",
+                            str(context / "Containerfile"), str(context)], check=False)
+    return "" if built.returncode == 0 else f"its agent image did not build (exit {built.returncode})"
 
 
 # Returns: The task folder to run, made in ``work``: a copy of ``study`` when given, else of the
@@ -67,37 +99,104 @@ def task_folder(work: Path, source: Path, study: Path | None, example: str, word
             raise ValueError(f"it has no example {example!r}")
         shutil.copytree(src, dest, symlinks=False)
     else:
-        raise ValueError("it needs a task folder with its evaluator (or `example: circpack`): "
-                         "drafting one from words alone is its task_drafting phase, which runs "
-                         "only in its container")
+        # Only the task's words: its task_drafting phase drafts the rest from them.
+        if not words:
+            raise ValueError("it needs a task: what to study, a task folder or an example")
+        dest.mkdir(parents=True)
     if words and not (dest / "task.md").is_file():
         (dest / "task.md").write_text(words + "\n", encoding="utf-8")
     return dest
 
 
+# Returns: Its exit status, after its own `agsci review <paper>` (src/agsci/review.py: its
+#   reviewer on the paper, its OpenAI settings from the environment, Haskap's tool route) wrote
+#   the review to review.json, with Haskap's record (run.json) and summary.
+def review(paper: Path, source: Path, out: Path, work: Path) -> int:
+    out.mkdir(parents=True, exist_ok=True)
+    work.mkdir(parents=True, exist_ok=True)
+    cmd = [sys.executable, "-m", "src.agsci.main", "review", str(paper),
+           "--output", str(out / "review.json")]
+    done = subprocess.run(cmd, cwd=str(source), check=False, text=True, errors="replace",
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    sys.stdout.write(done.stdout)
+    (work / "agsci.log").write_text(done.stdout, encoding="utf-8")
+    ok = done.returncode == 0 and (out / "review.json").is_file()
+    record = {"returncode": done.returncode, "phases": {"review": "completed" if ok else "failed"},
+              "paper": paper.name, "error": "" if ok else (done.stdout.strip().splitlines()
+                                                         or [f"exit {done.returncode}"])[-1][:500]}
+    (out / "run.json").write_text(json.dumps(record, indent=1) + "\n", encoding="utf-8")
+    (out / "summary.md").write_text(
+        f"# AI-Scientist-v3's review of {paper.name}\n\n"
+        + ("The review is in review.json.\n" if ok else f"It did not finish: {record['error']}\n"),
+        encoding="utf-8")
+    return 0 if ok else 3
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
-    for name in ("--task", "--source", "--out", "--work", "--model"):
+    for name in ("--source", "--out", "--work"):
         ap.add_argument(name, required=True)
+    ap.add_argument("--task", default="")
+    ap.add_argument("--model", default="")
+    # `agsci review` on a paper, or `agsci doctor` with the run's own settings, instead of a
+    # study; an earlier run's outputs to resume.
+    ap.add_argument("--review", default="")
+    ap.add_argument("--doctor", action="store_true")
+    ap.add_argument("--previous", default="")
+    # Its agent (agent.name): the one Haskap chose for the run's connection (claude, codex or
+    # opencode), each the host agent Haskap wrapped with its controls.
+    ap.add_argument("--agent", default="claude", choices=("claude", "codex", "opencode", "pi",
+                                                             "gemini"))
     ap.add_argument("--study", default="")
     args = ap.parse_args()
     out, work, source = Path(args.out), Path(args.work), Path(args.source)
-    words, settings = settings_of(Path(args.task).read_text(encoding="utf-8"))
+    if args.review:
+        return review(Path(args.review), source, out, work)
     try:
+        words, settings, hydra = settings_of(Path(args.task).read_text(encoding="utf-8"))
         task = task_folder(work, source, Path(args.study) if args.study else None,
                            settings.get("example", ""), words)
     except (OSError, ValueError) as exc:
         print(f"AI-Scientist-v3 could not start: {exc}", file=sys.stderr)
         return 2
-    paper = settings.get("paper", "on").lower() not in ("off", "no", "false", "0")
-    phases = ALL_PHASES if paper else ALL_PHASES.removesuffix(",paper")
-    overrides = ["agent.name=claude", f"agent.model={args.model}", "container.enabled=false",
+    image = os.environ.get("HASKAP_AGSCI_IMAGE", "")
+    # (Its own dry run, which starts nothing, needs no image built.)
+    if image and os.environ.get("HASKAP_AGSCI_DRY_RUN") != "1":
+        why = ensure_image(image, Path(os.environ["HASKAP_AGSCI_IMAGE_CONTEXT"]))
+        if why:
+            print(f"AI-Scientist-v3 could not start: {why}", file=sys.stderr)
+            return 2
+    phases = settings.get("phases", DEFAULT_PHASES)
+    if settings.get("paper", "on").lower() in ("off", "no", "false", "0"):
+        phases = ",".join(p for p in phases.split(",") if p != "paper")
+    resume = []
+    if args.previous:
+        # An earlier run's study, continued where it stopped (its own resume, which does not
+        # draft its task again).
+        earlier = Path(args.previous) / "study"
+        if not earlier.is_dir():
+            print("AI-Scientist-v3 could not start: the earlier run's outputs have no study/",
+                  file=sys.stderr)
+            return 2
+        if (out / "study").exists():
+            shutil.rmtree(out / "study")
+        shutil.copytree(earlier, out / "study", symlinks=True)
+        phases = ",".join(p for p in phases.split(",") if p != "task_drafting")
+        resume = ["investigation.execution.resume=true"]
+    overrides = [f"agent.name={args.agent}", f"agent.model={args.model}",
+                 # Its own container mode on Haskap's daemon, with Haskap's image; no .env of
+                 # credentials (its agents' are Haskap's, through their wrappers), and its
+                 # agents' sign-ins seeded from the run's own home (which holds none).
+                 *(("container.enabled=true", f"container.image={image}",
+                    "container.env_file=", f"container.auth_root={os.environ.get('HOME', '~')}")
+                   if image else ("container.enabled=false",)),
                  f"paths.results_root={out / 'study'}", "run_id=haskap",
                  f"execution.phases={phases}",
                  *(f"{SETTINGS[k]}={int(v)}" for k, v in settings.items() if k in SETTINGS),
                  # Its references: at most five more than the fewest asked for.
                  *((f"paper.paper_max_refs={int(settings['refs']) + 5}",)
-                   if "refs" in settings else ())]
+                   if "refs" in settings else ()),
+                 *resume, *hydra]
     if os.environ.get("HASKAP_AGSCI_PHASES"):
         phases = os.environ["HASKAP_AGSCI_PHASES"]
         overrides = [o for o in overrides if not o.startswith("execution.phases=")]
@@ -109,6 +208,23 @@ def main() -> int:
     if os.environ.get("AGENTIC_TEMP_ROOT"):
         Path(os.environ["AGENTIC_TEMP_ROOT"]).mkdir(mode=0o700, parents=True, exist_ok=True)
     log = work / "agsci.log"
+    if args.doctor:
+        # Its own checks, with the settings a study here runs with.
+        done = subprocess.run([sys.executable, "-m", "src.agsci.main", "doctor", str(task),
+                               *overrides],
+                              cwd=str(source), check=False, text=True, errors="replace",
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        log.write_text(done.stdout, encoding="utf-8")
+        sys.stdout.write(done.stdout)
+        (out / "doctor.md").write_text("# agsci doctor\n\n```\n" + done.stdout.strip()
+                                       + "\n```\n", encoding="utf-8")
+        (out / "run.json").write_text(json.dumps(
+            {"returncode": done.returncode, "phases": {"doctor": "completed"
+                                                       if done.returncode == 0 else "failed"},
+             "error": "" if done.returncode == 0 else "some of its checks failed"},
+            indent=1) + "\n", encoding="utf-8")
+        (out / "summary.md").write_text("Its checks are in doctor.md.\n", encoding="utf-8")
+        return 0 if done.returncode == 0 else 3
     cmd = [sys.executable, "-m", "src.agsci.main", "run", str(task), *overrides]
     print("agsci run " + " ".join(cmd[4:]), flush=True)
     with open(log, "w", encoding="utf-8") as fh:

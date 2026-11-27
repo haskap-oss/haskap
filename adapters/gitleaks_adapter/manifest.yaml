@@ -58,11 +58,36 @@ entry_points:
   - id: scan
     summary: Scans every file of the working copy for secrets.
     argv: [gitleaks, dir]
+    inputs:
+      # Optional: "gitleaks: <its options>" lines (--max-archive-depth 3, --enable-rule,
+      # --baseline-path, --config <a file of the working copy>...), a "formats:" line for its
+      # other reports and a "template:" line for a report template of the person's own.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only, scanned too, in a run of their own
+      # (adapters/_shared/injail/each_target.py).
+      - {name: library, kind: files, required: false}
     outputs:
       # SARIF 2.1.0 (checked by the runner).
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      # Its other reports, as the task's formats: line asks (json, csv, junit, its basic,
+      # leet, myspace, w98 and wxp HTML templates, template), each its own run.
+      - {name: reports, kind: document, glob: "reports/*", required: false}
     timeout_s: 1800
     # It can act as a check of a result or the working copy; its findings decide it.
+    check: {findings: findings}
+  - id: history
+    summary: >-
+      Scans the working copy's git history, every commit's changes, for secrets: one deleted
+      from the files but still in a commit is found.
+    argv: [gitleaks, git]
+    inputs:
+      # Optional: "gitleaks: <its options>" lines (--log-opts "main..HEAD", --max-decode-depth...),
+      # and "formats:" and "template:" lines for its other reports.
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: findings, kind: scan-findings, glob: findings.sarif.json}
+      - {name: reports, kind: document, glob: "reports/*", required: false}
+    timeout_s: 3600
     check: {findings: findings}
 models:
   protocol: none

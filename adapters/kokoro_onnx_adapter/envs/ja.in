@@ -1,0 +1,24 @@
+# adapters/kokoro_onnx_adapter/envs/ja.in
+# Purpose: Its Japanese: misaki (misaki-fork, the G2P kokoro-onnx's examples/japanese.py uses) with
+#   its ja extra (fugashi, jaconv, mojimoji, pyopenjtalk, unidic), as a layer over its main
+#   environment (install.environments "ja", layered: each finds the other's packages, the main
+#   one's first), compiled into ja.lock with the main lockfile as its constraints, then the
+#   packages the main lockfile pins removed (numpy):
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-19 \
+#       -c ../requirements.lock --overrides ja-overrides.txt ja.in -o ja.lock
+#   pyopenjtalk and unidic, published only as source (ja-overrides.txt keeps them out), are
+#   built at install (ja.builds), so their own requirements are named here (pyopenjtalk's
+#   numpy and tqdm, unidic's requests, tqdm, wasabi and plac, as their metadata gives them);
+#   the layer is installed on Linux only, where Haskap builds in bubblewrap's sandbox
+#   (install.environments' platforms).
+# Used by: maintainers, when a pin moves.
+misaki-fork[ja]==0.9.6
+# pyopenjtalk 0.4.1's requirements.
+numpy>=1.20.0
+tqdm
+# unidic 1.1.0's requirements.
+requests>=2.22.0,<3.0.0
+tqdm>=4.41.1,<5.0.0
+wasabi>=0.6.0,<1.0.0
+plac>=1.1.3,<2.0.0

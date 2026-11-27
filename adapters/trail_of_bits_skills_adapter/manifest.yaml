@@ -43,7 +43,8 @@
 # .podman_engine): the pinned rootless Podman in a sandbox of its own outside the run's jail,
 # reached over the Docker socket bound into it, with the pinned Docker CLI and kind (on Podman's
 # provider) on its host's PATH; its image pulls and its containers reach only the run's way out,
-# each connection recorded. Linux only.
+# each connection recorded. On a machine the same daemon runs there, in its own sandbox
+# (harness.entries.remote). Linux only.
 # * Burp Suite: PortSwigger's own program, not open source and not in the catalog. Its
 #   burpsuite-project-parser skill is offered as it ships and says so when Burp is not there.
 # * second-opinion's Antigravity: its host reports that review as skipped. Its plugins' slash
@@ -1178,17 +1179,6 @@ risk:
     - Its skills run scanners, fuzzers, compilers and their own scripts on your code in the sandbox; every command is checked first.
     - "What they fetch when they run (PyPI packages, crates, npm and Go modules, Solidity compilers, rule sets) comes from the public web through Haskap's one way out, each connection recorded, and its build scripts run in the sandbox."
     - "Its Docker and kind steps build and run containers on a real container daemon (rootless Podman, in a sandbox of its own). The images they pull come from public registries, and what runs inside them (a project's Dockerfile, OSS-Fuzz's build scripts, a whole Kubernetes cluster for kind) is code no one here has read. The containers reach the web only through Haskap's one way out, each connection recorded, and see only the run's own folders, but they hold more than the sandbox's own tools do."
-# Its Docker and kind steps need Haskap's container daemon (rootless Podman,
-# harness.runtime.podman_engine), which a machine does not have.
-exceptions:
-  - {connection: api_key, compute: [machine], reason: "Its Docker and kind steps need Haskap's container daemon, which runs only on this computer, not on a machine."}
-  - {connection: openrouter, compute: [machine], reason: "Its Docker and kind steps need Haskap's container daemon, which runs only on this computer, not on a machine."}
-  - {connection: local, compute: [machine], reason: "Its Docker and kind steps need Haskap's container daemon, which runs only on this computer, not on a machine."}
-  - {connection: claude_sub, compute: [machine], reason: "Its Docker and kind steps need Haskap's container daemon, which runs only on this computer, not on a machine."}
-  - {connection: chatgpt_sub, compute: [machine], reason: "Its Docker and kind steps need Haskap's container daemon, which runs only on this computer, not on a machine."}
-  - {connection: kimi_sub, compute: [machine], reason: "Its Docker and kind steps need Haskap's container daemon, which runs only on this computer, not on a machine."}
-  - {connection: glm_sub, compute: [machine], reason: "Its Docker and kind steps need Haskap's container daemon, which runs only on this computer, not on a machine."}
-  - {connection: copilot_sub, compute: [machine], reason: "Its Docker and kind steps need Haskap's container daemon, which runs only on this computer, not on a machine."}
 tests:
   offline: [tests/entries/test_skill_packs.py, tests/entries/test_new_skill_packs.py,
             tests/entries/test_trail_of_bits_tools.py, tests/entries/test_podman_engine.py]

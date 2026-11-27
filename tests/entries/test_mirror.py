@@ -371,7 +371,10 @@ def test_every_pinned_copyleft_wheel_has_its_source_pinned():
             continue
         pins = build_mirror.lock_pins((e.adapter_dir / lock).read_text(encoding="utf-8"))
         for package in named & set(pins):
-            assert (package, pins[package]) in build_mirror.REGISTRY_SOURCES, (e.id, package)
+            # (An empty package whose code is another's is the next test's.)
+            key = (package, pins[package])
+            assert key in build_mirror.REGISTRY_SOURCES or key in build_mirror.EMPTY_PACKAGES, (
+                e.id, package)
 
 
 # pymupdf4llm and pymupdf-layout at 2.0 are empty packages (their code is in PyMuPDF 2.0, AGPL-3.0):

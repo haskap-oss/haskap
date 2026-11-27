@@ -1,0 +1,6 @@
+# adapters/godogen_adapter/envs/assets-sfx.builds
+# Purpose: stable-audio-3 0.1.0 at the commit godogen_assets' sfx/requirements.txt names
+#   (Stability-AI/stable-audio-3 779434a9, MIT), its GitHub archive by sha256, built into a wheel
+#   in the install's jail with no network (pure Python, hatchling).
+# Used by: adapters/godogen_adapter/manifest.yaml (install.environments assets-sfx).
+https://codeload.github.com/Stability-AI/stable-audio-3/tar.gz/779434a908193105335fd8d833418603625b2859#stable_audio_3-0.1.0.tar.gz --hash=sha256:0cf1a8b265853ed8ee5cc104f54127db3e35a4f922c407daf3ea0e756f923259

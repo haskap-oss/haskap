@@ -119,13 +119,30 @@ def test_its_manifest_pin_placement_risk_and_controls():
     assert m.platforms == ("linux-x64", "linux-arm64", "darwin-arm64")
     assert m.compute.machine is True
     # Its own accounts, its gateway service and its scheduled jobs' entry point.
-    assert m.accounts == ("telegram", "discord", "slack", "nous-portal", "fal")
+    assert m.accounts[:5] == ("telegram", "discord", "slack", "nous-portal", "fal")
+    # Every other messaging platform of its gateway (its platform plugins), each an account of
+    # its own that starts its gateway once connected.
+    import glob
+    import os
+
+    plugins = {os.path.basename(os.path.dirname(f)) for f in glob.glob(str(
+        HERE / "catalog_upstream/hermes-agent/plugins/platforms/*/plugin.yaml"))}
+    others = {"hermes-" + p.replace("_", "-") for p in plugins} - {
+        "hermes-telegram", "hermes-discord", "hermes-slack"}
+    assert others and others <= set(m.accounts)
+    gateway = next(p for p in m.entry_points if p.service_accounts)
+    assert others <= set(gateway.service_accounts)
     points = {p.id: p for p in m.entry_points}
-    assert set(points) == {"solve", "gateway", "cron", "extras"}
+    assert set(points) == {"solve", "gateway", "cron", "extras", "acp", "dashboard", "webapp"}
+    # Its editor and browser surfaces: served while used, through Haskap's preview.
+    assert m.sandbox.preview is True
+    for p in ("acp", "dashboard", "webapp"):
+        assert not points[p].service and points[p].timeout_s == 28800
+        assert [i.kind for i in points[p].inputs] == ["files"]
     assert points["gateway"].service and not points["solve"].service
     assert points["cron"].scheduled and not points["gateway"].scheduled
     # Its extras entry point (Setup starts it) takes the extra as its task.
-    assert [i.kind for i in points["extras"].inputs] == ["task"]
+    assert [i.kind for i in points["extras"].inputs] == ["task", "files"]
     assert not points["extras"].service and not points["extras"].scheduled
     assert any("from source" in r for r in m.risk.reasons)
     assert set(m.models.connections.values()) <= {"proxy", "rehost"}
@@ -172,17 +189,20 @@ def test_its_lock_is_its_own_uv_lock_with_its_accountless_extras_on_python_3_14(
     assert pins["slack-bolt"] == "1.30.0" and pins["fal-client"] == "0.14.1"
     assert pins["nemo-relay"] == "0.11.0" and pins["psutil"] == "7.2.2"
     assert pins["browser-harness"] == "0.1.13"
+    # Its "acp" extra: agent-client-protocol, its ACP server's protocol (the acp entry point).
+    assert pins["agent-client-protocol"] == "0.9.0"
     # Every wheel by its hash; the Android-only git line left out.
     body = [ln for ln in lock.splitlines() if not ln.startswith("#")]
     assert not [ln for ln in body if "git+" in ln or " @ " in ln]
     reqs = [r for r in lock.replace("\\\n", " ").splitlines()
             if r.strip() and not r.lstrip().startswith("#") and "==" in r]
-    assert len(reqs) == 113 and all("--hash=sha256:" in r for r in reqs)
+    assert len(reqs) == 114 and all("--hash=sha256:" in r for r in reqs)
     assert all("python_full_version >= '3.14'" in r for r in reqs)
     # Each matches its uv.lock.
     uvlock = (_source() / "uv.lock").read_text()
     for name in ("openai", "mcp", "nemo-relay", "browser-harness", "anthropic", "edge-tts",
-                 "python-telegram-bot", "slack-bolt", "fal-client"):
+                 "python-telegram-bot", "slack-bolt", "fal-client",
+                 "agent-client-protocol"):
         assert f'name = "{name}"\nversion = "{pins[name]}"' in uvlock, name
 
 
@@ -194,14 +214,22 @@ def test_its_environment_records_its_source_as_its_install(tmp_path):
     m = _entry().manifest.install
     assert m.record_source is True and m.source_use == "path"
     # Its build tools, each by its pin, in its installation's build-wheels/ on every platform.
-    assert all(d.to.startswith("build-wheels/") and d.unpack == "file" for d in m.data)
+    tools = [d for d in m.data if d.to != "upstream-apps"]
+    assert all(d.to.startswith("build-wheels/") and d.unpack == "file" for d in tools)
+    # And its apps/ workspace packages its browser surfaces build from (GitHub's archive of the
+    # pinned commit, by sha256): only apps/shared and apps/desktop.
+    apps = [d for d in m.data if d.to == "upstream-apps"]
+    commit = _entry().manifest.upstream.commit
+    assert len(apps) == 1 and apps[0].url.endswith("/" + commit) and apps[0].strip == 1
+    assert apps[0].only == (f"hermes-agent-{commit}/apps/shared",
+                            f"hermes-agent-{commit}/apps/desktop")
     assert sorted(m.extra) == ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]
     assert all(len(ds) == 1 and "cffi-2.1.1-cp314-cp314-" in ds[0].to and
                ds[0].to.startswith("build-wheels/") for ds in m.extra.values())
     lock = extras.load_lock(_source() / "uv.lock")
     pinned = {w["url"]: w["hash"] for p in [*lock.values(), *extras.build_tools().values()]
               for e in p for w in e.get("wheels", ())}
-    for d in (*m.data, *(d for ds in m.extra.values() for d in ds)):
+    for d in (*tools, *(d for ds in m.extra.values() for d in ds)):
         assert pinned[d.url] == "sha256:" + d.sha256, d.url
     # The record: a dist-info naming the pinned source as an editable install, as uv sync would.
     src = tmp_path / "src"
@@ -395,7 +423,7 @@ def test_its_home_is_under_haskaps_data_and_the_broker_names_it(monkeypatch, tmp
         homes.home("../x")
     assert broker._homes(_entry()) == [(tmp_path / "data" / "entry-homes" /
                                         "hermes-agent").resolve()]
-    assert broker._homes(registry.get("goose")) == []
+    assert broker._homes(registry.get("d2")) == []
 
 
 # Haskap's check, standing in on a Unix socket: answers each command by ``allowed``, keeping
@@ -1532,3 +1560,303 @@ def test_a_tool_asking_its_own_installer_for_an_extra_gets_it():
         assert used.status == "completed", used
         where = _read(Path(t) / "use" / "ws" / "used.txt")
         assert where.startswith(str(kept / "python-extras" / "hermes" / "installs")), where
+
+
+# ------------------------------------------------------------------ its editor and browser surfaces
+
+
+def _surface_ctx(tmp: Path, point: str):
+    from harness.entries.contract import RunContext
+
+    e = _entry()
+    ep = next(p for p in e.manifest.entry_points if p.id == point)
+    return RunContext(entry=e, entry_point=ep, install_dir=tmp / "inst", workspace=tmp / "ws",
+                      outputs_dir=tmp / "out", scratch=tmp / "scratch", inputs={},
+                      connection="api_key", model="openai/gpt-4.1-mini", proxy_port=18080,
+                      proxy_token="hx-test", risk_socket="/haskap/risk.sock")
+
+
+def test_its_surfaces_launch_upstreams_own_commands_through_surfaces_py(tmp_path, monkeypatch):
+    from adapters.hermes_agent_adapter import runner
+
+    kept = tmp_path / "entry-home"
+    monkeypatch.setattr(homes, "home", lambda i: kept.mkdir(exist_ok=True) or kept)
+    monkeypatch.setattr(accounts, "store_path", lambda: tmp_path / "cfg" / "entry-accounts.json")
+    accounts.save("telegram", {"TELEGRAM_BOT_TOKEN": STANDIN_TOKEN,
+                               "TELEGRAM_ALLOWED_USERS": "12345"})
+    accounts.save("fal", {"FAL_KEY": "fal-standin"})
+    commit = _entry().manifest.upstream.commit[:12]
+    want = {"acp": ["acp"],
+            "dashboard": ["dashboard", "--no-open", "--host", "127.0.0.1", "--port", "9119",
+                          "--skip-build"],
+            "webapp": ["gateway", "run", "--quiet"]}
+    for point, hermes_args in want.items():
+        ctx = _surface_ctx(tmp_path / point, point)
+        (ctx.install_dir / "venv" / "bin").mkdir(parents=True)
+        (ctx.install_dir / "venv" / "bin" / "python").write_text("")
+        plan = runner.RUNNER.prepare(ctx)
+        inner = list(plan.argv[plan.argv.index("sh", 3) + 1:])
+        own, hermes = inner[:inner.index("--")], inner[inner.index("--") + 1:]
+        assert own[1] == str(runner.HERE / "surfaces.py")
+        assert hermes[1] == str(ctx.entry.source_dir / "hermes") and hermes[2:] == hermes_args
+        assert own[2] == {"acp": "acp", "dashboard": "build", "webapp": "webapp"}[point]
+        if point != "acp":
+            # Its browser products, built once per pinned commit into the home Haskap keeps.
+            assert own[own.index("--cache") + 1] == str(kept / "frontends" / commit)
+            assert own[own.index("--apps") + 1] == str(ctx.install_dir / "upstream-apps/apps")
+            assert own[own.index("--src") + 1] == str(ctx.entry.source_dir)
+            assert own[own.index("--tree") + 1].startswith(str(ctx.scratch))
+        conf = yaml.safe_load((ctx.scratch / "hermes-home" / "config.yaml").read_text())
+        # Its own hook still checks every command; its Webapp on its inner port.
+        assert conf["hooks"]["pre_tool_call"][0]["fail_closed"] is True
+        assert conf.get("webapp") == ({"enabled": True, "host": "127.0.0.1", "port": 9130}
+                                      if point == "webapp" else None)
+        assert plan.preview_exclude == ((9130,) if point == "webapp" else ())
+        # Its bots are left out: only its gateway service answers them.
+        env_text = (ctx.scratch / "hermes-home" / ".env").read_text()
+        assert STANDIN_TOKEN not in env_text and 'FAL_KEY="fal-standin"' in env_text
+    # Its solve run keeps its bots' accounts, as before.
+    (tmp_path / "solve").mkdir()
+    ctx = _ctx(tmp_path / "solve")
+    assert STANDIN_TOKEN in runner.dotenv_text(ctx)
+
+
+def test_its_built_products_are_kept_and_named_by_its_own_variables(tmp_path):
+    from adapters.hermes_agent_adapter import surfaces
+
+    cache = tmp_path / "cache"
+    (cache / "web").mkdir(parents=True)
+    (cache / "web" / "index.html").write_text("<html>")
+    (cache / "tui" / "dist").mkdir(parents=True)
+    (cache / "tui" / "dist" / "entry.js").write_text("")
+    # Nothing is built when every product is kept (no source tree is made).
+    surfaces.build(["web", "tui"], cache, tmp_path / "tree", tmp_path / "apps", tmp_path / "x")
+    assert not (tmp_path / "tree").exists()
+    assert surfaces.product_env(["web", "tui"], cache) == {
+        "HERMES_WEB_DIST": str(cache / "web"), "HERMES_TUI_DIR": str(cache / "tui")}
+    assert not surfaces.built(cache, "webapp")
+
+
+def test_its_webapp_opens_through_a_fresh_launch_link_only_on_a_visit_from_outside():
+    from adapters.hermes_agent_adapter import surfaces
+
+    outside = {"sec-fetch-site": "same-site", "sec-fetch-dest": "document"}
+    assert surfaces.wants_launch("GET", "/", outside)
+    assert surfaces.wants_launch("GET", "/", {})
+    assert surfaces.wants_launch("GET", "/__haskap/launch", {"sec-fetch-site": "same-origin"})
+    # Its own launch page's return to "/" (same origin), its assets and its API pass through.
+    assert not surfaces.wants_launch("GET", "/", {"sec-fetch-site": "same-origin",
+                                                  "sec-fetch-dest": "document"})
+    assert not surfaces.wants_launch("GET", "/assets/app.js", outside)
+    assert not surfaces.wants_launch("POST", "/", outside)
+    assert not surfaces.wants_launch("GET", "/", {"sec-fetch-dest": "iframe"})
+
+
+def _free_port() -> int:
+    s = socket.socket()
+    s.bind(("127.0.0.1", 0))
+    port = s.getsockname()[1]
+    s.close()
+    return port
+
+
+# A stand-in `hermes acp`: answers each JSON-RPC line with its method, params and cwd.
+ACP_STANDIN = """import json, os, sys
+for line in sys.stdin:
+    m = json.loads(line)
+    out = {"jsonrpc": "2.0", "id": m.get("id"),
+           "result": {"method": m.get("method"), "params": m.get("params"), "cwd": os.getcwd()}}
+    print(json.dumps(out), flush=True)
+"""
+
+
+# Stands in for Haskap's preview in front of ``port``: sets its cookie on the one-time address
+#   and joins a request holding it to the jail's port (harness.ui.previews' rule).
+def _preview(front: int, port: int, token: str):
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", front))
+    srv.listen(8)
+
+    def one(conn):
+        head = b""
+        while b"\r\n\r\n" not in head:
+            head += conn.recv(4096)
+        first = head.split(b"\r\n", 1)[0].decode()
+        if f"__haskap_preview={token}" in first:
+            conn.sendall(f"HTTP/1.1 302 Found\r\nLocation: /\r\nSet-Cookie: haskap_preview_{front}"
+                         f"={token}; Path=/; HttpOnly\r\nContent-Length: 0\r\n\r\n".encode())
+            return conn.close()
+        if f"haskap_preview_{front}={token}".encode() not in head:
+            conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+            return conn.close()
+        up = socket.create_connection(("127.0.0.1", port))
+        up.sendall(head)
+        from adapters.hermes_agent_adapter import surfaces
+
+        threading.Thread(target=surfaces._pipe, args=(conn, up), daemon=True).start()
+        surfaces._pipe(up, conn)
+
+    def loop():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=one, args=(c,), daemon=True).start()
+
+    threading.Thread(target=loop, daemon=True).start()
+    return srv
+
+
+def test_an_editor_reaches_its_acp_server_through_the_preview_its_folder_mapped(tmp_path):
+    from adapters.hermes_agent_adapter import surfaces
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (tmp_path / "acp.py").write_text(ACP_STANDIN)
+    port = _free_port()
+    command = ["/usr/bin/python3", "-I", str(tmp_path / "acp.py")]
+    threading.Thread(target=surfaces.serve, daemon=True, args=(port, lambda c: surfaces.acp_connection(
+        c, port, command, str(ws), str(surfaces.Path(surfaces.__file__).parent),
+        tmp_path / "err.log"), lambda: True)).start()
+    front = _free_port()
+    front_srv = _preview(front, port, "tok123")
+    try:
+        import time
+
+        time.sleep(0.5)
+        # Its page (the preview's cookie held) says how to add it to an editor.
+        s = socket.create_connection(("127.0.0.1", front))
+        s.sendall(f"GET / HTTP/1.1\r\nHost: localhost\r\nCookie: haskap_preview_{front}=tok123"
+                  "\r\n\r\n".encode())
+        page = b""
+        while chunk := s.recv(65536):
+            page += chunk
+        assert b"acp_connect.py" in page and b"__haskap_preview=tok123" in page
+        # The editor's command: through the preview, its project folder given as the working
+        # copy, and given back in what Hermes answers.
+        connect = Path(surfaces.__file__).parent / "acp_connect.py"
+        editor = "/home/someone/project"
+        lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}},
+                 {"jsonrpc": "2.0", "id": 2, "method": "session/new",
+                  "params": {"cwd": editor, "mcpServers": []}},
+                 {"jsonrpc": "2.0", "id": 3, "method": "session/prompt",
+                  "params": {"prompt": [{"type": "resource_link", "uri": editor + "/a.py"}]}}]
+        out = subprocess.run(["/usr/bin/python3", "-I", str(connect),  # noqa: PLW1510
+                              f"http://localhost:{front}/?__haskap_preview=tok123"],
+                             input="".join(json.dumps(x) + "\n" for x in lines), text=True,
+                             capture_output=True, timeout=30)
+        got = [json.loads(x) for x in out.stdout.splitlines()]
+        assert [g["id"] for g in got] == [1, 2, 3], out.stderr
+        # It ran in the working copy, the session's cwd given as it; the editor sees its own.
+        assert got[1]["result"]["cwd"] == editor and got[1]["result"]["params"]["cwd"] == editor
+        assert got[2]["result"]["params"]["prompt"][0]["uri"] == editor + "/a.py"
+        # Without the preview's address, nothing is let in.
+        bad = subprocess.run(["/usr/bin/python3", "-I", str(connect),  # noqa: PLW1510
+                              f"http://localhost:{front}/?__haskap_preview=wrong"],
+                             input="", text=True, capture_output=True, timeout=30)
+        assert bad.returncode == 1 and "did not let this connector in" in bad.stderr
+    finally:
+        front_srv.close()
+
+
+# Asks loopback ``port`` in the jail of ``page`` (preview_run.Served) through its bridge with
+#   the raw request ``request``; returns the raw answer.
+def _ask(page, port: int, request: bytes, read_for: float = 20) -> bytes:
+    s = socket.socket(socket.AF_UNIX)
+    here = Path.cwd()
+    os.chdir(page.where)
+    try:
+        s.connect("bridge.sock")
+    finally:
+        os.chdir(here)
+    s.settimeout(read_for)
+    s.sendall(f"{port}\n".encode() + request)
+    got = b""
+    try:
+        while chunk := s.recv(65536):
+            got += chunk
+            if b"\r\n\r\n" in got and b'"id":1' in got:
+                break
+    except OSError:
+        pass
+    s.close()
+    return got
+
+
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_its_acp_server_serves_jailed_through_the_preview(tmp_path):
+    from tests.support import preview_run
+
+    (tmp_path / "acp").mkdir()
+    # Its page, and an editor's initialize answered by `hermes acp` in its jail.
+    with haskap(tmp_path / "config", tmp_path / "kept", {}), \
+            preview_run.serving("hermes-agent", "acp", tmp_path / "acp", "", 9118) as page:
+        assert 9118 in page.ports
+        html = page.get(9118, "/")
+        assert b"acp_connect.py" in html and b"200 OK" in html
+        init = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "initialize",
+                           "params": {"protocolVersion": 1, "clientCapabilities": {}}})
+        got = _ask(page, 9118, b"GET /acp HTTP/1.1\r\nHost: localhost:9118\r\n"
+                   b"Upgrade: hermes-acp\r\nConnection: Upgrade\r\n\r\n"
+                   + init.encode() + b"\n", read_for=60)
+        assert b"101 Switching" in got and b'"agentInfo"' in got, got[:600]
+        assert b'"name":"hermes-agent"' in got.replace(b" ", b"")
+    # Stopped as the person stops it, its ACP server ending with it.
+    assert page.outcome is not None and page.outcome.status == "stopped", page.outcome
+
+
+# Its dashboard and Webapp in its jail, through the preview: their browser products built the
+#   first time by its own builders (its package manager's Node and pnpm, the npm registry:
+#   live), kept in its home, then served.
+@pytest.mark.slow
+@pytest.mark.skipif(not _ready(), reason="Hermes Agent is not installed here, or no sandbox")
+def test_its_dashboard_and_webapp_build_once_and_serve_jailed(tmp_path):
+    _live()
+    from tests.support import preview_run
+
+    kept = tmp_path / "kept"
+    for d in ("dash", "web"):
+        (tmp_path / d).mkdir(parents=True)
+    commit = _entry().manifest.upstream.commit[:12]
+    with haskap(tmp_path / "config", kept, {}):
+        with preview_run.serving("hermes-agent", "dashboard", tmp_path / "dash", "",
+                                 9119) as page:
+            said = _read(tmp_path / "dash" / "scratch" / "hermes-events.jsonl")[-3000:]
+            assert 9119 in page.ports, said
+            assert b"<title>Herm" in page.get(9119, "/")
+            assert b'"config_version"' in page.get(9119, "/api/status")
+        assert (kept / "frontends" / commit / "web" / "index.html").is_file()
+        assert (kept / "frontends" / commit / "tui" / "dist" / "entry.js").is_file()
+        # A visit from outside is sent on to a fresh one-use launch link; its launch page and
+        # the Webapp itself are then its gateway's.
+        with preview_run.serving("hermes-agent", "webapp", tmp_path / "web", "", 9120) as page:
+            said = _read(tmp_path / "web" / "scratch" / "hermes-events.jsonl")[-3000:]
+            assert 9120 in page.ports and 9130 not in page.ports, said
+            import time
+
+            where, got = b"", b""
+            for _ in range(60):
+                got = _ask(page, 9120, b"GET / HTTP/1.1\r\nHost: localhost:9120\r\n"
+                           b"Sec-Fetch-Site: same-site\r\nSec-Fetch-Dest: document\r\n"
+                           b"Connection: close\r\n\r\n")
+                if b"302 Found" in got:
+                    where = got.split(b"Location: ", 1)[1].split(b"\r\n", 1)[0]
+                    break
+                time.sleep(2)
+            assert where.startswith(b"/webapp/launch#ticket="), got[:400]
+            # Its launch page's ticket, spent through the preview (its gateway checks the
+            # connection is its own user's): the Webapp's sign-in for that tab.
+            ticket = where.split(b"ticket=", 1)[1].split(b"&", 1)[0]
+            spent = _ask(page, 9120, b"POST /webapp/window-session HTTP/1.1\r\n"
+                         b"Host: localhost:9120\r\nOrigin: http://localhost:9120\r\n"
+                         b"X-Hermes-Window-Ticket: " + ticket + b"\r\nContent-Length: 0\r\n"
+                         b"Connection: close\r\n\r\n")
+            assert b"200 OK" in spent and b'"token"' in spent, spent[-300:]
+            assert b"Opening Hermes" in page.get(9120, "/webapp/launch")
+            app = _ask(page, 9120, b"GET / HTTP/1.1\r\nHost: localhost:9120\r\n"
+                       b"Sec-Fetch-Site: same-origin\r\nSec-Fetch-Dest: document\r\n"
+                       b"Connection: close\r\n\r\n")
+            assert b"200 OK" in app and b"<html" in app.lower(), app[:400]
+        assert (kept / "frontends" / commit / "webapp" / "index.html").is_file()

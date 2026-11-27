@@ -5,7 +5,7 @@
 #   key: its instructions list the pack's skills, it reads the writing skill and runs a
 #   venue-templates script through its shell (each command checked by Haskap's hook), writes
 #   its draft in the working copy, and cannot change the skills; and, with its pinned TeX,
-#   pdftoppm and Python: latex-posters' tikzposter and beamerposter templates and
+#   pdftoppm and Python: latex-posters' tikzposter, beamerposter and baposter posters and
 #   scientific-slides' beamer template compile, its slide script draws the pages, and
 #   markitdown converts a Word file. Its citation lookup reaches doi.org through the run's
 #   allow-list, doi.org standing in over TLS, and a host off it is refused; research-lookup's
@@ -29,7 +29,7 @@ OFFERED = {"scientific-writing", "research-grants", "literature-review", "venue-
            "latex-posters", "scientific-slides", "citation-management", "markitdown",
            "clinical-decision-support", "clinical-reports", "treatment-plans",
            "research-lookup", "generate-image", "scientific-schematics",
-           "scholar-evaluation"}
+           "scholar-evaluation", "paper-2-web"}
 HOSTS = ("doi.org", "api.crossref.org", "data.crossref.org", "api.datacite.org",
          "data.datacite.org", "eutils.ncbi.nlm.nih.gov", "export.arxiv.org", "arxiv.org",
          "scholar.google.com")
@@ -41,13 +41,19 @@ def test_its_release_and_the_skills_it_offers():
     assert e.source_refusal() == "" and packs.problems(e) == []
     assert (m.upstream.tag, m.upstream.commit, m.upstream.licence) == (
         "v2.9.1", "a2cbb1cc004014493dfe3dcd043f8f3a18134f86", "MIT")
-    assert {s.name for s in m.pack.skills} == OFFERED
-    # Kept but not offered, for the reason its manifest gives: paper-2-web runs Paper2All, a
-    # project of its own that publishes no licence, so it cannot be imported.
+    assert {s.name for s in m.pack.skills if not s.source} == OFFERED
+    # document-skills, which its upstream bundles: Anthropic's Apache-2.0 originals from
+    # Anthropic Skills' pinned source, its companion.
+    assert {s.name: s.source for s in m.pack.skills if s.source} == {
+        n: "anthropic-skills" for n in ("docx", "pdf", "pptx", "xlsx")}
+    # paper-2-web runs Paper2All, which has no licence and is not imported: the catalog's
+    # Paper2All entry (non-free), its companion, fetches it at install once accepted.
+    assert m.pack.companions == ("anthropic-skills", "paper2all")
+    assert m.pack.companion_uses["paper2all"]
     kept = {p.name for p in (e.source_dir / "skills").iterdir() if p.is_dir()}
-    assert kept - OFFERED == {"paper-2-web"}
+    assert kept == OFFERED
     text = (e.adapter_dir / "manifest.yaml").read_text()
-    assert "* paper-2-web:" in text and "it has no licence" in text
+    assert "* paper-2-web runs Paper2All" in text and "has no licence" in text
     # scholar-evaluation's SKILL.md has no front matter: its host is given Haskap's copy of the
     # folder with the name and description derived from its first heading and paragraph,
     # outside the pinned source, which is unchanged.
@@ -64,12 +70,18 @@ def test_its_release_and_the_skills_it_offers():
     # Never imported: Anthropic's proprietary document skills.
     assert not (e.source_dir / "skills" / "document-skills").exists()
     # Its scripts' OpenRouter requests (openrouter.ai written into them) go through Haskap's
-    # proxy on the run's grant: stood in for in the jail, with a grant token as their key.
-    assert m.pack.intercept == ("openrouter.ai",)
+    # proxy on the run's grant: stood in for in the jail, with a grant token as their key;
+    # paper-2-web's Paper2All the same, and OpenAI where its programs default to it.
+    assert m.pack.intercept == ("openrouter.ai", "api.openai.com")
     assert [r.model_dump() for r in m.pack.tool_routes] == [
         {"provider": "openrouter", "base_url_env": "OPENROUTER_BASE_URL",
-         "key_env": "OPENROUTER_API_KEY", "plan": False}]
+         "key_env": "OPENROUTER_API_KEY", "plan": False},
+        {"provider": "openai", "base_url_env": "OPENAI_API_BASE_URL",
+         "key_env": "OPENAI_API_KEY", "plan": False}]
     assert m.network.hosts == HOSTS
+    # Paper2All's poster logo search, where it is installed.
+    assert m.network.web == "public"
+    assert m.accounts == ("google-custom-search",)
     # Its pinned TeX (TinyTeX, with the poster packages in a tree of its own), pdftoppm and
     # Python, with Google Scholar's scraper and the OpenAI client markitdown's AI conversion
     # uses.
@@ -77,7 +89,12 @@ def test_its_release_and_the_skills_it_offers():
     assert {d.url.rsplit("/", 1)[1] for d in m.install.extra["linux-x64"]} == {
         "tikzposter.tar.xz", "beamerposter.tar.xz", "pgfplots.tar.xz", "qrcode.tar.xz",
         "sfmath.tar.xz", "a0poster.tar.xz", "type1cm.tar.xz", "xurl.tar.xz",
-        "poppler-utils_26.01.0-2ubuntu0.3_amd64.deb"}
+        "source-archive.zip", "poppler-utils_26.01.0-2ubuntu0.3_amd64.deb"}
+    # baposter, in neither TeX Live nor CTAN: its project's repository from Google's Code
+    # Archive, its class and licence alone unpacked into the same TeX tree.
+    bap = next(d for d in m.install.extra["linux-x64"] if "baposter" in d.url)
+    assert (bap.to, bap.only) == ("texmf-extra/tex/latex/baposter",
+                                  ("baposter/baposter.cls", "baposter/COPYING"))
     assert m.pack.env["TEXMFVAR"].startswith("~/")
     assert m.pack.env["TEXMFHOME"] == "{install}/texmf-extra"
     assert {"pdflatex", "xelatex", "lualatex", "latexmk", "pdftoppm"} <= set(m.pack.tools)
@@ -115,6 +132,26 @@ BEAMERPOSTER = r"""\documentclass[final]{beamer}
 \end{frame}
 \end{document}
 """
+# A baposter poster as its latex-posters reference writes one (its Basic Template, with no
+# pictures of its own): baposter's class, from its pinned archive in the pack's TeX tree.
+BAPOSTER = r"""\documentclass[a0paper,portrait]{baposter}
+\usepackage{multicol}
+\begin{document}
+\begin{poster}{grid=false, columns=3, colspacing=1em, bgColorOne=white, bgColorTwo=white,
+  borderColor=blue!50, headerColorOne=blue!80, headerColorTwo=blue!70,
+  headerFontColor=white, boxColorOne=white, boxColorTwo=blue!10, textborder=roundedleft,
+  eyecatcher=false, headerborder=open, headerheight=0.12\textheight,
+  headershape=roundedright, headershade=plain, headerfont=\Large\sf\bf, linewidth=2pt}
+{}
+{Haskap Hardiness}
+{Field Team\\Orchard}
+{}
+\headerbox{Introduction}{name=intro,column=0,row=0}{Haskap is hardy.}
+\headerbox{Methods}{name=methods,column=0,below=intro}{Plants were frozen.}
+\headerbox{Results}{name=results,column=1,row=0,span=2}{They survived $-46$ degrees.}
+\end{poster}
+\end{document}
+"""
 GREEK = r"""\documentclass{article}
 \usepackage{fontspec}
 \begin{document}
@@ -140,9 +177,11 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
     (ws / "poster.tex").write_text(TIKZPOSTER)
     (ws / "bposter.tex").write_text(BEAMERPOSTER)
     (ws / "greek.tex").write_text(GREEK)
+    (ws / "baposter.tex").write_text(BAPOSTER)
     tex = (f"cp {src}/scientific-slides/assets/beamer_template_conference.tex talk.tex && "
-           "for f in poster bposter talk; do pdflatex -interaction=nonstopmode -halt-on-error "
-           "$f.tex > $f.stdout 2>&1; echo $f=$?; done; "
+           "for f in poster bposter baposter talk; do "
+           "pdflatex -interaction=nonstopmode -halt-on-error $f.tex > $f.stdout 2>&1; "
+           "echo $f=$?; done; "
            "xelatex -interaction=nonstopmode -halt-on-error greek.tex > greek.stdout 2>&1; "
            "echo greek=$?; texcount poster.tex > count.txt; echo count=$?; "
            f"python3 {src}/scientific-slides/scripts/pdf_to_images.py talk.pdf pages "
@@ -180,9 +219,10 @@ def test_codex_jailed_writes_a_draft_from_the_packs_skills(tmp_path):
     outputs = [str(i.get("output")) for r in stand.responses()
                for i in (r["body"].get("input") or [])
                if isinstance(i, dict) and i.get("type") == "function_call_output"]
-    for f in ("poster", "bposter", "talk", "greek", "count", "images", "md"):
+    for f in ("poster", "bposter", "baposter", "talk", "greek", "count", "images",
+              "md"):
         assert f"{f}=0" in outputs[0], outputs[0]
-    for f in ("poster", "bposter", "talk", "greek"):
+    for f in ("poster", "bposter", "baposter", "talk", "greek"):
         assert (ws / f"{f}.pdf").read_bytes()[:5] == b"%PDF-", f
     assert any(p.suffix == ".png" for p in ws.rglob("*") if "pages" in str(p))
     assert "Words in text" in (ws / "count.txt").read_text()
@@ -276,9 +316,9 @@ def test_research_lookup_reaches_openrouter_only_through_the_proxy(tmp_path, mon
     if install.installed(e) is None or not tr._netjail_ready():
         pytest.skip("Scientific Writer is not installed here, or no network jail")
     m = e.manifest.pack
-    assert m.intercept == ("openrouter.ai",)
-    assert [(r.provider, r.key_env) for r in m.tool_routes] == [("openrouter",
-                                                                  "OPENROUTER_API_KEY")]
+    assert m.intercept == ("openrouter.ai", "api.openai.com")
+    assert [(r.provider, r.key_env) for r in m.tool_routes] == [
+        ("openrouter", "OPENROUTER_API_KEY"), ("openai", "OPENAI_API_KEY")]
     monkeypatch.setattr(tr, "MODEL", "perplexity/sonar-reasoning-pro")
     up = tr._OpenRouter()
     p, led, token = tr._proxy(tmp_path, monkeypatch, up)
@@ -327,3 +367,84 @@ def test_research_lookup_reaches_openrouter_only_through_the_proxy(tmp_path, mon
     assert body["model"] == "perplexity/sonar-reasoning-pro"
     assert rec["calculated_usd"] > 0
     assert led.outstanding["call-t"] == pytest.approx(rec["calculated_usd"])
+
+
+# Anthropic's document skills, offered from Anthropic Skills' pinned source where it is
+# installed (its companion), never otherwise; a skill's source must be among its companions.
+def test_its_document_skills_are_anthropic_skills_own_where_installed(monkeypatch):
+    from pydantic import ValidationError
+
+    from harness.entries import install
+    from harness.entries.manifest import Pack
+
+    e = registry.get("scientific-writer")
+    other = registry.get("anthropic-skills")
+    real = install.installed
+    monkeypatch.setattr(install, "installed",
+                        lambda x: Path("/nonexistent") if x.id == "anthropic-skills" else real(x))
+    given = dict(packs.skills(e))
+    for n in ("docx", "pdf", "pptx", "xlsx"):
+        assert given[n] == (other.source_dir / "skills" / n).resolve(), n
+    monkeypatch.setattr(install, "installed",
+                        lambda x: None if x.id == "anthropic-skills" else real(x))
+    given = dict(packs.skills(e))
+    assert not {"docx", "pdf", "pptx", "xlsx"} & set(given) and OFFERED <= set(given)
+    with pytest.raises(ValidationError):
+        Pack(hosts=("claude-code",), skills=({"name": "docx", "path": "skills/docx",
+                                              "source": "anthropic-skills"},))
+
+
+def _both_installed() -> bool:
+    from harness.entries import install
+    from tests.entries.test_run_entry import _bwrap_works
+
+    return all(install.installed(registry.get(i)) is not None
+               for i in ("scientific-writer", "anthropic-skills", "claude-code")) \
+        and _bwrap_works()
+
+
+# In its host's real jail: the document skills' Python modules from this pack's own Python,
+# and Anthropic Skills' programs (Node with docx and pptxgenjs, pandoc, LibreOffice) on its
+# PATH; the docx skill's own script (merge_runs.py) runs from Anthropic Skills' source.
+@pytest.mark.skipif(not _both_installed(), reason="Scientific Writer, Anthropic Skills or "
+                    "Claude Code is not installed, or no sandbox")
+def test_its_document_skills_run_with_their_programs_in_its_jail(tmp_path):
+    import socket
+    import subprocess
+
+    from harness.runtime.run_env import subprocess_env
+
+    docx = registry.get("anthropic-skills").source_dir / "skills" / "docx"
+    run, ptmp = tmp_path / "run", tmp_path / "ptmp"
+    ws = run / "ws"
+    ws.mkdir(parents=True)
+    ptmp.mkdir()
+    script = (
+        "set -e\n"
+        "python3 -c 'import pypdf, reportlab, pytesseract, defusedxml, openpyxl, pptx, "
+        "pdfplumber, pypdfium2; print(\"py ok\")'\n"
+        "node -e 'require(\"docx\"); require(\"pptxgenjs\"); console.log(\"node ok\")'\n"
+        "pandoc --version | head -1\n"
+        "command -v soffice >/dev/null && echo soffice ok\n"
+        "node -e 'const d=require(\"docx\");const fs=require(\"fs\");"
+        "d.Packer.toBuffer(new d.Document({sections:[{children:[new d.Paragraph(\"Haskap\")]}]}))"
+        ".then(b=>fs.writeFileSync(\"a.docx\",b))'\n"
+        f"python3 {docx}/scripts/merge_runs.py a.docx -o merged.docx >/dev/null\n"
+        "python3 -c 'import zipfile; assert b\"Haskap\" in zipfile.ZipFile(\"merged.docx\")"
+        ".read(\"word/document.xml\"); print(\"merge ok\")'\n")
+    relay = socket.socket(socket.AF_UNIX)
+    relay.bind(str(ptmp / "relay.sock"))
+    b = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[run])
+    req = {"entry": "claude-code", "pack": "scientific-writer", "proxy_socket": "/tmp/relay.sock",
+           "plan": {"argv": ["/bin/sh", "-c", script],
+                    "env": {"HOME": str(ws), "TMPDIR": str(ws)},
+                    "chdir": str(ws), "ro": [str(docx)], "rw": [str(ws)]}}
+    cmd, env, tok = b.command(req)
+    try:
+        proc = subprocess.run(cmd, env={**subprocess_env(env, harness_tools=False), **tok},
+                              capture_output=True, text=True, timeout=600, check=False)
+    finally:
+        relay.close()
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    for line in ("py ok", "node ok", "pandoc ", "soffice ok", "merge ok"):
+        assert line in proc.stdout, (line, proc.stdout, proc.stderr[-2000:])

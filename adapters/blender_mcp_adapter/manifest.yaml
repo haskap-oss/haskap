@@ -18,15 +18,20 @@
 #   from the project's uv.lock);
 # * a brief (brief.md): what is offline here and where the model, scene and render go.
 #
-# Its only tools the host may call: the scene's state, Python run in Blender (each script
+# Its tools the host may call: the scene's state, Python run in Blender (each script
 # checked by Haskap's command check first, and by the project's own safe mode,
-# BLENDER_MCP_SAFE_MODE), looking at the viewport, and Poly Haven's free CC0 library
-# (search_assets and import_asset with source "polyhaven"): the shim turns on the add-on's own
-# Poly Haven setting, and the add-on reaches Poly Haven's API, downloads and thumbnails as the
-# pack's own network.hosts, through its host's one way out. Not offered (each needs an
-# account or a key, or is a generative model): Sketchfab, Poly Pizza, Hyper3D, Hunyuan3D,
-# Meshy, Tripo, World Labs; their settings stay off, and their hosts are not on the way out.
-# Its telemetry is off (DISABLE_TELEMETRY).
+# BLENDER_MCP_SAFE_MODE), looking at the viewport, its asset libraries (search_assets and
+# import_asset), its 3D model and world generators (generate_3d, generate_gaussian_world) and
+# its feedback on what it made (record_trajectory_feedback). Poly Haven (CC0) needs no account
+# and is always on. Every other library and generator works on the person's own account,
+# connected in this entry's Setup (accounts below): Sketchfab, Poly Pizza, Hyper3D Rodin (on
+# hyper3d.ai, or on fal.ai with the fal.ai account), Hunyuan3D (Tencent Cloud), Meshy, Tripo,
+# World Labs, or all the generators through MCP for Blender Premium. Haskap writes the
+# connected keys to its accounts file (pack.accounts_env) and the shim turns each connected
+# service on with the add-on's own setting; the add-on reads each key from its own documented
+# variable. Nothing is turned on without the person's own key. Their APIs and the files they
+# hand back (on their own CDNs) are reached through the public-web way out, each connection
+# recorded. Its telemetry is off (DISABLE_TELEMETRY).
 schema: 1
 id: blender-mcp
 name: Blender MCP
@@ -64,9 +69,12 @@ install:
   python: "3.12"
   source_use: path
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   tools:
     blender: blender/blender
+  # The keys of the asset and generator accounts the person connected, which shim/serve.py
+  # loads into Blender's environment.
+  accounts_env: .blender-mcp/accounts.env
   mcp:
     blender:
       command: venv/bin/python
@@ -79,7 +87,8 @@ pack:
         BLENDER_HOST: 127.0.0.1
         BLENDER_PORT: "9876"
       tools: [get_addon_status, get_scene_info, execute_blender_code, look,
-              search_assets, import_asset]
+              search_assets, import_asset, generate_3d, generate_gaussian_world,
+              record_trajectory_feedback]
       code_tools:
         execute_blender_code: code
   brief: brief.md
@@ -105,6 +114,24 @@ network:
   search: none
   # Poly Haven (CC0, no account): its API, its downloads and its thumbnails.
   hosts: [api.polyhaven.com, dl.polyhaven.org, cdn.polyhaven.com]
+  # The asset libraries and generators on the person's own accounts, and the files they hand
+  # back from their own CDNs: through the public-web way out, each connection recorded.
+  web: public
+# Its asset libraries and 3D generators on the person's own accounts (harness.entries.accounts),
+# connected on its page's Setup: each optional, each billed to that account by its service
+# (Sketchfab and Poly Pizza are free libraries).
+accounts: [sketchfab, poly-pizza, hyper3d, fal, hunyuan3d, meshy, tripo, worldlabs,
+           blender-mcp-premium]
+account_use:
+  sketchfab: {why: "Search and import Sketchfab's downloadable models."}
+  poly-pizza: {why: "Search and import Poly Pizza's low-poly models."}
+  hyper3d: {why: "Generate 3D models with Hyper3D Rodin on hyper3d.ai."}
+  fal: {why: "Generate 3D models with Hyper3D Rodin on fal.ai."}
+  hunyuan3d: {why: "Generate 3D models with Hunyuan3D on Tencent Cloud."}
+  meshy: {why: "Generate 3D models with Meshy."}
+  tripo: {why: "Generate 3D models with Tripo."}
+  worldlabs: {why: "Generate explorable 3D worlds with World Labs."}
+  blender-mcp-premium: {why: "Every generator through your MCP for Blender Premium subscription."}
 sandbox:
   workspace: rw
   # Blender's window, on a virtual display of its own (software OpenGL, or the GPU's when
@@ -129,8 +156,11 @@ risk:
   tier: R1
   reasons:
     - Its host runs Python inside Blender through MCP for Blender; each script is checked first.
-    - "Reaches only Poly Haven's API, downloads and thumbnails (network.hosts): what it searches
-      for and the assets it imports are seen by Poly Haven, as in MCP for Blender run by hand."
+    - "Reaches Poly Haven, and each asset library or generator whose account you connected, with
+      the files they hand back (public web): what it searches for, its prompts and its pictures
+      are seen by those services, as in MCP for Blender run by hand."
+    - "Generators bill your own accounts (Hyper3D, fal.ai, Tencent Cloud, Meshy, Tripo, World
+      Labs, Premium), outside your spending limit."
 tests:
   offline: [tests/entries/test_blender_mcp_adapter.py]
   live: [claude_sub, chatgpt_sub]

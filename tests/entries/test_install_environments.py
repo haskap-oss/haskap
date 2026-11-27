@@ -4,7 +4,8 @@
 #   a package published only as source is fetched by its sha256 and built into a wheel in a
 #   jail with no network on the pinned Zig (harness.entries.py_source_build), then installed into
 #   the environment, which holds no build tool; an archive whose sha256 differs installs
-#   nothing.
+#   nothing; a web client its package carries (--npm: viser's) built first on the pinned Node,
+#   its packages by npm ci from its own lock, its build offline in the jail.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # No real package index is reached: the local index stand-in serves a tiny wheel, the release
@@ -16,6 +17,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import tarfile
 
@@ -195,6 +197,237 @@ def test_a_builds_file_refuses_what_is_not_a_pinned_archive(tmp_path):
                  + " --env FOO_BUILD=0  # a note\n")
     (a,) = py_source_build.read_builds(f)
     assert a.filename == "a.tar.gz" and a.env == {"FOO_BUILD": "0"}
+
+
+
+# A '+' line under a source archive is a file its setup.py would download, fetched by sha256
+# and unpacked into its source folder before the build; "{install}" is the only placeholder a
+# build's setting may name, filled with the installation being made.
+def test_a_builds_files_extras_and_install_placeholder(tmp_path):
+    h = " --hash=sha256:" + "b" * 64
+    f = tmp_path / "b"
+    f.write_text("https://example.org/a.tar.gz --hash=sha256:" + "a" * 64
+                 + " --env JAVA_HOME={install}/jdk\n+ https://example.org/raylib.zip" + h + "\n")
+    (a,) = py_source_build.read_builds(f)
+    assert [x.filename for x in a.extras] == ["raylib.zip"]
+    assert py_source_build._placed(a, tmp_path) == {"JAVA_HOME": f"{tmp_path}/jdk"}
+    with pytest.raises(py_source_build.BuildError):
+        py_source_build._placed(a, None)
+    for bad in ("+ https://example.org/raylib.zip" + h,
+                "https://example.org/a.tar.gz --hash=sha256:" + "a" * 64
+                + "\n+ https://example.org/raylib.exe" + h,
+                "https://example.org/a.tar.gz --hash=sha256:" + "a" * 64 + " --env X={home}/y"):
+        f.write_text(bad + "\n")
+        with pytest.raises(py_source_build.BuildError):
+            py_source_build.read_builds(f)
+    # The extra lands inside the archive's one source folder.
+    src = tmp_path / "src"
+    src.mkdir()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        info = tarfile.TarInfo("a-1.0/setup.py")
+        info.size = 2
+        t.addfile(info, io.BytesIO(b"#\n"))
+    (src / "a.tar.gz").write_bytes(buf.getvalue())
+    import zipfile
+
+    with zipfile.ZipFile(src / "raylib.zip", "w") as z:
+        z.writestr("raylib-5.5/lib/libraylib.a", b"x")
+    top = py_source_build._with_extras(a, src, tmp_path / "out")
+    assert (top / "setup.py").is_file() and (top / "raylib-5.5/lib/libraylib.a").is_file()
+
+
+def _tgz(path, files: dict[str, bytes], dirs: tuple[str, ...] = ()) -> None:
+    with tarfile.open(path, "w:gz") as t:
+        for d in dirs:
+            info = tarfile.TarInfo(d)
+            info.type = tarfile.DIRTYPE
+            t.addfile(info)
+        for name, data in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(data)
+            t.addfile(info, io.BytesIO(data))
+
+
+# A '+' line's `--to <folder>` unpacks a submodule's archive (its one top folder) at that
+# folder of the source, which may be there empty (CuMesh's third_party/cubvh, then cubvh's own
+# third_party/eigen inside it); `--sub <folder>` builds that folder of an archive (TRELLIS.2's
+# o-voxel), its extras still placed from the top; "{source}" is the unpacked source folder.
+def test_a_submodules_archive_lands_in_its_folder_and_a_subfolder_is_built(tmp_path):
+    h = " --hash=sha256:"
+    f = tmp_path / "b"
+    f.write_text(
+        "https://example.org/repo.tar.gz" + h + "a" * 64 + " --sub pkg --env X={source}/y\n"
+        "+ https://example.org/sub.tar.gz" + h + "b" * 64 + " --to pkg/third_party/sub\n"
+        "+ https://example.org/inner.tar.gz" + h + "c" * 64 + " --to pkg/third_party/sub/deep\n")
+    (a,) = py_source_build.read_builds(f)
+    assert a.sub == "pkg" and [x.to for x in a.extras] == ["pkg/third_party/sub",
+                                                           "pkg/third_party/sub/deep"]
+    src = tmp_path / "src"
+    src.mkdir()
+    _tgz(src / "repo.tar.gz", {"repo-1/pkg/setup.py": b"#\n"},
+         dirs=("repo-1/pkg/third_party/sub",))
+    _tgz(src / "sub.tar.gz", {"sub-abc/x.h": b"x"}, dirs=("sub-abc/deep",))
+    _tgz(src / "inner.tar.gz", {"inner-def/y.h": b"y"})
+    target = py_source_build._with_extras(a, src, tmp_path / "out")
+    assert target.name == "pkg" and (target / "setup.py").is_file()
+    assert (target / "third_party/sub/x.h").read_bytes() == b"x"
+    assert (target / "third_party/sub/deep/y.h").read_bytes() == b"y"
+    assert py_source_build._placed(a, None, target) == {"X": f"{target}/y"}
+    with pytest.raises(py_source_build.BuildError):
+        py_source_build._placed(a, None)
+    for bad in (" --to ../out", " --to /abs"):
+        f.write_text("https://example.org/repo.tar.gz" + h + "a" * 64 + "\n"
+                     "+ https://example.org/sub.tar.gz" + h + "b" * 64 + bad + "\n")
+        with pytest.raises(py_source_build.BuildError):
+            py_source_build.read_builds(f)
+
+
+# `--npm <folder> [--legacy-peer-deps] --npx <command...>` last on a source archive's line
+# names a web client its package carries built (viser's src/viser/client): the folder, its npm
+# ci flag and the command; refused for a folder outside the package, a wheel, or without its
+# command; a '+' line under it keeps them; a builds file with one has the pinned Node among
+# its build tools.
+def test_a_builds_line_names_a_web_client_built_first(tmp_path):
+    h = " --hash=sha256:" + "a" * 64
+    f = tmp_path / "b"
+    f.write_text("https://example.org/v.tar.gz" + h + " --env X_BUILD=1 --npm src/v/client "
+                 "--legacy-peer-deps --npx vite build --base ./ --outDir build\n"
+                 "+ https://example.org/e.tar.gz --hash=sha256:" + "b" * 64 + " --to third\n")
+    (a,) = py_source_build.read_builds(f)
+    assert a.npm == "src/v/client" and a.npm_legacy_peer_deps and a.env == {"X_BUILD": "1"}
+    assert a.npx == ("vite", "build", "--base", "./", "--outDir", "build")
+    assert a.unpacked and [x.filename for x in a.extras] == ["e.tar.gz"]
+    assert py_source_build.uses_node(f)
+    f.write_text("https://example.org/v.tar.gz" + h + " --npm web --npx node b.mjs\n")
+    (a,) = py_source_build.read_builds(f)
+    assert a.npm == "web" and not a.npm_legacy_peer_deps and a.npx == ("node", "b.mjs")
+    for bad in (" --npm ../web --npx node b.mjs", " --npm /web --npx node b.mjs",
+                " --npm web", " --npx node b.mjs", " --npm web --npx 'node b.mjs'",
+                " --npm web --npx node b.mjs; curl x"):
+        f.write_text("https://example.org/v.tar.gz" + h + bad + "\n")
+        with pytest.raises(py_source_build.BuildError):
+            py_source_build.read_builds(f)
+    f.write_text("https://example.org/w.whl" + h + " --npm web --npx node b.mjs\n")
+    with pytest.raises(py_source_build.BuildError):
+        py_source_build.read_builds(f)
+    f.write_text("https://example.org/v.tar.gz" + h + "\n")
+    assert not py_source_build.uses_node(f) and not py_source_build.read_builds(f)[0].unpacked
+
+
+# Returns: The pinned Node's home where ./setup.sh installed it, or None.
+def _pinned_node_home(monkeypatch):
+    from tests.support.claude_fixture import _ROOT
+
+    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(_ROOT))
+    found = toolchains.node()
+    monkeypatch.delenv("HASKAP_TOOLCHAINS")
+    return found["home"] if found else None
+
+
+BUILD_MJS = b"""import fs from "node:fs";
+import net from "node:net";
+let done = false;
+const s = net.connect({host: "1.1.1.1", port: 53, timeout: 2000});
+const end = (net) => {
+  if (done) return;
+  done = true;
+  s.destroy();
+  fs.mkdirSync("build", {recursive: true});
+  fs.mkdirSync("node_modules/tool", {recursive: true});
+  fs.writeFileSync("build/index.html", `net=${net} node=${process.version}`);
+};
+s.on("connect", () => end("yes"));
+s.on("error", () => end("no"));
+s.on("timeout", () => end("no"));
+"""
+
+
+# The web client is built in the package's unpacked copy before the package: npm ci from its
+# own lock (given --legacy-peer-deps when named), then its command by `npm exec` on the pinned
+# Node in a jail with no network; its node_modules removed; a command that fails is refused.
+@pytest.mark.skipif(shutil.which("bwrap") is None, reason="bubblewrap is not installed")
+def test_a_web_client_is_built_offline_in_the_jail_on_the_pinned_node(tmp_path, monkeypatch):
+    from harness.runtime import sandbox, toolchain_install
+
+    node = _pinned_node_home(monkeypatch)
+    if node is None:
+        pytest.skip("needs the pinned Node (./setup.sh installs it)")
+    build = tmp_path / "build"
+    client = build / "src" / "pkg" / "web"
+    client.mkdir(parents=True)
+    (client / "package.json").write_text('{"name": "web", "version": "1.0.0", "private": true}')
+    (client / "package-lock.json").write_text(json.dumps(
+        {"name": "web", "version": "1.0.0", "lockfileVersion": 3, "requires": True,
+         "packages": {"": {"name": "web", "version": "1.0.0"}}}))
+    (client / "build.mjs").write_bytes(BUILD_MJS)
+    calls: list[dict] = []
+    real = toolchain_install.npm_ci
+    monkeypatch.setattr(toolchain_install, "npm_ci",
+                        lambda *a, **k: calls.append(k) or real(*a, **k))
+    f = tmp_path / "b"
+    f.write_text("https://example.org/pkg.tar.gz --hash=sha256:" + "a" * 64
+                 + " --npm web --legacy-peer-deps --npx node build.mjs\n")
+    (a,) = py_source_build.read_builds(f)
+
+    def jail():
+        binds = sandbox.Binds()
+        binds.add_ro(node)
+        binds.writable.append(build)
+        private = build / "jail-tmp"
+        private.mkdir(exist_ok=True)
+        return binds, private
+
+    py_source_build._web_client(a, build / "src" / "pkg", build, node, *jail())
+    assert calls == [{"optional": True, "legacy_peer_deps": True}]
+    made = (client / "build" / "index.html").read_text()
+    assert made.startswith("net=no node=v") and not (client / "node_modules").exists()
+    broken = py_source_build.Archive(a.url, a.sha256, npm="web", npx=("node", "missing.mjs"))
+    with pytest.raises(py_source_build.BuildError, match="web client"):
+        py_source_build._web_client(broken, build / "src" / "pkg", build, node, *jail())
+    (client / "package-lock.json").unlink()
+    with pytest.raises(py_source_build.BuildError, match="no web client"):
+        py_source_build._web_client(a, build / "src" / "pkg", build, node, *jail())
+
+
+# A script uv's relocatable launcher breaks (a docstring, then `from __future__`) is given a
+# launcher that runs its own text, unchanged, as __main__; every other script is left alone.
+def test_a_script_with_a_future_import_after_its_docstring_still_runs(tmp_path):
+    import sys
+
+    env = tmp_path / "env"
+    (env / "bin").mkdir(parents=True)
+    os.symlink(sys.executable, env / "bin" / "python")
+    head = install.UV_TRAMPOLINE + 'exec\' "$(dirname -- "$(realpath -- "$0")")"/\'python\' "$0" "$@"\n\' \'\'\'\n'
+    broken = head + '"""Its tool."""\nfrom __future__ import annotations\nimport sys\nprint("ran", sys.argv[1:], __name__)\n'
+    fine = head + 'print("fine")\n'
+    (env / "bin" / "tool").write_text(broken)
+    (env / "bin" / "other").write_text(fine)
+    for n in ("tool", "other"):
+        (env / "bin" / n).chmod(0o755)
+    install._future_safe_scripts(env)
+    assert (env / "bin" / "other").read_text() == fine
+    text = (env / "bin" / "tool").read_text()
+    assert text.endswith(broken.split("\n\' \'\'\'\n", 1)[1])
+    out = subprocess.run([str(env / "bin" / "tool"), "x"], capture_output=True, text=True)
+    assert out.stdout.strip() == "ran ['x'] __main__", out.stderr
+
+
+# A release's tar.bz2 download (bcftools' release archive) is unpacked as its tar.gz ones are.
+def test_a_tar_bz2_download_is_unpacked(tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:bz2") as t:
+        info = tarfile.TarInfo("bcftools-1.24/configure")
+        info.size = 3
+        t.addfile(info, io.BytesIO(b"#!\n"))
+    got = tmp_path / "got"
+    got.write_bytes(buf.getvalue())
+    d = manifest.Download(url="https://example.org/b.tar.bz2", sha256="c" * 64,
+                          unpack="tar.bz2", to="src", strip=1)
+    work = tmp_path / "work"
+    work.mkdir()
+    install._place(d, got, work)
+    assert (work / "src" / "configure").read_bytes() == b"#!\n"
 
 
 WHEEL_URL = "https://vendor.example/sdk.whl#vendorsdk-2.0-py3-none-any.whl"

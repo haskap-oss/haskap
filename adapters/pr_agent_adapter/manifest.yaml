@@ -1,22 +1,32 @@
 # adapters/pr_agent_adapter/manifest.yaml
 # Purpose: pr-agent ("Review this change"; "Describe this change"): The-PR-Agent/pr-agent,
 #   unmodified at its v0.50.0 release in catalog_upstream/pr-agent, run in its documented plain-diff
-#   mode on the run's change, offline from any code host.
+#   mode on the run's change, and its update_changelog, add_docs and generate_labels tools on
+#   its local git provider (the working copy's branch against its base), offline from any code
+#   host; and its GitHub mode (the github entry point): its own CLI on the person's GitHub pull
+#   request or issue on their GitHub account, each thing it would post shown to them first and
+#   sent only on their yes.
 # Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.run,
 #   adapters/pr_agent_adapter/runner.py, tests/entries/test_pr_agent_adapter.py.
 #
 # Licence: MIT at this release (its LICENSE changed from AGPL-3.0 to Apache-2.0 on 2026-05-20,
 # then to MIT on 2026-07-09); every dependency its lock installs is checked to be open source
 # (tests/entries/test_pr_agent_adapter.py). It calls its model through LiteLLM at Haskap's
-# proxy, runs no command of its own, and never posts to a code host: its plain-diff mode
-# writes its result to files, which Haskap publishes when the person asks.
+# proxy and runs no command of its own. Its plain-diff mode and its local git provider never
+# reach a code host: they write their result to files, which Haskap publishes when the person
+# asks. Its GitHub mode reaches api.github.com alone, or the person's GitHub Enterprise Server
+# (and the services of the accounts its tools use: their Jira Cloud site, Linear and Asana for
+# its ticket context; Pinecone or their Qdrant for its similar_issue index) and posts nothing
+# without the person's yes to that very post, its progress comments included
+# (shim/haskap_pr_agent_github.py).
 schema: 1
 id: pr-agent
 name: pr-agent
 summary: >-
-  Reviews a change or writes its description, as PR-Agent does for a pull request, but on the
-  change in your working copy (or a diff you give) and with nothing posted: a review with
-  its findings, or a title and description, written as files.
+  Reviews a change or writes its description, as PR-Agent does for a pull request, on the
+  change in your working copy (or a diff you give) with nothing posted: a review with its
+  findings, or a title and description, written as files. On your GitHub pull request or
+  issue it posts only what you say yes to.
 outcome: Review this change
 kind: own-client
 shelf: quality
@@ -31,8 +41,10 @@ upstream:
 source:
   path: catalog_upstream/pr-agent
 install:
-  # Its own uv.lock, exported unchanged (requirements.lock says how): 97 wheels on Haskap's
-  # Python 3.12. pr-agent itself runs from its pinned source.
+  # Its own uv.lock, exported unchanged (requirements.lock says how), with its github and
+  # bitbucket extras (PyGithub; atlassian-python-api, its Jira client) and its similar-issue
+  # group (LanceDB and the other vector databases it names): 123 wheels on Haskap's Python
+  # 3.12. pr-agent itself runs from its pinned source.
   method: pip-venv
   lockfile: requirements.lock
   python: "3.12"
@@ -49,6 +61,9 @@ entry_points:
       - {name: task, kind: task, required: false}
       # The change as a diff file (or a folder of .diff/.patch files).
       - {name: diff, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: diff
     outputs:
       - {name: report, kind: report, glob: review.md}
       - {name: review, kind: data, glob: review.json, required: false}
@@ -61,6 +76,9 @@ entry_points:
     inputs:
       - {name: task, kind: task, required: false}
       - {name: diff, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: diff
     outputs:
       - {name: description, kind: document, glob: description.md}
       - {name: details, kind: data, glob: description.json, required: false}
@@ -73,6 +91,9 @@ entry_points:
     inputs:
       - {name: task, kind: task, required: false}
       - {name: diff, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: diff
     outputs:
       - {name: report, kind: report, glob: improvements.md}
       - {name: suggestions, kind: data, glob: improvements.json, required: false}
@@ -84,8 +105,81 @@ entry_points:
       # The question.
       - {name: task, kind: task}
       - {name: diff, kind: files, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
+    library_as: diff
     outputs:
       - {name: answer, kind: report, glob: answer.md}
+    timeout_s: 1800
+  # Its tools that its plain-diff mode does not run: on its local git provider, the working
+  # copy's branch (committed) against its base (base: <branch>, else main or master), as its
+  # LocalGitProvider compares them, each writing to the outputs folder, nothing pushed.
+  - id: changelog
+    summary: >-
+      Writes the changelog entry for the working copy's branch against its base with
+      pr-agent's own update_changelog, as Markdown (nothing committed).
+    argv: [python, -I, shim/haskap_pr_agent.py, changelog]
+    inputs:
+      # Optional: "base: main", "pr-agent: --pr_update_changelog.add_pr_link=false", and what
+      # to keep in mind (its extra_instructions).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: changelog, kind: document, glob: changelog.md}
+    timeout_s: 1800
+  - id: docs
+    summary: >-
+      Writes documentation for the code the working copy's branch changes against its base
+      with pr-agent's own add_docs: each a docstring or comment suggested where it goes.
+    argv: [python, -I, shim/haskap_pr_agent.py, docs]
+    inputs:
+      # Optional: "base: main", "pr-agent: --pr_add_docs.docs_style=Google Style", and what to
+      # keep in mind (its extra_instructions).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: report, kind: report, glob: docs.md}
+    timeout_s: 1800
+  - id: labels
+    summary: >-
+      Suggests labels for the working copy's branch against its base with pr-agent's own
+      generate_labels (its own labels, or the custom ones the repository's .pr_agent.toml
+      gives).
+    argv: [python, -I, shim/haskap_pr_agent.py, labels]
+    inputs:
+      # Optional: "base: main" and what to keep in mind (its pr_description
+      # extra_instructions).
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: labels, kind: document, glob: labels.md}
+    timeout_s: 1800
+  # Its GitHub mode, as its CLI runs it: on a pull request (its review, describe, improve,
+  # ask, ask_line, update_changelog, add_docs, generate_labels, config and help) or an issue
+  # (similar_issue, on the repository's GitHub issues), on the person's GitHub account or
+  # their GitHub Enterprise Server. Each write to GitHub waits for their yes to exactly what it
+  # posts (Haskap's ask tool), its progress comments too (on, as upstream has them).
+  - id: github
+    summary: >-
+      Runs pr-agent on your GitHub pull request or issue as its own CLI does (pr-agent
+      --pr_url <url> review, describe, improve, ask, update_changelog...; --issue_url <url>
+      similar_issue), on your GitHub account: each comment, description, label or
+      suggestion it would post is shown to you first and goes out only when you say yes.
+    argv: [python, -I, shim/haskap_pr_agent_github.py]
+    inputs:
+      # "command: --pr_url=https://github.com/<owner>/<repo>/pull/<n> review" (or
+      # --issue_url=<issue> similar_issue, its own arguments after the command; a pull
+      # request or issue on the person's GitHub Enterprise Server by its own URL);
+      # optional: "pr-agent: --pr_reviewer.num_max_findings=3", "post: no" for a dry run
+      # that posts nothing, "pr-agent: --config.publish_output_progress=false" for no
+      # progress comments, similar_issue's index on Pinecone or Qdrant
+      # ("--pr_similar_issue.vectordb=pinecone", or a "qdrant: server" or "qdrant:
+      # https://<cluster>" line), and what to keep in mind (its extra_instructions, or ask's
+      # question).
+      - {name: task, kind: task}
+    outputs:
+      # What it posted, and what it would have posted where it did not, each in full.
+      - {name: report, kind: report, glob: github.md}
+      - {name: posts, kind: data, glob: github.json}
+      # Its own --json-output, for review, improve and describe.
+      - {name: result, kind: data, glob: result.json, required: false}
     timeout_s: 1800
 models:
   protocol: litellm
@@ -102,9 +196,41 @@ models:
 network:
   models: proxy-only
   search: none
+  # Its GitHub mode alone, on the person's own account: api.github.com (and their Jira Cloud
+  # site, <site>.atlassian.net or Atlassian's API gateway for a scoped token, when they
+  # connected their Jira account; api.linear.app and app.asana.com for its Linear and Asana
+  # ticket context, when they connected those accounts; for similar_issue on Pinecone,
+  # api.pinecone.io and their index's own host; on a Qdrant Cloud cluster, the cluster a
+  # "qdrant:" line names), through Haskap's way out on 443 and recorded (LaunchPlan.hosts);
+  # its other entry points reach nothing but Haskap's proxy.
+  input_hosts: true
+  # The person's own servers, at the address each account gives, through the same way out,
+  # each connection recorded: their GitHub Enterprise Server (its host on 443, or the port
+  # its account names; a server on their own CA trusted by its HTTP clients when the account
+  # gives that CA's certificate, shim/haskap_pr_agent_github.py install_ca) and their Qdrant
+  # server (the port its address names; on this computer's loopback, listened for in the jail).
+  account_ports:
+    GH_HOST: [443]
+    QDRANT_SERVER_URL: [6333]
+  # Its similar_issue tool's embeddings (its OpenAI client's text-embedding-ada-002), through
+  # Haskap's proxy (harness.runtime.embeddings).
+  embeddings: true
+accounts: [github, github-enterprise, jira, linear, asana, pinecone, qdrant, qdrant-server]
+account_use:
+  github: {why: "Run pr-agent on your pull requests and issues and, after you say yes to each, post its review, description, labels or suggestions on your token."}
+  github-enterprise: {why: "Run it the same way on the pull requests and issues of your own GitHub Enterprise Server."}
+  jira: {why: "Give pr-agent the Jira Cloud tickets your pull request names, as its ticket context."}
+  linear: {why: "Give pr-agent the Linear issues your pull request links, as its ticket context."}
+  asana: {why: "Give pr-agent the Asana tasks your pull request links, as its ticket context."}
+  pinecone: {why: "Keep similar_issue's index of your repository's issues in your Pinecone project (--pr_similar_issue.vectordb=pinecone)."}
+  qdrant: {why: "Your Qdrant Cloud cluster's API key, for similar_issue's index there (a qdrant: https://<cluster> line)."}
+  qdrant-server: {why: "Keep similar_issue's index in your own Qdrant server (a qdrant: server line)."}
 sandbox:
   # It reads the working copy; it changes nothing in it.
   workspace: ro
+  # Its similar_issue tool's LanceDB index of a repository's issues, kept across runs
+  # (harness.entries.homes), as upstream keeps it in ./lancedb.
+  home: true
 compute:
   local: true
   machine: true
@@ -120,9 +246,10 @@ controls:
   approval: settings-mode
   credit: graph-node
 risk:
-  tier: R0
+  tier: R1
   reasons:
-    - Reads the change and the working copy read-only and writes only its result files; its model's answers are text it never runs; it reaches only Haskap's proxy and posts nothing.
+    - Reads the change and the working copy read-only and writes only its result files; its model's answers are text it never runs.
+    - "With your GitHub account (or GitHub Enterprise Server) connected, its GitHub mode posts to your pull requests and issues (comments, the title and description, labels, inline suggestions, a changelog commit, its progress comments), each only after you say yes to exactly what it posts; it reaches only that GitHub (and the Jira, Linear, Asana, Pinecone or Qdrant accounts you connected for it) besides Haskap's proxy."
 tests:
   offline: [tests/entries/test_pr_agent_adapter.py]
   live: [claude_sub, chatgpt_sub]

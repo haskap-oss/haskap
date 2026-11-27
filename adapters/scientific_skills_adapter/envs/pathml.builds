@@ -1,0 +1,7 @@
+# adapters/scientific_skills_adapter/envs/pathml.builds
+# Purpose: The archives pathml's environment builds from source, each PyPI's archive by its sha256, in the install's jail with no network on the pinned Zig (harness.entries.py_source_build); their build requirements in pathml-build.lock:
+#   * openslide-python 1.3.1: PathML's OpenSlide reader (its C helper; OpenSlide itself is the openslide-bin wheel's, preloaded);
+#   * python-javabridge 4.0.4: PathML's Java bridge to Bio-Formats, which PyPI publishes only as source: compiled with javac and the JNI headers of the installation's pinned JDK (JAVA_HOME={install}/jdk, its bin/ on the build's PATH: build_path), linked to its libjvm.so by a path relative to the module itself ($ORIGIN, six folders up to the installation's jdk/), so it loads wherever the installation is.
+# Used by: adapters/scientific_skills_adapter/manifest.yaml (install.environments pathml).
+https://files.pythonhosted.org/packages/47/38/7e53d8bd64724ecceb2cebaa37d67df1a4c4bb9b00d04e9f82b2c8d3ce55/openslide-python-1.3.1.tar.gz --hash=sha256:0909c6257cd8decfbbd0082e8c0cd94bbe3a89ad31e142cfa9accc8bb959294e
+https://files.pythonhosted.org/packages/5b/e2/3bf9afe20d16ea603c67de9d1af1be2eafeaf15c9c11e65770fd17ccd28e/python_javabridge-4.0.4.tar.gz --hash=sha256:6a8232615bfa4cc472c7115ef52626febef9b1212a53505e79ccbef3e6d9afe0 --env JAVA_HOME={install}/jdk --env LDFLAGS=-Wl,-rpath,$ORIGIN/../../../../../../jdk/lib/server

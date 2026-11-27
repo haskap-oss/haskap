@@ -1,0 +1,6 @@
+# adapters/scientific_skills_adapter/envs/mageck-build.in
+# Purpose: The build requirements of mageck.builds (references/runtime.md's setuptools 69.5.1, and wheel, which that setuptools builds a wheel with), installed only into the copy of the environment its builds run in.
+#   Compiled: uv pip compile ... -c mageck.lock mageck-build.in -o mageck-build.lock
+# Used by: maintainers, when a pin moves.
+setuptools==69.5.1
+wheel

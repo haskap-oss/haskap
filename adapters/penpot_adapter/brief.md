@@ -22,10 +22,11 @@ browser. You design in that open file through Penpot's own MCP server, whose too
 * `export_shape`: a board (or the page, or a shape) as a PNG for you to look at, or as SVG
   text. Use it to check your work as you go.
 
-There is no other way into this Penpot: no account or key to set up, nothing to install, and
-no web. Fonts: Penpot's own Source Sans Pro (`sourcesanspro`, weights 200 to 900, with
-italics) is the font it has; its Google Fonts catalogue needs the internet and is off here, so
-do not ask for another font family. Pictures: Penpot cannot fetch one from a web address here;
+There is no other way into this Penpot: no account or key to set up and nothing to install.
+Fonts: Penpot's own Source Sans Pro (`sourcesanspro`, weights 200 to 900, with italics), and
+every family of its Google Fonts catalogue, which Penpot loads as it does anywhere (its fonts
+reach Google Fonts through the run's way out, each connection recorded). Its dashboard's
+templates load too. Pictures: Penpot cannot fetch one from any other web address here;
 to use a picture from the working copy, read its bytes and pass them to
 `penpot.uploadMediaData(name, bytes, mimeType)` in `execute_code`, then use it as an image
 fill. Penpot's MCP server and plugin source, with its own instructions, are in

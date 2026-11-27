@@ -5,14 +5,27 @@
 #   pyproject.toml declares them, at the versions its own uv.lock pins (constraints.txt); and
 #   its models-local extra (PyTorch on the CPU, its layout and table models' code), with
 #   pandas for its command-line Tesseract OCR, and convert-core (its standard pipeline's
-#   geometry). Never a GPU build nor another OCR engine.
-#   Compiled with:
-#   uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#   geometry); and its feat-chunking (HybridChunker, HierarchicalChunker), feat-ocr-tesserocr,
+#   feat-ocr-rapidocr-onnx and feat-ocr-easyocr extras (its other OCR engines) and its
+#   format-audio extra (its ASR pipeline: OpenAI Whisper, built from source at install,
+#   source-builds.txt, numba, and whisper-s2t-reborn, its WhisperS2T backend on CTranslate2),
+#   as its pyproject.toml declares them; its feat-asr-transformers extra (Transformers ASR models: torchaudio, as the
+#   PyTorch project's CPU-only build) and its format-video extra (speaker diarization:
+#   Resemblyzer, soundfile, scikit-learn, librosa; webrtcvad, published only as source, built
+#   at install, source-builds.txt); and its models-remote extra (tritonclient's gRPC client,
+#   for KServe v2 OCR on the person's own inference server). Never a GPU build.
+#   Compiled for each platform it runs on, PLATFORM x86_64-manylinux_2_28 and
+#   aarch64-manylinux_2_28 in turn, with:
+#   uv pip compile --python-version 3.12 --python-platform PLATFORM \
 #     --only-binary :all: --generate-hashes --no-header -c constraints.txt \
-#     --exclude-newer 2026-11-01 --exclude-newer-package <each package constraints.txt
-#     pins>=2026-11-15 requirements.in -o requirements.lock
+#     --overrides overrides.txt --exclude-newer 2026-11-01 --exclude-newer-package <each package constraints.txt
+#     pins>=2026-11-15 requirements.in -o PLATFORM.lock
 #   so what models-local adds is at least two weeks older than the pin, and the rest is as
-#   the project's own lockfile pins it.
+#   the project's own lockfile pins it (for that platform: its setuptools is 81.0.0 on
+#   x86-64, 84.2.1 on arm64); then merged into one (Linux x86-64's lock exactly, the rest
+#   each with its platform's marker):
+#   python scripts/merge_locks.py -o requirements.lock linux-x64=x86_64-manylinux_2_28.lock \
+#     linux-arm64=aarch64-manylinux_2_28.lock
 # Used by: maintainers, when the pin moves. The source itself is built from oss/docling
 #   (source_use: package) with hatchling, its build backend, from this lockfile.
 #
@@ -46,9 +59,11 @@ marko>=2.1.2,<3.0.0
 #
 # models-local (its layout and table models, run on the CPU), exactly as its pyproject.toml
 # declares them; PyTorch and torchvision as the PyTorch project's own CPU-only builds, named
-# by their download address (no CUDA libraries):
-torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
-torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl
+# by their download address (no CUDA libraries), for x86-64 and for arm64:
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torch @ https://download-r2.pytorch.org/whl/cpu/torch-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torchvision @ https://download-r2.pytorch.org/whl/cpu/torchvision-0.24.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
 # Its table model needs OpenCV (docling-ibm-models' own extra, the headless build).
 docling-ibm-models[opencv-python-headless]>=4.0.2,<5
 accelerate>=1.0.0,<2
@@ -65,3 +80,47 @@ numpy>=1.24.0,<3.0.0
 pillow>=10.0.0,<14.0.0
 rtree>=1.3.0,<2.0.0
 scipy>=1.9.0,<2.0.0
+#
+# feat-chunking (its chunkers: HybridChunker's tokenizer is transformers'):
+docling-core[chunking]>=2.106.0,<3.0.0
+#
+# feat-ocr-tesserocr (Tesseract through its Python bindings; the wheel carries libtesseract,
+# its language data the pinned tessdata_fast files):
+tesserocr>=2.7.1,<3.0.0
+#
+# feat-ocr-rapidocr-onnx (RapidOCR on ONNX Runtime, its default backend):
+rapidocr>=3.9.1,<4.0.0
+onnxruntime>=1.7.0,<2.0.0
+#
+# feat-ocr-easyocr:
+easyocr>=1.7,<2.0
+scikit-image>=0.19
+#
+# format-audio on Linux: openai-whisper (published only as source: built at install,
+# source-builds.txt; overrides.txt keeps it out of this lock, so its own dependencies are
+# named here: more-itertools, numba, tiktoken; numpy, torch and tqdm are above; its triton
+# is for NVIDIA GPUs only and is left out), numba, and whisper-s2t-reborn (its WhisperS2T
+# backend: CTranslate2, whose wheel for x86-64 carries Intel's oneMKL, and PyAV), on Linux:
+numba>=0.63.0
+more-itertools
+tiktoken
+whisper-s2t-reborn>=1.8.0,<2.0.0
+#
+# feat-asr-transformers (its Transformers ASR backend: Whisper, Granite Speech, Nemotron and
+# Parakeet checkpoints; transformers is above), torchaudio as the PyTorch project's own
+# CPU-only build matching torch, for x86-64 and for arm64:
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.9.0%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl ; sys_platform == "linux" and platform_machine == "x86_64"
+torchaudio @ https://download-r2.pytorch.org/whl/cpu/torchaudio-2.9.0-cp312-cp312-manylinux_2_28_aarch64.whl ; sys_platform == "linux" and platform_machine == "aarch64"
+#
+# format-video (its video pipeline's speaker diarization), as its pyproject.toml declares it;
+# Resemblyzer's webrtcvad is published only as source (built at install, source-builds.txt;
+# overrides.txt keeps it out of this lock) and its "typing" is the standard library's on
+# Python 3.12 (overrides.txt):
+resemblyzer>=0.1.4,<0.2.0
+soundfile>=0.12.1,<1.0.0
+scikit-learn>=1.3.0,<2.0.0
+librosa>=0.10.0,<2.0.0
+#
+# models-remote (its KServe v2 engines' gRPC transport, as its pyproject.toml declares it; its
+# HTTP transport is requests, above): for its KServe v2 OCR on the person's own server.
+tritonclient[grpc]>=2.65.0,<3.0.0

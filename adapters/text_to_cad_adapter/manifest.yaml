@@ -57,7 +57,7 @@ install:
   # code, and the pinned source is what they are checked against.
   source_use: path
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills:
     # Its model scripts run in its CAD server, and each command its host runs is checked.
     - {name: cad, path: skills/cad, risk: R1}

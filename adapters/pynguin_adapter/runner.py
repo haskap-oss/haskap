@@ -10,7 +10,12 @@
 #   task's "seconds: N", from 5 to 600). Its model-assisted mode (entry point
 #   generate-with-model): its OpenAI client at Haskap's proxy with the grant token
 #   (model_env, the manifest's models.env) and the run's model named to the shim
-#   (HASKAP_PYNGUIN_MODEL), which turns on Pynguin's own model options.
+#   (HASKAP_PYNGUIN_MODEL), which turns on Pynguin's own model options. The project's own
+#   dependencies (what it declares, or its lockfile's pins) are installed for Pynguin's Python
+#   first (adapters/_shared/project_deps.py: confined, registries only, kept in its home), so
+#   the modules it imports find them. A task's "pynguin:" lines give its other options
+#   (--algorithm MOSA, --assertion-generation, --create-coverage-report True,
+#   --type-inference-strategy...), except what Haskap sets for the run.
 # Used by: harness.entries.run (loaded from this file as RUNNER).
 
 from __future__ import annotations
@@ -19,7 +24,7 @@ import json
 import re
 from pathlib import Path
 
-from adapters._shared import model_env, source_metadata
+from adapters._shared import model_env, project_deps, scanner, source_metadata
 from adapters._shared.project_copy import copy_project
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -29,6 +34,12 @@ SECONDS = 60
 # The entry point whose search the run's model assists.
 WITH_MODEL = "generate-with-model"
 NOT_CODE = {"tests", "test", "docs", "build", "dist", "scripts", "examples"}
+# Its options a "pynguin:" line may not give: what Haskap sets for the run (the project, the
+# module, where its tests and reports go, the model and its key and address).
+REFUSED = ("--project-path", "--project_path", "--module-name", "--module_name",
+           "--output-path", "--output_path", "--report-dir", "--report_dir", "--model_name",
+           "--model-name", "--api_key", "--api-key", "--llm_url", "--llm-url",
+           "--log-file", "--log_file", "--no-rich", "--no_rich")
 
 
 # Returns: The modules the task names ("module: pkg.mod"), else those of the project's own
@@ -75,6 +86,12 @@ class _Runner:
         if not names:
             raise ValueError("it found no Python module to write tests for")
         python = ctx.install_dir / "venv" / "bin" / "python"
+        options = scanner.task_options(ctx, "pynguin", REFUSED)
+        # The project's own dependencies, for Pynguin's Python (its modules import them).
+        deps = project_deps.install(ctx, python, project)
+        if deps.note:
+            (ctx.outputs_dir / "project-deps.txt").write_text(deps.note + "\n",
+                                                               encoding="utf-8")
         meta = source_metadata.dist_info(ctx.scratch, "pynguin", ctx.entry.manifest.upstream.tag)
         code = project / "src" if (project / "src").is_dir() else project
         home = ctx.scratch / "home"
@@ -83,7 +100,9 @@ class _Runner:
                "NO_COLOR": "1", "TERM": "dumb", "PYTHONDONTWRITEBYTECODE": "1",
                "PYTHONPATH": ":".join([str(SHIM), str(ctx.entry.source_dir / "src"),
                                        str(meta), str(code)]),
-               "PATH": f"{python.parent}:/usr/bin:/bin", "PYNGUIN_DANGER_AWARE": "1"}
+               "PATH": f"{python.parent}:/usr/bin:/bin", "PYNGUIN_DANGER_AWARE": "1",
+               "HASKAP_PYNGUIN_OPTIONS": json.dumps(options)}
+        env.update(project_deps.env(deps, env["PYTHONPATH"]))
         if ctx.entry_point.id == WITH_MODEL:
             if not ctx.proxy_token:
                 raise ValueError("its model-assisted mode needs the run's model")
@@ -96,7 +115,7 @@ class _Runner:
                 str(ctx.outputs_dir), str(seconds(ctx)), *names]
         return LaunchPlan(argv=tuple(argv), env=env, chdir=project,
                           ro=(ctx.install_dir, ctx.entry.source_dir, SHIM,
-                              *((root,) if root else ())),
+                              *((root,) if root else ()), *project_deps.ro(deps)),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch))
 
     def interpret(self, ctx, returncode, outputs, problems):

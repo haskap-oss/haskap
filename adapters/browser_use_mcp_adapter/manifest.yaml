@@ -1,0 +1,234 @@
+# adapters/browser_use_mcp_adapter/manifest.yaml
+# Purpose: Browser Use MCP ("Use a website with my coding agent"): browser-use 1.0.5's own MCP
+#   server (`browser-use --cli-mcp`, browser_use/mcp/cli_mcp.py, stdio), unmodified, given to
+#   a host agent (Claude Code, Codex or OpenCode) as a skill pack. Its browser is Haskap's
+#   pinned relay browser in a jail of its own, reached only through Haskap's browser relay
+#   (harness.runtime.browser_relay): every page its tools open is checked, counted and
+#   recorded, and a login, payment or purchase waits for the person. It calls no model; the
+#   host's model decides what to do on the page.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run and harness.entries.broker (its browser: sandbox.needs, browser_for),
+#   adapters/claude_code_adapter/runner.py, adapters/codex_adapter/runner.py and
+#   adapters/opencode_adapter/runner.py (its MCP server),
+#   tests/entries/test_browser_use_mcp_adapter.py.
+#
+# The browser-use entry runs browser-use's own agent and CLI (own-client); this pack is the
+# same pinned browser-use's MCP server for an agent, which Haskap gives a host only through a
+# skill pack's pack.mcp. Both are pinned to the same commit and run in the same hash-locked
+# environment (requirements.lock, a copy of the browser-use entry's). An entry keeps its source
+# in catalog_upstream/<its id>, so this pack's is its own copy of the commit's part the server
+# runs from (browser_use/, its pyproject.toml, README and licence: scripts/upstream_import.py
+# --keep), byte for byte the browser-use entry's.
+#
+# Its server (shim/haskap_browser_use_mcp.py, a copy of the browser-use entry's) sets the
+# server's own setting for a browser at a DevTools address (BU_CDP_URL) to the relay's
+# (HASKAP_BROWSER_CDP, which the broker gives its host's jail for this pack's browser), with
+# its telemetry and update check off. Of its four tools the host is given:
+# * browser_exec {code}: Python run in its persistent browser session, browser-harness's
+#   helpers pre-imported (new_tab, goto_url, wait_for_load, js, click, type...); each call's
+#   code is checked by Haskap's command check first, as the Python it is (code_tools);
+# * browser_screenshot: the page as a PNG.
+# With the person's Browser Use Cloud account connected (browser-use-cloud, its API key, given
+# to its host's jail under BROWSER_USE_API_KEY, the variable it reads first):
+# * browser_login: its own sign-in, which with that key says it is signed in and reaches
+#   nothing (pack.mcp by_account);
+# * its cloud browsers (start_remote_daemon() in browser_exec, as its own instructions say):
+#   created by Browser Use Cloud's API (api.browser-use.com) and driven at the DevTools address
+#   each is given when it starts (<its id>.cdpN.browser-use.com), both through its host's one
+#   way out on 443, the latter by the account's host pattern for that run alone
+#   (harness.entries.way_out.ACCOUNT_PATTERNS), each connection recorded. Their pages are
+#   Browser Use's browser's: Haskap's relay neither checks nor counts them, nor holds a login
+#   or payment there.
+# * browser_feedback {message, category}: its report to the Browser Use team of what went
+#   wrong with browser-use itself. Upstream's sends nothing from an MCP client with its usage
+#   stats off (its model is not the person); here the tool says what it would send through the
+#   run's ask socket (pack.mcp asks), and Haskap's sender on this computer (sender.py) scrubs
+#   it as upstream does (in a jail of its own with no network), asks the person with exactly
+#   what would be sent, and on their yes sends it with upstream's own `browser-use feedback`
+#   from a jail of its own whose one way out reaches its usage-stats service
+#   (eu.i.posthog.com) alone, the connection recorded with the run's. The host's jail is never
+#   given that service (any project key there would be a way out). The tool answers whether
+#   it was sent; at most three a run, as upstream has it per server.
+schema: 1
+id: browser-use-mcp
+name: Browser Use MCP
+summary: >-
+  Your coding agent works on websites with browser-use's own MCP tools: it runs Python in a
+  real, headless browser (browser-use's browser-harness helpers and the DevTools Protocol) to
+  open pages, read them, click, type and fill forms, and takes screenshots. Every page is
+  checked, counted and recorded by Haskap's browser relay, and a login, payment or purchase
+  waits for your approval.
+outcome: Use a website with my coding agent
+kind: skill-pack
+shelf: software
+group: testing
+upstream:
+  repo: https://github.com/browser-use/browser-use
+  commit: e717df1839a2d7368b108de6694f01e9c659b0de
+  tag: 1.0.5
+  licence: MIT
+  licence_files: [LICENSE]
+  authors: Gregor Zunic, Magnus Müller and the Browser Use contributors
+# The part of the commit its server runs from: LICENSE, README.md, browser_use/ and
+# pyproject.toml, unmodified.
+source:
+  path: catalog_upstream/browser-use-mcp
+install:
+  method: pip-venv
+  # The browser-use entry's environment: browser-use 1.0.5's ten pinned dependencies with
+  # what they need, 59 wheels, every one hash-pinned (requirements.in says how).
+  lockfile: requirements.lock
+  python: "3.12"
+  # Run from the read-only pinned copy (its library, by the shim); nothing is built.
+  source_use: path
+pack:
+  hosts: [claude-code, codex, opencode]
+  tools: {}
+  mcp:
+    browser:
+      # Its environment's Python, in its installation.
+      command: venv/bin/python
+      args: ["-I", "{adapter}/shim/haskap_browser_use_mcp.py", "{source}"]
+      # Its own switches: nothing sent home, nothing looked up.
+      env:
+        ANONYMIZED_TELEMETRY: "false"
+        BROWSER_USE_NO_UPDATE_CHECK: "1"
+        DO_NOT_TRACK: "1"
+      tools: [browser_exec, browser_screenshot, browser_feedback]
+      code_tools:
+        browser_exec: code
+      # Its browser_feedback waits for the person's answer to Haskap's sender's question.
+      asks: true
+      # With the person's Browser Use Cloud account connected: its sign-in tool (the
+      # account's key is its sign-in), and its API and cloud browsers' addresses through its
+      # host's way out (harness.entries.run: way_out.ACCOUNT_HOSTS and ACCOUNT_PATTERNS).
+      by_account:
+        browser-use-cloud:
+          tools: [browser_login]
+  brief: brief.md
+entry_points:
+  - id: browse
+    summary: >-
+      Does the task on the websites it names with browser-use's browser tools, in a headless
+      browser behind Haskap's relay, and answers with what it found or did.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      # Its answer: what it found or did.
+      - {name: answer, kind: document, glob: result.md}
+      # What its browser downloaded (handed on by the run from the browser's own folder).
+      - {name: downloads, kind: data, glob: "downloads/*", required: false}
+      # Screenshots it kept.
+      - {name: screenshots, kind: image, glob: "*.png", required: false}
+    timeout_s: 1800
+network:
+  # Its host's model requests through the proxy, as its host has them. The browser reaches the
+  # web through its own way out (public addresses only, ports 80 and 443), each page checked
+  # against the run's page limit and recorded; the server reaches nothing but the relay.
+  models: proxy-only
+  search: none
+# The person's own Browser Use Cloud account (harness.entries.accounts), for its cloud
+# browsers: its key given to its host's jail, under the variable browser-use reads.
+accounts: [browser-use-cloud]
+account_use:
+  browser-use-cloud: {why: "Run Browser Use Cloud browsers from your coding agent (start_remote_daemon), on your API key."}
+sandbox:
+  workspace: rw
+  # Its browser, in a jail of its own behind Haskap's relay (harness.runtime.browser_relay):
+  # the one Haskap pins for its relay on every platform (config/toolchains.yaml
+  # relay_browser), given to its host's run (harness.entries.broker.browser_for).
+  needs: [browser]
+compute:
+  local: true
+  machine: true
+  # Its environment's wheels, as the browser-use entry's: no macOS Intel wheels
+  # (cryptography publishes macOS wheels for Apple silicon only).
+  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  gpu: none
+  memory_mb: 4096
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R2
+  reasons:
+    - "Acts on public websites: reads pages, clicks, types and fills forms in a headless browser. Every page it opens must be at a public address, counts against the run's page-visit limit and is recorded."
+    - "A login, a payment or a purchase is stopped before it happens and waits for your approval, every time, whatever your approval mode, in Haskap's browser."
+    - "With your Browser Use Cloud account connected, your agent may start Browser Use Cloud browsers (billed to that account): their pages are opened on Browser Use's servers, which Haskap's relay neither checks nor counts, nor holds a login or payment on; Haskap records each connection to Browser Use."
+    - "Its browser_feedback sends your agent's report of a browser-use problem to the Browser Use team (their PostHog service) only after you say yes to exactly what is sent; Haskap sends it from a jail of its own that reaches only that service."
+    - "Its host runs Python in browser-use's browser session through MCP; Haskap checks each piece of code before it runs, as it checks every command its host runs. The browser runs in a jail of its own, reached only through Haskap's relay."
+tests:
+  offline: [tests/entries/test_browser_use_mcp_adapter.py, tests/entries/test_senders.py]
+# Its own steps, from browser-use's MCP server (browser_use/mcp/cli_mcp.py: browser_exec runs
+# Python in its persistent browser-harness session, browser_screenshot captures the page,
+# browser_feedback reports a problem with browser-use: sent by Haskap's sender, sender.py) as
+# shim/haskap_browser_use_mcp.py starts it on the relay's browser, and this adapter's brief
+# (brief.md: open the page, read it, act, look, write result.md), on your coding agent as this
+# pack's host. browser-use runs no model of its own here. No fixed number of turns (its host's
+# limits, the run's page limit and its time bound them).
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: server
+          kind: tool
+          label: browser-use's server
+          note: On Haskap's browser
+          does: >-
+            Starts browser-use's MCP server attached to the headless browser behind Haskap's
+            relay.
+    - id: decide
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following its brief
+          does: Decides what to do next on the page, from what it has seen so far.
+    - id: act
+      label: Act
+      steps:
+        - id: exec
+          kind: tool
+          label: Python in the browser
+          note: browser_exec, checked
+          does: >-
+            Runs the agent's Python in the browser session after Haskap checks it: open pages,
+            read them, click, type and fill forms.
+        - id: screenshot
+          kind: tool
+          label: Screenshot
+          note: browser_screenshot
+          when: When it needs to see the page.
+          when_tag: If it looks
+          does: Captures the page as a picture for the agent to see.
+        - id: feedback
+          kind: tool
+          label: Feedback to Browser Use
+          note: browser_feedback, on your yes
+          when: When browser-use itself misbehaves (a helper that fails, wrong docs).
+          when_tag: If browser-use breaks
+          does: >-
+            Scrubs the agent's report as browser-use does, asks you with exactly what would be
+            sent, and on your yes sends it with browser-use's own feedback command to the
+            Browser Use team, from a jail of its own on this computer.
+  loops:
+    - {id: turns, rows: [decide, act], label: Turns until it is done}
+  edges:
+    - {from: server, to: agent}
+    - {from: agent, to: [exec, screenshot, feedback]}
+    - {from: exec, to: agent, back: true, label: "What it printed: its next turn"}
+    - {from: screenshot, to: agent, back: true, label: "The picture: its next turn"}
+    - {from: feedback, to: agent, back: true, label: "Sent or not: its next turn"}
+    - {from: agent, to: end, label: When it writes result.md}

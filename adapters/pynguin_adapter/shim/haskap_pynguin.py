@@ -44,15 +44,18 @@ def main(argv: list[str]) -> int:
     project, workspace, out = Path(argv[0]), Path(argv[1]), Path(argv[2])
     seconds, modules = argv[3], argv[4:]
     generated = out.parent / "pynguin-tests"
-    report = out.parent / "pynguin-report"
+    # Its own reports (its statistics, and its coverage reports when asked for), kept.
+    report = out / "pynguin-report"
     rows, failed = [], {}
     model = os.environ.get("HASKAP_PYNGUIN_MODEL", "")
+    # The task's own options ("pynguin:" lines, checked by its adapter).
+    options = json.loads(os.environ.get("HASKAP_PYNGUIN_OPTIONS") or "[]")
     for module in modules:
         proc = subprocess.run(
             [sys.executable, "-m", "pynguin", "--project-path", str(project),
              "--module-name", module, "--output-path", str(generated),
              "--maximum-search-time", seconds, "--seed", "20261115",
-             "--report-dir", str(report), "--no-rich", *model_options(model)],
+             "--report-dir", str(report), "--no-rich", *model_options(model), *options],
             capture_output=True, text=True, cwd=project, check=False)
         test = generated / f"test_{module.replace('.', '_')}.py"
         if proc.returncode != 0 or not test.is_file():

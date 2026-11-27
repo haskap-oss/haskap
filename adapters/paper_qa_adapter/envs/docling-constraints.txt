@@ -1,0 +1,94 @@
+# adapters/paper_qa_adapter/envs/docling-constraints.txt
+# Purpose: The versions PaperQA's own lockfile (catalog_upstream/paper-qa/uv.lock) pins at
+#   v2026.08.12 for its docling extra (paper-qa-docling: Docling 2.80.0 and what it needs) and its
+#   local extra (sentence-transformers) that the main lockfile does not hold, exported with
+#   uv export --frozen --no-dev --no-hashes --no-emit-workspace --no-header --no-annotate \
+#     --extra office --extra image --extra ldp --extra memory --extra openreview \
+#     --extra pypdf-media --extra pypdf-enhanced --extra pymupdf --extra nemotron --extra docling \
+#     --extra local
+#   less the packages ../requirements.lock pins and PyTorch's CUDA libraries (nvidia-*,
+#   cuda-*, triton: its CPU-only builds need none), so docling.lock is the dependency set the
+#   project released and tested.
+# Used by: docling.in's compile command.
+accelerate==1.13.0
+annotated-doc==0.0.4
+antlr4-python3-runtime==4.9.3
+blis==1.3.3
+catalogue==2.0.10
+cloudpathlib==0.23.0
+colorama==0.4.6 ; sys_platform == 'win32'
+colorlog==6.10.1
+confection==0.1.5
+cymem==2.0.13
+dill==0.4.1
+docling==2.80.0
+docling-core==2.70.1
+docling-ibm-models==3.12.0
+docling-parse==5.5.0
+faker==40.11.0
+html5lib==1.1
+installer==0.7.0
+jsonlines==4.0.0
+jsonref==1.1.0
+langdetect==1.0.9
+latex2mathml==3.79.0
+llvmlite==0.46.0
+marko==2.2.2
+mpire==2.10.2
+mpmath==1.3.0
+msoffcrypto-tool==6.0.0
+multiprocess==0.70.19
+murmurhash==1.0.15
+networkx==3.6.1
+numba==0.64.0
+ocrmac==1.0.1 ; sys_platform == 'darwin'
+olefile==0.47
+omegaconf==2.3.0
+opencv-python==4.13.0.92
+pluggy==1.6.0
+polyfactory==3.3.0
+preshed==3.0.12
+psutil==7.2.2
+pyclipper==1.4.0
+pyobjc-core==12.1 ; sys_platform == 'darwin'
+pyobjc-framework-cocoa==12.1 ; sys_platform == 'darwin'
+pyobjc-framework-coreml==12.1 ; sys_platform == 'darwin'
+pyobjc-framework-quartz==12.1 ; sys_platform == 'darwin'
+pyobjc-framework-vision==12.1 ; sys_platform == 'darwin'
+python-iso639==2026.1.31
+python-oxmsg==0.0.2
+pywin32==311 ; sys_platform == 'win32'
+rapidfuzz==3.14.3
+rapidocr==3.7.0
+requests-toolbelt==1.0.0
+rtree==1.4.1
+safetensors==0.7.0
+scikit-learn==1.8.0
+scipy==1.17.1
+semchunk==3.2.5
+sentence-transformers==5.3.0
+shapely==2.1.2
+shellingham==1.5.4
+smart-open==7.5.1
+spacy==3.8.11
+spacy-legacy==3.0.12
+spacy-loggers==1.0.5
+srsly==2.5.2
+sympy==1.14.0
+thinc==8.3.10
+threadpoolctl==3.6.0
+torch==2.10.0
+torchvision==0.25.0
+transformers==4.57.6
+tree-sitter==0.25.2
+tree-sitter-c==0.24.1
+tree-sitter-javascript==0.25.0
+tree-sitter-python==0.25.0
+tree-sitter-typescript==0.23.2
+typer==0.21.2
+typer-slim==0.21.2
+tzdata==2025.3 ; sys_platform == 'emscripten' or sys_platform == 'win32'
+unstructured-client==0.42.10
+wasabi==1.1.3
+weasel==0.4.3
+webencodings==0.5.1

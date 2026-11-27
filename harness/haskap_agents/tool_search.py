@@ -10,7 +10,10 @@
 #
 # Semantic mode: Qwen3-Embedding-0.6B (harness.tool_search: pinned, installed by
 # `./setup.sh install tool-search`, run in its confined worker) embeds the request after its
-# query instruction; the score is the cosine similarity with each skill's vector. The vectors
+# query instruction; the score is the cosine similarity with each skill's vector, and the order
+# that ranking fused with the keyword ranking below (reciprocal rank fusion, RRF_K, the
+# semantic ranking weighted SEMANTIC_WEIGHT to 1), so a request that names a skill's own words
+# still finds it while one in other words is found by meaning. The vectors
 # are the index: <data>/tool-search/index.json, with the model and revision they were made by,
 # and per skill the digest of the text it was made from and its entry's pinned commit. A skill
 # whose entry moved to another commit, whose text changed or that is new is embedded again
@@ -44,6 +47,10 @@ MAX_K = 50
 INDEX_FORMAT = 1
 SYNC_LIMIT = 48
 SEMANTIC, KEYWORD = "semantic", "keyword"
+# Reciprocal rank fusion of the semantic and keyword rankings: each skill's 1/(RRF_K + rank) in
+# each (the keyword one only where it matched a word), the semantic one weighted.
+RRF_K = 60
+SEMANTIC_WEIGHT = 2.0
 
 # An embedder: texts -> unit vectors (array('f') each); query=True for a request. Its
 # ``name`` says which model and revision made them (the index is rebuilt when it changes).
@@ -375,9 +382,21 @@ def search(query: str, k: int = DEFAULT_K, *, embed: Embedder | None | str = "mo
             else:
                 q = embed([query], query=True)[0]
                 rows = idx["rows"]
-                scored = sorted(((_dot(q, rows[s.id]["vector"]), s) for s in skills
-                                 if s.id in rows), key=lambda t: -t[0])
-                return Results([row(s, sc) for sc, s in scored[:k]], SEMANTIC)
+                scored = sorted(((_dot(q, rows[s.id]["vector"]), i, s)
+                                 for i, s in enumerate(skills) if s.id in rows),
+                                key=lambda t: -t[0])
+                kw = bm25_of(skills).scores(tokens(query))
+                kw_rank = {i: r for r, i in enumerate(
+                    sorted((i for i in range(len(skills)) if kw[i] > 0), key=lambda i: -kw[i]))}
+
+                def fused(t, r):
+                    _sc, i, _s = t
+                    return SEMANTIC_WEIGHT / (RRF_K + r) + (
+                        1 / (RRF_K + kw_rank[i]) if i in kw_rank else 0.0)
+
+                order = sorted(((fused(t, r), t) for r, t in enumerate(scored)),
+                               key=lambda x: -x[0])
+                return Results([row(s, sc) for _f, (sc, _i, s) in order[:k]], SEMANTIC)
         except Exception as exc:  # noqa: BLE001 - search goes on with keywords
             why = f"the search model could not run here ({str(exc)[:200]})"
     scores = bm25_of(skills).scores(tokens(query))

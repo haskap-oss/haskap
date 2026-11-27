@@ -8,7 +8,7 @@
 # hosts'.
 #
 # Imported (scripts/upstream_import.py, re-imported at the same pin on 2026-11-20): 19 skill
-# folders and the licence. Offered: 18 of them. research-lookup (Perplexity's Sonar through
+# folders and the licence. Offered: all 19. research-lookup (Perplexity's Sonar through
 # OpenRouter), generate-image and scientific-schematics (OpenRouter's image models) and
 # markitdown's AI conversion call openrouter.ai themselves, with the address written into
 # their scripts: Haskap stands in for openrouter.ai in the host's jail (pack.intercept) and
@@ -17,22 +17,34 @@
 # and is recorded; no OpenRouter key is ever in the jail. scholar-evaluation's SKILL.md has no
 # front matter naming it: Haskap derives its name and description from its first heading and
 # paragraph and gives its host a copy of the folder with them (harness.entries.packs
-# .derived_skill), the pinned source unchanged. Kept but not offered:
-# * paper-2-web: it runs Paper2All (YuhangChen1/Paper2All), a separate project it clones and
-#   installs at run time. Paper2All cannot be imported: at its only published commit
-#   (0639654f6dc023c0372de5e7f0484e03e5b25c25, checked 2026-11-20) it has no licence (no
-#   licence file at its root, none named in its README; only its bundled hallo2 folder is MIT),
-#   so it may not be redistributed, in catalog_upstream/ or nonfree_upstream/. It is offered
-#   once Paper2All publishes a licence that allows redistribution.
-# Not imported: document-skills (Anthropic's proprietary licence: not open source).
+# .derived_skill), the pinned source unchanged.
+# * paper-2-web runs Paper2All (YuhangChen1/Paper2All), a separate project it says to clone and
+#   install. Paper2All has no licence (at its only published commit, 0639654f, no licence file
+#   at its root and none named in its README), so it may not be redistributed and is not
+#   imported: it is the catalog's Paper2All entry (adapters/paper2all_adapter, non-free), which
+#   fetches it at install from its own repository (GitHub's archive of that commit, by its
+#   sha256) once the person accepts that it has no licence, with its Python 3.11 environment,
+#   its models, its browser and the layout its pinned commit lacks (Paper2Poster's utils, the
+#   AutoPR link). This pack offers paper-2-web, and its runs are given Paper2All's `paper2all`
+#   and settings where that entry is installed and accepted (pack.companions); the Paper2All
+#   entry offers the same skill, read from this pack's source (its pack.skills_from).
+# Not imported, and not fetched: document-skills, K-Dense's modified copy of Anthropic's
+#   docx, pdf, pptx and xlsx skills under Anthropic's proprietary licence (each LICENSE.txt),
+#   which forbids copying them, keeping a copy outside Anthropic's services and derivative
+#   works. Anthropic has since published the same four skills under Apache-2.0 (anthropics/
+#   skills commit 2c5958ecac7c, 2026-11-06): this pack offers those, from the Anthropic Skills
+#   entry's own pinned source, wherever Anthropic Skills is installed (pack.companions).
 #
 # What its skills need, all pinned in its installation:
 # * TeX: TinyTeX v2026.11 (TeX Live 2026: pdflatex, xelatex, lualatex, latexmk, bibtex,
 #   biber; its own published sha256), with the poster and slide packages it lacks from TeX
 #   Live 2025's frozen final archive (tikzposter, beamerposter, a0poster, type1cm, pgfplots,
 #   qrcode, sfmath, xurl; each by sha256), in a TeX tree of its own (texmf-extra,
-#   TEXMFHOME). baposter is not in TeX Live, so latex-posters' baposter template does not
-#   compile here; its other templates are examples with errors of their own upstream.
+#   TEXMFHOME), and baposter 2.0 (in neither TeX Live nor CTAN: its project's repository as
+#   Google's Code Archive keeps it, by sha256) in the same tree. latex-posters' templates
+#   are examples with errors of their own upstream (its baposter template has blank lines
+#   in the poster's options, which baposter's key parser refuses, and pictures it does not
+#   ship); posters written to baposter's own syntax compile.
 # * pdftoppm (Ubuntu 26.04's poppler-utils, on the system's libpoppler) for slide pictures.
 # * Its scripts' Python (requirements.in says which), first on its host's PATH.
 # * Its citation lookups reach only CrossRef, DataCite, doi.org, PubMed's E-utilities, arXiv
@@ -117,6 +129,18 @@ install:
         size: 1612
         unpack: tar.xz
         to: texmf-extra
+      # baposter 2.0 (Brian Amberg and Reinhold Kainhofer, GPL-3.0), for latex-posters'
+      # baposter posters: it is in neither CTAN nor TeX Live, and its project's own home,
+      # code.google.com/p/baposter, survives only as Google's Code Archive of its repository
+      # (its last change of 24 October 2011), pinned here by the archive's sha256. Only the
+      # class and its licence are unpacked, into the same TeX tree.
+      - url: https://storage.googleapis.com/google-code-archive-source/v2/code.google.com/baposter/source-archive.zip
+        sha256: 999609c4c1b45007dd9703b0d57ab73600e316d6fd3eb8d254829846a50ad113
+        size: 94135853
+        unpack: zip
+        to: texmf-extra/tex/latex/baposter
+        strip: 1
+        only: [baposter/baposter.cls, baposter/COPYING]
       # pdftoppm: Ubuntu 26.04's poppler-utils (by its archive's sha256), on the system's
       # libpoppler156 of the same version.
       - url: https://archive.ubuntu.com/ubuntu/pool/main/p/poppler/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
@@ -163,6 +187,32 @@ pack:
     - {name: clinical-decision-support, path: skills/clinical-decision-support, risk: R1}
     - {name: clinical-reports, path: skills/clinical-reports, risk: R1}
     - {name: treatment-plans, path: skills/treatment-plans, risk: R1}
+    # It runs Paper2All, the catalog's Paper2All entry (non-free: no licence), where the person
+    # installed it and accepted that (pack.companions): its programs call models on the run's
+    # OpenRouter or OpenAI connection through Haskap's proxy, and its poster's logo search
+    # reads the public web.
+    - name: paper-2-web
+      path: skills/paper-2-web
+      risk: R1
+      note: >-
+        It runs Paper2All once you install the catalog's Paper2All entry (it has no licence,
+        which you accept in its Setup): websites, posters and posts; its video (Paper2Video)
+        is not installed yet.
+    # document-skills, which its upstream bundles: Anthropic's docx, pdf, pptx and xlsx, the
+    # Apache-2.0 originals from Anthropic Skills' own pinned source (its companion), offered
+    # where Anthropic Skills is installed, with its programs (LibreOffice, pandoc, Node and its
+    # docx and pptxgenjs, qpdf, Poppler, Tesseract); their Python modules are in this pack's own.
+    - {name: docx, path: skills/docx, risk: R1, source: anthropic-skills}
+    - {name: pdf, path: skills/pdf, risk: R1, source: anthropic-skills}
+    - {name: pptx, path: skills/pptx, risk: R1, source: anthropic-skills}
+    - {name: xlsx, path: skills/xlsx, risk: R1, source: anthropic-skills}
+  # Anthropic Skills, where it is installed: the four document skills above and the programs
+  # they run; Paper2All, where it is installed and its having no licence accepted: the
+  # `paper2all` paper-2-web runs and its settings (its models, EasyOCR's, its browser)
+  # (harness.entries.broker, _companions).
+  companions: [anthropic-skills, paper2all]
+  companion_uses: {anthropic-skills: "Word, PDF, PowerPoint and Excel documents",
+                   paper2all: "Paper websites, posters and videos"}
   # Its own programs on its host's PATH: TeX (with the helpers it starts itself, such as
   # mktexpk drawing a font at a size) and pdftoppm.
   tools:
@@ -201,10 +251,13 @@ pack:
   # Its scripts' OpenRouter requests (research-lookup, generate-image, scientific-schematics,
   # markitdown's AI conversion): openrouter.ai is written into each script, so Haskap stands
   # in for it in the host's jail; OPENROUTER_API_KEY, which each checks for first, is a grant
-  # token of the run on its OpenRouter connection, never a key.
+  # token of the run on its OpenRouter connection, never a key. paper-2-web's Paper2All calls
+  # OpenRouter the same way, and OpenAI where its programs default to it (OPENAI_API_KEY,
+  # OPENAI_API_BASE_URL; api.openai.com), each a grant token of the run.
   tool_routes:
     - {provider: openrouter, base_url_env: OPENROUTER_BASE_URL, key_env: OPENROUTER_API_KEY}
-  intercept: [openrouter.ai]
+    - {provider: openai, base_url_env: OPENAI_API_BASE_URL, key_env: OPENAI_API_KEY}
+  intercept: [openrouter.ai, api.openai.com]
   env:
     # Its own TeX tree beside TinyTeX's (the packages added above), searched on disk.
     TEXMFHOME: "{install}/texmf-extra"
@@ -233,6 +286,15 @@ network:
   # E-utilities, arXiv, and Google Scholar's search pages (scholarly).
   hosts: [doi.org, api.crossref.org, data.crossref.org, api.datacite.org, data.datacite.org,
           eutils.ncbi.nlm.nih.gov, export.arxiv.org, arxiv.org, scholar.google.com]
+  # paper-2-web's Paper2All, where it is installed: its poster's logo search (DuckDuckGo's
+  # images, then each logo's own address), through the public-web way out, each connection
+  # checked, recorded and counted.
+  web: public
+# paper-2-web's Paper2All, on the person's own account where they connect it: its poster's
+# Google logo search.
+accounts: [google-custom-search]
+account_use:
+  google-custom-search: {why: "paper-2-web's poster logo search with Google's Custom Search."}
 sandbox:
   workspace: rw
 compute:

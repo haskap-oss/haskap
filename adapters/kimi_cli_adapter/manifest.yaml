@@ -1,0 +1,189 @@
+# adapters/kimi_cli_adapter/manifest.yaml
+# Kimi CLI: Moonshot AI's terminal coding agent (MoonshotAI/kimi-cli, the `kimi` command), run
+# as itself from its own release wheel on its hash-locked environment, unmodified. Its
+# OpenAI-compatible provider (its config.toml's provider type openai_legacy) sends its model
+# requests to Haskap's proxy as OpenAI Chat Completions: forwarded on a provider that speaks
+# them, translated on every other connection, and on a plan re-hosted there. Not Haskap's
+# Kimi plan runtime (config/toolchains.yaml kimi_code, Moonshot's Kimi Code, another program).
+schema: 1
+id: kimi-cli
+name: Kimi CLI
+summary: >-
+  Moonshot AI's terminal coding agent: it reads the repository, runs commands and edits files
+  in its working copy until the task is done, with its own sub-agents, skills and AGENTS.md
+  project instructions.
+outcome: Runs any coding task or skill pack
+kind: host-agent
+shelf: software
+group: coding-agents
+upstream:
+  repo: https://github.com/MoonshotAI/kimi-cli
+  # The commit the tag 1.51.0 points to: the last release that runs (1.52.0, the archived
+  # package's final release, only prints a notice that it has moved to Kimi Code).
+  commit: 5c7db06c24a175b17a3fb44fa58872235c1888e8
+  tag: 1.51.0
+  licence: Apache-2.0
+  licence_files: [LICENSE, NOTICE]
+  authors: Moonshot AI
+source:
+  path: catalog_upstream/kimi-cli
+install:
+  method: pip-venv
+  lockfile: requirements.lock
+  python: "3.12"
+  # Its release wheel of this commit, with its workspace's kosong and pykaos wheels (hash-
+  # locked; the test suite checks each is catalog_upstream/kimi-cli byte for byte, the web
+  # pages its build adds aside) and the dependency versions its own uv.lock pins: nothing of
+  # it is built. ripgrepy, the one dependency published only as source, is built into a wheel
+  # at install with no network (source-builds.txt).
+  source_use: path
+  source_builds: source-builds.txt
+  source_build_requirements: build-requirements.lock
+  # ripgrep 15.0.0 (Unlicense OR MIT), the release its Grep tool downloads for itself
+  # (src/kimi_cli/tools/file/grep_local.py, RG_VERSION; Linux x86-64 musl, arm64 gnu, as it
+  # picks them), from ripgrep's own GitHub release by the sha256 its <asset>.sha256 files
+  # publish. Installed beside it, so its Grep finds it and downloads nothing.
+  extra:
+    linux-x64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-x86_64-unknown-linux-musl.tar.gz
+        sha256: 253ad0fd5fef0d64cba56c70dccdacc1916d4ed70ad057cc525fcdb0c3bbd2a7
+        unpack: tar.gz
+        to: bin
+        strip: 1
+        only: [ripgrep-15.0.0-x86_64-unknown-linux-musl/rg]
+    linux-arm64:
+      - url: https://github.com/BurntSushi/ripgrep/releases/download/15.0.0/ripgrep-15.0.0-aarch64-unknown-linux-gnu.tar.gz
+        sha256: 15f8cc2fab12d88491c54d49f38589922a9d6a7353c29b0a0856727bcdf80754
+        unpack: tar.gz
+        to: bin
+        strip: 1
+        only: [ripgrep-15.0.0-aarch64-unknown-linux-gnu/rg]
+entry_points:
+  - id: change
+    summary: Makes the change the task asks for in the working copy.
+    argv: [kimi, --print]
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names each in
+      # the task): a folder of its workspace scope (--add-dir).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+  - id: web
+    summary: >-
+      Opens Kimi CLI's web interface while it runs: you chat with it in your browser, on the
+      working copy, and approve its tools there; every shell command is checked by Haskap
+      first.
+    argv: [kimi, web]
+    inputs:
+      - {name: task, kind: task, required: false}
+      # Files from the person's Library, read-only, outside the working copy: a folder of
+      # each web session's workspace scope (its additional_dirs, as --add-dir gives).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 28800
+  - id: vis
+    summary: >-
+      Opens Kimi CLI's agent tracing visualizer while it runs: you look through a session's
+      steps, tool calls and context in your browser, or import a session someone exported.
+    argv: [kimi, vis]
+    inputs:
+      - {name: task, kind: task, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 28800
+models:
+  # Its OpenAI-compatible provider speaks OpenAI's Chat Completions (provider type
+  # openai_legacy): forwarded by Haskap's proxy on a provider that speaks it, translated for
+  # every other provider and plan (harness.providers.translation, harness.entries.rehost).
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+network:
+  models: proxy-only
+  # Haskap's search and fetch, offered as its MCP servers when the run's settings allow them
+  # (adapters/_shared/web_tool.py); its own FetchURL and SearchWeb tools are off.
+  search: haskap
+sandbox:
+  workspace: rw
+  # Its web interface and tracing visualizer (the web and vis entry points), opened by the
+  # person from the run's page while it runs (Haskap's preview of its loopback port).
+  preview: true
+compute:
+  local: true
+  machine: true
+  # Its environment's wheels and the pinned ripgrep are Linux builds.
+  platforms: [linux-x64, linux-arm64]
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  # Its own PreToolUse hook (Haskap's check, in its config.toml) before every shell command,
+  # which is refused unless allowed.
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it."
+    - "Its model requests go through Haskap's proxy on your connection, never to Moonshot AI: it signs in to nothing, and its telemetry and update checks are off; its web searches and page reads are Haskap's, each recorded."
+    - "Its model grant (valid only for this run, revoked when it ends) is read in its own process only: every command, hook and server it starts runs without it, in a Landlock domain of its own. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
+tests:
+  offline: [tests/entries/test_kimi_cli_adapter.py]
+  live: [api_key]
+# Its own steps, as this adapter runs it (`kimi --print`, its non-interactive mode): one
+# agent; each step is one model request, its tool calls run before the next; it ends when a
+# step calls no tool (its own step limit and Haskap's timeout bound it). It compacts its
+# context when it is nearly full, and may hand a focused subtask to one of its sub-agents.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Kimi CLI
+          note: One model request a step
+          does: >-
+            Its agent reads the task and the session so far, with the last tools' results,
+            and decides its next tool calls, or answers when the task is done.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Shell
+          note: Runs commands
+          does: Runs a command in the working copy (tests, builds, git), in the foreground or the background, each checked by Haskap first.
+        - id: files
+          kind: tool
+          label: Files
+          note: Read, search, write
+          does: Reads files and images, finds them by name or content, replaces part of one or writes a whole one.
+        - id: subagents
+          kind: agent
+          label: Sub-agents
+          note: Coder, explorer, planner
+          does: Its own sub-agents (coder, explore, plan), each given a focused subtask with the tools of its role, report back to it.
+  loops:
+    - {id: steps, rows: [think, act], label: Steps until it calls no tool}
+  edges:
+    - {from: agent, to: [shell, files, subagents]}
+    - {from: shell, to: agent, back: true, label: "The results: its next step"}
+    - {from: files, to: agent, back: true, label: "The results: its next step"}
+    - {from: subagents, to: agent, back: true, label: "Their summary: its next step"}
+    - {from: agent, to: end, label: When it answers with no tool call}

@@ -37,7 +37,7 @@ def name_of(entry_id: str) -> str:
 # Entries removed from the catalog, with their proper names, so a saved plan, workflow, schedule
 # or address that still names one can say it is no longer in the catalog by name.
 RETIRED = {
-    "humanizer": "Humanizer", "burp-suite": "Burp Suite", "steamcmd": "SteamCMD",
+    "humanizer": "Humanizer", "burp-suite": "Burp Suite",
     "moneyprinter-turbo": "MoneyPrinter Turbo", "podcastfy": "Podcastfy", "manim": "Manim",
     "unity": "Unity", "vane": "Vane",
 }

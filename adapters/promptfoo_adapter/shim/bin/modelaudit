@@ -1,0 +1,21 @@
+#!/bin/sh
+# adapters/promptfoo_adapter/shim/bin/modelaudit
+# Purpose: The `modelaudit` program promptfoo's scan-model runs (it looks for it on PATH, as
+#   `pip install modelaudit` would put it there): ModelAudit's own command line
+#   (modelaudit.__main__:_run, its console script), on the Python and packages of the entry's
+#   pinned optional data set (HASKAP_MODELAUDIT: python/ from python-build-standalone, site/
+#   its wheels unpacked, each checked against its sha256), unmodified. Its arguments are
+#   promptfoo's.
+# Used by: promptfoo's scan-model in the entry's jail (runner.py puts this folder first on
+#   PATH and names the set's folder).
+
+[ -n "$HASKAP_MODELAUDIT" ] || { echo "modelaudit: ModelAudit is not in this run" >&2; exit 127; }
+# Its packages on PYTHONPATH (not -I), so the helper processes it starts with its own Python
+# (its Hugging Face download worker, python -m ...) import them too; the user's site and the
+# working folder stay off its path.
+PYTHONPATH="$HASKAP_MODELAUDIT/site"
+PYTHONNOUSERSITE=1
+PYTHONSAFEPATH=1
+export PYTHONPATH PYTHONNOUSERSITE PYTHONSAFEPATH
+exec "$HASKAP_MODELAUDIT/python/bin/python3.11" -c \
+  'import sys; sys.argv[0] = "modelaudit"; from modelaudit.__main__ import _run; _run()' "$@"

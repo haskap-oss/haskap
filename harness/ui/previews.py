@@ -7,9 +7,13 @@
 #   calls back to its server) work as they would on the person's own machine. A signed-in
 #   request makes a short-lived address for it; only a browser that opened that address (a
 #   cookie for that port, set from it) is served; anything else is refused. Each preview ends
-#   when its run's jail is gone or the person closes it.
+#   when its run's jail is gone or the person closes it. A run on a machine is served alike:
+#   its preview folder here holds a stand-in for the bridge there (harness.entries.inbound
+#   serve_machine_bridge), its socket's connections joined to the ones the bridge there keeps
+#   open home through a tunnel, and its list of ports said from there.
 # Used by: harness.ui.entries_routes (POST /api/run/<id>/preview), harness.ui.host_runs (the run
-#   view's previews), tests/ui/test_previews.py.
+#   view's previews, and the ports it exposes to this computer: exposed_of),
+#   tests/ui/test_previews.py.
 
 from __future__ import annotations
 
@@ -63,6 +67,34 @@ def of_run(folder: Path) -> list[dict]:
                 is_open = live is not None and live.where == d and live.alive()
             out.append({"step": step, "port": port, "open": is_open,
                         "url": f"http://localhost:{port}/"})
+    return out
+
+
+# Returns: The ports the run in ``folder`` exposes to this computer now (an entry point's
+#   LaunchPlan.exposed_port: ZAP's proxy for the person's own browser, harness.entries.inbound
+#   serve_exposed), while it is served (its file said again within FRESH_S): [{"step", "what"
+#   (what listens), "address" (host:port on this computer), "port" (that port), "inside" (its
+#   port in the jail)}].
+def exposed_of(folder: Path, now: float | None = None) -> list[dict]:
+    from harness.entries.inbound import EXPOSED
+
+    out = []
+    for step, d in _dirs(folder):
+        try:
+            doc = json.loads((d / EXPOSED).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        # (Said again every few seconds while it is served: an old one is a run gone.)
+        if not isinstance(doc, dict) or \
+                (now or time.time()) - float(doc.get("at") or 0) > FRESH_S:
+            continue
+        host, port = str(doc.get("host") or ""), doc.get("port")
+        if host not in ("127.0.0.1", "::1") or not isinstance(port, int) or \
+                isinstance(port, bool) or not 1 <= port <= 65535:
+            continue
+        out.append({"step": step, "what": str(doc.get("what") or "")[:200],
+                    "address": f"{host}:{port}" if ":" not in host else f"[{host}]:{port}",
+                    "port": port, "inside": int(doc.get("inside") or 0)})
     return out
 
 
@@ -164,17 +196,21 @@ class Preview:
 def connect(where: Path) -> socket.socket:
     import os
 
-    fd = os.open(where, os.O_PATH | os.O_DIRECTORY)
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
-        s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        if not os.path.isdir("/proc/self/fd"):
+            # (No such descriptors: a computer that is not Linux, serving a run on a machine.)
+            s.connect(str(Path(where) / "bridge.sock"))
+            return s
+        fd = os.open(where, os.O_PATH | os.O_DIRECTORY)
         try:
             s.connect(f"/proc/self/fd/{fd}/bridge.sock")
-        except OSError:
-            s.close()
-            raise
-        return s
-    finally:
-        os.close(fd)
+        finally:
+            os.close(fd)
+    except OSError:
+        s.close()
+        raise
+    return s
 
 
 def _pipe(a, b) -> None:

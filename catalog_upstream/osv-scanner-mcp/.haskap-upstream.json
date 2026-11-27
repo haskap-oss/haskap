@@ -1,0 +1,12 @@
+{
+  "repo": "https://github.com/google/osv-scanner",
+  "commit": "bfe2f84abd2f09fe0b83ba7f6dad40d296762f40",
+  "tag": "v2.7.0",
+  "licence": "Apache-2.0",
+  "imported": "2026-11-26",
+  "tree_sha256": "4c56d3513082630d7392ba11c4eb0367f8aec73a83a789efe996b3ab92ba118e",
+  "paths": [
+    "LICENSE",
+    "cmd/osv-scanner/mcp"
+  ]
+}

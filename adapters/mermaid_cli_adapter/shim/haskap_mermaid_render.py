@@ -108,7 +108,7 @@ def run_group(argv: list[str], cwd: Path, timeout: int) -> tuple[int | None, str
 # Returns: Its summary row: source, status ("rendered" or "failed"), outputs (paths under
 #   ``out``), error (mmdc's words, "" when drawn).
 def draw(node: str, mmdc: str, puppeteer: str, root: Path, rel: str, name: str, out: Path,
-         formats: list[str], timeout: int) -> dict:
+         formats: list[str], timeout: int, options: list[str] = ()) -> dict:
     src = root / rel
     stem = Path(DIAGRAMS) / name
     made: list[str] = []
@@ -117,7 +117,7 @@ def draw(node: str, mmdc: str, puppeteer: str, root: Path, rel: str, name: str, 
         stage = out / f".stage-{fmt}" / final
         stage.parent.mkdir(parents=True, exist_ok=True)
         code, text = run_group([node, mmdc, "--input", str(src), "--output", str(stage),
-                                "--puppeteerConfigFile", puppeteer, "--quiet"],
+                                "--puppeteerConfigFile", puppeteer, "--quiet", *options],
                                src.parent, timeout)
         ok = code == 0 and stage.is_file() and stage.stat().st_size > 0
         words = ("" if ok else f"mmdc did not finish within {timeout} s" if code is None
@@ -135,6 +135,41 @@ def draw(node: str, mmdc: str, puppeteer: str, root: Path, rel: str, name: str, 
     return {"source": rel, "status": "rendered", "outputs": made, "error": ""}
 
 
+# Returns: The Markdown files under ``folder`` that hold a ```mermaid block (no hidden folder,
+#   no link), relative, sorted.
+def markdown_in(folder: Path) -> list[str]:
+    out = []
+    for p in folder.rglob("*.md"):
+        rel = p.relative_to(folder)
+        if p.is_file() and not p.is_symlink() and not any(s.startswith(".") for s in rel.parts) \
+                and blocks_in(p.read_text(encoding="utf-8", errors="replace")):
+            out.append(rel.as_posix())
+    return sorted(out)
+
+
+# Draws one Markdown file with mmdc's own Markdown mode: its copy in ``out``/markdown/ with
+# each ```mermaid block replaced by a picture of it (``fmt``: svg or png), the pictures beside
+# it (mmdc names them <file>-<n>.<fmt>).
+# Returns: Its summary row (as ``draw``'s).
+def draw_markdown(node: str, mmdc: str, puppeteer: str, root: Path, rel: str, out: Path,
+                  fmt: str, timeout: int, options: list[str] = ()) -> dict:
+    dest = out / "markdown" / rel
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    before = {p for p in dest.parent.iterdir()}
+    code, text = run_group([node, mmdc, "--input", str(root / rel), "--output", str(dest),
+                            "--outputFormat", fmt, "--puppeteerConfigFile", puppeteer,
+                            "--quiet", *options], (root / rel).parent, timeout)
+    made = sorted(p.relative_to(out).as_posix() for p in dest.parent.iterdir()
+                  if p not in before and p.is_file())
+    if code != 0 or not dest.is_file():
+        for p in made:
+            (out / p).unlink(missing_ok=True)
+        return {"source": rel, "status": "failed", "outputs": [],
+                "error": f"mmdc did not finish within {timeout} s" if code is None
+                else mmdc_words(text, root) or "mmdc wrote no Markdown"}
+    return {"source": rel, "status": "rendered", "outputs": made, "error": ""}
+
+
 # Draws every source and writes the summary.
 # Returns: The exit code (module header).
 def main(argv: list[str] | None = None) -> int:
@@ -148,6 +183,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--work", type=Path)
     ap.add_argument("--formats", default="svg,png,pdf")
     ap.add_argument("--timeout", type=int, default=120)
+    # Its own options (the task's), each passed to every picture.
+    ap.add_argument("--opt", action="append", default=[])
+    # Its Markdown mode: each Markdown file of the sources with its diagrams drawn in place.
+    ap.add_argument("--markdown", action="store_true")
     args = ap.parse_args(argv)
     if args.sources is not None:
         root = args.sources
@@ -156,10 +195,15 @@ def main(argv: list[str] | None = None) -> int:
     else:
         ap.error("give --sources, or --task with --work")
     formats = [f for f in args.formats.split(",") if f]
-    rels = sources_in(root)
-    names = names_for(rels)
-    rows = [draw(args.node, args.mmdc, args.puppeteer, root, rel, names[rel], args.out,
-                 formats, args.timeout) for rel in rels]
+    if args.markdown:
+        fmt = next((f for f in formats if f in ("svg", "png")), "svg")
+        rows = [draw_markdown(args.node, args.mmdc, args.puppeteer, root, rel, args.out, fmt,
+                              args.timeout, args.opt) for rel in markdown_in(root)]
+    else:
+        rels = sources_in(root)
+        names = names_for(rels)
+        rows = [draw(args.node, args.mmdc, args.puppeteer, root, rel, names[rel], args.out,
+                     formats, args.timeout, args.opt) for rel in rels]
     drawn = sum(r["status"] == "rendered" for r in rows)
     args.out.mkdir(parents=True, exist_ok=True)
     (args.out / SUMMARY).write_text(json.dumps(

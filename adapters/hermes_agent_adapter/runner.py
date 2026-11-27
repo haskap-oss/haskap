@@ -17,7 +17,19 @@
 #     (harness.entries.services), answering through the bots connected.
 #     cron: `hermes cron tick`, its due scheduled jobs, started by Haskap at each one's time
 #     (harness.entries.schedules). extras: one Python extra installed into the home Haskap
-#     keeps for it (extras.py, run by its own Python in its jail), started by its page's Setup;
+#     keeps for it (extras.py, run by its own Python in its jail), started by its page's Setup.
+#     Its editor and browser surfaces (surfaces.py, each upstream's own command, served while
+#     the person uses it): acp, `hermes acp`, its ACP server, one for each editor connection
+#     reaching the run through its preview (acp_connect.py is the command the editor starts on
+#     this computer); dashboard, `hermes dashboard`, its web UI on its own port 9119; webapp,
+#     its gateway serving the Webapp (webapp.enabled: the browser-hosted Desktop), opened signed
+#     in through a one-use launch link its gateway mints, as `hermes webapp` opens it. Their
+#     browser products (the dashboard's web UI, its Chat tab's TUI, the Webapp's renderer) are
+#     built by its own builders with its package manager's pinned Node and pnpm from its
+#     pnpm-lock.yaml (each package checked against its integrity) once per pinned commit, kept
+#     in the home Haskap keeps for it (frontends/), and named by its prebuilt-bundle variables
+#     (HERMES_WEB_DIST, HERMES_TUI_DIR, HERMES_WEBAPP_DIST); its messaging bots are left out of
+#     those runs' .env, so their gateway never answers a bot its gateway service answers;
 #   * every tool of its default toolsets (its CLI's own: files, terminal and background
 #     processes, code execution, browser, web search and extraction, vision, image and speech,
 #     memory, skills, session search, to-do, sub-agents, cron, clarify, its tool-search bridge
@@ -157,6 +169,21 @@ CONFINED_SHELL_DIR = "confined-shell"
 # Haskap's start-up guard for its processes holding the grant (startup/sitecustomize.py), first
 # on its PYTHONPATH, in this adapter's folder (read-only in its jail).
 STARTUP = HERE / "startup"
+# Its editor and browser surfaces (surfaces.py), each served while the person uses it, through
+# Haskap's preview (manifest sandbox.preview): its ACP listener's port, its dashboard's own
+# default port, and its Webapp's (upstream's default 9120) with the inner port its gateway
+# serves it on behind surfaces.py (its own plumbing, not listed as a preview).
+SURFACES = ("acp", "dashboard", "webapp")
+ACP_PORT = 9118
+DASHBOARD_PORT = 9119
+WEBAPP_PORT = 9120
+WEBAPP_INNER = 9130
+# The browser products each surface needs (surfaces.PRODUCTS), kept per pinned commit in the
+# home Haskap keeps for it, and the folder of its installation holding the workspace packages
+# its import leaves out (apps/shared, apps/desktop: manifest install.data).
+PRODUCTS = {"dashboard": ("web", "tui"), "webapp": ("web", "tui", "webapp")}
+FRONTENDS = "frontends"
+UPSTREAM_APPS = "upstream-apps/apps"
 
 
 # Returns: The transport it speaks to the proxy for ``ctx`` (its api_mode): Anthropic Messages
@@ -258,6 +285,10 @@ def config(ctx) -> dict:
         # stranger with `hermes pairing approve`).
         "unauthorized_dm_behavior": "ignore",
         **({"mcp_servers": web} if web else {}),
+        # Its Webapp (the webapp entry point): served by its gateway on loopback, behind the
+        # listener surfaces.py keeps on its outer port.
+        **({"webapp": {"enabled": True, "host": "127.0.0.1", "port": WEBAPP_INNER}}
+           if getattr(ctx.entry_point, "id", "") == "webapp" else {}),
     }
 
 
@@ -280,19 +311,60 @@ def dotenv_text(ctx) -> str:
     from harness.entries import accounts
 
     lines = ['GATEWAY_ALLOW_ALL_USERS="false"']
+    bots = bot_variables(ctx.entry.manifest) if ctx.entry_point.id in SURFACES else set()
     for k, v in sorted(accounts.env_for(ctx.entry.manifest).items()):
-        lines.append(k + "=" + json.dumps(v))
+        if k not in bots:
+            lines.append(k + "=" + json.dumps(v))
     return "".join(line + "\n" for line in lines)
+
+
+# Returns: The variables of its messaging bots' accounts (those its gateway service runs
+#   with), which its editor and browser surfaces leave out of their .env.
+def bot_variables(m) -> set[str]:
+    from harness.entries import accounts
+
+    ids = {i for p in m.entry_points for i in (p.service_accounts or ())}
+    return {name for i in ids if i in accounts.ACCOUNTS
+            for f in accounts.ACCOUNTS[i].fields for name in (f.env, *f.also)}
 
 
 # Returns: The command its entry point ``point`` runs (after its Python and its `hermes`).
 def command_of(point: str, task: Path | None) -> list[str]:
-    if point == "gateway":
+    if point in ("gateway", "webapp"):
         return ["gateway", "run", "--quiet"]
+    if point == "acp":
+        return ["acp"]
+    if point == "dashboard":
+        return ["dashboard", "--no-open", "--host", "127.0.0.1", "--port", str(DASHBOARD_PORT),
+                "--skip-build"]
     if point == "cron":
         return ["cron", "tick"]
     return ["chat", "--oneshot", "-Q", "--query-file", str(task), "--format", "stream-json",
             "--source", "tool"]
+
+
+# Returns: The command line that starts surface ``point`` (acp, dashboard or webapp) through
+#   surfaces.py with Hermes' own Python, ``inner`` (its `hermes` command) after it: the browser
+#   products it needs built once into ``kept``'s frontends/ (per pinned commit) from a writable
+#   copy of its source in the run's scratch, and its listener's settings.
+def surface_command(ctx, point: str, python: Path, inner: list[str], kept: Path) -> list[str]:
+    s = ctx.scratch
+    own = [str(python), str(HERE / "surfaces.py"),
+           "acp" if point == "acp" else ("webapp" if point == "webapp" else "build")]
+    products = PRODUCTS.get(point, ())
+    if products:
+        commit = str(ctx.entry.manifest.upstream.commit)[:12]
+        own += ["--products", ",".join(products),
+                "--cache", str(kept / FRONTENDS / commit), "--tree", str(s / "frontend-tree"),
+                "--apps", str(ctx.install_dir / UPSTREAM_APPS),
+                "--src", str(ctx.entry.source_dir)]
+    if point == "acp":
+        own += ["--port", str(ACP_PORT), "--workspace", str(ctx.workspace),
+                "--log", str(s / "acp-stderr.log")]
+    if point == "webapp":
+        own += ["--port", str(WEBAPP_PORT), "--inner", str(WEBAPP_INNER),
+                "--home", str(s / "hermes-home")]
+    return [*own, "--", *inner]
 
 
 # Returns: (its Python extras' layer in the home Haskap keeps for it, made; the folder of the
@@ -491,6 +563,8 @@ class _Runner:
         else:
             inner = [str(python), str(src / "hermes"),
                      *command_of(point, Path(task) if task else None)]
+        if point in SURFACES:
+            inner = surface_command(ctx, point, python, inner, kept)
         # A shell started as `exec`, the arguments passed as arguments: its output kept whole.
         argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
         searx = searxng_url(ctx)
@@ -552,6 +626,8 @@ class _Runner:
                               *tools, *((interpreter,) if interpreter else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, s, kept),
                           sealed=(conf, allow, dotenv, shell.parent),
+                          # Its Webapp's inner port (behind surfaces.py's listener).
+                          preview_exclude=(WEBAPP_INNER,) if point == "webapp" else (),
                           # Its extras run builds with the pinned toolchain alone: the
                           # computer's own compilers are hidden from its jail.
                           system_build_tools=point != EXTRAS_POINT)
@@ -587,8 +663,10 @@ class _Runner:
             return Outcome(status="failed", outputs=outputs, problems=problems,
                            detail=(f"Its Python extra was not installed (status {returncode})."
                                    + refused + (f" {said}" if said and not refused else "")))
-        if point in ("gateway", "cron"):
-            what = "Its gateway stopped" if point == "gateway" else "Its due scheduled jobs ran"
+        if point in ("gateway", "cron", *SURFACES):
+            what = {"gateway": "Its gateway stopped", "cron": "Its due scheduled jobs ran",
+                    "acp": "Its ACP server stopped", "dashboard": "Its dashboard stopped",
+                    "webapp": "Its Webapp stopped"}[point]
             if returncode == 0 and not problems:
                 return Outcome(status="completed", outputs=outputs, detail=what + "." + refused)
             return Outcome(status="failed", outputs=outputs, problems=problems,

@@ -1,0 +1,16 @@
+# adapters/godogen_adapter/envs/cuda.in
+# Purpose: asset-gen's background removal on an NVIDIA GPU, as its own requirements.txt installs
+#   it: onnxruntime-gpu 1.31.1 (the main environment's onnxruntime version) with the CUDA 13 and
+#   cuDNN 9 libraries its cuda and cudnn extras bring from NVIDIA's PyPI wheels, as a layer over
+#   the main environment (install.environments "cuda", layered, gpu: nvidia), compiled into
+#   cuda.lock with the main lockfile as its constraints, then the packages the main lockfile pins
+#   removed:
+#     uv pip compile --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+#       --only-binary :all: --generate-hashes --no-header --exclude-newer 2026-11-11 \
+#       -c ../requirements.lock cuda.in -o cuda.lock
+#   Installed only on a computer with an NVIDIA GPU; its python first on the host's PATH when
+#   the run is given that GPU (harness.entries.broker), so rembg_matting.py's own check
+#   (nvidia-smi) and onnxruntime's preload_dlls find CUDA as without Haskap. The nvidia-* wheels
+#   are under NVIDIA's own licence (LicenseRef-NVIDIA-Proprietary), not a free one.
+# Used by: maintainers, when a pin moves.
+onnxruntime-gpu[cuda,cudnn]==1.31.1

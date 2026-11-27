@@ -154,8 +154,11 @@ def test_the_gateway_runs_on_its_own_and_says_where_it_is(journey, gateway):
         _open(page)
         got = _service(page)
         assert got["state"] == "needs_bot", got
-        assert got["line"] == "Message Hermes from Telegram, Discord or Slack. Connect one to start."
-        assert got["connect"] == ["Connect Telegram", "Connect Discord", "Connect Slack"], got
+        assert got["line"] == ("Message Hermes from Telegram, Discord, Slack or one of 23 more. "
+                               "Connect one to start.")
+        # Each of its messaging platforms, its own three first.
+        assert got["connect"][:3] == ["Connect Telegram", "Connect Discord", "Connect Slack"], got
+        assert len(got["connect"]) == 26, got
         assert not got["turn"] and "Start" not in page.js(
             "return document.querySelector('[data-part=entry-setup]').innerText"), got
         assert not page.js("return !!document.querySelector('[data-part=entry-service-start],[data-part=entry-service-open]')")

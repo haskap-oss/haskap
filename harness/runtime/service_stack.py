@@ -21,6 +21,10 @@
 #     (harness.runtime.memory_limit), going over which ends it;
 #   * it is torn down when the run ends, whatever its steps did: every container dies with
 #     the holder, and the scope is stopped after.
+#   On a machine (harness.entries.remote) the same stack runs there, started by the machine's
+#   agent (harness.entries.remote_agent) before the run's jail, with its MCP gate beside it:
+#   its pinned images pulled there by digest into the pack's own image store (kept between its
+#   runs), its egress the run's gate here through the tunnel home, its scope the machine's.
 # Used by: harness.entries.broker (a skill pack whose manifest needs "service-stack"),
 #   tests/entries/test_service_stack.py.
 
@@ -119,12 +123,17 @@ class Stack:
 
     def __init__(self, steps: list[Step], end: list[Step], *, work: Path, memory_mb: int,
                  relays: tuple[int, ...] = (), socket_dir: Path | None = None, emit=None,
-                 name: str = "stack", egress: Path | None = None) -> None:
+                 name: str = "stack", egress: Path | None = None, scope_argv=None) -> None:
         import tempfile
 
         self.steps, self.end = list(steps), list(end)
         self.work = Path(work)
         self.memory_mb = int(memory_mb)
+        # On a machine (harness.entries.remote_agent): the command prefix that holds the stack
+        # to its memory limit in a systemd user scope there ((memory_mb, unit) -> argv); a
+        # ``memory_mb`` of 0 sets no scope (the limit is held by the Incus instance the run is
+        # in). None here: harness.runtime.memory_limit.argv.
+        self.scope_argv = scope_argv
         # What it did, as run events (adapter_control): kept here unless ``emit`` takes them.
         self.records: list[dict] = []
         self.emit = emit or self.records.append
@@ -201,7 +210,8 @@ class Stack:
     # Errors: StackError naming the step that failed and why (the stack is torn down then),
     #   or when a memory limit or a container cannot be had here.
     def start(self) -> Stack:
-        why = memory_limit.problem() or container.problem()
+        why = ((memory_limit.problem() if self.memory_mb and self.scope_argv is None else "")
+               or container.problem())
         if why:
             raise StackError(why)
         spec = self._spec()
@@ -209,9 +219,12 @@ class Stack:
                        if os.access(p, os.X_OK)), "")
         if not python:
             raise StackError("no system python3 to hold the stack's network")
-        unit = memory_limit.unit_name(self.name)
-        self._watch = memory_limit.Watch(unit, self.memory_mb)
-        cmd = [*memory_limit.argv(self.memory_mb, unit), python, "-I", str(HOLDER), str(spec)]
+        scope: list[str] = []
+        if self.memory_mb:
+            unit = memory_limit.unit_name(self.name)
+            self._watch = memory_limit.Watch(unit, self.memory_mb)
+            scope = (self.scope_argv or memory_limit.argv)(self.memory_mb, unit)
+        cmd = [*scope, python, "-I", str(HOLDER), str(spec)]
         self._proc = subprocess.Popen(
             cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
             env={**subprocess_env(harness_tools=False), **memory_limit.bus_env()},

@@ -68,7 +68,14 @@ def test_every_licence_the_catalog_uses_is_known():
                                                          "PolyForm-Noncommercial-1.0.0",
                                                          "LicenseRef-Rowan-Terms",
                                                          "LicenseRef-GitHub-CodeQL-Terms",
-                                                         "LicenseRef-Android-SDK-License"}
+                                                         "LicenseRef-Android-SDK-License",
+                                                         "LicenseRef-GitHub-Copilot-CLI",
+                                                         "LicenseRef-MotherDuck-Terms",
+                                                         "LicenseRef-Commons-Clause-LGPL-2.1",
+                                                         "LicenseRef-Steam-Subscriber-Agreement",
+                                                         "LicenseRef-Unity-Terms-of-Service",
+                                                         "LicenseRef-Unreal-Engine-EULA",
+                                                         "LicenseRef-No-Licence"}
     assert all(x in areas.NON_FREE_TERMS for x in used if not areas.is_free(x))
 
 
@@ -89,7 +96,23 @@ def test_what_a_licence_allows_and_how_it_is_written():
     assert not areas.is_free("LicenseRef-Rowan-Terms")
     assert areas.shown("LicenseRef-Rowan-Terms") == "Rowan Terms"
     assert areas.terms("LicenseRef-Rowan-Terms")[1] == "own-plan"
+    assert areas.shown("LicenseRef-MotherDuck-Terms") == "MotherDuck Terms"
+    assert areas.terms("LicenseRef-MotherDuck-Terms")[1] == ""
+    # opengrep-rules' Commons Clause on the LGPL 2.1: not free (no selling), its LICENSE
+    # accepted in its Setup, nothing asked before a plan uses it.
+    assert not areas.is_free("LicenseRef-Commons-Clause-LGPL-2.1")
+    assert areas.shown("LicenseRef-Commons-Clause-LGPL-2.1") == "LGPL 2.1 with the Commons Clause"
+    assert areas.terms("LicenseRef-Commons-Clause-LGPL-2.1")[1] == ""
+    assert "not to sell" in areas.terms("LicenseRef-Commons-Clause-LGPL-2.1")[0]
     assert areas.terms("PolyForm-Noncommercial-1.0.0")[1] == "non-commercial"
+    # Valve's Steam Subscriber Agreement: SteamCMD on the person's own Steam account, whose
+    # cover for the work (their Steamworks agreement) Haskap asks about.
+    assert areas.shown("LicenseRef-Steam-Subscriber-Agreement") == "Steam Subscriber Agreement"
+    assert areas.terms("LicenseRef-Steam-Subscriber-Agreement")[1] == "own-plan"
+    assert areas.shown("LicenseRef-Unity-Terms-of-Service") == "Unity Terms of Service"
+    assert areas.terms("LicenseRef-Unity-Terms-of-Service")[1] == "own-plan"
+    assert areas.shown("LicenseRef-Unreal-Engine-EULA") == "Unreal Engine EULA"
+    assert areas.terms("LicenseRef-Unreal-Engine-EULA")[1] == "unreal-eula"
 
 
 # ------------------------------------------------------------------ entries
@@ -98,10 +121,6 @@ def test_what_a_licence_allows_and_how_it_is_written():
 # imply; add it here when it is not main.
 NOT_MAIN = {
     "claude-code": ("non-free", ()),
-    # (Not listed.) Gas Town starts Claude Code as its only agent.
-    "gastown": ("contrib", ("Claude Code",)),
-    # (Not listed.) AI-Scientist v3 starts Claude Code as its only agent.
-    "ai-scientist-v3": ("contrib", ("Claude Code",)),
     # CC BY-NC 4.0; it runs on Claude Code or Codex, so it needs nothing non-free besides.
     "academic-research-skills": ("non-free", ()),
     # GitHub's CodeQL Terms (open-source code, research and demonstrations only); it runs on
@@ -115,6 +134,8 @@ NOT_MAIN = {
     # (Not listed: a vendor program, adapters/index.yaml requirements.) Google's Android SDK
     # licence agreement; Android Skills needs it.
     "android-sdk": ("non-free", ()),
+    # The GitHub Copilot CLI License (install and run as published); it needs nothing else.
+    "copilot-cli": ("non-free", ()),
     # CC BY-NC-SA 4.0 (the skill's own licence); it runs on Claude Code, Codex or OpenCode.
     "what-if-oracle": ("non-free", ()),
     # PolyForm Noncommercial 1.0.0 (the skill's own licence); it runs on Claude Code, Codex or
@@ -123,6 +144,22 @@ NOT_MAIN = {
     # Rowan's terms (its skill's "Proprietary"), on the person's own Rowan account; it runs on
     # Claude Code, Codex or OpenCode.
     "rowan": ("non-free", ()),
+    # MotherDuck's terms of service (its DuckDB extension, for its customers), accepted before
+    # it is installed; it runs DuckDB 1.5.6 (MIT) and needs nothing non-free besides.
+    "motherduck": ("non-free", ()),
+    # The Commons Clause on the LGPL 2.1 (no selling), accepted before its rules are fetched;
+    # it runs opengrep (LGPL-2.1-only) and needs nothing non-free besides. The opengrep entry
+    # uses its rules where it is installed and never needs it, so stays in main.
+    "opengrep-rules": ("non-free", ()),
+    # Valve's Steam Subscriber Agreement, accepted before it is installed, on the person's own
+    # Steam account; it runs on Claude Code, Codex or OpenCode. Game Dev Skills and Claude Code
+    # Game Studios use it where it is installed and never need it, so stay in main.
+    "steamcmd": ("non-free", ()),
+    "unity-cli": ("non-free", ()),
+    "unreal-engine": ("non-free", ()),
+    # No licence at all, accepted as such before it is fetched; Scientific Writer uses it where
+    # it is installed and never needs it, so stays in main.
+    "paper2all": ("non-free", ()),
 }
 
 
@@ -137,7 +174,11 @@ def test_every_manifest_gets_the_area_its_licence_and_needs_imply():
 
 def test_the_licence_line_says_the_area():
     assert areas.licence_line(ALL["claude-code"], _lookup) == "proprietary · non-free"
-    assert areas.licence_line(ALL["gastown"], _lookup) == "MIT · needs Claude Code"
+    # An orchestrator whose only agent were Claude Code would need it (no listed entry does
+    # today: AI-Scientist v3 runs on Claude Code, Codex or OpenCode).
+    only_claude = ALL["ai-scientist-v3"].model_copy(update={"agents": ("claude-code",)})
+    assert areas.licence_line(only_claude, _lookup) == "Apache-2.0 · needs Claude Code"
+    assert areas.licence_line(ALL["ai-scientist-v3"], _lookup) == "Apache-2.0"
     assert areas.licence_line(ALL["codex"], _lookup) == "Apache-2.0"
     assert areas.licence_line(ALL["lychee"], _lookup) == "Apache-2.0 OR MIT"
 
@@ -226,11 +267,11 @@ def test_the_area_is_in_entries_list(capsys):
 
     assert cli.cmd_entries(argparse.Namespace(action="list", entry=None)) == 0
     out = capsys.readouterr().out
-    # No listed entry is contrib today (Gas Town, which was, is not listed): its line is
-    # tested from the manifests above.
+    # No listed entry needs Claude Code: each that runs it can run a free agent too.
     assert "(proprietary · non-free)" in out and "needs Claude Code)" not in out
     lines = out.splitlines()
-    for entry_id, want in (("claude-code", "non-free"), ("codex", "main")):
+    for entry_id, want in (("claude-code", "non-free"), ("codex", "main"),
+                           ("ai-scientist-v3", "main")):
         at = next(k for k, line in enumerate(lines) if line.startswith(entry_id + ":"))
         assert f"  area: {want}" in lines[at + 1:at + 4], entry_id
 
@@ -243,7 +284,7 @@ def test_the_area_is_in_the_catalog_and_the_library():
     assert cards["claude-code"]["credit"]["licence_line"] == "proprietary · non-free"
     assert cards["codex"]["area"] == "main" and cards["codex"]["credit"]["allows"]
     lib = {e["id"]: e for e in team.entries_library()}
-    assert lib["claude-code"]["area"] == "non-free" and "gastown" not in lib
+    assert lib["claude-code"]["area"] == "non-free"
     assert lib["codex"]["licence_line"] == "Apache-2.0"
 
 

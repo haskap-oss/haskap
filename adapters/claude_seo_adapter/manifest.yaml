@@ -46,14 +46,61 @@ install:
   python: "3.12"
   # Nothing is built from the source: its scripts run from the read-only upstream folder.
   source_use: path
+  # Its image extension (seo-image-gen's "banana": AgriciDaniel/banana-claude, MIT, unmodified at
+  # commit 08e329b37dae, by the sha256 of its source archive), whose standard-library MCP server
+  # makes Gemini images through Haskap's Gemini route.
+  data:
+    - url: https://codeload.github.com/AgriciDaniel/banana-claude/tar.gz/08e329b37dae396fc869c10d3494c5950d1d61c2
+      sha256: e45788438fcabaf5f30c0b945d8120d9049b72b7bfb1b209cc3a0689cb4968c0
+      size: 6462942
+      unpack: tar.gz
+      to: banana
+      strip: 1
+  # Its browser: Chrome Headless Shell 156.0.8078.4, the build Playwright 1.64.1 pins
+  # (chromium-headless-shell revision 1248), the same files and sha256 as Playwright Test's.
+  extra:
+    linux-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux64/chrome-headless-shell-linux64.zip
+        sha256: c3e50596aef52c58f8fda3c6b3411c33d34c88b177b3ed1c2243359fd3b8ba20
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
+    linux-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/linux-arm64/chrome-headless-shell-linux-arm64.zip
+        sha256: 81ab9d4d3c301dc5fdfb6c541b9e6632b16fc819a6a854460f40a76fe2b2c476
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
+    darwin-x64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-x64/chrome-headless-shell-mac-x64.zip
+        sha256: 8a9e4a32ba5b1a796f8b16d01896e355cf6662544d9743296394fd999d782331
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
+    darwin-arm64:
+      - url: https://cdn.playwright.dev/builds/cft/156.0.8078.4/mac-arm64/chrome-headless-shell-mac-arm64.zip
+        sha256: 94e4337b70cbc5638f0935fbc46b9f242bc7416f657e3fbe924baf348404b53d
+        unpack: zip
+        to: browsers/chromium_headless_shell-1248
 pack:
-  hosts: [claude-code, codex]
+  hosts: [claude-code, codex, opencode]
   skills:
-    # Its scripts run in its host's sandbox; each command is checked. The site audit and the
-    # specialist skills it runs inline (no sub-agents) that need no account: technical,
-    # content, schema, sitemap, AI search, search experience, hreflang and images. Not
-    # offered: the skills that need a third-party service account (Google, DataForSEO, Moz,
-    # Bing, maps, image generation) and those that need a browser it does not have yet.
+    # Its scripts run in its host's sandbox; each command is checked. Every skill is offered:
+    # those on a service work with the person's own accounts (accounts), each saying what it
+    # does without one, as claude-seo's tiers do; its browser is the pinned Chrome Headless Shell.
+    - {name: seo, path: skills/seo, risk: R1}
+    - {name: seo-agentic, path: skills/seo-agentic, risk: R1}
+    - {name: seo-backlinks, path: skills/seo-backlinks, risk: R1}
+    - {name: seo-cluster, path: skills/seo-cluster, risk: R1}
+    - {name: seo-competitor-pages, path: skills/seo-competitor-pages, risk: R1}
+    - {name: seo-content-brief, path: skills/seo-content-brief, risk: R1}
+    - {name: seo-dataforseo, path: skills/seo-dataforseo, risk: R1}
+    - {name: seo-drift, path: skills/seo-drift, risk: R1}
+    - {name: seo-ecommerce, path: skills/seo-ecommerce, risk: R1}
+    - {name: seo-flow, path: skills/seo-flow, risk: R1}
+    - {name: seo-google, path: skills/seo-google, risk: R1}
+    - {name: seo-image-gen, path: skills/seo-image-gen, risk: R1}
+    - {name: seo-local, path: skills/seo-local, risk: R1}
+    - {name: seo-maps, path: skills/seo-maps, risk: R1}
+    - {name: seo-plan, path: skills/seo-plan, risk: R1}
+    - {name: seo-programmatic, path: skills/seo-programmatic, risk: R1}
     - {name: seo-page, path: skills/seo-page, risk: R1}
     - {name: seo-audit, path: skills/seo-audit, risk: R1}
     - {name: seo-technical, path: skills/seo-technical, risk: R1}
@@ -64,7 +111,34 @@ pack:
     - {name: seo-sxo, path: skills/seo-sxo, risk: R1}
     - {name: seo-hreflang, path: skills/seo-hreflang, risk: R1}
     - {name: seo-images, path: skills/seo-images, risk: R1}
+  # DataForSEO's hosted MCP server (seo-dataforseo, seo-maps' Tier 1), on the person's own
+  # DataForSEO account: its login and password as HTTP Basic credentials.
+  remote_mcp:
+    dataforseo: {account: dataforseo, url: "https://mcp.dataforseo.com/mcp",
+                 basic_user_env: DATAFORSEO_LOGIN, token_env: DATAFORSEO_PASSWORD,
+                 scheme: Basic}
+  # seo-image-gen's banana MCP server (its .mcp.json's), on the pack's own Python; Google's host,
+  # which it names itself, intercepted to Haskap's Gemini route and its key the run's grant
+  # (paid by the person's Gemini API key, inside the run's spending limit).
+  mcp:
+    banana:
+      command: venv/bin/python
+      args: ["-E", "-s", "{install}/banana/skills/banana/scripts/mcp_server.py"]
+      env:
+        PYTHONUNBUFFERED: "1"
+      tools: [banana_models, banana_plan, banana_generate, banana_edit, banana_portfolio_plan,
+              banana_portfolio_generate, banana_typeset]
+  tool_routes:
+    - {provider: gemini, base_url_env: BANANA_GEMINI_BASE_URL, key_env: GEMINI_API_KEY}
+  intercept: [generativelanguage.googleapis.com]
+  # Its 19 specialist agents, on every host.
+  plugin:
+    agents: agents
+    everywhere: true
   python: venv
+  env:
+    # Its Playwright finds the pinned Chrome Headless Shell (revision 1248, Playwright 1.64.1's).
+    PLAYWRIGHT_BROWSERS_PATH: "{install}/browsers"
   brief: brief.md
 entry_points:
   - id: audit-page
@@ -109,6 +183,20 @@ network:
   # limit and recorded; its scripts honour no proxy at a loopback address, and need none).
   fetch: haskap
   web: public
+  # seo-image-gen's Gemini images (its banana server), at Haskap's Gemini route.
+  gemini: true
+# Its services on the person's own accounts, connected in its Setup: each optional.
+accounts: [dataforseo, moz, bing-webmaster, keywords-everywhere, matomo, indexnow,
+           google-api-key, google-service-account]
+account_use:
+  dataforseo: {why: "Keyword, SERP, backlink and maps data (seo-dataforseo, seo-maps, seo-backlinks)."}
+  moz: {why: "Link and domain authority data (seo-backlinks)."}
+  bing-webmaster: {why: "Your sites' Bing search data (seo-google, seo-backlinks)."}
+  keywords-everywhere: {why: "Keyword volumes (seo-plan, seo-cluster)."}
+  matomo: {why: "Your Matomo analytics (seo-drift, seo-google)."}
+  indexnow: {why: "Submit changed pages to search engines (seo-technical)."}
+  google-api-key: {why: "PageSpeed Insights and the Chrome UX Report (seo-google)."}
+  google-service-account: {why: "Search Console and GA4 data (seo-google)."}
 sandbox:
   workspace: rw
 compute:

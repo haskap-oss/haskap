@@ -1,0 +1,9 @@
+# adapters/godogen_adapter/envs/assets-mesh-overrides.txt
+# Purpose: utils3d, nvdiffrast, nvdiffrec_render, CuMesh, FlexGEMM and o-voxel, published only as their commits' source, kept out of the wheel lock and built from their archives instead (assets-mesh.builds).
+# Used by: maintainers, when a pin moves.
+utils3d ; sys_platform == "never"
+nvdiffrast ; sys_platform == "never"
+nvdiffrec-render ; sys_platform == "never"
+cumesh ; sys_platform == "never"
+flex-gemm ; sys_platform == "never"
+o-voxel ; sys_platform == "never"

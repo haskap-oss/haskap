@@ -53,6 +53,13 @@ entry_points:
   - id: check
     summary: Checks every link between the working copy's own files, offline.
     argv: [lychee, --offline]
+    inputs:
+      # Optional: "lychee: <its options>" lines (--base-url, --root-dir, --exclude, --remap,
+      # --fallback-extensions...); for check-web, "url: https://..." lines name a site or page
+      # to check instead of the working copy.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       # lychee's own JSON summary: totals, and each broken link by the file it is in.
       - {name: links, kind: data, glob: links.json}
@@ -66,6 +73,13 @@ entry_points:
       Checks every link of the working copy's documents, its web links too (public pages
       only, within the run's web limit).
     argv: [lychee]
+    inputs:
+      # Optional: "lychee: <its options>" lines (--base-url, --root-dir, --exclude, --remap,
+      # --fallback-extensions, --include-mail...); for check-web, "url: https://..." lines
+      # name a site or page to check instead of the working copy.
+      - {name: task, kind: task, required: false}
+      # Files from your Library, read-only (harness.entries.run).
+      - {name: library, kind: files, required: false}
     outputs:
       - {name: links, kind: data, glob: links.json}
       - {name: findings, kind: scan-findings, glob: findings.sarif.json}
@@ -89,6 +103,15 @@ network:
   # out (public addresses on ports 80 and 443, each connection checked, counted against the
   # run's web limit and recorded); its check entry point stays offline.
   web: public
+  # Its mail checks (--include-mail): each address's MX look-up by the way out's resolver, then
+  # port 25 only to the mail servers it named (or, for a domain literal, user@[address], to that
+  # public address, with no look-up, as lychee does), no message sent, each step recorded.
+  mail: true
+# The person's GitHub account, optional: its token is lychee's (GITHUB_TOKEN), so its
+# github.com links are checked on it rather than GitHub's limits for anonymous requests.
+accounts: [github]
+account_use:
+  github: {why: "Check github.com links on your token, past GitHub's limits for anonymous requests."}
 sandbox:
   workspace: ro
 compute:
@@ -109,7 +132,7 @@ risk:
   reasons:
     - Reads the working copy read-only and writes only its report; calls no model and runs no command of its own. Offline, or, checking web links, it reaches public pages only, through Haskap's public-web way out.
 tests:
-  offline: [tests/entries/test_scanner_entries.py]
+  offline: [tests/entries/test_scanner_entries.py, tests/entries/test_lychee_mail.py]
 # Its own steps, from lychee (lychee-bin/src/main.rs: run; lychee-bin/src/commands/check.rs:
 # requests side by side; lychee-lib/src/client.rs: check; lychee-lib/src/checker/website.rs
 # and retry.rs: up to 3 retries on server errors, 429 and timeouts; ratelimit/config.rs: 10 at

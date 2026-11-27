@@ -1,0 +1,208 @@
+# adapters/roo_cli_adapter/manifest.yaml
+# Roo Code CLI: Roo Code's terminal agent (RooCodeInc/Roo-Code apps/cli, the `roo` command),
+# the Roo Code extension run headless on its VS Code shim, from its own release tarball at its
+# last release (the repository is archived), unmodified. Its Node packages are installed by
+# npm ci from the adapter's lockfile (the release's own package.json, the versions its
+# pnpm-lock.yaml pins), as its install.sh installs them, on the pinned Node. Its Roo Code
+# Router provider, pointed at Haskap's proxy by its documented ROO_CODE_PROVIDER_URL, sends
+# its model requests there as OpenAI Chat Completions: forwarded on a provider that speaks
+# them, translated on every other connection, and on a plan re-hosted there.
+schema: 1
+id: roo-cli
+name: Roo Code CLI
+summary: >-
+  Roo Code's agent in the terminal: it reads the repository, runs commands and edits files in
+  its working copy until the task is done, in its own modes (code, architect, ask, debug,
+  orchestrator) with its skills, rules and AGENTS.md project instructions.
+outcome: Runs any coding task or skill pack
+kind: host-agent
+shelf: software
+group: coding-agents
+upstream:
+  repo: https://github.com/RooCodeInc/Roo-Code
+  # The commit the tag cli-v0.1.17 points to ("chore(cli): prepare release v0.1.17"), the
+  # CLI's last release (2026-03-04) before the repository was archived. Imported: the CLI's
+  # folder (apps/cli), the extension it bundles (src) and the workspace packages its build
+  # takes (packages), the workspace's own files, the release workflow and the licence.
+  commit: 3e237e60616a1ea9c0b8477de3a74ba942de7af2
+  tag: cli-v0.1.17
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Roo Code, Inc.
+source:
+  path: catalog_upstream/roo-cli
+install:
+  method: npm-ci
+  # The release's own package.json (byte for byte: the dependencies its install.sh runs
+  # `npm install --production` for), locked at the versions the repository's pnpm-lock.yaml
+  # resolves for apps/cli at the tag; their own dependencies as npm resolved them on the
+  # release day (npm --before 2026-03-04). No install script runs.
+  lockfile: package-lock.json
+  node: "24.21.0"
+  # Per platform: the pinned Node (the CLI needs Node 20 or later; the repository builds on
+  # 20.19.2, its .nvmrc) and the CLI's release tarball from its GitHub release (sha256 the one
+  # its <asset>.sha256 publishes), unpacked beside the packages: its launcher, its bundle, the
+  # extension bundle and ripgrep (node_modules/@vscode/ripgrep/bin/rg, where the extension
+  # looks for it, as install.sh restores it after npm install). Roo Code publishes no macOS
+  # x86-64 build.
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-x64.tar.xz
+        sha256: fd8e59d5a511510f6a298afb548f18c7d2b1be404d8b4a27d94fbe49f56cb2d6
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-x64/bin/node, node-v24.21.0-linux-x64/LICENSE]
+      - url: https://github.com/RooCodeInc/Roo-Code/releases/download/cli-v0.1.17/roo-cli-linux-x64.tar.gz
+        sha256: 4f007b9016bb0792943680890f5aa0b52279ee168437100b9f4d32240be5b538
+        size: 24389653
+        unpack: tar.gz
+        strip: 1
+        only: [roo-cli-linux-x64/bin, roo-cli-linux-x64/lib, roo-cli-linux-x64/extension,
+               roo-cli-linux-x64/.env, roo-cli-linux-x64/node_modules/@vscode/ripgrep/bin/rg]
+    linux-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-linux-arm64.tar.xz
+        sha256: 6ad1325edbdb5649c379b75a237147a666c95d4f9ae8d340fef2d1575d289ad2
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-linux-arm64/bin/node, node-v24.21.0-linux-arm64/LICENSE]
+      - url: https://github.com/RooCodeInc/Roo-Code/releases/download/cli-v0.1.17/roo-cli-linux-arm64.tar.gz
+        sha256: d22cf06ccbaf3e9eaed8a9ccebbc4df700e00469390381dfcb33e6af5c672d53
+        size: 23813985
+        unpack: tar.gz
+        strip: 1
+        only: [roo-cli-linux-arm64/bin, roo-cli-linux-arm64/lib, roo-cli-linux-arm64/extension,
+               roo-cli-linux-arm64/.env,
+               roo-cli-linux-arm64/node_modules/@vscode/ripgrep/bin/rg]
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v24.21.0/node-v24.21.0-darwin-arm64.tar.xz
+        sha256: 6239d4cf92d864487ec8cd3615038f7b67e7f58b77b21cd2f09ea9fbd68065fe
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v24.21.0-darwin-arm64/bin/node, node-v24.21.0-darwin-arm64/LICENSE]
+      - url: https://github.com/RooCodeInc/Roo-Code/releases/download/cli-v0.1.17/roo-cli-darwin-arm64.tar.gz
+        sha256: cf3c1612cd6cd1e50d3db005548a071a634f17a62ca8e8b1ead5a6e832763537
+        size: 23428283
+        unpack: tar.gz
+        strip: 1
+        only: [roo-cli-darwin-arm64/bin, roo-cli-darwin-arm64/lib,
+               roo-cli-darwin-arm64/extension, roo-cli-darwin-arm64/.env,
+               roo-cli-darwin-arm64/node_modules/@vscode/ripgrep/bin/rg]
+entry_points:
+  - id: change
+    summary: Makes the change the task asks for in the working copy.
+    argv: [roo, --print]
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names each in
+      # the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+models:
+  # Its Roo Code Router provider speaks OpenAI's Chat Completions (an OpenAI client at
+  # ROO_CODE_PROVIDER_URL/v1): forwarded by Haskap's proxy on a provider that speaks it,
+  # translated for every other provider and plan (harness.providers.translation,
+  # harness.entries.rehost).
+  protocol: openai-chat
+  connections:
+    api_key: proxy
+    openrouter: proxy
+    local: proxy
+    claude_sub: rehost
+    chatgpt_sub: rehost
+    kimi_sub: rehost
+    glm_sub: rehost
+    copilot_sub: rehost
+network:
+  models: proxy-only
+  # Haskap's search and fetch, offered as its MCP servers when the run's settings allow them
+  # (adapters/_shared/web_tool.py); it has no web tool of its own.
+  search: haskap
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  # The platforms Roo Code publishes the CLI for.
+  platforms: [linux-x64, linux-arm64, darwin-arm64]
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  # It has no hook of its own: every command it runs goes through the shell it is given
+  # (--terminal-shell), Haskap's checked shell, which checks each command line first and
+  # runs it only when allowed.
+  risky_commands: environment-shim
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R0
+  reasons:
+    - "Works in its sandbox on a copy of your project: every command it runs is checked first, and what it changes reaches your project only when you approve it."
+    - "Its model requests go through Haskap's proxy on your connection, never to Roo Code's cloud: it signs in to nothing and sends no telemetry; its web searches and page reads are Haskap's, each recorded."
+    - "A project's own custom tools (.roo/tools, which run inside Roo Code) are checked by Haskap before it starts and loaded only from Haskap's read-only copy; every file they then load as code (what they import from the project's node_modules, the bundle built for a .ts tool) is checked as it loads, and one refused is not loaded. Code a tool reads and evaluates itself (eval, a WebAssembly file), a native addon's machine code, and the programs a tool starts itself are not checked."
+    - "A project's own MCP servers (.roo/mcp.json) each start only once Haskap has checked their command line, without its model grant and in a Landlock domain of their own; on Linux every program a server then starts is checked before it runs (seccomp's exec check), elsewhere it is not."
+    - "Its model grant (valid only for this run, revoked when it ends) is held in its own process only, never written to its settings: every command, and the git it runs itself, runs without it, in a Landlock domain of its own. On a computer whose kernel cannot do that (Linux older than 5.19, or Landlock off), a command could read the grant from its process; the run records which protection applied."
+tests:
+  offline: [tests/entries/test_roo_cli_adapter.py]
+  live: [api_key]
+# Its own steps, as this adapter runs it (`roo --print`, its non-interactive mode, every
+# action approved by it and every command checked by Haskap): one agent in its code mode; each
+# turn is one model request, its tool call runs before the next; it ends when it calls its
+# attempt_completion tool (Haskap's timeout bounds it). It condenses its context when it is
+# nearly full, may switch to another of its modes, and in its orchestrator mode hands a
+# subtask to a new task of its own.
+graph:
+  rows:
+    - id: think
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Roo Code
+          note: One model request a turn
+          does: >-
+            Its agent, in its current mode, reads the task and the conversation so far, with
+            the last tool's result, and decides its next tool call, or completes the task.
+    - id: act
+      label: Act
+      steps:
+        - id: shell
+          kind: tool
+          label: Commands
+          note: Runs commands
+          does: Runs a command in the working copy (tests, builds, git), each checked by Haskap first.
+        - id: files
+          kind: tool
+          label: Files
+          note: Read, search, edit
+          does: Reads and lists files, searches them by content, applies a diff to one or writes a whole one.
+        - id: project-tools
+          kind: tool
+          label: Project's tools
+          note: Its MCP servers, custom tools
+          does: >-
+            Calls a tool of the project's own MCP servers (each started once Haskap checked its
+            command line) or one of its custom tools (checked by Haskap before the run).
+        - id: subtasks
+          kind: agent
+          label: Subtasks
+          note: In its orchestrator mode
+          does: A new task of its own, in the mode the subtask needs, which reports back when it completes.
+  loops:
+    - {id: turns, rows: [think, act], label: Turns until it completes}
+  edges:
+    - {from: agent, to: [shell, files, project-tools, subtasks]}
+    - {from: shell, to: agent, back: true, label: "The result: its next turn"}
+    - {from: files, to: agent, back: true, label: "The result: its next turn"}
+    - {from: project-tools, to: agent, back: true, label: "The result: its next turn"}
+    - {from: subtasks, to: agent, back: true, label: "Their result: its next turn"}
+    - {from: agent, to: end, label: When it calls attempt_completion}

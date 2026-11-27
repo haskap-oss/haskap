@@ -73,6 +73,15 @@ class RunContext:
     # (its manifest's own number), "none", or the number the person chose. A runner whose client
     # takes a limit of its own gives it ``request_bound(ctx)``.
     request_limit: str | int = "recommended"
+    # Where it runs: "local" (this computer) or "machine" (Settings, Machines), so a runner can
+    # choose what may run there (Claude Code's own Claude-plan sign-in never leaves this
+    # computer: an orchestrator there runs its agents on another of them).
+    compute: str = "local"
+    # Whether it runs as a check of a result or the run's working copy (a host workflow's entry
+    # node with "check": harness.host.graph): a scanner then reads none of the scanned
+    # project's own configuration, so what it checks cannot loosen its rules; in a person's
+    # own run it reads it, as it would without Haskap.
+    as_check: bool = False
 
 
 # Returns: The model requests the run's own client is held to: the number the person chose, the
@@ -119,6 +128,13 @@ class LaunchPlan:
     # Folders inside its ``rw`` places it may read but never change (a skill pack's folder
     # of links): each bound again read-only after every other bind.
     sealed: tuple[Path, ...] = ()
+    # Files of its places it sees as Haskap's own copy: (the copy, the file), the copy (a
+    # regular file inside one of its ``sealed`` paths) bound read-only over the file (a regular
+    # file), after every other bind, the folders on the way bound again so neither can be moved
+    # aside (harness.entries.broker, _covers): a project's file Haskap gives rewritten, read
+    # where the agent reads it (Copilot CLI's .github/lsp.json, each server through Haskap's
+    # checked server). () for most.
+    swapped: tuple[tuple[Path, Path], ...] = ()
     # False: the computer's own compilers and build tools (cc, gcc, g++, clang, ld, as, ar,
     # cmake, make, ninja, ... in /usr/bin and /usr/local/bin, and the system's C headers and
     # compiler libraries) are hidden from its jail, so a build in it uses only the pinned
@@ -141,6 +157,11 @@ class LaunchPlan:
     # "browser"): the folders a page may be given files from (bound read-only in the
     # browser's jail at the same paths; each among the run's writable places). () for most.
     browser_uploads: tuple[Path, ...] = ()
+    # For such an entry: a profile its browser keeps across runs (its user_data_dir), a
+    # folder of the home Haskap keeps for the entry (manifest sandbox.home), bound
+    # read-write in the browser's jail only, never the entry's. None for most: a fresh
+    # profile each launch.
+    browser_profile: Path | None = None
     # For an orchestrator that renders skills for its own agents (host_agents
     # ``rendered_skills``): the folder, among its ``sealed`` ones, Haskap writes each call's
     # checked copy into (harness.entries.rendered_skills). None for most.
@@ -159,11 +180,56 @@ class LaunchPlan:
     # first (adapters/_shared/injail/checked_shell.py). Only that exact program is taken, and
     # only on this computer so far (a run on a machine is refused). None for most.
     login_shell: Path | None = None
+    # For an entry that starts programs it marks for the exec check (a Roo Code project's own
+    # MCP servers, each started through adapters/_shared/injail/checked_server.py): the
+    # broker's exec check (harness.runtime.execve_guard, its ``marked``) checks every program
+    # a marked process runs before it runs, refusing what Haskap's check refuses, while the
+    # jail's other execs are only recorded. False for most.
+    exec_check_marked: bool = False
+    # For an entry with a live preview (manifest sandbox.preview): loopback ports in its jail
+    # that are its own plumbing, not a page for the person (a voice server, a pass-through to
+    # the proxy), neither listed nor served by its preview bridge. () for most.
+    preview_exclude: tuple[int, ...] = ()
+    # For an entry whose task picks one of its project's own local servers on this computer
+    # (manifest network.local_ports: VideoLingo's GPT-SoVITS on 9880): that port, reached on
+    # this computer's loopback through the run's way out (a listener on it in the jail,
+    # adapters/_shared/injail/target_forward.py), each connection recorded. 0 for most.
+    local_port: int = 0
+    # For an entry point that exposes one loopback port of its jail to this computer for its run
+    # (manifest entry point ``exposes``, with sandbox.preview: ZAP's intercepting proxy, which
+    # the person points their own browser at): that port, listened for on this computer's
+    # loopback at the same port (else a free one, named to the jail as HASKAP_EXPOSED_ADDRESS)
+    # and carried in through its preview's bridge while it runs, each connection recorded
+    # (harness.entries.inbound). On Linux on this computer only. 0 for most.
+    exposed_port: int = 0
+    # For an orchestrator whose agent's model client speaks Google's Gemini API (a hosted Gemini
+    # CLI: host_agents.Hosted.gemini_client): its grant answers that agent's Gemini requests as
+    # the run's model's (translated where the provider is not Gemini), not as a tool's Gemini
+    # calls on the Gemini API key's own route. False for most.
+    gemini_client: bool = False
+    # For an orchestrator whose agent reaches the run's plan re-hosted although its own route
+    # there is the plan's own client (host_agents.Hosted.rehosted: OpenCode on the Claude plan on
+    # a machine, where Claude Code's sign-in never goes): the run's grant is re-hosted on the
+    # plan and its requests go through the proxy, not the plan's gate. False for most.
+    plan_rehosted: bool = False
     # For an entry whose manifest reaches hosts its run's inputs name (network.input_hosts:
     # the remote MCP servers given to GPT Researcher): those host names, each reached on port
     # 443 only through its one way out, and recorded with the run (harness.entries.run). ()
     # for most.
     hosts: tuple[str, ...] = ()
+    # Of those hosts, the ones also reached on port 80 by plain HTTP (an http:// URL its
+    # run's inputs name: GuardDog's archive), public addresses only, within the run's web
+    # limit, each connection recorded (harness.entries.way_out); from a jail whose network
+    # sends port 80 to its way out (a transparent one: public web, WHOIS, mail or service
+    # ports, harness.runtime.netjail). () for most.
+    http_hosts: tuple[str, ...] = ()
+    # Hosts named only when the run makes them, given as patterns for this run alone (a
+    # Browser Use Cloud browser's <id>.cdpN.browser-use.com: "*.cdp*.browser-use.com"), each
+    # one a connected account of its manifest declares for its own service
+    # (harness.entries.way_out.ACCOUNT_PATTERNS); a host matching one is reached on port 443
+    # only, at public addresses, through its one way out, each connection recorded with its
+    # pattern (harness.entries.run). () for most.
+    host_patterns: tuple[str, ...] = ()
 
 
 # One agent an orchestrator starts that runs in a jail of its own (a run with two
@@ -188,6 +254,9 @@ class AgentJail:
     hidden: tuple[Path, ...] = ()
     sealed: tuple[Path, ...] = ()
     workdirs: tuple[Path, ...] = ()
+    # Its launch's programs marked for the exec check checked at exec (LaunchPlan's
+    # exec_check_marked: Roo Code CLI's project MCP servers).
+    exec_check_marked: bool = False
 
 
 # One output the entry produced, as checked and hashed.

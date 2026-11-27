@@ -1,0 +1,238 @@
+# adapters/osv_scanner_mcp_adapter/manifest.yaml
+# Purpose: OSV-Scanner MCP ("Prioritise my dependencies' known vulnerabilities"): OSV-Scanner's
+#   own MCP server (google/osv-scanner v2.7.0, `osv-scanner experimental-mcp`, stdio), from the
+#   project's own pinned release binary, given to a host agent (Claude Code, Codex or OpenCode)
+#   as a skill pack. The host calls its three tools on the working copy and writes the
+#   person a prioritised report. It calls no model itself.
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.run, adapters/claude_code_adapter/runner.py,
+#   adapters/codex_adapter/runner.py and adapters/opencode_adapter/runner.py (its MCP server),
+#   tests/entries/test_osv_scanner_mcp_adapter.py.
+#
+# The osv-scanner entry runs the scanner itself (own-client: scan, fix, image); this pack is
+# the same pinned scanner's MCP server for an agent, which Haskap gives a host only through a
+# skill pack's pack.mcp. Both are pinned to the same commit and install the same release
+# binaries, by the same sha256. An entry keeps its source in catalog_upstream/<its id>
+# (manifest Source), so this pack's is its own copy of the part it uses: the MCP server's
+# source (cmd/osv-scanner/mcp) and the licence, byte for byte the commit's
+# (scripts/upstream_import.py --keep, as for the parts of K-Dense's scientific skills); the
+# whole tree the binary is built from is the osv-scanner entry's catalog_upstream/osv-scanner.
+#
+# Its tools (cmd/osv-scanner/mcp/command.go: action, mcp.AddTool):
+# * scan_vulnerable_dependencies {paths, ignore_glob_patterns, recursive}: osvscanner.DoScan
+#   of those paths, asking osv.dev (and deps.dev and Maven Central for what a manifest
+#   implies), its vertical report as text; the paths' own osv-scanner.toml files apply. At
+#   this pin it reads ignore_glob_patterns but does not pass them to the scan (upstream's
+#   own behaviour, unchanged). It asks for Go call analysis (CallAnalysisStates go: true),
+#   which runs the `go` program on its PATH: the pinned Go of this pack's installation (the
+#   osv-scanner entry's, install.extra), given to its host as a pack tool (first on the host's
+#   PATH, which the server inherits), so each go.mod's vulnerabilities are marked called or
+#   not, its modules fetched from Go's module proxy and checksum database (network.hosts).
+#   Linux only; elsewhere upstream skips it without a `go`, logging "Skipping call analysis
+#   on Go code since Go is not installed.".
+# * get_vulnerability_details {vuln_id}: an advisory's full OSV JSON (from the last scan, or
+#   api.osv.dev's v1/vulns/<id>).
+# * ignore_vulnerability {verbose}: upstream's text on writing osv-scanner.toml to ignore
+#   one; it changes nothing itself.
+# None runs code the agent gives (no code_tools). Its scan_deps prompt is upstream's too.
+schema: 1
+id: osv-scanner-mcp
+name: OSV-Scanner MCP
+summary: >-
+  Your coding agent audits the working copy's dependencies with OSV-Scanner's own MCP tools:
+  it scans the lockfiles and manifests against osv.dev's live vulnerability database, reads
+  each advisory's details, and writes which vulnerabilities to fix first and how. It reaches
+  only osv.dev's API and the resolvers it names, through Haskap's allow-list.
+outcome: Prioritise my dependencies' known vulnerabilities
+kind: skill-pack
+shelf: secure
+group: dependencies
+upstream:
+  repo: https://github.com/google/osv-scanner
+  commit: bfe2f84abd2f09fe0b83ba7f6dad40d296762f40
+  tag: v2.7.0
+  licence: Apache-2.0
+  licence_files: [LICENSE]
+  authors: Google LLC and the OSV-Scanner contributors
+# The part of the commit it uses: LICENSE and cmd/osv-scanner/mcp, unmodified.
+source:
+  path: catalog_upstream/osv-scanner-mcp
+install:
+  method: release
+  # The project's own builds, the same as the osv-scanner entry's, each sha256 checked against
+  # its published osv-scanner_SHA256SUMS when pinned. Its host agents run on Linux and macOS;
+  # the Windows .exe builds are not given (pack.mcp names one program on every platform).
+  release:
+    linux-x64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_amd64
+      sha256: 160c6253e2922e9e0a6a9771c5c4c40a4b3c6090b34a3cdd5e80c96cc2e4218b
+      unpack: file
+      to: osv-scanner
+    linux-arm64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_linux_arm64
+      sha256: 4061ef4c021ed3c47f203b818f337e351336cc5cd67c0274fc36bd1dfc728dd7
+      unpack: file
+      to: osv-scanner
+    darwin-x64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_darwin_amd64
+      sha256: e82c5df7ab0a42dff29a1cd0660711447b56b4c0483ff66ad8634df10fd81a45
+      unpack: file
+      to: osv-scanner
+    darwin-arm64:
+      url: https://github.com/google/osv-scanner/releases/download/v2.7.0/osv-scanner_darwin_arm64
+      sha256: d4926ef8da134332543be276dff157e4c170f99ad91fc48e89448a8816bdf70b
+      unpack: file
+      to: osv-scanner
+  program: osv-scanner
+  # Go, for its scan's Go call analysis: the Go project's own build of Go 1.27.4 (go.mod of
+  # v2.7.0 says go 1.27.0), the osv-scanner entry's, each sha256 and size as go.dev/dl
+  # publishes them, unpacked into go/. Linux only.
+  extra:
+    linux-x64:
+      - {url: https://go.dev/dl/go1.27.4.linux-amd64.tar.gz,
+         sha256: 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840,
+         size: 70680823, unpack: tar.gz, to: go, strip: 1}
+    linux-arm64:
+      - {url: https://go.dev/dl/go1.27.4.linux-arm64.tar.gz,
+         sha256: 3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92,
+         size: 67129258, unpack: tar.gz, to: go, strip: 1}
+pack:
+  hosts: [claude-code, codex, opencode]
+  tools: {}
+  # The pinned Go, which its MCP server's scan runs for its Go call analysis (found on the
+  # PATH it inherits from its host; its link resolved, Go finds its own GOROOT). The host may
+  # run it too, each command checked by its own hooks.
+  platform_tools:
+    linux-x64: {go: go/bin/go}
+    linux-arm64: {go: go/bin/go}
+  mcp:
+    osv:
+      # The pinned release binary in its installation, started over stdio (no --sse, so it
+      # opens no port).
+      command: osv-scanner
+      args: [experimental-mcp]
+      tools: [scan_vulnerable_dependencies, get_vulnerability_details, ignore_vulnerability]
+  brief: brief.md
+entry_points:
+  - id: audit
+    summary: >-
+      Scans the working copy's dependencies with OSV-Scanner's MCP tools, reads the details
+      of what it finds, and writes which vulnerabilities to fix first and how.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: report, kind: document, glob: vulnerabilities.md}
+      # Only when the task asks: an osv-scanner.toml ignoring what the person chose to accept
+      # (ignore_vulnerability's instructions), or a dependency upgraded.
+      - {name: change, kind: files, required: false}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+  # Exactly the osv-scanner entry's hosts, which its MCP server's scan reaches (its pinned
+  # source: pkg/osvscanner/osvscanner.go, osvdev.DefaultBaseURL; the transitive plugin's
+  # deps.dev and Maven resolvers), each on 443 through its host's one way out, each
+  # connection recorded:
+  # * api.osv.dev: the vulnerability query (v1/querybatch, v1/vulns/<id>) and the version of
+  #   vendored C/C++ code (v1experimental/determineversion), with package names, versions
+  #   and file hashes only;
+  # * api.deps.dev: its gRPC resolver, for the dependencies a manifest (requirements.txt,
+  #   pom.xml) implies but does not pin;
+  # * repo.maven.apache.org: Maven Central, for a pom.xml's parent and imported POMs.
+  # * proxy.golang.org and sum.golang.org: the Go command's module proxy and checksum
+  #   database (Go's own defaults), for the modules of a go.mod its Go call analysis loads
+  #   (and a newer Go a go.mod asks for, as GOTOOLCHAIN=auto fetches it).
+  # Any other host (a private Maven registry a pom.xml names, a private Go module's
+  # repository) is refused and recorded. (Its scan asks for no Rust or Java call analysis, so
+  # it needs none of the osv-scanner entry's crates.io and repo1.maven.org.)
+  hosts:
+    - api.osv.dev
+    - api.deps.dev
+    - repo.maven.apache.org
+    - proxy.golang.org
+    - sum.golang.org
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "Its host works on a copy of your project with OSV-Scanner's MCP tools, which read the working copy and run no code the agent gives; every command the host runs itself is checked first, and what it changes reaches your project only when you approve it."
+    - "Reaches only osv.dev's API, deps.dev's resolver, Maven Central and, for its Go call analysis, Go's module proxy and checksum database (network.hosts), beside its host's model requests: the names and versions of the working copy's dependencies (a private package's name among them) leave this computer for those services, as with OSV-Scanner's MCP server run by hand."
+    - "Its findings are osv.dev's data at the time of the run, not a pinned snapshot: the same working copy can give different findings on another day."
+tests:
+  offline: [tests/entries/test_osv_scanner_mcp_adapter.py]
+# Its own steps, from OSV-Scanner's MCP server (cmd/osv-scanner/mcp/command.go: action,
+# handleScan, handleVulnIDRetrieval, handleIgnoreVulnerability; its scan-deps-prompt.md) and
+# this adapter's brief (brief.md: scan the working copy recursively, read the details of what
+# matters, prioritise, write vulnerabilities.md), on your coding agent as this pack's host.
+# OSV-Scanner runs no model of its own. No fixed number of turns (its host's limits and the
+# run's time bound them).
+graph:
+  rows:
+    - id: start
+      label: Start
+      steps:
+        - id: server
+          kind: tool
+          label: OSV-Scanner's server
+          note: Its three tools
+          does: Starts OSV-Scanner's MCP server over stdio with its scan, details and ignore tools.
+    - id: decide
+      label: Decide
+      steps:
+        - id: agent
+          kind: agent
+          label: Your coding agent
+          note: Following its brief
+          does: Decides which of OSV-Scanner's tools to call next, from what the scan has found so far.
+    - id: act
+      label: Scan
+      steps:
+        - id: scan
+          kind: check
+          label: Scan dependencies
+          note: OSV.dev, live
+          does: >-
+            Walks the working copy for lockfiles, manifests and SBOMs, resolves what a manifest
+            implies through deps.dev, and looks up each package version in osv.dev.
+        - id: details
+          kind: tool
+          label: Advisory details
+          note: get_vulnerability_details
+          when: When it needs more about a vulnerability.
+          when_tag: If it needs more
+          does: Reads a vulnerability's full OSV record (its severity, affected versions and fixes).
+        - id: ignore
+          kind: tool
+          label: Ignore how-to
+          note: ignore_vulnerability
+          when: When the task asks to accept one.
+          when_tag: If asked
+          does: Gives OSV-Scanner's instructions for an osv-scanner.toml that ignores a vulnerability.
+  loops:
+    - {id: turns, rows: [decide, act], label: Turns until it is done}
+  edges:
+    - {from: server, to: agent}
+    - {from: agent, to: [scan, details, ignore]}
+    - {from: scan, to: agent, back: true, label: "The report: its next turn"}
+    - {from: details, to: agent, back: true, label: "The advisory: its next turn"}
+    - {from: ignore, to: agent, back: true, label: "The instructions: its next turn"}
+    - {from: agent, to: end, label: When it writes vulnerabilities.md}

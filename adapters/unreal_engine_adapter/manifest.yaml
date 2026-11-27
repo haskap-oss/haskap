@@ -1,0 +1,188 @@
+# adapters/unreal_engine_adapter/manifest.yaml
+# Purpose: Unreal Engine ("Build an Unreal Engine game"): Game Dev Skills' six unreal-* skills
+#   with the person's own Unreal Engine installation, given to a host agent (Claude Code, Codex
+#   or OpenCode), which writes a project's C++ and Blueprints and validates, tests, cooks and
+#   packages it with UnrealEditor-Cmd and RunUAT from that installation. Game Dev Skills and
+#   Claude Code Game Studios use it where it is installed (their pack.companions).
+# Used by: harness.entries.registry (listed in adapters/index.yaml), harness.entries.packs,
+#   harness.entries.broker (_companions, _own_program_mounts), harness.entries.own_programs (the
+#   engine folder), tests/entries/test_unity_unreal.py.
+#
+# Non-free: Unreal Engine is Epic's own program under Epic's Unreal Engine End User License
+# Agreement, which allows using it (free below its revenue thresholds, with seat subscriptions
+# or a royalty above them) and forbids redistributing it, so it is always the person's own
+# installation (built from Epic's source after they link their Epic Games account to GitHub, or
+# Epic's Linux build), never shipped by Haskap. Its EULA also says the person's activities may
+# not "result in using the Licensed Technology as a training input to any Generative AI Program
+# or as prompt-based input where the Generative AI Program trains on input data" (6(e)): Haskap
+# asks before a plan uses it whether the person's plan with Epic covers the work and whether
+# their model connection keeps what it is sent out of training (harness.entries.areas,
+# "unreal-eula"). It is an entry of its own in the non-free area (harness.entries.areas), with
+# nothing to install (install.method none): it is offered once the person has read and accepted
+# the EULA in its Setup (install.accept, harness.entries.licence_accept). Its source record
+# (nonfree_upstream/unreal-engine) is a vendor terms record of the EULA's text: Epic's page
+# (unrealengine.com/eula/unreal) answers 403 to every automated fetch and Open Terms Archive
+# does not track it, so its text is pinned as the Internet Archive recorded that page on
+# 2026-03-01 (web.archive.org/web/20260301073606id_/, the page as it was served), as the text
+# of its one <div class="eula-key-body"> (an html_element extract, harness.entries.upstream),
+# by its sha256; the page states no date of its own. The skills this entry gives are Game Dev
+# Skills' unreal-* (Apache-2.0), read unmodified from that pack's pinned source
+# (pack.skills_from).
+#
+# The engine: the folder the person names in this entry's Setup (the one holding Engine/, the
+# unreal-engine-folder account's plain field) is checked and bound read-only into the jail at
+# its own path (pack.own_programs, harness.entries.own_programs), named as UNREAL_ENGINE_FOLDER,
+# with Engine/Binaries/Linux (UnrealEditor, UnrealEditor-Cmd) and Engine/Build/BatchFiles
+# (RunUAT.sh) first on the PATH; the folders a source-built engine writes in itself as it runs
+# (Engine/Saved, Engine/Intermediate, Engine/DerivedDataCache, AutomationTool's Saved) are
+# read-write over it where they are there. Its compilers are the engine's own (its bundled
+# clang toolchain and .NET for UnrealBuildTool). Epic's builds for Linux are x86-64 only. On a
+# machine the engine is the machine's own, installed there at the same path, checked there by
+# the same checks and bound the same way (never shipped).
+schema: 1
+id: unreal-engine
+name: Unreal Engine
+summary: >-
+  Builds Unreal Engine 5 games with your own Unreal Engine: C++ gameplay, Blueprints,
+  Enhanced Input, Behavior Trees and StateTree, Niagara, validated, tested, cooked and
+  packaged with UnrealEditor-Cmd and RunUAT, with the unreal-* skills.
+outcome: Build an Unreal Engine game
+kind: skill-pack
+shelf: games
+group: games
+upstream:
+  kind: vendor-terms
+  # Epic's Unreal Engine EULA (unrealengine.com/eula/unreal), as the Internet Archive recorded
+  # that page on 2026-03-01: the text its source record pins (nonfree_upstream/unreal-engine).
+  repo: https://web.archive.org/web/20260301073606id_/https://www.unrealengine.com/en-US/eula/unreal
+  commit: ""
+  # The page states no date; the day it was recorded.
+  tag: "2026-03-01"
+  licence: LicenseRef-Unreal-Engine-EULA
+  licence_files: [TERMS.txt]
+  authors: Epic Games, Inc. (Unreal Engine); Abhishek Barali and the awesome-gamedev-agent-skills contributors (the skills, Apache-2.0)
+source:
+  path: nonfree_upstream/unreal-engine
+install:
+  # Nothing to install: the engine is the person's own.
+  method: none
+  # The EULA the person accepts in its Setup before it is offered.
+  accept:
+    title: Unreal Engine End User License Agreement
+    file: TERMS.txt
+    sha256: 49b69dd12597d181a38e3980a145c33383959a04a7217a2b1f5ab43f4db102c7
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # Game Dev Skills' unreal-*, from that pack's pinned source (Apache-2.0).
+  skills_from: gamedev-skills
+  skills:
+    - {name: unreal-cpp-gameplay, path: skills/unreal/unreal-cpp-gameplay, risk: R1, note: &engine "Its builds and checks run with your own Unreal Engine once you name its folder in this entry's Setup."}
+    - {name: unreal-blueprints, path: skills/unreal/unreal-blueprints, risk: R1, note: *engine}
+    - {name: unreal-enhanced-input, path: skills/unreal/unreal-enhanced-input, risk: R1, note: *engine}
+    - {name: unreal-behavior-trees, path: skills/unreal/unreal-behavior-trees, risk: R1, note: *engine}
+    - {name: unreal-niagara, path: skills/unreal/unreal-niagara, risk: R1, note: *engine}
+    - {name: unreal-packaging, path: skills/unreal/unreal-packaging, risk: R1, note: *engine}
+  brief: brief.md
+  # The person's own Unreal Engine, read-only at its own path, its programs on the PATH.
+  own_programs:
+    - name: Unreal Engine
+      account: unreal-engine-folder
+      field: UNREAL_ENGINE_FOLDER
+      marks: [Engine/Binaries/Linux/UnrealEditor, Engine/Binaries/Linux/UnrealEditor-Cmd]
+      bin: [Engine/Binaries/Linux, Engine/Build/BatchFiles]
+      writes: [Engine/Saved, Engine/Intermediate, Engine/DerivedDataCache,
+               Engine/Programs/AutomationTool/Saved]
+accounts: [unreal-engine-folder]
+account_use:
+  unreal-engine-folder: {why: "Build, test and package with your own Unreal Engine."}
+entry_points:
+  - id: build
+    summary: >-
+      Writes and changes the Unreal project's C++ and Blueprints as the task asks, following the
+      unreal-* skills, and builds, validates, tests and packages it with your own Unreal Engine.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 7200
+network:
+  models: proxy-only
+  search: none
+  # What the engine reaches as it runs where the person installed it (Fab and plugin
+  # downloads, Epic's services): through the public-web way out, each connection checked,
+  # recorded and counted.
+  web: public
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  # On a machine: the engine installed there at the same path as the folder named here,
+  # checked there as here and bound read-only at that path (harness.entries.remote).
+  machine: true
+  platforms: [linux-x64]
+  gpu: optional
+  memory_mb: 16384
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - "It runs your own Unreal Engine, read-only where you installed it (its own Saved, Intermediate and DerivedDataCache folders writable), and its builds in the sandbox; each command is checked first."
+    - "It runs Epic's own program, which is not open source, under Epic's Unreal Engine EULA, which you accept before it is offered; Haskap asks before a plan uses it whether your plan with Epic covers the work and whether your model connection keeps what it is sent out of training, as the EULA requires."
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_unity_unreal.py]
+  live: [claude_sub, chatgpt_sub]
+# Its own steps, from the unreal-* skills it gives (catalog_upstream/gamedev-skills/skills/
+# unreal: each skill's Verify; unreal-packaging's BuildCookRun).
+graph:
+  rows:
+    - id: code
+      label: Write it
+      steps:
+        - id: dev
+          kind: agent
+          label: Unreal developer
+          note: Your coding agent
+          does: >-
+            Writes the project's C++ and Blueprints as the task asks, following the unreal-*
+            skills.
+    - id: checks
+      label: Check it
+      steps:
+        - id: validate
+          kind: tool
+          label: UnrealEditor-Cmd
+          note: Your Unreal Engine
+          when: When its folder is named.
+          when_tag: If Unreal is set up
+          does: >-
+            Compiles the Blueprints, validates the assets and runs the project's automation
+            tests with -nullrhi, reading the log for errors.
+    - id: ship
+      label: Package
+      steps:
+        - id: package
+          kind: tool
+          label: RunUAT BuildCookRun
+          note: Your Unreal Engine
+          when: When the task asks for a package.
+          when_tag: If packaging
+          does: Builds, cooks and packages the project for Linux into the outputs folder.
+  loops:
+    - {id: rounds, rows: [code, checks], label: Until it builds and its checks pass}
+  edges:
+    - {from: dev, to: validate}
+    - {from: validate, to: dev, back: true, label: "An error: fix it"}
+    - {from: validate, to: package, label: When they pass}

@@ -3,8 +3,8 @@
 #   headless command (`shinka_run`: python -m shinka.cli.run) on the person's task folder
 #   (their evaluate.py and initial program, copied into the run's scratch so ShinkaEvolve
 #   never writes the working copy), its model the run's through Haskap's proxy as its own
-#   "local/<model>@<url>" OpenAI-compatible connection, with no embeddings, no meta
-#   recommendations, one proposal and one evaluation at a time, its own price table only
+#   "local/<model>@<url>" OpenAI-compatible connection, its embeddings (its novelty search)
+#   there too, its meta recommendations on, its own concurrency (or the task's), its own price table only
 #   (SHINKA_PRICING_MODE=offline), and its own spending cap (evo.max_api_costs) beside
 #   Haskap's. Then writes its best program into the working copy (evolved.<ext>), its best
 #   score and metrics (OUT/best.json) and a short report (OUT/report.md). ShinkaEvolve runs
@@ -51,6 +51,11 @@ def initial_of(folder: Path) -> Path | None:
     return None
 
 
+# Its concurrency options, by the names the task's lines give them.
+JOBS_FLAGS = {"evaluation_jobs": "--max-evaluation-jobs", "proposal_jobs": "--max-proposal-jobs",
+              "db_workers": "--max-db-workers"}
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--python", required=True)
@@ -64,6 +69,13 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--generations", type=int, required=True)
     ap.add_argument("--max-cost", type=float, required=True)
     ap.add_argument("--timeout", type=int, default=7000)
+    # The task's own settings (--set key=value) and its configuration file (in its task folder).
+    ap.add_argument("--set", dest="extra", action="append", default=[])
+    ap.add_argument("--config", default="")
+    # Its concurrency, as the task sets it (--jobs evaluation_jobs=N ...); else its own.
+    ap.add_argument("--jobs", action="append", default=[])
+    # Its results folder, kept by Haskap across runs (a new one, or the last one to resume).
+    ap.add_argument("--results", type=Path, default=None)
     args = ap.parse_args(argv)
     again = _not_dumpable()
     work = args.work
@@ -72,9 +84,20 @@ def main(argv: list[str] | None = None) -> int:
     shutil.copytree(args.task_dir, task_dir, symlinks=False,
                     ignore=shutil.ignore_patterns(".git", "results*", "__pycache__"))
     initial = initial_of(task_dir)
-    results = work / "results"
-    sets = {"evo.llm_models": json.dumps([args.model]),
-            "evo.embedding_model": "null", "evo.meta_rec_interval": "null",
+    results = args.results or work / "results"
+    results.mkdir(parents=True, exist_ok=True)
+    # Every model it asks for is the run's: its proposals', its meta recommendations' (on, as
+    # upstream has them: every 10 generations), its novelty judge's and its prompt evolution's.
+    # Its embeddings (its novelty search: each new program's code embedded, near duplicates
+    # judged): its default model, text-embedding-3-small, at Haskap's proxy's embeddings route
+    # as its own local OpenAI-compatible connection (harness.runtime.embeddings: OpenAI's on an
+    # OpenAI API key, else Haskap's own embedding model).
+    models = json.dumps([args.model])
+    embedding = "local/text-embedding-3-small@" + args.model.split("@", 1)[1]
+    extra = dict(x.split("=", 1) for x in args.extra if "=" in x)
+    sets = {**extra, "evo.llm_models": models, "evo.meta_llm_models": models,
+            "evo.novelty_llm_models": models, "evo.prompt_llm_models": models,
+            "evo.embedding_model": embedding,
             "evo.task_sys_msg": args.task_text.read_text(encoding="utf-8").strip(),
             "evo.max_api_costs": f"{args.max_cost:g}",
             "evo.init_program_path": initial.name if initial else "initial.py"}
@@ -83,9 +106,11 @@ def main(argv: list[str] | None = None) -> int:
     # grant token, nor can read it from another process.
     run_module = ([str(Path(os.environ["HASKAP_SHARED"]) / "grant_run.py")]
                   if os.environ.get("HASKAP_SHARED") else ["-m"])
-    cmd = [args.python, *run_module, "shinka.cli.run", "--task-dir", str(task_dir),
+    config = ["--config-fname", str(task_dir / args.config)] if args.config else []
+    cmd = [args.python, *run_module, "shinka.cli.run", "--task-dir", str(task_dir), *config,
            "--results_dir", str(results), "--num_generations", str(args.generations),
-           "--max-evaluation-jobs", "1", "--max-proposal-jobs", "1",
+           *[x for k, v in (j.split("=", 1) for j in args.jobs)
+             for x in (JOBS_FLAGS[k], str(int(v)))],
            *[x for k, v in sets.items() for x in ("--set", f"{k}={v}")]]
     env = {**os.environ, "PYTHONPATH": args.source, "SHINKA_PRICING_MODE": "offline"}
     with open(work / "shinka.log", "wb") as log:

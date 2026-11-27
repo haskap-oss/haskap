@@ -211,9 +211,14 @@ def test_the_works_best_with_line():
     assert {"kind": "gpu", "text": "Uses a GPU when there is one; slower without"} in gpu
     game = entries_routes.works_best(registry.get("gamedev-skills").manifest)
     assert not [x for x in game if x["kind"] == "companion"]
-    (comp,) = entries_routes.companion_needs(registry.get("gamedev-skills").manifest)
-    assert comp["entry"] == "android-skills" and comp["text"] == (
-        "Android export needs Android Skills, installed with the Android SDK licence accepted")
+    # Steam publishing, Unity and Unreal Engine work are companions' features too since
+    # 2026-11-26 (the SteamCMD, Unity CLI and Unreal Engine entries), each its own line.
+    comps = {c["entry"]: c for c in
+             entries_routes.companion_needs(registry.get("gamedev-skills").manifest)}
+    assert list(comps) == ["android-skills", "steamcmd", "unity-cli", "unreal-engine"]
+    assert comps["android-skills"]["text"] == (
+        "Android export needs Android Skills, installed with the Android SDK License accepted")
+    assert comps["steamcmd"]["text"].startswith("Steam publishing needs SteamCMD, installed")
     (tools,) = [x for x in entries_routes.works_best(registry.get("rea").manifest)
                 if x["kind"] == "tools"]
     assert "Ghidra" in tools["text"] and "JavaScript" in tools["text"] and tools["how"]

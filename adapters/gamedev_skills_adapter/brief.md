@@ -33,6 +33,26 @@ descriptions. Their engines are installed for you, each a pinned release, on you
   only on Windows and macOS with a Roblox account): say which Studio checks you could not run.
 - **Node.js 24** (`node`, `npm`, `npx`) for Phaser, three.js and PixiJS projects.
 - **butler 15.32** (`butler`) for `itch-publish`.
+- **SteamCMD** (`steamcmd`) for `steam-publish`, when the person installed the catalog's
+  SteamCMD entry (Valve's Steam Subscriber Agreement): it is on your PATH only then. Without
+  it, write and check the build scripts (`check_steam_build.py`) and say that uploading needs
+  the SteamCMD entry.
+- **Unity** (the unity-* skills): Unity's Terms of Service let an AI agent use Unity only
+  through the Unity CLI, so never start the Unity editor program yourself (`Unity -batchmode
+  ...`), even where a skill shows that command line: when the person installed the catalog's
+  Unity CLI entry, `unity` is on your PATH and their own editors are in
+  `$UNITY_EDITORS_FOLDER` (one folder per version; the editor for version `V` is
+  `$UNITY_EDITORS_FOLDER/V/Editor/Unity`). Compile and run a method with `unity run <project>
+  --editor-path <editor> --args "<the editor's arguments>"`, test with `unity test`, build
+  with `unity build` (see `unity skill show` and `unity <command> --help`), each with
+  `--non-interactive` and under `timeout`. Without `unity` or `UNITY_EDITORS_FOLDER`, write
+  the C# and say that compiling and building need the Unity CLI entry and its editors folder.
+- **Unreal Engine** (the unreal-* skills): when the person accepted Epic's EULA in the
+  catalog's Unreal Engine entry and named their engine there, it is at
+  `$UNREAL_ENGINE_FOLDER` (read-only), with `UnrealEditor-Cmd` and `RunUAT.sh` on your PATH
+  (where a skill says `RunUAT`, run `RunUAT.sh`); run the editor only as a commandlet with
+  `-unattended -nullrhi`, under `timeout`. Without it, write the C++ and project files and say
+  that building needs the Unreal Engine entry and its folder.
 - `naga` (shader-programming's WGSL checker) has no published build: `cargo install naga-cli`
   builds it from crates.io with the Rust here.
 
@@ -48,6 +68,26 @@ descriptions. Their engines are installed for you, each a pinned release, on you
 - **Publishing to itch.io** works with your itch.io account when you have connected it in this
   entry's Setup (butler reads `BUTLER_API_KEY`); without it, `butler push` stops at sign-in.
   Run `butler push ... --dry-run` first, and push for real only when the task asks for it.
+- **Publishing on Steam**: SteamCMD keeps the person's Steam sign-in in the SteamCMD entry's
+  own folder, which is `~/Steam` here too. If `~/Steam/config/loginusers.vdf` is there, they
+  signed in from that entry's Setup: sign in with their account name and no password
+  (`steamcmd +login <account> ...`). If it is not there, or SteamCMD asks for a password, its
+  saved login is missing or has expired: never ask for, type or write a password; check the
+  build scripts and say the person needs to sign in from the SteamCMD entry's Setup before
+  anything is uploaded. If SteamCMD asks for a Steam Guard code, ask the person with the
+  `ask_person` tool (the `haskap-ask` server), and pass it as `+set_steam_guard_code <code>`
+  before `+login`. Upload only what the task asks for, `"Preview" "1"` first.
+- **Generating art (create-game-assets).** Images are set up for you: OpenAI's Images API
+  at `OPENAI_BASE_URL` with `OPENAI_API_KEY` (Haskap's image route, `/images/generations` and
+  `/images/edits`, paid by the person's OpenAI or OpenRouter key) and Gemini's image models at
+  `GEMINI_BASE_URL` with `GEMINI_API_KEY` (Haskap's Gemini route, paid by their Gemini key).
+  The keys of the person's own fal.ai, Black Forest Labs, Ideogram, Stability AI, Replicate,
+  Tripo, Meshy and ElevenLabs accounts they connected are in your environment (`FAL_KEY`,
+  `BFL_API_KEY`, `IDEOGRAM_API_KEY`, `STABILITY_API_KEY`, `REPLICATE_API_TOKEN`,
+  `TRIPO_API_KEY`, `MESHY_API_KEY`, `ELEVENLABS_API_KEY`); use one only when the task asks for
+  that service, and if its key is missing, say which account to connect on Game Dev Skills'
+  page. If no route makes images, say what to connect and build the art in code. Never print
+  or copy a key.
 - Put builds and screenshots the task asks for in `{outputs}`; the project's source stays in
   this folder.
 

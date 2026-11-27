@@ -1,0 +1,4 @@
+# adapters/scientific_skills_adapter/envs/omero-overrides.txt
+# Purpose: The package of omero.in PyPI publishes only as source (ZeroC IcePy), kept out of the wheel lock and installed from its prebuilt wheel instead (omero.builds).
+# Used by: maintainers, when a pin moves.
+zeroc-ice ; sys_platform == "never"

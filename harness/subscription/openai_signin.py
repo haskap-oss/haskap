@@ -475,6 +475,29 @@ def force_refresh() -> None:
         _refresh_locked(rec)
 
 
+# The ChatGPT account (workspace) id of the connected sign-in: the ``chatgpt_account_id`` its
+# stored ID token names (``PLAN_CLAIM``), read only; the ID token was verified when it was
+# kept (``finish``, ``_refresh_locked``). Used where a ChatGPT service asks for the account
+# beside the access token (its ChatGPT-Account-ID header: harness.runtime.proxy, Codex
+# Security's Cloud route).
+# Returns: The id, or "" when no account is connected, the sign-in has expired or been signed
+#   out, or its ID token names none.
+def account_id() -> str:
+    rec = store.load(PROVIDER) or {}
+    if rec.get("state") != "connected" or not rec.get("access_token"):
+        return ""
+    parts = str(rec.get("id_token") or "").split(".")
+    if len(parts) < 2:
+        return ""
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except ValueError:
+        return ""
+    auth = claims.get(PLAN_CLAIM) if isinstance(claims, dict) else None
+    value = auth.get("chatgpt_account_id") if isinstance(auth, dict) else None
+    return value.strip() if isinstance(value, str) else ""
+
+
 # Renews ``rec`` with its refresh token (the caller holds the store lock) and saves it.
 # A renewed ID token that verifies updates the stored token and the plan type.
 # Returns: The updated record.

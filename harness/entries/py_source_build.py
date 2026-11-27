@@ -11,6 +11,9 @@
 #   Zig's programs are named to the build (CC, CXX, AR, LDSHARED, CMAKE_TOOLCHAIN_FILE). Each
 #   wheel built is installed into the environment before the next archive is built, so a later
 #   one may need an earlier one, then the environment is the entry's like any other.
+#   An environment that declares a CUDA build toolchain (install.environments ``cuda``) is built
+#   with that toolchain's GCC, binutils and nvcc in Zig's place (harness.entries.cuda_toolchain:
+#   conda-forge's GCC and NVIDIA's CUDA packages, pinned by sha256), CUDA_HOME its folder.
 # Used by: harness.entries.install (_environments_into), tests/entries/test_install_environments.py.
 #
 # A builds file (a manifest's ``builds``) holds one source archive per line, in build order:
@@ -19,10 +22,33 @@
 # does not) is a wheel its project publishes away from the package index: installed as it is.
 # Optional ` --env NAME=VALUE` items after the hash are settings that one build reads (a
 # project's documented switch, such as its own option to skip a GPU part); a variable that
-# would change where programs or libraries come from is refused.
+# would change where programs or libraries come from is refused. "{install}" in a value is the
+# installation being made (JAVA_HOME={install}/jdk), read-only in the build's jail.
+# ` --sub <folder>` after a source archive's hash builds that folder of it (a package kept in a
+# subfolder of its repository: TRELLIS.2's o-voxel), its `+` lines still unpacked at the top.
+# A line `+ <https URL> --hash=sha256:<64 hex>` under a source archive is a file its setup.py
+# would otherwise download while it builds (PufferLib's Raylib and Box2D releases): fetched by
+# its sha256 like the archive and unpacked (.zip, .tar.gz) into the archive's own source
+# folder before the build, so its setup.py finds it there and downloads nothing. With
+# ` --to <folder>` after its hash it is a git submodule's or a dependency's own archive (one top
+# folder, GitHub's or GitLab's of a commit): its top folder's contents unpacked at that folder of
+# the source (CuMesh's third_party/cubvh, o-voxel's third_party/eigen), which may be there empty.
+# "{source}" in a --env value is the archive's unpacked source folder (a build finds its own
+# dependencies there: CMAKE_PREFIX_PATH naming a `+` wheel's CMake package, Kimodo's Eigen).
+# ` --npm <folder> [--legacy-peer-deps] --npx <command...>` last on a source archive's line is
+# a web client its package carries built (viser's src/viser/client, whose build/ its wheel
+# holds; its Python would otherwise build it at run time with a Node it downloads): that
+# folder of the package has its own package.json and package-lock.json, pinned with the
+# archive by its sha256; its packages are installed there by npm ci on the pinned Node from
+# the registry, each checked against the lock's integrity hash, no install script run, this
+# platform's optional packages taken (--legacy-peer-deps as the project's own install
+# passes it), then the command (the rest of the line: what the project runs, `vite build
+# --base ./ --outDir build`) is run there by `npm exec` on the pinned Node, in the build's jail
+# with no network and nothing installed, and node_modules removed before the package is built.
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import re
 import shlex
@@ -42,7 +68,12 @@ ZIG_PROGRAMS = {"cc": "cc", "gcc": "cc", "clang": "cc", "c++": "c++", "g++": "c+
 TOOLS = ("zig", "cmake", "ninja")
 # The CMake toolchain file that names Zig's programs to a build that runs CMake itself.
 CMAKE_TOOLCHAIN = Path(__file__).resolve().with_name("py_source_build.cmake")
-_LINE = re.compile(r"^(https://\S+)\s+--hash=sha256:([0-9a-f]{64})((?:\s+--env\s+\S+)*)\s*$")
+_LINE = re.compile(r"^(https://\S+)\s+--hash=sha256:([0-9a-f]{64})"
+                   r"(?:\s+--sub\s+([A-Za-z0-9_./+-]+))?((?:\s+--env\s+\S+)*)"
+                   r"(?:\s+--npm\s+([A-Za-z0-9_./+-]+)(\s+--legacy-peer-deps)?"
+                   r"\s+--npx((?:\s+[A-Za-z0-9_./=:@+-]+)+))?\s*$")
+_WITH = re.compile(r"^\+\s+(https://\S+)\s+--hash=sha256:([0-9a-f]{64})"
+                   r"(?:\s+--to\s+([A-Za-z0-9_./+-]+))?\s*$")
 _REFUSED_ENV = ("PATH", "HOME", "LD_", "PYTHON", "CC", "CXX", "AR", "LDSHARED", "LDCXXSHARED",
                 "CMAKE_TOOLCHAIN_FILE", "UV_", "PIP_", "HASKAP_", "DYLD_")
 
@@ -56,6 +87,27 @@ class Archive:
     url: str
     sha256: str
     env: dict[str, str] = field(default_factory=dict)
+    # The files unpacked into its source folder before it is built (`+` lines).
+    extras: tuple[Archive, ...] = ()
+    # An extra's folder in the source its one top folder is unpacked at (`--to`); "" for the
+    #   source folder itself, as it is.
+    to: str = ""
+    # The folder of the archive that is the package built (`--sub`: o-voxel in TRELLIS.2's
+    #   repository), its extras still unpacked from the archive's top; "" for its top.
+    sub: str = ""
+    # The folder of the package built (``sub``, or the source's top) holding a web client
+    #   built before it (`--npm`: viser's src/viser/client); "" for none.
+    npm: str = ""
+    # Whether its npm ci is given --legacy-peer-deps (as the project's own install is).
+    npm_legacy_peer_deps: bool = False
+    # The command `npm exec` runs in that folder to build it (`--npx`: vite build ...).
+    npx: tuple[str, ...] = ()
+
+    # Whether it is unpacked to be built (its extras, a subfolder, or a web client to build
+    # first), rather than built from its archive as it is.
+    @property
+    def unpacked(self) -> bool:
+        return bool(self.extras or self.sub or self.npm)
 
     # Its file's name: the URL's fragment when it has one (a project that publishes its wheel
     # at an address without its name, such as paperclip.gxl.ai/paperclip.whl), else the
@@ -80,19 +132,46 @@ def read_builds(path: Path) -> list[Archive]:
         line = raw.split(" #", 1)[0].strip()
         if not line or line.startswith("#"):
             continue
+        w = _WITH.match(line)
+        if w:
+            if not out or out[-1].is_wheel or not w.group(1).split("?")[0].endswith(
+                    (".zip", ".tar.gz")):
+                raise BuildError(f"{path.name} line {n}: a '+' line is a .zip or .tar.gz under "
+                                 "a source archive")
+            to = w.group(3) or ""
+            if to and (to.startswith("/") or ".." in Path(to).parts):
+                raise BuildError(f"{path.name} line {n}: a '+' line's --to is a folder of the "
+                                 "source")
+            last = out[-1]
+            out[-1] = dataclasses.replace(
+                last, extras=(*last.extras, Archive(w.group(1), w.group(2), to=to)))
+            continue
         m = _LINE.match(line)
         if not m:
             raise BuildError(f"{path.name} line {n}: not '<https URL> --hash=sha256:<hex>'")
         env: dict[str, str] = {}
-        for item in m.group(3).split("--env")[1:]:
+        sub = m.group(3) or ""
+        if sub and (sub.startswith("/") or ".." in Path(sub).parts):
+            raise BuildError(f"{path.name} line {n}: --sub is a folder of the archive")
+        for item in m.group(4).split("--env")[1:]:
             k, _, v = item.strip().partition("=")
             if not re.fullmatch(r"[A-Z][A-Z0-9_]{0,63}", k) or k.startswith(_REFUSED_ENV):
                 raise BuildError(f"{path.name} line {n}: a build may not be given {k!r}")
+            if "{" in v.replace("{install}", "").replace("{source}", ""):
+                raise BuildError(f"{path.name} line {n}: {k}'s placeholders are {{install}} "
+                                 "and {source}")
             env[k] = v
-        out.append(Archive(m.group(1), m.group(2), env))
+        npm = m.group(5) or ""
+        if npm and (npm.startswith("/") or ".." in Path(npm).parts):
+            raise BuildError(f"{path.name} line {n}: --npm is a folder of the package")
+        if npm and m.group(1).split("#")[0].split("?")[0].endswith(".whl"):
+            raise BuildError(f"{path.name} line {n}: a wheel has no web client to build")
+        out.append(Archive(m.group(1), m.group(2), env, sub=sub, npm=npm,
+                           npm_legacy_peer_deps=bool(m.group(6)),
+                           npx=tuple((m.group(7) or "").split())))
     if not out:
         raise BuildError(f"{path.name} names no source archive")
-    names = [a.filename for a in out]
+    names = [x.filename for a in out for x in (a, *a.extras)]
     if len(set(names)) != len(names):
         raise BuildError(f"{path.name} names an archive twice")
     return out
@@ -149,17 +228,96 @@ def tool_homes() -> dict[str, Path]:
     return homes
 
 
+# Returns: The pinned Node's home (config/toolchains.yaml node), which a web client (--npm) is
+#   built on.
+# Errors: BuildError when it is not installed as pinned and cannot be.
+def pinned_node() -> Path:
+    from harness.runtime import toolchain_install, toolchains
+
+    found = toolchains.node()
+    if found is None:
+        try:
+            toolchain_install.install_node()
+        except Exception as exc:  # said to the person as the refusal
+            raise BuildError(f"the pinned Node could not be installed: {exc}") from exc
+        found = toolchains.node()
+    if found is None:
+        raise BuildError("the pinned Node is not installed")
+    return Path(found["home"])
+
+
+# Returns: Whether builds file ``path`` builds a web client (--npm), so the pinned Node is one
+#   of its build tools; False for a file that cannot be read (refused where it is built).
+def uses_node(path: Path) -> bool:
+    try:
+        return any(a.npm for a in read_builds(path))
+    except (OSError, BuildError):
+        return False
+
+
+# Builds archive ``a``'s web client (its --npm folder of ``target``, the package's unpacked
+# source) before the package, on the pinned Node at ``node``: npm ci from the folder's own
+# package.json and package-lock.json (the archive's, pinned by its sha256), each package from
+# the registry checked against the lock's integrity hash, no install script run, this
+# platform's optional packages taken; then its --npx command by `npm exec`, in the build's
+# jail (``binds``, ``private`` its /tmp) with no network, offline and installing nothing; then
+# its node_modules removed, so the package built holds the client's build and not its tools.
+# Errors: BuildError when the folder has no package.json and package-lock.json, npm ci fails,
+#   or the command fails.
+def _web_client(a: Archive, target: Path, build: Path, node: Path, binds, private: Path) -> None:
+    from harness.runtime import sandbox
+    from harness.runtime.run_env import subprocess_env
+    from harness.runtime.toolchain_install import npm_ci
+
+    client = target / a.npm
+    if client.is_symlink() or not all((client / f).is_file() and not (client / f).is_symlink()
+                                      for f in ("package.json", "package-lock.json")):
+        raise BuildError(f"{a.filename} has no web client at {a.npm} (its package.json and "
+                         "package-lock.json)")
+    scratch = Path(tempfile.mkdtemp(prefix="npm-", dir=build))
+    node_bin = node / "bin"
+    proc = npm_ci(client, node_bin, scratch, optional=True,
+                  legacy_peer_deps=a.npm_legacy_peer_deps)
+    if proc.returncode != 0:
+        raise BuildError(f"npm ci did not install {a.filename}'s {a.npm} packages: "
+                         + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
+    env = subprocess_env(
+        {"PATH": f"{node_bin}:/usr/bin:/bin", "HOME": str(scratch), "LANG": "C.UTF-8",
+         "npm_config_cache": str(scratch / "cache"),
+         "npm_config_userconfig": str(scratch / "npmrc"),
+         "npm_config_globalconfig": str(scratch / "npmrc-global"),
+         "npm_config_update_notifier": "false", "npm_config_offline": "true",
+         "npm_config_yes": "false", "DO_NOT_TRACK": "1", "CI": "1"},
+        harness_tools=False)
+    cmd = [str(node_bin / "npm"), "exec", "--offline", "--no", "--", *a.npx]
+    argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=client, network=False)
+    argv[0] = shutil.which("bwrap") or argv[0]
+    argv.insert(1, "--unshare-net")
+    proc = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=BUILD_TIMEOUT,
+                          check=False)
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "no detail").strip().splitlines()[-6:]
+        raise BuildError(f"building {a.filename}'s web client ({' '.join(a.npx)}) failed: "
+                         + " | ".join(tail)[-900:])
+    shutil.rmtree(client / "node_modules", ignore_errors=True)
+
+
 # Builds each of ``archives`` (already fetched into ``sources``, by filename) into a wheel and
 # installs it into the environment ``venv`` with the pinned ``uv``, in order. ``tmp`` holds the
 # build folder; ``interpreter`` is the prefix of the Python ``venv`` runs on (readable in the
 # jail); ``readable`` more folders the build reads (the main environment a layered one is
-# over). The archives are fetched and checked against their sha256 by the caller; a wheel
-# among them is installed as it is.
+# over); ``install`` the installation being made, read-only, which "{install}" in a build's
+# --env names; ``build_path`` folders of it first on the build's PATH (a pinned JDK's bin/, a
+# pinned GNU Make); ``cuda`` a prepared CUDA build toolchain (harness.entries.cuda_toolchain),
+# read-only, whose GCC and nvcc build in Zig's place. The archives are fetched and checked
+# against their sha256 by the caller; a wheel among them is installed as it is.
 # Returns: The wheels built (in the build folder under ``tmp``), in order.
 # Errors: BuildError when a build fails (its last lines), or the jail cannot be made.
 def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
                interpreter: Path | None, tmp: Path, say=None,
-               readable: tuple[Path, ...] = ()) -> list[Path]:
+               readable: tuple[Path, ...] = (),
+               install: Path | None = None, build_path: tuple[Path, ...] = (),
+               cuda: Path | None = None) -> list[Path]:
     from harness.runtime import sandbox
     from harness.runtime.run_env import subprocess_env
 
@@ -170,10 +328,25 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
                          "macOS it is not built unconfined")
     # The build tools only when something is built (a wheel is installed as it is).
     homes = tool_homes() if any(not a.is_wheel for a in archives) else {}
+    # The pinned Node, only when a web client is built (--npm).
+    node = pinned_node() if any(a.npm for a in archives) else None
     build = Path(tempfile.mkdtemp(prefix="build-", dir=tmp))
     out = build / "wheels"
     out.mkdir()
     folders, tool_env = toolchain_env(build, homes) if homes else ([], {})
+    if homes and cuda is not None:
+        # A CUDA build (install.environments cuda): the pinned CUDA toolchain's GCC, binutils
+        # and nvcc in Zig's place (harness.entries.cuda_toolchain), with the same CMake,
+        # Ninja and CMake toolchain file, which names whichever compiler CC and CXX are.
+        from harness.entries import cuda_toolchain
+
+        gcc_folders, gcc_env = cuda_toolchain.build_env(cuda, build)
+        for name in set(ZIG_PROGRAMS) - set(cuda_toolchain.PROGRAMS):
+            (build / "bin" / name).unlink()
+        folders = [*gcc_folders, *folders[1:]]
+        tool_env = {k: v for k, v in tool_env.items() if not k.startswith("ZIG_")}
+        tool_env.update(gcc_env)
+    folders = [*map(str, build_path), *folders]
     py = venv / "bin" / "python"
     built: list[Path] = []
     for n, a in enumerate(archives):
@@ -187,20 +360,27 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
             say(f"Building {a.filename} from source", n, len(archives))
         binds = sandbox.Binds()
         binds.add_ro(Path(uv).resolve().parent, venv, sources, *homes.values(),
-                     CMAKE_TOOLCHAIN.parent, interpreter, *readable)
+                     CMAKE_TOOLCHAIN.parent, interpreter, *readable,
+                     *((install,) if install else ()), *((cuda,) if cuda else ()),
+                     *((node,) if a.npm and node else ()))
         binds.writable.append(build)
         private = Path(tempfile.mkdtemp(prefix="jail-tmp-", dir=build))
-        # Through subprocess_env: the entry's own build variables (a.env) are catalog data,
-        # and a credential named among them is stripped like any other.
+        target = _with_extras(a, sources, build / f"src-{n}") if a.unpacked \
+            else sources / a.filename
+        if a.npm and node is not None:
+            _web_client(a, target, build, node, binds, private)
+        # Through subprocess_env: the entry's own build variables (a.env, "{source}" its
+        # unpacked source folder) are catalog data, and a credential named among them is
+        # stripped like any other.
         env = subprocess_env(
             {"PATH": os.pathsep.join([*folders, str(venv / "bin"), "/usr/bin", "/bin"]),
              "HOME": str(Path.home()), "LANG": "C.UTF-8",
              "UV_CACHE_DIR": str(build / "uv-cache"), "UV_NO_CONFIG": "1",
              "UV_PYTHON_DOWNLOADS": "never", "UV_OFFLINE": "1", "SOURCE_DATE_EPOCH": "315532800",
-             **tool_env, **a.env},
+             **tool_env, **_placed(a, install, target if a.unpacked else None)},
             harness_tools=False)
         cmd = [str(uv), "build", "--wheel", "--no-build-isolation", "--offline", "--quiet",
-               "--python", str(py), "--out-dir", str(out), str(sources / a.filename)]
+               "--python", str(py), "--out-dir", str(out), str(target)]
         argv = sandbox.bwrap_argv(cmd, binds, private_tmp=private, cwd=build, network=False)
         argv[0] = shutil.which("bwrap") or argv[0]
         # No network at all, not even the computer's loopback: a fresh one of its own.
@@ -216,6 +396,72 @@ def build_into(venv: Path, archives: list[Archive], sources: Path, *, uv: Path,
         _install(uv, py, wheel, build, a)
         built.append(wheel)
     return built
+
+
+# Returns: Archive ``a``'s own build settings, "{install}" in each value made ``install``.
+# Errors: BuildError when one names it and there is no installation.
+def _placed(a: Archive, install: Path | None, source: Path | None = None) -> dict[str, str]:
+    if install is None and any("{install}" in v for v in a.env.values()):
+        raise BuildError(f"{a.filename}'s build settings name {{install}}, and none is given")
+    if source is None and any("{source}" in v for v in a.env.values()):
+        raise BuildError(f"{a.filename}'s build settings name {{source}}, which only an archive "
+                         "with '+' lines is unpacked to")
+    return {k: v.replace("{install}", str(install)).replace("{source}", str(source))
+            for k, v in a.env.items()}
+
+
+# Returns: The source folder of archive ``a`` (an sdist, fetched into ``sources`` with its
+#   extras), unpacked into ``dest`` with each of its extras unpacked into it, to be built.
+# Errors: BuildError for an archive that is not one top folder, or a member outside it.
+def _with_extras(a: Archive, sources: Path, dest: Path) -> Path:
+    import tarfile
+    import zipfile
+
+    def unpack(f: Path, into: Path) -> None:
+        try:
+            if f.name.endswith(".zip"):
+                with zipfile.ZipFile(f) as z:
+                    for name in z.namelist():
+                        if name.startswith("/") or ".." in Path(name).parts:
+                            raise BuildError(f"{f.name} has a member outside it: {name}")
+                    z.extractall(into)
+            else:
+                with tarfile.open(f) as t:
+                    t.extractall(into, filter="data")
+        except (OSError, tarfile.TarError, zipfile.BadZipFile) as exc:
+            raise BuildError(f"{f.name} could not be unpacked: {exc}") from exc
+
+    dest.mkdir()
+    unpack(sources / a.filename, dest)
+    tops = [p for p in dest.iterdir()]
+    if len(tops) != 1 or not tops[0].is_dir():
+        raise BuildError(f"{a.filename} is not one source folder")
+    for x in a.extras:
+        if not x.to:
+            unpack(sources / x.filename, tops[0])
+            continue
+        # A submodule's or dependency's archive: its one top folder's contents at x.to.
+        held = dest.parent / f"{dest.name}-extra-{x.sha256[:12]}"
+        held.mkdir()
+        unpack(sources / x.filename, held)
+        inner = list(held.iterdir())
+        if len(inner) != 1 or not inner[0].is_dir():
+            raise BuildError(f"{x.filename} is not one top folder")
+        at = tops[0] / x.to
+        if at.is_symlink() or (at.exists() and (not at.is_dir() or any(at.iterdir()))):
+            raise BuildError(f"{a.filename}'s {x.to} is not an empty folder to unpack "
+                             f"{x.filename} at")
+        at.parent.mkdir(parents=True, exist_ok=True)
+        if at.exists():
+            at.rmdir()
+        inner[0].rename(at)
+        held.rmdir()
+    if a.sub:
+        at = tops[0] / a.sub
+        if at.is_symlink() or not at.is_dir():
+            raise BuildError(f"{a.filename} has no folder {a.sub} to build")
+        return at
+    return tops[0]
 
 
 # Installs ``wheel`` (built from, or being, archive ``a``) into the environment of ``py`` with

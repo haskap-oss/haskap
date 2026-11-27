@@ -75,9 +75,16 @@ def test_its_manifest_calls_no_model_and_runs_no_commands(entry_id):
     assert m.sandbox.workspace == "ro"
     assert m.network.web == "none" and not m.network.hosts
     assert m.risk.tier == "R0"
-    assert [p.id for p in m.entry_points] == ["check"]
+    # Its fix (and ruff's format) entry points change a copy of the working copy; ruff's
+    # graph maps its imports, read-only.
+    assert [p.id for p in m.entry_points] == {"ruff": ["check", "fix", "format", "graph"]}.get(
+        entry_id, ["check", "fix"])
+    assert [p.id for p in m.entry_points if p.workspace == "rw"] == {
+        "ruff": ["fix", "format"]}.get(entry_id, ["fix"])
     point = m.entry_points[0]
-    assert [o.glob for o in point.outputs] == [scanner.FINDINGS]
+    # (ruff's other reports, as a formats: line asks.)
+    assert [o.glob for o in point.outputs] == [scanner.FINDINGS] + (
+        ["reports/*"] if entry_id == "ruff" else [])
     assert point.check is not None
     assert e.source_refusal() == ""
 
@@ -223,7 +230,15 @@ def test_shellcheck_is_given_the_shell_scripts_by_name_and_shebang_only(tmp_path
     (ws / ".venv").mkdir()
     (ws / ".venv" / "v.sh").write_text("echo\n")
     (ws / "link.sh").symlink_to(ws / "a.sh")
-    assert find_scripts(ws) == ["a.sh", "b.BASH", "bin/tool", "bin/tool2"]
+    # Bats test files, by extension and shebang, and the other shells ShellCheck reads.
+    (ws / "test").mkdir()
+    (ws / "test" / "app.bats").write_text('@test "x" {\n  true\n}\n')
+    (ws / "test" / "run-tests").write_text("#!/usr/bin/env bats\n")
+    (ws / "bin" / "k93").write_text("#!/bin/ksh93\n")
+    (ws / "bin" / "bb").write_text("#!/bin/busybox sh\n")
+    (ws / "c.dash").write_text("echo\n")
+    assert find_scripts(ws) == ["a.sh", "b.BASH", "bin/bb", "bin/k93", "bin/tool", "bin/tool2",
+                                "c.dash", "test/app.bats", "test/run-tests"]
 
 
 def _fake_ctx(tmp_path: Path, monkeypatch) -> types.SimpleNamespace:
@@ -231,8 +246,10 @@ def _fake_ctx(tmp_path: Path, monkeypatch) -> types.SimpleNamespace:
     ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
     for d in (ws, out, scratch):
         d.mkdir()
+    # (As a check: none of the project's own settings are read.)
     return types.SimpleNamespace(workspace=ws, outputs_dir=out, scratch=scratch,
-                                 install_dir=tmp_path / "inst")
+                                 install_dir=tmp_path / "inst", inputs={}, as_check=True,
+                                 entry_point=types.SimpleNamespace(id="check"))
 
 
 def test_ruff_is_started_isolated_with_haskaps_own_rules_and_noqa_ignored(tmp_path, monkeypatch):
@@ -292,18 +309,26 @@ def test_a_report_the_linter_did_not_write_is_a_failed_run(tmp_path):
 # Runs ``entry_id``'s check of ``workspace`` the way ``mode`` says: "direct" starts the
 # adapter's command itself (no jail), "jail" through the broker in a bubblewrap jail.
 # Returns: (the Outcome, the outputs folder).
-def _check(mode: str, entry_id: str, workspace: Path, run_dir: Path):
+def _check(mode: str, entry_id: str, workspace: Path, run_dir: Path, as_check: bool = True,
+           point: str | None = None, task: str | None = None):
+    inputs = {}
+    if task is not None:
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "task.md").write_text(task)
+        inputs["task"] = run_dir / "task.md"
     if mode == "jail":
-        outcome, out, _gate = scan(entry_id, workspace, run_dir)
+        outcome, out, _gate = scan(entry_id, workspace, run_dir, as_check=as_check,
+                                   point_id=point, inputs=inputs)
         return outcome, out
     entry = registry.entries()[entry_id]
     out, scratch = run_dir / "out", run_dir / "scratch"
     for d in (out, scratch):
         d.mkdir(parents=True, exist_ok=True)
-    ctx = RunContext(entry=entry, entry_point=entry.manifest.entry_points[0],
+    ctx = RunContext(entry=entry, entry_point=next(p for p in entry.manifest.entry_points
+                                                    if point in (None, p.id)),
                      install_dir=install.installed(entry), workspace=workspace,
-                     outputs_dir=out, scratch=scratch, inputs={}, connection="api_key",
-                     model="", proxy_port=0, proxy_token="")
+                     outputs_dir=out, scratch=scratch, inputs=inputs, connection="api_key",
+                     model="", proxy_port=0, proxy_token="", as_check=as_check)
     runner = entry_run.load_runner(entry)
     plan = runner.prepare(ctx)
     done = subprocess.run(plan.argv, env=plan.env, cwd=plan.chdir, capture_output=True,
@@ -479,3 +504,137 @@ def test_a_file_uri_with_a_space_is_made_relative_and_decoded(tmp_path):
     root = str(ws.resolve()).replace(" ", "%20")
     assert lint.relative(f"file://{root}/a%20b.sh", ws) == "a b.sh"
     assert lint.relative(f"{ws.resolve()}/c.sh", ws) == "c.sh"
+
+
+# ------------------------------------------------------------------ a person's own runs, fixes
+
+# In a person's own run ruff reads the project's own settings (here: only F401) and noqa comments.
+@_modes("ruff")
+def test_ruff_in_a_persons_run_honours_the_projects_settings(mode, tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "app.py").write_text(PY)
+    (ws / "pyproject.toml").write_text('[tool.ruff.lint]\nselect = ["F401"]\n')
+    outcome, out = _check(mode, "ruff", ws, tmp_path, as_check=False,
+                          task="ruff: --line-length 100\n")
+    assert outcome.status == "completed", outcome
+    got = _tags(out)
+    # Only sys's unused import: os's is marked noqa, and no other rule is selected.
+    assert got == {("app.py", 2): {"F401"}}, got
+
+
+# Its formatter and its fixes change the working copy (a copy of it: their entry points' own
+# workspace).
+@_modes("ruff")
+def test_ruff_formats_and_fixes_the_working_copy(mode, tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.py").write_text("x = {  'a':1 }\n")
+    outcome, _out = _check(mode, "ruff", ws, tmp_path, as_check=False, point="format")
+    assert outcome.status == "completed", outcome
+    assert (ws / "a.py").read_text() == 'x = {"a": 1}\n'
+    (ws / "b.py").write_text("import os\nimport sys\nprint(sys.argv)\n")
+    outcome, _out = _check(mode, "ruff", ws, tmp_path, as_check=False, point="fix")
+    assert outcome.status == "completed", outcome
+    assert (ws / "b.py").read_text() == "import sys\nprint(sys.argv)\n"
+
+
+@_modes("typos")
+def test_typos_fixes_the_working_copy(mode, tmp_path):
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "notes.md").write_text("The berries are recieved in summer.\n")
+    outcome, _out = _check(mode, "typos", ws, tmp_path, as_check=False, point="fix")
+    assert outcome.status == "completed", outcome
+    assert (ws / "notes.md").read_text() == "The berries are received in summer.\n"
+
+
+@_modes("shellcheck")
+def test_shellcheck_applies_its_own_fixes(mode, tmp_path):
+    import shutil
+
+    if shutil.which("git") is None:
+        pytest.skip("git is not installed here")
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "run.sh").write_text('#!/bin/sh\nname=$1\necho $name\n')
+    outcome, _out = _check(mode, "shellcheck", ws, tmp_path, as_check=False, point="fix")
+    assert outcome.status == "completed", outcome
+    assert (ws / "run.sh").read_text() == '#!/bin/sh\nname=$1\necho "$name"\n'
+
+
+# Bats test files are checked as ShellCheck reads them (Bash, with their @test blocks): its
+# Bats-only check (SC2314: ! in a test does not fail it) among the findings.
+@_modes("shellcheck")
+def test_shellcheck_checks_bats_test_files(mode, tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "test").mkdir(parents=True)
+    (ws / "test" / "app.bats").write_text('#!/usr/bin/env bats\n\n@test "it runs" {\n'
+                                          '  ! true\n  echo $1\n}\n')
+    (ws / "test" / "smoke").write_text('#!/usr/bin/env bats\n@test "smoke" {\n  ! false\n}\n')
+    outcome, out = _check(mode, "shellcheck", ws, tmp_path)
+    assert outcome.status == "completed", outcome
+    got = _tags(out)
+    assert "SC2314" in got[("app.bats", 4)] and "SC2086" in got[("app.bats", 5)], got
+    assert "SC2314" in got[("smoke", 3)], got
+
+
+# Its other reports, as the task's formats: line asks, in reports/ (each its own run); the
+# findings stay its SARIF.
+@_modes("ruff")
+def test_ruff_writes_the_reports_the_task_asks_for_beside_its_findings(mode, tmp_path):
+    import xml.etree.ElementTree as ET
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "app.py").write_text(PY)
+    formats = ("json, json-lines, junit, gitlab, github, pylint, rdjson, azure, grouped, "
+               "concise, full, sarif")
+    outcome, out = _check(mode, "ruff", ws, tmp_path, task=f"formats: {formats}\n")
+    assert outcome.status == "completed", outcome
+    assert "F821" in _tags(out)[("app.py", 6)]
+    rep = out / "reports"
+    assert sorted(p.name for p in rep.iterdir()) == sorted(
+        f"ruff.{ext}" for ext in ("json", "jsonl", "junit.xml", "gitlab.json", "github.txt",
+                                  "pylint.txt", "rdjson.json", "azure.txt", "grouped.txt",
+                                  "concise.txt", "full.txt"))
+    assert any(d["code"] == "F821" for d in json.loads((rep / "ruff.json").read_text()))
+    lines = (rep / "ruff.jsonl").read_text().splitlines()
+    assert lines and all(json.loads(x)["filename"].endswith("app.py") for x in lines)
+    assert ET.parse(rep / "ruff.junit.xml").getroot().tag == "testsuites"
+    gitlab = json.loads((rep / "ruff.gitlab.json").read_text())
+    assert any(d["check_name"] == "F821" for d in gitlab)
+    assert "::error title=ruff (F821)" in (rep / "ruff.github.txt").read_text()
+    assert "[F821]" in (rep / "ruff.pylint.txt").read_text()
+    assert json.loads((rep / "ruff.rdjson.json").read_text())["source"]["name"] == "ruff"
+    assert "code=F821" in (rep / "ruff.azure.txt").read_text()
+    for name in ("grouped", "concise", "full"):
+        assert "F821" in (rep / f"ruff.{name}.txt").read_text(), name
+    assert "undefined_name" in (rep / "ruff.full.txt").read_text()
+    with pytest.raises(ValueError, match="writes no report"):
+        _check(mode, "ruff", ws, tmp_path / "bad", task="formats: html\n")
+
+
+# Its import map (ruff analyze graph): each file and the files it imports, or with --direction
+# dependents the files that import it, as JSON.
+@_modes("ruff")
+def test_ruff_maps_the_working_copys_imports(mode, tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "pkg").mkdir(parents=True)
+    (ws / "pkg" / "__init__.py").write_text("")
+    (ws / "pkg" / "a.py").write_text("from pkg import b\n")
+    (ws / "pkg" / "b.py").write_text("import os\n")
+    before = _tree(ws)
+    outcome, out = _check(mode, "ruff", ws, tmp_path, as_check=False, point="graph")
+    assert outcome.status == "completed", outcome
+    graph = json.loads((out / "graph.json").read_text())
+    assert graph == {"pkg/__init__.py": [], "pkg/a.py": ["pkg/b.py"], "pkg/b.py": []}, graph
+    assert "3 Python files and 1 imports" in outcome.detail
+    import shutil
+
+    shutil.rmtree(out)
+    outcome, out = _check(mode, "ruff", ws, tmp_path, as_check=False, point="graph",
+                          task="ruff: --direction dependents\n")
+    assert outcome.status == "completed", outcome
+    assert json.loads((out / "graph.json").read_text())["pkg/b.py"] == ["pkg/a.py"]
+    assert _tree(ws) == before

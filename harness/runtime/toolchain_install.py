@@ -517,10 +517,13 @@ REGISTRY = "https://registry.npmjs.org/"
 # and package-lock.json) against REGISTRY with the Node in ``node_bin``: HOME and the npm
 # cache in ``scratch``, empty user and global npmrc files, PATH limited to Node's bin and
 # the system folders, credentials and *_API_KEY removed (run_env.subprocess_env), and only
-# LANG and the TLS and proxy variables passed through. No install script runs.
+# LANG and the TLS and proxy variables passed through. No install script runs. With
+# ``legacy_peer_deps``, --legacy-peer-deps (a project whose own install passes it: viser's
+# web client, whose lock holds peers its packages' ranges do not name).
 # Returns: The CompletedProcess (not checked). Network access.
 def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
-           optional: bool = False) -> subprocess.CompletedProcess:
+           optional: bool = False, legacy_peer_deps: bool = False
+           ) -> subprocess.CompletedProcess:
     empty, empty_global = scratch / "npmrc", scratch / "npmrc-global"
     empty.write_text("")
     empty_global.write_text("")
@@ -536,8 +539,9 @@ def npm_ci(work: Path, node_bin: Path, scratch: Path, *, timeout: float = 900,
     # builds are this platform's optional packages, as some bundlers' are); npm takes
     # only those for this platform, each checked against the lock like any other.
     return subprocess.run([str(node_bin / "npm"), "ci", "--ignore-scripts",
-                           *([] if optional else ["--omit=optional"]), "--no-audit", "--no-fund",
-                           f"--registry={REGISTRY}"],
+                           *([] if optional else ["--omit=optional"]),
+                           *(["--legacy-peer-deps"] if legacy_peer_deps else []),
+                           "--no-audit", "--no-fund", f"--registry={REGISTRY}"],
                           cwd=work, env=subprocess_env(env, harness_tools=False),
                           capture_output=True, text=True, timeout=timeout, check=False)
 

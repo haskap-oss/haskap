@@ -486,19 +486,21 @@ ninja:
 # installed setuid root, which only an administrator can do, so the daemon runs with this
 # account's one id mapped (containers' files owned by it, other owners kept as ignored chown
 # errors). Linux only.
+# 6.2.0 (2026-11-10) for its rootless-netns fix (container-libs 4d5402aa37: a service thread
+# left in a created network's mount namespace made later container starts fail now and then).
 podman:
-  version: "6.1.4"
-  url: https://github.com/mgoltzsche/podman-static/releases/download/v6.1.4/podman-linux-amd64.tar.gz
-  sha256: 9dd51073fac5a1742f88cf3caff5554615cb4d67ba554d25e8807be635547af5
+  version: "6.2.0"
+  url: https://github.com/mgoltzsche/podman-static/releases/download/v6.2.0/podman-linux-amd64.tar.gz
+  sha256: 981bcee9ff6a07b3a3e22b9ea98c9aa10bcf67bac2abdc3049595267122378be
   unpack: tar.gz
   binary: podman-linux-amd64/usr/local/bin/podman
   licence: Apache-2.0
-  checked: "2026-11-21"          # against the GitHub release asset's digest
+  checked: "2026-11-26"          # against the GitHub release asset's digest
   aarch64:
-    url: https://github.com/mgoltzsche/podman-static/releases/download/v6.1.4/podman-linux-arm64.tar.gz
-    sha256: c106d09d7524209ce01eb3a02a7e621e9c55ec31d0fada48439cf77aa07afdb6
+    url: https://github.com/mgoltzsche/podman-static/releases/download/v6.2.0/podman-linux-arm64.tar.gz
+    sha256: b1bcc37efd6a430dbe5448f07d99544dad435f361bdbab80418a571b5c2d7af1
     binary: podman-linux-arm64/usr/local/bin/podman
-    checked: "2026-11-21"        # against the GitHub release asset's digest
+    checked: "2026-11-26"        # against the GitHub release asset's digest
 # The Docker CLI a run's Docker steps call (Moby's static build; only its `docker` client is used,
 # against the Podman daemon's Docker-compatible socket). Apache-2.0.
 docker_cli:

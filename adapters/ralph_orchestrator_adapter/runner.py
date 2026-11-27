@@ -4,10 +4,13 @@
 #   through its documented configuration (docs/guide/configuration.md, backends.md): a hat
 #   collection of several reviewer hats, each reviewing the change on its own from a lens of
 #   its own and handing off through `ralph emit`, then a coordinator hat that weighs their
-#   verdicts into one report and verdict. Each hat names its backend ("claude" or "codex",
-#   its documented per-hat backend with arguments), which Ralph runs by name from PATH:
-#   Haskap's pinned Claude Code or Codex, through the wrappers that give each the controls
-#   its own adapter gives it (adapters/_shared/host_agents.py). Ralph's own Claude flags
+#   verdicts into one report and verdict. Each hat names its backend ("claude", "codex",
+#   "opencode", "pi", "gemini", "copilot" or "roo", its documented per-hat backend with
+#   arguments), which Ralph runs by name from PATH: Haskap's pinned Claude Code, Codex,
+#   OpenCode, pi, Gemini CLI, GitHub Copilot CLI or Roo Code CLI (Roo Code CLI started only in
+#   the review folder or the working copy, each covered so that no custom tool or MCP server
+#   can be added there), through the wrappers that give each
+#   the controls its own adapter gives it (adapters/_shared/host_agents.py). Ralph's own Claude flags
 #   name settings sources (user, project, local), a list of disallowed tools and
 #   --dangerously-skip-permissions; the wrapper drops those, so Claude Code's adapter's own
 #   (no settings files; web search, web fetch and sub-agents off) are the ones that hold. The
@@ -93,6 +96,26 @@ def backend(hat: Hat, turns: int | None) -> dict:
             "--model", hat.model, *(["--max-turns", str(turns)] if turns else [])]}
     if hat.host == "codex":
         return {"type": "codex", "args": ["-m", hat.model]}
+    if hat.host == "opencode":
+        # Its `opencode run` backend (crates/ralph-adapters cli_backend.rs): the model is its
+        # adapter's own configuration's, the run's.
+        return {"type": "opencode", "args": []}
+    if hat.host == "pi":
+        # Its pi backend (`pi -p --mode json --no-session`): the model is its adapter's own.
+        return {"type": "pi", "args": []}
+    if hat.host == "gemini-cli":
+        # Its gemini backend (`gemini --yolo -p <prompt>`): the model and approvals are its
+        # adapter's own (its wrapper drops --yolo for Haskap's approval mode).
+        return {"type": "gemini", "args": []}
+    if hat.host == "copilot-cli":
+        # Its copilot backend (`copilot --allow-all-tools --output-format json -p <prompt>`):
+        # the model, provider and settings are its adapter's own.
+        return {"type": "copilot", "args": []}
+    if hat.host == "roo-cli":
+        # Its roo backend (`roo --print --ephemeral --prompt-file <file>`): the provider, model
+        # and settings are its adapter's own (its wrapper drops --ephemeral for its adapter's
+        # read-only settings, which keep nothing from one call to the next either).
+        return {"type": "roo", "args": []}
     raise ValueError(f"no Ralph backend for {hat.host!r}")
 
 
@@ -255,6 +278,11 @@ class _Runner:
             raise ValueError("Ralph's review needs a task: what the change is for")
         if not Path(task).read_text(encoding="utf-8").strip():
             raise ValueError("the task is empty")
+        # (Its agents' trust lines are Haskap's to read for each session's own folder, never
+        # their prompt: the task without them.)
+        from adapters._shared import agent_project
+
+        task = agent_project.orchestrator_task(task, ctx.scratch)
         diff = ctx.inputs.get("diff")
         if diff is not None and not Path(diff).exists():
             raise ValueError(f"its diff {diff} does not exist")
@@ -267,10 +295,12 @@ class _Runner:
         # connection's grant and way out; Ralph's jail holds neither.
         apart = bool(ctx.more)
         hosts, agents = [], []
-        for c in (ctx, *(dataclasses.replace(ctx, connection=x.connection, model=x.model,
-                                             proxy_token=x.proxy_token, more=())
-                         for x in ctx.more)):
-            host = host_agents.choose(c, offered)
+        for i, c in enumerate((ctx, *(dataclasses.replace(ctx, connection=x.connection,
+                                                          model=x.model,
+                                                          proxy_token=x.proxy_token, more=())
+                                      for x in ctx.more))):
+            # (A task's agent: line may name one per connection, in order.)
+            host = host_agents.choose(c, offered, i)
             if any(h.host == host for h in hosts):
                 raise ValueError(
                     f"both connections would run on {host}: a second connection must be one "
@@ -280,7 +310,7 @@ class _Runner:
             hosts.append(host_agents.prepare(
                 c, host, bin_dir, own_jail=apart,
                 **host_agents.metered(host, host_agents.meter_bound(c, [(host, c.connection)])),
-                **({"workdirs": (review,)} if host == "codex" else {})))
+                **({"workdirs": (review,)} if host in ("codex", "roo-cli") else {})))
             bare = c.model.split("/", 1)[1] if "/" in c.model else c.model
             agents.append((host, bare, c.connection))
         reviewers, coordinator = assign(agents)
@@ -346,7 +376,19 @@ class _Runner:
                           agents=({conn: host for host, _m, conn in agents}
                                   if len(agents) > 1 else {}),
                           agent_jails=jails, meter_bound=bound,
-                          meter_grace_s=host_agents.METER_GRACE if bound else 0)
+                          meter_grace_s=host_agents.METER_GRACE if bound else 0,
+                          # On one connection, its agents' names for the run's model, and
+                          # whether one speaks Gemini's API (a hosted Gemini CLI).
+                          model_names=({k: v for h in hosts for k, v in h.model_names.items()}
+                                       if len(agents) == 1 else {}),
+                          gemini_client=len(agents) == 1 and any(h.gemini_client
+                                                                 for h in hosts),
+                          plan_rehosted=len(agents) == 1 and any(h.rehosted for h in hosts),
+                          # A hosted Claude Code's project MCP servers: their programs
+                          # checked at exec (host_agents, injail/checked_server.py).
+                          exec_check_marked=any(h.exec_check_marked for h in inside),
+                          # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
+                          hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)))
 
     # Returns: The launch of the build program: Ralph's own code-assist hats in the working
     #   copy (writable), every hat on the agent that serves this connection, through its
@@ -359,7 +401,11 @@ class _Runner:
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("Ralph's build needs a task: what to build")
-        text, iterations = build_settings(Path(task).read_text(encoding="utf-8"))
+        from adapters._shared import agent_project
+
+        # (Its agents' trust lines are Haskap's to read, never their prompt.)
+        text, iterations = build_settings(agent_project.without_trust_lines(
+            Path(task).read_text(encoding="utf-8")))
         if not text:
             raise ValueError("the task is empty")
         if ctx.more:
@@ -403,7 +449,15 @@ class _Runner:
                           # Its agent's wrapper is read-only to it and to its sessions.
                           sealed=(*hosted.sealed, bin_dir),
                           login_shell=hosted.login_shell, meter_bound=bound,
-                          meter_grace_s=host_agents.METER_GRACE if bound else 0)
+                          meter_grace_s=host_agents.METER_GRACE if bound else 0,
+                          model_names=dict(hosted.model_names),
+                          gemini_client=hosted.gemini_client,
+                          plan_rehosted=hosted.rehosted,
+                          # Its agent's marked programs (Roo Code's project MCP servers)
+                          # checked at exec.
+                          exec_check_marked=hosted.exec_check_marked,
+                          # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
+                          hosts=hosted.hosts)
 
     # Returns: Completed with the coordinated verdict when the loop left a valid one; failed
     #   with what the program found otherwise (the loop's stop reason, a missing verdict).
@@ -414,10 +468,12 @@ class _Runner:
             its = record.get("iterations") or []
             if returncode == 0 and not problems:
                 return Outcome(status="completed", outputs=outputs, detail=(
-                    f"Ralph's build hats finished the request in {len(its)} iterations."))
+                    f"Ralph's build hats finished the request in {len(its)} iterations."
+                    + host_agents.not_given_said(ctx.scratch)))
             why = record.get("why") or f"it exited with status {returncode}"
             return Outcome(status="failed", outputs=outputs, problems=problems,
-                           detail=f"Ralph's build: {why}.")
+                           detail=f"Ralph's build: {why}."
+                                  + host_agents.not_given_said(ctx.scratch))
         record = _record(ctx.scratch / "review.json")
         verdict = _record(ctx.outputs_dir / "verdict.json")
         if returncode == 0 and not problems and verdict.get("verdict"):
@@ -427,10 +483,11 @@ class _Runner:
             return Outcome(status="completed", outputs=outputs, detail=(
                 f"Ralph's review loop: {verdict['verdict']} with "
                 f"{len(verdict.get('findings') or [])} findings, coordinated from "
-                f"{len(revs)} reviewers ({on})."))
+                f"{len(revs)} reviewers ({on})." + host_agents.not_given_said(ctx.scratch)))
         why = record.get("why") or f"it exited with status {returncode}"
         return Outcome(status="failed", outputs=outputs, problems=problems,
-                       detail=f"Ralph's review loop: {why}.")
+                       detail=f"Ralph's review loop: {why}."
+                              + host_agents.not_given_said(ctx.scratch))
 
 
 # Returns: The JSON object at ``path``, or {}.

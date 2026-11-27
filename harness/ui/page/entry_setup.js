@@ -2,6 +2,8 @@
 // Purpose: An installed catalog entry's Setup, in its catalog pop-up (#catalog/<id>), shown only
 //   once it is installed (an uninstalled entry shows its facts, Risk and Install alone). Nothing
 //   here starts a run: Haskap starts every run itself. Its parts:
+//   * its size in one line (entrySizeLine), with its NVIDIA GPU layer's size beside it for an
+//     entry that has GPU environments, and whether this computer gets that layer;
 //   * its long-lived services (a messaging gateway): Haskap runs one on its own while what it
 //     needs is there, so Setup says where it is in one line ("Hermes is answering on Telegram ·
 //     for 12345"), what is missing otherwise ("Message Hermes from Telegram, Discord or Slack.
@@ -30,6 +32,11 @@
 //   * the model cache it keeps between runs (entryCacheGroup: DeepSpot-M's gated weights): what
 //     it holds and its size, with one button that says its state ("Clear 5.4 GB", "Empty", "In
 //     use by a run");
+//   * its optional downloads that wait for the person's yes (entryOptionalGroup: godogen_assets,
+//     which has no licence; Qwen-Image under the Qwen Research License): what each adds, its
+//     size and terms, whether it is on, and Turn on or Turn off (POST
+//     /api/entries/<id>/optional/<set> with the shown text's sha256), the answer kept once
+//     (harness.entries.optional_terms), so a run asks about it at most once and never waits;
 //   * what was done on its page (its setup activity). Where it runs is not listed: adapters are
 //     to make entries work on every major system.
 //   A licence the entry asks to be accepted before it is installed (Google's Android SDK
@@ -137,6 +144,26 @@ function esAgo(ts){
 }
 // Returns: a dollar amount ("$1.20").
 function esUsd(x){ return '$' + (Number(x) || 0).toFixed(2); }
+// Returns: entry e's size in one line (e.size, harness.entries.sizes estimate): its own ("Its
+// size: about 2.1 GB") and, for an entry with GPU environments (install.environments gpu:
+// nvidia), its NVIDIA GPU layer's beside it, with whether this computer gets it (gpu_here: it
+// has an NVIDIA GPU, so the layer is installed and counted here; else it never is); null when
+// neither size is known.
+function entrySizeLine(e){
+  const s = e.size || {};
+  if (!s.words && !s.gpu_words) return null;
+  const p = el('p', 'es-sub'); p.dataset.part = 'entry-setup-size';
+  const own = el('span', null, 'Its size: ' + (s.words || 'not measured yet')); own.dataset.part = 'entry-setup-own-size';
+  p.append(own);
+  if (s.gpu_words) {
+    const g = el('span', null, ' · its NVIDIA GPU layer: ' + s.gpu_words + (s.gpu_here
+      ? ' more, installed here for this computer’s NVIDIA GPU'
+      : ', not installed here: it is only for a computer with an NVIDIA GPU'));
+    g.dataset.part = 'entry-setup-gpu-size'; g.dataset.here = s.gpu_here ? 'yes' : 'no';
+    p.append(g);
+  }
+  return p;
+}
 // Returns: a button (type button) with class cls, words and data-part part.
 function esButton(words, cls, part){ const b = el('button', cls || 'small', words); b.type = 'button'; if (part) b.dataset.part = part; return b; }
 
@@ -160,7 +187,10 @@ function entryAccountPop(a, done){
   const inputs = {};
   for (const f of a.fields || []) {
     const lab = el('label', 'set-field'); const span = el('span', null, f.label + (f.required ? '' : ' (optional)'));
-    const inp = el('input'); inp.type = f.secret ? 'password' : 'text'; inp.autocomplete = 'off';
+    // A file's content (a service account's JSON) is pasted whole into a box of its own.
+    const inp = f.file ? el('textarea') : el('input');
+    if (!f.file) inp.type = f.secret ? 'password' : 'text';
+    inp.autocomplete = 'off'; if (f.file) inp.rows = 4;
     inp.name = f.env; inp.dataset.part = 'entry-account-field'; if (f.allows) inp.dataset.allows = '1';
     // Who may talk to it is a plain setting: shown as saved, to change in place.
     if (f.allows && f.set) inp.value = f.masked;
@@ -170,6 +200,39 @@ function entryAccountPop(a, done){
   const msg = setStatus('entry-account-msg-' + a.id);
   const save = el('button', 'primary', 'Save'); save.type = 'submit'; save.dataset.part = 'entry-account-save';
   const row = el('div', 'row pactions'); row.append(save);
+  // An account that signs in with OAuth: its other fields (the person's own OAuth client, where
+  // the service registers none) are saved first, then the service's own sign-in page opens in
+  // a new tab, and the pop-up watches until the account says it is connected.
+  if (a.oauth) {
+    if (!(a.fields || []).length) save.hidden = true;
+    const sign = el('button', 'primary', (a.connected ? 'Sign in again' : 'Sign in') + ' with ' + a.name);
+    sign.type = 'button'; sign.dataset.part = 'entry-account-oauth'; row.prepend(sign);
+    sign.onclick = async () => {
+      sign.disabled = true; msg.textContent = '';
+      try {
+        const values = {};
+        for (const [k, inp] of Object.entries(inputs)) if (inp.value.trim()) values[k] = inp.value.trim();
+        if (Object.keys(values).length) {
+          const saved = await post('/api/entry-accounts/' + a.id, {values});
+          if (saved.error) { msg.textContent = saved.error; return; }
+        }
+        const out = await post('/api/entry-accounts/' + a.id + '/oauth', {});
+        if (out.error || !out.url) { msg.textContent = out.error || 'Could not start the sign-in.'; return; }
+        window.open(out.url, '_blank', 'noopener');
+        msg.textContent = 'Finish signing in in the new tab.';
+        const started = Date.now();
+        const watch = setInterval(async () => {
+          if (Date.now() - started > 900000) { clearInterval(watch); return; }
+          try {
+            const now = await api('/api/entry-accounts');
+            const mine = (now.accounts || []).find(x => x.id === a.id);
+            if (mine && mine.connected) { clearInterval(watch); msg.textContent = 'Signed in.'; if (done) done(mine); setTimeout(s.close, 600); }
+          } catch (_) { /* tries again */ }
+        }, 2000);
+      } catch (err) { msg.textContent = 'Could not start the sign-in. ' + err; }
+      finally { sign.disabled = false; }
+    };
+  }
   let disc = null;
   if (a.connected || a.needs_who) { disc = el('button', 'danger', 'Disconnect'); disc.type = 'button'; disc.dataset.part = 'entry-account-disconnect'; row.append(disc); }
   form.append(row, msg); s.body.append(form);
@@ -554,6 +617,43 @@ function entryLicenceGroup(e, l, done){
   return g;
 }
 
+// Returns: the optional downloads group of entry e's Setup (opts: harness.entries.optional_terms
+// .status): each with what it adds, its size and terms, on or off, and Turn on or Turn off.
+// redraw() is called once an answer is saved.
+function entryOptionalGroup(e, opts, redraw){
+  const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-optional';
+  g.append(el('h5', null, 'Optional downloads'));
+  g.append(el('p', 'dim', 'Each is downloaded by the next run that can use it, once you turn it on. '
+    + 'A run asks about one at most once and never waits for an answer.'));
+  for (const o of opts) {
+    const r = el('div', 'es-job'); r.dataset.part = 'entry-optional'; r.dataset.set = o.set;
+    r.dataset.answer = o.answer || 'none';
+    const top = el('div', 'es-row');
+    const n = el('div', 'es-grow'); n.append(el('b', null, o.set));
+    const state = o.answer === 'on' ? (o.here ? 'On, downloaded' : 'On, downloaded by the next run')
+      : o.answer === 'off' ? 'Off' : o.answer === 'asked' ? 'Off (asked on a run, not answered)'
+      : (o.changed ? 'Its terms changed: off until you turn it on again' : 'Off');
+    n.append(el('div', 'es-sub', esSize(o.bytes) + (o.gpu === 'nvidia' ? ' · for an NVIDIA GPU' : '') + ' · ' + state));
+    const on = o.answer === 'on';
+    const t = esButton(on ? 'Turn off' : 'Turn on', 'small', 'entry-optional-turn');
+    t.setAttribute('aria-label', (on ? 'Turn off ' : 'Turn on ') + o.set);
+    const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
+    t.onclick = async () => { t.disabled = true; msg.textContent = 'Saving…';
+      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/optional/' + encodeURIComponent(o.set), {on: !on, sha256: o.sha256}).catch(x => ({error: String(x)}));
+      if (!out || out.error || !out.optional) { t.disabled = false; msg.textContent = (out && out.error) || 'It could not be saved.'; return; }
+      redraw(); };
+    top.append(n, t, msg); r.append(top);
+    r.append(el('p', 'dim', o.why));
+    if (o.terms) { const p = el('p', 'dim', 'Under ' + o.terms + '. Turning it on accepts that.'); p.dataset.part = 'entry-optional-terms'; r.append(p); }
+    if (o.answer) {
+      const when = (o.at || '').replace('T', ' ').replace('+00:00', ' UTC');
+      r.append(el('p', 'es-sub', 'Answered by ' + (o.by || 'you') + (o.where === 'run' ? ' on a run' : ' here') + (when ? ' on ' + when : '') + '.'));
+    }
+    g.append(r);
+  }
+  return g;
+}
+
 // Returns: the scheduled jobs group (jobs: harness.entries.schedules.jobs_view) of entry e.
 function entryJobsGroup(e, jobs, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-schedules';
@@ -702,6 +802,8 @@ async function drawEntrySetup(box, e){
     if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'licence', !!l.accepted);
     redraw(); }));
   if (!s.installed) { box.replaceChildren(sec); return; }
+  const size = entrySizeLine(e); if (size) sec.append(size);
+  if ((s.optional || []).length) sec.append(entryOptionalGroup(e, s.optional, redraw));
   const accounts = Object.fromEntries((s.accounts || []).map(a => [a.id, a]));
   const forService = new Set((d.services || []).flatMap(sv => (sv.accounts || []).map(a => a.id)));
   for (const sv of d.services || []) {
@@ -710,13 +812,16 @@ async function drawEntrySetup(box, e){
   }
   if ((s.accounts || []).length) {
     const mine = s.accounts.filter(a => forService.has(a.id)), rest = s.accounts.filter(a => !forService.has(a.id));
+    // Up to four names, else the first three and how many more (Hermes has 26 platforms).
+    const few = names => names.length <= 4 ? names.join(', ') : names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more';
+    const short = name => name.replace(/\s*\([^)]*\)/g, '').replace(/\s+(bot|app|account)$/i, '').trim() || name;
     if (mine.length) {
-      const g = group('For its ' + ((d.services || [])[0] || {}).service_name + ': ' + mine.map(a => a.name.split(' ')[0]).join(', '), 'entry-setup-accounts');
+      const g = group('For its ' + ((d.services || [])[0] || {}).service_name + ': ' + few(mine.map(a => short(a.name))), 'entry-setup-accounts');
       g.dataset.kind = 'service';
       for (const a of mine) g.append(entryAccountRow(a, redraw));
     }
     if (rest.length) {
-      const g = group(mine.length ? 'Optional extras: ' + rest.map(a => a.name).join(', ') : 'Accounts', 'entry-setup-accounts');
+      const g = group(mine.length ? 'Optional extras: ' + few(rest.map(a => a.name)) : 'Accounts', 'entry-setup-accounts');
       g.dataset.kind = 'optional';
       for (const a of rest) g.append(entryAccountRow(a, redraw));
     }
