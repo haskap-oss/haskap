@@ -523,6 +523,23 @@ def test_ruff_in_a_persons_run_honours_the_projects_settings(mode, tmp_path):
     assert got == {("app.py", 2): {"F401"}}, got
 
 
+# In a person's own run typos reads the project's own _typos.toml: its accepted words and the
+# files it leaves out.
+@_modes("typos")
+def test_typos_in_a_persons_run_honours_the_projects_typos_toml(mode, tmp_path):
+    ws = tmp_path / "ws"
+    (ws / "docs").mkdir(parents=True)
+    (ws / "README.md").write_text("This is teh best project.\nPlease recieve the file.\n")
+    (ws / "docs" / "guide.md").write_text("Another totla mistake.\n")
+    (ws / "_typos.toml").write_text('[default.extend-words]\nteh = "teh"\n'
+                                    '[files]\nextend-exclude = ["docs/*"]\n')
+    outcome, out = _check(mode, "typos", ws, tmp_path, as_check=False)
+    assert outcome.status == "completed", outcome
+    got = {_where(r) for r in _results(out)}
+    # Only "recieve": "teh" is accepted by the project, and docs/ is left out.
+    assert got == {("README.md", 2)}, got
+
+
 # Its formatter and its fixes change the working copy (a copy of it: their entry points' own
 # workspace).
 @_modes("ruff")

@@ -95,7 +95,8 @@ pack:
                Engine/Programs/AutomationTool/Saved]
 accounts: [unreal-engine-folder]
 account_use:
-  unreal-engine-folder: {why: "Build, test and package with your own Unreal Engine."}
+  # (It runs nothing without it: the engine is the person's own install, pack.own_programs.)
+  unreal-engine-folder: {required: true, why: "Build, test and package with your own Unreal Engine."}
 entry_points:
   - id: build
     summary: >-

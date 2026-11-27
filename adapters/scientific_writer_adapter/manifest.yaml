@@ -143,7 +143,7 @@ install:
         only: [baposter/baposter.cls, baposter/COPYING]
       # pdftoppm: Ubuntu 26.04's poppler-utils (by its archive's sha256), on the system's
       # libpoppler156 of the same version.
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/p/poppler/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
+      - url: https://launchpadlibrarian.net/881307966/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
         sha256: 139e8b66d030d8ec9a558092ad9edeec7bd7102d3657075d44ebdc8da0f31d02
         size: 231296
         unpack: deb

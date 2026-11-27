@@ -7,9 +7,37 @@ what is missing, why it is not done yet, and what finishing it needs. `audit.md`
 full record behind each one (search for the entry's name); size marks are the audit's: (S)
 small, (M) medium, (L) large.
 
-Last checked 2026-11-27: the whole suite passes (`scripts/run_tests.py`: 19349 passed, 0
+Last full run 2026-11-27: the whole suite passed (`scripts/run_tests.py`: 19349 passed, 0
 failed), `tests/entries/test_contract.py` has no exceptions left, and every entry's upstream
-tree matches its pin.
+tree matched its pin. The changes committed after it (the one Setup, the Ubuntu package
+addresses, typos' summary) passed their own tests; the whole suite has not run since.
+
+## 0. Finish the current batch
+
+- [ ] **Run the whole suite again** (S): `scripts/run_tests.py`. A run of the catalog, entries
+      and infra tests was stopped before it finished.
+- [ ] **Reinstall what the Ubuntu address move left behind** (S): godogen and gamedev-skills
+      failed on Launchpad's own 502/503 errors (try again); scientific-skills was stopped
+      mid-install (a `tmp*` folder is left in its toolchains folder). Docling, pandoc, ocrmypdf,
+      scientific-writer, anthropic-skills and trail-of-bits-skills are reinstalled. Then run the
+      real-install tests that skipped while they were not installed.
+- [ ] **Non-free entries** (S): Unity CLI and Unreal Engine have their terms accepted by the
+      person and are not installed yet; install them and run their tests. MotherDuck and
+      opengrep-rules wait for the person to accept their terms in the catalog
+      (`#catalog/<id>`), and Paper2All (installed) for its acceptance before it runs. Haskap
+      never accepts terms on the person's behalf.
+- [ ] **Finish the one Setup** (M): done so far: every entry has one Setup (its size on every
+      card, its sign-in with its vendor and its Images as rows in it, no separate box), every
+      section opens and closes with its >, no recent activity, no Connect pills, no "Use it".
+      Left, from the agreed standard (the "Entry Setup" design canvas): the same five groups in
+      the same order on every entry (Before it can run, Optional features, Runs on its own,
+      Usage and billing, Storage), each row name, what it does, what it takes, one action; the
+      needs box above Setup becomes Setup's "Before it can run" (one place, the card's badge
+      from it alone); optional downloads, Works best with, companions, optional accounts and
+      Hermes' Python extras become rows of Optional features (the extras by what each adds,
+      grouped, not a dropdown of package names: design A); "Requests per run" moves from the
+      facts to Usage and billing. To decide: whether connecting one of Hermes' messaging
+      accounts also adds its Python extra.
 
 ## 1. Code work that can be done now
 
@@ -27,6 +55,16 @@ tree matches its pin.
 - [ ] **Copilot CLI's session home** (S): a hosted session's own Copilot home could be changed
       by another session's agent in the instant before Copilot reads it (one user in the
       orchestrator's jail).
+
+### Installs
+
+- [ ] **Pin installs by content, not by address** (M): an installation's folder name and marker
+      (`install.lock_sha256`) cover each download's URL as well as its sha256, so moving a file
+      to another address forces every entry that pins it to install again, though its bytes are
+      the same (seen when Ubuntu's archive.ubuntu.com and ports.ubuntu.com URLs, which break when
+      Ubuntu supersedes a package, were moved to Launchpad's librarian and snapshot.ubuntu.com:
+      ten entries had to reinstall). Leave URLs out of the pin, keeping sha256 and size; doing
+      so changes every pin once, so every installed entry reinstalls once.
 
 ### Agents' own project configuration
 

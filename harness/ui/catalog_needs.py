@@ -35,7 +35,7 @@
 from __future__ import annotations
 
 # The endings an account's or sign-in's name already has; any other is "<name> account".
-_THING_ENDINGS = (" account", " bot", " app", " licence", " license")
+_THING_ENDINGS = (" account", " bot", " app", " licence", " license", " folder")
 
 
 # Names that start with a vowel letter but not a vowel sound ("a Unity account").

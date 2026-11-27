@@ -183,48 +183,48 @@ install:
       # What Bevy links against on Linux (ALSA, libudev): Ubuntu 26.04's packages, each by the
       # sha256 in its archive's Packages index, the headers and pkg-config files with the
       # libraries their links lead to.
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/libasound2-dev_1.2.15.3-1ubuntu1.1_amd64.deb
+      - url: https://launchpadlibrarian.net/868353926/libasound2-dev_1.2.15.3-1ubuntu1.1_amd64.deb
         sha256: 8e4bca41a403957cece9c42c494d3e994fd6a4a72e7eb34481acd08e8eb95c02
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/a/alsa-lib/libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb
+      - url: https://launchpadlibrarian.net/868353933/libasound2t64_1.2.15.3-1ubuntu1.1_amd64.deb
         sha256: 96e20cf5c9095ef54ba46fccffea5c01cf2de17a1012c5683a67e43504a6d726
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/s/systemd/libudev-dev_259.9-0ubuntu0.1_amd64.deb
+      - url: https://launchpadlibrarian.net/878717710/libudev-dev_259.9-0ubuntu0.1_amd64.deb
         sha256: e9e142b9b0f287a58dc0cef550bc8200cddad495fdf9ba6245c76be615d24048
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/s/systemd/libudev1_259.9-0ubuntu0.1_amd64.deb
+      - url: https://launchpadlibrarian.net/878717744/libudev1_259.9-0ubuntu0.1_amd64.deb
         sha256: 578af34e1b720ffdf3e816e168dd4719d06f2efd15cc0c193a34b9d9ee6237ca
         unpack: deb
         to: sysroot
       # Bevy's windowing on Wayland (wayland-sys) and its keyboard maps (xkbcommon), the same way.
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-dev_1.24.0-2_amd64.deb
+      - url: https://launchpadlibrarian.net/827238526/libwayland-dev_1.24.0-2_amd64.deb
         sha256: a548bfe425ed52952a3f4317e4c18b8d85ae10e9455745ff49062523ba8c177e
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-client0_1.24.0-2_amd64.deb
+      - url: https://launchpadlibrarian.net/827238532/libwayland-client0_1.24.0-2_amd64.deb
         sha256: 094db0e190b53872e4d5310cd5fa09ca28ee3936386cd09e5f7d13e645aa12ab
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-cursor0_1.24.0-2_amd64.deb
+      - url: https://launchpadlibrarian.net/827238533/libwayland-cursor0_1.24.0-2_amd64.deb
         sha256: 941affa9ef61b0cca5cfac1fab13e8e78168af306709df4adf546c76be82a1de
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-egl1_1.24.0-2_amd64.deb
+      - url: https://launchpadlibrarian.net/827238534/libwayland-egl1_1.24.0-2_amd64.deb
         sha256: 692358c252186b132f6807548cffffe6f358d5b2139e8d57d0763b1f3ba28c61
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/w/wayland/libwayland-server0_1.24.0-2_amd64.deb
+      - url: https://launchpadlibrarian.net/827238535/libwayland-server0_1.24.0-2_amd64.deb
         sha256: 9f0278d02d401c9fd0f2b4b06d37ea0b1e7cecbb6a8d2539427f810d80c409dc
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbcommon-dev_1.13.1-1_amd64.deb
+      - url: https://launchpadlibrarian.net/845718598/libxkbcommon-dev_1.13.1-1_amd64.deb
         sha256: dff586e787d464b6b9870d1f0958d97a296af0e3900ecaae1ba17616199936e9
         unpack: deb
         to: sysroot
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/libx/libxkbcommon/libxkbcommon0_1.13.1-1_amd64.deb
+      - url: https://launchpadlibrarian.net/845718609/libxkbcommon0_1.13.1-1_amd64.deb
         sha256: 7988d2375d10277ab4a54641aa6181accfaf3f5d25e48b050bf42a9583d4f926
         unpack: deb
         to: sysroot

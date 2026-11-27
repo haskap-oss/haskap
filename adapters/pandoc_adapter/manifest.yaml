@@ -535,7 +535,7 @@ install:
       - &tl_cm_super {url: https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/archive/cm-super.tar.xz,
           sha256: 70867904e38451ab1a11ba4677dd5891914f128170b53fac26d3e9dca9d326e4, size: 64562404,
           unpack: tar.xz, to: texmf-extra}
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/libr/librsvg/librsvg2-bin_2.61.3+dfsg-3ubuntu0.1_amd64.deb
+      - url: https://launchpadlibrarian.net/879586942/librsvg2-bin_2.61.3+dfsg-3ubuntu0.1_amd64.deb
         sha256: 74da60b52892039de753fec813df20d6a80b1395b5a054fd56c12caac20cd976
         size: 2019356
         unpack: deb
@@ -549,7 +549,7 @@ install:
        {url: https://github.com/rstudio/tinytex-releases/releases/download/v2026.11/TinyTeX-linux-arm64-v2026.11.tar.xz,
         sha256: a493b548ba82aafd715f297397de959bc8131c16a9be9e4b90fa6454e5d57fb1,
         size: 158464028, unpack: tar.xz, to: tex, strip: 1},
-       {url: https://ports.ubuntu.com/ubuntu-ports/pool/universe/libr/librsvg/librsvg2-bin_2.61.3+dfsg-3ubuntu0.1_arm64.deb,
+       {url: https://launchpadlibrarian.net/879587516/librsvg2-bin_2.61.3+dfsg-3ubuntu0.1_arm64.deb,
         sha256: cab49eac74c13dbe3670e21c20d376d21a49db4a77caee8189a560b1795dcf75,
         size: 1881858, unpack: deb, to: rsvg,
         only: [usr/bin/rsvg-convert, usr/share/doc/librsvg2-bin/copyright]},

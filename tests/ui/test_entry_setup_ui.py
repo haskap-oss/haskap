@@ -11,8 +11,9 @@
 #   what it keeps under its name below Haskap's own; and the Connect in place (entryAccountsInline) for
 #   an account a plan's entry can use but is not connected opens the same Connect pop-up and goes
 #   once it is connected. An entry that asks for a licence first (the Android SDK) shows it with
-#   Accept before it is installed, and who accepted it and when after. Every token is a
-#   stand-in; the host is never run.
+#   Accept before it is installed, and who accepted it and when after. Every section of Setup
+#   opens and closes with its ">" (closed stays closed when Setup is drawn again), and no recent
+#   activity is shown. Every token is a stand-in; the host is never run.
 # Used by: pytest (scripts/run_tests.py collects it). A browser test: run this file alone.
 
 from __future__ import annotations
@@ -120,7 +121,7 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         page.js("await until(() => document.querySelector('[data-part=entry-setup] [data-part=memory-entry]'), 15000); return 1")
         got = page.js("""const s = document.querySelector('[data-part=entry-setup]');
             return {accounts: [...s.querySelectorAll('[data-part=entry-account]')].map(r => [r.dataset.account, r.dataset.connected]),
-                    groups: [...s.querySelectorAll('[data-part=entry-setup-accounts] > h5')].map(h => h.textContent),
+                    groups: [...s.querySelectorAll('[data-part=entry-setup-accounts] > summary > h5')].map(h => h.textContent),
                     billed: [...s.querySelectorAll('[data-part=entry-account-billed]')].map(p => p.closest('[data-part=entry-account]').dataset.account),
                     services: [...s.querySelectorAll('[data-part=entry-service]')].map(r => r.dataset.service),
                     start: [...s.querySelectorAll('button')].filter(b => /^(Start|Open run)/.test(b.textContent)).length,
@@ -193,6 +194,44 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         assert "Hermes Agent" in got["name"] and got["below"], got
         page.size(390, 844)
         assert not page.js("return document.documentElement.scrollWidth > innerWidth + 1")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+def test_every_setup_section_closes_with_its_chevron_and_no_activity_shows(journey, tmp_path,
+                                                                           monkeypatch):
+    _installed(monkeypatch, tmp_path)
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#catalog/hermes-agent'; return 1")
+        page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup-schedules]'), 15000);"
+                " return 1")
+        got = page.js("""const s = document.querySelector('[data-part=entry-setup]');
+            const secs = [...s.children].filter(c => c.classList.contains('es-group') || c.classList.contains('es-fold'));
+            return {parts: secs.map(c => c.dataset.part),
+                    folds: secs.every(c => c.tagName === 'DETAILS' && c.open && c.firstElementChild.tagName === 'SUMMARY'),
+                    // One chevron each (the page's own, bigger here), none drawn twice.
+                    chevs: secs.map(c => getComputedStyle(c.firstElementChild, '::before').width),
+                    extra: s.querySelectorAll('summary span[aria-hidden=true], summary svg').length,
+                    text: s.innerText}""")
+        assert got["folds"] and "entry-setup-schedules" in got["parts"], got
+        assert set(got["chevs"]) == {"20px"} and got["extra"] == 0, got
+        assert "entry-setup-accounts" in got["parts"] and "entry-setup-home" in got["parts"], got
+        assert "Done here" not in got["text"] and "See its activity" not in got["text"], got
+        # Closing one hides its rows; Setup drawn again (a job turned off) leaves it closed.
+        got = page.js("""const acc = document.querySelector('[data-part=entry-setup-accounts][data-kind=service]');
+            acc.querySelector(':scope > summary').click();
+            const hidden = !acc.open && !acc.querySelector('[data-part=entry-account]').checkVisibility();
+            document.querySelector('[data-part=entry-schedule-turn]').click();
+            await until(() => document.querySelector('[data-part=entry-schedule][data-on="0"]'), 10000);
+            const again = document.querySelector('[data-part=entry-setup-accounts][data-kind=service]');
+            return {hidden, same: again !== acc, closed: !again.open,
+                    others: document.querySelector('[data-part=entry-setup-schedules]').open}""")
+        assert got == {"hidden": True, "same": True, "closed": True, "others": True}, got
+        # Opened with the keyboard too: its summary is focusable, Enter opens it.
+        assert page.js("""const s = document.querySelector('[data-part=entry-setup-accounts][data-kind=service] > summary');
+            s.focus(); return document.activeElement === s""")
         assert not page.errors, page.errors
     finally:
         page.close()

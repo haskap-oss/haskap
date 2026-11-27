@@ -55,19 +55,19 @@ install:
   method: release
   release:
     linux-x64:
-      url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract-ocr_5.5.0-1build1_amd64.deb
+      url: https://launchpadlibrarian.net/835080542/tesseract-ocr_5.5.0-1build1_amd64.deb
       sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
       unpack: deb
       to: tesseract
       size: 331084
   extra:
     linux-x64:
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/libtesseract5_5.5.0-1build1_amd64.deb
+      - url: https://launchpadlibrarian.net/835080540/libtesseract5_5.5.0-1build1_amd64.deb
         sha256: 67a4c0589b2178ea82db69cb83d0fdcee21f3e509b52819fcc359d8461555d6d
         unpack: deb
         to: tesseract
         size: 1382526
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/l/leptonlib/libleptonica6_1.86.0-1_amd64.deb
+      - url: https://launchpadlibrarian.net/834744044/libleptonica6_1.86.0-1_amd64.deb
         sha256: 02cf6d56ec1b2b906a4039e93119ba04a56098efb775ca7c5791528a41ec43f0
         unpack: deb
         to: tesseract
@@ -78,7 +78,7 @@ install:
       # out to /etc or /var).
       # unpaper 7.0.0 (GPL-2.0), for --clean and --clean-final; it links the system's FFmpeg 8
       # libraries (libavcodec62, libavformat62, libavutil60).
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/u/unpaper/unpaper_7.0.0-5build1_amd64.deb
+      - url: https://launchpadlibrarian.net/840389906/unpaper_7.0.0-5build1_amd64.deb
         sha256: 5fba7c3eda2854c3c6d73b069dcc2b6300814ec826d1ece98c2d9c7df2132ec3
         unpack: deb
         to: tools
@@ -86,26 +86,26 @@ install:
         size: 206072
       # jbig2enc 0.30 (Apache-2.0), JBIG2 for --optimize 2 and 3; its library beside it, with the
       # Leptonica above.
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/j/jbig2enc/jbig2_0.30-2_amd64.deb
+      - url: https://launchpadlibrarian.net/845897160/jbig2_0.30-2_amd64.deb
         sha256: a09a3ef75b0c4c7ab411cf70cc0b949de9918a1693c95aa5bbaec2c0883805e6
         unpack: deb
         to: tools
         only: [usr/bin]
         size: 9636
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/j/jbig2enc/libjbig2enc0t64_0.30-2_amd64.deb
+      - url: https://launchpadlibrarian.net/845897161/libjbig2enc0t64_0.30-2_amd64.deb
         sha256: aad17fa0a75531aa28a395672d11e32fa863c0b9392bfa048b2892fddc4ef178
         unpack: deb
         to: tools
         only: [usr/lib]
         size: 34292
       # pngquant 2.18.0 and libimagequant 4.4.1 (GPL-3.0-or-later), for --optimize 2 and 3.
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/p/pngquant/pngquant_2.18.0-1build3_amd64.deb
+      - url: https://launchpadlibrarian.net/838213026/pngquant_2.18.0-1build3_amd64.deb
         sha256: 3b577cfe2bb7cc9d5986a8d0bd5cda44fb5085cb46f0cf57022a8cec1f65477b
         unpack: deb
         to: tools
         only: [usr/bin]
         size: 20064
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/libi/libimagequant/libimagequant0_4.4.1-1_amd64.deb
+      - url: https://launchpadlibrarian.net/837512438/libimagequant0_4.4.1-1_amd64.deb
         sha256: da65f428985ce4cf9ee3cd4f845749812f006909ba6c130bd6c9fa7d1d491988
         unpack: deb
         to: tools
@@ -122,19 +122,19 @@ install:
       # X11) are the system's. runner.py gives gs its folders through GS_LIB and GS_OPTIONS, and
       # makes in the run's scratch what Ubuntu's maintainer scripts would make in
       # /var/lib/ghostscript (its CMap folder of links, its Fontmap and cidfmap).
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/g/ghostscript/ghostscript_10.06.0~dfsg-3ubuntu1.2_amd64.deb
+      - url: https://launchpadlibrarian.net/881878389/ghostscript_10.06.0~dfsg-3ubuntu1.2_amd64.deb
         sha256: 072bd72e537233d3e813388879729088eac87dd9d73f8f360008193781268907
         unpack: deb
         to: tools
         only: [usr/bin]
         size: 43158
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/g/ghostscript/libgs10_10.06.0~dfsg-3ubuntu1.2_amd64.deb
+      - url: https://launchpadlibrarian.net/881878391/libgs10_10.06.0~dfsg-3ubuntu1.2_amd64.deb
         sha256: 99555ef09e8755218f873d3345fd246dc2bda662fb2df9995a391ef04454c8ff
         unpack: deb
         to: tools
         only: [usr/lib]
         size: 4399864
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/g/ghostscript/libgs10-common_10.06.0~dfsg-3ubuntu1.2_all.deb
+      - url: https://launchpadlibrarian.net/881878386/libgs10-common_10.06.0~dfsg-3ubuntu1.2_all.deb
         sha256: d1ad70aec64bbf2ee82c9f34938ee1976cc41fe6b64121ea93208cce91cb3545
         unpack: deb
         to: tools
@@ -151,13 +151,13 @@ install:
           - usr/share/ghostscript/10.06.0/Resource/Init
           - usr/share/ghostscript/10.06.0/Resource/SubstCID
         size: 492196
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/g/ghostscript/libgs-common_10.06.0~dfsg-3ubuntu1.2_all.deb
+      - url: https://snapshot.ubuntu.com/ubuntu/20261101T000000Z/pool/main/g/ghostscript/libgs-common_10.06.0~dfsg-3ubuntu1.2_all.deb
         sha256: 148b71130b724512a693409707d69c63ec5711665364ef61f4468a01b0a73619
         unpack: deb
         to: tools
         only: [usr/share/color]
         size: 170076
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-urw-base35/fonts-urw-base35_20200910-8build1_all.deb
+      - url: https://launchpadlibrarian.net/834739945/fonts-urw-base35_20200910-8build1_all.deb
         sha256: be59254289c670d5c6580ce381995292aa05c9dd4bc5fa65b9dbaa527b55adda
         unpack: deb
         to: tools
@@ -167,31 +167,31 @@ install:
       # reads a CMap (Identity-H, the one OCRmyPDF's own text layer is written with, or a CJK one)
       # by its name, so without them it drops that text layer from the PDF/A it writes. With
       # its CJK font map entries (etc/ghostscript/cidfmap.d).
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/p/poppler-data/poppler-data_0.4.12-1build1_all.deb
+      - url: https://launchpadlibrarian.net/834773417/poppler-data_0.4.12-1build1_all.deb
         sha256: 6d2d873d2a77a76ea2a156c15a5ae798fe3711d8736cd2ff3872f53d57567e0e
         unpack: deb
         to: tools
         only: [usr/share/poppler/cMap, etc/ghostscript/cidfmap.d]
         size: 2000170
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/i/ijs/libijs-0.35_0.35-16_amd64.deb
+      - url: https://launchpadlibrarian.net/827212764/libijs-0.35_0.35-16_amd64.deb
         sha256: 9f65ccd8b1afde140286b2890064bb1119afabc5aead01ed0aa741134ee8cc94
         unpack: deb
         to: tools
         only: [usr/lib]
         size: 15582
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/j/jbig2dec/libjbig2dec0_0.20-1ubuntu0.26.04.1_amd64.deb
+      - url: https://launchpadlibrarian.net/869173839/libjbig2dec0_0.20-1ubuntu0.26.04.1_amd64.deb
         sha256: 5c95617786982adc08f0991900400802b4e7037dda3e2f3a6bc9d0a6c6f04841
         unpack: deb
         to: tools
         only: [usr/lib]
         size: 63576
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/libi/libidn/libidn12_1.43-2ubuntu0.26.04.1_amd64.deb
+      - url: https://launchpadlibrarian.net/867956581/libidn12_1.43-2ubuntu0.26.04.1_amd64.deb
         sha256: 93f52978f16f850f0a27891d373304f41a0aa986f82921b3267224b26fdcc2f5
         unpack: deb
         to: tools
         only: [usr/lib]
         size: 57800
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/libp/libpaper/libpaper2_2.2.5-0.3maysync1_amd64.deb
+      - url: https://launchpadlibrarian.net/854818761/libpaper2_2.2.5-0.3maysync1_amd64.deb
         sha256: e667f3a89b8237f15f43bc837f1f6606fdf5164a7670338573a4dc16a04c0fb4
         unpack: deb
         to: tools

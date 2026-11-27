@@ -276,7 +276,7 @@ install:
         to: texmf-extra
       # pdftoppm: Ubuntu 26.04's poppler-utils (by its archive's sha256), on the system's
       # libpoppler156 of the same version.
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/p/poppler/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
+      - url: https://launchpadlibrarian.net/881307966/poppler-utils_26.01.0-2ubuntu0.3_amd64.deb
         sha256: 139e8b66d030d8ec9a558092ad9edeec7bd7102d3657075d44ebdc8da0f31d02
         size: 231296
         unpack: deb
@@ -301,7 +301,7 @@ install:
         strip: 1
       # GNU Make 4.4.1, Ubuntu 26.04's package (Trail of Bits Skills' pin), by the sha256 in its
       # archive's Packages index: MAGeCK's setup.py and bcftools' build run `make`.
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/m/make-dfsg/make_4.4.1-3_amd64.deb
+      - url: https://launchpadlibrarian.net/830475830/make_4.4.1-3_amd64.deb
         sha256: a86f39d57a32b7c919c0ad721fc2f17ab533a42fda348c8d81a4eea1577a014f
         size: 196620
         unpack: deb
@@ -351,7 +351,7 @@ install:
       # pufferlib: GCC 13.3's libstdc++ headers (Ubuntu 24.04's libstdc++-13-dev, the GCC
       # PyTorch's wheel is built with), by the sha256 in its archive's Packages index: its
       # PuffeRL kernel is built against them in place of Zig's libc++ (envs/pufferlib.builds).
-      - url: https://archive.ubuntu.com/ubuntu/pool/main/g/gcc-13/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.1_amd64.deb
+      - url: https://launchpadlibrarian.net/843548856/libstdc++-13-dev_13.3.0-6ubuntu2~24.04.1_amd64.deb
         sha256: ee5633e863e19c3381ed97842ce35ed32ede96a3d1ae4e94c051d3036fe21347
         size: 2419834
         unpack: deb

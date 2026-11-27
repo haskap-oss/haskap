@@ -2,7 +2,7 @@
 # Purpose: Checks in a real Chrome Hermes Agent's messaging gateway on its page's Setup
 #   (page/entry_setup.js, harness.entries.services): with no bot connected there is no Start
 #   (nothing on the page starts a run) and it says "Message Hermes from Telegram, Discord or
-#   Slack. Connect one to start." with a Connect per bot; once a bot is connected with who may
+#   Slack. Connect one below to start." (each bot's Connect in its accounts below); once a bot is connected with who may
 #   message it, Haskap starts it on its own (a stand-in gateway process: no model, no bot), its
 #   line names the bots and who, and the corner notification says it started answering; Turn
 #   off stops it and it stays off across a restart of Haskap, Turn on starts it again; a bot with
@@ -155,16 +155,16 @@ def test_the_gateway_runs_on_its_own_and_says_where_it_is(journey, gateway):
         got = _service(page)
         assert got["state"] == "needs_bot", got
         assert got["line"] == ("Message Hermes from Telegram, Discord, Slack or one of 23 more. "
-                               "Connect one to start.")
-        # Each of its messaging platforms, its own three first.
-        assert got["connect"][:3] == ["Connect Telegram", "Connect Discord", "Connect Slack"], got
-        assert len(got["connect"]) == 26, got
+                               "Connect one below to start.")
+        # No Connect per platform in the box: each bot's Connect is its account's line below.
+        assert got["connect"] == [], got
+        assert page.js("return !!document.querySelector('[data-part=entry-account][data-account=telegram] [data-part=entry-account-connect]')")
         assert not got["turn"] and "Start" not in page.js(
             "return document.querySelector('[data-part=entry-setup]').innerText"), got
         assert not page.js("return !!document.querySelector('[data-part=entry-service-start],[data-part=entry-service-open]')")
         _shoot(page, "no-bot")
         # A bot with nobody allowed: it stays off and says to choose who.
-        page.js(f"""document.querySelector('[data-part=entry-service-connect]').click();
+        page.js(f"""document.querySelector('[data-part=entry-account][data-account=telegram] [data-part=entry-account-connect]').click();
             await until(() => document.querySelector('[data-part=entry-account-pop]'), 5000);
             const f = [...document.querySelectorAll('[data-part=entry-account-pop] [data-part=entry-account-field]')];
             f[0].value = '{TOKEN}';

@@ -87,7 +87,7 @@ def test_no_bot_starts_nothing_and_says_what_to_connect(hermes):
     st = services.status(_State(), e, p)
     assert st["state"] == "needs_bot" and not runs.started
     assert st["line"] == ("Message Hermes from Telegram, Discord, Slack or one of 23 more. "
-                          "Connect one to start.")
+                          "Connect one below to start.")
     assert {a["state"] for a in st["accounts"]} == {"none"}
 
 

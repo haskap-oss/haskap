@@ -1123,7 +1123,7 @@ ACCOUNTS = {i: replace(a, billed=True) if i in _BILLED else a for i, a in ACCOUN
 # from where they are (manifest pack.own_programs, harness.entries.own_programs): the folder,
 # a plain setting (never a secret), checked before each run and bound read-only at its own path.
 ACCOUNTS.update({a.id: a for a in (
-    Account("unity-editors", "Unity editors",
+    Account("unity-editors", "Unity editors folder",
             "Your own Unity editors, installed with Unity Hub or the Unity CLI, are given "
             "read-only to its runs, which drive them only through the Unity CLI.",
             (Field("UNITY_EDITORS_FOLDER", ("Your Unity editors folder (Unity Hub's Editor "
@@ -1134,7 +1134,7 @@ ACCOUNTS.update({a.id: a for a in (
               "install`), with the build support modules you need."),
              ("Enter the folder the editors are installed in: Unity Hub's install location (a "
               "folder holding one folder per version, such as 6000.3.7f1)."))),
-    Account("unreal-engine-folder", "Unreal Engine",
+    Account("unreal-engine-folder", "Unreal Engine folder",
             "Your own Unreal Engine installation is given read-only to its runs, with "
             "UnrealEditor-Cmd and RunUAT on their PATH.",
             (Field("UNREAL_ENGINE_FOLDER", ("Your Unreal Engine folder (the one holding "

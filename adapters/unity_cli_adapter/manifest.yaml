@@ -269,7 +269,8 @@ pack:
     state_also: [home/.local/share/unity3d/Unity/Unity_lic.ulf]
 accounts: [unity-editors]
 account_use:
-  unity-editors: {why: "Compile, test and build with your own Unity editors (Unity Hub's Editor folder)."}
+  # (Its unity-* skills compile, test and build with nothing else: the editors are the person's own.)
+  unity-editors: {required: true, why: "Compile, test and build with your own Unity editors (Unity Hub's Editor folder)."}
 entry_points:
   - id: build
     summary: >-

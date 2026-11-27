@@ -51,7 +51,7 @@ def home(tmp_path, monkeypatch):
     return h
 
 
-def test_an_installed_entry_has_its_setup_and_an_uninstalled_one_none(home, monkeypatch):
+def test_an_installed_entry_has_its_setup_and_an_uninstalled_one_its_size_alone(home, monkeypatch):
     e = registry.get("hermes-agent")
     s = setup.setup_of(e)
     assert [a["id"] for a in s["accounts"]] == list(e.manifest.accounts)
@@ -61,9 +61,10 @@ def test_an_installed_entry_has_its_setup_and_an_uninstalled_one_none(home, monk
     assert s["packages"] == [{"name": "ripgrep", "version": "14.1.1", "sha256": "ab" * 32}]
     # Where it runs is not listed in its Setup.
     assert s["has_data"] and "platforms" not in s
-    # Uninstalled: no Setup at all, and what it keeps stays.
+    # Uninstalled: a Setup with its size alone (said from its card: {"installed": False}), no
+    # Settings row, and what it keeps stays.
     monkeypatch.setattr(setup, "_installed", lambda e: False)
-    assert setup.setup_of(e) is None and setup.installed_with_setup() == []
+    assert setup.setup_of(e) == {"installed": False} and setup.installed_with_setup() == []
     assert setup.memories() == [] and (home / "memories" / "MEMORY.md").is_file()
 
 

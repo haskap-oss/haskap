@@ -7,10 +7,9 @@
 //   * its long-lived services (a messaging gateway): Haskap runs one on its own while what it
 //     needs is there, so Setup says where it is in one line ("Hermes is answering on Telegram ·
 //     for 12345"), what is missing otherwise ("Message Hermes from Telegram, Discord or Slack.
-//     Connect one to start." with a Connect per bot; "Choose who may message Hermes on
-//     Telegram."), one labelled Turn off or Turn on, its spending limit with what it spent, its
-//     latest events, and See its activity (what its latest run did, in words, in a pop-up);
-//     what waits on the person (a question, a browser approval) opens its question panel;
+//     Connect one below to start.", each bot's Connect in its accounts below; "Choose who may message Hermes on
+//     Telegram."), one labelled Turn off or Turn on, and its spending limit with what it spent
+//     (what it did is said in the notifications, not here); what waits on the person (a question, a browser approval) opens its question panel;
 //   * its accounts, grouped by what they enable (for its service; optional extras, each billed
 //     to the person's own account outside the spending limit), each Connected, Not connected or
 //     with nobody allowed yet, Connect opening the Connect pop-up (what it lets the entry do,
@@ -19,7 +18,7 @@
 //     masked tail), and "Who may talk to it" with Change;
 //   * its scheduled jobs in words (its name, when it runs, its next time "tomorrow 09:00", who
 //     added it and during which run), each with Turn off or Turn on, their own spending limit
-//     with what they spent, and what was skipped and why;
+//     with what they spent;
 //   * what it keeps (entryKeptBlock; Settings > Memory has its own card, page/memory.js
 //     memoryEntriesCard, reading the same /api/entry-memory): one compact row ("Hermes Agent ·
 //     44 skills, 2 memory files · 3.7 MB · changed 2 h ago") with Show and Forget; Show lists
@@ -37,8 +36,10 @@
 //     size and terms, whether it is on, and Turn on or Turn off (POST
 //     /api/entries/<id>/optional/<set> with the shown text's sha256), the answer kept once
 //     (harness.entries.optional_terms), so a run asks about it at most once and never waits;
-//   * what was done on its page (its setup activity). Where it runs is not listed: adapters are
-//     to make entries work on every major system.
+//   Every section opens and closes with its ">" (setupFold: open until the person closes it, kept
+//   closed across redraws while the page is open); the catalog's own sections use it too (its
+//   "Needs from you" box, its Images and sign-in: page/catalog.js). No recent activity is shown.
+//   Where it runs is not listed: adapters are to make entries work on every major system.
 //   A licence the entry asks to be accepted before it is installed (Google's Android SDK
 //   licence) is the one part shown before then too: its text, Accept (POST
 //   /api/entries/<id>/licence/accept with the shown text's sha256), and once accepted, who
@@ -57,10 +58,10 @@
 // Used by: page/catalog.js (catalogWorkflow: drawEntrySetup), index.html drawSystemSection
 //   (drawInstalledEntriesRow), page/memory.js (esSize,
 //   esAgo), page/plan.js (entryAccountsInline, entryOptionalAccounts,
-//   entrySigninBox), page/catalog.js (catalogAccount: entrySigninBox); reads
+//   entrySigninBox), page/catalog.js (drawEntrySetup); reads
 //   /api/entry-signin/<id> and POSTs /api/entry-signin/<id>[/signout|/answer|/cancel]; reads GET /api/entries/<id>/setup,
 //   /api/entries/<id>/kept-item, /api/entries/<id>/extras/<job>,
-//   /api/entries/<id>/services/<point>/activity, /api/entry-setup, /api/entry-memory
+//   /api/entry-setup, /api/entry-memory
 //   and POSTs /api/entry-accounts/<id>[/disconnect],
 //   /api/entries/<id>/services/<point>, /api/entries/<id>/jobs/<job>,
 //   /api/entries/<id>/schedule-limit, /api/entries/<id>/kept/forget,
@@ -83,8 +84,6 @@ const ENTRY_SETUP_CSS = `
 .es-status b{font-weight:600;overflow-wrap:anywhere}
 .es-acts{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .es-sub{font-size:12.5px;color:var(--dim);margin:0;overflow-wrap:anywhere}
-.es-events{list-style:none;margin:0;padding:0;display:grid;gap:3px;font-size:12.5px;color:var(--dim)}
-.es-events li{overflow-wrap:anywhere}
 .es-limit{display:flex;gap:6px 8px;align-items:center;flex-wrap:wrap;font-size:13px}
 .es-limit input{width:84px;min-height:32px;height:32px;font-size:13px;padding:0 8px;box-sizing:border-box}
 .es-acc{display:grid;gap:4px;padding:8px 0;border-top:1px solid var(--line-soft);min-width:0}
@@ -119,9 +118,36 @@ const ENTRY_SETUP_CSS = `
 .es-optional .link{font-size:inherit;padding:0;min-height:0}
 .es-details>summary{cursor:pointer;font-size:13px;color:var(--dim)}
 .es-details[open]>summary{margin-bottom:6px}
+/* A section that opens and closes with its > (setupFold). */
+.es-fold>summary{cursor:pointer;display:flex;align-items:center;gap:8px;min-height:36px;border-radius:6px}
+.es-fold>summary:focus-visible{outline:2px solid var(--accent, currentColor);outline-offset:2px}
+.es-fold>summary>h4,.es-fold>summary>h5{flex:1 1 auto;min-width:0}
+/* Its > is the page's one chevron for every <details> (page/settings_kit.js), made bigger here
+   (the class three times outweighs that rule). */
+details.es-fold.es-fold.es-fold>summary:not(:has(svg))::before{width:20px;height:20px;margin-right:0;opacity:.8}
 @media(max-width:520px){.kp-name small{white-space:normal}}
 `;
 (() => { const st = document.createElement('style'); st.textContent = ENTRY_SETUP_CSS; document.head.append(st); })();
+
+// The Setup sections the person closed (by entry and section), kept while the page is open so a
+// redraw leaves them closed.
+const ES_CLOSED = new Set();
+// Returns: section node (its first element its heading, an h4 or h5) as one that opens and
+// closes with its ">": a details, open unless the person closed it, with the node's class, id
+// and data kept. key names it across redraws ("<entry>|<section>").
+function setupFold(node, key){
+  const d = el('details', (node.className ? node.className + ' ' : '') + 'es-fold');
+  for (const [k, v] of Object.entries(node.dataset)) d.dataset[k] = v;
+  if (node.id) d.id = node.id;
+  d.dataset.fold = key;
+  d.open = !ES_CLOSED.has(key);
+  // (Its > is the page's own chevron for a <details>: page/settings_kit.js.)
+  const sum = el('summary');
+  sum.append(node.firstElementChild);
+  d.append(sum, ...node.childNodes);
+  d.ontoggle = () => { if (d.open) ES_CLOSED.delete(key); else ES_CLOSED.add(key); };
+  return d;
+}
 
 // Returns: a size as a person reads it ("1.2 MB"), '' for none.
 function esSize(n){
@@ -296,7 +322,10 @@ const ENTRY_BILLED = 'Billed to your account, outside your spending limit.';
 // signing in adds>"), then Sign in (its question's field first when it asks one), or Sign out
 // (Open <vendor> for a window sign-in) once signed in; while one runs, what it says, and for a
 // terminal sign-in its words with one answer field, Send and Stop. done(view) after one ends.
-function entrySigninBox(id, a, done){
+// opts.row: drawn as one Setup row like an account's (its name, what signing in adds, its state
+// and a small Sign in), its steps left to the vendor's own sign-in once it starts.
+function entrySigninBox(id, a, done, opts){
+  const asRow = !!(opts && opts.row);
   const box = el('div', 'es-signin'); box.dataset.part = 'entry-signin'; box.dataset.entry = id;
   const url = '/api/entry-signin/' + encodeURIComponent(id);
   let timer = null, last = '';
@@ -307,6 +336,29 @@ function entrySigninBox(id, a, done){
     if (v) show(v); }, 1500); };
   const idle = (said, problem) => {
     box.textContent = ''; box.dataset.state = 'idle';
+    if (asRow) {
+      const top = el('div', 'es-row');
+      const g = el('div', 'es-grow'); g.append(el('b', null, a.name));
+      const what = !a.signed_in && !a.required && a.adds ? el('div', 'dim', a.adds) : el('div', 'dim', a.why || a.what || '');
+      if (!a.signed_in && !a.required && a.adds) what.dataset.part = 'entry-signin-optional';
+      if (what.textContent) g.append(what);
+      const tag = setTag(a.signed_in ? 'Signed in' : a.required ? 'Not signed in' : 'Optional', a.signed_in ? 'ok' : '');
+      tag.dataset.part = 'entry-signin-state'; top.append(g, tag);
+      const act = !a.can_sign_in ? '' : a.signed_in ? (a.how === 'window' ? 'Open' : a.can_sign_out ? 'Sign out' : '') : 'Sign in';
+      if (act) {
+        const out = a.signed_in && a.how !== 'window';
+        const b = esButton(act, 'small', out ? 'entry-signout' : 'entry-signin-button');
+        b.setAttribute('aria-label', act + (act === 'Sign out' ? ' of ' : ' to ') + a.vendor);
+        b.onclick = async () => { b.disabled = true;
+          const r = await post(url + (out ? '/signout' : ''), {}).catch(e => reachError(e));
+          if (!r || r.error) { idle((r && r.error) || 'It could not start.', true); return; }
+          show(r); };
+        top.append(b);
+      }
+      box.append(top);
+      if (said) { const p = el('p', problem ? 'problem' : 'es-sub', said); p.dataset.part = 'entry-signin-said'; p.setAttribute('role', problem ? 'alert' : 'status'); box.append(p); }
+      return;
+    }
     const head = el('div', 'es-row');
     const tag = setTag(a.signed_in ? 'Signed in' : a.required ? 'Not signed in' : 'Optional', a.signed_in ? 'ok' : '');
     tag.dataset.part = 'entry-signin-state'; head.append(tag);
@@ -528,7 +580,7 @@ function entryServiceBlock(e, sv, accounts, redraw){
     b.onclick = () => entryAccountPop(acc, () => redraw()); acts.append(b);
   };
   const needs = sv.state === 'needs_bot' || sv.state === 'needs_who';
-  if (sv.state === 'needs_bot') for (const a of sv.accounts) connect(a, 'Connect ' + a.platform);
+  // (Needing a bot: its line says to connect one below, where each has its Connect line.)
   if (sv.state === 'needs_who') for (const a of sv.accounts.filter(x => x.state === 'who')) connect(a, 'Choose who on ' + a.platform);
   if (sv.state === 'asking' && sv.run_id) {
     const b = esButton('Answer', 'primary small', 'entry-service-answer');
@@ -547,11 +599,6 @@ function entryServiceBlock(e, sv, accounts, redraw){
   }
   // Bots set up but not ready, beside one that is: what to do about them.
   if (!needs && sv.on) for (const a of sv.accounts.filter(x => x.state === 'who')) connect(a, 'Choose who on ' + a.platform);
-  if (sv.run_id) {
-    const s = setLink('See its activity'); s.dataset.part = 'entry-service-activity';
-    s.onclick = () => entryServiceActivity(e, sv);
-    acts.append(s);
-  }
   acts.append(msg); box.append(acts);
   if (sv.notice) { const p = el('p', 'problem', sv.notice); p.dataset.part = 'entry-service-notice'; box.append(p); }
   if (!needs) box.append(entryLimitRow('Spending limit', sv.max_usd, sv.spent_usd, async usd => {
@@ -559,27 +606,7 @@ function entryServiceBlock(e, sv, accounts, redraw){
     if (!out.error) { announce('Spending limit saved.'); redraw(); }
     return out;
   }, 'entry-service-limit'));
-  if ((sv.events || []).length) {
-    const ul = el('ul', 'es-events'); ul.dataset.part = 'entry-service-events';
-    for (const ev of sv.events.slice(0, 4)) ul.append(el('li', null, esAgo(ev.at) + ': ' + ev.words));
-    box.append(ul);
-  }
   return box;
-}
-
-// Opens service sv's activity: what its latest run did, in words, and Haskap's own events.
-async function entryServiceActivity(e, sv){
-  const s = setPop(sv.name + '’s ' + sv.service_name, {wide: true, part: 'entry-service-activity-pop'});
-  const list = el('ul', 'es-events'); list.dataset.part = 'entry-service-activity-list'; s.body.append(list);
-  try {
-    const d = await api('/api/entries/' + encodeURIComponent(e.id) + '/services/' + sv.id + '/activity');
-    for (const ev of (d.service.events || [])) list.append(el('li', null, esAgo(ev.at) + ': ' + ev.words));
-    const evs = (d.events || []).slice(-60).reverse();
-    if (evs.length) { s.body.append(el('h5', null, 'What its latest run did')); const ul = el('ul', 'es-events'); ul.dataset.part = 'entry-service-run-events';
-      for (const ev of evs) ul.append(el('li', null, (ev.at ? String(ev.at).replace('T', ' ').slice(0, 16) + ': ' : '') + ev.text)); s.body.append(ul); }
-    if (!list.childNodes.length && !evs.length) list.append(el('li', null, 'Nothing recorded yet.'));
-  } catch (err) { s.body.append(el('p', 'problem', 'Could not read it. ' + err)); }
-  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
 }
 
 // Returns: the Licence group of a Setup for licence l of entry e (harness.entries.licence_accept):
@@ -686,11 +713,6 @@ function entryJobsGroup(e, jobs, redraw){
       if (!out.error) { announce('Spending limit saved.'); redraw(); }
       return out;
     }, 'entry-schedule-limit'));
-    if ((lim.events || []).length) {
-      const ul = el('ul', 'es-events'); ul.dataset.part = 'entry-schedule-events';
-      for (const ev of lim.events.slice(0, 3)) ul.append(el('li', null, esAgo(ev.at) + ': ' + ev.words));
-      box.append(ul);
-    }
   }
   g.append(box);
   return g;
@@ -790,9 +812,7 @@ async function drawEntrySetup(box, e){
   let d; try { d = await api('/api/entries/' + encodeURIComponent(e.id) + '/setup'); } catch (_) { return; }
   const s = d.setup; if (!s) { box.textContent = ''; return; }
   const sec = el('section', 'es-setup'); sec.dataset.part = 'entry-setup'; sec.id = 'entry-setup-' + e.id;
-  // One "Setup" heading per page: under the catalog's own Setup facts, this part goes on.
-  const page = box.closest('[data-part=catalog-entry]');
-  const h = el('h4', null, page && page.querySelector('section.cat-setup') ? 'Its services, accounts and what it keeps' : 'Setup');
+  const h = el('h4', null, 'Setup');
   h.id = 'entry-setup-h-' + e.id; sec.setAttribute('aria-labelledby', h.id); sec.append(h);
   const redraw = () => drawEntrySetup(box, e);
   const group = (title, part) => { const g = el('div', 'es-group'); g.dataset.part = part; g.append(el('h5', null, title)); sec.append(g); return g; };
@@ -801,8 +821,20 @@ async function drawEntrySetup(box, e){
     // Its "Needs from you: accept ..." badge and box turn quiet (page/catalog.js).
     if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'licence', !!l.accepted);
     redraw(); }));
-  if (!s.installed) { box.replaceChildren(sec); return; }
   const size = entrySizeLine(e); if (size) sec.append(size);
+  if (!s.installed) {
+    for (const g of [...sec.children]) if (g.classList.contains('es-group')) g.replaceWith(setupFold(g, e.id + '|' + g.dataset.part + '|'));
+    box.replaceChildren(sec); return;
+  }
+  // Its own account with its vendor (a skill pack's sign-in): one row like an account's, in
+  // "Before it can run" when it needs it, else with its optional accounts below.
+  let signin = null;
+  if (e.signin) {
+    signin = el('div', 'es-acc'); signin.dataset.part = 'catalog-account';
+    signin.append(entrySigninBox(e.id, e.signin, v => { e.signin.signed_in = !!v.signed_in;
+      if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'signin', e.signin.signed_in); }, {row: true}));
+    if (e.signin.required) { group('Before it can run', 'entry-setup-before').append(signin); signin = null; }
+  }
   if ((s.optional || []).length) sec.append(entryOptionalGroup(e, s.optional, redraw));
   const accounts = Object.fromEntries((s.accounts || []).map(a => [a.id, a]));
   const forService = new Set((d.services || []).flatMap(sv => (sv.accounts || []).map(a => a.id)));
@@ -824,9 +856,18 @@ async function drawEntrySetup(box, e){
       const g = group(mine.length ? 'Optional extras: ' + few(rest.map(a => a.name)) : 'Accounts', 'entry-setup-accounts');
       g.dataset.kind = 'optional';
       for (const a of rest) g.append(entryAccountRow(a, redraw));
+      if (signin) { g.append(signin); signin = null; }
     }
   }
+  if (signin) { const g = group('Accounts', 'entry-setup-accounts'); g.dataset.kind = 'optional'; g.append(signin); }
   if (d.jobs) sec.append(entryJobsGroup(e, d.jobs, redraw));
+  // Who pays for the pictures it makes.
+  if (e.images) {
+    const g = group('Usage and billing', 'entry-setup-billing');
+    const r = el('div', 'es-row'); r.dataset.part = 'catalog-images';
+    const t = el('div', 'es-grow'); t.append(el('b', null, 'Images'), el('div', 'dim', e.images.how));
+    r.append(t); g.append(r);
+  }
   if (s.home) {
     const g = group('What it keeps across runs', 'entry-setup-home');
     const slot = el('div'); slot.dataset.part = 'entry-setup-files'; g.append(slot);
@@ -838,12 +879,9 @@ async function drawEntrySetup(box, e){
     const pk = entryPackagesGroup(e, s, redraw); if (pk) g.append(pk);
   }
   if (s.cache) sec.append(entryCacheGroup(e, s.cache, redraw));
-  if ((d.activity || []).length) {
-    const g = group('Done here', 'entry-setup-activity');
-    const ul = el('ul', 'es-events');
-    for (const a of d.activity.slice(0, 6)) ul.append(el('li', null, esAgo(a.at) + ': ' + a.words));
-    g.append(ul);
-  }
+  // Each section opens and closes with its >.
+  for (const g of [...sec.children]) if (g.classList.contains('es-group') && /^H[45]$/.test((g.firstElementChild || {}).tagName || ''))
+    g.replaceWith(setupFold(g, e.id + '|' + g.dataset.part + '|' + (g.dataset.kind || '')));
   box.replaceChildren(sec);
 }
 

@@ -6,8 +6,8 @@ name: typos
 summary: >-
   A source code spell checker: it reads the words and file names of the working copy and
   reports each common misspelling it recognises, with its correction. It reports only known
-  misspellings, so there are few false positives. The checked project's own _typos.toml is
-  not read.
+  misspellings, so there are few false positives. As a check, the checked project's own
+  _typos.toml is not read.
 outcome: Find typos in my code and docs
 kind: own-client
 shelf: quality

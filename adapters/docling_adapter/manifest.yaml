@@ -302,17 +302,17 @@ install:
   # licence and SOURCE.txt only.
   extra:
     linux-x64:
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/tesseract-ocr_5.5.0-1build1_amd64.deb
+      - url: https://launchpadlibrarian.net/835080542/tesseract-ocr_5.5.0-1build1_amd64.deb
         sha256: b3c3dc68fdc96ddad655f523194bc2a84c243648cffb9dc6a734877acc31ede8
         unpack: deb
         to: tesseract
         size: 331084
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/t/tesseract/libtesseract5_5.5.0-1build1_amd64.deb
+      - url: https://launchpadlibrarian.net/835080540/libtesseract5_5.5.0-1build1_amd64.deb
         sha256: 67a4c0589b2178ea82db69cb83d0fdcee21f3e509b52819fcc359d8461555d6d
         unpack: deb
         to: tesseract
         size: 1382526
-      - url: https://archive.ubuntu.com/ubuntu/pool/universe/l/leptonlib/libleptonica6_1.86.0-1_amd64.deb
+      - url: https://launchpadlibrarian.net/834744044/libleptonica6_1.86.0-1_amd64.deb
         sha256: 02cf6d56ec1b2b906a4039e93119ba04a56098efb775ca7c5791528a41ec43f0
         unpack: deb
         to: tesseract
@@ -325,17 +325,17 @@ install:
         to: ffmpeg/bin
         only: [ffmpeg, ffprobe, FFmpeg-GPL-3.0.txt, SOURCE.txt]
     linux-arm64:
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/universe/t/tesseract/tesseract-ocr_5.5.0-1build1_arm64.deb
+      - url: https://launchpadlibrarian.net/835087048/tesseract-ocr_5.5.0-1build1_arm64.deb
         sha256: da0385ae21197adefd321827d52263f0bae5f782e7034983ed274713a5d49dfd
         unpack: deb
         to: tesseract
         size: 307340
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/universe/t/tesseract/libtesseract5_5.5.0-1build1_arm64.deb
+      - url: https://launchpadlibrarian.net/835087047/libtesseract5_5.5.0-1build1_arm64.deb
         sha256: 9a473b63377449305533599397a1a2748790294a9d3c5968fa30130d3dbfaaf9
         unpack: deb
         to: tesseract
         size: 1290630
-      - url: https://ports.ubuntu.com/ubuntu-ports/pool/universe/l/leptonlib/libleptonica6_1.86.0-1_arm64.deb
+      - url: https://launchpadlibrarian.net/834852047/libleptonica6_1.86.0-1_arm64.deb
         sha256: 9e7a38ce5269f0cea97e2d85aeeb7f38fd9c842f0e75af5e1ed1b52ddce91fad
         unpack: deb
         to: tesseract

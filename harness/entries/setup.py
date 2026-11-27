@@ -10,7 +10,7 @@
 #   for the page's viewer and Forget one at a time), the packages it installed, the Python
 #   extras added to it on demand (an install its page shows inline, made by a setup step under
 #   every control of a run and never shown as a run: extra_job), with what was refused and why,
-#   and what was set up on its page (its setup activity: record, activity), and the model cache
+#   and the model cache
 #   it keeps between runs (harness.entries.entry_cache: what it holds and its size, with Clear:
 #   clear_cache, never while a run of it uses it). Where it runs is
 #   not listed (adapters are to make entries work on every major system). Uninstalling hides
@@ -117,7 +117,7 @@ def listing(entry, home: Path | None) -> dict:
     return out
 
 
-# Returns: Entry ``entry``'s Setup, or None when it is not installed or has nothing to set up:
+# Returns: Entry ``entry``'s Setup (every entry has one: its page shows its size in it):
 #   {"accounts": [status with "required" and "why": harness.entries.accounts.uses], "services": [{"id", "summary"}], "home": bool (it keeps one),
 #   "has_data": bool (its home holds something), "memory", "skills", "schedules", "packages",
 #   "extras", "licence" (a licence it asks the person to accept:
@@ -127,25 +127,24 @@ def listing(entry, home: Path | None) -> dict:
 #   own), "optional" (its optional downloads that wait for the person's yes, each with its
 #   answer kept: harness.entries.optional_terms.status; left out when none), "installed": True}.
 #   An entry
-#   that is not installed but asks for a licence to be accepted first has {"licence",
-#   "installed": False}: its Install is refused until it is accepted.
+#   that is not installed has {"installed": False}, with "licence" when it asks for one to be
+#   accepted first (its Install is refused until it is).
 def setup_of(entry) -> dict | None:
     m = entry.manifest
     from harness.entries import licence_accept
 
     licence = licence_accept.status(entry)
     if not _installed(entry):
-        # A licence to accept before it is installed (install.accept) is the one thing its
-        # Setup shows before then.
-        return None if licence is None else {"licence": licence, "installed": False}
+        # Before it is installed its Setup says its size (drawn from its card) and the licence it
+        # asks accepted first, if any (install.accept).
+        return {"installed": False, **({"licence": licence} if licence is not None else {})}
     services = [{"id": p.id, "summary": " ".join(p.summary.split())}
                 for p in m.entry_points if getattr(p, "service", False)]
     from harness.entries import install
 
     gpu = bool(install.gpu_environments(entry))
     optional = _optional(entry)
-    if not (m.accounts or services or m.sandbox.home or licence or m.cache or gpu or optional):
-        return None
+    # (Every entry has a Setup: its size at least.)
     from harness.entries import accounts, entry_cache
 
     home = home_path(entry)
@@ -218,8 +217,8 @@ def installed_with_setup() -> list[dict]:
         parts += [k for k in ("schedules", "packages") if s[k]]
         if s.get("cache"):
             parts.append("cache")
-        if s["gpu"] and not parts and not s.get("licence"):
-            # Only its size to show (its GPU layer's beside its own): nothing to set up.
+        if not parts and not s.get("licence") and not s.get("optional"):
+            # Only its size to show (and its GPU layer's beside it): nothing to set up.
             continue
         # Optional accounts are not "to connect": one billed to the person's own account (an
         # extra it can use), and a service's (which runs once any one of them is connected).
@@ -396,66 +395,12 @@ def forget_item(entry, item: str, *, running: bool = False) -> str:
         if fn is None:
             raise ValueError("this cannot be forgotten here")
         fn(home, item)
-    record(entry.id, f"You forgot {found['name']} "
-                     f"({KINDS.get(str(found.get('kind')), 'kept').lower()}).")
     return found["name"]
-
-
-# ------------------------------------------------------------------ its setup's activity
-
-ACTIVITY = "entry-setup-activity"
-MAX_ACTIVITY = 50
-
-
-def _activity_path(entry_id: str) -> Path:
-    from harness import paths
-
-    return paths.state_dir() / ACTIVITY / f"{entry_id}.jsonl"
-
-
-# Records ``words`` in entry ``entry_id``'s setup activity (what was added, refused or forgotten
-# on its page, and its services turned on or off), once per ``key`` when one is given.
-def record(entry_id: str, words: str, key: str = "") -> None:
-    import json
-    import time
-
-    from harness.paths import guard_write
-
-    path = _activity_path(entry_id)
-    rows = list(reversed(activity(entry_id, MAX_ACTIVITY)))
-    if key and any(r.get("key") == key for r in rows):
-        return
-    rows.append({"at": time.time(), "words": str(words)[:500], "key": key})
-    guard_write(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text("".join(json.dumps(r) + "\n" for r in rows[-MAX_ACTIVITY:]),
-                   encoding="utf-8")
-    tmp.replace(path)
-
-
-# Returns: Entry ``entry_id``'s setup activity, newest first (at most ``limit``).
-def activity(entry_id: str, limit: int = 10) -> list[dict]:
-    import json
-
-    try:
-        lines = _activity_path(entry_id).read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return []
-    out = []
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict):
-            out.append(row)
-    return list(reversed(out))[:limit]
 
 
 # Returns: Where adding a Python extra stands, from its setup step ``job`` (a run Haskap
 #   started for it, under every control of a run, never shown as one): {"job", "request",
-#   "state": adding | added | failed, "words"}; recorded in its setup activity once it ends.
+#   "state": adding | added | failed, "words"}.
 # Errors: ValueError for a job that is not one of its setup steps.
 def extra_job(state, entry, job: str) -> dict:
     from harness.ui import host_runs
@@ -476,12 +421,10 @@ def extra_job(state, entry, job: str) -> dict:
                          "what its lock pins only as source is built here…"}
     if st == "ended" and status.get("outcome") == "completed":
         words = f"Added {task}. Each file was checked against its lock's sha256."
-        record(entry.id, words, key=f"extra:{job}")
         return {"job": job, "request": task, "state": "added", "words": words}
     why = _step_failure(host_runs.root_of(state) / job) or str(
         status.get("detail") or "it stopped before it finished")
     words = f"Could not add {task}: {why}"
-    record(entry.id, words, key=f"extra:{job}")
     return {"job": job, "request": task, "state": "failed", "words": words}
 
 
@@ -551,24 +494,20 @@ def delete_home(entry, *, running: bool = False) -> bool:
         raise ValueError(f"{entry.manifest.name} is running now: turn off its services and let "
                          "its runs end first")
     shutil.rmtree(home)
-    record(entry.id, "You forgot everything it kept.")
     return True
 
 
 # Clears entry ``entry``'s model cache (Clear on its Setup: harness.entries.entry_cache.clear),
-# recorded in its setup activity; refused while one of its runs is running (``running``) or
+# refused while one of its runs is running (``running``) or
 # holds the cache.
 # Returns: Its cache's view after (entry_cache.view), with "freed": the space freed.
 # Errors: ValueError saying why it was not cleared.
 def clear_cache(entry, *, running: bool = False) -> dict:
-    from harness.entries import entry_cache, sizes
+    from harness.entries import entry_cache
 
     if entry.manifest.cache is None:
         raise ValueError(f"{entry.manifest.name} keeps no model cache")
     if running:
         raise ValueError("a run of it is using its model cache now: clear it once that run ends")
     freed = entry_cache.clear(entry)
-    record(entry.id, f"You cleared its model cache ({entry.manifest.cache.what}"
-                     + (f", {sizes.words(freed)}" if freed else "") + "): its next run downloads "
-                     "them again.")
     return {**entry_cache.view(entry), "freed": freed}

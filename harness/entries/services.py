@@ -492,7 +492,7 @@ def status(state, entry, point, now: float | None = None) -> dict:
         if need["who"]:
             st, line = "needs_who", f"Choose who may message {name} on {listed(need['who'])}."
         else:
-            st, line = "needs_bot", f"{what} Connect one to start."
+            st, line = "needs_bot", f"{what} Connect one below to start."
     elif running and asking:
         st, line = "asking", f"{name} is waiting for your answer" + (
             f" on {listed(ready)}" if ready else "") + "."
