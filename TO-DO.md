@@ -2,42 +2,50 @@
 
 What is left before every catalog entry works on Haskap exactly as it does without it, on
 every connection and every compute. Listed by priority: finish Haskap's features on Linux
-first (sections 1 to 4), then native macOS and Windows support (section 5). Each item says
+first (sections 0 to 4), then native macOS and Windows support (section 5). Each item says
 what is missing, why it is not done yet, and what finishing it needs. `audit.md` holds the
 full record behind each one (search for the entry's name); size marks are the audit's: (S)
 small, (M) medium, (L) large.
 
 Last full run 2026-11-27: the whole suite passed (`scripts/run_tests.py`: 19349 passed, 0
-failed), `tests/entries/test_contract.py` has no exceptions left, and every entry's upstream
-tree matched its pin. The changes committed after it (the one Setup, the Ubuntu package
-addresses, typos' summary) passed their own tests; the whole suite has not run since.
+failed), `tests/entries/test_contract.py` had no exceptions left, and every entry's upstream
+tree matched its pin. Commit 33091e24 (one Setup per entry, Ubuntu package addresses) passed
+its own tests but came after that run.
 
-## 0. Finish the current batch
+## 0. Open now
 
-- [ ] **Run the whole suite again** (S): `scripts/run_tests.py`. A run of the catalog, entries
-      and infra tests was stopped before it finished.
-- [ ] **Reinstall what the Ubuntu address move left behind** (S): godogen and gamedev-skills
-      failed on Launchpad's own 502/503 errors (try again); scientific-skills was stopped
-      mid-install (a `tmp*` folder is left in its toolchains folder). Docling, pandoc, ocrmypdf,
-      scientific-writer, anthropic-skills and trail-of-bits-skills are reinstalled. Then run the
-      real-install tests that skipped while they were not installed.
-- [ ] **Non-free entries** (S): Unity CLI and Unreal Engine have their terms accepted by the
-      person and are not installed yet; install them and run their tests. MotherDuck and
-      opengrep-rules wait for the person to accept their terms in the catalog
-      (`#catalog/<id>`), and Paper2All (installed) for its acceptance before it runs. Haskap
-      never accepts terms on the person's behalf.
-- [ ] **Finish the one Setup** (M): done so far: every entry has one Setup (its size on every
-      card, its sign-in with its vendor and its Images as rows in it, no separate box), every
-      section opens and closes with its >, no recent activity, no Connect pills, no "Use it".
-      Left, from the agreed standard (the "Entry Setup" design canvas): the same five groups in
-      the same order on every entry (Before it can run, Optional features, Runs on its own,
-      Usage and billing, Storage), each row name, what it does, what it takes, one action; the
-      needs box above Setup becomes Setup's "Before it can run" (one place, the card's badge
-      from it alone); optional downloads, Works best with, companions, optional accounts and
-      Hermes' Python extras become rows of Optional features (the extras by what each adds,
-      grouped, not a dropdown of package names: design A); "Requests per run" moves from the
-      facts to Usage and billing. To decide: whether connecting one of Hermes' messaging
-      accounts also adds its Python extra.
+- [ ] **Run the whole suite** (S): `scripts/run_tests.py`, to confirm it still passes after
+      commit 33091e24.
+- [ ] **Real installs of entries with Ubuntu packages** (S): godogen, gamedev-skills and
+      scientific-skills pin Ubuntu packages whose download addresses moved (archive.ubuntu.com
+      drops old versions, so they now come from launchpadlibrarian.net and
+      snapshot.ubuntu.com). Their real install has not run from the new addresses: install
+      each (`./setup.sh install entry:<id>`) and run the tests that skip while it is not
+      installed. Launchpad sometimes answers 502/503 for a while; trying again later works.
+- [ ] **Real installs of non-free entries** (S): Unity CLI, Unreal Engine, MotherDuck,
+      opengrep-rules and Paper2All install only after their terms are accepted on the entry's
+      catalog page (`#catalog/<id>`); Haskap never accepts terms for anyone. None has had a
+      real install and test run since its terms step was added: accept, install, and run its
+      tests.
+- [ ] **One Setup layout for every entry** (M): each catalog entry's page has a Setup section
+      (`harness/ui/page/entry_setup.js`, drawn from `harness/entries/setup.py`). It already
+      shows the entry's size, its accounts, its own sign-in with its vendor, who pays for its
+      pictures, its services, scheduled jobs and what it keeps, each section collapsible. What
+      is left is making every entry's Setup follow one layout:
+      - the same five groups in this order, each left out when empty except Storage: Before
+        it can run (terms, required sign-ins and accounts, a program folder, a GPU), Optional
+        features, Runs on its own (services, scheduled jobs), Usage and billing (requests per
+        run, who pays for paid features), Storage (size, what it keeps, its cache);
+      - every row the same: name, what it does, what it takes, one action;
+      - the "Needs from you" box above Setup (`catalogNeedsBox` in `harness/ui/page/catalog.js`)
+        folded into Before it can run, so each need shows once and the card's badge comes from
+        that group alone;
+      - optional downloads, "Works best with", companion entries, optional accounts and Hermes
+        Agent's Python extras as rows of Optional features (Hermes' extras listed by what each
+        adds and grouped, not as a dropdown of package names);
+      - "Requests per run" moved from the entry's facts to Usage and billing.
+      To decide: whether connecting one of Hermes Agent's messaging accounts should also
+      install the Python extra that platform needs.
 
 ## 1. Code work that can be done now
 
