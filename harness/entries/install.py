@@ -148,10 +148,23 @@ _PHASES = {"pip-venv": "Installing its Python packages", "npm-ci": "Installing i
            "release": "Downloading it", "binary": "Installing it", "none": "Checking it"}
 
 
+# Returns: ``pinned`` with the address of each file that its content already pins (a "url"
+#   beside its "sha256" or, for a gated Hub file, its git object id) left out, recursively:
+#   a file moved to another address with the same bytes is the same installation.
+def _by_content(pinned):
+    if isinstance(pinned, dict):
+        keyed = "url" in pinned and ("sha256" in pinned or "oid" in pinned)
+        return {k: _by_content(v) for k, v in pinned.items() if not (keyed and k == "url")}
+    if isinstance(pinned, list | tuple):
+        return [_by_content(v) for v in pinned]
+    return pinned
+
+
 # Returns: The sha256 of what pins the entry's installation beyond its commit: its
 #   lockfile (with its pinned data files, when it has any), or for a release its downloads
 #   and program as the manifest names them (every platform, so the folder is named the same
-#   on every computer); "" for a binary entry.
+#   on every computer), each download by its content, not its address (_by_content); "" for a
+#   binary entry.
 def lock_sha256(entry: Entry) -> str:
     m = entry.manifest.install
     if m.method == "release":
@@ -176,7 +189,7 @@ def lock_sha256(entry: Entry) -> str:
             pinned["node_packages_sha256"] = _node_packages_sha256(entry)
         if m.environments or m.source_builds:
             pinned["environments"] = _environments_pin(entry)
-        return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
+        return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
     if not m.lockfile:
         return ""
     lock = hashlib.sha256((entry.adapter_dir / m.lockfile).read_bytes()).hexdigest()
@@ -223,7 +236,7 @@ def lock_sha256(entry: Entry) -> str:
                 (entry.adapter_dir / b.lockfile).read_bytes()).hexdigest(),
              "package_sha256": hashlib.sha256((entry.adapter_dir / b.lockfile).with_name(
                  "package.json").read_bytes()).hexdigest()} for b in m.node_builds]
-    return hashlib.sha256(json.dumps(pinned, sort_keys=True).encode()).hexdigest()
+    return hashlib.sha256(json.dumps(_by_content(pinned), sort_keys=True).encode()).hexdigest()
 
 
 # Returns: What pins ``entry``'s other Python environments (install.environments), by name:
