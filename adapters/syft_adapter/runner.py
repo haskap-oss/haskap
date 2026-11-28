@@ -117,6 +117,14 @@ ATTEST_FORMATS = ("syft-json", "cyclonedx-json", "spdx-json", "spdx-tag-value")
 # Its pinned cosign, by platform (install.optional_data), fetched the first time it attests.
 COSIGN = {"linux-x64": "cosign-linux-x64", "linux-arm64": "cosign-linux-arm64",
           "darwin-x64": "cosign-darwin-x64", "darwin-arm64": "cosign-darwin-arm64"}
+# Said on Windows, where syft scans and converts but does not attest yet: its attest runs the
+# pinned cosign behind a launcher and a question to the person that Haskap has built for Linux
+# and macOS only (a shell launcher, the system Python and a Unix socket), and not yet checked on
+# a Windows PC.
+WINDOWS_ATTEST = ("syft attest is not available on Windows yet: it signs with cosign, behind "
+                  "the question Haskap asks you first, and that is built and tested for Linux "
+                  "and macOS only. Syft's scans and convert work on Windows; to attest an "
+                  "image, run this on Linux or a Mac.")
 SHIM = Path(__file__).resolve().parent / "shim" / "haskap_cosign.py"
 PYTHON = "/usr/bin/python3"
 
@@ -233,7 +241,9 @@ def cosign_program(ctx, folder: Path) -> Path:
 
     name = COSIGN.get(install.platform_key())
     if name is None or name not in ctx.entry.manifest.install.optional_data:
-        raise ValueError("syft attest runs cosign, which Haskap carries for Linux and macOS")
+        raise ValueError(WINDOWS_ATTEST if install.platform_key().startswith("windows")
+                         else "syft attest runs cosign, which Haskap carries for Linux and "
+                              "macOS")
     try:
         where = install.optional_ready(ctx.entry, name) or install.fetch_optional(ctx.entry,
                                                                                   name)
@@ -341,10 +351,13 @@ class _Runner:
             registry_of,
             task_text,
         )
-        from harness.entries import accounts
+        from harness.entries import accounts, install
 
         if getattr(ctx, "as_check", False):
             raise ValueError("syft attest pushes to a registry, which a check never does")
+        # Said first, before it asks for a key or a login it could not then use.
+        if install.platform_key().startswith("windows"):
+            raise ValueError(WINDOWS_ATTEST)
         kms = kms_key(options)
         ref = image_ref(task_text(ctx))
         if not ref:

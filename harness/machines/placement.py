@@ -25,6 +25,8 @@
 #     from it.
 #   * before anything is made there, the step's instance must fit what the machine and
 #     Haskap's share of it have now (fit: harness.machines.fit), or it stops with why.
+#   A machine reached by SSH alone (kind "ssh") has no Incus: there the step runs in the
+#   machine's own bubblewrap sandbox as Haskap's user, by harness.machines.ssh_machine.
 # Used by: harness.entries.broker (a launch placed on a machine), harness.compute.remote
 #   (a measurement on a machine), tests/machines.
 
@@ -72,6 +74,9 @@ class Target:
     project: str | None
     machine: dict | None = None
     gpu: bool = False
+    # Incus can put the NVIDIA driver's libraries in a container there (the setup installed
+    # NVIDIA's container toolkit; never so on this PC).
+    nvidia: bool = False
     # This PC's storage pool: its instances are made with no profile (so no network device of
     # the default profile's) and a root disk on it.
     pool: str = ""
@@ -79,6 +84,11 @@ class Target:
     @property
     def local(self) -> bool:
         return self.machine is None
+
+    # Whether it is a machine reached by SSH alone (harness.machines.ssh_machine: no Incus).
+    @property
+    def ssh_only(self) -> bool:
+        return (self.machine or {}).get("kind") == "ssh"
 
     # Returns: The client's project option ([] for the remote's default).
     def p(self) -> list[str]:
@@ -97,8 +107,12 @@ def target(name: str) -> Target:
                       gpu=_local_gpu())
     m = registry.get(name)
     gpu = bool(((m.get("facts") or {}).get("gpu") or {}).get("present"))
+    if m.get("kind") == "ssh":
+        # Reached by SSH alone: no Incus remote; a step runs in its bubblewrap sandbox there.
+        return Target(remote="", project=None, machine=m, gpu=gpu)
+    nvidia = gpu and (m.get("facts") or {}).get("nvidia_runtime") is True
     return Target(remote=m["remote"], project=m.get("project") or incus.PROJECT, machine=m,
-                  gpu=gpu)
+                  gpu=gpu, nvidia=nvidia)
 
 
 def _local_gpu() -> bool:
@@ -120,11 +134,15 @@ class Instance:
 
     # Returns: The client calls that make and start it: from the prepared image, no profile
     #   but the project's default (no network device), its limits, nesting for the jail's
-    #   namespaces, a GPU when asked for and present.
+    #   namespaces, a GPU when asked for and present (on a machine with NVIDIA's container
+    #   toolkit: nvidia.runtime=true, and the device is the NVIDIA card).
     def create_calls(self, *, memory_mb: int, cpus: int = 0, tasks_max: int = 0,
                      gpu: bool = False, vm: bool = False) -> list[list[str]]:
         cfg = [f"limits.memory={int(memory_mb) + OVERHEAD_MB}MiB", "security.nesting=true",
                "security.privileged=false"]
+        nvidia = gpu and self.t.nvidia and not vm
+        if nvidia:
+            cfg.append("nvidia.runtime=true")
         if cpus:
             cfg.append(f"limits.cpu={int(cpus)}")
         if tasks_max and not vm:
@@ -136,7 +154,8 @@ class Instance:
         calls = [["create", f"{self.t.remote}:{IMAGE}", self.ref, *self.t.p(), *bare,
                   *(a for c in cfg for a in ("-c", c)), *(["--vm"] if vm else [])]]
         if gpu:
-            calls.append(["config", "device", "add", self.ref, "gpu0", "gpu", *self.t.p()])
+            calls.append(["config", "device", "add", self.ref, "gpu0", "gpu", *self.t.p(),
+                          *(["vendorid=10de"] if nvidia else [])])
         calls.append(["start", self.ref, *self.t.p()])
         return calls
 
@@ -380,8 +399,11 @@ class IncusMachine(remote.Machine):
     # Brings back each path there (as "0", "1", ...) into ``into`` here: packed there, pulled,
     # its archive's sha256 and then each file's checked against what the instance said.
     # Errors: RemoteRefused when it could not be packed or pulled, a fingerprint differs, or
-    #   the archive is unsafe (tarfile's "data" filter).
-    def fetch(self, paths: list[str], into: Path) -> None:
+    #   the archive is unsafe (tarfile's "data" filter), or a folder on the way to a covered
+    #   place came back as a link or not as a folder (remote.drop_covered).
+    #   ``covered`` as in remote.Machine.fetch: places the jail bound read-only, left out.
+    def fetch(self, paths: list[str], into: Path,
+              covered: dict[int, list[str]] | None = None) -> None:
         there = f"{self.root}/back-{uuid.uuid4().hex[:8]}.tar"
         p = self._agent("packto", there, *paths)
         try:
@@ -396,13 +418,17 @@ class IncusMachine(remote.Machine):
             except (incus.IncusError, OSError) as exc:
                 raise remote.RemoteRefused(f"what the step wrote could not be pulled: {exc}") \
                     from None
-            check_pulled(got, prints, into)
+            check_pulled(got, prints, into, covered)
+        # (Refused, before anything is removed, when a folder on the way to a covered place
+        # came back as a link or not as a folder: removing would follow it.)
+        remote.drop_covered(into, covered)
 
 
 # Extracts the pulled archive ``tar_path`` into ``into`` once its sha256 is ``prints``'s, then
 # checks every regular file against ``prints["files"]`` (none missing, none extra, none other).
 # Errors: remote.RemoteRefused naming the first difference; nothing is left in ``into`` then.
-def check_pulled(tar_path: Path, prints: dict, into: Path) -> None:
+def check_pulled(tar_path: Path, prints: dict, into: Path,
+                 covered: dict[int, list[str]] | None = None) -> None:
     if _sha(tar_path) != prints.get("sha256"):
         raise remote.RemoteRefused("what the step wrote changed on its way back (its "
                                    "archive's fingerprint differs), so none of it was kept")
@@ -411,7 +437,7 @@ def check_pulled(tar_path: Path, prints: dict, into: Path) -> None:
     try:
         try:
             with tarfile.open(tar_path, mode="r:") as tar:
-                tar.extractall(work, filter="data")
+                tar.extractall(work, filter=remote.covered_filter(covered))
         except (tarfile.TarError, OSError) as exc:
             raise remote.RemoteRefused(f"what the step wrote was refused: {exc}") from None
         seen = {}
@@ -444,7 +470,7 @@ def _sha(p: Path) -> str:
 @dataclass
 class Placement:
     target: Target
-    instance: Instance
+    instance: Instance | None
     api: tunnel.Tunnel | None = None
     snapshots: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.time)
@@ -481,6 +507,13 @@ def run(name: str, launch, send, ops, on_start=None, *, resumable: bool = False,
     why = misfit(t, launch)
     if why:
         raise remote.RemoteRefused(why)
+    if t.ssh_only:
+        # No instance there: the step runs in the machine's own bubblewrap sandbox, held to its
+        # limits by a systemd user scope (harness.machines.ssh_machine); nothing to snapshot.
+        from harness.machines import ssh_machine
+
+        ssh_machine.run(t.machine, launch, send, ops, on_start)
+        return Placement(target=t, instance=None)
     inst = Instance(t)
     try:
         api = open_api(t)

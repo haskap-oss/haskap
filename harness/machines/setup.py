@@ -10,7 +10,9 @@
 #     keys (the public keys their SSH agent holds) log in as "haskap". Haskap never holds cloud
 #     credentials and never calls a cloud's API.
 #   Either way the script ends by writing the one-time join file harness.machines.join reads.
-# Used by: harness.machines.join, harness.ui.server, harness.cli, tests/machines.
+#   A machine without Incus (harness.machines.ssh_machine) is set up by the same Ansible run
+#   (run_with) with its own playbook and script.
+# Used by: harness.machines.{join,ssh_machine}, harness.ui.server, harness.cli, tests/machines.
 
 from __future__ import annotations
 
@@ -41,23 +43,29 @@ PLAYBOOK_TIMEOUT = 1800
 
 
 # Returns: The script's arguments after the join id and code: the SSH user there, then Zabbly's
-#   pinned repository, key and fingerprint, and the image steps start from
-#   (config/toolchains.yaml incus:).
+#   pinned repository, key and fingerprint, the image steps start from, and NVIDIA's container
+#   toolkit's pinned repository, key, fingerprint and version (config/toolchains.yaml incus:),
+#   which the script uses only on a machine with an NVIDIA GPU and driver.
 def script_args(owner: str) -> list[str]:
     decl = toolchains.declared().get("incus") or {}
     z = decl.get("zabbly") or {}
+    nv = decl.get("nvidia_toolkit") or {}
     return [owner, str(z.get("repository") or ""), str(z.get("key") or ""),
-            str(z.get("key_fingerprint") or ""), str(decl.get("image") or "images:debian/13")]
+            str(z.get("key_fingerprint") or ""), str(decl.get("image") or "images:debian/13"),
+            str(nv.get("repository") or ""), str(nv.get("key") or ""),
+            str(nv.get("key_fingerprint") or ""), str(nv.get("version") or "")]
 
 
 # Returns: The playbook's variables for join ``join`` (its record), with its ``code``, for SSH
 #   user ``owner``.
 def playbook_vars(join: dict, code: str, owner: str) -> dict:
-    owner_, repo, key, fpr, image = script_args(owner)
+    owner_, repo, key, fpr, image, nv_repo, nv_key, nv_fpr, nv_version = script_args(owner)
     return {"haskap_script": str(harness_root() / SCRIPT), "haskap_join_id": join["id"],
             "haskap_join_code": code, "haskap_owner": owner_,
             "haskap_zabbly_repository": repo, "haskap_zabbly_key": key,
-            "haskap_zabbly_fingerprint": fpr, "haskap_image": image}
+            "haskap_zabbly_fingerprint": fpr, "haskap_image": image,
+            "haskap_nvidia_repository": nv_repo, "haskap_nvidia_key": nv_key,
+            "haskap_nvidia_fingerprint": nv_fpr, "haskap_nvidia_version": nv_version}
 
 
 # Returns: The SSH options Ansible's ssh runs with: Haskap's own (tunnel.options: its pinned host
@@ -67,11 +75,12 @@ def ssh_args() -> str:
     return " ".join(shlex.quote(o) for o in keep)
 
 
-# Returns: (argv, environment) running the pinned ansible-playbook on machine ``m`` (its
-#   "ssh" address) with ``vars_file``; ``ask_sudo`` asks for the sudo password in the terminal.
+# Returns: (argv, environment) running the pinned ansible-playbook ``playbook`` (default
+#   PLAYBOOK) on machine ``m`` (its "ssh" address) with ``vars_file``; ``ask_sudo`` asks for the
+#   sudo password in the terminal.
 # Errors: MachineError when the pinned Ansible is not installed.
-def ansible_argv(m: dict, vars_file: Path, *, ask_sudo: bool = False
-                 ) -> tuple[list[str], dict[str, str]]:
+def ansible_argv(m: dict, vars_file: Path, *, ask_sudo: bool = False,
+                 playbook: Path = PLAYBOOK) -> tuple[list[str], dict[str, str]]:
     from harness.machines import install
 
     exe = install.ansible_playbook()
@@ -87,7 +96,7 @@ def ansible_argv(m: dict, vars_file: Path, *, ask_sudo: bool = False
     argv = [str(exe), "-i", f"{ssh['host']},", "-u", str(ssh["user"]),
             "-e", f"ansible_port={int(ssh['port'])}", "-e", f"@{vars_file}",
             *(["--ask-become-pass"] if ask_sudo else []),
-            str(harness_root() / PLAYBOOK)]
+            str(harness_root() / playbook)]
     env = {**tunnel.subprocess_env(),
            # Host keys checked, nothing kept between runs.
            "ANSIBLE_CONFIG": str(work / "ansible.cfg"), "ANSIBLE_HOST_KEY_CHECKING": "True",
@@ -107,12 +116,23 @@ def ansible_argv(m: dict, vars_file: Path, *, ask_sudo: bool = False
 #   it in a terminal), it could not be reached, or the script failed there.
 def run_playbook(m: dict, join: dict, code: str, *, ask_sudo: bool = False,
                  runner=subprocess.run) -> str:
+    return run_with(m, playbook_vars(join, code, str(m["ssh"]["user"])), PLAYBOOK,
+                    ask_sudo=ask_sudo, runner=runner)
+
+
+# Runs ``playbook`` on machine ``m`` with ``variables`` (in a 0600 file of the run's own folder,
+# removed after); ``again`` is what the terminal command for a sudo password adds to say which
+# kind of machine it is (`harness machines add ... --without-incus`).
+# Returns: Ansible's last lines (what it did), for the person.
+# Errors: MachineError as run_playbook's.
+def run_with(m: dict, variables: dict, playbook: Path, *, ask_sudo: bool = False,
+             runner=subprocess.run, again: str = "") -> str:
     with tempfile.TemporaryDirectory(prefix="haskap-setup-") as d:
         vars_file = Path(d) / "vars.json"
         fd = os.open(vars_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as fh:
-            json.dump(playbook_vars(join, code, str(m["ssh"]["user"])), fh)
-        argv, env = ansible_argv(m, vars_file, ask_sudo=ask_sudo)
+            json.dump(variables, fh)
+        argv, env = ansible_argv(m, vars_file, ask_sudo=ask_sudo, playbook=playbook)
         p = runner(argv, env=env, timeout=PLAYBOOK_TIMEOUT, check=False,
                    **({} if ask_sudo else {"capture_output": True, "text": True,
                                            "stdin": subprocess.DEVNULL}))
@@ -123,7 +143,7 @@ def run_playbook(m: dict, join: dict, code: str, *, ask_sudo: bool = False,
         raise MachineError(
             "That machine's sudo asks for a password, which Haskap does not take. Run this in a "
             f"terminal on this PC: harness machines add {m['ssh']['user']}@{m['ssh']['host']} "
-            f"--port {m['ssh']['port']} --ask-sudo-password")
+            f"--port {m['ssh']['port']}{again} --ask-sudo-password")
     if "UNREACHABLE" in out:
         raise MachineError("Ansible could not reach the machine: "
                            + tunnel.reason(out))

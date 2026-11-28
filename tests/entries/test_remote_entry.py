@@ -34,6 +34,7 @@ import threading
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -236,6 +237,7 @@ def test_an_entry_runs_on_a_saved_machine_through_the_tunnels(tmp_path, monkeypa
 # itself.
 GUARDED_RUNNER = r'''
 from pathlib import Path
+from types import SimpleNamespace
 from adapters._shared import grant_env, host_agents, model_env
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -1697,6 +1699,7 @@ open(os.path.join(os.environ["OUT"], "report.md"), "w").write("# Keys\n")
 # writes it into a .env file of its home (as Hermes Agent's does).
 KEY_RUNNER = r'''
 from pathlib import Path
+from types import SimpleNamespace
 from adapters._shared import model_env
 from harness.entries import accounts
 from harness.entries.contract import LaunchPlan, Outcome
@@ -2298,3 +2301,120 @@ def test_a_short_withheld_key_is_refused_not_cut_out_of_text(tmp_path):
             remote._without_keys(place, KeyPlan(withheld={"pass1": ""})):
         pass
     assert (place / "notes.txt").read_text() == "hello world, pass1 is in the docs\n"
+
+
+# A place the jail binds read-only over a place it writes (a sealed configuration folder with a
+# link to /proc/self/cwd) is not brought back: the jail could not change it, and an absolute link
+# is never put back here.
+def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
+    here = tmp_path / "scratch"
+    (here / "conf").mkdir(parents=True)
+    os.symlink("/proc/self/cwd/.opencode/plugins", here / "conf" / "plugins")
+    (here / "conf" / "opencode.json").write_text("{}")
+    (here / "out.txt").write_text("old")
+    launch = SimpleNamespace(
+        spec=SimpleNamespace(mounts=[("--bind", str(here), str(here)),
+                                     ("--ro-bind", str(here / "conf"), str(here / "conf"))]),
+        writable=[here], risk=None, tunnels={}, daemon=None, engine=None, stack=None, keys=None)
+    shipped = []
+    m = SimpleNamespace(sh=lambda *_a: None, _ship=lambda sent, d, there: shipped.append(there))
+    plan = remote._map_mounts(m, launch, "/run")
+    assert plan.covered == {0: ["conf"]}
+    # What the machine sends back: the run's file written, the folder's link as it was.
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, kind, link in (("0", tarfile.DIRTYPE, ""), ("0/conf", tarfile.DIRTYPE, ""),
+                                 ("0/conf/plugins", tarfile.SYMTYPE, "/proc/self/cwd/x")):
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = kind, link
+            tar.addfile(info)
+        data = b"new"
+        info = tarfile.TarInfo("0/out.txt")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    mach = remote.Machine(_Packs(buf.getvalue()), root="/nowhere")
+    into = tmp_path / "into"
+    into.mkdir()
+    with pytest.raises(remote.RemoteRefused, match="absolute path"):
+        mach.fetch(["/nowhere/a"], into)
+    shutil.rmtree(into)
+    into.mkdir()
+    mach.fetch(["/nowhere/a"], into, plan.covered)
+    assert not (into / "0" / "conf").exists()
+    remote.mirror(into / "0", here, tuple(plan.covered[0]))
+    assert (here / "out.txt").read_text() == "new"
+    assert os.readlink(here / "conf" / "plugins") == "/proc/self/cwd/.opencode/plugins"
+    assert (here / "conf" / "opencode.json").is_file()
+
+
+def _archive(members) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, kind, link in members:
+            info = tarfile.TarInfo(name)
+            info.type, info.mode = kind, 0o755
+            if kind == tarfile.SYMTYPE:
+                info.linkname = link
+                tar.addfile(info)
+            elif kind == tarfile.REGTYPE:
+                info.size = len(link)
+                tar.addfile(info, io.BytesIO(link.encode()))
+            else:
+                tar.addfile(info)
+    return buf.getvalue()
+
+
+# A link the jail made into a place it binds read-only is refused: the place is left out of the
+# copy (so the link seems to lead nowhere there), but here it holds a link to /proc/self/cwd,
+# and the link put back would lead out of the place through it.
+@pytest.mark.parametrize("target", ["conf/plugins", "conf", "sub/../conf/plugins/x"])
+def test_a_link_into_a_place_the_jail_binds_read_only_is_refused(tmp_path, target):
+    here = tmp_path / "scratch"
+    (here / "conf").mkdir(parents=True)
+    os.symlink("/proc/self/cwd/.opencode/plugins", here / "conf" / "plugins")
+    archive = _archive([("0", tarfile.DIRTYPE, ""), ("0/sub", tarfile.DIRTYPE, ""),
+                        ("0/conf", tarfile.DIRTYPE, ""),
+                        ("0/conf/plugins", tarfile.SYMTYPE, "/proc/self/cwd/x"),
+                        ("0/x", tarfile.SYMTYPE, target)])
+    mach = remote.Machine(_Packs(archive), root="/nowhere")
+    into = tmp_path / "into"
+    into.mkdir()
+    with pytest.raises(remote.RemoteRefused, match="x is a link that leads out"):
+        mach.fetch(["/nowhere/a"], into, {0: ["conf"]})
+    # And mirror refuses it on its own (what IncusMachine.fetch brings back).
+    got = tmp_path / "got"
+    (got / "sub").mkdir(parents=True)
+    os.symlink(target, got / "x")
+    with pytest.raises(remote.RemoteRefused, match="x is a link that leads out"):
+        remote.mirror(got, here, ("conf",))
+    assert not os.path.lexists(here / "x")
+
+
+# The jail moves the folder holding a place it binds read-only and leaves a link in its stead
+# (mv a a2 && ln -s a2 a around a covered a/b): the bring-back is refused before anything is
+# removed, and the place here (a/b, the person's) is never removed.
+def test_a_folder_holding_a_read_only_place_swapped_for_a_link_is_refused(tmp_path):
+    here = tmp_path / "scratch"
+    (here / "a" / "b").mkdir(parents=True)
+    (here / "a" / "b" / "keep.txt").write_text("mine")
+    (here / "a" / "other.txt").write_text("old")
+    archive = _archive([("0", tarfile.DIRTYPE, ""), ("0/a2", tarfile.DIRTYPE, ""),
+                        ("0/a2/b", tarfile.DIRTYPE, ""), ("0/a2/b/keep.txt", tarfile.REGTYPE, "x"),
+                        ("0/a", tarfile.SYMTYPE, "a2")])
+    mach = remote.Machine(_Packs(archive), root="/nowhere")
+    into = tmp_path / "into"
+    into.mkdir()
+    with pytest.raises(remote.RemoteRefused, match="came back as a link"):
+        mach.fetch(["/nowhere/a"], into, {0: ["a/b"]})
+    assert (into / "0" / "a2" / "b" / "keep.txt").exists()
+    for how in ("link", "file", "missing"):
+        got = tmp_path / f"got-{how}"
+        (got / "a2").mkdir(parents=True)
+        if how == "link":
+            os.symlink("a2", got / "a")
+        elif how == "file":
+            (got / "a").write_text("x")
+        with pytest.raises(remote.RemoteRefused, match="holds a/b"):
+            remote.mirror(got, here, ("a/b",))
+        assert (here / "a" / "b" / "keep.txt").read_text() == "mine"
+        assert (here / "a" / "other.txt").read_text() == "old"

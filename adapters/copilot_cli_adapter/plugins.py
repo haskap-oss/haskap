@@ -35,9 +35,17 @@
 #     checked server (every program they start checked at exec); an agent's own MCP servers
 #     (its front matter's mcp-servers) through the checked server too. Its extensions
 #     (in-process code) stay off, as every extension is in Haskap's run (extensions.mode
-#     "disabled"), named. One whose files cannot be read as Copilot CLI reads them is not given.
+#     "disabled"), named. One whose files cannot be read as Copilot CLI reads them is not given,
+#     nor one reached through a link (nothing outside its folder is read or written).
+#   For an orchestrator's sessions (adapters/_shared/host_agents.py), whose jail reaches no
+#   marketplace: each marketplace and plugin repository the working copy's settings name is
+#   pinned and fetched the same way before the orchestrator starts (``prefetch``), its tree
+#   bound read-only into the orchestrator's jail; a session's folder's plugins are found there
+#   as it starts (injail/project_session.py) and each copy made and rewritten by Haskap outside
+#   the jail, where the jail sees it read-only (``seal_copy``, harness.entries.copilot_sessions).
 #   What is not given is named in the outcome.
-# Used by: adapters/copilot_cli_adapter/runner.py (prepare), tests/entries.
+# Used by: adapters/copilot_cli_adapter/runner.py (prepare), adapters/_shared/host_agents.py,
+#   harness.entries.copilot_sessions, tests/entries.
 
 from __future__ import annotations
 
@@ -51,34 +59,30 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-# Its built-in marketplace (`copilot plugin marketplace --help`).
-BUILT_IN = {"awesome-copilot": {"source": "github", "repo": "github/awesome-copilot"}}
-# The repository settings files it reads enabledPlugins and extraKnownMarketplaces from, the
-# later over the earlier.
-SETTINGS = (Path(".claude") / "settings.json", Path(".claude") / "settings.local.json",
-            Path(".github") / "copilot" / "settings.json",
-            Path(".github") / "copilot" / "settings.local.json")
-# Where it looks for a marketplace's catalog and a plugin's manifest, in its order.
-CATALOGS = (".plugin/marketplace.json", ".github/plugin/marketplace.json",
-            ".claude-plugin/marketplace.json")
-MANIFESTS = (".plugin/plugin.json", "plugin.json", ".github/plugin/plugin.json",
-             ".claude-plugin/plugin.json")
-# A plugin's files it reads when its manifest names none of a kind.
-HOOK_FILES = ("hooks.json", "hooks/hooks.json")
-MCP_FILES = (".mcp.json",)
-LSP_FILES = (".lsp.json", "lsp.json")
-AGENT_DIRS = ("agents",)
+from adapters._shared.injail import copilot_plugins as _cp
+from adapters._shared.injail.copilot_plugins import (
+    AGENT_DIRS,
+    BUILT_IN,
+    CATALOGS,
+    HOOK_FILES,
+    LSP_FILES,
+    MANIFESTS,
+    MCP_FILES,
+    SETTINGS,
+    Withheld,
+    manifest_path,
+    wanted,
+)
+
+__all__ = ["AGENT_DIRS", "BUILT_IN", "CATALOGS", "HOOK_FILES", "LSP_FILES", "MANIFESTS",
+           "MCP_FILES", "SETTINGS", "Withheld", "manifest_path", "wanted"]
+
 # The marketplace and plugin repositories Haskap fetches (each over https, as published).
-SCHEMES = ("https://",)
+SCHEMES = _cp.SCHEMES
 # Where the run's copies are (its scratch), and Haskap's pins and fetched trees.
 COPY_DIR = "copilot-plugins"
 PINS = "pins.json"
 _SHA = re.compile(r"[0-9a-f]{40}")
-_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
-
-
-class Withheld(ValueError):
-    pass
 
 
 # Returns: (Haskap's file of pins, the folder of fetched trees): its data's and its cache's.
@@ -89,70 +93,11 @@ def store() -> tuple[Path, Path]:
             paths.cache_dir() / "copilot-plugins" / "trees")
 
 
-def _read(path: Path):
-    if path.is_symlink():
-        raise Withheld(f"{path.name} is a link, which Haskap does not follow")
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as exc:
-        raise Withheld(f"{path.name} is not JSON Copilot CLI would read ({exc})") from None
-
-
-# Returns: ([(plugin, marketplace)] the project's repository settings in ``workspace`` turn on,
-#   {marketplace: its source} they add, what is not given, each said).
-def wanted(workspace) -> tuple[list[tuple[str, str]], dict, list[str]]:
-    enabled: dict = {}
-    markets: dict = {}
-    said: list[str] = []
-    for rel in SETTINGS:
-        path = Path(workspace) / rel
-        if not (path.exists() or path.is_symlink()):
-            continue
-        try:
-            doc = _read(path)
-        except Withheld as exc:
-            said.append(f"its {rel}'s plugins ({exc})")
-            continue
-        if not isinstance(doc, dict):
-            continue
-        if isinstance(doc.get("enabledPlugins"), dict):
-            enabled.update(doc["enabledPlugins"])
-        if isinstance(doc.get("extraKnownMarketplaces"), dict):
-            markets.update(doc["extraKnownMarketplaces"])
-    out: list[tuple[str, str]] = []
-    for spec, on in enabled.items():
-        if on is not True:
-            continue
-        name, _, market = str(spec).partition("@")
-        if not market or not _NAME.fullmatch(name) or not _NAME.fullmatch(market):
-            said.append(f"its plugin {spec} (not name@marketplace)")
-            continue
-        out.append((name, market))
-    sources = {m: (v.get("source") if isinstance(v, dict) else None) for m, v in markets.items()}
-    return out, sources, said
-
-
 # Returns: (its repository's URL, the ref it names ("" for its default branch), the commit it
 #   pins ("" for none)) of a marketplace's or plugin's ``source`` (github, git or url).
 # Errors: Withheld for one Haskap does not fetch.
 def repository(source: dict) -> tuple[str, str, str]:
-    kind = source.get("source")
-    if kind == "github" and isinstance(source.get("repo"), str) \
-            and re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", source["repo"]):
-        url = f"https://github.com/{source['repo']}.git"
-    elif kind in ("git", "url", "git-subdir") and isinstance(source.get("url"), str):
-        url = source["url"]
-    else:
-        raise Withheld(f"its source {json.dumps(source)[:200]} is not one Haskap fetches")
-    if not url.startswith(SCHEMES) or any(c in url for c in "\n\r\t ") or "@" in url.split(
-            "/", 3)[2]:
-        raise Withheld(f"{url} is not a public https repository (Haskap fetches only those, "
-                       "with no credentials)")
-    ref = source.get("ref") if isinstance(source.get("ref"), str) else ""
-    sha = source.get("sha") if isinstance(source.get("sha"), str) else ""
-    if sha and not _SHA.fullmatch(sha):
-        raise Withheld(f"its sha {sha!r} is not a commit")
-    return url, ref, sha
+    return _cp.repository(source, SCHEMES)
 
 
 def _git(args: list[str], cwd: Path | None = None) -> str:
@@ -211,7 +156,7 @@ def pinned(source: dict, pins: Path, trees: Path) -> tuple[Path, str, bool]:
     from harness.entries import upstream
 
     url, ref, sha = repository(source)
-    key = f"{url}#{sha or ref or 'HEAD'}"
+    key = _cp.pin_key(url, ref, sha)
     try:
         known = json.loads(pins.read_text(encoding="utf-8")) if pins.is_file() else {}
     except (OSError, ValueError):
@@ -247,67 +192,39 @@ def pinned(source: dict, pins: Path, trees: Path) -> tuple[Path, str, bool]:
     return tree, commit, True
 
 
+# Returns: ``rel`` under ``root``, reached through no link.
+# Errors: Withheld otherwise (copilot_plugins.inside).
 def _inside(root: Path, rel: str) -> Path:
-    path = Path(os.path.normpath(Path(root) / rel))
-    if path != Path(root) and Path(root) not in path.parents:
-        raise Withheld(f"{rel} is outside its folder")
-    return path
+    return _cp.inside(root, rel)
 
 
 # Returns: (the folder of ``name`` in the marketplace at ``root`` (its catalog's entry), its
 #   catalog entry): a path inside the marketplace, or a repository of its own, pinned.
 def locate(root: Path, name: str, pins: Path, trees: Path) -> tuple[Path, dict]:
-    catalog = next((root / c for c in CATALOGS if (root / c).exists()), None)
-    if catalog is None:
-        raise Withheld("its marketplace has no marketplace.json")
-    doc = _read(catalog)
-    entries = doc.get("plugins") if isinstance(doc, dict) else None
-    entry = next((e for e in entries or [] if isinstance(e, dict) and e.get("name") == name),
-                 None)
-    if entry is None:
-        raise Withheld("its marketplace does not list it")
-    source = entry.get("source")
-    base = (doc.get("metadata") or {}).get("pluginRoot") if isinstance(doc.get("metadata"),
-                                                                       dict) else None
-    if isinstance(source, str) or source is None:
-        rel = source or name
-        if base and not rel.startswith("./"):
-            rel = str(Path(base) / rel)
-        folder = _inside(root, rel)
-    elif isinstance(source, dict) and source.get("source") in ("local", "directory") \
-            and isinstance(source.get("path"), str):
-        folder = _inside(root, source["path"])
-    elif isinstance(source, dict):
-        tree, _commit, _new = pinned(source, pins, trees)
-        folder = _inside(tree, source["path"]) if isinstance(source.get("path"), str) else tree
-    else:
-        raise Withheld("its catalog entry's source is not one Copilot CLI reads")
-    if folder.is_symlink() or not folder.is_dir():
-        raise Withheld("its folder is not in its marketplace")
-    return folder, entry
-
-
-# Returns: The plugin manifest Copilot CLI reads in ``folder`` (the first of MANIFESTS), or None.
-def manifest_path(folder: Path) -> Path | None:
-    return next((folder / m for m in MANIFESTS if (folder / m).is_file()), None)
+    return _cp.locate(root, name, lambda source: pinned(source, pins, trees)[0])
 
 
 # Rewrites the plugin copy ``copy`` so that what in it starts programs is given as Haskap gives a
 #   project's own (the header), ``shell`` Haskap's checked shell and ``server`` its checked
 #   server; ``entry`` its catalog entry (whose fields are its manifest where it has none).
 # Returns: What is not given of it, each said.
-# Errors: Withheld when a file of it that starts programs cannot be read as Copilot CLI reads it.
+# Errors: Withheld when a file of it that starts programs cannot be read as Copilot CLI reads it,
+#   or when the copy holds a link anywhere (its manifest folder .plugin a link to a folder of
+#   the person's would have Haskap, outside the jail, read and rewrite a plugin.json there).
 def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str,
             grant: str, workspace: Path) -> list[str]:
     from adapters._shared.injail import project_config
 
+    linked = _first_link(copy)
+    if linked:
+        raise Withheld(f"its {linked} is a link, which Haskap does not follow")
     said: list[str] = []
     found = manifest_path(copy)
     if found is None:
         found = copy / "plugin.json"
         found.write_text(json.dumps({k: v for k, v in entry.items() if k != "source"},
                                     indent=2) + "\n", encoding="utf-8")
-    manifest = _read(found)
+    manifest = _cp.read_doc(found)
     if not isinstance(manifest, dict):
         raise Withheld("its plugin.json is not a JSON object")
 
@@ -331,7 +248,7 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
         return given
 
     for p in files("hooks", HOOK_FILES):
-        doc = _read(p)
+        doc = _cp.read_doc(p)
         p.unlink()
         p.write_text(json.dumps({**(doc if isinstance(doc, dict) else {}),
                                  "hooks": hooks_of(doc)}, indent=2) + "\n", encoding="utf-8")
@@ -351,7 +268,7 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
         return out
 
     for p in files("mcpServers", MCP_FILES):
-        doc = _read(p)
+        doc = _cp.read_doc(p)
         p.unlink()
         doc = doc if isinstance(doc, dict) else {}
         p.write_text(json.dumps({**doc, "mcpServers": servers_of(doc, "mcpServers")}, indent=2)
@@ -373,7 +290,7 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
         return given or {"lspServers": {}}
 
     for p in files("lspServers", LSP_FILES):
-        doc = _read(p)
+        doc = _cp.read_doc(p)
         p.unlink()
         p.write_text(json.dumps(lsp_of(doc if isinstance(doc, dict) else {}), indent=2) + "\n",
                      encoding="utf-8")
@@ -397,6 +314,18 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
     return said
 
 
+# Returns: "" or the first link in tree ``root`` (relative to it), ``root`` itself included
+#   (".").
+def _first_link(root: Path) -> str:
+    if os.path.islink(root):
+        return "."
+    for here, dirs, names in os.walk(root, followlinks=False):
+        for n in sorted([*dirs, *names]):
+            if os.path.islink(os.path.join(here, n)):
+                return os.path.relpath(os.path.join(here, n), root)
+    return ""
+
+
 # Rewrites the agent file ``path`` so that its own MCP servers (its front matter's mcp-servers)
 #   start through Haskap's checked server ``server``.
 # Returns: What is not given of it, each said.
@@ -405,6 +334,11 @@ def _agent_servers(path: Path, server: Path, risk_socket: str, grant: str) -> li
 
     from adapters._shared.injail import project_config
 
+    if path.is_symlink():
+        # (A link is never read through, and not left in the copy: what it points to is not
+        # the plugin's, and could change.)
+        path.unlink()
+        return [f"its agent {path.stem} (a link, which Haskap does not follow)"]
     try:
         text = path.read_text(encoding="utf-8")
         front, body = project_config.front_matter(text)
@@ -427,6 +361,20 @@ def _agent_servers(path: Path, server: Path, risk_socket: str, grant: str) -> li
     return said
 
 
+# Returns: The folder of marketplace ``market`` (``markets`` those the settings in
+#   ``workspace`` add): one in the working copy as it is, else its repository's tree as
+#   ``tree_of`` gives it (called with its source).
+# Errors: Withheld when it is not there.
+def market_root(workspace: Path, market: str, markets: dict, tree_of) -> Path:
+    source = _cp.market_source(market, markets)
+    if source.get("source") == "directory" and isinstance(source.get("path"), str):
+        root = _inside(Path(workspace), source["path"])
+        if not root.is_dir():
+            raise Withheld(f"its marketplace folder {source['path']} is not there")
+        return root
+    return Path(tree_of(source))
+
+
 # Returns: (the plugin folders to give by --plugin-dir (copies in ``scratch``), what is not
 #   given, each said) for the project in ``workspace``, as the header says: ``shell`` Haskap's
 #   checked shell, ``server`` its checked server, ``risk_socket`` the run's, ``grant`` the
@@ -443,16 +391,8 @@ def give(workspace: Path, scratch: Path, shell: Path, server: Path, risk_socket:
         what = f"its plugin {name}@{market}"
         try:
             if market not in roots:
-                source = markets.get(market) or BUILT_IN.get(market)
-                if not isinstance(source, dict):
-                    raise Withheld(f"no marketplace {market} is named in its settings")
-                if source.get("source") == "directory" and isinstance(source.get("path"), str):
-                    root = _inside(Path(workspace), source["path"])
-                    if root.is_symlink() or not root.is_dir():
-                        raise Withheld(f"its marketplace folder {source['path']} is not there")
-                    roots[market] = root
-                else:
-                    roots[market] = pinned(source, pins, trees)[0]
+                roots[market] = market_root(Path(workspace), market, markets,
+                                            lambda s: pinned(s, pins, trees)[0])
             folder, entry = locate(roots[market], name, pins, trees)
             copy = Path(scratch) / COPY_DIR / market / name
             shutil.rmtree(copy, ignore_errors=True)
@@ -465,3 +405,56 @@ def give(workspace: Path, scratch: Path, shell: Path, server: Path, risk_socket:
             said.append(f"{what} ({exc})")
             shutil.rmtree(Path(scratch) / COPY_DIR / market / name, ignore_errors=True)
     return out, said
+
+
+# Returns: ({pin key: its tree} of every marketplace and plugin repository the plugins the
+#   repository settings in ``workspace`` turn on come from, each pinned as ``give`` pins it,
+#   {"name@marketplace": why it is not given} of those that cannot be): what an orchestrator's
+#   sessions are given (injail/project_session.py), fetched now, outside the jail, before the
+#   orchestrator starts, as its jail reaches no marketplace.
+def prefetch(workspace: Path, pins: Path | None = None, trees: Path | None = None
+             ) -> tuple[dict[str, str], dict[str, str]]:
+    if pins is None or trees is None:
+        pins, trees = store()
+    specs, markets, _said = wanted(workspace)
+    out: dict[str, str] = {}
+    why: dict[str, str] = {}
+
+    def tree_of(source: dict) -> Path:
+        tree = pinned(source, pins, trees)[0]
+        out[_cp.pin_key(*repository(source))] = str(tree)
+        return tree
+
+    for name, market in specs:
+        try:
+            _cp.locate(market_root(Path(workspace), market, markets, tree_of), name, tree_of)
+        except Withheld as exc:
+            why[f"{name}@{market}"] = str(exc)
+    return out, why
+
+
+# Makes the plugin copy ``dest`` from ``files`` ({path inside it: bytes}, as an orchestrator's
+#   session read them: copilot_plugins.gather) and its catalog ``entry``: written into a new
+#   folder of Haskap's own, rewritten there (``rewrite``: what in it starts programs through
+#   ``shell`` and ``server``), and only then moved to ``dest`` (in the folder the jail sees
+#   read-only: harness.entries.copilot_sessions).
+# Returns: What is not given of it, each said.
+# Errors: Withheld when it cannot be given.
+def seal_copy(files: dict[str, bytes], entry: dict, dest: Path, shell: Path, server: Path,
+              risk_socket: str, grant: str, workspace: Path) -> list[str]:
+    work = Path(tempfile.mkdtemp(prefix="haskap-copilot-plugin-"))
+    try:
+        copy = work / "copy"
+        copy.mkdir()
+        for rel, data in files.items():
+            target = _inside(copy, rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+        said = rewrite(copy, entry, shell, server, risk_socket, grant, Path(workspace))
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(copy), str(dest))
+        return said
+    finally:
+        shutil.rmtree(work, ignore_errors=True)

@@ -1161,3 +1161,34 @@ def test_markdownlint_fixes_the_working_copy(tmp_path):
     outcome, _out, _gate = scan("markdownlint-cli2", ws, tmp_path, point_id="fix")
     assert outcome.status == "completed", outcome
     assert (ws / "README.md").read_text() == "# Title\n\nText\n"
+
+
+# What a Mac (or Windows) installation cannot read is said: the files Vale would check whose
+# reader is not in the installation are counted, with why, beside the run's result.
+def test_vale_says_which_files_it_could_not_read_for_want_of_a_reader(tmp_path):
+    from types import SimpleNamespace
+
+    from adapters.vale_adapter import runner as mod
+
+    ws, lib, inst = tmp_path / "ws", tmp_path / "lib", tmp_path / "inst"
+    for f in ("a.md", "b.typ", "sub/c.typ", "node_modules/x.typ", "d.rst"):
+        (ws / f).parent.mkdir(parents=True, exist_ok=True)
+        (ws / f).write_text("x")
+    (lib / "e.typ").parent.mkdir(parents=True)
+    (lib / "e.typ").write_text("x")
+    # A Mac's installation: Docutils there, no typst2vast.
+    (inst / "venv/bin").mkdir(parents=True)
+    (inst / "venv/bin/python").write_text("")
+    read = mod.readers(inst)
+    assert "typst2vast" not in read and "rst2html" in read
+    words = mod.unread_words(ws, read, lib)
+    assert len(words) == 1 and words[0].startswith("3 Typst files (.typ) were not checked")
+    assert "on Linux" in words[0]
+    ctx = SimpleNamespace(workspace=ws, install_dir=inst, inputs={"library": lib})
+    out = mod.with_unread(ctx, "Vale found 2 prose alerts.")
+    assert out.startswith("Vale found 2 prose alerts. Note: 3 Typst files")
+    # With typst2vast installed (Linux), or none to read: the detail is unchanged.
+    (inst / "typst2vast").mkdir()
+    (inst / "typst2vast/typst2vast").write_text("")
+    assert mod.with_unread(ctx, "done.") == "done."
+    assert mod.unread_words(tmp_path / "none", read) == []

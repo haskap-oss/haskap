@@ -8,7 +8,7 @@
 #   never through a link or outside them; deleting what the home holds; Haskap firing a due
 #   scheduled job as a background run of the entry's scheduled entry point, once per due time,
 #   with a connection the entry works on and its jobs' own spending limit; the routes answering
-#   the same (404 when not installed); and its Python extras offered from its own lock, a request
+#   the same (404 when not installed, but its Setup, read on every entry); and its Python extras offered from its own lock, a request
 #   its lock lacks refused with why, and one it pins installed by a setup step (never a run page);
 #   an entry with GPU environments has a Setup (its page shows their size) but no Settings row.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -150,7 +150,10 @@ def test_the_setup_routes(home, monkeypatch):
     assert r.get(h, "/api/entries/hermes-agent/setup", {}) and h.out[1]["setup"]["services"]
     assert r.get(h, "/api/entries/hermes-agent/home-file", {"path": ["memories/MEMORY.md"]})
     assert "greeting" in h.out[1]["text"]
-    assert r.get(h, "/api/entries/goose/setup", {}) and h.out[0] == 404
+    # Its Setup is read before it is installed too (what can be said then); the rest is not.
+    assert r.get(h, "/api/entries/goose/setup", {}) and h.out[0] == 200
+    assert h.out[1] == {"setup": {"installed": False}, "services": []}
+    assert r.get(h, "/api/entries/goose/kept-item", {"item": ["x"]}) and h.out[0] == 404
     assert r.get(h, "/api/entry-memory", {}) and h.out[1]["entries"][0]["id"] == "hermes-agent"
     assert r.post(h, "/api/entries/hermes-agent/home/delete", {}) and h.out[0] == 400
     # Nothing on its page starts a run: no Start route, and only a service can be turned off.

@@ -22,47 +22,73 @@ its own tests but came after that run.
       snapshot.ubuntu.com). Their real install has not run from the new addresses: install
       each (`./setup.sh install entry:<id>`) and run the tests that skip while it is not
       installed. Launchpad sometimes answers 502/503 for a while; trying again later works.
+      Tried 2026-11-28 in a fresh Ubuntu 24.04 container in the cloud: the Launchpad files
+      download and match their sha256, and the tests that run without an install pass, but
+      each install stopped on a download the cloud's network refuses (GitHub source archives
+      for godogen and scientific-skills, go.dev for gamedev-skills). Run them on a computer
+      with open network.
 - [ ] **Real installs of non-free entries** (S): Unity CLI, Unreal Engine, MotherDuck,
       opengrep-rules and Paper2All install only after their terms are accepted on the entry's
       catalog page (`#catalog/<id>`); Haskap never accepts terms for anyone. None has had a
       real install and test run since its terms step was added: accept, install, and run its
       tests.
-- [ ] **One Setup layout for every entry** (M): each catalog entry's page has a Setup section
-      (`harness/ui/page/entry_setup.js`, drawn from `harness/entries/setup.py`). It already
-      shows the entry's size, its accounts, its own sign-in with its vendor, who pays for its
-      pictures, its services, scheduled jobs and what it keeps, each section collapsible. What
-      is left is making every entry's Setup follow one layout:
-      - the same five groups in this order, each left out when empty except Storage: Before
-        it can run (terms, required sign-ins and accounts, a program folder, a GPU), Optional
-        features, Runs on its own (services, scheduled jobs), Usage and billing (requests per
-        run, who pays for paid features), Storage (size, what it keeps, its cache);
-      - every row the same: name, what it does, what it takes, one action;
-      - the "Needs from you" box above Setup (`catalogNeedsBox` in `harness/ui/page/catalog.js`)
-        folded into Before it can run, so each need shows once and the card's badge comes from
-        that group alone;
-      - optional downloads, "Works best with", companion entries, optional accounts and Hermes
-        Agent's Python extras as rows of Optional features (Hermes' extras listed by what each
-        adds and grouped, not as a dropdown of package names);
-      - "Requests per run" moved from the entry's facts to Usage and billing.
-      To decide: whether connecting one of Hermes Agent's messaging accounts should also
-      install the Python extra that platform needs.
+- [x] **One Setup layout for every entry** (M), done 2026-11-28: every entry's page has its
+      Setup, installed or not (`drawEntrySetup` in `harness/ui/page/entry_setup.js`), in five
+      groups in one order, each left out when empty except Storage: Before it can run (the
+      needs its card's badge comes from, each once with its action; the "Needs from you" box is
+      gone), Optional features (optional downloads, "Works best with" and companions, optional
+      accounts, Python extras by what each adds and grouped), Runs by itself (services, scheduled
+      jobs; not "Runs on", which the catalog never says), Usage and billing (requests per run,
+      moved from the facts; pictures; paid features) and Storage (size, what it keeps, packages,
+      cache). Decided: connecting one of Hermes Agent's messaging accounts does not install its
+      Python extra; the account's row offers it with Add once connected (an install stays the
+      person's choice).
 
 ## 1. Code work that can be done now
 
 ### Orchestrators' agents (Bernstein, Ralph, Spec Kit, Gas City, AI-Scientist-v3)
 
-- [ ] **Copilot CLI in an orchestrator** (M): a hosted session's marketplace plugins (Haskap
-      fetches a marketplace outside the jail; the orchestrator's jail reaches none) and project
-      language servers (a file cannot be bound over another inside the orchestrator's jail, so
-      its lsp tool stays off). Both are named in the run's outcome.
-- [ ] **OpenCode in an orchestrator on a machine** (S): a hosted session's plugins and plugin
-      packages are not given on a remote machine (what a machine run brings back may hold no
-      link to an absolute path).
-- [ ] **pi in an orchestrator** (S): a package entry with filters (pi's `-e` takes a package
-      whole).
-- [ ] **Copilot CLI's session home** (S): a hosted session's own Copilot home could be changed
-      by another session's agent in the instant before Copilot reads it (one user in the
-      orchestrator's jail).
+- [x] **Copilot CLI in an orchestrator: plugins** (M), done 2026-11-28: each marketplace the
+      working copy names is pinned and fetched before the orchestrator starts (outside its
+      jail, the entry's pinning and tree sha256 rules), and each session's plugins are given
+      by --plugin-dir as Haskap's sealed copy, rewritten outside the jail (hooks by the checked
+      shell, servers by the checked server). One of a marketplace the working copy did not
+      name as the run started is named.
+- [ ] **Copilot CLI in an orchestrator: project language servers** (M), blocked upstream: the
+      lsp tool stays off, named. No file can be bound over another inside the orchestrator's
+      jail (Landlock forbids mounts there), and the pinned Copilot CLI 1.0.112 reads only
+      `.github/lsp.json` (checked in its binary: no option or variable points it at another
+      file), so the project's raw file would be read. Disabling its servers by name would not
+      hold: a session can add one between Haskap's read and Copilot CLI's. Revisit when Copilot
+      CLI takes a project LSP configuration path, or when hosted sessions get a jail of their
+      own (where the standalone entry's bind works).
+- [x] **OpenCode in an orchestrator on a machine** (S), done 2026-11-28: a hosted session's
+      plugins and plugin packages are given on a machine too. What a machine run brings back
+      leaves out each place the jail binds read-only over one it writes (`remote._map_mounts`
+      "covered"), so Haskap's configuration folder's links to /proc/self/cwd are never brought
+      back; absolute links in what comes back stay refused. Real-machine run not done (tested
+      in pieces: the mounts, the fetch and the mirror).
+- [ ] **OpenCode's plugin packages, what stays named** (S): their folders are the run's to
+      write (an installed folder cannot be made read-only once the jail has started: the run
+      could undo a chmod, and a bind cannot be added inside the jail; each load is checked
+      again instead), and Haskap's preload is loaded by `BUN_INSPECT_PRELOAD`, Bun's
+      undocumented variable (the pinned compiled OpenCode has its own bunfig and `BUN_OPTIONS`
+      off, so no documented way reaches it). A package by http, or by ssh or git:// on a host
+      other than github.com, gitlab.com and bitbucket.org, is named (those three are fetched
+      over https instead).
+- [x] **pi in an orchestrator** (S), done 2026-11-28: a package entry with filters is given file
+      by file, exactly the files its filters leave (`-e`, `--skill`, `--prompt-template`,
+      `--theme`), computed by Haskap with pi's own matching rules (injail/pi_filter.py; pi has no
+      setting for another settings file, and its agent folder is the orchestrator's, shared by
+      its sessions). Still named: a filter with brace, bracket or extglob patterns, a manifest
+      glob entry, or an ignore file in a folder pi would read it from.
+- [x] **Copilot CLI's session home** (S), done 2026-11-28: a hosted session's own Copilot home
+      is written by Haskap outside the jail, into a folder the jail sees read-only
+      (`harness/entries/copilot_sessions.py`, over the skill service's socket), so no other
+      session's agent can change it before Copilot CLI reads it. Was: written by the session's
+      start step inside the jail, where every program is the same user. On a machine, which
+      Haskap cannot write into, the session's hooks, repository settings and plugins are not
+      given, named (section 2).
 
 ### Installs
 
@@ -78,8 +104,12 @@ its own tests but came after that run.
 
 ### Agents' own project configuration
 
-- [ ] **Copilot CLI** (S): a plugin's copy is read-only, where upstream's install folder is
-      writable (its data folder is writable).
+- [ ] **Copilot CLI** (S), kept on purpose: a plugin's copy is read-only, where upstream's
+      install folder is writable (its data folder, `plugin-data`, is writable). A writable copy
+      would let a session change a file of it that starts programs before Copilot CLI next
+      reads it, and the pinned binary reloads language server configuration from disk
+      (`/lsp reload`, its file watcher), so not every load could be kept checked. Revisit if
+      Copilot CLI reads a plugin's configuration only once, at start.
 - [ ] **OpenCode** (S): plugin packages by ssh, `git://` or http are named, not given; installed
       package folders are the run's to write (each load is checked again instead); its plugins'
       checks rely on `BUN_INSPECT_PRELOAD`, Bun's undocumented variable (pinned by a jailed test).
@@ -92,8 +122,13 @@ its own tests but came after that run.
 Today a step can run on any Linux machine the person can log in to over SSH, or one they are
 creating (a cloud-init snippet for its user-data): Haskap sets Incus up there (pinned Ansible,
 `adapters/_shared/machines/prepare_incus.sh`) and runs each step in an unprivileged Incus
-container of its own. Haskap never calls a cloud provider and never holds a cloud sign-in or
-key; the person rents or creates the machine. Machine runs are tested through LocalTransport
+container of its own. A machine can also be added without Incus (`harness machines add
+--without-incus`, or "Computer over SSH, without Incus" on the Machines page:
+`harness/machines/ssh_machine.py`): Haskap sets up bubblewrap and an unprivileged
+`haskap-steps` user with lingering there (`adapters/_shared/machines/prepare_ssh.sh`), probes it
+as that user, and runs each step in its bubblewrap sandbox as on this PC. Haskap never calls a
+cloud provider and never holds a cloud sign-in or key; the person rents or creates the machine.
+Machine runs are tested through LocalTransport
 (the same pipeline on this computer) and on a real QEMU/KVM Debian 13 VM over SSH
 (`tests/machines/test_real_vm.py`, opt-in with `HASKAP_REAL_VM=1`), never on a real Incus
 server or a rented machine.
@@ -110,20 +145,42 @@ server or a rented machine.
       provider kind (its image, its SSH user, its user-data field), and say plainly which kinds
       cannot work (below).
 - [ ] **GPU machines** (M): a rented NVIDIA machine (Lambda's GPU instances, a cloud's GPU VMs)
-      giving its GPU to a step's Incus container. Haskap's Incus project allows GPUs; the setup
-      does not yet install NVIDIA's container toolkit (or set `nvidia.runtime`) on the host, so
-      the driver's libraries do not reach the container. Doing this also opens section 3's GPU
-      checks on a rented machine.
+      giving its GPU to a step's Incus container. Done in code, offline: the machine setup
+      (`prepare_incus.sh`) installs NVIDIA's container toolkit from NVIDIA's apt repository only
+      when the host has an NVIDIA GPU and driver (`nvidia-smi` or `/proc/driver/nvidia`), its
+      signing key checked against a pinned fingerprint and the packages pinned by version
+      (`config/toolchains.yaml` `incus: nvidia_toolkit:`); the join file and a machine check say
+      whether it is there (`nvidia_runtime`); and an instance that asks for a GPU on such a
+      machine gets `nvidia.runtime=true` and the NVIDIA card (`vendorid=10de`). Hosts without a
+      GPU are untouched. The key's fingerprint and the version (1.20.2-1, amd64 and arm64) were
+      read from NVIDIA's published repository on 2026-11-28. Still needed: a real run on a
+      rented NVIDIA machine, to see that the restricted project accepts `nvidia.runtime` and
+      that a CUDA program runs in the container. Doing this also opens
+      section 3's GPU checks on a rented machine.
 - [ ] **Container-style GPU rentals** (L): RunPod pods, Vast.ai, Modal and similar give a Docker
       container, not a machine: no systemd, so no Incus, and bubblewrap's user namespaces are
-      usually refused there. Running on them would need a machine kind without Incus whose
-      sandbox works inside such a container, if one can; until then they are not supported, and
-      the machine setup should say so.
-- [ ] **A machine reached by SSH alone, without Incus** (M): the SSH transport the real-VM tests
-      use (`SSHTransport` in `tests/machines/test_real_vm.py`) is test code; a person cannot add a
-      plain Linux machine as one. Making it a real machine kind would need its setup (bubblewrap,
-      a user, lingering), its probe and its pinned host key in Haskap's machine setup, as Incus
-      has. It is the base for container-style rentals above.
+      usually refused there. They are not supported, and the machine setup says so: every kind
+      of machine refuses one whose systemd did not boot it, before anything is installed, and a
+      machine without Incus is also refused when bubblewrap cannot start a sandbox there or no
+      memory limit can be set, each naming why (`ssh_machine.problem`); the Machines page and
+      `harness machines add --help` say it too. Left: a sandbox that works inside such a
+      container, if one can (never by loosening the sandbox), and seeing the refusal on a real
+      RunPod pod or Vast.ai instance (tested only with fakes and in Haskap's own test container).
+- [ ] **A machine reached by SSH alone, without Incus, on a real machine** (S): the machine kind
+      is in (`harness/machines/ssh_machine.py`: its setup, its probe, its host key pinned from the
+      person's known-hosts file, its own `SSHTransport`, placement, check and removal; tested
+      with fakes in `tests/machines/test_ssh_machine.py`). Never run for real: add a rented VM
+      (or the real-VM test's Debian 13 VM, with a key in an SSH agent) with `harness machines add
+      --without-incus`, which runs the playbook and `prepare_ssh.sh` there, then run a step on
+      it. The real-VM test still uses its own test transport. Not given on such a machine: a
+      measurement (it runs in an Incus instance) and a paused step's snapshot; a new machine's
+      cloud-init snippet is for Incus only.
+- [ ] **A hosted Copilot CLI session's home and plugins on a machine** (S): an orchestrator's
+      Copilot CLI session on a machine gets its folder's MCP servers but not its hooks,
+      repository settings or plugins, named. Haskap writes those outside the jail into a folder
+      the jail sees read-only (`harness/entries/copilot_sessions.py`), and on a machine it has no
+      such folder. Doing it would need the same service, writing a folder the step's container
+      sees read-only, inside the machine.
 - [ ] **A local VM on a Linux PC** (M): the Mac has its own Linux VM; a Linux PC has none, so a
       step in a VM of its own on this computer (for a kernel or distribution an entry needs)
       means setting one up by hand as the tests do.
@@ -181,12 +238,36 @@ Mac's own Linux VM (`harness/machines/local_vm.py`, vfkit, arm64), none of it ru
 
 - [ ] Native macOS support for every entry that can run natively, and the Mac's Linux VM for
       the rest, tested on a real Mac.
-- [ ] The Mac's Linux VM: a step there refuses the Claude plan's sign-in and gives no live
-      preview (`harness/machines/vm_session.py`).
-- [ ] Per entry: gpt-researcher, zaproxy and rea on macOS; pandoc's TinyTeX build, hyphenation
-      and Type 1 fonts there (S); Vale's Typst files (M); lychee's mail checks (L); Hermes
-      Agent's webhooks (M); Codex Security's Sonar import on an Intel Mac (L); Codex's Mac app
-      (no checked server there).
+- [x] The Mac's Linux VM: the Claude plan's own client is relayed there as on a machine (its
+      sign-in stays on the Mac), and a live preview or exposed port (ZAP's proxy) is served on
+      the Mac through the bridge's way home over the VM's SSH session. Tested with stand-ins;
+      a real run is part of the real-Mac test above. Other plans' sign-ins in a sandbox and
+      agents in jails of their own are still refused there.
+- [ ] Per entry on macOS, each done as far as it can be without a Mac (a Mac still has to run
+      them):
+  - rea: Node 22.23.4 pinned for all four platforms (it was linux-x64's only) and the Macs
+    listed; a real `npm ci` and `npm run compile` on a Mac, and a run, are not done.
+  - gpt-researcher: Linux only (also in the Mac's VM): its sgmllib3k, langdetect and docopt
+    are published only as source and Haskap builds nothing from source on a Mac. Needs a
+    sandbox for builds on the Mac, or those three as wheels.
+  - zaproxy: runs from ZAP's Docker image, so on a Mac only in the Mac's VM (Haskap says so);
+    its proxy is served on the Mac from the VM; a native ZAP (its Java build on a
+    pinned JRE) is not written.
+  - pandoc: TinyTeX's macOS build is pinned but never run on a Mac; its hyphenation beyond
+    English and French and its Type 1 fonts (S) are configured by a build Haskap runs on
+    Linux only, so a Mac PDF of other languages says what its TeX lacks. Needs a Mac build
+    sandbox.
+  - Vale's Typst files (M): typst2vast is published only as a crate (no release build), so
+    Typst files are not checked on a Mac, and the run now says how many were left out.
+  - lychee's mail checks (L): lychee runs in the Mac's VM (public web); that port 25 gets out
+    through the VM's network card is not checked.
+  - Hermes Agent's webhooks (M): a Mac's sandbox lets a program listen on no port (Haskap
+    does not loosen it), so they are not carried in and the run says so. Would need the
+    parent to listen and hand its socket over, as `kimi web` does, and Hermes's servers to
+    accept it.
+  - Codex Security's Sonar import on an Intel Mac: SonarSource publishes no Intel build of its
+    CLI; Haskap says so, naming the machines that have it. Nothing to do until it does.
+  - Codex's Mac app (no checked server there).
 
 ### Windows (L)
 
@@ -194,4 +275,8 @@ Not supported natively. To do:
 
 - [ ] Native Windows support: a sandbox for Windows (or WSL 2 as Windows' Linux, as the Mac has
       its VM), Haskap's controls there, every entry's Windows parts.
-- [ ] Per entry: goose's data folder (L); syft's `attest` (L).
+- [ ] Per entry: goose's data folder (L): its run is given its own GOOSE_PATH_ROOT in its home
+      (Windows ignores XDG_DATA_HOME), checked only with a faked platform, not on Windows;
+      syft's `attest` (L): not offered on Windows (Haskap says so first); needs cosign's
+      windows-amd64 build pinned, a launcher without `/bin/sh` and the system Python, and the
+      shim's question to the person without a Unix socket.

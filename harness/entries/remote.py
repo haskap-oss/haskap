@@ -429,7 +429,12 @@ class Machine:
     # Brings back each path there (as "0", "1", ...) into ``into`` here.
     # Errors: RemoteRefused for an archive that is unsafe (tarfile's "data" filter) or that
     #   could not be fetched.
-    def fetch(self, paths: list[str], into: Path) -> None:
+    #   A path's ``covered`` places (relative paths in it that the jail binds read-only, which
+    #   it could not change: what comes back there is what was shipped) are left out of its
+    #   copy, so a link in them (a configuration folder's link to /proc/self/cwd) is not
+    #   brought back or judged.
+    def fetch(self, paths: list[str], into: Path, covered: dict[int, list[str]] | None = None
+              ) -> None:
         with tempfile.TemporaryFile(dir=spool_dir()) as fh:
             try:
                 p = self.t.run(agent_command("pack", *paths), stdout=fh, timeout=SHIP_TIMEOUT)
@@ -442,18 +447,79 @@ class Machine:
             fh.seek(0)
             try:
                 with tarfile.open(fileobj=fh, mode="r:") as tar:
-                    tar.extractall(into, filter="data")
+                    tar.extractall(into, filter=covered_filter(covered))
             except (tarfile.TarError, OSError) as exc:
                 raise RemoteRefused("what the entry wrote on the machine was refused "
                                     f"when brought back: {exc}") from None
+        drop_covered(into, covered)
         # (The "data" filter holds links inside ``into``; each path is put back on a place
         # of its own, so its links must stay inside its own copy.)
         for i in range(len(paths)):
             if os.path.lexists(into / str(i)):
-                problem = _escaping_link(into / str(i))
+                problem = _escaping_link(into / str(i), tuple((covered or {}).get(i, ())))
                 if problem:
                     raise RemoteRefused("what the entry wrote on the machine was refused "
                                         f"when brought back: {problem}")
+
+
+# Removes each path's ``covered`` places (Machine.fetch) from its copy ``into/<index>``.
+# Errors: RemoteRefused, before anything is removed, when a copy is itself a link, or a folder
+#   on the way to one of its covered places (each parent, from the copy down) came back as a
+#   link, as something other than a folder, or not at all: the jail moved the folder holding
+#   the place it could not change (``mv a a2 && ln -s a2 a`` around a covered ``a/b``), so
+#   removing it would follow the link, and putting the copy back would remove the place here.
+def drop_covered(into: Path, covered: dict[int, list[str]] | None) -> None:
+    for i, rels in (covered or {}).items():
+        root = into / str(i)
+        if not os.path.lexists(root):
+            continue
+        problem = _covered_way_problem(root, rels)
+        if problem:
+            raise RemoteRefused("what the entry wrote on the machine was refused when brought "
+                                f"back: {problem}")
+    for i, rels in (covered or {}).items():
+        for rel in rels:
+            if os.path.lexists(into / str(i) / rel):
+                _remove(into / str(i) / rel)
+
+
+# Returns: "" or why the folders on the way to the ``kept`` places (relative paths) in tree
+#   ``root`` are not the folders they were: ``root`` or one of them is a link, is not a
+#   folder, or is missing.
+def _covered_way_problem(root: Path, kept) -> str:
+    for rel in kept:
+        parts = Path(os.path.normpath(rel)).parts
+        if os.path.isabs(rel) or ".." in parts:
+            return f"{rel} is not a place inside it"
+        for n in range(len(parts)):
+            p = root.joinpath(*parts[:n])
+            shown = "/".join(parts[:n]) or "the place itself"
+            try:
+                mode = os.lstat(p).st_mode
+            except FileNotFoundError:
+                return (f"{shown} (which holds {rel}, a place the entry could not change) "
+                        "did not come back")
+            if stat.S_ISLNK(mode):
+                return (f"{shown} (which holds {rel}, a place the entry could not change) "
+                        "came back as a link")
+            if not stat.S_ISDIR(mode):
+                return (f"{shown} (which holds {rel}, a place the entry could not change) "
+                        "came back as something other than a folder")
+    return ""
+
+
+# Returns: tarfile's "data" filter, except that a link inside a ``covered`` place (Machine.fetch:
+#   "<index>/<relative path>" members the jail bound read-only) is left out, not refused: it is
+#   as it was shipped, and the place is removed from the copy after.
+def covered_filter(covered: dict[int, list[str]] | None):
+    names = [f"{i}/{os.path.normpath(rel)}" for i, rels in (covered or {}).items() for rel in rels]
+
+    def keep(member: tarfile.TarInfo, dest: str):
+        name = os.path.normpath(member.name)
+        if member.issym() and any(name == n or name.startswith(n + "/") for n in names):
+            return None
+        return tarfile.data_filter(member, dest)
+    return keep
 
 
 # tarfile filter for what is shipped: the same members tree_digest counts (no __pycache__,
@@ -489,15 +555,33 @@ def build_kit(into: Path) -> Path:
 # Links in ``dst`` are never followed.
 # Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link or
 #   holds a link that leads out of it (_escaping_link).
-def mirror(src: Path, dst: Path) -> None:
-    problem = _escaping_link(src)
+#   ``kept`` (relative paths of places the jail could not change, Machine.fetch's ``covered``)
+#   are left as they are in ``dst``.
+#   The folders on the way to them must have come back as folders (_covered_way_problem),
+#   and a link that leads into one of them is refused (_escaping_link): they are not in
+#   ``src``, and here they hold what the jail could not change (a link to /proc/self/cwd).
+def mirror(src: Path, dst: Path, kept: tuple[str, ...] = ()) -> None:
+    problem = _escaping_link(src, kept) or (
+        _covered_way_problem(src, kept) if os.path.lexists(src) else "")
     if problem:
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
-    _mirror(src, dst)
+    _mirror(src, dst, frozenset(os.path.normpath(k) for k in kept), "")
 
 
-def _mirror(src: Path, dst: Path) -> None:
+# Returns: Whether folder ``rel`` (relative to the place; "" for the place) holds one of the
+#   ``kept`` places.
+def _holds_kept(rel: str, kept: frozenset) -> bool:
+    return any(not rel or k.startswith(rel + "/") for k in kept)
+
+
+def _mirror(src: Path, dst: Path, kept: frozenset = frozenset(), rel: str = "") -> None:
     s = os.lstat(src)
+    if kept and _holds_kept(rel, kept) and os.path.lexists(dst) and \
+            not (stat.S_ISDIR(s.st_mode) and os.path.isdir(dst) and not os.path.islink(dst)):
+        # (Never reached after mirror's checks; a folder here holding a kept place is never
+        # removed or replaced.)
+        raise RemoteRefused(f"what the entry wrote was not put back: {rel or 'the place'} "
+                            "holds a place the entry could not change")
     if stat.S_ISDIR(s.st_mode):
         if os.path.lexists(dst) and not (os.path.isdir(dst) and not os.path.islink(dst)):
             _remove(dst)
@@ -505,13 +589,18 @@ def _mirror(src: Path, dst: Path) -> None:
             os.mkdir(dst, 0o700)
         names = set(os.listdir(src))
         for name in os.listdir(dst):
-            if name in names or os.fsencode(name) in SKIP:
+            if name in names or os.fsencode(name) in SKIP or os.path.join(rel, name) in kept:
                 continue
+            if _holds_kept(os.path.join(rel, name), kept):
+                raise RemoteRefused("what the entry wrote was not put back: "
+                                    f"{os.path.join(rel, name)} holds a place the entry could "
+                                    "not change")
             mode = os.lstat(dst / name).st_mode
             if stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
                 _remove(dst / name)
         for name in sorted(names):
-            _mirror(src / name, dst / name)
+            if os.path.join(rel, name) not in kept:
+                _mirror(src / name, dst / name, kept, os.path.join(rel, name))
         os.chmod(dst, stat.S_IMODE(s.st_mode) | 0o700)
         return
     if stat.S_ISLNK(s.st_mode):
@@ -532,8 +621,10 @@ def _mirror(src: Path, dst: Path) -> None:
 # Returns: "" or why tree ``root`` (an unpacked copy of a place) may not be put back on the
 #   place: it is itself a link (the place would become one), or a link in it is absolute
 #   or leads out of it, followed the way the system will follow it once it is the place,
-#   each link in it on the way resolved where it lies (a ".." past a link to "." is caught).
-def _escaping_link(root: Path) -> str:
+#   each link in it on the way resolved where it lies (a ".." past a link to "." is caught),
+#   or leads into one of the ``kept`` places (relative paths left out of the copy, whose
+#   content here, a link to /proc/self/cwd, was never judged).
+def _escaping_link(root: Path, kept=()) -> str:
     if os.path.islink(root):
         return f"the place itself came back as a link (to {os.readlink(root)})"
     if not os.path.isdir(root):
@@ -545,15 +636,19 @@ def _escaping_link(root: Path) -> str:
                 continue
             rel = p.relative_to(root)
             target = os.readlink(p)
-            if os.path.isabs(target) or _resolve(root, list(rel.parts[:-1]), target, 0) is None:
+            if os.path.isabs(target) or \
+                    _resolve(root, list(rel.parts[:-1]), target, 0, kept) is None:
                 return f"{rel} is a link that leads out of the place ({target})"
     return ""
 
 
 # Returns: The parts (from ``root``) that ``target`` resolves to from folder ``at`` (parts
 #   from ``root``), the links in ``root`` on the way followed; None when it leaves ``root``
-#   on the way, goes through an absolute link, or through too many links.
-def _resolve(root: Path, at: list[str], target: str, depth: int) -> list[str] | None:
+#   on the way, goes through an absolute link, through too many links, or into one of the
+#   ``kept`` places (relative paths from ``root``).
+def _resolve(root: Path, at: list[str], target: str, depth: int, kept=()
+             ) -> list[str] | None:
+    held = [h for h in (Path(os.path.normpath(k)).parts for k in kept) if h]
     if depth > 40:
         return None
     parts = list(at)
@@ -566,12 +661,14 @@ def _resolve(root: Path, at: list[str], target: str, depth: int) -> list[str] | 
             parts.pop()
             continue
         parts.append(c)
+        if any(tuple(parts[:len(h)]) == h for h in held):
+            return None
         p = root.joinpath(*parts)
         if os.path.islink(p):
             t = os.readlink(p)
             if os.path.isabs(t):
                 return None
-            parts = _resolve(root, parts[:-1], t, depth + 1)
+            parts = _resolve(root, parts[:-1], t, depth + 1, kept)
             if parts is None:
                 return None
     return parts
@@ -600,6 +697,9 @@ class _Plan:
     mounts: list[tuple[str, ...]]
     back: list[tuple[str, Path]]       # (copy there, place here) brought back after the run
     forwards: list[tuple[str, str]]    # (socket there, socket here)
+    # Per ``back`` index: the places in it the jail binds read-only over it (it could not
+    # change them: not brought back).
+    covered: dict[int, list[str]] = field(default_factory=dict)
 
 
 # Returns: The jail's mounts with every source here replaced by its copy there: the
@@ -651,6 +751,11 @@ def _map_mounts(m: Machine, launch: Launch, run_dir: str) -> _Plan:
             with _without_keys(src, launch.keys) as sent:
                 m._ship(sent, tree_digest(sent), there)
             if op == "--bind":
+                under = sorted(os.path.relpath(g[1], src) for g in launch.spec.mounts
+                               if g[0] == "--ro-bind" and len(g) == 3
+                               and src in Path(g[1]).parents)
+                if under:
+                    plan.covered[len(plan.back)] = under
                 plan.back.append((there, src))
         else:
             # A pinned tree (an installation, an adapter, an upstream copy): never one that
@@ -1065,7 +1170,11 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
         return ""
     with tempfile.TemporaryDirectory(prefix="hx-back-", dir=spool_dir()) as d:
         try:
-            m.fetch(paths, Path(d))
+            covered = getattr(plan, "covered", None) or {}
+            if covered:
+                m.fetch(paths, Path(d), covered)
+            else:
+                m.fetch(paths, Path(d))
         except RemoteRefused as exc:
             return str(exc)
         try:
@@ -1079,7 +1188,7 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
 
                         launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
                     _unscrub(got, here, launch.keys)
-                    mirror(got, here)
+                    mirror(got, here, tuple(covered.get(i, ())))
             if record and launch.guard and launch.guard.get("record"):
                 got = Path(d) / str(len(plan.back))
                 if got.is_file():

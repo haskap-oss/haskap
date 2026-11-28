@@ -1,0 +1,34 @@
+# adapters/_shared/machines/setup_ssh.yml
+# Purpose: The Ansible playbook that sets an existing machine up for Haskap without Incus: it
+#   runs prepare_ssh.sh (beside it) on the machine as root, which installs bubblewrap and what a
+#   step's sandbox needs, makes the unprivileged user steps run as, lets the person's SSH keys
+#   log in as it and keeps its systemd manager running. Nothing else is changed there.
+# Used by: harness/machines/ssh_machine.py, which runs the pinned ansible-playbook with this
+#   file (harness.machines.setup.run_with: a one-host inventory, Haskap's SSH options, its
+#   pinned host keys, the person's own SSH agent) and these variables in a file (-e @vars.json):
+#   haskap_script (this folder's prepare_ssh.sh), haskap_steps_user, haskap_keys (the person's
+#   public keys, base64).
+# The script module needs no Python on the machine; gathering facts is off for the same reason.
+# Becoming root is the machine's own sudo for that user (with its password when it asks:
+# `harness machines add --without-incus --ask-sudo-password` in a terminal).
+
+- name: Set up a machine without Incus for Haskap
+  hosts: all
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Log in and become root
+      ansible.builtin.raw: "true"
+      changed_when: false
+
+    - name: Install bubblewrap and make the user steps run as
+      ansible.builtin.script:
+        cmd: >-
+          {{ haskap_script | quote }}
+          {{ haskap_steps_user | quote }}
+          {{ haskap_keys | quote }}
+      register: haskap_prepared
+
+    - name: Say it is ready
+      ansible.builtin.debug:
+        msg: "{{ haskap_prepared.stdout_lines | last }}"

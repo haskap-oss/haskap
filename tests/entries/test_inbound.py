@@ -39,6 +39,27 @@ def test_only_connected_accounts_webhooks_are_listened_for(monkeypatch):
                                     ("127.0.0.1", 3978, "hermes-teams")]
 
 
+def test_where_webhooks_cannot_be_carried_in_it_says_so_for_each_connected_account(
+        monkeypatch):
+    from harness.entries import accounts
+
+    m = registry.get("hermes-agent").manifest
+    monkeypatch.setattr(accounts, "connected", lambda a: a in {"hermes-line", "hermes-sms"})
+    monkeypatch.setattr(accounts, "env_for", lambda m: {})
+    # Linux on this computer carries them: nothing to say.
+    assert inbound.unavailable(m, "linux", False) == []
+    mac = inbound.unavailable(m, "darwin", False)
+    assert len(mac) == 2 and all("not carried in on a Mac" in w and "loosen" in w for w in mac)
+    assert "hermes-line" in mac[0] and "hermes-sms" in mac[1] and "run it on Linux" in mac[0]
+    assert all("on Windows" in w for w in inbound.unavailable(m, "win32", False))
+    # A jail on a machine (the Mac's Linux VM too): not carried either.
+    assert all("on a machine" in w for w in inbound.unavailable(m, "linux", True))
+    # No account connected, or an entry with no inbound servers: nothing to say.
+    monkeypatch.setattr(accounts, "connected", lambda a: False)
+    assert inbound.unavailable(m, "darwin", False) == []
+    assert inbound.unavailable(registry.get("gitleaks").manifest, "darwin", False) == []
+
+
 def test_a_manifest_names_unprivileged_ports_by_their_variables():
     from pydantic import ValidationError
 

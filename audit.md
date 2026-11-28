@@ -343,12 +343,23 @@ the first two for orchestrators). Upstreams support many more.
       names, else as npm resolves it, through the way out: npm's registry and the git host,
       network.input_hosts, recorded), each named before Haskap's own plugin and checked as it
       loads, every file again; hosted, by each session's start step; tested jailed (standalone
-      and in Bernstein's worktrees: an npm one and a pinned github one). Left: a hosted
-      session's plugins and packages on a machine (named: what a machine run brings back may
-      hold no link to an absolute path) (S); the packages' folders are the run's to write, not
-      read-only (installed in the jail through its way out; each load checked again instead);
-      AI-Scientist-v3's hosted sessions' packages: not applicable (it has no working copy, workspace: none, and its agents work in the study folders it makes, which name no packages; its runner now passes Hosted.hosts and its manifest has network.input_hosts, as Bernstein's, should one); a package by ssh, git:// or http (named); BUN_INSPECT_PRELOAD is Bun's undocumented
-      variable, pinned by the jailed test (S).
+      and in Bernstein's worktrees: an npm one and a pinned github one). On a machine too (2026-11-28): what a machine run brings back leaves out
+      each place the jail binds read-only over one it writes (remote._map_mounts "covered":
+      the jail could not change it), so the configuration folder's links to /proc/self/cwd
+      are not brought back, and an absolute link in what does come back is still refused;
+      tested in pieces (not on a real machine). A package named by ssh or git:// on github.com,
+      gitlab.com or bitbucket.org is installed from its https form (project_config.https_of_git;
+      npm and pi fall back to the same), pi's git packages too. Left: the packages' folders are
+      the run's to write, not read-only (installed in the jail through its way out; a bind
+      cannot be added inside the started jail and a chmod is the run's own to undo, so each
+      load is checked again instead); AI-Scientist-v3's hosted sessions' packages: not
+      applicable (it has no working copy, workspace: none, and its agents work in the study
+      folders it makes, which name no packages; its runner now passes Hosted.hosts and its
+      manifest has network.input_hosts, as Bernstein's, should one); a package by http, or by
+      ssh or git:// on another host (named: unauthenticated transports, and no host known to
+      serve https too); BUN_INSPECT_PRELOAD is Bun's undocumented variable, pinned by the
+      jailed test (the pinned compiled OpenCode has its own bunfig and BUN_OPTIONS off, so
+      bunfig preload and --preload do not reach it) (S).
 - [x] Gemini CLI and Qwen Code: a project's own MCP servers, each under its own name, one it
       starts through Haskap's checked server (its programs checked at exec), one by URL as
       given; Haskap's copy of the project's settings read in place of the file
@@ -404,18 +415,45 @@ the first two for orchestrators). Upstreams support many more.
       preToolUse rewrite to a refused command refused, Claude Code's PostToolUse hook run; its
       language server through the checked server, its answer the model's; a git marketplace's
       plugin pinned and its skill, hook, MCP and language servers run through Haskap). Hosted
-      Copilot CLI too (Bernstein, Ralph): each session's own folder's servers, with the task's
-      `copilot: --trust-folder` line, by --additional-mcp-config, read as it starts, and its
-      hooks and repository settings in a Copilot home of the session's own (made by the
-      session's start step: Haskap's settings with the folder's hooks, each line by the checked
-      shell, and its how-it-works settings; every other entry a link to the shared, read-only
-      one; Copilot CLI reads them as the session starts and not again, checked); tested jailed
-      in Bernstein's worktrees. Left: a hosted session's plugins (a marketplace is fetched
-      outside the jail; the orchestrator's jail reaches none) and language servers (no file can
-      be bound over another inside the orchestrator's jail: lsp tool off), named (M); a hosted
-      session's own home can be changed by another session's agent in the instant before
-      Copilot CLI reads it (all one user in the orchestrator's jail) (S); a plugin's copy is
-      read-only, where upstream's install folder is writable (its data folder is writable) (S). Its terminal in Gas City too: its folders trusted by Copilot CLI
+      Copilot CLI too (Bernstein, Ralph, Spec Kit): each session's own folder's
+      servers, with the task's `copilot: --trust-folder` line, by --additional-mcp-config, read
+      as it starts, and its hooks and repository settings in a Copilot home of the session's
+      own (Haskap's settings with the folder's hooks, each line by the checked shell, and its
+      how-it-works settings; every other entry a link to the shared, read-only one, and what
+      Copilot CLI writes there, its session state, logs, session store, settings lock and
+      plugins' data folder, a link to a folder of the session's own; Copilot CLI reads them as
+      the session starts and not again, checked). The home is read by the session's start step
+      and written by Haskap outside the jail, into a folder the jail sees read-only (the
+      orchestrator's offered_skills, sealed; the request over the skill service's socket:
+      harness.entries.copilot_sessions), so no other session's agent can change it before
+      Copilot CLI reads it (done 2026-11-28; was: written by the start step in the jail, where
+      every program is the same user). Its plugins too: each marketplace and plugin repository
+      the working copy's settings name pinned and fetched before the orchestrator starts, as
+      the entry pins them (copilot plugins.prefetch, outside the jail; a copy of each tree in
+      the run's scratch, sealed); a session's folder's plugins found there (or in a directory
+      marketplace in the folder) as it starts, sent to the same service, which makes each copy
+      in a folder of Haskap's own, rewrites it there as the entry does (hooks by the checked
+      shell, MCP and language servers and agents' mcp-servers by the checked server) and only
+      then puts it where the jail reads it, given by --plugin-dir; one of a marketplace the
+      working copy did not name as the run started, named (done 2026-11-28). On a machine,
+      which Haskap cannot write into, neither the session's home nor its plugins are given,
+      named. A plugin (entry or hosted) reached through a link, or naming a file of it through
+      one, is not given: Haskap reads plugins outside the jail, and a link would reach the
+      person's own files (fixed 2026-11-28). Tested jailed in Bernstein's worktrees (the
+      folder's hooks; a git marketplace's plugin: its skill, hook and MCP server through
+      Haskap). Left: a hosted session's project language servers stay off (its lsp tool:
+      --excluded-tools=lsp), named: no file can be bound over another inside the orchestrator's
+      jail (every program there is in a Landlock domain, which may not mount), and the pinned
+      1.0.112 reads .github/lsp.json at that path alone, from the repository's root to its
+      folder, trusted or not (its native runtime names only it and the user's lsp-config.json;
+      no option or variable points it elsewhere: checked in its 1.0.112 binary, 2026-11-28),
+      so a project's raw file would be read; disabling its servers by name in Haskap's user
+      settings would not hold, as a session can add a server to the file between Haskap's
+      reading it and Copilot CLI's (M). A plugin's copy is read-only, where upstream's install
+      folder is writable (its data folder, plugin-data, is writable): a writable copy would let
+      a session change a file of it that starts programs before Copilot CLI next reads it, and
+      the pinned binary reloads language server configuration from disk (/lsp reload, its file
+      watcher), so every load could not be kept checked (S). Its terminal in Gas City too: its folders trusted by Copilot CLI
       itself, so what they would load stays covered there and the premade worktrees' checkout
       skips it (skip-worktree); the rig's one commit's files of it read on Haskap's side
       (sealed) and each terminal session in a worktree folder given them by Haskap's
@@ -447,9 +485,17 @@ the first two for orchestrators). Upstreams support many more.
       way out reaches npm's registry and the git hosts the working copy's packages name (443,
       recorded), and each session's start step installs its own folder's (npm by the pinned npm,
       git cloned over https, scripts off), each given by -e, a package with no pi resources
-      loading nothing as its settings would; tested jailed in Bernstein's worktrees. Left: a
-      hosted session's package entry with filters (pi's -e takes a package whole, and a
-      session's own settings file would be the run's to write: named) (S); AI-Scientist-v3's: not applicable (no working copy, workspace: none; its runner passes Hosted.hosts, its manifest network.input_hosts, as Bernstein's).
+      loading nothing as its settings would; tested jailed in Bernstein's worktrees. A hosted session's package entry with
+      filters is given file by file, exactly the files its filters leave (-e for each
+      extension, --skill, --prompt-template, --theme), computed by Haskap with pi's own
+      matching rules (injail/pi_filter.py, from pi's package-manager.ts: include, !exclude,
+      +force-include, -force-exclude, autoload false, a package's manifest and folders, minimatch's
+      * ? ** with no dot matching, checked against minimatch; tested on package folders, include,
+      exclude, force, autoload false, manifest); pi takes no path for a settings
+      file and a hosted session's agent folder is shared, so no settings file is given. Left,
+      named: a filter with brace, bracket or extglob patterns, a manifest glob entry, or an
+      ignore file (.gitignore, .ignore, .fdignore) in a folder pi would read it from (S);
+      AI-Scientist-v3's: not applicable (no working copy, workspace: none; its runner passes Hosted.hosts, its manifest network.input_hosts, as Bernstein's).
 - [x] Every skill pack offered to every hosted agent that reads skills: all 45 packs list Claude Code, Codex and OpenCode.
 
 ## 2. Entries with features cut silently

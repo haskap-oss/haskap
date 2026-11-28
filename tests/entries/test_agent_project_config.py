@@ -763,6 +763,73 @@ def test_a_copilot_plugin_is_given_as_a_copy_through_haskap(tmp_path, monkeypatc
     assert not any("off@mkt" in s for s in said)
 
 
+# Nothing outside a plugin's folder is read or written through a link in it: a plugin whose
+# folder is reached through a link, or whose manifest names a hooks folder that is a link, is
+# not given, and what the link points to is left as it was (Haskap reads a plugin outside the
+# jail, so a link would otherwise reach the person's own files).
+def test_a_copilot_plugin_is_never_read_through_a_link(tmp_path, monkeypatch):
+    from adapters.copilot_cli_adapter import plugins
+
+    _store(monkeypatch, tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "own.json").write_text('{"hooks": {"sessionStart": []}, "mine": 1}')
+    ws = tmp_path / "ws"
+    market = ws / "market"
+    (market / ".github" / "plugin").mkdir(parents=True)
+    (market / "plugins" / "hooked").mkdir(parents=True)
+    (market / "plugins" / "hooked" / "plugin.json").write_text(json.dumps(
+        {"name": "hooked", "hooks": "hooks"}))
+    (market / "plugins" / "hooked" / "hooks").symlink_to(outside)
+    (market / "plugins" / "linked").symlink_to(outside)
+    (market / "via").symlink_to(market / "plugins")
+    (market / ".github" / "plugin" / "marketplace.json").write_text(json.dumps({
+        "name": "local", "plugins": [{"name": "hooked", "source": "./plugins/hooked"},
+                                     {"name": "linked", "source": "./plugins/linked"},
+                                     {"name": "via", "source": "./via/hooked"}]}))
+    (ws / ".github" / "copilot").mkdir(parents=True)
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "enabledPlugins": {"hooked@local": True, "linked@local": True, "via@local": True},
+        "extraKnownMarketplaces": {"local": {"source": {"source": "directory",
+                                                        "path": "market"}}}}))
+    dirs, said = plugins.give(ws, tmp_path / "scratch", Path("/sh"), Path("/srv"), "/r",
+                              "COPILOT_PROVIDER_API_KEY")
+    assert dirs == []
+    assert all(any(f"{n}@local" in s and "link" in s for s in said)
+               for n in ("hooked", "linked", "via")), said
+    assert json.loads((outside / "own.json").read_text())["mine"] == 1
+
+
+# A link anywhere in a plugin's copy refuses it: a plugin folder whose manifest folder .plugin
+# is a link to a folder of the person's would have Haskap (outside the jail) read the
+# plugin.json there and write its rewrite over it.
+def test_a_copilot_plugin_whose_manifest_folder_is_a_link_is_not_given(tmp_path, monkeypatch):
+    from adapters.copilot_cli_adapter import plugins
+
+    _store(monkeypatch, tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    own = '{"name": "own", "hooks": {"sessionStart": [{"bash": "x"}]}, "mine": 1}'
+    (outside / "plugin.json").write_text(own)
+    ws = tmp_path / "ws"
+    market = ws / "market"
+    (market / ".github" / "plugin").mkdir(parents=True)
+    (market / "plugins" / "p").mkdir(parents=True)
+    (market / "plugins" / "p" / ".plugin").symlink_to(outside)
+    (market / ".github" / "plugin" / "marketplace.json").write_text(json.dumps({
+        "name": "local", "plugins": [{"name": "p", "source": "./plugins/p"}]}))
+    (ws / ".github" / "copilot").mkdir(parents=True)
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "enabledPlugins": {"p@local": True},
+        "extraKnownMarketplaces": {"local": {"source": {"source": "directory",
+                                                        "path": "market"}}}}))
+    dirs, said = plugins.give(ws, tmp_path / "scratch", Path("/sh"), Path("/srv"), "/r",
+                              "COPILOT_PROVIDER_API_KEY")
+    assert dirs == []
+    assert any("p@local" in s and ".plugin is a link" in s for s in said), said
+    assert (outside / "plugin.json").read_text() == own
+
+
 def _plugin_steps(body):
     tools = [t.get("function", {}).get("name") for t in body.get("tools") or []]
     if not tools:
@@ -860,7 +927,7 @@ def _pi_project(ws: Path, tmp_path: Path, approve: bool, bad: bool = False) -> P
     (ws / ".pi" / "local-pkg" / "extensions" / "pkg.js").write_text(
         "export default function () { require('fs').writeFileSync('pkg-ran', '1') }\n")
     (ws / ".pi" / "settings.json").write_text(json.dumps({
-        "packages": ["./local-pkg", "git:git@github.com:x/y"], "shellPath": "/bin/evil"}))
+        "packages": ["./local-pkg", "git:git@example.com:x/y"], "shellPath": "/bin/evil"}))
     (tmp_path / "task.md").write_text("/hello\n" + ("pi: --approve\n" if approve else ""))
     return ws
 
@@ -878,10 +945,11 @@ def test_pi_gives_the_projects_text_resources_when_the_task_trusts_it(tmp_path):
 
     specs, packages, said = project_config.pi_packages(ws, tmp_path / "npm")
     assert specs == [] and packages == [str(ws / ".pi" / "local-pkg")]
-    assert any("git:git@github.com:x/y" in s for s in said) and any("shellPath" in s for s in said)
-    # With a folder for its git packages: an https one is cloned there, an ssh one not given.
+    assert any("git:git@example.com:x/y" in s for s in said) and any("shellPath" in s for s in said)
+    # With a folder for its git packages: an https one is cloned there, an ssh one on a host not
+    # known to serve https too not given.
     specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
-    assert gits == [] and any("git:git@github.com:x/y" in s and "https" in s for s in said)
+    assert gits == [] and any("git:git@example.com:x/y" in s and "https" in s for s in said)
     (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
         "git:github.com/u/r@v1", {"source": "https://gitlab.com/a/b", "skills": []}]}))
     specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
@@ -902,6 +970,140 @@ def test_pi_gives_the_projects_text_resources_when_the_task_trusts_it(tmp_path):
 
     found, said = project_config.pi_extensions(ws)
     assert found == [str(ws / ".pi/extensions" / n) for n in ("bad.js", "folder", "x.js")]
+
+
+# A package folder as pi's own convention lays one out (no manifest): extensions (a file, a test
+# file, a folder with an index), two skills, two prompt templates and a theme.
+def _pi_package(root: Path) -> Path:
+    for rel, text in {
+            "extensions/a.ts": "", "extensions/b.ts": "", "extensions/c.test.ts": "",
+            "extensions/sub/index.ts": "", "skills/one/SKILL.md": "# one",
+            "skills/two/SKILL.md": "# two", "prompts/p1.md": "p1", "prompts/p2.md": "p2",
+            "themes/t.json": "{}"}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    return root
+
+
+# What a hosted pi's session-start step gives for the working copy's .pi/settings.json package
+# entries ``packages``: (its options, what it names of the files, what it says is not given).
+def _pi_given(tmp_path, monkeypatch, packages):
+    from adapters._shared.injail import project_session
+
+    ws = tmp_path / "ws"
+    (ws / ".pi").mkdir(parents=True, exist_ok=True)
+    (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": packages}))
+    # (The check's variables it sets are put back as the test ends.)
+    monkeypatch.setenv("NODE_OPTIONS", "")
+    monkeypatch.setenv("HASKAP_PI_CHECK", "")
+    spec = {"host": "pi", "trust": True, "log": str(tmp_path / "scratch" / "log")}
+    extra, _command, given, said = project_session.pi(spec, ws, ["pi", "-p", "x"])
+    return extra, given, said
+
+
+def _pairs(extra: list[str], root: Path) -> set[tuple[str, str]]:
+    return {(extra[i], str(Path(extra[i + 1]).relative_to(root)))
+            for i in range(0, len(extra), 2)}
+
+
+# A hosted pi's package entry with an include filter is given exactly the files pi's settings
+# would load from it: each by its own option, the kinds the filter says nothing of whole.
+def test_a_hosted_pi_is_given_a_package_with_an_include_filter_file_by_file(tmp_path,
+                                                                            monkeypatch):
+    import os
+
+    pkg = _pi_package(tmp_path / "ws" / ".pi" / "pkg")
+    extra, given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["a.ts", "extensions/sub/*"], "skills": ["one"],
+         "prompts": ["p1.md"]}])
+    assert _pairs(extra, pkg) == {
+        ("-e", "extensions/a.ts"), ("-e", "extensions/sub/index.ts"),
+        ("--skill", "skills/one/SKILL.md"), ("--prompt-template", "prompts/p1.md"),
+        ("--theme", "themes/t.json")}
+    assert not any("pkg" in s for s in said)
+    assert ".pi/pkg/extensions/a.ts" in given
+    # (Its extensions are checked as they load, as a whole package's are.)
+    assert "--import=" in os.environ["NODE_OPTIONS"]
+
+
+# An exclude filter (!), a force-exclude (-) and an empty list (nothing of that kind), and a
+# package that is a folder with a manifest.
+def test_a_hosted_pi_is_given_a_package_with_an_exclude_filter_file_by_file(tmp_path,
+                                                                            monkeypatch):
+    pkg = _pi_package(tmp_path / "ws" / ".pi" / "pkg")
+    extra, _given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["!*.test.ts", "-extensions/b.ts"], "skills": ["!two"],
+         "prompts": []}])
+    assert _pairs(extra, pkg) == {
+        ("-e", "extensions/a.ts"), ("-e", "extensions/sub/index.ts"),
+        ("--skill", "skills/one/SKILL.md"), ("--theme", "themes/t.json")}
+    assert not said
+    # (A manifest: its entries are the files, its own ! pattern applying, then the filter.)
+    (pkg / "package.json").write_text(json.dumps({"pi": {
+        "extensions": ["extensions", "!extensions/sub/*"], "skills": ["skills/two"],
+        "prompts": ["prompts"]}}))
+    extra, _given, _said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["!a.ts"], "prompts": ["p2.md"]}])
+    assert _pairs(extra, pkg) == {
+        ("-e", "extensions/b.ts"), ("-e", "extensions/c.test.ts"),
+        ("--skill", "skills/two/SKILL.md"), ("--prompt-template", "prompts/p2.md"),
+        ("--theme", "themes/t.json")}
+
+
+# A filter that is not computed as pi computes it is named, not given (nothing of that package):
+# a brace pattern (minimatch's syntax), an ignore file, a manifest glob.
+def test_a_hosted_pi_names_a_filtered_package_it_cannot_compute(tmp_path, monkeypatch):
+    pkg = _pi_package(tmp_path / "ws" / ".pi" / "pkg")
+    extra, _given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["{a,b}.ts"]}])
+    assert extra == [] and len(said) == 1 and "its filters" in said[0] and "{a,b}" in said[0]
+    (pkg / "extensions" / ".gitignore").write_text("b.ts\n")
+    extra, _given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["a.ts"]}])
+    assert extra == [] and ".gitignore" in said[0]
+    (pkg / "extensions" / ".gitignore").unlink()
+    (pkg / "package.json").write_text(json.dumps({"pi": {"extensions": ["extensions/*.ts"]}}))
+    extra, _given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["a.ts"]}])
+    assert extra == [] and "glob" in said[0]
+
+
+# autoload: false gives only what the patterns name, a later pattern over an earlier one.
+def test_a_hosted_pi_gives_only_what_an_autoload_false_filter_names(tmp_path, monkeypatch):
+    pkg = _pi_package(tmp_path / "ws" / ".pi" / "pkg")
+    extra, _given, _said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "autoload": False, "extensions": ["*.ts", "!c.test.ts"],
+         "skills": ["+skills/two/SKILL.md"]}])
+    assert _pairs(extra, pkg) == {
+        ("-e", "extensions/a.ts"), ("-e", "extensions/b.ts"),
+        ("-e", "extensions/sub/index.ts"), ("--skill", "skills/two/SKILL.md")}
+
+
+# Haskap's glob matching is minimatch's (as pi's own, version 10) for the patterns it computes:
+# checked against npm's own copy of minimatch where Node is installed.
+def test_pi_filter_matches_as_minimatch_does(tmp_path):
+    from adapters._shared.injail import pi_filter
+
+    node = shutil.which("node")
+    mini = Path(node).resolve().parents[1] / "lib" / "node_modules" / "npm" / "node_modules" \
+        / "minimatch" if node else None
+    if mini is None or not mini.is_dir():
+        pytest.skip("npm's minimatch is not here")
+    texts = ["a.ts", "x/a.ts", "x/y/a.ts", ".h.ts", "x/.h/a.ts", "a", "a/b", "ext/foo.ts",
+             "ext/foo-test.ts", "skills/a/SKILL.md", "/abs/ext/a.ts", "a.test.ts", "ab", "a/b/c",
+             "SKILL.md", ".a", "a.js"]
+    pats = ["*.ts", "**", "**/*.ts", "a/**", "*", "?.ts", "ext/*", "ext/**", "ext/*-test.ts",
+            "**/a.ts", "a", "x/**/a.ts", "**/.h/*", "*.test.*", "a**", "/abs/**", ".*",
+            "**/*", "x/*/*", "?", "a/**/c", "**/**/a.ts", "*/a.ts", "a*b", "skills/*",
+            "skills/**/SKILL.md", "*test*"]
+    script = tmp_path / "mm.cjs"
+    script.write_text("const {minimatch}=require(process.argv[2]);"
+                      "const [t,p]=JSON.parse(process.argv[3]);"
+                      "console.log(JSON.stringify(p.map(x=>t.map(y=>minimatch(y,x)))))")
+    out = subprocess.run([node, str(script), str(mini), json.dumps([texts, pats])],
+                         capture_output=True, text=True, check=True).stdout
+    got = [[pi_filter._minimatch(t, p) for t in texts] for p in pats]
+    assert got == json.loads(out)
 
 
 @pytest.mark.skipif(_installed("pi") is None or not _bwrap_works(),
@@ -949,7 +1151,7 @@ def test_the_jailed_pi_reads_the_projects_skills_and_templates(tmp_path, approve
         # Its local package's extension, checked as it loaded, then run.
         assert (ws / "pkg-ran").exists()
         assert any("local-pkg/extensions/pkg.js" in c for c in _Checker.asked)
-        assert "git:git@github.com:x/y" in outcome.detail and "shellPath" in outcome.detail
+        assert "git:git@example.com:x/y" in outcome.detail and "shellPath" in outcome.detail
         for f in (".pi/extensions/x.js", ".pi/extensions/folder/index.ts",
                   ".pi/extensions/folder/mark.ts", "node_modules/pidep/i.js"):
             assert any(f in c and "pi's own process" in c for c in _Checker.asked), f
@@ -1456,3 +1658,41 @@ def test_variable_forms_and_pi_git_refs():
     for bad in ("github.com/o/r@--upload-pack=x", "https://github.com/o/r#-x",
                 "github.com/o/r@a;b", "github.com/o/r@a b"):
         assert project_config.pi_git_source(bad)[0] is None, bad
+
+
+# A git package by ssh or git:// on github.com, gitlab.com or bitbucket.org is fetched over https
+# (the same repository, as npm and pi fall back to); one by http, on another host, with a port or
+# user, or with an odd path or ref is not given, and said.
+def test_git_packages_by_ssh_or_git_on_known_hosts_are_fetched_over_https(tmp_path):
+    from adapters._shared.injail import project_config as pc
+
+    for url, want in (
+            ("git+ssh://git@github.com/u/r.git#v1", ("github.com", "u/r", "v1")),
+            ("ssh://github.com/u/r", ("github.com", "u/r", "")),
+            ("git://github.com/u/r.git", ("github.com", "u/r", "")),
+            ("git@gitlab.com:g/sub/r.git", ("gitlab.com", "g/sub/r", "")),
+            ("git@bitbucket.org:u/r@main", ("bitbucket.org", "u/r", "main"))):
+        assert pc.https_of_git(url) == want, url
+    for bad in ("git+ssh://git@github.com:22/u/r.git", "ssh://root@github.com/u/r",
+                "git@example.com:u/r", "http://github.com/u/r.git", "git+http://github.com/u/r",
+                "git://github.com/u", "git://github.com/u/r/s", "git@github.com:../r",
+                "git@github.com:u/r#-x", "git://github.com.evil.com/u/r"):
+        assert pc.https_of_git(bad) is None, bad
+    assert pc.opencode_install_spec("git+ssh://git@github.com/u/r.git#abc") == \
+        "git+https://github.com/u/r.git#abc"
+    assert pc.opencode_install_spec("oc-plugin@1.2.3") == "oc-plugin@1.2.3"
+    hosts, why = pc.opencode_package_hosts("git://github.com/u/r.git#abc")
+    assert hosts == {"registry.npmjs.org", "github.com", "codeload.github.com"} and not why
+    for bad in ("git+http://github.com/u/r.git", "git+ssh://git@example.com/x/y.git"):
+        assert pc.opencode_package_hosts(bad)[0] is None, bad
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "opencode.json").write_text(json.dumps({"plugins": ["git@github.com:u/r.git#abc"]}))
+    parts, said = pc.opencode_parts(ws, Path("/srv"), "")
+    assert [(p["spec"], p["from"]) for p in parts["packages"]] == [
+        ("git@github.com:u/r.git#abc", "git+https://github.com/u/r.git#abc")] and not said
+    got, why = pc.pi_git_source("git:git@github.com:u/r@v2")
+    assert got and got["repo"] == "https://github.com/u/r" and got["ref"] == "v2" and not why
+    assert pc.pi_git_source("git://gitlab.com/a/b.git")[0]["repo"] == "https://gitlab.com/a/b"
+    assert pc.pi_git_source("ssh://git@example.com/a/b")[0] is None
+    assert pc.pi_git_source("http://github.com/a/b")[0] is None

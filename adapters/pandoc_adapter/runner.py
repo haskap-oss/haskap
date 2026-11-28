@@ -252,6 +252,63 @@ def environment(ctx) -> dict[str, str]:
     return env
 
 
+# The languages TinyTeX itself holds hyphenation patterns for (English, as "en" or "english";
+# French): the only ones a Mac's TeX has, as Haskap configures the others (install.builds)
+# on Linux alone.
+TINYTEX_LANGS = frozenset({"en", "english", "usenglish", "american", "british", "fr",
+                           "french", "francais", "acadian", "canadien"})
+# Cyrillic and Greek letters, the scripts whose pdflatex fonts are the Type 1 ones (cm-super,
+# cbfonts) Haskap adds on Linux alone.
+NON_LATIN = re.compile("[\u0370-\u03ff\u1f00-\u1fff\u0400-\u052f]")
+LANG_LINE = re.compile(r"^\s*(?:lang|mainlang|babel-lang)\s*:\s*[\"']?([A-Za-z-]+)",
+                       re.MULTILINE)
+
+
+# Returns: The languages a document names: the task's pandoc: options (-V/-M lang=xx,
+#   --variable, --metadata) and its files' YAML lang: lines, lower-cased, region and script
+#   left off.
+def document_langs(options: list[str], texts: list[str]) -> set[str]:
+    found: set[str] = set()
+    flags = ("-V", "-M", "--variable", "--metadata")
+    for i, a in enumerate(options):
+        value = ""
+        if a in flags and i + 1 < len(options):
+            value = options[i + 1]
+        elif a.split("=", 1)[0] in flags and "=" in a:
+            value = a.split("=", 1)[1]
+        key, _, v = value.partition("=")
+        if key in ("lang", "mainlang", "babel-lang") and v:
+            found.add(v)
+    for t in texts:
+        found.update(m.group(1) for m in LANG_LINE.finditer(t[:65536]))
+    return {f.lower().split("-")[0] for f in found if f}
+
+
+# Returns: What a Mac's TeX cannot do for this PDF, in a sentence ("" when nothing applies):
+#   its TinyTeX is the project's own build, with hyphenation patterns for English and French
+#   only and no Type 1 fonts for Cyrillic and Greek, both of which Haskap's install adds and
+#   configures on Linux alone (a Mac gets no build of them), so a PDF through LaTeX of
+#   another language's text is not hyphenated, and its Cyrillic or Greek is not set in outline
+#   fonts there. A PDF through Typst is not affected.
+def mac_tex_note(platform: str, engine: str | None, options: list[str],
+                 texts: list[str]) -> str:
+    if not platform.startswith("darwin") or Path(engine or "").name == "typst":
+        return ""
+    others = sorted(d for d in document_langs(options, texts) if d not in TINYTEX_LANGS)
+    script = any(NON_LATIN.search(t) for t in texts)
+    if not others and not script:
+        return ""
+    parts = []
+    if others:
+        parts.append("hyphenation patterns exist only for English and French, so the "
+                     f"{', '.join(others)} text is not hyphenated")
+    if script:
+        parts.append("it has no Type 1 fonts for Cyrillic and Greek, which Haskap adds on "
+                     "Linux only")
+    return ("on a Mac the LaTeX PDF is made with TinyTeX's own build, where "
+            + "; ".join(parts) + " (a Typst PDF is not affected)")
+
+
 class _Runner:
 
     def prepare(self, ctx):
@@ -318,7 +375,28 @@ class _Runner:
         detail = f"pandoc wrote {document.path.name if document else 'its document'}"
         if count:
             detail += f" with {count} warning{'s' if count != 1 else ''} ({'; '.join(first)})"
-        return Outcome(status="completed", outputs=outputs, detail=detail + ".")
+        detail += "."
+        if document is not None and document.path.suffix.lower() == ".pdf":
+            detail += self._mac_note(ctx)
+        return Outcome(status="completed", outputs=outputs, detail=detail)
+
+    # Returns: " Note: ..." for what a Mac's TeX cannot do for this task's PDF (mac_tex_note).
+    def _mac_note(self, ctx) -> str:
+        from harness.entries import install
+
+        try:
+            task = read_task(ctx)
+            documents = ctx.inputs.get("documents")
+            root = Path(documents) if documents is not None else ctx.workspace
+            files = [] if task.get("url") and not task.get("file") \
+                else sources(root, task.get("file"))
+            texts = [f.read_text(encoding="utf-8", errors="replace")[:262144]
+                     for f in files[:50]]
+            why = mac_tex_note(install.platform_key(), pdf_engine(task["options"]),
+                               task["options"], texts)
+        except (OSError, ValueError):
+            return ""
+        return f" Note: {why}." if why else ""
 
 
 RUNNER = _Runner()

@@ -216,11 +216,13 @@ def fit(needs: dict, machine: dict) -> Fit:
     # The memory of its instance (its own and the instance's overhead), against Haskap's share
     # (the project's limit, and what its other instances use now), else the machine's.
     own = int(needs.get("memory_mb") or placement.DEFAULT_MEMORY_MB)
-    inst = own + (0 if local else placement.OVERHEAD_MB)
+    # (A machine reached by SSH alone runs a step in no instance.)
+    bare = local or machine.get("kind") == "ssh"
+    inst = own + (0 if bare else placement.OVERHEAD_MB)
     share = facts.get("share") if isinstance(facts.get("share"), dict) else {}
     used = facts.get("used") if isinstance(facts.get("used"), dict) else {}
     said = f"needs {gb(own)} of memory" + (f" ({gb(inst)} with its instance)"
-                                             if not local else "")
+                                             if not bare else "")
     limit, total = share.get("memory_mb"), facts.get("memory_mb")
     if limit and inst > int(limit):
         out.reasons.append(f"{said}; {label}'s limit for Haskap is {gb(limit)}")

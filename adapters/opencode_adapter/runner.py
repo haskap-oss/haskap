@@ -197,13 +197,6 @@ def config(ctx, skill_folder: Path | None = None, notes: Path | None = None) -> 
     }
 
 
-# Returns: Whether a hosted OpenCode's sessions are given their own folders' plugins (its
-#   configuration folder linking the folder each works in, /proc/self/cwd): on this computer;
-#   not on a machine, where what the run brings back may hold no link to an absolute path.
-def sessions_plugins(ctx) -> bool:
-    return getattr(ctx, "compute", "local") == "local"
-
-
 # Where Haskap keeps what of the project's own configuration was not given (its scratch).
 WITHHELD = "opencode-project-withheld.json"
 
@@ -462,13 +455,14 @@ class _Runner:
         shell = host_agents.write_checked_shell(ctx.scratch / "opencode-checked-shell")
         if ctx.inputs.get("hosted"):
             doc = project_config.opencode_merged(doc, {}, shell)
-            if ctx.inputs.get("project_session") and sessions_plugins(ctx):
+            if ctx.inputs.get("project_session"):
                 # Each session's own folder's plugins: this folder's plugin/ and plugins/ are
                 # links to the folder its process works in (/proc/self/cwd), so each session
                 # discovers its own folder's .opencode/plugin(s) as OpenCode discovers a
                 # configuration folder's, each checked as it loads (Haskap's preload, which the
                 # session-start step gives it); Haskap's own plugin is named by that step, after
-                # the folder's plugin folders, so that its hooks run last.
+                # the folder's plugin folders, so that its hooks run last. (On a machine the
+                # links are in a folder bound read-only there, which is not brought back.)
                 for name in ("plugin", "plugins"):
                     link = conf / name
                     if link.is_symlink() or link.exists():

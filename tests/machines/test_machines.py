@@ -15,6 +15,8 @@ import base64
 import hashlib
 import io
 import json
+import os
+import shutil
 import subprocess
 import tarfile
 from pathlib import Path
@@ -590,3 +592,30 @@ def test_an_image_made_before_prepare_changed_is_made_again(tmp_path, caplog):
     there = re.search(r"--no-install-recommends ([^&]*?)\s*&&", script.replace("\\\n", " "))
     assert there and there.group(1).split() == pkgs
     assert 'user.haskap.prepare="$PREPARE_PIN"' in script and "--reuse" in script
+
+
+# What an instance brings back is held to the same: a folder on the way to a place the jail
+# binds read-only that came back as a link is refused before anything is removed (removing
+# a/b through the link a -> a2 would follow it).
+def test_pulled_outputs_with_a_link_on_the_way_to_a_covered_place_are_refused(tmp_path):
+    src = tmp_path / "src"
+    (src / "a2" / "b").mkdir(parents=True)
+    (src / "a2" / "b" / "keep.txt").write_bytes(b"x")
+    os.symlink("a2", src / "a")
+    tar_path = tmp_path / "back.tar"
+    with tarfile.open(tar_path, "w") as tar:
+        tar.add(src, arcname="0")
+    prints = {"sha256": hashlib.sha256(tar_path.read_bytes()).hexdigest(),
+              "files": {"0/a2/b/keep.txt": hashlib.sha256(b"x").hexdigest()}}
+
+    class _T:
+        def run(self, *_a, **_k):
+            return subprocess.CompletedProcess([], 0, (json.dumps(prints) + "\n").encode(), b"")
+
+    m = placement.IncusMachine(_T(), root="/nowhere",
+                               pull=lambda _there, dest: shutil.copy(tar_path, dest))
+    into = tmp_path / "into"
+    into.mkdir()
+    with pytest.raises(remote.RemoteRefused, match="came back as a link"):
+        m.fetch(["/nowhere/a"], into, {0: ["a/b"]})
+    assert (into / "0" / "a2" / "b" / "keep.txt").exists()

@@ -966,3 +966,41 @@ def test_syft_live_lists_an_image_it_pulls_from_its_registry(tmp_path, monkeypat
     cdx = json.loads((out / syft.CYCLONEDX).read_text())
     assert {"musl", "busybox"} <= {c["name"] for c in cdx["components"]}
     assert "ghcr.io:443" in gate.reached()
+
+
+# On a Mac, pandoc's LaTeX is TinyTeX's own build: hyphenation patterns for English and French
+# only and no Type 1 fonts for Cyrillic and Greek (Haskap configures those on Linux only). A
+# PDF it makes of other text says so, in the outcome; nothing else does.
+def test_a_mac_pdf_of_other_languages_says_what_its_tex_lacks(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    note = pandoc.mac_tex_note
+    ru = "---\nlang: ru-RU\n---\n\nПривет\n"
+    assert pandoc.document_langs(["-V", "lang=de", "--metadata=lang:x"], [ru]) == {"de", "ru"}
+    words = note("darwin-arm64", None, [], [ru])
+    assert "only for English and French" in words and "ru text is not hyphenated" in words
+    assert "Type 1 fonts for Cyrillic and Greek" in words and "Typst" in words
+    # German with no Cyrillic: patterns only; Greek text with no lang: fonts only.
+    assert "Type 1" not in note("darwin-x64", "xelatex", ["-V", "lang=de"], ["x"])
+    only = note("darwin-x64", None, [], ["Γειά σου"])
+    assert "Type 1" in only and "hyphenat" not in only
+    # English and French, a Typst PDF, and Linux or Windows: nothing to say.
+    assert note("darwin-arm64", None, ["-V", "lang=fr-CA"], ["x"]) == ""
+    assert note("darwin-arm64", "/x/typst", [], [ru]) == ""
+    assert note("linux-x64", None, [], [ru]) == "" and note("windows-x64", None, [], [ru]) == ""
+    # Through the runner's outcome.
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.md").write_text(ru)
+    ctx = _ctx("pandoc", tmp_path, point="convert", task="to: pdf\n", workspace=ws)
+    out = tmp_path / "out"
+    out.mkdir()
+    document = SimpleNamespace(path=out / "converted" / "a.pdf")
+    monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    done = pandoc.RUNNER.interpret(ctx, 0, (document,), ())
+    assert done.status == "completed" and "Note: on a Mac the LaTeX PDF" in done.detail
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
+    assert "Note" not in pandoc.RUNNER.interpret(ctx, 0, (document,), ()).detail
+    docx = SimpleNamespace(path=out / "a.docx")
+    monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    assert "Note" not in pandoc.RUNNER.interpret(ctx, 0, (docx,), ()).detail

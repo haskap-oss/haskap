@@ -370,6 +370,9 @@ class _Runner:
                           # Its agents' wrappers (or relays) are read-only to it and to them.
                           sealed=tuple(dict.fromkeys((*(p for h in inside for p in h.sealed),
                                                       bin_dir))),
+                          # A hosted Copilot CLI's sealed session homes and plugin copies,
+                          # written by Haskap (host_agents.offered_skills).
+                          offered_skills=host_agents.offered_skills(inside),
                           # A Codex agent's login shell: Haskap's confined shell.
                           login_shell=next((h.login_shell for h in inside
                                             if h.login_shell is not None), None),
@@ -448,6 +451,7 @@ class _Runner:
                           rw=tuple(dict.fromkeys(rw)), hidden=tuple(hosted.hidden),
                           # Its agent's wrapper is read-only to it and to its sessions.
                           sealed=(*hosted.sealed, bin_dir),
+                          offered_skills=host_agents.offered_skills((hosted,)),
                           login_shell=hosted.login_shell, meter_bound=bound,
                           meter_grace_s=host_agents.METER_GRACE if bound else 0,
                           model_names=dict(hosted.model_names),

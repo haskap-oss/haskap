@@ -494,7 +494,10 @@ class _Runner:
             # Its agents' wrappers and the checked skills are read-only to it and to them.
             sealed=tuple(dict.fromkeys((*(p for h in inside for p in h.sealed), bin_dir,
                                         *((offered_dir,) if rendered else ())))),
-            offered_skills=offered_dir if rendered else None,
+            # (And a hosted Copilot CLI's sealed session homes and plugin copies, written there
+            # by Haskap: host_agents.offered_skills.)
+            offered_skills=host_agents.offered_skills(inside,
+                                                      offered_dir if rendered else None),
             login_shell=next((h.login_shell for h in inside if h.login_shell), None),
             agent_jails=jails, meter_bound=bound,
             model_names=names, gemini_client=any(h.gemini_client for h in hosted),

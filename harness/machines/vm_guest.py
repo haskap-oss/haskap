@@ -158,7 +158,7 @@ def _broker() -> int:
     sock = Path(conf["socket"])
     sock.parent.mkdir(parents=True, exist_ok=True)
     b = broker.Broker(sock, private_tmp=Path(conf["private_tmp"]),
-                      writable=[Path(w) for w in conf["writable"]]).start()
+                      writable=[Path(w) for w in conf["writable"]], dials_home=True).start()
     try:
         print("ready", flush=True)
         # Until the Mac's side closes the session.

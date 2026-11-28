@@ -3,11 +3,10 @@
 #   harness.ui.catalog_needs): Needs from you, an amber badge (the theme's warning tone) with a
 #   filled round "!" under the name of each card with a hard requirement ("Needs from you: a
 #   Example account" (a stand-in entry: tests/support/vendor_standin.py), "Needs from you: accept the Android SDK licence"), a quiet "✓ Steam account
-#   connected" once met, and in View workflow a "Needs from you before it can run" box right
-#   after the description, before the thin line, each unmet need with its action there (Sign in
-#   to Example presses its Setup's own Sign in; off, said why, before it is installed; Read and
-#   accept the licence takes the person to the licence's text) and what Haskap holds back until
-#   it is done; Optional, Hermes's bots as a "*" line in the theme's highlight colour (accent on
+#   connected" once met, and in View workflow its Setup's first group, Before it can run, in
+#   the same amber look while a need is unmet, each need once with its action there (installed,
+#   its own Sign in or Connect; before then off, said why; the licence's text and Accept) and
+#   what Haskap holds back until it is done, quiet once every need is met; Optional, Hermes's bots as a "*" line in the theme's highlight colour (accent on
 #   its soft tint) on its card and as View workflow's Optional row right after Risk, never a
 #   badge and not again under Accounts; no "Runs on" anywhere on the Catalog page or View
 #   workflow; and in the Games group the entries that need nothing first by stars, then those
@@ -202,31 +201,35 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
         assert got["line"] == "Optional: " + HERMES_LINE[0].lower() + HERMES_LINE[1:], got
         assert "*" in got["mark"] and got["color"] == got["accent"] and got["bg"] == got["soft"], got
         _sweep(page, "hermes-card", "[data-part=catalog-card][data-entry=hermes-agent]")
-        # The stand-in's View workflow: the box after the description, before the thin line; Sign in to
-        # Unity off until it is installed, said why; what Haskap holds back; no Needs or Runs on.
-        page.js("location.hash = '#catalog/example-vendor'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=example-vendor] [data-part=catalog-needs-box]'), 15000); return 1")
+        # The stand-in's View workflow: its needs in its Setup's first group, Before it can run, in
+        # the warning look, not again above its facts; Sign in to Example off until it is
+        # installed, said why; what Haskap holds back; no Needs or Runs on.
+        page.js("location.hash = '#catalog/example-vendor'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=example-vendor] [data-part=entry-setup-before]'), 15000); return 1")
         got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
-            const box = s.querySelector('[data-part=catalog-needs-box]'), b = box.querySelector('[data-part=catalog-need-action]');
-            return {order: [...s.querySelector('[data-part=catalog-entry]').children].map(x => x.dataset.part || x.className).slice(0, 4),
-                    head: box.querySelector('h4').textContent, bang: getComputedStyle(box.querySelector('h4'), '::before').content,
-                    rows: [...box.querySelectorAll('[data-part=catalog-need-row] > span:first-child')].map(x => x.textContent),
+            const box = s.querySelector('[data-part=entry-setup-before]'), b = box.querySelector('[data-part=catalog-need-action]');
+            const first = s.querySelector('[data-part=entry-setup] > details');
+            return {order: [...s.querySelector('[data-part=catalog-entry]').children].map(x => x.dataset.part || x.className).slice(0, 3),
+                    first: first.dataset.part, boxed: box.classList.contains('cat-needbox'),
+                    head: box.querySelector(':scope > summary > h5').textContent, bang: getComputedStyle(box.querySelector(':scope > summary > h5'), '::before').content,
+                    rows: [...box.querySelectorAll('[data-part=catalog-need-row] .es-grow > b')].map(x => x.textContent),
                     button: b.textContent, off: b.disabled, why: (box.querySelector('[data-part=catalog-need-why]') || {}).textContent,
                     until: box.querySelector('[data-part=catalog-needs-until]').textContent,
                     facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
                     runsOn: /Runs on/.test(s.innerText)}""")
-        assert got["order"] == ["entry-repo", "entry-summary", "catalog-needs-box", "cat-sep"], got
-        assert got["head"] == "Needs from you before it can run" and "!" in got["bang"], got
+        assert got["order"] == ["entry-repo", "entry-summary", "cat-sep"], got
+        assert got["first"] == "entry-setup-before" and got["boxed"], got
+        assert got["head"] == "Before it can run" and "!" in got["bang"], got
         assert got["rows"] == ["An Example account"] and got["button"] == "Sign in to Example", got
         assert got["off"] and got["why"] == "Install it first; then you can sign in here.", got
         assert got["until"] == "Haskap won't start a plan that uses Example Vendor until this is done.", got
         assert "Needs" not in got["facts"] and "Runs on" not in got["facts"] and not got["runsOn"], got
         _sweep(page, "standin-workflow")
-        # Android Skills': the box says the Android SDK's licence is needed, with no button of its
-        # own (its text and Accept are right below, in Setup).
+        # Android Skills': Before it can run has the Android SDK's licence, its text and Accept,
+        # and no other button for it.
         page.js("location.hash = '#catalog/android-skills'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=android-skills] [data-part=entry-setup-licence]'), 15000); return 1")
-        got = page.js("""const box = document.querySelector('[data-part=catalog-needs-box]');
+        got = page.js("""const box = document.querySelector('[data-part=entry-setup-before]');
             return {button: !!box.querySelector('[data-part=catalog-need-action]'),
-                    licence: !!document.querySelector('[data-part=entry-setup-licence]'),
+                    licence: !!box.querySelector('[data-part=entry-setup-licence]'),
                     until: box.querySelector('[data-part=catalog-needs-until]').textContent}""")
         assert got == {"button": False, "licence": True,
                        "until": ("Haskap won't install Android Skills until the Android SDK "
@@ -238,7 +241,8 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
             const l = s.querySelector('[data-part=catalog-optional-line]');
             const probe = document.createElement('i'); probe.style.color = 'color-mix(in srgb, var(--accent) 65%, var(--ink))'; s.append(probe);
             const accent = getComputedStyle(probe).color; probe.remove();
-            return {box: !!s.querySelector('[data-part=catalog-needs-box]'),
+            await until(() => s.querySelector('[data-part=entry-setup]'), 15000);
+            return {box: !!s.querySelector('[data-part=entry-setup-before]'),
                     facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
                     line: l.textContent, mark: getComputedStyle(l, '::before').content, color: getComputedStyle(l).color, accent,
                     go: !!l.querySelector('[data-part=catalog-optional-go]'),
@@ -276,37 +280,39 @@ def test_cards_and_view_workflow_say_what_they_need(journey, tmp_path, world):
         page.close()
 
 
-# The stand-in and Hermes installed (stand-ins), the stand-in not signed in: its box's Sign in to Example presses
-# its Setup's own Sign in (replaced in the page first, so nothing is signed in to) with focus
-# there; Hermes's Optional row's Connect one in Setup focuses its Setup's first bot's Connect;
-# Rowan's box, every need met, is quiet. For every built-in theme, light and dark, the words
-# of both looks read at 4.5:1 or more on what is behind them: the badge, its "!", the box's
-# heading, rows and line, the met chip and met row, and the optional line on Hermes's card and
-# in its View workflow.
+# The stand-in and Hermes installed (stand-ins), the stand-in not signed in: its Before it can
+# run has its own Sign in, once (replaced in the page first, so nothing is signed in to);
+# Hermes's Optional row's Connect one in Setup focuses its Setup's first bot's Connect;
+# Rowan's Before it can run, every need met, is quiet. For every built-in theme, light and
+# dark, the words of both looks read at 4.5:1 or more on what is behind them: the badge, its
+# "!", the group's heading, rows and line, the met chip and met row, and the optional line on
+# Hermes's card and in its View workflow.
 def test_the_box_signs_in_and_both_looks_read_in_every_theme(journey, tmp_path, world):
     world["installed"].update({"example-vendor", "hermes-agent"})
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog/example-vendor';"
-                " await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=example-vendor] [data-part=catalog-account] [data-part=entry-signin-button]'), 15000);"
+                " await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=example-vendor] [data-part=entry-setup-before] [data-part=catalog-account] [data-part=entry-signin-button]'), 15000);"
                 " window.signedIn = 0; document.querySelector('[data-part=catalog-account] [data-part=entry-signin-button]').onclick = () => { window.signedIn += 1; };"
                 " return 1")
-        got = page.js("""const b = document.querySelector('[data-part=catalog-needs-box] [data-part=catalog-need-action]');
-            const was = {text: b.textContent, off: b.disabled, why: !!document.querySelector('[data-part=catalog-need-why]')};
+        # Installed, its need is its own Sign in, in Before it can run, once: no second button.
+        got = page.js("""const box = document.querySelector('[data-part=entry-setup-before]');
+            const b = box.querySelector('[data-part=entry-signin-button]');
+            const was = {text: b.textContent, off: b.disabled, other: box.querySelectorAll('[data-part=catalog-need-action]').length,
+                         signins: document.querySelectorAll('[data-part=entry-setup] [data-part=catalog-account]').length};
             b.click();
             await until(() => window.signedIn === 1, 5000);
-            return {...was, focus: document.activeElement.dataset.part, inSetup: !!document.activeElement.closest('[data-part=catalog-account]')}""")
-        assert got == {"text": "Sign in to Example", "off": False, "why": False,
-                       "focus": "entry-signin-button", "inSetup": True}, got
+            return was""")
+        assert got == {"text": "Sign in", "off": False, "other": 0, "signins": 1}, got
         page.js(PAIR)
         themes = page.js("return HaskapAppearance.builtinIds()")
         assert len(themes) >= 10, themes
         parts = {"badge": ("[data-part=catalog-card][data-entry=example-vendor] [data-part=catalog-need]", ""),
                  "bang": ("[data-part=catalog-card][data-entry=example-vendor] [data-part=catalog-need]", "::before"),
                  "met": ("[data-part=catalog-card][data-entry=rowan] [data-part=catalog-need]", ""),
-                 "head": ("[data-part=catalog-needs-box] h4", ""),
-                 "row": ("[data-part=catalog-needs-box] [data-part=catalog-need-row] > span", ""),
-                 "until": ("[data-part=catalog-needs-box] [data-part=catalog-needs-until]", ""),
+                 "head": ("[data-part=entry-setup-before] > summary > h5", ""),
+                 "row": ("[data-part=entry-setup-before] [data-part=catalog-account] b", ""),
+                 "until": ("[data-part=entry-setup-before] [data-part=catalog-needs-until]", ""),
                  "optional-card": ("[data-part=catalog-card][data-entry=hermes-agent] [data-part=catalog-feature-need]", "")}
         low = []
         for scheme in ("light", "dark"):
@@ -336,19 +342,22 @@ def test_the_box_signs_in_and_both_looks_read_in_every_theme(journey, tmp_path, 
             return {text, focus: document.activeElement.dataset.part, account: document.activeElement.closest('[data-part=entry-account]').dataset.account}""")
         assert got == {"text": HERMES_LINE + " Hermes works without it. Connect one in Setup",
                        "focus": "entry-account-connect", "account": "telegram"}, got
-        # Rowan, its account connected: its box is quiet, every need a "✓" row, nothing held back.
-        page.js("location.hash = '#catalog/rowan'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=rowan] [data-part=catalog-needs-box]'), 15000); return 1")
-        got = page.js("""const box = document.querySelector('[data-part=catalog-needs-box]');
-            return {met: box.dataset.met, head: box.querySelector('h4').textContent, rows: [...box.querySelectorAll('[data-part=catalog-need-row]')].map(r => r.textContent),
+        # Rowan, its account connected: Before it can run is quiet, every need a done row,
+        # nothing held back.
+        page.js("location.hash = '#catalog/rowan'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=rowan] [data-part=entry-setup-before]'), 15000); return 1")
+        got = page.js("""const box = document.querySelector('[data-part=entry-setup-before]'), h = box.querySelector(':scope > summary > h5');
+            return {met: box.dataset.met, boxed: box.classList.contains('cat-needbox'), head: h.textContent,
+                    rows: [...box.querySelectorAll('[data-part=catalog-need-row] .es-grow > b')].map(r => r.textContent),
                     until: !!box.querySelector('[data-part=catalog-needs-until]'), actions: box.querySelectorAll('button').length,
-                    bang: getComputedStyle(box.querySelector('h4'), '::before').display}""")
-        assert got == {"met": "true", "head": "What it needs", "rows": ["✓ Rowan account connected"],
-                       "until": False, "actions": 0, "bang": "none"}, got
+                    bang: getComputedStyle(h, '::before').content}""")
+        assert got["rows"] == ["Rowan account connected"] and got["met"] == "true" and not got["boxed"], got
+        assert got["head"] == "Before it can run" and not got["until"] and got["actions"] == 0, got
+        assert "!" not in got["bang"], got
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
             for theme in themes:
                 page.js(f"HaskapAppearance.choose({theme!r}); await new Promise(r => requestAnimationFrame(r)); return 1")
-                fg, bg = page.js("return pair('[data-part=catalog-needs-box] [data-part=catalog-need-row] > span', '')")
+                fg, bg = page.js("return pair('[data-part=entry-setup-before] [data-part=catalog-need-row] b', '')")
                 if _contrast(fg, bg) < 4.5:
                     low.append((theme, scheme, "met-row", fg, bg, round(_contrast(fg, bg), 2)))
         assert not low, low

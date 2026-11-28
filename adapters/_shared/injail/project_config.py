@@ -762,27 +762,36 @@ def copilot_lsp_servers(workspace, server, risk_socket: str,
 
 # What of a Copilot CLI home Haskap writes (the copilot_cli_adapter's SEALED_DIRS, SEALED_FILES,
 # its trusted folders, personal skills and instructions): a session's own home links each to
-# the shared one's, read-only there (copilot_session_home).
+# the shared one's, read-only there (copilot_session_home). And what Copilot CLI writes in its
+# home as a session runs (checked with the pinned binary, 2026-11-28: its session state, logs,
+# session store, settings lock and plugins' data folder in a headless run): each a link into
+# a folder of the session's own, which it may write, so the home itself can be Haskap's sealed
+# copy.
 COPILOT_HOME_SHARED = ("hooks", "installed-plugins", "agents", "extensions", "mcp-config.json",
                        "lsp-config.json", "config.json", "skills", "copilot-instructions.md")
+COPILOT_HOME_STATE = ("session-state", "logs", "command-history-state", "plugin-data")
+COPILOT_HOME_STATE_FILES = ("session-store.db", "settings.json.lock",
+                            "command-history-state.json")
 
 
-# Returns: (a Copilot CLI home of the session's own, made in a new folder under ``parent``, as
-#   the standalone entry gives a working copy's: Haskap's user settings (``shared``, the
-#   orchestrator's Copilot home: its settings.json) with the project's hooks in ``folder``
-#   (copilot_hooks: its .github/hooks files', its repository settings' and Claude Code's, each
-#   line run by Haskap's checked shell ``shell``, a deciding one's answer filtered; written into
-#   its settings' hooks, which Copilot CLI reads in its own form and Claude Code's, after
-#   Haskap's own) and its repository settings that change only how it works
+# Returns: (a Copilot CLI home of the session's own, as the standalone entry gives a working
+#   copy's: {its files: their text}, {its links: where each points}; what is given; what is
+#   not given, each said). Its settings.json is Haskap's user settings (``shared``, the
+#   orchestrator's Copilot home, read-only there: its settings.json) with the project's hooks
+#   in ``folder`` (copilot_hooks: its .github/hooks files', its repository settings' and Claude
+#   Code's, each line run by Haskap's checked shell ``shell``, a deciding one's answer filtered;
+#   written into its settings' hooks, which Copilot CLI reads in its own form and Claude Code's,
+#   after Haskap's own) and its repository settings that change only how it works
 #   (copilot_settings, where Haskap's settings set none); every other entry Haskap wrote in the
-#   shared home a link to it, read-only there; what is given; what is not given, each said).
-#   Copilot CLI reads its home's settings and hooks as a session starts and not again
-#   (checked with the pinned binary, 2026-11-27: a settings.json changed by the session's own
-#   command did not change the hooks that ran).
-def copilot_session_home(shared, folder, shell, parent) -> tuple[Path, list[str], list[str]]:
-    import secrets
-
-    shared, folder = Path(shared), Path(folder)
+#   shared home a link to it; what Copilot CLI writes (COPILOT_HOME_STATE, _FILES) a link into
+#   ``state``, a folder of the session's own (made here). Copilot CLI reads its home's settings
+#   and hooks as a session starts and not again (checked with the pinned binary, 2026-11-27: a
+#   settings.json changed by the session's own command did not change the hooks that ran).
+#   The home is written by Haskap outside the jail, where the jail sees it read-only
+#   (injail/project_session.py, harness.entries.copilot_sessions), so no other session's
+#   agent can change it before Copilot CLI reads it.
+def copilot_session_home(shared, folder, shell, state) -> tuple[dict, dict, list[str], list[str]]:
+    shared, folder, state = Path(shared), Path(folder), Path(state)
     own = json.loads((shared / "settings.json").read_text(encoding="utf-8"))
     files, claude, said = copilot_hooks(folder, shell)
     given_settings, s = copilot_settings(folder)
@@ -799,13 +808,13 @@ def copilot_session_home(shared, folder, shell, parent) -> tuple[Path, list[str]
         hooks.setdefault(event, []).extend(groups)
         given.append(f"{event} hooks of Claude Code's settings")
     given += [f"setting {k}" for k in given_settings if k not in own]
-    home = Path(parent) / secrets.token_hex(12) / ".copilot"
-    home.mkdir(parents=True, mode=0o700)
-    for name in COPILOT_HOME_SHARED:
-        if (shared / name).exists():
-            (home / name).symlink_to(shared / name)
-    (home / "settings.json").write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
-    return home, given, said
+    links = {name: str(shared / name) for name in COPILOT_HOME_SHARED
+             if (shared / name).exists()}
+    for name in COPILOT_HOME_STATE:
+        (state / name).mkdir(parents=True, exist_ok=True)
+        links[name] = str(state / name)
+    links.update({name: str(state / name) for name in COPILOT_HOME_STATE_FILES})
+    return {"settings.json": json.dumps(merged, indent=2) + "\n"}, links, given, said
 
 # ---- pi
 
@@ -905,13 +914,19 @@ def pi_packages(workspace, prefix, git_root=None):
 # Returns: (pi's git package ``source`` as Haskap clones it ({"source", "repo", "host", "path",
 #   "ref"}: pi's own reading of it, packages/coding-agent/src/utils/git.ts parseGitUrl, its
 #   repository by https), or None; why not, then): a "git:" one in any of pi's forms
-#   (host/path[@ref], https://host/path[@ref]) or an https:// URL; one by ssh, git:// or http
-#   not, as the run's way out is https alone.
+#   (host/path[@ref], https://host/path[@ref]) or an https:// URL; one by ssh or git:// on
+#   github.com, gitlab.com or bitbucket.org by its https form (https_of_git); one by http, or by
+#   ssh or git:// on another host, not, as the run's way out is https alone.
 def pi_git_source(source: str) -> tuple[dict | None, str]:
     from urllib.parse import urlsplit
 
     s = source.strip()
-    url = s[4:].strip() if s.startswith("git:") else s
+    url = s[4:].strip() if s.startswith("git:") and not s.startswith("git://") else s
+    swapped = https_of_git(url)
+    if swapped is not None:
+        # (By ssh or git:// on a host that serves https too: cloned over https.)
+        host, path, ref = swapped
+        url = f"https://{host}/{path}" + (f"#{ref}" if ref else "")
     if url.startswith("git@") or re.match(r"^(?:ssh|git|http)://", url, re.IGNORECASE):
         return None, ("a git repository by a protocol other than https: Haskap clones a package "
                       "over https, through the run's way out")
@@ -1476,7 +1491,8 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
                     if hosts is not None:
                         # (A package OpenCode would install: Haskap installs it before the run,
                         # each checked as it loads.)
-                        packages.append({"spec": spec, "entry": entry})
+                        packages.append({"spec": spec, "entry": entry,
+                                         "from": opencode_install_spec(spec)})
                         package_hosts.update(hosts)
                         continue
                     said.append(f"its plugin {spec} (" + (
@@ -1504,6 +1520,51 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
             "package_hosts": sorted(package_hosts)}, said
 
 
+# The git hosts that serve every repository over https as well as ssh and git://, so a package
+# named by one of those two can be fetched over https instead.
+_HTTPS_GIT_HOSTS = {"github.com": 2, "gitlab.com": 0, "bitbucket.org": 2}
+_SSH_GIT = re.compile(r"(?:(?:git\+)?ssh://(?:git@)?(?P<h1>[^/:@\s]+)/|git://(?P<h2>[^/:@\s]+)/"
+                      r"|git@(?P<h3>[^/:@\s]+):)(?P<rest>\S+)", re.IGNORECASE)
+
+
+# Returns: (host, path, ref) of git ``url`` by ssh (ssh://[git@]host/path, git+ssh://, git@host:
+#   path) or git:// when its host is one that serves it over https too (github.com, gitlab.com,
+#   bitbucket.org; the path "org/repo", gitlab's with subgroups; ref from a "#ref" or "@ref"
+#   ending), else None: a port, another user or host, an odd path or ref is not rewritten.
+#   Both protocols are unauthenticated or key-based and need a way out Haskap does not give; the
+#   same repository over https is what npm and pi themselves fall back to for these hosts.
+def https_of_git(url: str) -> tuple[str, str, str] | None:
+    m = _SSH_GIT.fullmatch(url.strip())
+    if not m:
+        return None
+    host = (m.group("h1") or m.group("h2") or m.group("h3")).lower()
+    if host not in _HTTPS_GIT_HOSTS:
+        return None
+    found = re.fullmatch(r"(?P<path>[\w./-]+?)(?:[#@](?P<ref>[\w./-]+))?", m.group("rest"))
+    if not found:
+        return None
+    path = found.group("path").strip("/").removesuffix(".git")
+    parts = path.split("/")
+    if (len(parts) < 2 or (_HTTPS_GIT_HOSTS[host] and len(parts) != _HTTPS_GIT_HOSTS[host])
+            or any(not re.fullmatch(r"[\w.-]+", p) or p in (".", "..") for p in parts)):
+        return None
+    ref = found.group("ref") or ""
+    if ref.startswith("-"):
+        return None
+    return host, path, ref
+
+
+# Returns: The npm spec ``spec`` (an OpenCode plugin package) is installed from: its https form
+#   when it names a repository by ssh or git:// on a host that serves https (https_of_git), else
+#   ``spec`` itself.
+def opencode_install_spec(spec: str) -> str:
+    got = https_of_git(spec)
+    if got is None:
+        return spec
+    host, path, ref = got
+    return f"git+https://{host}/{path}.git" + (f"#{ref}" if ref else "")
+
+
 # npm's hosted git shorthands (npm-package-arg, hosted-git-info): their https hosts, and the
 # host each fetches a commit's archive from.
 _GIT_HOSTED = {"github": ("github.com", "codeload.github.com"), "gitlab": ("gitlab.com",),
@@ -1512,7 +1573,9 @@ _GIT_HOSTED = {"github": ("github.com", "codeload.github.com"), "gitlab": ("gitl
 
 # Returns: (the hosts an OpenCode plugin package ``spec`` (its "plugins" entry: an npm name and
 #   version, range or tag, or a git repository, as npm-package-arg reads it) is installed from,
-#   over https through the run's way out, or None; why it is not, then).
+#   over https through the run's way out, or None; why it is not, then). A repository by ssh or
+#   git:// on github.com, gitlab.com or bitbucket.org is installed over https
+#   (opencode_install_spec); one by http, or on another host, is not.
 def opencode_package_hosts(spec: str) -> tuple[set[str] | None, str]:
     from urllib.parse import urlsplit
 
@@ -1527,8 +1590,12 @@ def opencode_package_hosts(spec: str) -> tuple[set[str] | None, str]:
         if host:
             return {"registry.npmjs.org", host,
                     *(_GIT_HOSTED["github"][1:] if host == "github.com" else ())}, ""
+    if https_of_git(spec) is not None:
+        # (By ssh or git:// on a host that serves https too: installed over https.)
+        return opencode_package_hosts(opencode_install_spec(spec))
     if re.match(r"^(?:git\+ssh://|git\+http://|git://|ssh://|git@)", spec):
-        return None, ("a git repository by a protocol other than https: Haskap installs a "
+        return None, ("a git repository by a protocol other than https, or by ssh or git:// "
+                      "on a host Haskap does not know serves it over https: Haskap installs a "
                       "package over https, through the run's way out")
     return None, ("not an npm name and version or a git repository Haskap installs: OpenCode's "
                   "installer reads it as neither")

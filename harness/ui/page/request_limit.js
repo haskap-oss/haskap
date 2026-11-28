@@ -1,10 +1,10 @@
 // harness/ui/page/request_limit.js
 // Purpose: How many model requests one run of an entry may make: Recommended, a number, or No
 //   limit (harness.runtime.request_limit). One row for every entry in Settings, Models, and one
-//   for a single entry in its View workflow (which may also follow the one for every entry). No
+//   for a single entry in its Setup's Usage and billing (which may also follow the one for every entry). No
 //   limit is confirmed first, saying what still stops a run and that scheduled and Full auto runs
 //   have nobody watching.
-// Used by: index.html drawModelsSettings, page/catalog.js (catalogWorkflow); reads and
+// Used by: index.html drawModelsSettings, page/entry_setup.js (drawEntrySetup); reads and
 //   saves with GET and POST /api/request-limit. Works at 390px wide.
 
 const REQUEST_LIMIT_CSS = `
@@ -107,10 +107,18 @@ async function requestLimitRow(){
   return row;
 }
 
-// View workflow: entry e's own (into dl).
-function requestLimitFact(dl, e){
+// Returns: entry e's "Requests per run" as one row of its Setup's Usage and billing
+// (page/entry_setup.js): its name, what it limits, and its field.
+function requestLimitSetupRow(e){
+  const r = el('div', 'es-acc'); const top = el('div', 'es-row'), g = el('div', 'es-grow');
+  g.append(el('b', null, 'Requests per run'), el('div', 'dim', 'How many model requests one run of ' + e.name + ' may make.'));
+  const dd = el('div', 'es-grow'); requestLimitInto(dd, e);
+  top.append(g); r.append(top, dd); return r;
+}
+// Puts entry e's request limit field (and what Recommended is, when more than a number) in dd.
+function requestLimitInto(dd, e){
   const r = e.request_limit;
-  const dd = catalogFact(dl, 'Requests per run', ''); dd.dataset.part = 'catalog-request-limit';
+  dd.dataset.part = 'catalog-request-limit';
   const short = /^\d+$/.test(r.recommended);
   dd.append(requestLimitField({id: 'request-limit-' + e.id, label: 'Model requests per run of ' + e.name, entry: e.id, name: e.name,
     value: r.own, all: r.all, recommended: short ? r.recommended : '', min: r.min, max: r.max, saved: v => { r.own = v; }}));

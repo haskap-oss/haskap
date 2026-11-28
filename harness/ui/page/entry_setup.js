@@ -1,7 +1,15 @@
 // harness/ui/page/entry_setup.js
-// Purpose: An installed catalog entry's Setup, in its catalog pop-up (#catalog/<id>), shown only
-//   once it is installed (an uninstalled entry shows its facts, Risk and Install alone). Nothing
-//   here starts a run: Haskap starts every run itself. Its parts:
+// Purpose: A catalog entry's Setup, in its catalog pop-up (#catalog/<id>), on every entry, in one
+//   layout (drawEntrySetup): the same five groups in this order, each left out when empty except
+//   Storage, each opening and closing with its >: Before it can run (what it can't work without,
+//   the same needs its card's badge shows: a licence to accept, a required account or vendor
+//   sign-in, the program folder an account names, a GPU), Optional features (optional downloads,
+//   "Works best with" and companion entries, optional accounts, Python extras grouped by what
+//   they add), Runs by itself (services, scheduled jobs), Usage and billing (requests per run,
+//   who pays for paid features) and Storage (its size, what it keeps, its packages, its cache).
+//   Every row is the same: its name, what it does, what it takes, one action (esItem). Before
+//   it is installed only what can be said then is there. Nothing here starts a run: Haskap
+//   starts every run itself. Its parts:
 //   * its size in one line (entrySizeLine), with its NVIDIA GPU layer's size beside it for an
 //     entry that has GPU environments, and whether this computer gets that layer;
 //   * its long-lived services (a messaging gateway): Haskap runs one on its own while what it
@@ -24,10 +32,14 @@
 //     44 skills, 2 memory files · 3.7 MB · changed 2 h ago") with Show and Forget; Show lists
 //     each thing by kind (Skills, Memory, Sessions, Scheduled jobs, Other) by its readable name,
 //     each with Open (rendered by the page's Markdown viewer) and Forget, a search box for a
-//     long list and the first 10 of each kind with Show all; the packages it installed and the
-//     Python extras added to it behind a details toggle (each checked against its sha256), what
-//     was refused in plain words, and Add extra: an install shown inline (Haskap runs its setup
-//     step under every control of a run; no run page), its result listed when it ends;
+//     long list and the first 10 of each kind with Show all; the packages it installed behind a
+//     details toggle (each checked against its sha256);
+//   * its Python extras (entryExtrasGroup), one row each by what it adds, grouped (Hermes'
+//     Messaging, Voice and speech…), with Add: an install shown inline (Haskap runs its setup
+//     step under every control of a run; no run page), its result listed when it ends; what was
+//     added (its versions and checks behind a toggle) and what was refused in plain words. An
+//     account an extra serves (Hermes' Matrix, Teams…) offers it on its row once connected;
+//     connecting never installs it;
 //   * the model cache it keeps between runs (entryCacheGroup: DeepSpot-M's gated weights): what
 //     it holds and its size, with one button that says its state ("Clear 5.4 GB", "Empty", "In
 //     use by a run");
@@ -71,7 +83,9 @@
 
 const ENTRY_SETUP_CSS = `
 .es-setup{display:grid;gap:14px;margin-top:16px}.es-setup h4{margin:0}
-.es-group{display:grid;gap:8px;min-width:0}.es-group h5{margin:0;font-size:13px;color:var(--dim);font-weight:500}
+.es-group{display:grid;gap:8px;min-width:0}.es-group h5{margin:0;font-size:14px;font-weight:600}
+.es-group h6{margin:0;font-size:13px;color:var(--dim);font-weight:500}
+.es-group .es-group{padding-left:2px}
 .es-row{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;font-size:14px;min-width:0}
 .es-row .es-grow{flex:1 1 200px;min-width:0}
 .es-files{display:flex;gap:6px;flex-wrap:wrap}
@@ -121,7 +135,7 @@ const ENTRY_SETUP_CSS = `
 /* A section that opens and closes with its > (setupFold). */
 .es-fold>summary{cursor:pointer;display:flex;align-items:center;gap:8px;min-height:36px;border-radius:6px}
 .es-fold>summary:focus-visible{outline:2px solid var(--accent, currentColor);outline-offset:2px}
-.es-fold>summary>h4,.es-fold>summary>h5{flex:1 1 auto;min-width:0}
+.es-fold>summary>h4,.es-fold>summary>h5,.es-fold>summary>h6{flex:1 1 auto;min-width:0}
 /* Its > is the page's one chevron for every <details> (page/settings_kit.js), made bigger here
    (the class three times outweighs that rule). */
 details.es-fold.es-fold.es-fold>summary:not(:has(svg))::before{width:20px;height:20px;margin-right:0;opacity:.8}
@@ -132,7 +146,7 @@ details.es-fold.es-fold.es-fold>summary:not(:has(svg))::before{width:20px;height
 // The Setup sections the person closed (by entry and section), kept while the page is open so a
 // redraw leaves them closed.
 const ES_CLOSED = new Set();
-// Returns: section node (its first element its heading, an h4 or h5) as one that opens and
+// Returns: section node (its first element its heading, an h4, h5 or h6) as one that opens and
 // closes with its ">": a details, open unless the person closed it, with the node's class, id
 // and data kept. key names it across redraws ("<entry>|<section>").
 function setupFold(node, key){
@@ -192,6 +206,17 @@ function entrySizeLine(e){
 }
 // Returns: a button (type button) with class cls, words and data-part part.
 function esButton(words, cls, part){ const b = el('button', cls || 'small', words); b.type = 'button'; if (part) b.dataset.part = part; return b; }
+// Returns: one Setup row, the same in every group: its name, what it does, what it takes (each
+// left out when '') and its one action (a node, a list of nodes, or null), with data-part part.
+function esItem(part, name, does, takes, action){
+  const r = el('div', 'es-acc'); r.dataset.part = part;
+  const top = el('div', 'es-row'), g = el('div', 'es-grow');
+  g.append(el('b', null, name));
+  if (does) g.append(el('div', 'dim', does));
+  if (takes) { const t = el('div', 'es-sub', takes); t.dataset.part = 'entry-setup-takes'; g.append(t); }
+  top.append(g); if (action) top.append(...[].concat(action)); r.append(top);
+  return r;
+}
 
 // Returns: a status tag for account a (Connected, Not connected, or nobody allowed yet).
 function entryAccountTag(a){
@@ -228,13 +253,19 @@ function entryAccountPop(a, done){
   const row = el('div', 'row pactions'); row.append(save);
   // An account that signs in with OAuth: its other fields (the person's own OAuth client, where
   // the service registers none) are saved first, then the service's own sign-in page opens in
-  // a new tab, and the pop-up watches until the account says it is connected.
+  // a new tab, and the pop-up watches until the account changes: connected, with a newer
+  // sign-in than before the tab opened (signed_in_at: signing in again to an account already
+  // connected is done only once its new token is saved). One watch at a time, stopped when the pop-up
+  // closes or after 15 minutes.
   if (a.oauth) {
     if (!(a.fields || []).length) save.hidden = true;
     const sign = el('button', 'primary', (a.connected ? 'Sign in again' : 'Sign in') + ' with ' + a.name);
     sign.type = 'button'; sign.dataset.part = 'entry-account-oauth'; row.prepend(sign);
+    const mineOf = async () => ((await api('/api/entry-accounts')).accounts || []).find(x => x.id === a.id);
+    const marks = x => JSON.stringify(x ? [!!x.connected, x.signed_in_at || 0] : null);
     sign.onclick = async () => {
       sign.disabled = true; msg.textContent = '';
+      if (s.wrap._watch) { clearInterval(s.wrap._watch); s.wrap._watch = null; }
       try {
         const values = {};
         for (const [k, inp] of Object.entries(inputs)) if (inp.value.trim()) values[k] = inp.value.trim();
@@ -242,19 +273,23 @@ function entryAccountPop(a, done){
           const saved = await post('/api/entry-accounts/' + a.id, {values});
           if (saved.error) { msg.textContent = saved.error; return; }
         }
+        const before = marks(await mineOf().catch(() => a));
         const out = await post('/api/entry-accounts/' + a.id + '/oauth', {});
         if (out.error || !out.url) { msg.textContent = out.error || 'Could not start the sign-in.'; return; }
-        window.open(out.url, '_blank', 'noopener');
+        (window.nativeOpen || window.open)(out.url, '_blank', 'noopener');
         msg.textContent = 'Finish signing in in the new tab.';
         const started = Date.now();
         const watch = setInterval(async () => {
-          if (Date.now() - started > 900000) { clearInterval(watch); return; }
+          if (Date.now() - started > 900000 || !s.wrap.isConnected) { clearInterval(watch); if (s.wrap._watch === watch) s.wrap._watch = null; return; }
           try {
-            const now = await api('/api/entry-accounts');
-            const mine = (now.accounts || []).find(x => x.id === a.id);
-            if (mine && mine.connected) { clearInterval(watch); msg.textContent = 'Signed in.'; if (done) done(mine); setTimeout(s.close, 600); }
+            const mine = await mineOf();
+            if (mine && mine.connected && marks(mine) !== before) {
+              clearInterval(watch); s.wrap._watch = null;
+              msg.textContent = 'Signed in.'; if (done) done(mine); setTimeout(s.close, 600);
+            }
           } catch (_) { /* tries again */ }
         }, 2000);
+        s.wrap._watch = watch;
       } catch (err) { msg.textContent = 'Could not start the sign-in. ' + err; }
       finally { sign.disabled = false; }
     };
@@ -614,7 +649,7 @@ function entryServiceBlock(e, sv, accounts, redraw){
 function entryLicenceGroup(e, l, done){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-licence';
   g.dataset.accepted = l.accepted ? '1' : '0';
-  g.append(el('h5', null, 'Licence to accept'));
+  g.append(el('h6', null, 'Licence to accept'));
   const head = el('div', 'es-row');
   head.append(el('b', 'es-grow', l.title), setTag(l.accepted ? 'Accepted' : 'Not accepted', l.accepted ? 'ok' : ''));
   g.append(head);
@@ -649,7 +684,7 @@ function entryLicenceGroup(e, l, done){
 // redraw() is called once an answer is saved.
 function entryOptionalGroup(e, opts, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-optional';
-  g.append(el('h5', null, 'Optional downloads'));
+  g.append(el('h6', null, 'Optional downloads'));
   g.append(el('p', 'dim', 'Each is downloaded by the next run that can use it, once you turn it on. '
     + 'A run asks about one at most once and never waits for an answer.'));
   for (const o of opts) {
@@ -684,7 +719,7 @@ function entryOptionalGroup(e, opts, redraw){
 // Returns: the scheduled jobs group (jobs: harness.entries.schedules.jobs_view) of entry e.
 function entryJobsGroup(e, jobs, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-schedules';
-  g.append(el('h5', null, 'Scheduled jobs (Haskap runs each at its time)'));
+  g.append(el('h6', null, 'Scheduled jobs (Haskap runs each at its time)'));
   const box = el('div', 'es-box');
   for (const j of jobs.jobs || []) {
     const r = el('div', 'es-job'); r.dataset.part = 'entry-schedule'; r.dataset.job = j.id; r.dataset.on = j.on ? '1' : '0';
@@ -718,52 +753,63 @@ function entryJobsGroup(e, jobs, redraw){
   return g;
 }
 
-// Returns: the packages and Python extras part of what entry e keeps (s: its Setup), with Add
-// extra as an install shown inline.
-function entryPackagesGroup(e, s, redraw){
-  const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-packages-group';
-  if ((s.packages || []).length) {
-    const d = el('details', 'es-details'); d.dataset.part = 'entry-setup-packages';
-    d.append(el('summary', null, 'Packages it installed: ' + s.packages.length + ' (each checked against its sha256)'));
-    for (const p of s.packages) d.append(el('div', 'es-mono', p.name + ' ' + p.version + (p.sha256 ? ' · sha256 ' + p.sha256.slice(0, 16) + '…' : '')));
-    g.append(d);
-  }
+// Returns: the packages entry e installed (s: its Setup), behind a details toggle, each with its
+// sha256; null for none. (Storage.)
+function entryPackagesList(s){
+  if (!(s.packages || []).length) return null;
+  const d = el('details', 'es-details'); d.dataset.part = 'entry-setup-packages';
+  d.append(el('summary', null, 'Packages it installed: ' + s.packages.length + ' (each checked against its sha256)'));
+  for (const p of s.packages) d.append(el('div', 'es-mono', p.name + ' ' + p.version + (p.sha256 ? ' · sha256 ' + p.sha256.slice(0, 16) + '…' : '')));
+  return d;
+}
+
+// Starts adding Python extra x to entry e (POST /api/entries/<id>/extras) from button b, saying
+// how it goes in msg, then redraw().
+async function entryExtraAdd(e, x, b, msg, redraw){
+  b.disabled = true; msg.textContent = 'Checking it against its lock…';
+  const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/extras', {request: e.id + '[' + x + ']'}).catch(err => ({error: String(err)}));
+  if (!out || out.error || !out.job) { b.disabled = false; msg.textContent = (out && out.error) || 'It could not be added.'; return; }
+  entryExtraFollow(e, out.job, msg, () => { b.disabled = false; redraw(); });
+}
+
+// Returns: entry e's Python extras as rows of its Optional features (s: its Setup's extras),
+// grouped by what they add ("Messaging", "Voice and speech"…: its adapter's about, else by
+// name), each with what it adds, what it takes and Add; then what was added, with its versions
+// and checks, and what was refused. null when it offers none.
+function entryExtrasGroup(e, s, redraw){
   const ex = s.extras || {};
-  if (!((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length || (ex.own || []).length)) return g.childNodes.length ? g : null;
-  const xg = el('div', 'es-box'); xg.dataset.part = 'entry-setup-extras';
-  xg.append(el('b', null, 'Python extras'), el('p', 'es-sub', (ex.help || 'Optional features ' + e.name + ' can add to itself, each a set of Python packages.') + ' Haskap installs only the exact versions its developers locked, checks every file before installing it, and builds any that come only as source code inside its sandbox.'));
-  if (ex.problem) xg.append(el('p', 'problem', ex.problem));
-  // The extras that already come with it (every package of each is there), so none is offered.
-  if ((ex.included || []).length) { const p = el('p', 'es-sub', 'Already included: ' + ex.included.join(', ') + '.'); p.dataset.part = 'entry-extras-included'; xg.append(p); }
+  if (!((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length || (ex.own || []).length)) return null;
+  const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-extras';
+  g.append(el('h6', null, 'Python extras'));
+  g.append(el('p', 'es-sub', (ex.help || 'Optional features ' + e.name + ' can add to itself, each a set of Python packages.') + ' Haskap installs only the exact versions its developers locked, checks every file before installing it, and builds any that come only as source code inside its sandbox.'));
+  if (ex.problem) g.append(el('p', 'problem', ex.problem));
+  const rows = (ex.about && ex.about.length) ? ex.about : (ex.available || []).map(n => ({name: n, group: '', adds: n}));
+  let group = null;
+  for (const x of rows) {
+    if (x.group && x.group !== group) { group = x.group; const h = el('p', 'es-sub', group); h.dataset.part = 'entry-extra-kind'; g.append(h); }
+    const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
+    const add = esButton('Add', 'small', 'entry-extra-add'); add.dataset.extra = x.name;
+    add.setAttribute('aria-label', 'Add ' + x.adds);
+    add.onclick = () => entryExtraAdd(e, x.name, add, msg, redraw);
+    const r = esItem('entry-extra-row', x.adds, '', 'Python packages: ' + e.id + '[' + x.name + ']', add);
+    r.dataset.extra = x.name; r.append(msg); g.append(r);
+  }
+  if ((ex.included || []).length) { const p = el('p', 'es-sub', 'Already included: ' + ex.included.join(', ') + '.'); p.dataset.part = 'entry-extras-included'; g.append(p); }
   const names = (ex.installed || []).map(p => p.name + (p['for'] ? ' (for ' + String(p['for']).replace(/^.*\[(.*)\]$/, '$1') + ')' : ''));
   if (names.length || (ex.own || []).length) {
     const p = el('p', null, 'Added: ' + [...names, ...(ex.own || []).map(x => x + ' (by its own installer)')].join(', ') + '.');
-    p.dataset.part = 'entry-extras-added'; xg.append(p);
+    p.dataset.part = 'entry-extras-added'; g.append(p);
     const d = el('details', 'es-details'); d.dataset.part = 'entry-extras-hashes';
     d.append(el('summary', null, 'Versions and checks'));
     for (const p of ex.installed || []) { const r = el('div', 'es-mono', p.name + ' ' + p.version + (p.source ? ' · built from source' : '') + (p.commit ? ' · commit ' + String(p.commit).slice(0, 12) : ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; d.append(r); }
     if ((ex.own || []).length) { const o = el('div', 'es-mono', 'Added by its own installer when a tool asked: ' + ex.own.join(', ') + ' (every file checked against its lock)'); o.dataset.part = 'entry-extra-own'; d.append(o); }
-    xg.append(d);
+    g.append(d);
   }
   for (const r of (ex.refused || []).slice(0, 10)) {
     const p = el('p', 'es-sub'); p.dataset.part = 'entry-extra-refused';
     p.textContent = 'Not added: ' + r.request + (r.where === 'run' ? ' (asked for while it worked)' : '') + '. ' + sentence(r.why);
-    xg.append(p);
+    g.append(p);
   }
-  if ((ex.available || []).length) {
-    const row = el('div', 'es-row');
-    const pick = el('select'); pick.dataset.part = 'entry-extra-pick'; pick.setAttribute('aria-label', 'Python extra to add');
-    for (const n of ex.available) { const o = el('option', null, n); o.value = n; pick.append(o); }
-    const add = esButton('Add extra', 'small', 'entry-extra-add');
-    const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
-    add.onclick = async () => { add.disabled = pick.disabled = true; msg.textContent = 'Checking it against its lock…';
-      const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/extras', {request: e.id + '[' + pick.value + ']'}).catch(x => ({error: String(x)}));
-      if (!out || out.error || !out.job) { add.disabled = pick.disabled = false; msg.textContent = (out && out.error) || 'It could not be added.'; return; }
-      entryExtraFollow(e, out.job, msg, () => { add.disabled = pick.disabled = false; redraw(); });
-    };
-    row.append(pick, add, msg); xg.append(row);
-  }
-  g.append(xg);
   return g;
 }
 
@@ -774,7 +820,7 @@ function entryPackagesGroup(e, s, redraw){
 // disabled). Haskap fills it during the entry's runs; nothing here starts one.
 function entryCacheGroup(e, c, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-cache';
-  g.append(el('h5', null, 'Kept between runs'));
+  g.append(el('h6', null, 'Kept between runs'));
   const row = el('div', 'es-row');
   const full = Number(c.bytes) > 0, size = String(c.size_words || '').replace(/^about /, '');
   const sum = el('span', 'es-grow'); sum.dataset.part = 'entry-cache-summary';
@@ -809,82 +855,163 @@ async function entryExtraFollow(e, job, msg, done){
   }
 }
 
-// Draws entry e's Setup into box (after its facts): an installed one's, or, for one not
-// installed, the licence it asks to be accepted before it is installed (nothing when none).
+// The Setup's groups, in their order: each left out when empty, except Storage.
+const ES_GROUPS = [['before', 'Before it can run'], ['optional', 'Optional features'],
+  ['own', 'Runs by itself'], ['billing', 'Usage and billing'], ['storage', 'Storage']];
+
+// Returns: the rows of entry e's Before it can run (s: its Setup, accounts: its accounts by id,
+// signin: its vendor sign-in's row or null, redraw): each need of e.needs once (the same needs
+// its card's badge shows, harness.ui.catalog_needs), as its own row: a licence its text and
+// Accept, a required account its Connect, a required vendor sign-in its Sign in; before it is
+// installed (or for a GPU, or what the computer can't give) a row saying what it is, with its
+// action off and why; then what Haskap holds back until they are done.
+function entryBeforeRows(e, s, accounts, signin, redraw){
+  const out = [], needs = e.needs || [];
+  const open = needs.filter(n => !(n.met && n.done));
+  for (const n of needs) {
+    const met = !open.includes(n);
+    if (n.kind === 'licence' && s.licence) {
+      out.push(entryLicenceGroup(e, s.licence, l => {
+        if (e.licence_accept) e.licence_accept.accepted = l.accepted;
+        if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'licence', !!l.accepted);
+        redraw(); }));
+      continue;
+    }
+    if (n.kind === 'account' && accounts[n.account]) { out.push(entryAccountRow(accounts[n.account], redraw)); continue; }
+    if (n.kind === 'signin' && signin) { out.push(signin); continue; }
+    const tag = setTag(met ? 'Done' : n.from_you ? 'Needed' : 'Not on this computer', met ? 'ok' : 'warn');
+    const act = met || typeof catalogNeedAction !== 'function' ? [] : catalogNeedAction(e, n);
+    const r = esItem('catalog-need-row', met ? String(n.done || '').replace(/^✓\s*/, '') : (n.thing || n.text), '', '', [tag, ...act]);
+    r.dataset.kind = n.kind || ''; r.dataset.met = String(met);
+    out.push(r);
+  }
+  const until = [...new Set(open.map(n => n.until).filter(Boolean))];
+  if (until.length) { const p = el('p', 'es-sub cat-needs-until', until.join(' ')); p.dataset.part = 'catalog-needs-until'; out.push(p); }
+  return out;
+}
+
+// Returns: entry e's "Works best with" (its works_best: a GPU it uses when there is one, a
+// companion entry, the person's own programs) as rows of its Optional features, a companion's
+// action opening its page.
+function entryWorksBestRows(e){
+  return (e.works_best || []).map(x => {
+    let name = 'Works best with', act = null, takes = '';
+    if (x.kind === 'gpu') name = 'A GPU';
+    else if (x.kind === 'companion' && x.entry) {
+      name = x.name;
+      act = esButton('Open ' + x.name, 'ghost small', 'catalog-works-companion'); act.dataset.entry = x.entry;
+      act.setAttribute('aria-label', 'Open ' + x.name + '’s page');
+      act.onclick = ev => { ev.stopPropagation(); if (typeof catalogPopOpen === 'function') catalogPopOpen(x.entry, 'workflow', true); };
+    } else if (x.kind === 'tools') { name = 'Your own programs'; takes = x.how || ''; }
+    const r = esItem('entry-works-best', name, String(x.text || '').replace(/\.$/, '') + '.', takes, act);
+    r.dataset.kind = x.kind || ''; return r;
+  });
+}
+
+// Draws entry e's Setup into box (after its facts), on every entry, installed or not, in the
+// five groups of ES_GROUPS, each opening and closing with its > (setupFold): Before it can run
+// (entryBeforeRows), Optional features (its optional downloads, "Works best with", its optional
+// accounts and vendor sign-in, its Python extras), Runs by itself (its services with their
+// accounts, its scheduled jobs), Usage and billing (requests per run, who pays for its pictures,
+// the accounts billed to the person), Storage (its size, what it keeps, its packages, its model
+// cache). Before it is installed only what can be said then is there.
 async function drawEntrySetup(box, e){
   let d; try { d = await api('/api/entries/' + encodeURIComponent(e.id) + '/setup'); } catch (_) { return; }
   const s = d.setup; if (!s) { box.textContent = ''; return; }
   const sec = el('section', 'es-setup'); sec.dataset.part = 'entry-setup'; sec.id = 'entry-setup-' + e.id;
+  sec.dataset.installed = s.installed ? '1' : '0';
   const h = el('h4', null, 'Setup');
   h.id = 'entry-setup-h-' + e.id; sec.setAttribute('aria-labelledby', h.id); sec.append(h);
   const redraw = () => drawEntrySetup(box, e);
-  const group = (title, part) => { const g = el('div', 'es-group'); g.dataset.part = part; g.append(el('h5', null, title)); sec.append(g); return g; };
-  if (s.licence) sec.append(entryLicenceGroup(e, s.licence, l => {
-    if (e.licence_accept) e.licence_accept.accepted = l.accepted;
-    // Its "Needs from you: accept ..." badge and box turn quiet (page/catalog.js).
-    if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'licence', !!l.accepted);
-    redraw(); }));
-  const size = entrySizeLine(e); if (size) sec.append(size);
-  if (!s.installed) {
-    for (const g of [...sec.children]) if (g.classList.contains('es-group')) g.replaceWith(setupFold(g, e.id + '|' + g.dataset.part + '|'));
-    box.replaceChildren(sec); return;
-  }
-  // Its own account with its vendor (a skill pack's sign-in): one row like an account's, in
-  // "Before it can run" when it needs it, else with its optional accounts below.
-  let signin = null;
-  if (e.signin) {
-    signin = el('div', 'es-acc'); signin.dataset.part = 'catalog-account';
-    signin.append(entrySigninBox(e.id, e.signin, v => { e.signin.signed_in = !!v.signed_in;
-      if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'signin', e.signin.signed_in); }, {row: true}));
-    if (e.signin.required) { group('Before it can run', 'entry-setup-before').append(signin); signin = null; }
-  }
-  if ((s.optional || []).length) sec.append(entryOptionalGroup(e, s.optional, redraw));
+  const G = {};
+  for (const [k, title] of ES_GROUPS) { const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-' + k; g.append(el('h5', null, title)); G[k] = g; }
+  // A block of its own inside a group (an h6 that opens and closes too).
+  const block = (into, title, part, kind) => { const g = el('div', 'es-group'); g.dataset.part = part; if (kind) g.dataset.kind = kind; g.append(el('h6', null, title)); into.append(g); return g; };
   const accounts = Object.fromEntries((s.accounts || []).map(a => [a.id, a]));
+  // Up to four names, else the first three and how many more (Hermes has 26 platforms).
+  const few = names => names.length <= 4 ? names.join(', ') : names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more';
+  const short = name => name.replace(/\s*\([^)]*\)/g, '').replace(/\s+(bot|app|account)$/i, '').trim() || name;
+  // Its own account with its vendor (a skill pack's sign-in): one row like an account's.
+  let signin = null;
+  if (e.signin && s.installed) {
+    signin = el('div', 'es-acc'); signin.dataset.part = 'catalog-account';
+    signin.append(entrySigninBox(e.id, e.signin, v => { const was = e.signin.signed_in; e.signin.signed_in = !!v.signed_in;
+      if (typeof catalogNeedMet === 'function') catalogNeedMet(e, 'signin', e.signin.signed_in);
+      if (was !== e.signin.signed_in) redraw(); }, {row: true}));
+  }
+  const before = entryBeforeRows(e, s, accounts, e.signin && e.signin.required ? signin : null, redraw);
+  G.before.append(...before);
+  if (signin && e.signin.required) signin = null;
+  // A licence it asks accepted that is not one of its needs (one of its own, accepted since).
+  if (s.licence && !(e.needs || []).some(n => n.kind === 'licence')) G.before.append(entryLicenceGroup(e, s.licence, () => redraw()));
+  const inBefore = new Set((e.needs || []).filter(n => n.kind === 'account').map(n => n.account));
+  // Optional features.
+  if ((s.optional || []).length) G.optional.append(entryOptionalGroup(e, s.optional, redraw));
+  G.optional.append(...entryWorksBestRows(e));
   const forService = new Set((d.services || []).flatMap(sv => (sv.accounts || []).map(a => a.id)));
+  const forAccount = (s.extras || {}).for_account || {};
+  const aboutOf = Object.fromEntries(((s.extras || {}).about || []).map(x => [x.name, x]));
+  // An account an extra serves (Hermes' Matrix needs its matrix extra): Add on its row, once
+  // it is connected. Adding it stays the person's choice: an install, never done by connecting.
+  const accountRow = a => {
+    const r = entryAccountRow(a, redraw), x = forAccount[a.id];
+    if (x && a.connected) {
+      const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
+      const add = esButton('Add its Python extra', 'small', 'entry-account-extra'); add.dataset.extra = x;
+      const p = el('div', 'es-who'); p.dataset.part = 'entry-account-needs-extra';
+      p.append(el('span', null, 'It needs ' + ((aboutOf[x] || {}).adds ? 'the extra for ' + aboutOf[x].adds.charAt(0).toLowerCase() + aboutOf[x].adds.slice(1) : 'the Python extra ' + x) + ', not added yet.'), add, msg);
+      add.onclick = () => entryExtraAdd(e, x, add, msg, redraw);
+      r.append(p);
+    }
+    return r;
+  };
+  const rest = (s.accounts || []).filter(a => !forService.has(a.id) && !inBefore.has(a.id));
+  if (rest.length || signin) {
+    const names = rest.map(a => a.name).concat(signin ? [e.signin.name] : []);
+    const g = block(G.optional, forService.size ? 'Optional extras: ' + few(names) : 'Accounts', 'entry-setup-accounts', 'optional');
+    for (const a of rest) g.append(accountRow(a));
+    if (signin) { g.append(signin); signin = null; }
+  }
+  const ex = entryExtrasGroup(e, s, redraw); if (ex) G.optional.append(ex);
+  // Runs by itself.
   for (const sv of d.services || []) {
-    const g = group('Its ' + sv.service_name, 'entry-setup-services');
+    const g = block(G.own, 'Its ' + sv.service_name, 'entry-setup-services');
     g.append(entryServiceBlock(e, sv, accounts, redraw));
   }
-  if ((s.accounts || []).length) {
-    const mine = s.accounts.filter(a => forService.has(a.id)), rest = s.accounts.filter(a => !forService.has(a.id));
-    // Up to four names, else the first three and how many more (Hermes has 26 platforms).
-    const few = names => names.length <= 4 ? names.join(', ') : names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more';
-    const short = name => name.replace(/\s*\([^)]*\)/g, '').replace(/\s+(bot|app|account)$/i, '').trim() || name;
-    if (mine.length) {
-      const g = group('For its ' + ((d.services || [])[0] || {}).service_name + ': ' + few(mine.map(a => short(a.name))), 'entry-setup-accounts');
-      g.dataset.kind = 'service';
-      for (const a of mine) g.append(entryAccountRow(a, redraw));
-    }
-    if (rest.length) {
-      const g = group(mine.length ? 'Optional extras: ' + few(rest.map(a => a.name)) : 'Accounts', 'entry-setup-accounts');
-      g.dataset.kind = 'optional';
-      for (const a of rest) g.append(entryAccountRow(a, redraw));
-      if (signin) { g.append(signin); signin = null; }
-    }
+  const mine = (s.accounts || []).filter(a => forService.has(a.id) && !inBefore.has(a.id));
+  if (mine.length) {
+    const g = block(G.own, 'For its ' + ((d.services || [])[0] || {}).service_name + ': ' + few(mine.map(a => short(a.name))), 'entry-setup-accounts', 'service');
+    for (const a of mine) g.append(accountRow(a));
   }
-  if (signin) { const g = group('Accounts', 'entry-setup-accounts'); g.dataset.kind = 'optional'; g.append(signin); }
-  if (d.jobs) sec.append(entryJobsGroup(e, d.jobs, redraw));
-  // Who pays for the pictures it makes.
-  if (e.images) {
-    const g = group('Usage and billing', 'entry-setup-billing');
-    const r = el('div', 'es-row'); r.dataset.part = 'catalog-images';
-    const t = el('div', 'es-grow'); t.append(el('b', null, 'Images'), el('div', 'dim', e.images.how));
-    r.append(t); g.append(r);
-  }
-  if (s.home) {
-    const g = group('What it keeps across runs', 'entry-setup-home');
+  if (d.jobs) G.own.append(entryJobsGroup(e, d.jobs, redraw));
+  // Usage and billing.
+  if (e.request_limit && typeof requestLimitSetupRow === 'function') G.billing.append(requestLimitSetupRow(e));
+  if (e.images) G.billing.append(esItem('catalog-images', 'Images', e.images.how, '', null));
+  const billed = (s.installed ? (s.accounts || []) : (e.accounts || [])).filter(a => a.billed).map(a => a.name);
+  if (billed.length) G.billing.append(esItem('entry-setup-billed', 'Paid features', billed.join(', ') + ': ' + ENTRY_BILLED.charAt(0).toLowerCase() + ENTRY_BILLED.slice(1), '', null));
+  // Storage: always (its size at least).
+  const size = entrySizeLine(e); if (size) G.storage.append(size);
+  if (s.installed && s.home) {
+    const g = block(G.storage, 'What it keeps across runs', 'entry-setup-home');
     const slot = el('div'); slot.dataset.part = 'entry-setup-files'; g.append(slot);
     api('/api/entry-memory?entry=' + encodeURIComponent(e.id)).then(m => {
       const k = (m.entries || [])[0];
       slot.replaceChildren(k && (k.groups || []).length ? entryKeptBlock(k, {changed: redraw})
         : el('p', 'es-sub', 'Nothing yet: its memory and skills appear here after its runs.'));
     }).catch(err => slot.replaceChildren(el('p', 'problem', 'Could not read what it keeps: ' + err)));
-    const pk = entryPackagesGroup(e, s, redraw); if (pk) g.append(pk);
   }
-  if (s.cache) sec.append(entryCacheGroup(e, s.cache, redraw));
-  // Each section opens and closes with its >.
-  for (const g of [...sec.children]) if (g.classList.contains('es-group') && /^H[45]$/.test((g.firstElementChild || {}).tagName || ''))
-    g.replaceWith(setupFold(g, e.id + '|' + g.dataset.part + '|' + (g.dataset.kind || '')));
+  const pk = s.installed ? entryPackagesList(s) : null; if (pk) G.storage.append(pk);
+  if (s.cache) G.storage.append(entryCacheGroup(e, s.cache, redraw));
+  if (G.storage.children.length === 1) G.storage.append(el('p', 'es-sub', s.installed ? 'It keeps nothing of its own between runs.' : 'Not installed yet.'));
+  G.before.dataset.met = String(!(e.needs || []).some(n => !(n.met && n.done)));
+  if (G.before.dataset.met === 'false') G.before.classList.add('cat-needbox');
+  // Each group and each block in it opens and closes with its >; an empty group is left out.
+  const fold = (g, key) => {
+    for (const c of [...g.children]) if (c.classList.contains('es-group') && /^H6$/.test((c.firstElementChild || {}).tagName || ''))
+      c.replaceWith(setupFold(c, key + '|' + c.dataset.part + '|' + (c.dataset.kind || '')));
+    return setupFold(g, key);
+  };
+  for (const [k] of ES_GROUPS) if (k === 'storage' || G[k].children.length > 1) sec.append(fold(G[k], e.id + '|' + k));
   box.replaceChildren(sec);
 }
 

@@ -23,10 +23,10 @@
 //   View workflow's footer (install_block_why). Two looks, never mixed: an entry that can't
 //   work without something (a sign-in, an account, a licence to accept, a GPU: its needs,
 //   harness.ui.catalog_needs) has an amber "! Needs from you: a Steam account" badge under its
-//   name (the theme's warning tone), quiet once met ("✓ Steam account connected"), and in View
-//   workflow a "Needs from you before it can run" box after its description, each unmet need
-//   with its action there (Sign in to Steam, Connect; a licence's is its Setup's) and what
-//   Haskap holds back until it is done (catalogNeeds, catalogNeedsBox); what one feature needs
+//   name (the theme's warning tone), quiet once met ("✓ Steam account connected"), drawn from
+//   the same needs as its Setup's "Before it can run" group, where each unmet need has its
+//   action (Sign in to Steam, Connect, the licence's Accept) and what Haskap holds back until it
+//   is done (catalogNeeds; page/entry_setup.js entryBeforeGroup); what one feature needs
 //   (Hermes's bots) is an optional line in the theme's highlight colour marked "*", on its card
 //   and as View workflow's Optional row after Risk, with where that feature is once a bot is
 //   connected (catalogFeatureNeeds, catalogOptional). Within each group the entries that need
@@ -146,22 +146,18 @@ const CATALOG_CSS = `
 .cat-needs{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
 .cat-need{display:inline-flex;align-items:center;gap:7px;max-width:100%;box-sizing:border-box;padding:2px 10px 2px 3px;border:1px solid color-mix(in srgb,var(--st-warning) 70%,var(--line));
   border-radius:min(999px,var(--r-pill));background:color-mix(in srgb,var(--st-warning) 14%,var(--raised));color:color-mix(in srgb,var(--st-warning) 40%,var(--ink));font-size:12.5px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
-.cat-need::before,.cat-needbox h4::before{content:"!";content:"!"/"";flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--r-dot);
+.cat-need::before,.cat-needbox>summary>h5::before{content:"!";content:"!"/"";flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--r-dot);
   background:var(--st-warning);color:var(--st-on);font-size:11px;font-weight:700;line-height:1}
 .cat-need.met{border-color:var(--line-soft);background:transparent;color:var(--dim);font-weight:500;padding-left:10px}
 .cat-need.met::before{display:none}
-.cat-needbox{display:grid;gap:10px;margin:16px 0 0;padding:12px 14px;min-width:0;border:1.5px solid color-mix(in srgb,var(--st-warning) 70%,var(--line));border-radius:var(--r-box);
+/* Its Setup's "Before it can run" group while a need is unmet (page/entry_setup.js): a box in
+   the warning tone, its heading with the badge's "!". */
+.es-group.cat-needbox{padding:12px 14px;border:1.5px solid color-mix(in srgb,var(--st-warning) 70%,var(--line));border-radius:var(--r-box);
   background:color-mix(in srgb,var(--st-warning) 10%,var(--raised));color:var(--ink)}
-.cat-needbox h4{display:flex;align-items:center;gap:8px;margin:0;font-size:14px;font-weight:650;color:color-mix(in srgb,var(--st-warning) 40%,var(--ink))}
-.cat-needbox h4::before{width:18px;height:18px;font-size:12px}
-.cat-needrow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;font-size:14px;min-width:0}
-.cat-needrow>span{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
-.cat-needrow.met>span{color:var(--dim)}
-.cat-needrow>.cat-need-why{flex:1 1 100%;font-size:12.5px;color:var(--dim)}
+.cat-needbox>summary>h5{display:flex;align-items:center;gap:8px;color:color-mix(in srgb,var(--st-warning) 40%,var(--ink))}
+.cat-needbox>summary>h5::before{width:18px;height:18px;font-size:12px}
 .cat-needbox p.cat-needs-until{margin:0;font-size:12.5px;line-height:1.45;color:color-mix(in srgb,var(--st-warning) 30%,var(--dim));overflow-wrap:anywhere}
-.cat-needbox.met{border:1px solid var(--line-soft);background:transparent}
-.cat-needbox.met h4{color:var(--ink)}
-.cat-needbox.met h4::before{display:none}
+.es-row>.cat-need-why{flex:1 1 100%;font-size:12.5px;color:var(--dim)}
 /* Optional ("* Optional: messaging from your phone needs a Telegram bot, …"): what one feature
    needs, never the whole entry, in the theme's highlight colour (its accent, a third ink so it
    reads at 4.5:1 on its soft tint in every theme, Terminal's and Parchment's too), marked "*";
@@ -287,36 +283,7 @@ function catalogNeeds(e){
   }
   return box;
 }
-// View workflow's "Needs from you before it can run" box of entry e (after its description):
-// one row per need, an unmet one with its action right there (catalogNeedAction), a met one
-// quiet ("✓ Steam account connected"), then one line of what Haskap holds back until the unmet
-// ones are done (each need's until: "Haskap won't start a plan that uses SteamCMD until this is
-// done."). A need only the computer can meet (a GPU) is headed "Needed before it can run"; with
-// every need met the box turns quiet, headed "What it needs". It opens and closes with its >.
-// Returns the element, or null for an entry that needs nothing.
-function catalogNeedsBox(e){
-  const needs = e.needs || [];
-  if (!needs.length) return null;
-  const open = needs.filter(n => !(n.met && n.done));
-  const box = el('section', 'cat-needbox' + (open.length ? '' : ' met')); box.dataset.part = 'catalog-needs-box';
-  box.dataset.met = String(!open.length);
-  const h = el('h4', null, !open.length ? 'What it needs'
-    : open.some(n => n.from_you) ? 'Needs from you before it can run' : 'Needed before it can run');
-  h.id = 'cat-needs-h-' + e.id; box.setAttribute('aria-labelledby', h.id); box.append(h);
-  for (const n of needs) {
-    const met = !(open.includes(n));
-    const row = el('div', 'cat-needrow' + (met ? ' met' : '')); row.dataset.part = 'catalog-need-row';
-    row.dataset.kind = n.kind || ''; row.dataset.met = String(met);
-    row.append(el('span', null, met ? n.done : (n.thing || n.text)));
-    if (!met) row.append(...catalogNeedAction(e, n));
-    box.append(row);
-  }
-  const until = [...new Set(open.map(n => n.until).filter(Boolean))];
-  if (until.length) { const p = el('p', 'cat-needs-until', until.join(' ')); p.dataset.part = 'catalog-needs-until'; box.append(p); }
-  // It opens and closes with its >, like every Setup section (page/entry_setup.js setupFold).
-  return typeof setupFold === 'function' ? setupFold(box, e.id + '|catalog-needs') : box;
-}
-// The action of entry e's unmet need n in its View workflow box, the same one its Setup offers:
+// The action of entry e's unmet need n in its Setup's Before it can run group:
 // a vendor sign-in, Sign in to <vendor> (presses its Setup's own Sign in: the vendor's sign-in in
 // a sandbox of its own); a required account, Connect <account> (its Setup's Connect pop-up).
 // Before it is installed a sign-in or an account can't be done yet: its button is off, said why
@@ -368,8 +335,6 @@ function catalogNeedMet(e, kind, met){
   const n = (e.needs || []).find(x => x.kind === kind);
   if (!n || !!n.met === !!met) return;
   n.met = !!met; catalogCardRedraw(e);
-  const box = document.querySelector('[data-part=entry-workflow-sheet][data-entry="' + e.id + '"] [data-part=catalog-needs-box]');
-  const now = catalogNeedsBox(e); if (box && now) box.replaceWith(now);
 }
 // The card's optional lines of what one feature of entry e needs (its feature_needs), never a
 // need of the whole entry: "* Optional: messaging from your phone needs a Telegram bot, Discord
@@ -936,14 +901,13 @@ async function catalogGraphMount(box, id, pick){
 function catalogFact(dl, name, value){ dl.append(el('dt', null, name)); const dd = el('dd'); dd.append(value); dl.append(dd); return dd; }
 
 // View workflow's pop-up body (into body), the mockup's W2, from entry e's card (GET
-// /api/catalog): the project's line (catalogRepoLine), what it does, its "Needs from you before
-// it can run" box when it has a hard requirement (catalogNeedsBox), a thin line, then Pinned
+// /api/catalog): the project's line (catalogRepoLine), what it does, a thin line, then Pinned
 // version (its tag, else its commit's first 7 characters), Licence (its name, " · non-free" when
 // it is not free), Made by, Risk (its word, then under it what that means for this entry in dim
 // text: the tier's sentence and the manifest's reasons, risk.about,
 // harness.ui.entries_routes.risk_about), Optional (what one feature needs: catalogOptional) and
-// its accounts, and its "Works best with" line. Where it runs is not listed. Once it is
-// installed, its Setup (page/entry_setup.js): what only this entry needs, never in global Settings. How
+// its accounts. Where it runs is not listed. Then its Setup (page/entry_setup.js), on every
+// entry: what only this entry needs, never in global Settings. How
 // it runs is its graph's and Haskap's plan's. Its footer says why Install is off on this
 // computer when it is, and has a quiet Uninstall when it can be (catalogWorkflowFoot).
 function catalogWorkflow(body, e){
@@ -974,8 +938,6 @@ function catalogWorkflow(body, e){
   // the entry, so its accounts are not listed again under Accounts.
   const optional = catalogOptional(e);
   if (optional) catalogFact(dl, catalogOptionalName(e), optional).dataset.part = 'catalog-optional-fact';
-  // How many model requests one run of it may make (page/request_limit.js).
-  if (e.request_limit) requestLimitFact(dl, e);
   // Its accounts, before it is installed too: the ones it needs, then one line of the optional
   // ones, and those billed outside the spending limit; no row when nothing is left to say.
   const accts = e.accounts || [];
@@ -994,14 +956,12 @@ function catalogWorkflow(body, e){
   // What it can't work without: a box of its own after the description, before the thin line.
   page.append(catalogRepoLine(c), desc);
   if (e.run_by) { const rb = el('p', 'cat-runby', e.run_by); rb.dataset.part = 'catalog-run-by'; page.append(rb); }
-  const needs = catalogNeedsBox(e); if (needs) page.append(needs);
   page.append(el('div', 'cat-sep'), dl);
-  const best = catalogWorksBest(e, true); if (best) page.append(best);
   // What a person should know before using it (its manifest's notices), each in a notice box.
   for (const n of e.notices || []) { const p = el('p', 'cat-notice', n); p.dataset.part = 'catalog-notice'; p.setAttribute('role', 'note'); page.append(p); }
-  // Its one Setup, on every entry: its size, and once installed its accounts and its own
-  // sign-in with its vendor, services, scheduled jobs, who pays for its pictures and what it
-  // keeps; before then the licence it asks to be accepted first, if any (page/entry_setup.js).
+  // Its one Setup, on every entry, in the same five groups (page/entry_setup.js): Before it
+  // can run (what it can't work without, each with its action), Optional features, Runs on its
+  // own, Usage and billing (requests per run among them) and Storage.
   if (typeof drawEntrySetup === 'function') {
     const setupBox = el('div'); setupBox.dataset.part = 'catalog-setup'; page.append(setupBox); drawEntrySetup(setupBox, e);
   }

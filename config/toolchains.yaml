@@ -1243,6 +1243,19 @@ incus:
     key: https://pkgs.zabbly.com/key.asc
     key_fingerprint: "4EFC590696CB15B87C73A3AD82CC8797C838DCFD"
     checked: "2026-11-18"        # the key served at key: and the fingerprint Zabbly's README gives
+  # NVIDIA's container toolkit (libnvidia-container), installed by the same script only on a
+  # machine with an NVIDIA GPU and driver, so Incus's nvidia.runtime option can put the driver's
+  # libraries in a step's container. From NVIDIA's apt repository ($(ARCH) is apt's own), its
+  # signing key checked against this fingerprint before apt trusts it, the four packages of one
+  # version installed at exactly this version.
+  nvidia_toolkit:
+    repository: https://nvidia.github.io/libnvidia-container/stable/deb/$(ARCH)
+    key: https://nvidia.github.io/libnvidia-container/gpgkey
+    # The key's primary fingerprint (its signing subkey 2041629BF5352FAC178A9B1F6ED91CA3AC1160CD).
+    key_fingerprint: "C95B321B61E88C1809C4F759DDCAE044F796ECB0"
+    version: "1.20.2-1"
+    licence: Apache-2.0
+    checked: "2026-11-28"        # the gpgkey and stable/deb/{amd64,arm64} of NVIDIA/libnvidia-container's gh-pages
   # The image each step's instance starts from: Debian 13 from the Linux Containers image
   # server, prepared once on each machine (python3, bubblewrap, xvfb and a "haskap" user, no
   # network afterwards) and published there as haskap-base.

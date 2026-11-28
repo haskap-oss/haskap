@@ -161,6 +161,12 @@ def test_machines_details_and_add_machine_pop_ups(journey, tmp_path):
           await until(() => document.getElementById('machine-new-make'));
           return {host: !!document.getElementById('machine-host'), text: document.querySelector('.modal').innerText}""")
         assert not new["host"] and "cloud-init" in new["text"], new
+        # Without Incus: its own fields, and container-style rentals said to be unsupported.
+        bare = page.js("""document.getElementById('machine-kind-bare').click();
+          await until(() => document.getElementById('machine-bare-go'));
+          return {host: !!document.getElementById('machine-bare-host'), text: document.querySelector('.modal').innerText}""")
+        assert bare["host"] and "bubblewrap sandbox" in bare["text"], bare
+        assert "RunPod pods, Vast.ai, Modal" in bare["text"], bare
         assert _close(page) == "machine-add"
         assert not page.errors, page.errors
     finally:

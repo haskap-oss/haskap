@@ -667,6 +667,83 @@ def split_extras(lock: dict, have: dict[str, str]) -> tuple[list[str], list[str]
 HELP = ("Optional features Hermes can add to itself, each a set of Python packages (voice "
         "input, a Microsoft Teams bot, Amazon Bedrock models…).")
 
+# What each of its extras adds, by group, in the order Setup lists the groups: {extra: (group,
+#   what it adds)}. An extra not named here is listed under "Other" by its own name.
+GROUPS = ("Messaging", "Voice and speech", "Web search and reading", "Documents",
+          "Models and providers", "Runs elsewhere", "Tools", "Other")
+ABOUT = {
+    "messaging": ("Messaging", "Telegram, Discord and Slack together"),
+    "telegram": ("Messaging", "A Telegram bot"),
+    "discord": ("Messaging", "A Discord bot, with voice channels"),
+    "slack": ("Messaging", "A Slack app"),
+    "matrix": ("Messaging", "A Matrix account, with end-to-end encryption"),
+    "teams": ("Messaging", "A Microsoft Teams bot"),
+    "google-chat": ("Messaging", "A Google Chat app"),
+    "feishu": ("Messaging", "A Feishu (Lark) bot"),
+    "dingtalk": ("Messaging", "A DingTalk bot"),
+    "wecom": ("Messaging", "A WeCom (WeChat Work) bot"),
+    "sms": ("Messaging", "Text messages (SMS)"),
+    "silk": ("Messaging", "WeChat voice messages read aloud to it"),
+    "google-meet": ("Messaging", "Joining Google Meet calls"),
+    "voice": ("Voice and speech", "Talking to it out loud: speech in and out on this computer"),
+    "stt-whisper": ("Voice and speech", "Speech to text on this computer (Whisper)"),
+    "audio-io": ("Voice and speech", "Using this computer's microphone and speakers"),
+    "wake": ("Voice and speech", "A wake word, so it listens when called"),
+    "wake-openwakeword": ("Voice and speech", "A wake word with openWakeWord"),
+    "wake-sherpa": ("Voice and speech", "A wake word with sherpa-onnx"),
+    "wake-porcupine": ("Voice and speech", "A wake word with Porcupine"),
+    "edge-tts": ("Voice and speech", "Microsoft Edge voices to read answers aloud"),
+    "neutts": ("Voice and speech", "NeuTTS voices made on this computer"),
+    "kittentts": ("Voice and speech", "KittenTTS voices made on this computer"),
+    "piper": ("Voice and speech", "Piper voices made on this computer"),
+    "tts-premium": ("Voice and speech", "ElevenLabs voices (your ElevenLabs account)"),
+    "mistral": ("Voice and speech", "Mistral's Voxtral speech in and out (your Mistral account)"),
+    "exa": ("Web search and reading", "Searching the web with Exa (your Exa account)"),
+    "firecrawl": ("Web search and reading", "Reading web pages with Firecrawl (your account)"),
+    "parallel-web": ("Web search and reading", "Searching with Parallel (your account)"),
+    "ddgs": ("Web search and reading", "Searching with DuckDuckGo, no account needed"),
+    "youtube": ("Web search and reading", "Reading YouTube videos' transcripts"),
+    "web": ("Web search and reading", "Its own web dashboard"),
+    "documents": ("Documents", "Writing Word, Excel, PowerPoint and PDF files"),
+    "documents-pdf": ("Documents", "Reading PDF files closely, tables included"),
+    "doc-extract": ("Documents", "Reading documents of many kinds as text"),
+    "anthropic": ("Models and providers", "Claude models through Anthropic's own API"),
+    "bedrock": ("Models and providers", "Models on Amazon Bedrock"),
+    "vertex": ("Models and providers", "Models on Google Vertex AI"),
+    "azure-identity": ("Models and providers", "Signing in to Azure for its models"),
+    "google": ("Models and providers", "Google's Gemini models and services"),
+    "fal": ("Models and providers", "Making pictures with fal.ai (your account)"),
+    "modal": ("Runs elsewhere", "Running its code on Modal (your account)"),
+    "daytona": ("Runs elsewhere", "Running its code on Daytona (your account)"),
+    "vercel": ("Runs elsewhere", "Running its code on Vercel (your account)"),
+    "mcp": ("Tools", "Using MCP servers' tools"),
+    "computer-use": ("Tools", "Using a computer's screen, mouse and keyboard"),
+    "acp": ("Tools", "Working inside editors that speak ACP (Zed and others)"),
+    "keychain": ("Tools", "Keeping its keys in this computer's keychain"),
+    "otlp": ("Tools", "Sending traces of its work to an OpenTelemetry server"),
+    "trace-upload": ("Tools", "Uploading traces of its work to Hugging Face"),
+    "uvloop": ("Tools", "A faster event loop for its gateway"),
+    "termux": ("Other", "What it needs on Android's Termux"),
+    "termux-all": ("Other", "Everything it can use on Android's Termux"),
+    "all": ("Other", "Every optional feature at once (a large download)"),
+}
+# The extra each of its accounts needs, when the account is one an extra serves: connecting the
+#   account offers the extra on its row (adding it stays the person's choice: an install).
+FOR_ACCOUNT = {"hermes-matrix": "matrix", "hermes-teams": "teams",
+               "hermes-google-chat": "google-chat", "hermes-feishu": "feishu",
+               "hermes-dingtalk": "dingtalk", "hermes-wecom": "wecom", "hermes-sms": "sms",
+               "elevenlabs": "tts-premium", "exa": "exa", "firecrawl": "firecrawl",
+               "parallel": "parallel-web", "daytona": "daytona", "modal": "modal",
+               "fal": "fal"}
+
+
+# Returns: Each extra of ``names`` as Setup lists it: [{"name", "group", "adds"}], by GROUPS
+#   order, then name.
+def about(names) -> list[dict]:
+    rows = [{"name": n, "group": ABOUT.get(n, ("Other", ""))[0],
+             "adds": ABOUT.get(n, ("Other", ""))[1] or n} for n in names]
+    return sorted(rows, key=lambda r: (GROUPS.index(r["group"]), r["name"]))
+
 
 # Returns: What the layer of ``home`` holds and refused, for Setup: {"available": [its declared
 #   extras that would add something], "included": [those already there: every package of
@@ -674,7 +751,8 @@ HELP = ("Optional features Hermes can add to itself, each a set of Python packag
 #   "for", "source"?}], "refused": [{"request", "why", "where", "when"}] (newest first), "own":
 #   [the extras its own installer added for a tool that asked], "problem": a plain
 #   sentence when the extras on offer could not be worked out (else ""), "help": what an
-#   extra is for}.
+#   extra is for, "about": each available one by what it adds (about()), "for_account": {an
+#   account's id: the available extra it needs}}.
 def listing(home: Path, lock_path: Path | None) -> dict:
     layer = Path(home) / LAYER
     available: list[str] = []
@@ -690,7 +768,8 @@ def listing(home: Path, lock_path: Path | None) -> dict:
         except Exception as exc:  # noqa: BLE001 - said in the listing, the page still draws
             problem = f"The extras on offer could not be worked out: {exc}"
     return {"available": available, "included": included, "problem": problem,
-            "help": HELP,
+            "help": HELP, "about": about(available),
+            "for_account": {a: x for a, x in FOR_ACCOUNT.items() if x in available},
             "installed": _read(layer / INSTALLED),
             "refused": list(reversed(_read(layer / REFUSED))),
             "own": own_installer_extras(home)}
