@@ -3975,6 +3975,10 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
+        if method == "POST" and not ident and not cancel:
+            refusal = self.state.cap_refusal(grant)
+            if refusal:
+                return self._reject(400, refusal, call)
         if not (grant.gemini or grant.adapter == gm.PAYER):
             return self._reject(403, "this entry does not use Gemini itself (its manifest's "
                                      "network.gemini); not sent", call)
