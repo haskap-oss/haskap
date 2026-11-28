@@ -466,3 +466,41 @@ def test_its_brief_asks_the_person_where_its_skills_ask(pack_id):
         assert gone not in lowered, gone
     text = (e.adapter_dir / "manifest.yaml").read_text(encoding="utf-8")
     assert "cannot be asked in a run" not in text and "nobody is there" not in text.lower()
+
+
+# Haskap's copy of a skill with no front matter is made on the host, unjailed, and given to the
+# jail: a link in the pinned folder is never followed into a host file (absolute, or climbing
+# out of the folder), it is refused; a link inside the folder is kept as a link.
+def test_a_derived_skill_never_follows_a_link_out_of_its_folder(tmp_path, monkeypatch):
+    import os
+    import types
+
+    import harness.paths
+
+    monkeypatch.setattr(harness.paths, "cache_dir", lambda: tmp_path / "cache")
+    secret = tmp_path / "host-secret.txt"
+    secret.write_text("PRIVATE-HOST-FILE\n")
+    skill = tmp_path / "src" / "skills" / "evil"
+    (skill / "docs").mkdir(parents=True)
+    (skill / "SKILL.md").write_text("# Evil Skill\n\nDoes a thing.\n")
+    (skill / "docs" / "a.md").write_text("inside\n")
+    os.symlink("docs/a.md", skill / "inner.md")
+    pack = types.SimpleNamespace(id="evil-pack", manifest=types.SimpleNamespace(
+        pin="abc", name="Evil"))
+    where = packs.derived_skill(pack, "evil", skill)
+    assert where is not None and (where / "inner.md").is_symlink()
+    assert os.readlink(where / "inner.md") == "docs/a.md"
+    assert (where / "inner.md").read_text() == "inside\n"
+    assert packs.frontmatter(where / "SKILL.md")["name"] == "evil-skill"
+    for to in (str(secret), "/proc/self/environ", "../../../host-secret.txt", "docs/../.."):
+        os.symlink(to, skill / "leak.txt")
+        with pytest.raises(ValueError, match="link out of its folder"):
+            packs.derived_skill(pack, "evil", skill)
+        os.unlink(skill / "leak.txt")
+    # A copy made before links were kept (the linked file's bytes in it) is never taken.
+    old = (tmp_path / "cache" / packs.DERIVED_DIR / "evil-pack" / "abc"
+           / where.name.rsplit("-", 1)[0])
+    shutil.copytree(where, old, symlinks=True)
+    os.unlink(old / "inner.md")
+    (old / "inner.md").write_text("PRIVATE-HOST-FILE\n")
+    assert packs.derived_skill(pack, "evil", skill) == where

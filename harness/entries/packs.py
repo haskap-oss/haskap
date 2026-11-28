@@ -251,6 +251,44 @@ def given_frontmatter(path: Path) -> dict:
 
 # The folder under Haskap's cache that holds its copies of skills given derived front matter.
 DERIVED_DIR = "derived-skills"
+# The form of those copies, part of each one's name (derived_skill): "l", links kept as links.
+DERIVED_FORM = "l"
+
+
+# Raises ValueError (``what`` first) for a link anywhere in ``folder`` (none followed on the
+# way) that is absolute or, resolved, is not inside ``folder``.
+def _links_inside(folder: Path, what: str) -> None:
+    import os
+
+    top = os.path.realpath(folder)
+    for here, dirs, files in os.walk(top, followlinks=False):
+        for n in (*dirs, *files):
+            p = os.path.join(here, n)
+            if not os.path.islink(p):
+                continue
+            to = os.readlink(p)
+            real = os.path.realpath(p)
+            if os.path.isabs(to) or os.path.commonpath([top, real]) != top:
+                rel = os.path.relpath(p, top)
+                raise ValueError(f"{what}: {rel} is a link out of its folder ({to})")
+
+
+# shutil.copytree ignore: leaves out what is neither a file, a folder nor a link (a pipe, a
+# socket, a device), none followed.
+def _not_plain_or_link(folder: str, names: list[str]) -> list[str]:
+    import os
+    import stat
+
+    out = []
+    for n in names:
+        try:
+            mode = os.lstat(os.path.join(folder, n)).st_mode
+        except OSError:
+            out.append(n)
+            continue
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+            out.append(n)
+    return out
 
 
 # Returns: For skill ``name`` of ``pack`` at ``folder``, whose SKILL.md has no front matter
@@ -259,6 +297,10 @@ DERIVED_DIR = "derived-skills"
 #   made once under the cache (by the pack's pin and the SKILL.md's sha256, so a new pin or
 #   text makes a new copy), never written into the pinned source. None for a skill with its
 #   own front matter, or one nothing can be derived for (``problems`` says so).
+#   The copy is made on the host, unjailed, and given to the jail, so no link in the folder is
+#   followed: each is copied as a link, and anything but a file, folder or link left out.
+# Errors: ValueError for a link in the folder that is absolute or leads out of it (a pinned
+#   tree may hold one, and following it would copy a host file into the jail's skill).
 def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     import hashlib
     import os
@@ -283,9 +325,12 @@ def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     body = ("---\n" + yaml.safe_dump({"name": fm["name"], "description": fm["description"]},
                                      sort_keys=False, allow_unicode=True, width=1 << 16)
             + "---\n\n" + text)
+    _links_inside(Path(folder), f"{pack.manifest.name}: skill {name}")
     pin = (pack.manifest.pin or "unpinned")[:12]
+    # DERIVED_FORM in the name: a copy made before links were kept as links (which may hold a
+    # file a link led to) is never taken for this one.
     where = (cache_dir() / DERIVED_DIR / pack.id / pin
-             / f"{name}-{hashlib.sha256(raw).hexdigest()[:12]}")
+             / f"{name}-{hashlib.sha256(raw).hexdigest()[:12]}-{DERIVED_FORM}")
     target = where / "SKILL.md"
     try:
         if target.is_file() and not target.is_symlink() \
@@ -295,7 +340,10 @@ def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
         pass
     where.parent.mkdir(parents=True, exist_ok=True)
     tmp = where.with_name(f".{where.name}.{secrets.token_hex(4)}.tmp")
-    shutil.copytree(folder, tmp, symlinks=False, ignore_dangling_symlinks=True)
+    shutil.copytree(folder, tmp, symlinks=True, ignore=_not_plain_or_link)
+    # Its own SKILL.md may be a link (inside the folder): the copy's is made anew, not written
+    # through it.
+    (tmp / "SKILL.md").unlink()
     (tmp / "SKILL.md").write_text(body, encoding="utf-8")
     old = where.with_name(f".{where.name}.{secrets.token_hex(4)}.old")
     if where.exists():
