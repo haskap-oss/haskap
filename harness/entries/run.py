@@ -755,6 +755,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
         inbound_at = (inbound.listeners(m) if sys.platform.startswith("linux") and not machine
                       else [])
+        # Where it cannot be carried (a Mac, Windows, a machine), said, not left to receive
+        # nothing without a word.
+        for words in inbound.unavailable(m, sys.platform, machine):
+            emit({"event": "adapter_control", "control": "inbound_unavailable",
+                  "reason": words})
         # A loopback port of its jail its entry point exposes to this computer for this run
         # alone (LaunchPlan.exposed_port: ZAP's proxy, which the person points their own
         # browser at): listened for on this computer's loopback (at the same port, else a free

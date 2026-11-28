@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import pytest
 
-from harness.entries import broker, registry
+from harness.entries import broker, install, registry
 from harness.entries.contract import RunContext
 from harness.entries.manifest import CONNECTIONS
 
@@ -488,6 +488,16 @@ def test_its_sonar_import_uses_the_persons_sonarqube_cloud_account(tmp_path, mon
     for plat in ("linux-x64", "linux-arm64", "darwin-arm64"):
         (d,) = [d for d in e.manifest.install.extra[plat] if d.to == runner.SONAR]
         assert d.url.startswith("https://binaries.sonarsource.com/Distribution/sonarqube-cli/")
+    # SonarSource publishes none for an Intel Mac or Windows: said plainly, by platform.
+    real = install.platform_key()
+    for plat, where in (("darwin-x64", "an Intel Mac"), ("windows-x64", "Windows")):
+        monkeypatch.setattr(install, "platform_key", lambda plat=plat: plat)
+        assert f"not available on {where}" in runner.sonar_cli_missing(e.manifest)
+        assert "Apple silicon" in runner.sonar_cli_missing(e.manifest)
+    for plat in ("linux-x64", "linux-arm64", "darwin-arm64"):
+        monkeypatch.setattr(install, "platform_key", lambda plat=plat: plat)
+        assert runner.sonar_cli_missing(e.manifest) == ""
+    monkeypatch.setattr(install, "platform_key", lambda: real)
     inst = tmp_path / "inst"
     (inst / "node" / "bin").mkdir(parents=True)
     (inst / "node" / "bin" / "node").write_bytes(b"")

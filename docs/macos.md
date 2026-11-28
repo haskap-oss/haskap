@@ -90,6 +90,14 @@ preview, a GPU and a plan's own sign-in stay refused.
 * **Commands checked before each one runs.** Linux checks each command at exec. macOS has
   no way to do this without root.
 * **A live preview** and **a login shell** for an entry.
+* **Webhooks** an entry runs for your own services to call into (Hermes Agent's webhook
+  platforms: BlueBubbles, LINE, Teams, WhatsApp Cloud, SMS, A2A). The Mac sandbox lets a
+  program listen on no port that your services could reach, and Haskap does not loosen it for
+  this. The run still starts, and says in its record that these webhooks are not carried in
+  and so receive nothing; run it on Linux to receive them.
+* **Vale's Typst files** and **pandoc's hyphenation and Type 1 fonts** beyond English and
+  French: both are configured by a build, which Haskap runs on Linux only. A Mac run says
+  which Typst files Vale left unchecked, and what a pandoc PDF of other languages lacks.
 * **Source builds.** Haskap does not build packages from source on a Mac, because it has no
   sandbox for the build. An entry that builds from source needs a prebuilt macOS download.
   Nothing is downloaded for a refused entry.

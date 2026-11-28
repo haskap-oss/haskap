@@ -227,10 +227,30 @@ Mac's own Linux VM (`harness/machines/local_vm.py`, vfkit, arm64), none of it ru
       the rest, tested on a real Mac.
 - [ ] The Mac's Linux VM: a step there refuses the Claude plan's sign-in and gives no live
       preview (`harness/machines/vm_session.py`).
-- [ ] Per entry: gpt-researcher, zaproxy and rea on macOS; pandoc's TinyTeX build, hyphenation
-      and Type 1 fonts there (S); Vale's Typst files (M); lychee's mail checks (L); Hermes
-      Agent's webhooks (M); Codex Security's Sonar import on an Intel Mac (L); Codex's Mac app
-      (no checked server there).
+- [ ] Per entry on macOS, each done as far as it can be without a Mac (a Mac still has to run
+      them):
+  - rea: Node 22.23.4 pinned for all four platforms (it was linux-x64's only) and the Macs
+    listed; a real `npm ci` and `npm run compile` on a Mac, and a run, are not done.
+  - gpt-researcher: Linux only (also in the Mac's VM): its sgmllib3k, langdetect and docopt
+    are published only as source and Haskap builds nothing from source on a Mac. Needs a
+    sandbox for builds on the Mac, or those three as wheels.
+  - zaproxy: runs from ZAP's Docker image, so on a Mac only in the Mac's VM (Haskap says so);
+    a native ZAP (its Java build on a pinned JRE) is not written.
+  - pandoc: TinyTeX's macOS build is pinned but never run on a Mac; its hyphenation beyond
+    English and French and its Type 1 fonts (S) are configured by a build Haskap runs on
+    Linux only, so a Mac PDF of other languages says what its TeX lacks. Needs a Mac build
+    sandbox.
+  - Vale's Typst files (M): typst2vast is published only as a crate (no release build), so
+    Typst files are not checked on a Mac, and the run now says how many were left out.
+  - lychee's mail checks (L): lychee runs in the Mac's VM (public web); that port 25 gets out
+    through the VM's network card is not checked.
+  - Hermes Agent's webhooks (M): a Mac's sandbox lets a program listen on no port (Haskap
+    does not loosen it), so they are not carried in and the run says so. Would need the
+    parent to listen and hand its socket over, as `kimi web` does, and Hermes's servers to
+    accept it.
+  - Codex Security's Sonar import on an Intel Mac: SonarSource publishes no Intel build of its
+    CLI; Haskap says so, naming the machines that have it. Nothing to do until it does.
+  - Codex's Mac app (no checked server there).
 
 ### Windows (L)
 
@@ -238,4 +258,8 @@ Not supported natively. To do:
 
 - [ ] Native Windows support: a sandbox for Windows (or WSL 2 as Windows' Linux, as the Mac has
       its VM), Haskap's controls there, every entry's Windows parts.
-- [ ] Per entry: goose's data folder (L); syft's `attest` (L).
+- [ ] Per entry: goose's data folder (L): its run is given its own GOOSE_PATH_ROOT in its home
+      (Windows ignores XDG_DATA_HOME), checked only with a faked platform, not on Windows;
+      syft's `attest` (L): not offered on Windows (Haskap says so first); needs cosign's
+      windows-amd64 build pinned, a launcher without `/bin/sh` and the system Python, and the
+      shim's question to the person without a Unix socket.
