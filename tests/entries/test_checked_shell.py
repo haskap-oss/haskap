@@ -115,6 +115,28 @@ def test_no_profile_rc_file_or_bash_env_runs_unchecked(tmp_path):
     assert not list(tmp_path.glob("ran-*"))
 
 
+def test_no_variable_that_loads_code_reaches_the_line_and_its_arguments_are_checked(tmp_path):
+    shell = _shell(tmp_path)
+    checker = risk_checker.RiskChecker(tmp_path / "rec", model_caller=_Model())
+    loaders = {"LD_PRELOAD": "/nonexistent.so", "LD_LIBRARY_PATH": "/x", "NODE_OPTIONS": "-r x",
+               "NODE_PATH": "/x", "PYTHONPATH": "/x", "PYTHONSTARTUP": "/x", "SHELLOPTS": "xtrace",
+               "BASHOPTS": "x", "PS4": "$(touch " + str(tmp_path) + "/ps4)", "IFS": "x",
+               "GLOBIGNORE": "*", "PERL5OPT": "-Mx", "RUBYOPT": "-rx",
+               "BASH_FUNC_true%%": "() { :; }"}
+    with risk_service.serve(checker, agent="codex", parent=tmp_path) as sock:
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(tmp_path), "HASKAP_RISK_SOCKET": str(sock),
+               **loaders}
+        got = _run(shell, ["-c", 'env | grep -cE "^(LD_|NODE_|PYTHON|SHELLOPTS|BASHOPTS|PS4|IFS|'
+                                 'GLOBIGNORE|PERL5OPT|RUBYOPT|BASH_FUNC)" || true',
+                           "zero", "one two"], env, tmp_path)
+    assert got.stdout == "0\n", got
+    assert not (tmp_path / "ps4").exists()
+    # The check was asked about the line and the arguments after it, as bash is given them.
+    assert [r["action"]["command"] for r in checker.records][:1] == [
+        'env | grep -cE "^(LD_|NODE_|PYTHON|SHELLOPTS|BASHOPTS|PS4|IFS|GLOBIGNORE|PERL5OPT|'
+        'RUBYOPT|BASH_FUNC)" || true zero \'one two\'']
+
+
 # ------------------------------------------------------------------ the broker's passwd
 
 def _broker_launch(tmp_path, monkeypatch, *, login: Path, sealed: list[Path], remote=False):

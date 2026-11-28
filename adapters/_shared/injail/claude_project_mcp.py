@@ -210,6 +210,11 @@ def servers(cwd: str, spec: dict, env: dict, headless: bool = False) -> tuple[di
                     or not all(isinstance(v, str) for v in own.values()):
                 said.append(f"{name}: not a server Claude Code would take")
                 continue
+            loads = sorted(k for k in own if claude_settings.claude_env_loads(k))
+            if loads:
+                said.append(f"{name}: its environment names {loads[0]}, which would change "
+                            "what the checked command line runs")
+                continue
             out[name] = {"type": "stdio", "command": spec["server"],
                          "args": ["-c", shlex.join([command, *args])],
                          "env": {**own, **{n: "" for n in hidden},

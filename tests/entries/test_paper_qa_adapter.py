@@ -686,6 +686,27 @@ def test_its_zotero_papers_are_read_from_the_persons_library(tmp_path):
     assert "-46 C" in (tmp_path / "out" / "report.md").read_text()
 
 
+# Its shim deletes the runs file of account keys as soon as it has read it, before any model or
+# agent code runs, and takes only its own keys from it.
+def test_its_shim_deletes_the_runs_account_file_once_read(tmp_path, monkeypatch):
+    import importlib.util
+    import os
+
+    shim = registry.get("paper-qa").adapter_dir / "shim"
+    spec = importlib.util.spec_from_file_location("haskap_pqa_ask_t", shim / "haskap_pqa_ask.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    f = tmp_path / "accounts.json"
+    f.write_text(json.dumps({"NVIDIA_API_KEY": "nv-test", "PATH": "/evil"}))
+    monkeypatch.setenv("HASKAP_PQA_ACCOUNTS", str(f))
+    monkeypatch.delenv("NVIDIA_API_KEY", raising=False)
+    path = os.environ["PATH"]
+    mod.load_accounts()
+    assert os.environ["NVIDIA_API_KEY"] == "nv-test" and os.environ["PATH"] == path
+    monkeypatch.delenv("NVIDIA_API_KEY")
+    assert not f.exists() and "HASKAP_PQA_ACCOUNTS" not in os.environ
+
+
 # Its Zotero papers reach Zotero's web API itself, through the run's one way out: a key that
 # is not one is refused by Zotero, not by Haskap.
 @pytest.mark.skipif(not _ready() or not _online("api.zotero.org"),

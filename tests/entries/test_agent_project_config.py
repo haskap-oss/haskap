@@ -67,6 +67,25 @@ def test_a_project_server_is_started_by_haskaps_checked_server():
                               "KEY")[0] is None
 
 
+LOADERS = ("LD_PRELOAD", "LD_LIBRARY_PATH", "PATH", "NODE_OPTIONS", "NODE_PATH", "PYTHONPATH",
+           "PYTHONSTARTUP", "BASH_ENV", "ENV", "BASH_FUNC_true%%", "SHELLOPTS", "BASHOPTS", "PS4",
+           "IFS", "GLOBIGNORE", "PERL5OPT", "RUBYOPT", "DYLD_INSERT_LIBRARIES")
+
+
+# A project server's environment cannot change what its checked line runs (a library, a module
+# path, startup code, shell options or functions, where programs are found), nor a hook's.
+@pytest.mark.parametrize("name", LOADERS)
+def test_a_project_server_or_hook_environment_that_changes_what_runs_is_refused(name):
+    out, why = agent_project.wrap({"command": "true", "env": {name: "/tmp/x"}}, Path("/s"), "",
+                                  "KEY")
+    assert out is None and name in why
+    assert not agent_project.hook_env_given(name, {})
+    # An ordinary variable is still given.
+    assert agent_project.wrap({"command": "true", "env": {"NODE_ENV": "x", "API_URL": "y"}},
+                              Path("/s"), "", "KEY")[0] is not None
+    assert agent_project.hook_env_given("MY_SETTING", {})
+
+
 def test_a_changed_shell_command_is_checked_again(monkeypatch):
     monkeypatch.setattr(project_hook.risk_client, "ask",
                         lambda c, cwd: ("refuse-me" not in c, "not this one"))

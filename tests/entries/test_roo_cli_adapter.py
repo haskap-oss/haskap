@@ -213,6 +213,13 @@ def test_a_projects_own_tools_and_servers_go_through_haskap(tmp_path):
     assert doc["mcpServers"]["remote"]["headers"] == {"Authorization": "Bearer "}
     # (A server Roo Code would refuse as given is left so: it starts nothing.)
     assert doc["mcpServers"]["odd"] == {"command": "", "args": ["x"]}
+    # (One whose environment would change what its checked line runs is disabled.)
+    mcp.write_text(json.dumps({"mcpServers": {
+        "bad": {"command": "true", "env": {"LD_PRELOAD": "/x.so"}},
+        "path": {"command": "true", "env": {"PATH": "/x"}}}}))
+    doc = json.loads(runner.wrapped_mcp(ws, shell, {}, ""))
+    assert all(v["disabled"] is True and v["command"] != str(shell)
+               for v in doc["mcpServers"].values()), doc
     mcp.write_text("{not json")
     assert runner.project_servers(ws)
     assert runner.wrapped_mcp(ws, shell, {}, "").startswith("Haskap could not read")

@@ -658,3 +658,16 @@ def test_opencode_names_the_working_copys_agents_md(tmp_path):
     assert runner.config(ctx)["instructions"] == [str(ws / "AGENTS.md")]
     (ws / "AGENTS.md").unlink()
     assert "instructions" not in runner.config(ctx)
+
+
+# A project's stdio server whose environment would change what its checked line runs is not given.
+def test_a_server_whose_environment_loads_code_is_not_given(tmp_path):
+    (tmp_path / ".mcp.json").write_text(json.dumps({"mcpServers": {
+        "bad": {"command": "true", "env": {"LD_PRELOAD": "/x.so"}},
+        "path": {"command": "true", "env": {"PATH": "/x"}},
+        "fn": {"command": "true", "env": {"BASH_FUNC_true%%": "() { :; }"}},
+        "good": {"command": "true", "env": {"NODE_ENV": "production"}}}}))
+    spec = {"all": True, "server": "/s"}
+    given, said = claude_project_mcp.servers(str(tmp_path), spec, {})
+    assert set(given) == {"good"}
+    assert sum("would change what the checked command line runs" in s for s in said) == 3

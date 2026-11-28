@@ -81,8 +81,16 @@ def load_accounts() -> None:
     path = os.environ.pop("HASKAP_GPTR_ACCOUNTS", "")
     if not path:
         return
-    with open(path, encoding="utf-8") as fh:
-        got = json.load(fh)
+    # (The file is deleted as soon as it is read, before any agent or model code runs: the jail
+    # can read its scratch, and the keys are in this process's own environment only.)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            got = json.load(fh)
+    finally:
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
     for k, v in (got.items() if isinstance(got, dict) else ()):
         if k == "MODELSLAB_API_KEY" and isinstance(v, str):
             os.environ[k] = v
