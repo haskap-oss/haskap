@@ -151,6 +151,10 @@ def _facts(data: dict) -> dict:
            "gpu": {"present": bool(gpu), "name": gpu or "none",
                    **({"memory_mb": num("gpu_memory_mb")} if num("gpu_memory_mb") else {})},
            "os": str(data.get("os") or "")[:80], "incus": str(data.get("incus") or "")[:40]}
+    # Whether Incus can put the NVIDIA driver in a container there (the setup installed NVIDIA's
+    # container toolkit: nvidia-ctk is on the machine).
+    if isinstance(data.get("nvidia_runtime"), bool):
+        out["nvidia_runtime"] = data["nvidia_runtime"]
     arch = str(data.get("arch") or "")
     if arch:
         out["arch"] = inventory.short_arch(arch)[:20]
@@ -161,9 +165,10 @@ def _facts(data: dict) -> dict:
 
 
 # The facts command run over SSH by a check: CPUs, memory, GPU (its name and memory from
-# nvidia-smi when there is one), architecture, the disk free where Incus keeps its instances,
+# nvidia-smi when there is one; whether NVIDIA's container toolkit is there), architecture, the disk free where Incus keeps its instances,
 # system.
-FACTS = ("g=''; gm=0; if command -v nvidia-smi >/dev/null 2>&1; then "
+FACTS = ("nr=false; command -v nvidia-ctk >/dev/null 2>&1 && nr=true; "
+         "g=''; gm=0; if command -v nvidia-smi >/dev/null 2>&1; then "
          "l=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits "
          "2>/dev/null | head -n 1); if [ -n \"$l\" ]; then "
          "g=$(printf %s \"${l%,*}\" | tr -d '\"\\\\'); "
@@ -174,10 +179,10 @@ FACTS = ("g=''; gm=0; if command -v nvidia-smi >/dev/null 2>&1; then "
          "[ -n \"$d\" ] || d=$(df -Pm / | awk 'NR==2 {print $4}'); "
          "printf '{\"cpus\": %s, \"memory_mb\": %s, \"gpu\": \"%s\", "
          "\"gpu_memory_mb\": %s, \"arch\": \"%s\", \"disk_free_mb\": %s, "
-         "\"os\": \"%s\"}\\n' "
+         "\"os\": \"%s\", \"nvidia_runtime\": %s}\\n' "
          "\"$(nproc)\" \"$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)\" "
          "\"$g\" \"${gm:-0}\" \"$(uname -m)\" \"${d:-0}\" "
-         "\"$(. /etc/os-release && echo \"$PRETTY_NAME\")\"")
+         "\"$(. /etc/os-release && echo \"$PRETTY_NAME\")\" \"$nr\"")
 
 
 # Checks machine ``mid`` now: its facts over SSH, then its Incus through the tunnel.

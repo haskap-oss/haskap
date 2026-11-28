@@ -140,10 +140,18 @@ server or a rented machine.
       provider kind (its image, its SSH user, its user-data field), and say plainly which kinds
       cannot work (below).
 - [ ] **GPU machines** (M): a rented NVIDIA machine (Lambda's GPU instances, a cloud's GPU VMs)
-      giving its GPU to a step's Incus container. Haskap's Incus project allows GPUs; the setup
-      does not yet install NVIDIA's container toolkit (or set `nvidia.runtime`) on the host, so
-      the driver's libraries do not reach the container. Doing this also opens section 3's GPU
-      checks on a rented machine.
+      giving its GPU to a step's Incus container. Done in code, offline: the machine setup
+      (`prepare_incus.sh`) installs NVIDIA's container toolkit from NVIDIA's apt repository only
+      when the host has an NVIDIA GPU and driver (`nvidia-smi` or `/proc/driver/nvidia`), its
+      signing key checked against a pinned fingerprint and the packages pinned by version
+      (`config/toolchains.yaml` `incus: nvidia_toolkit:`); the join file and a machine check say
+      whether it is there (`nvidia_runtime`); and an instance that asks for a GPU on such a
+      machine gets `nvidia.runtime=true` and the NVIDIA card (`vendorid=10de`). Hosts without a
+      GPU are untouched. Still needed: a real run on a rented NVIDIA machine, which also checks
+      the pinned key fingerprint and toolkit version against the live repository (they could not
+      be fetched where this was written), that the restricted project accepts
+      `nvidia.runtime`, and that a CUDA program runs in the container. Doing this also opens
+      section 3's GPU checks on a rented machine.
 - [ ] **Container-style GPU rentals** (L): RunPod pods, Vast.ai, Modal and similar give a Docker
       container, not a machine: no systemd, so no Incus, and bubblewrap's user namespaces are
       usually refused there. Running on them would need a machine kind without Incus whose

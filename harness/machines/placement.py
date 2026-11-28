@@ -72,6 +72,9 @@ class Target:
     project: str | None
     machine: dict | None = None
     gpu: bool = False
+    # Incus can put the NVIDIA driver's libraries in a container there (the setup installed
+    # NVIDIA's container toolkit; never so on this PC).
+    nvidia: bool = False
     # This PC's storage pool: its instances are made with no profile (so no network device of
     # the default profile's) and a root disk on it.
     pool: str = ""
@@ -97,8 +100,9 @@ def target(name: str) -> Target:
                       gpu=_local_gpu())
     m = registry.get(name)
     gpu = bool(((m.get("facts") or {}).get("gpu") or {}).get("present"))
+    nvidia = gpu and (m.get("facts") or {}).get("nvidia_runtime") is True
     return Target(remote=m["remote"], project=m.get("project") or incus.PROJECT, machine=m,
-                  gpu=gpu)
+                  gpu=gpu, nvidia=nvidia)
 
 
 def _local_gpu() -> bool:
@@ -120,11 +124,15 @@ class Instance:
 
     # Returns: The client calls that make and start it: from the prepared image, no profile
     #   but the project's default (no network device), its limits, nesting for the jail's
-    #   namespaces, a GPU when asked for and present.
+    #   namespaces, a GPU when asked for and present (on a machine with NVIDIA's container
+    #   toolkit: nvidia.runtime=true, and the device is the NVIDIA card).
     def create_calls(self, *, memory_mb: int, cpus: int = 0, tasks_max: int = 0,
                      gpu: bool = False, vm: bool = False) -> list[list[str]]:
         cfg = [f"limits.memory={int(memory_mb) + OVERHEAD_MB}MiB", "security.nesting=true",
                "security.privileged=false"]
+        nvidia = gpu and self.t.nvidia and not vm
+        if nvidia:
+            cfg.append("nvidia.runtime=true")
         if cpus:
             cfg.append(f"limits.cpu={int(cpus)}")
         if tasks_max and not vm:
@@ -136,7 +144,8 @@ class Instance:
         calls = [["create", f"{self.t.remote}:{IMAGE}", self.ref, *self.t.p(), *bare,
                   *(a for c in cfg for a in ("-c", c)), *(["--vm"] if vm else [])]]
         if gpu:
-            calls.append(["config", "device", "add", self.ref, "gpu0", "gpu", *self.t.p()])
+            calls.append(["config", "device", "add", self.ref, "gpu0", "gpu", *self.t.p(),
+                          *(["vendorid=10de"] if nvidia else [])])
         calls.append(["start", self.ref, *self.t.p()])
         return calls
 

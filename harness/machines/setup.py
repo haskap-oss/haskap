@@ -41,23 +41,29 @@ PLAYBOOK_TIMEOUT = 1800
 
 
 # Returns: The script's arguments after the join id and code: the SSH user there, then Zabbly's
-#   pinned repository, key and fingerprint, and the image steps start from
-#   (config/toolchains.yaml incus:).
+#   pinned repository, key and fingerprint, the image steps start from, and NVIDIA's container
+#   toolkit's pinned repository, key, fingerprint and version (config/toolchains.yaml incus:),
+#   which the script uses only on a machine with an NVIDIA GPU and driver.
 def script_args(owner: str) -> list[str]:
     decl = toolchains.declared().get("incus") or {}
     z = decl.get("zabbly") or {}
+    nv = decl.get("nvidia_toolkit") or {}
     return [owner, str(z.get("repository") or ""), str(z.get("key") or ""),
-            str(z.get("key_fingerprint") or ""), str(decl.get("image") or "images:debian/13")]
+            str(z.get("key_fingerprint") or ""), str(decl.get("image") or "images:debian/13"),
+            str(nv.get("repository") or ""), str(nv.get("key") or ""),
+            str(nv.get("key_fingerprint") or ""), str(nv.get("version") or "")]
 
 
 # Returns: The playbook's variables for join ``join`` (its record), with its ``code``, for SSH
 #   user ``owner``.
 def playbook_vars(join: dict, code: str, owner: str) -> dict:
-    owner_, repo, key, fpr, image = script_args(owner)
+    owner_, repo, key, fpr, image, nv_repo, nv_key, nv_fpr, nv_version = script_args(owner)
     return {"haskap_script": str(harness_root() / SCRIPT), "haskap_join_id": join["id"],
             "haskap_join_code": code, "haskap_owner": owner_,
             "haskap_zabbly_repository": repo, "haskap_zabbly_key": key,
-            "haskap_zabbly_fingerprint": fpr, "haskap_image": image}
+            "haskap_zabbly_fingerprint": fpr, "haskap_image": image,
+            "haskap_nvidia_repository": nv_repo, "haskap_nvidia_key": nv_key,
+            "haskap_nvidia_fingerprint": nv_fpr, "haskap_nvidia_version": nv_version}
 
 
 # Returns: The SSH options Ansible's ssh runs with: Haskap's own (tunnel.options: its pinned host

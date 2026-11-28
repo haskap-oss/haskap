@@ -7,7 +7,8 @@
 #   a one-host inventory, Haskap's SSH options (its pinned host keys, the person's own SSH
 #   agent) and these variables in a file (-e @vars.json):
 #   haskap_script (this folder's prepare_incus.sh), haskap_join_id, haskap_join_code, haskap_owner (the SSH user), haskap_zabbly_repository,
-#   haskap_zabbly_key, haskap_zabbly_fingerprint, haskap_image.
+#   haskap_zabbly_key, haskap_zabbly_fingerprint, haskap_image, haskap_nvidia_repository,
+#   haskap_nvidia_key, haskap_nvidia_fingerprint, haskap_nvidia_version.
 # The script module needs no Python on the machine; gathering facts is off for the same reason.
 # Becoming root is the machine's own sudo for that user (with its password when it asks:
 # `harness machines add --ask-sudo-password` in a terminal).
@@ -34,6 +35,10 @@
           {{ haskap_zabbly_key | quote }}
           {{ haskap_zabbly_fingerprint | quote }}
           {{ haskap_image | quote }}
+          {{ haskap_nvidia_repository | quote }}
+          {{ haskap_nvidia_key | quote }}
+          {{ haskap_nvidia_fingerprint | quote }}
+          {{ haskap_nvidia_version | quote }}
       no_log: true
       register: haskap_prepared
 
