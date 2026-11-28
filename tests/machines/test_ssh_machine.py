@@ -1,0 +1,357 @@
+# tests/machines/test_ssh_machine.py
+# Purpose: A machine reached by SSH alone, without Incus (harness.machines.ssh_machine), offline
+#   with fakes: its transport is the system's ssh with Haskap's options (pinned host keys, the
+#   person's agent, reverse forwards of the sandbox's sockets home); adding one pins its host
+#   keys from the person's known-hosts file, refuses a container before anything is installed,
+#   runs its own playbook and script (bubblewrap, a user of its own, lingering), probes it as
+#   that user, and refuses (keeping nothing) a machine where bubblewrap cannot start a sandbox or
+#   no memory limit can be set; its check, its removal, a step placed on it (no Incus call at
+#   all), its fit (no instance overhead), the CLI and the page's route; and the container-style
+#   rentals said to be unsupported. One check runs the first look and the sandbox probe for real
+#   in this test's own container, the container-style case itself.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+import yaml
+
+from harness.entries import remote
+from harness.machines import incus, join, placement, registry, ssh_machine, tunnel
+
+ROOT = Path(__file__).resolve().parents[2]
+GOOD_PROBE = {"bwrap": "/usr/bin/bwrap", "bwrap_works": True, "scope": True,
+              "system_python": True, "tar_filter": True, "platform": "linux-x86_64"}
+MACHINE_LOOK = "systemd=yes\npid1=systemd\n"
+FACTS = json.dumps({"cpus": 8, "memory_mb": 32000, "gpu": "", "gpu_memory_mb": 0,
+                    "arch": "x86_64", "disk_free_mb": 90000, "os": "Debian GNU/Linux 13"})
+
+
+@pytest.fixture(autouse=True)
+def _own_settings(tmp_path, monkeypatch):
+    import harness.paths
+
+    conf = tmp_path / "settings"
+    conf.mkdir()
+    monkeypatch.setattr(harness.paths, "config_dir", lambda: conf)
+    monkeypatch.setattr(incus, "local_socket", lambda: None)
+    return conf
+
+
+def _theirs(tmp_path: Path, monkeypatch) -> Path:
+    # (The person's own known-hosts file is read by ssh-keygen: tests/machines/test_machines.py
+    # checks that; here its answer stands in, so no ssh-keygen is needed.)
+    line = "[box.example.org]:2222 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHaskapTestKey"
+    monkeypatch.setattr(tunnel, "their_keys", lambda host, port, theirs=None: [line])
+    return tmp_path / "kh"
+
+
+def _ssh_run(look: str = MACHINE_LOOK, seen: list | None = None):
+    def run(m, command):
+        if seen is not None:
+            seen.append((m["ssh"]["user"], command))
+        out = look if command == ssh_machine.LOOK else FACTS if command == join.FACTS else ""
+        return subprocess.CompletedProcess(command, 0, stdout=out, stderr="")
+    return run
+
+
+def _record(**kw) -> dict:
+    return {"id": "m-55aa55aa55", "kind": "ssh", "label": "Bare box", "owner": "ray",
+            "ssh": {"user": ssh_machine.STEPS_USER, "host": "box.example.org", "port": 2222},
+            "state": "ready", "facts": {"cpus": 8, "memory_mb": 32000,
+                                        "gpu": {"present": False, "name": "none"}}, **kw}
+
+
+# ---------------------------------------------------------------- the container-style case
+
+
+def test_a_container_is_refused_by_name_and_the_rentals_are_said_unsupported():
+    look = ssh_machine.read_look("pid1=bash\ncontainer=docker\n")
+    why = ssh_machine.container_refusal(look)
+    assert "first process is bash (a docker container)" in why
+    for name in ("RunPod", "Vast.ai", "Modal", "no systemd", "user namespaces"):
+        assert name in why, name
+    assert ssh_machine.container_refusal(ssh_machine.read_look(MACHINE_LOOK)) == ""
+    # Nothing read at all is not a machine Haskap can trust to be one.
+    assert ssh_machine.container_refusal({}) != ""
+
+
+def test_a_machine_whose_bubblewrap_cannot_start_a_sandbox_is_refused_with_why():
+    probe = {**GOOD_PROBE, "bwrap_works": False,
+             "bwrap_problem": "bubblewrap cannot start a sandbox here: bwrap: No permission to "
+                              "create new namespace, likely because the kernel does not allow "
+                              "non-privileged user namespaces"}
+    why = ssh_machine.problem(ssh_machine.read_look(MACHINE_LOOK), probe)
+    assert why.startswith("Bubblewrap cannot start a sandbox on that machine (bwrap: No "
+                          "permission to create new namespace")
+    assert "user namespaces" in why and "does not change those settings" in why
+    assert "RunPod" in why
+    no_scope = {**GOOD_PROBE, "scope": False, "scope_problem": "Failed to connect to bus"}
+    why = ssh_machine.problem(ssh_machine.read_look(MACHINE_LOOK), no_scope)
+    assert "memory limit (Failed to connect to bus)" in why
+    assert ssh_machine.problem(ssh_machine.read_look(MACHINE_LOOK), GOOD_PROBE) == ""
+
+
+def test_this_tests_own_container_is_read_for_real_as_the_container_style_case():
+    p = subprocess.run(["/bin/sh", "-c", ssh_machine.LOOK], capture_output=True, text=True,
+                       check=True)
+    look = ssh_machine.read_look(p.stdout)
+    assert "pid1" in look
+    booted = os.path.isdir("/run/systemd/system")
+    assert (look.get("systemd") == "yes") == booted
+    if not booted:
+        # No systemd here, as on RunPod, Vast.ai or Modal: refused whatever bwrap can do.
+        probe = remote.Machine(remote.LocalTransport()).probe()
+        why = ssh_machine.problem(look, probe)
+        assert "runs no systemd" in why and "Modal" in why
+
+
+# ---------------------------------------------------------------- the transport
+
+
+def test_the_transport_is_haskaps_ssh_with_pinned_keys_and_reverse_forwards(monkeypatch):
+    monkeypatch.setenv("SSH_AUTH_SOCK", "/run/user/1000/agent.sock")
+    monkeypatch.setattr(tunnel.shutil, "which", lambda *a, **k: "/usr/bin/ssh")
+    t = ssh_machine.SSHTransport(_record())
+    argv = t.session_argv("python3 -I -c run", [("/home/haskap-steps/r/way.sock",
+                                                 "/run/here/way.sock")])
+    ssh = argv[argv.index("ssh"):]
+    opts = " ".join(ssh)
+    for o in ("BatchMode=yes", "StrictHostKeyChecking=yes", "GlobalKnownHostsFile=/dev/null",
+              f"UserKnownHostsFile={tunnel.known_hosts()}", "ForwardAgent=no",
+              "StreamLocalBindUnlink=yes", "ExitOnForwardFailure=yes"):
+        assert o in opts, o
+    assert "-i" not in ssh and "-L" not in ssh
+    assert ssh[ssh.index("-R") + 1] == "/home/haskap-steps/r/way.sock:/run/here/way.sock"
+    assert ssh[ssh.index("-l") + 1] == ssh_machine.STEPS_USER
+    assert ssh[-3:-1] == ["--", "box.example.org"]
+    assert "[ -S /home/haskap-steps/r/way.sock ]" in ssh[-1]
+    assert ssh[-1].endswith("; python3 -I -c run")
+    seen = {}
+
+    def fake_run(argv, **kw):
+        seen.update(argv=argv, **kw)
+        return subprocess.CompletedProcess(argv, 0, stdout=b"{}", stderr=b"")
+
+    monkeypatch.setattr(ssh_machine.subprocess, "run", fake_run)
+    t.run("true", stdin=b"x")
+    assert seen["argv"][-1] == "true" and seen["input"] == b"x"
+    assert seen["env"]["SSH_AUTH_SOCK"] == "/run/user/1000/agent.sock"
+
+
+# ---------------------------------------------------------------- setting it up
+
+
+def test_its_playbook_runs_its_own_script_with_the_persons_keys(tmp_path, monkeypatch):
+    from harness.machines import install
+
+    monkeypatch.setattr(install, "ansible_playbook", lambda: Path("/tc/ansible-playbook"))
+    keys = ["ssh-ed25519 AAAAC3Nza you@laptop", "ecdsa-sha2-nistp256 AAAAE2 you@phone"]
+    seen = {}
+
+    def runner(argv, **kw):
+        at = next(a for a in argv if a.startswith("@"))[1:]
+        seen.update(argv=argv, vars=json.loads(Path(at).read_text()), env=kw["env"])
+        return subprocess.CompletedProcess(argv, 0, stdout="ok: Haskap's user is ready",
+                                           stderr="")
+
+    admin = {"ssh": {"user": "ray", "host": "box.example.org", "port": 2222}}
+    ssh_machine.run_setup(admin, keys, runner=runner)
+    assert seen["argv"][-1].endswith("adapters/_shared/machines/setup_ssh.yml")
+    assert seen["argv"][seen["argv"].index("-u") + 1] == "ray"
+    v = seen["vars"]
+    assert v["haskap_script"].endswith("adapters/_shared/machines/prepare_ssh.sh")
+    assert v["haskap_steps_user"] == "haskap-steps"
+    assert base64.b64decode(v["haskap_keys"]).decode().splitlines() == keys
+    assert "StrictHostKeyChecking=yes" in seen["env"]["ANSIBLE_SSH_ARGS"]
+
+    def asks(argv, **kw):
+        return subprocess.CompletedProcess(argv, 2, stdout="fatal: Missing sudo password",
+                                           stderr="")
+
+    with pytest.raises(registry.MachineError,
+                       match="--port 2222 --without-incus --ask-sudo-password"):
+        ssh_machine.run_setup(admin, keys, runner=asks)
+
+
+def test_its_script_is_sound_shell_and_weakens_nothing():
+    path = ROOT / ssh_machine.SCRIPT
+    subprocess.run(["sh", "-n", str(path)], check=True)
+    s = path.read_text()
+    for must in ("[ ! -d /run/systemd/system ]", "bubblewrap", "dbus-user-session",
+                 "useradd -m -U", "passwd -l", "loginctl enable-linger", "authorized_keys",
+                 "in none but its own", "exit 6"):
+        assert must in s, must
+    # No sysctl, no AppArmor change, no setuid bubblewrap, no sudo for the user.
+    code = "\n".join(ln for ln in s.splitlines() if not ln.lstrip().startswith("#"))
+    for never in ("sysctl", "apparmor", "chmod u+s", "sudoers", "usermod -aG"):
+        assert never not in code, never
+    assert os.access(path, os.X_OK)
+    book = yaml.safe_load((ROOT / ssh_machine.PLAYBOOK).read_text())
+    assert book[0]["become"] is True and book[0]["gather_facts"] is False
+    assert "ansible.builtin.raw" in book[0]["tasks"][0]
+    assert "ansible.builtin.script" in book[0]["tasks"][1]
+
+
+# ---------------------------------------------------------------- adding it
+
+
+def test_adding_one_pins_its_keys_sets_it_up_and_probes_it_as_haskaps_user(tmp_path,
+                                                                             monkeypatch):
+    theirs = _theirs(tmp_path, monkeypatch)
+    seen, setups = [], []
+
+    def playbook(admin, keys, ask_sudo=False):
+        # Its host keys are pinned before the playbook's first login.
+        assert "[box.example.org]:2222" in tunnel.known_hosts().read_text()
+        setups.append((admin["ssh"]["user"], keys))
+
+    m = ssh_machine.add("Bare box", "ray", "box.example.org", 2222, theirs=theirs,
+                        keys=["ssh-ed25519 AAAA you"], playbook=playbook,
+                        ssh_run=_ssh_run(seen=seen), prober=lambda r: dict(GOOD_PROBE))
+    assert setups == [("ray", ["ssh-ed25519 AAAA you"])]
+    assert m["kind"] == "ssh" and m["owner"] == "ray" and m["state"] == "ready"
+    assert m["ssh"] == {"user": "haskap-steps", "host": "box.example.org", "port": 2222}
+    assert "remote" not in m and "port" not in m
+    assert m["facts"]["cpus"] == 8 and m["facts"]["sandbox"] == {"bwrap": True,
+                                                                 "memory_limit": True}
+    assert "without Incus" in m["detail"]
+    # The first look as the person, before setting up; then everything as Haskap's user.
+    assert seen[0] == ("ray", ssh_machine.LOOK)
+    assert {u for u, _ in seen[1:]} == {"haskap-steps"}
+    assert registry.get("Bare box")["id"] == m["id"]
+
+
+@pytest.mark.parametrize("look, probe, said", [
+    ("pid1=sleep\ncontainer=docker\n", None, "a docker container"),
+    (MACHINE_LOOK, {**GOOD_PROBE, "bwrap_works": False,
+                    "bwrap_problem": "bwrap: setting up uid map: Permission denied"},
+     "setting up uid map"),
+    (MACHINE_LOOK, {**GOOD_PROBE, "scope": False}, "memory limit"),
+])
+def test_a_machine_that_cannot_keep_a_step_in_its_sandbox_is_refused_and_nothing_kept(
+        tmp_path, monkeypatch, look, probe, said):
+    theirs = _theirs(tmp_path, monkeypatch)
+    ran = []
+    with pytest.raises(registry.MachineError, match=said):
+        ssh_machine.add("Pod", "root", "box.example.org", 2222, theirs=theirs,
+                        keys=["ssh-ed25519 AAAA you"],
+                        playbook=lambda *a, **k: ran.append(1), ssh_run=_ssh_run(look),
+                        prober=lambda r: dict(probe or GOOD_PROBE))
+    # A container is refused before anything is installed there.
+    assert ran == ([] if probe is None else [1])
+    assert registry.load() == []
+    assert "box.example.org" not in tunnel.known_hosts().read_text()
+
+
+def test_adding_one_with_no_saved_host_key_or_no_agent_key_says_what_to_do(tmp_path,
+                                                                            monkeypatch):
+    # Never trusted on first use: a machine the person has not logged in to is not added.
+    with pytest.raises(registry.MachineError, match="Log in to it once"):
+        ssh_machine.add("", "ray", "box.example.org", 2222, theirs=tmp_path / "none",
+                        keys=["ssh-ed25519 AAAA"], playbook=lambda *a, **k: None,
+                        ssh_run=_ssh_run())
+    theirs = _theirs(tmp_path, monkeypatch)
+    with pytest.raises(registry.MachineError, match="ssh-add"):
+        ssh_machine.add("", "ray", "box.example.org", 2222, theirs=theirs, keys=[],
+                        playbook=lambda *a, **k: None, ssh_run=_ssh_run())
+
+
+def test_an_incus_machine_that_is_a_container_is_refused_before_its_setup(tmp_path,
+                                                                           monkeypatch):
+    ran = []
+    theirs = _theirs(tmp_path, monkeypatch)
+    with pytest.raises(registry.MachineError, match="RunPod"):
+        join.add_existing("Pod", "root", "box.example.org", 2222, theirs=theirs,
+                          playbook=lambda *a, **k: ran.append(1),
+                          ssh_run=_ssh_run("pid1=python3\n"))
+    assert ran == [] and registry.joins() == []
+    assert "box.example.org" not in tunnel.known_hosts().read_text()
+
+
+# ---------------------------------------------------------------- keeping it
+
+
+def test_its_check_and_removal_use_no_incus(monkeypatch):
+    tunnel.pin("box.example.org", 2222, ["[box.example.org]:2222 ssh-ed25519 AAAA"])
+    registry.add(_record(state="unreachable"))
+    monkeypatch.setattr(ssh_machine, "_probe", lambda m: dict(GOOD_PROBE))
+    never = lambda *a, **k: pytest.fail("no Incus call for a machine without Incus")
+    got = join.check("m-55aa55aa55", call=never, ssh_run=_ssh_run(), opener=never)
+    assert got["state"] == "ready" and got["facts"]["memory_mb"] == 32000
+    monkeypatch.setattr(ssh_machine, "_probe",
+                        lambda m: {**GOOD_PROBE, "bwrap_works": False, "bwrap_problem": "x"})
+    got = join.check("m-55aa55aa55", ssh_run=_ssh_run())
+    assert got["state"] == "unreachable" and "user namespaces" in got["detail"]
+    said = join.remove("m-55aa55aa55", call=never)
+    assert "userdel -r haskap-steps" in said and registry.load() == []
+    assert "box.example.org" not in tunnel.known_hosts().read_text()
+
+
+def test_a_step_placed_on_it_runs_in_its_sandbox_with_no_instance(monkeypatch):
+    registry.add(_record())
+    got = {}
+
+    def fake_run(m, launch, send, ops, on_start=None):
+        got.update(transport=m.t, launch=launch)
+
+    monkeypatch.setattr(remote, "run", fake_run)
+    never = lambda *a, **k: pytest.fail("no Incus call for a machine without Incus")
+    launch = SimpleNamespace(entry_name="probe", gpu="none", memory_mb=1024, tasks_max=0)
+    placed = placement.run("m-55aa55aa55", launch, lambda e: None, iter(()), call=never)
+    assert placed.instance is None and placed.target.ssh_only
+    assert isinstance(got["transport"], ssh_machine.SSHTransport)
+    assert got["transport"].m["ssh"]["user"] == "haskap-steps"
+    assert placement.problem("m-55aa55aa55") == ""
+    # Its memory is the step's own: no instance's overhead.
+    fit = placement.fit({"entry": "x", "memory_mb": 32000, "gpu": "none", "platforms": ()},
+                        registry.get("m-55aa55aa55"))
+    assert fit.ok, fit.reasons
+
+
+def test_a_measurement_is_refused_there_with_why():
+    from harness.compute import remote as compute_remote
+    from harness.compute.models import Limits
+
+    registry.add(_record())
+    with pytest.raises(compute_remote.RemoteExecutionError, match="without Incus"), \
+            compute_remote.on_machine("m-55aa55aa55", Limits(mem_mb=512)):
+        pass
+
+
+def test_the_cli_and_the_page_add_one_without_incus(monkeypatch, capsys):
+    import argparse
+
+    from harness.machines import cli
+    from harness.ui import machines_routes
+
+    asked = []
+
+    def fake_add(label, user, host, port=22, ask_sudo=False):
+        asked.append((label, user, host, port, ask_sudo))
+        return registry.add(_record(label=label or host))
+
+    monkeypatch.setattr(ssh_machine, "add", fake_add)
+    p = argparse.ArgumentParser()
+    cli.add_parser(p.add_subparsers())
+    args = p.parse_args(["machines", "add", "ray@box.example.org", "--port", "2222",
+                         "--without-incus"])
+    assert args.func(args) == 0
+    assert asked == [("", "ray", "box.example.org", 2222, False)]
+    assert args.func(p.parse_args(["machines", "list"])) == 0
+    assert "without Incus" in capsys.readouterr().out
+    registry.remove("m-55aa55aa55")
+    got = machines_routes.action(None, "", "add-ssh", {"label": "Lab", "user": "ray",
+                                                        "host": "box.example.org",
+                                                        "port": 22})
+    assert got["ok"] and got["machine"]["machine_kind"] == "ssh"
+    assert got["machine"]["capabilities"] == ["bubblewrap"]
+    js = (ROOT / "harness/ui/page/machines.js").read_text()
+    assert "'add-ssh'" in js and "RunPod pods, Vast.ai, Modal" in js

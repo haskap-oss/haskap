@@ -68,6 +68,25 @@ def listeners(m) -> list[tuple[str, int, str]]:
     return out
 
 
+# Returns: What to tell the person, one sentence for each inbound server of ``m`` whose
+#   account is connected, when it cannot be carried into the run's jail: on a Mac or Windows
+#   (the sandbox lets a program bind no port of its own that this computer's services could
+#   reach, and Haskap does not loosen it) or in a jail on a machine (``machine``). [] on
+#   Linux on this computer, which carries them (listeners), or for an entry with none.
+def unavailable(m, platform: str, machine: bool = False) -> list[str]:
+    if platform.startswith("linux") and not machine:
+        return []
+    where = ("on a machine" if machine else
+             "on a Mac" if platform == "darwin" else "on Windows")
+    why = ("a jail on a machine carries no webhook in yet" if machine else
+           "its sandbox lets a program listen on no port that a service of yours could "
+           "reach, and Haskap does not loosen it for this")
+    return [f"its {account} webhook is not carried in {where}: {why}; its server there "
+            "receives nothing, so run it on Linux on this computer to receive "
+            f"{account}'s calls"
+            for _h, _p, account in listeners(m)]
+
+
 def _pipe(src: socket.socket, dst: socket.socket) -> None:
     try:
         while True:

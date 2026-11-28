@@ -163,6 +163,41 @@ def test_the_broker_starts_the_bridge_before_an_entrys_command(tmp_path, monkeyp
         b.command(req)
 
 
+def test_a_preview_dials_home_only_from_a_machine_or_the_macs_linux_vm(tmp_path, monkeypatch):
+    from tests.entries.test_impeccable_pack import _standin_install
+
+    inst, ws, ptmp = tmp_path / "inst", tmp_path / "run" / "ws", tmp_path / "ptmp"
+    for d in (ws, ptmp):
+        d.mkdir(parents=True)
+    _standin_install(inst)
+    (ptmp / "relay.sock").touch()
+    (ptmp / "dial.sock").touch()
+    monkeypatch.setattr(install, "installed", lambda e: inst)
+    monkeypatch.setattr(install, "interpreter_root", lambda p: None)
+    where = tmp_path / "run" / "scratch" / previews.DIR
+    req = {"op": "launch", "entry": "claude-code", "pack": "impeccable",
+           "proxy_socket": "/tmp/relay.sock", "preview_dir": str(where),
+           "preview_socket": "/tmp/dial.sock",
+           "plan": {"argv": ["/bin/true"], "env": {}, "chdir": str(ws), "ro": [],
+                    "rw": [str(ws)]}}
+    # On this computer a jail's preview is served here: a socket home is refused.
+    here = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"])
+    with pytest.raises(broker.Refused, match="socket home"):
+        here.command(req)
+    # Haskap's broker in a Mac's Linux VM: its bridge dials the Mac through the forwarded socket.
+    vm = broker.Broker(ptmp / "b.sock", private_tmp=ptmp, writable=[tmp_path / "run"],
+                       dials_home=True)
+    cmd, _env, _tok = vm.command(req)
+    i = _bridge_at(cmd)
+    assert cmd[cmd.index(broker.PREVIEW_DIAL_INSIDE) - 2:cmd.index(broker.PREVIEW_DIAL_INSIDE)
+               + 1] == ["--bind", str((ptmp / "dial.sock").resolve()), broker.PREVIEW_DIAL_INSIDE]
+    assert "--dial" in cmd[i:] and cmd[cmd.index("--dial", i) + 1] == broker.PREVIEW_DIAL_INSIDE
+    # Without a socket home, the VM's broker serves no preview there (none would reach the Mac).
+    del req["preview_socket"]
+    cmd, _env, _tok = vm.command(req)
+    assert str(BRIDGE.resolve()) not in cmd
+
+
 class _StandinBridge:
     # A stand-in for the bridge in a jail: a Unix socket that answers each connection with the
     # port it was asked for and the request line it was given.

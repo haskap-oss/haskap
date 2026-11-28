@@ -596,7 +596,9 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # Every run can ask the person a question and wait for the answer
             # (harness.entries.ask_person, its socket bound in by the broker).
             asks=True, capabilities=capabilities, request_limit=limit.value,
-            compute="machine" if machine else "local", as_check=as_check)
+            # (In this Mac's Linux VM it runs as on a machine: away from the plan's sign-in,
+            # its places shipped there and back.)
+            compute="machine" if machine or _vm is not None else "local", as_check=as_check)
         try:
             # In the VM its adapter prepares it there, on Linux, with its places shipped.
             plan = (runner.prepare(ctx) if _vm is None else _vm.prepare(
@@ -676,7 +678,8 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         # The plan's own client on a machine: its requests, in its own shape alone, relayed by
         # the proxy here with the plan's sign-in, which never leaves this computer
         # (harness.subscription.claude_relay).
-        if machine and grant_id and support.relayed_on_machine(m, connection) \
+        if (machine or _vm is not None) and grant_id \
+                and support.relayed_on_machine(m, connection) \
                 and not plan.plan_rehosted \
                 and not getattr(proxy_state, "set_relay", lambda _g: False)(grant_id):
             raise EntryRefused(f"{m.name} cannot reach its plan from a machine: its grant "
@@ -739,10 +742,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                            if h in given_hosts)
         # (An orchestrator whose agent reaches the plan re-hosted goes through the proxy there.)
         # (The plan's own client on a machine is relayed through the proxy, its sign-in kept
-        # here: support.relayed_on_machine.)
+        # here: support.relayed_on_machine; in this Mac's Linux VM alike.)
         gated_ok = (lambda c: _through_gate(m, c) and not (plan.plan_rehosted
                                                            and c == connection)
-                    and not (machine and support.relayed_on_machine(m, c)))
+                    and not ((machine or _vm is not None)
+                             and support.relayed_on_machine(m, c)))
         gate_conn = next((c for c in mine if gated_ok(c)), "")
         proxied = any(not gated_ok(c) for c in mine)
         gated = bool(gate_conn)
@@ -755,6 +759,11 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
 
         inbound_at = (inbound.listeners(m) if sys.platform.startswith("linux") and not machine
                       else [])
+        # Where it cannot be carried (a Mac, Windows, a machine), said, not left to receive
+        # nothing without a word.
+        for words in inbound.unavailable(m, sys.platform, machine):
+            emit({"event": "adapter_control", "control": "inbound_unavailable",
+                  "reason": words})
         # A loopback port of its jail its entry point exposes to this computer for this run
         # alone (LaunchPlan.exposed_port: ZAP's proxy, which the person points their own
         # browser at): listened for on this computer's loopback (at the same port, else a free
@@ -767,9 +776,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
         if exposed:
             if not getattr(point, "exposes", False) or not m.sandbox.preview:
                 raise EntryRefused(f"{m.name}'s {point.id} exposes no port to this computer")
-            if not machine and not sys.platform.startswith("linux"):
+            if not machine and _vm is None and not sys.platform.startswith("linux"):
                 raise EntryRefused(f"{m.name}'s {point.id} serves this computer from a jail on "
-                                   "Linux, on this computer or on a machine")
+                                   "Linux: on this computer, on a machine or in this Mac's "
+                                   "Linux VM")
             if not 1024 <= exposed <= 65535 or exposed in tuple(plan.preview_exclude):
                 raise EntryRefused(f"{m.name} cannot expose port {exposed}")
             exposed_at = inbound.exposed(exposed)
@@ -896,8 +906,10 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
             # the ports listening there, kept in its preview folder here as its bridge keeps
             # them on this computer (harness.ui.previews reads it alike).
             preview_dial = None
-            if machine and (m.sandbox.preview
-                            or (pack is not None and pack.manifest.sandbox.preview)):
+            # (In this Mac's Linux VM alike, its bridge there dialling home through the VM's
+            # SSH session: harness.machines.vm_session.)
+            if (machine or _vm is not None) and (
+                    m.sandbox.preview or (pack is not None and pack.manifest.sandbox.preview)):
                 import secrets as _secrets_dial
 
                 try:
@@ -1004,7 +1016,7 @@ def run_entry(entry_id: str, entry_point_id: str, *, proxy_state, proxy_port: in
                 # machine, the one here that joins the bridge's connections home).
                 stack.enter_context(inbound.serve_exposed(
                     exposed_at, exposed, scratch / PREVIEW_DIR, emit,
-                    f"{m.name}'s {point.id}", machine=bool(machine)))
+                    f"{m.name}'s {point.id}", machine=bool(machine) or _vm is not None))
             emit({"event": "adapter_started", "entry_id": (pack or entry).id,
                   "entry_point": point.id, "commit": (pack or entry).manifest.pin,
                   "connection": connection, "model": model, "grant_id": grant_id,

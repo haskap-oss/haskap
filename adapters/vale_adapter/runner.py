@@ -328,6 +328,50 @@ def prose_files(workspace: Path, read: frozenset[str] | None = None) -> list[str
             and not SKIPPED.intersection(p.relative_to(workspace).parts[:-1])]
 
 
+# Why a reader's files are not checked where its program is not in the installation (readers):
+#   said to the person, not left as files that silently have no alerts.
+UNREAD_WHY = {
+    "typst2vast": ("Typst files (.typ) were not checked: Vale reads them through typst2vast, "
+                   "which its project publishes only as a crate to build from source, and "
+                   "Haskap builds it on Linux only (it builds nothing from source on a Mac or "
+                   "Windows), so there is no typst2vast on this computer; run the check on "
+                   "Linux to read them"),
+}
+
+
+# Returns: A sentence for each reader of READERS whose program ``read`` lacks and whose files
+#   (counted in ``workspace`` and, when given, the Library's ``library``) Vale would have
+#   checked: how many were left out and why ("" in the list for none).
+def unread_words(workspace: Path, read: frozenset[str], library: Path | None = None) -> list[str]:
+    counts: dict[str, int] = {}
+    for root in (workspace, library):
+        if root is None or not Path(root).is_dir():
+            continue
+        for p in Path(root).rglob("*"):
+            if (p.is_symlink() or not p.is_file()
+                    or SKIPPED.intersection(p.relative_to(root).parts[:-1])):
+                continue
+            if checked(p.name) and not checked(p.name, read):
+                reader = next((r for pat, r in FORMATS
+                               if re.search(pat, p.name[p.name.rfind("."):])), "")
+                counts[reader] = counts.get(reader, 0) + 1
+    return [f"{n} " + UNREAD_WHY.get(r, f"files that need {r} were not checked: it is not "
+                                         "installed on this computer")
+            for r, n in sorted(counts.items())]
+
+
+# Returns: ``detail`` followed by what the installation could not read (unread_words) for
+#   this run's working copy and Library files.
+def with_unread(ctx, detail: str) -> str:
+    try:
+        words = unread_words(Path(ctx.workspace), readers(ctx.install_dir),
+                             Path(ctx.inputs["library"]) if (ctx.inputs or {}).get("library")
+                             is not None else None)
+    except (OSError, AttributeError, KeyError, TypeError):
+        return detail
+    return detail + "".join(f" Note: {w}." for w in words)
+
+
 # Returns: Vale's command for entry point ``point`` ("fix": `fix --apply`; otherwise its lint,
 #   every alert reported as JSON, its status 0 whatever it finds) on ``targets``, after
 #   ``config`` (its --config, or none) and the task's ``options``.
@@ -449,7 +493,8 @@ class _Runner:
                            detail="Vale ran but its findings could not be written.")
         n = sum(len(v) for v in data.values() if isinstance(v, list))
         return Outcome(status="completed", outputs=outputs,
-                       detail=f"Vale found {n} prose alerts" + ("." if n else " (none)."))
+                       detail=with_unread(ctx, f"Vale found {n} prose alerts"
+                                          + ("." if n else " (none)." )))
 
     # Returns: How its `fix --apply` or `ls-metrics` run ended, from its status and JSON.
     def _other(self, ctx, point, returncode, outputs, problems):
@@ -475,9 +520,9 @@ class _Runner:
         applied = sum(int(r.get("Applied") or 0) for r in rows if isinstance(r, dict))
         skipped = sum(len(r.get("Skipped") or []) for r in rows if isinstance(r, dict))
         return Outcome(status="completed", outputs=outputs, problems=problems,
-                       detail=f"Vale applied {applied} fixes"
-                       + (f"; {skipped} alerts had no single fix and were left." if skipped
-                          else "."))
+                       detail=with_unread(ctx, f"Vale applied {applied} fixes"
+                                          + (f"; {skipped} alerts had no single fix and were "
+                                             "left." if skipped else ".")))
 
 
 # Returns: Vale's JSON ``data`` ({file: [alert, ...]}) as a SARIF 2.1.0 log: each alert a

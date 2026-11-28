@@ -410,3 +410,37 @@ def test_a_resumed_sessions_extensions_are_checked():
                 {"type": "inline_python", "name": "p", "code": "print(1)"}):
         with pytest.raises(ValueError, match="did not give it"):
             runner.resume_extensions([bad], {web_tool.NAME: {}}, [])
+
+
+# On Windows goose's data folder is found through Windows, not $XDG_DATA_HOME, so the run is
+# given its own GOOSE_PATH_ROOT in its home: its sessions are read and written there, its
+# configuration and state are emptied for each run, and that folder alone is granted to write.
+def test_on_windows_its_folders_are_one_path_root_in_its_home(tmp_path, monkeypatch):
+    import types
+
+    from adapters.goose_adapter import runner
+    from harness.entries import homes
+
+    monkeypatch.setattr(homes, "home", lambda entry_id: tmp_path / "home" / entry_id)
+    ctx = types.SimpleNamespace(entry=_entry(), scratch=tmp_path / "scratch", proxy_port=1,
+                                proxy_token="hx-x")
+    # Linux and the Mac: the XDG data folder, as before, and no GOOSE_PATH_ROOT.
+    monkeypatch.setattr(install, "platform_key", lambda: "linux-x64")
+    env = runner.RUNNER.prepare_env(ctx)
+    assert "GOOSE_PATH_ROOT" not in env
+    assert env["XDG_DATA_HOME"] == str(tmp_path / "home" / "goose" / "data")
+    assert runner.sessions_db(ctx) == (tmp_path / "home" / "goose" / "data" / "goose"
+                                       / "sessions" / "sessions.db")
+    monkeypatch.setattr(install, "platform_key", lambda: "darwin-arm64")
+    assert "GOOSE_PATH_ROOT" not in runner.RUNNER.prepare_env(ctx)
+    # Windows: one root, goose's data/ in it for the sessions, config/ and state/ emptied.
+    monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
+    root = tmp_path / "home" / "goose" / "goose-root"
+    (root / "config").mkdir(parents=True)
+    (root / "config" / "config.yaml").write_text("GOOSE_MODEL: stale\n")
+    (root / "state").mkdir()
+    env = runner.RUNNER.prepare_env(ctx)
+    assert env["GOOSE_PATH_ROOT"] == str(root)
+    assert not (root / "config").exists() and not (root / "state").exists()
+    assert runner.data_root(ctx) == root
+    assert runner.sessions_db(ctx) == root / "data" / "sessions" / "sessions.db"

@@ -22,6 +22,10 @@
 #   the agent): front matter naming hooks, tools (allowed-tools), a model, an agent or a
 #   forked context; inline shell (`!`command``) in its text; a link, a special file, or more
 #   files or bytes than the limits. Only regular files in plain folders are taken.
+#   The same service writes a hosted GitHub Copilot CLI session's own home and plugin copies
+#   where the jail sees them read-only (a request with "copilot": harness.entries.
+#   copilot_sessions), so no other session's agent can change them before Copilot CLI reads
+#   them.
 # Used by: harness.entries.run (one service per entry run whose LaunchPlan offers rendered
 #   skills), adapters/_shared/injail/skills_client.py, tests/entries.
 
@@ -257,6 +261,8 @@ class SkillService:
     def decide(self, raw: bytes) -> dict:
         try:
             req = json.loads(raw or b"{}")
+            if isinstance(req, dict) and "copilot" in req:
+                return self._copilot(req["copilot"])
             cwd = str(req.get("cwd") or "") if isinstance(req, dict) else ""
             folder = str(req.get("folder") or ".claude/skills")
             if self.offered is not None and "skills" not in req:
@@ -285,6 +291,37 @@ class SkillService:
             return {"refused": str(exc)}
         except Exception as exc:  # noqa: BLE001 - fail closed on anything
             return {"refused": f"the skills could not be checked ({type(exc).__name__})"}
+
+    # Returns: The answer to a hosted GitHub Copilot CLI session's request for its sealed home
+    #   and plugin copies (harness.entries.copilot_sessions.seal), each written into a new
+    #   folder of the sealed one and recorded; {"unsealed": why} on a machine, where Haskap
+    #   writes nothing into the jail (the session is then given neither, named); or
+    #   {"refused": why}.
+    def _copilot(self, req) -> dict:
+        from harness.entries import copilot_sessions
+
+        if self.offered is None:
+            return {"unsealed": "Haskap cannot write into this jail"}
+        with self._lock:
+            self.calls += 1
+            n = self.calls
+        try:
+            out = copilot_sessions.seal(req, self.offered / f"copilot-{n}")
+        except (copilot_sessions.Refused, ValueError, OSError) as exc:
+            return {"refused": f"its sealed copy could not be made ({exc})"}
+        if self.record is not None:
+            ts = datetime.now(UTC).isoformat(timespec="seconds")
+            cwd = str(req.get("cwd") or "") if isinstance(req, dict) else ""
+            rows = [{"ts": ts, "entry_id": self.entry_id, "status": "sealed", "call": n,
+                     "cwd": cwd, **r} for r in copilot_sessions.record_rows(req)]
+            with contextlib.suppress(OSError):
+                fd = os.open(self.record, os.O_WRONLY | os.O_APPEND | os.O_CREAT
+                             | os.O_NOFOLLOW | os.O_CLOEXEC, 0o644)
+                try:
+                    os.write(fd, "".join(json.dumps(r) + "\n" for r in rows).encode("utf-8"))
+                finally:
+                    os.close(fd)
+        return {"call": n, **out}
 
     # Returns: ``cwd`` (the call's folder, as the jail names it, the same path here) when it
     #   is inside one of the roots and reached through no link.

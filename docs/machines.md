@@ -11,6 +11,7 @@ workflow carries on here.
 | --- | --- | --- | --- |
 | Incus client | 7.0.2 LTS, the release's static binary by size and sha256 (`config/toolchains.yaml` `incus:`) | Apache-2.0 | Run as its own program, with its own client configuration (`<settings>/incus`) |
 | Incus on a machine | the distribution's package (Debian 13 or later, Ubuntu 24.04 or later), else Zabbly's LTS 7.0 repository with its signing key pinned | Apache-2.0 | Installed by the machine's owner through the setup below |
+| NVIDIA Container Toolkit on a machine | NVIDIA's apt repository, its signing key pinned by fingerprint and the packages by version (`config/toolchains.yaml` `incus: nvidia_toolkit:`) | Apache-2.0 | Installed by the same setup, only on a machine with an NVIDIA GPU and driver, so a step's container gets the driver's libraries (`nvidia.runtime=true`) |
 | ansible-core | 2.22.0, every package pinned by sha256 (`config/machines/ansible-requirements.txt`), on uv's pinned CPython 3.13.16 | GPL-3.0-or-later | Run as a separate program from its own folder; never imported |
 | cloud-init | the cloud image's own | Apache-2.0 / GPL-3.0 | Runs on the new machine; Haskap only writes the user-data |
 

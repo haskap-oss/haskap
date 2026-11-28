@@ -300,8 +300,15 @@ def test_cosign_is_this_platforms_pinned_build_made_runnable_in_the_scratch(
     prog = syft.cosign_program(ctx, tmp_path / "scratch" / "cosign")
     assert prog.read_bytes() == b"\x7fELF" and prog.stat().st_mode & 0o111
     monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
-    with pytest.raises(ValueError, match="Linux and macOS"):
+    with pytest.raises(ValueError, match="not available on Windows yet"):
         syft.cosign_program(ctx, tmp_path / "scratch" / "cosign")
+
+
+def test_attest_on_windows_says_so_before_asking_for_a_key(tmp_path, monkeypatch):
+    monkeypatch.setattr(install, "platform_key", lambda: "windows-x64")
+    # No key in the Library and no image: the platform is what it names, first.
+    with pytest.raises(ValueError, match="not available on Windows yet.*Linux or a Mac"):
+        syft.RUNNER.prepare(_ctx(tmp_path, "attest", task=""))
 
 
 # ------------------------------------------------------------------ attest: the shim

@@ -141,6 +141,23 @@ SONAR_VALUES = ("--sonar-project", "--sonar-branch", "--sonar-pull-request", "--
                 "--token-limit", "--token-offset")
 
 
+# Returns: Why this computer has no SonarQube CLI for its Sonar import ("" when the manifest
+#   pins one for it): SonarSource publishes it for Linux and Apple silicon Macs only.
+def sonar_cli_missing(m) -> str:
+    from harness.entries import install
+
+    plat = install.platform_key()
+    if any(d.to == SONAR for d in (m.install.extra or {}).get(plat, ())):
+        return ""
+    where = {"darwin-x64": "an Intel Mac", "windows-x64": "Windows",
+             "windows-arm64": "Windows"}.get(plat, plat)
+    return ("its Sonar import is not available on " + where + ": it runs SonarSource's "
+            "SonarQube CLI, which SonarSource publishes for Linux and for Macs with Apple "
+            "silicon only. Run it on one of those, or "
+            "replay a saved capture (import sonar with a capture), which needs no Sonar "
+            "server")
+
+
 # Returns: Whether `import sonar` ``args`` (after its two words) name a saved capture to
 #   replay, which reaches no Sonar server.
 def sonar_capture(args: list[str]) -> bool:
@@ -222,6 +239,10 @@ def integrations(ctx, args: list[str]) -> tuple[tuple[str, ...], dict[str, str],
         hosts.append(LINEAR_API)
     sonar = args[:2] == ["import", "sonar"] and not sonar_capture(args[2:])
     if sonar:
+        # Said first, before it asks for an account it could not use on this computer.
+        no_cli = sonar_cli_missing(ctx.entry.manifest)
+        if no_cli:
+            raise ValueError(no_cli)
         if not (saved.get("SONARQUBE_CLI_TOKEN") and saved.get("SONARQUBE_CLI_ORG")):
             raise ValueError("its Sonar import needs your SonarQube Cloud account: connect it "
                              "on Codex Security's page (a saved capture needs none)")
@@ -579,8 +600,8 @@ RUNNER = _Runner()
 def _sonar_copy(ctx) -> Path:
     pinned = ctx.install_dir / SONAR
     if not pinned.is_file():
-        raise ValueError("its Sonar import needs the SonarQube CLI, which SonarSource does "
-                         "not publish for this computer")
+        raise ValueError(sonar_cli_missing(ctx.entry.manifest)
+                         or "its Sonar import needs the SonarQube CLI, which is not installed")
     folder = ctx.scratch / SONAR_COPY
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(mode=0o700, parents=True)

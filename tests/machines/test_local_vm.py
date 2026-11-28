@@ -563,6 +563,8 @@ def test_the_broker_there_gets_the_runs_sockets_and_refuses_what_the_vm_does_not
     tmp.mkdir()
     srv = socket.socket(socket.AF_UNIX)
     srv.bind(str(tmp / "relay.sock"))
+    dial = socket.socket(socket.AF_UNIX)
+    dial.bind(str(tmp / "dial.sock"))
     started = []
 
     def popen(argv):
@@ -580,16 +582,20 @@ def test_the_broker_there_gets_the_runs_sockets_and_refuses_what_the_vm_does_not
                 s.broker({"op": "launch", **bad}, tmp)
         assert started == []
         request = {"op": "launch", "proxy_socket": "/tmp/relay.sock", "preview_dir": "/x",
+                   "preview_socket": "/tmp/dial.sock",
                    "exec_record": str(tmp_path / "run" / "execve-audit.jsonl")}
         here = s.broker(request, tmp)
     finally:
         srv.close()
+        dial.close()
     argv = started[0]
-    relay = str(tmp / "relay.sock")
-    assert argv[argv.index("-R") + 1] == f"{relay}:{relay}"
+    relay, home = str(tmp / "relay.sock"), str(tmp / "dial.sock")
+    # The run's model relay and its preview's way home, each forwarded to the Mac.
+    forwarded = {argv[k + 1] for k, a in enumerate(argv) if a == "-R"}
+    assert forwarded == {f"{relay}:{relay}", f"{home}:{home}"}
     assert argv[argv.index("-L") + 1] == f"{here}:/tmp/hx-vm-{s.id}/broker.sock"
     assert argv[-1] == "PY -m harness.machines.vm_guest broker"
-    assert "preview_dir" not in request and Path(here).parent == tmp
+    assert request["preview_dir"] == "/x" and Path(here).parent == tmp
     made = next(c for c in t.ran if c.startswith("mkdir -p -m 700"))
     assert str(tmp_path / "run") in made and str(tmp) in made
 

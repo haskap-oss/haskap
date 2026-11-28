@@ -6,6 +6,10 @@
 #   1. installs Incus: the distribution's own package where it has one (Debian 13 or later,
 #      Ubuntu 24.04 or later), else Zabbly's LTS 7.0 repository, whose signing key must have
 #      the pinned fingerprint before apt trusts it (both are Incus's documented ways);
+#      On a machine with an NVIDIA GPU and driver only (nvidia-smi answers, or
+#      /proc/driver/nvidia exists): also NVIDIA's container toolkit from its apt repository, the
+#      signing key checked against the pinned fingerprint, the packages at the pinned version,
+#      so a step's instance can ask Incus for nvidia.runtime=true and get the driver's libraries;
 #   2. initialises it once (incus admin init --minimal) and has its API listen on the loopback
 #      alone (127.0.0.1:8443), so it is reached only through an SSH tunnel;
 #   3. makes the "haskap" project, restricted: no network device, unprivileged containers,
@@ -22,12 +26,14 @@
 #      (/var/lib/haskap/join-ID.json, 0600, owned by the SSH user) that Haskap reads over SSH
 #      once, then removes.
 # Usage: prepare_incus.sh JOIN_ID JOIN_CODE SSH_USER ZABBLY_REPOSITORY ZABBLY_KEY_URL
-#          ZABBLY_KEY_FINGERPRINT IMAGE
+#          ZABBLY_KEY_FINGERPRINT IMAGE [NVIDIA_REPOSITORY NVIDIA_KEY_URL
+#          NVIDIA_KEY_FINGERPRINT NVIDIA_TOOLKIT_VERSION]
 # Used by: setup_incus.yml (ansible.builtin.script) and the cloud-init snippet (runcmd).
 # Running it again is safe: what is done is left as it is, and a new join file is written.
 set -eu
 
 JOIN_ID="$1"; JOIN_CODE="$2"; OWNER="$3"; ZREPO="$4"; ZKEY="$5"; ZFPR="$6"; IMAGE="$7"
+NVREPO="${8:-}"; NVKEY="${9:-}"; NVFPR="${10:-}"; NVVER="${11:-}"
 case "$JOIN_ID" in j-[0-9a-f]*) ;; *) echo "not a join id: $JOIN_ID" >&2; exit 2;; esac
 [ "$(id -u)" = 0 ] || { echo "prepare_incus.sh runs as root" >&2; exit 2; }
 id "$OWNER" >/dev/null 2>&1 || { echo "no user $OWNER on this machine" >&2; exit 2; }
@@ -67,6 +73,48 @@ EOF
     apt-get update -q
   fi
   apt-get install -y -q incus
+fi
+
+# NVIDIA's container toolkit, only where there is an NVIDIA GPU with its driver loaded. A host
+# without one is left exactly as it was. The join file says whether the toolkit is there.
+nvidia_runtime=false
+if { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; } \
+   || [ -e /proc/driver/nvidia/version ]; then
+  if [ -z "$NVREPO" ] || [ -z "$NVKEY" ] || [ -z "$NVFPR" ] || [ -z "$NVVER" ]; then
+    echo "NVIDIA GPU found, but no pinned container toolkit was given; its GPU stays unused" >&2
+  else
+    if ! command -v curl >/dev/null 2>&1 || ! command -v gpg >/dev/null 2>&1; then
+      apt-get update -q
+      apt-get install -y -q curl gpg ca-certificates
+    fi
+    mkdir -p /etc/apt/keyrings
+    curl -fsSL "$NVKEY" -o /etc/apt/keyrings/nvidia-container-toolkit.asc.new
+    got="$(gpg --show-keys --with-colons /etc/apt/keyrings/nvidia-container-toolkit.asc.new \
+           | awk -F: '/^fpr:/ {print $10; exit}')"
+    if [ "$got" != "$NVFPR" ]; then
+      rm -f /etc/apt/keyrings/nvidia-container-toolkit.asc.new
+      echo "NVIDIA's signing key is not the pinned one ($got); its toolkit was not installed" >&2
+      exit 6
+    fi
+    mv /etc/apt/keyrings/nvidia-container-toolkit.asc.new \
+       /etc/apt/keyrings/nvidia-container-toolkit.asc
+    # (Its repository is flat, one folder per architecture: $(ARCH) is this machine's.)
+    arch="$(dpkg --print-architecture)"
+    cat > /etc/apt/sources.list.d/nvidia-container-toolkit.sources <<EOF
+Enabled: yes
+Types: deb
+URIs: $(printf '%s' "$NVREPO" | sed "s/\$(ARCH)/$arch/g")
+Suites: /
+Architectures: $arch
+Signed-By: /etc/apt/keyrings/nvidia-container-toolkit.asc
+EOF
+    apt-get update -q
+    apt-get install -y -q "nvidia-container-toolkit=$NVVER" \
+      "nvidia-container-toolkit-base=$NVVER" "libnvidia-container-tools=$NVVER" \
+      "libnvidia-container1=$NVVER"
+    command -v nvidia-ctk >/dev/null 2>&1 || { echo "nvidia-ctk is missing" >&2; exit 7; }
+    nvidia_runtime=true
+  fi
 fi
 
 if [ -z "$(incus storage list --format csv 2>/dev/null)" ]; then
@@ -122,8 +170,8 @@ if [ -e /dev/nvidia0 ]; then gpu="NVIDIA"; elif [ -e /dev/dri/renderD128 ]; then
 mem=$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)
 umask 077
 f="/var/lib/haskap/join-$JOIN_ID.json"
-printf '{"join": "%s", "code": "%s", "token": "%s", "cpus": %s, "memory_mb": %s, "gpu": "%s", "os": "%s", "incus": "%s", "tunnels": "/var/lib/haskap/tunnels"}\n' \
-  "$JOIN_ID" "$JOIN_CODE" "$token" "$(nproc)" "$mem" "$gpu" "$PRETTY_NAME" \
+printf '{"join": "%s", "code": "%s", "token": "%s", "cpus": %s, "memory_mb": %s, "gpu": "%s", "nvidia_runtime": %s, "os": "%s", "incus": "%s", "tunnels": "/var/lib/haskap/tunnels"}\n' \
+  "$JOIN_ID" "$JOIN_CODE" "$token" "$(nproc)" "$mem" "$gpu" "$nvidia_runtime" "$PRETTY_NAME" \
   "$(incus version | awk -F': ' '/^Server version/ {print $2}')" > "$f.new"
 chown "$OWNER" "$f.new"
 mv "$f.new" "$f"

@@ -697,10 +697,14 @@ class Broker:
 
     # ``machines`` gives a stand-in machine's transport by its id, for tests (default: the
     # machine's Incus, harness.machines.placement); ``remote_root`` is Haskap's folder on a
-    # stand-in (default ~/.cache/haskap-remote).
+    # stand-in (default ~/.cache/haskap-remote). ``dials_home``: this broker is Haskap's in a
+    # Mac's Linux VM (harness.machines.vm_guest), whose jails' preview bridges dial home to the
+    # Mac through the VM's SSH session (a launch's preview_socket), as a machine's do.
     def __init__(self, path: Path, *, private_tmp: Path, writable: list[Path],
-                 base: Path | None = None, machines=None, remote_root: str = "") -> None:
+                 base: Path | None = None, machines=None, remote_root: str = "",
+                 dials_home: bool = False) -> None:
         self.path = Path(path)
+        self.dials_home = dials_home
         self.machines = machines
         self.remote_root = remote_root
         self.private_tmp = Path(private_tmp).resolve()
@@ -1274,10 +1278,11 @@ class Broker:
         # connection in (or the ports listening there out).
         preview_sock = str(req.get("preview_socket") or "")
         preview_dial = self._tmp_path(preview_sock) if preview_sock else None
-        if preview_dial is not None and not (remote and preview_dir):
-            raise Refused("a preview's socket home is for a jail on a machine, with its "
-                          "preview's bridge")
-        if preview_dir and (not remote or preview_dial is not None) and (
+        away = remote or self.dials_home
+        if preview_dial is not None and not (away and preview_dir):
+            raise Refused("a preview's socket home is for a jail on a machine or in a Mac's "
+                          "Linux VM, with its preview's bridge")
+        if preview_dir and (not away or preview_dial is not None) and (
                 entry.manifest.sandbox.preview or (
                     pack_m is not None and pack_m.sandbox.preview)):
             # Its live preview (manifest sandbox.preview): the bridge in its jail, in a folder of

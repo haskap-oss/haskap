@@ -8,6 +8,8 @@
 #   the join file is removed and Haskap's join code is spent. Also: checking a machine now (its
 #   Incus answers through the tunnel; its CPUs, memory, GPU, architecture and disk, and what
 #   Haskap's project there allows: harness.machines.inventory), removing it, and this PC.
+#   A machine reached by SSH alone (no Incus) is added by harness.machines.ssh_machine; its
+#   check and removal are that module's too.
 # Used by: harness.ui.server (Settings, Machines), harness.cli (`harness machines`),
 #   tests/machines.
 
@@ -39,15 +41,22 @@ def _draft(label: str, user: str, host: str, port: int) -> dict:
 # Errors: MachineError with the reason in plain words (nothing is kept then but the pinned keys,
 #   which are removed again).
 def add_existing(label: str, user: str, host: str, port: int = 22, *, ask_sudo: bool = False,
-                 theirs=None, playbook=setup.run_playbook, **kw) -> dict:
+                 theirs=None, playbook=setup.run_playbook, ssh_run=tunnel.run, **kw) -> dict:
     draft = _draft(label, user, host, port)
     ssh = draft["ssh"]
     tunnel.pin(ssh["host"], ssh["port"], tunnel.their_keys(ssh["host"], ssh["port"], theirs))
     join, code = registry.new_join("existing", draft["label"])
     try:
+        # A container (RunPod pods, Vast.ai, Modal) has no systemd for Incus: refused with why
+        # before anything is installed there.
+        from harness.machines import ssh_machine
+
+        look = ssh_machine.read_look(getattr(ssh_run(draft, ssh_machine.LOOK), "stdout", ""))
+        if look and ssh_machine.container_refusal(look):
+            raise MachineError(ssh_machine.container_refusal(look))
         playbook(draft, join, code, ask_sudo=ask_sudo)
         return finish(join["id"], label=draft["label"], user=ssh["user"], host=ssh["host"],
-                      port=ssh["port"], code=code, **kw)
+                      port=ssh["port"], code=code, ssh_run=ssh_run, **kw)
     except Exception:
         registry.drop_join(join["id"])
         if not any(m.get("ssh") == ssh for m in registry.load()):
@@ -151,6 +160,10 @@ def _facts(data: dict) -> dict:
            "gpu": {"present": bool(gpu), "name": gpu or "none",
                    **({"memory_mb": num("gpu_memory_mb")} if num("gpu_memory_mb") else {})},
            "os": str(data.get("os") or "")[:80], "incus": str(data.get("incus") or "")[:40]}
+    # Whether Incus can put the NVIDIA driver in a container there (the setup installed NVIDIA's
+    # container toolkit: nvidia-ctk is on the machine).
+    if isinstance(data.get("nvidia_runtime"), bool):
+        out["nvidia_runtime"] = data["nvidia_runtime"]
     arch = str(data.get("arch") or "")
     if arch:
         out["arch"] = inventory.short_arch(arch)[:20]
@@ -161,9 +174,10 @@ def _facts(data: dict) -> dict:
 
 
 # The facts command run over SSH by a check: CPUs, memory, GPU (its name and memory from
-# nvidia-smi when there is one), architecture, the disk free where Incus keeps its instances,
+# nvidia-smi when there is one; whether NVIDIA's container toolkit is there), architecture, the disk free where Incus keeps its instances,
 # system.
-FACTS = ("g=''; gm=0; if command -v nvidia-smi >/dev/null 2>&1; then "
+FACTS = ("nr=false; command -v nvidia-ctk >/dev/null 2>&1 && nr=true; "
+         "g=''; gm=0; if command -v nvidia-smi >/dev/null 2>&1; then "
          "l=$(nvidia-smi --query-gpu=name,memory.total --format=csv,noheader,nounits "
          "2>/dev/null | head -n 1); if [ -n \"$l\" ]; then "
          "g=$(printf %s \"${l%,*}\" | tr -d '\"\\\\'); "
@@ -174,16 +188,21 @@ FACTS = ("g=''; gm=0; if command -v nvidia-smi >/dev/null 2>&1; then "
          "[ -n \"$d\" ] || d=$(df -Pm / | awk 'NR==2 {print $4}'); "
          "printf '{\"cpus\": %s, \"memory_mb\": %s, \"gpu\": \"%s\", "
          "\"gpu_memory_mb\": %s, \"arch\": \"%s\", \"disk_free_mb\": %s, "
-         "\"os\": \"%s\"}\\n' "
+         "\"os\": \"%s\", \"nvidia_runtime\": %s}\\n' "
          "\"$(nproc)\" \"$(awk '/^MemTotal:/ {print int($2 / 1024)}' /proc/meminfo)\" "
          "\"$g\" \"${gm:-0}\" \"$(uname -m)\" \"${d:-0}\" "
-         "\"$(. /etc/os-release && echo \"$PRETTY_NAME\")\"")
+         "\"$(. /etc/os-release && echo \"$PRETTY_NAME\")\" \"$nr\"")
 
 
 # Checks machine ``mid`` now: its facts over SSH, then its Incus through the tunnel.
 # Returns: Its record as saved after the check (state "ready" or "unreachable", with why).
 def check(mid: str, *, call=None, ssh_run=tunnel.run, opener=None) -> dict:
     m = registry.get(mid)
+    if m.get("kind") == "ssh":
+        # Reached by SSH alone: its facts and its sandbox's probe, no Incus.
+        from harness.machines import ssh_machine
+
+        return ssh_machine.check(m, ssh_run=ssh_run)
     run = call or (lambda args, input=None: incus.run(*args, input=input))
     state, detail, facts = "ready", "Ready.", m.get("facts") or {}
     try:
@@ -213,6 +232,10 @@ def check(mid: str, *, call=None, ssh_run=tunnel.run, opener=None) -> dict:
 # Returns: A line for the person.
 def remove(mid: str, *, call=None) -> str:
     m = registry.get(mid)
+    if m.get("kind") == "ssh":
+        from harness.machines import ssh_machine
+
+        return ssh_machine.remove(m)
     run = call or (lambda args, input=None: incus.run(*args, input=input))
     try:
         run(["remote", "remove", m["remote"]])

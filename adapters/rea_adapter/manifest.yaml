@@ -55,17 +55,44 @@ install:
   # (no pack skills), so skills/ (REA's `artifacts:skills`, generated from .agents/, which
   # the import leaves out) is not built.
   build: [compile]
-  # The Node REA's engines require (engine-strict): 22.23.4, from nodejs.org by sha256,
-  # only its node binary and licence. npm ci and the build run on it, and so does the MCP
-  # server (node/bin/node in the installation), never the toolchain's Node.
-  data:
-    - url: https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-x64.tar.xz
-      sha256: 1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
-      unpack: tar.xz
-      to: node
-      strip: 1
-      only: [node-v22.23.4-linux-x64/bin/node, node-v22.23.4-linux-x64/LICENSE]
-      size: 31029996
+  # The Node REA's engines require (engine-strict): 22.23.4, from nodejs.org by sha256, only
+  # its node binary and licence, each platform's own build (each sha256 is that of
+  # nodejs.org's SHASUMS256.txt for v22.23.4, and equals the one computed from the download).
+  # npm ci and the build run on it, and so does the MCP server (node/bin/node in the
+  # installation), never the toolchain's Node. The platforms named are the ones it runs on.
+  extra:
+    linux-x64:
+      - url: https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-x64.tar.xz
+        sha256: 1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v22.23.4-linux-x64/bin/node, node-v22.23.4-linux-x64/LICENSE]
+        size: 31029996
+    linux-arm64:
+      - url: https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-arm64.tar.xz
+        sha256: 6287aa46b6c375d816e63ae66d024fbbfd70404825aabdfdf898a970871d2f4b
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v22.23.4-linux-arm64/bin/node, node-v22.23.4-linux-arm64/LICENSE]
+        size: 30201396
+    darwin-x64:
+      - url: https://nodejs.org/dist/v22.23.4/node-v22.23.4-darwin-x64.tar.xz
+        sha256: f42abca7aaac61efc57d49fb42ea84fc53bbeba9a749cb03a291ce6e4e7a69c1
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v22.23.4-darwin-x64/bin/node, node-v22.23.4-darwin-x64/LICENSE]
+        size: 27483128
+    darwin-arm64:
+      - url: https://nodejs.org/dist/v22.23.4/node-v22.23.4-darwin-arm64.tar.xz
+        sha256: 037650d0839f457747396f052073fb48333d31bf5abd3c98b74da20d89ebb1ad
+        unpack: tar.xz
+        to: node
+        strip: 1
+        only: [node-v22.23.4-darwin-arm64/bin/node, node-v22.23.4-darwin-arm64/LICENSE]
+        size: 25898024
 optional_tools:
   names: [Ghidra, IDA, JADX, Binwalk, TShark]
   without: >-
@@ -285,7 +312,7 @@ sandbox:
 compute:
   local: true
   machine: true
-  platforms: [linux-x64, linux-arm64]
+  platforms: [linux-x64, linux-arm64, darwin-x64, darwin-arm64]
   gpu: none
   memory_mb: 4096
 controls:

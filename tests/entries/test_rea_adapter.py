@@ -185,9 +185,15 @@ def test_the_build_refuses_a_node_that_is_not_the_pinned_version(tmp_path, monke
 
 def test_its_pinned_node_is_the_version_its_engines_require():
     m = _entry().manifest
-    (node,) = [d for d in m.install.data if d.to == "node"]
-    assert f"/v{m.install.node}/" in node.url and node.url.startswith("https://nodejs.org/")
-    assert len(node.sha256) == 64
+    # One build of it for each platform REA runs on, Macs included (nodejs.org's own).
+    assert set(m.install.extra) == {"linux-x64", "linux-arm64", "darwin-x64", "darwin-arm64"}
+    assert set(m.platforms) == set(m.install.extra) and not m.install.data
+    for plat, downloads in m.install.extra.items():
+        (node,) = [d for d in downloads if d.to == "node"]
+        assert f"/v{m.install.node}/" in node.url and node.url.startswith("https://nodejs.org/")
+        assert node.url.endswith(f"-{plat}.tar.xz") and node.size > 0
+        assert re.fullmatch(r"[0-9a-f]{64}", node.sha256)
+        assert node.only and all(f"-{plat}/" in o for o in node.only)
     assert m.pack.mcp["rea"].command == str(install.PINNED_NODE)
 
 

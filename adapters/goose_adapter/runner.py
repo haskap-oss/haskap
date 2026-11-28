@@ -53,14 +53,33 @@ REFUSED = ("--provider", "--model", "--with-extension", "--with-streamable-http-
 # across runs: its data folder ($XDG_DATA_HOME/goose) there; its configuration and state stay
 # in the run's scratch.
 DATA = "data"
+# On Windows goose finds its folders through Windows (the etcetera crate's known folders, not
+# $XDG_DATA_HOME), which no environment variable moves; its own GOOSE_PATH_ROOT (crates/goose/
+# src/config/paths.rs) names the one folder it keeps config/, data/ and state/ in instead.
+WINDOWS_ROOT = "goose-root"
+
+
+# Returns: Whether this run is on Windows (install.platform_key).
+def on_windows() -> bool:
+    from harness.entries import install
+
+    return install.platform_key().startswith("windows")
+
+
+# Returns: The folder of its home goose's data is kept in, and the run is given to write: its
+#   data folder on Linux and the Mac, its whole GOOSE_PATH_ROOT on Windows.
+def data_root(ctx) -> Path:
+    from harness.entries import homes
+
+    home = homes.home(ctx.entry.id)
+    return home / WINDOWS_ROOT if on_windows() else home / DATA
 
 
 # Returns: The sessions database goose keeps in its home (crates/goose/src/session/
 #   session_manager.rs: <its data dir>/sessions/sessions.db).
 def sessions_db(ctx) -> Path:
-    from harness.entries import homes
-
-    return homes.home(ctx.entry.id) / DATA / "goose" / "sessions" / "sessions.db"
+    root = data_root(ctx)
+    return (root / "data" if on_windows() else root / "goose") / "sessions" / "sessions.db"
 
 
 # Returns: Rows of its sessions database, read-only (its schema's own columns), or [] when it
@@ -306,7 +325,7 @@ class _Runner:
                           ro=(ctx.install_dir, SHARED, web_tool.SCRIPT.parent,
                               *((model_file,) if model_file is not None else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch,
-                              sessions_db(ctx).parents[2]),
+                              data_root(ctx)),
                           hosts=tuple(dict.fromkeys(hosts)))
 
     # Returns: Its environment: its folders in the run's scratch, its provider at Haskap's
@@ -315,8 +334,15 @@ class _Runner:
         s = ctx.scratch
         for d in ("config", "state", "cache"):
             (s / d).mkdir(parents=True, exist_ok=True)
-        data = sessions_db(ctx).parents[2]
+        data = data_root(ctx)
         data.mkdir(parents=True, exist_ok=True)
+        if on_windows():
+            # Only its sessions are kept across runs: its configuration and state start empty,
+            # as the run's scratch gives them on Linux.
+            import shutil
+
+            for d in ("config", "state"):
+                shutil.rmtree(data / d, ignore_errors=True)
         base = model_env.base_url(ctx)
         env = {
             "HOME": str(s), "TMPDIR": str(s), "LANG": "C.UTF-8", "TERM": "dumb",
@@ -324,6 +350,7 @@ class _Runner:
             # Its data folder (its sessions) in its home, kept across runs.
             "XDG_DATA_HOME": str(data), "XDG_STATE_HOME": str(s / "state"),
             "XDG_CACHE_HOME": str(s / "cache"),
+            **({"GOOSE_PATH_ROOT": str(data)} if on_windows() else {}),
             "GOOSE_MODE": "auto", "GOOSE_TELEMETRY_OFF": "1", "GOOSE_DISABLE_KEYRING": "1",
             "GOOSE_CLI_SHOW_THINKING": "false",
             # Its provider at Haskap's proxy, the run's grant token as its key.
@@ -363,7 +390,7 @@ class _Runner:
         env = {**plan, "HASKAP_REVIEW": str(ctx.outputs_dir / "review.md")}
         return LaunchPlan(argv=tuple(argv), env=env, chdir=ctx.workspace,
                           ro=(ctx.install_dir, SHARED, ctx.workspace),
-                          rw=(ctx.outputs_dir, ctx.scratch, sessions_db(ctx).parents[2]))
+                          rw=(ctx.outputs_dir, ctx.scratch, data_root(ctx)))
 
     def interpret(self, ctx, returncode, outputs, problems):
         said = ""
