@@ -98,12 +98,14 @@ if { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; } \
     fi
     mv /etc/apt/keyrings/nvidia-container-toolkit.asc.new \
        /etc/apt/keyrings/nvidia-container-toolkit.asc
+    # (Its repository is flat, one folder per architecture: $(ARCH) is this machine's.)
+    arch="$(dpkg --print-architecture)"
     cat > /etc/apt/sources.list.d/nvidia-container-toolkit.sources <<EOF
 Enabled: yes
 Types: deb
-URIs: $NVREPO
+URIs: $(printf '%s' "$NVREPO" | sed "s/\$(ARCH)/$arch/g")
 Suites: /
-Architectures: $(dpkg --print-architecture)
+Architectures: $arch
 Signed-By: /etc/apt/keyrings/nvidia-container-toolkit.asc
 EOF
     apt-get update -q

@@ -22,7 +22,7 @@ import yaml
 from harness.machines import join, placement, setup
 
 ROOT = Path(__file__).resolve().parents[2]
-FPR = "EB693B3035CD5710E231E123A4B469963BF863CC"
+FPR = "C95B321B61E88C1809C4F759DDCAE044F796ECB0"
 
 
 def _nv() -> dict:
@@ -106,7 +106,9 @@ def test_an_nvidia_host_gets_the_toolkit_at_the_pinned_version_after_its_key_is_
     assert "nvidia_runtime=true" in p.stdout
     nv = _nv()
     src = (etc / "sources.list.d" / "nvidia-container-toolkit.sources").read_text()
-    assert f"URIs: {nv['repository']}" in src and "Suites: /" in src
+    # Its flat repository's folder for this machine's architecture, named by apt's $(ARCH).
+    assert f"URIs: {nv['repository'].replace('$(ARCH)', 'amd64')}\n" in src and "Suites: /" in src
+    assert "Architectures: amd64" in src
     assert f"Signed-By: {etc}/keyrings/nvidia-container-toolkit.asc" in src
     assert (etc / "keyrings" / "nvidia-container-toolkit.asc").exists()
     install = [ln for ln in log.splitlines() if "install" in ln][-1]
