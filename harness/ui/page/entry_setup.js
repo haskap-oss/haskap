@@ -731,7 +731,8 @@ function entryPackagesGroup(e, s, redraw){
   const ex = s.extras || {};
   if (!((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length || (ex.own || []).length)) return g.childNodes.length ? g : null;
   const xg = el('div', 'es-box'); xg.dataset.part = 'entry-setup-extras';
-  xg.append(el('b', null, 'Python extras'), el('p', 'es-sub', 'Optional features ' + e.name + ' can add to itself, each a set of Python packages (voice input, a Microsoft Teams bot, Amazon Bedrock models…). Haskap installs only the exact versions its developers locked, checks every file before installing it, and builds any that come only as source code inside its sandbox.'));
+  xg.append(el('b', null, 'Python extras'), el('p', 'es-sub', (ex.help || 'Optional features ' + e.name + ' can add to itself, each a set of Python packages.') + ' Haskap installs only the exact versions its developers locked, checks every file before installing it, and builds any that come only as source code inside its sandbox.'));
+  if (ex.problem) xg.append(el('p', 'problem', ex.problem));
   // The extras that already come with it (every package of each is there), so none is offered.
   if ((ex.included || []).length) { const p = el('p', 'es-sub', 'Already included: ' + ex.included.join(', ') + '.'); p.dataset.part = 'entry-extras-included'; xg.append(p); }
   const names = (ex.installed || []).map(p => p.name + (p['for'] ? ' (for ' + String(p['for']).replace(/^.*\[(.*)\]$/, '$1') + ')' : ''));
