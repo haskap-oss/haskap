@@ -1046,10 +1046,10 @@ def test_plain_imap_without_starttls_is_not_given_the_password(tmp_path, make_ga
     assert "STARTTLS" in rec["problem"] and ph not in json.dumps(rec)
 
 
-# A MySQL server's login, as the gate's client sees it: its handshake (offering TLS with a
-# certificate for db.example.org, its authority's file ``tmp``/db-ca.pem, when ``tmp`` is
-# given; else no TLS), then ``after(read, send)`` given the gate's login; what the gate sent is in
-# ``got``, and whether it came over TLS in ``tls``.
+# A MySQL server's login, as the gate's client sees it, on each connection made to it: its
+# handshake (offering TLS with a certificate for db.example.org, its authority's file
+# ``tmp``/db-ca.pem, when ``tmp`` is given; else no TLS), then ``after(read, send)`` given the
+# gate's login; what the gate sent is in ``got``, and each connection's TLS taken in ``tls``.
 def _mysql_server(after, tmp=None):
     got, tls = [], []
     srv = socket.create_server(("127.0.0.1", 0))
@@ -1063,9 +1063,8 @@ def _mysql_server(after, tmp=None):
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ctx.load_cert_chain(tmp / "db-leaf.pem")
 
-    def run():
-        c, _ = srv.accept()
-        conn = [c, c.makefile("rb")]
+    def one(c):
+        conn = [c, c.makefile("rb"), False]
 
         def pkt(seq, payload):
             n = len(payload)
@@ -1074,7 +1073,8 @@ def _mysql_server(after, tmp=None):
         def read():
             h = conn[1].read(4)
             seq, body = h[3], conn[1].read(h[0] | h[1] << 8 | h[2] << 16)
-            if ctx is not None and not tls and len(body) == 32:     # its SSLRequest
+            if ctx is not None and not conn[2] and len(body) == 32:     # its SSLRequest
+                conn[2] = True
                 conn[0] = ctx.wrap_socket(c, server_side=True)
                 conn[1] = conn[0].makefile("rb")
                 tls.append(True)
@@ -1090,6 +1090,14 @@ def _mysql_server(after, tmp=None):
         with contextlib.suppress(OSError, IndexError, ssl.SSLError):
             after(read, pkt)
         c.close()
+
+    def run():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=one, args=(c,), daemon=True).start()
 
     threading.Thread(target=run, daemon=True).start()
     return srv, got, tls
@@ -1157,36 +1165,50 @@ def test_mysql_without_checked_tls_is_never_sent_the_password(tmp_path, make_gat
 
 # A server that takes TLS is reached over TLS checked for its name even when the jail's client
 # asked for none (its side is a local socket), so a first caching_sha2_password login (full
-# authentication) or a mysql_clear_password server is given the password over it; one whose
-# certificate cannot be checked is not, and that is said.
-@pytest.mark.parametrize("step", ["clear", "full", "untrusted"])
+# authentication) or a mysql_clear_password server is given the password over it. One whose
+# certificate cannot be checked (MySQL 8's own, self-signed) is reached again over TLS
+# unchecked: given a scramble of the password (caching_sha2_password's fast authentication),
+# never the password itself (its full authentication refused, and said).
+@pytest.mark.parametrize("step", ["clear", "full", "untrusted-fast", "untrusted-full"])
 def test_mysql_is_reached_over_checked_tls_whatever_the_jail_asked(tmp_path, make_gate, step):
     pw = "mysqlREALpassword0123456789abcdef"
 
     def after(read, send):
         seq = read()
+        if step == "untrusted-fast":
+            send(seq + 1, b"\x01\x03")
+            return send(seq + 2, b"\x00\x00\x00\x02\x00\x00\x00")
         send(seq + 1, b"\xfemysql_clear_password\0" if step == "clear" else b"\x01\x04")
         seq = read()
         send(seq + 1, b"\x00\x00\x00\x02\x00\x00\x00")
 
     srv, got, tls = _mysql_server(after, tmp_path)
+    untrusted = step.startswith("untrusted")
     # (Untrusted: the gate's TLS client trusting only the run's own authority, not the server's.)
     try:
         g = make_gate({"mysql": {"MYSQL_HOST": "db.example.org", "MYSQL_USER": "me",
                                  "MYSQL_PWD": pw}}, srv.getsockname()[1],
-                      tmp_path / ("gate-ca.pem" if step == "untrusted" else "db-ca.pem"))
+                      tmp_path / ("gate-ca.pem" if untrusted else "db-ca.pem"))
         answer = _mysql_login(g, g.given["MYSQL_PWD"])
     finally:
         srv.close()
-    if step == "untrusted":
+    withheld = [r for r in g.gate.records if r["control"] == "wire_withheld"]
+    assert all(pw.encode() not in x for x in got[1:] if untrusted), got
+    if step == "untrusted-full":
         assert answer[:1] == b"\xff" and b"certificate" in answer, answer
-        assert not got
-        (rec,) = [r for r in g.gate.records if r["control"] == "wire_withheld"]
-        assert "certificate" in rec["problem"]
+        assert len(got) == 1 and len(tls) == 1 and len(g.out.connects) == 2
+        (rec,) = withheld
+        assert "full authentication" in rec["problem"] and "certificate" in rec["problem"]
+        assert pw not in json.dumps(rec)
         return
     assert answer[:1] == b"\x00", answer
+    assert not withheld
+    if step == "untrusted-fast":
+        # The scramble only, over the second connection's TLS (the first's certificate refused).
+        assert len(tls) == 1 and len(g.out.connects) == 2
+        assert len(got) == 1 and pw.encode() not in got[0]
+        return
     assert tls and len(got) == 2 and got[1].rstrip(b"\0") == pw.encode(), got
-    assert not [r for r in g.gate.records if r["control"] == "wire_withheld"]
 
 
 def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):

@@ -18,7 +18,9 @@
 #   * MySQL / MariaDB: the jail's client authenticates here (mysql_native_password with a
 #     challenge of the gate's own, checked against the placeholder); the server with the real
 #     password by its own plugin, over TLS checked for the host whenever the server takes TLS
-#     (whatever the jail's client asked) (mysql_native_password; caching_sha2_password, its full
+#     (whatever the jail's client asked; one whose certificate cannot be checked, as MySQL 8's
+#     self-signed one, reached again over TLS unchecked and given only a scramble)
+#     (mysql_native_password; caching_sha2_password, its full
 #     authentication and mysql_clear_password only over TLS checked for the host: never with
 #     the server's RSA key, read where anyone between could give their own), then as it is.
 #   TLS the jail's client uses is ended with the run's certificate for the host; the server's
@@ -121,6 +123,7 @@ def serve(gate, conn, head: bytes, host: str, port: int, protocol: str, swaps) -
         # A mail or chat password goes only to a server whose certificate was checked for
         # ``host`` (TLS first, or STARTTLS taken): never in clear, to whoever answers.
         w.checked_only, w.protocol, w.port = protocol in ("imap", "smtp", "irc"), protocol, port
+        w.head = head
         tls_irc = protocol == "irc" and any(
             str(s.settings.get("IRC_USE_TLS", "")).strip().lower() in ("1", "true", "yes", "on")
             for s in swaps)
@@ -147,7 +150,7 @@ class _Wire:
         # Whether the server's TLS certificate was checked for ``host``; whether real() puts a
         # password in only then.
         self.verified, self.checked_only = False, False
-        self.protocol, self.port, self._said = "", 0, False
+        self.protocol, self.port, self._said, self.head = "", 0, False, b""
 
     # -- plumbing
 
@@ -545,6 +548,25 @@ class _Wire:
         n = len(payload)
         sock.sendall(bytes([n & 255, n >> 8 & 255, n >> 16 & 255, seq & 255]) + payload)
 
+    # Returns: The server's handshake packet (its sequence number, its payload) on a new
+    #   connection to it, asked of the run's way out as the jail's was (``head``), in place of
+    #   ``srv``.
+    def _my_again(self) -> tuple[int, bytes]:
+        from harness.entries.intercept import _take_head
+
+        with contextlib.suppress(OSError):
+            self.srv.close()
+        self.srv, self._sbuf = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM), b""
+        self.srv.connect(self.gate.upstream)
+        self.srv.sendall(self.head)
+        answer = _take_head(self.srv)
+        if answer is None or not answer.startswith(b"HTTP/1.1 200"):
+            raise EOFError
+        seq, hs = self._my_packet("s")
+        if hs[:1] == b"\xff":
+            raise EOFError
+        return seq, hs
+
     # Answers the jail's client with an access-denied error saying ``why``; ends the connection.
     def _my_err(self, seq: int, why: bytes) -> None:
         self._my_send("c", seq, b"\xff" + struct.pack("<H", 1045) + b"#28000" + why)
@@ -556,20 +578,7 @@ class _Wire:
         if hs[:1] == b"\xff":
             self._my_send("c", seq, hs)
             raise EOFError
-        v_end = hs.index(b"\0", 1)
-        i = v_end + 1 + 4
-        salt1 = hs[i:i + 8]
-        i += 9
-        cap_lo = struct.unpack("<H", hs[i:i + 2])[0]
-        charset, status = hs[i + 2], hs[i + 3:i + 5]
-        cap_hi = struct.unpack("<H", hs[i + 5:i + 7])[0]
-        alen = hs[i + 7]
-        j = i + 8 + 10
-        salt2 = hs[j:j + max(13, alen - 8)].rstrip(b"\0")
-        j += max(13, alen - 8)
-        server_plugin = hs[j:].split(b"\0")[0].decode() or "mysql_native_password"
-        server_salt = salt1 + salt2
-        server_caps = cap_lo | cap_hi << 16
+        v_end, server_salt, server_plugin, server_caps, charset, status = _my_hello(hs)
         # The jail's client: a challenge of the gate's own, mysql_native_password, the server's
         # capabilities but compression (and TLS, ended here).
         mine = os.urandom(20).translate(bytes(range(1, 128)) * 2 + bytes(2))
@@ -618,18 +627,26 @@ class _Wire:
         real = swap.value
         # The server: TLS checked for its name whenever it takes TLS, whatever the jail's client
         # asked (its side is a local socket), so its full authentication can be given over it.
+        # A certificate that cannot be checked (MySQL 8's own, self-signed, by default): the
+        # server reached again over TLS unchecked, given only a scramble of the password
+        # (mysql_native_password, caching_sha2_password's fast authentication), never more.
         sseq = seq + 1
         caps_up = (client_caps & server_caps & ~compress) | plugin_auth | secure
+        unchecked = "the server does not take TLS"
         if server_caps & ssl_flag:
             caps_up |= ssl_flag
             self._my_send("s", sseq, struct.pack("<I", caps_up) + resp[4:32])
             sseq += 1
             try:
                 self.tls_server()
-            except ssl.SSLError as exc:
-                why = f"its TLS certificate could not be checked for its name ({exc.reason})"
-                self.withheld([swap.account], why)
-                return self._my_err(cseq + 1, b"Haskap did not log in: " + why.encode())
+            except ssl.SSLCertVerificationError as exc:
+                unchecked = (f"its TLS certificate could not be checked for its name "
+                             f"({exc.verify_message or exc.reason})")
+                seq, hs = self._my_again()
+                _v, server_salt, server_plugin, _c, _cs, _st = _my_hello(hs)
+                self._my_send("s", seq + 1, struct.pack("<I", caps_up) + resp[4:32])
+                sseq = seq + 2
+                self.tls_server(verify=False)
         else:
             caps_up &= ~ssl_flag
         token = _scramble(server_plugin, real, server_salt)
@@ -655,7 +672,8 @@ class _Wire:
                 if plugin == "mysql_clear_password":
                     if not self.verified:
                         why = ("it asks for the password in clear (mysql_clear_password), "
-                               "which Haskap sends only over TLS checked for its name")
+                               f"which Haskap sends only over TLS checked for its name "
+                               f"({unchecked})")
                         self.withheld([swap.account], why)
                         return self._my_err(cseq + 1, b"Haskap did not log in: " + why.encode())
                     out = real.encode() + b"\0"
@@ -670,8 +688,8 @@ class _Wire:
                     # could give their own.)
                     if not self.verified:
                         why = ("it asks for caching_sha2_password's full authentication, "
-                               "which Haskap gives only over TLS checked for its name (the "
-                               "server does not take TLS)")
+                               f"which Haskap gives only over TLS checked for its name "
+                               f"({unchecked})")
                         self.withheld([swap.account], why)
                         return self._my_err(cseq + 1, b"Haskap did not log in: " + why.encode())
                     self._my_send("s", sseq + 1, real.encode() + b"\0")
@@ -679,6 +697,24 @@ class _Wire:
                     raise ValueError("unexpected caching_sha2_password step")
             else:
                 raise ValueError("unexpected packet during authentication")
+
+
+# Returns: MySQL server handshake ``hs``'s (end of its version, salt, plugin, capabilities,
+#   charset, status).
+def _my_hello(hs: bytes) -> tuple[int, bytes, str, int, int, bytes]:
+    v_end = hs.index(b"\0", 1)
+    i = v_end + 1 + 4
+    salt1 = hs[i:i + 8]
+    i += 9
+    cap_lo = struct.unpack("<H", hs[i:i + 2])[0]
+    charset, status = hs[i + 2], hs[i + 3:i + 5]
+    cap_hi = struct.unpack("<H", hs[i + 5:i + 7])[0]
+    alen = hs[i + 7]
+    j = i + 8 + 10
+    salt2 = hs[j:j + max(13, alen - 8)].rstrip(b"\0")
+    j += max(13, alen - 8)
+    plugin = hs[j:].split(b"\0")[0].decode() or "mysql_native_password"
+    return v_end, salt1 + salt2, plugin, cap_lo | cap_hi << 16, charset, status
 
 
 def _lenenc(data: bytes, i: int) -> tuple[int, int]:
