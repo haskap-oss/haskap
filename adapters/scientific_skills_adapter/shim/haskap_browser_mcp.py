@@ -267,8 +267,11 @@ FIND_JS = r"""
     const r = el.getBoundingClientRect();
     const file = el.tagName === 'INPUT' && el.type === 'file';
     if (!file && (r.width === 0 || r.height === 0)) continue;
-    const words = [el.innerText, el.value, el.getAttribute('aria-label'), el.placeholder,
-                   el.name, el.title, el.alt, el.id].filter(Boolean).join(' ')
+    // (The value of a password or card field is never read.)
+    const secret = el.tagName === 'INPUT' && (el.type === 'password' ||
+                   (el.getAttribute('autocomplete') || '').toLowerCase().startsWith('cc-'));
+    const words = [el.innerText, secret ? '' : el.value, el.getAttribute('aria-label'),
+                   el.placeholder, el.name, el.title, el.alt, el.id].filter(Boolean).join(' ')
                    .replace(/\s+/g, ' ').trim();
     if (q && !words.toLowerCase().includes(q)) continue;
     out.push(el);
@@ -280,8 +283,10 @@ FIND_JS = r"""
 DESCRIBE_JS = r"""
 function () {
   const el = this, t = el.tagName.toLowerCase();
-  const text = (el.innerText || el.value || el.getAttribute('aria-label') || el.placeholder ||
-                el.name || el.title || el.alt || '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  const secret = t === 'input' && (el.type === 'password' ||
+                 (el.getAttribute('autocomplete') || '').toLowerCase().startsWith('cc-'));
+  const text = (el.innerText || (secret ? '' : el.value) || el.getAttribute('aria-label') ||
+                el.placeholder || el.name || el.title || el.alt || '').replace(/\s+/g, ' ').trim().slice(0, 120);
   const kind = el.getAttribute('role') || (t === 'input' ? 'input ' + (el.type || 'text') : t);
   const r = el.getBoundingClientRect();
   return [kind, text, el.disabled ? 'disabled' : '', r.width === 0 ? 'hidden' : '',
