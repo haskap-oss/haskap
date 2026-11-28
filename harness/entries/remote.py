@@ -446,6 +446,14 @@ class Machine:
             except (tarfile.TarError, OSError) as exc:
                 raise RemoteRefused("what the entry wrote on the machine was refused "
                                     f"when brought back: {exc}") from None
+        # (The "data" filter holds links inside ``into``; each path is put back on a place
+        # of its own, so its links must stay inside its own copy.)
+        for i in range(len(paths)):
+            if os.path.lexists(into / str(i)):
+                problem = _escaping_link(into / str(i))
+                if problem:
+                    raise RemoteRefused("what the entry wrote on the machine was refused "
+                                        f"when brought back: {problem}")
 
 
 # tarfile filter for what is shipped: the same members tree_digest counts (no __pycache__,
@@ -479,7 +487,16 @@ def build_kit(into: Path) -> Path:
 # Makes ``dst`` (here) what ``src`` (an unpacked copy) is: files written, links made,
 # what is no longer there removed (byte-code caches and what was never shipped kept).
 # Links in ``dst`` are never followed.
+# Errors: RemoteRefused, before anything here is changed, when ``src`` is itself a link or
+#   holds a link that leads out of it (_escaping_link).
 def mirror(src: Path, dst: Path) -> None:
+    problem = _escaping_link(src)
+    if problem:
+        raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
+    _mirror(src, dst)
+
+
+def _mirror(src: Path, dst: Path) -> None:
     s = os.lstat(src)
     if stat.S_ISDIR(s.st_mode):
         if os.path.lexists(dst) and not (os.path.isdir(dst) and not os.path.islink(dst)):
@@ -494,7 +511,7 @@ def mirror(src: Path, dst: Path) -> None:
             if stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
                 _remove(dst / name)
         for name in sorted(names):
-            mirror(src / name, dst / name)
+            _mirror(src / name, dst / name)
         os.chmod(dst, stat.S_IMODE(s.st_mode) | 0o700)
         return
     if stat.S_ISLNK(s.st_mode):
@@ -510,6 +527,54 @@ def mirror(src: Path, dst: Path) -> None:
     if os.path.lexists(dst):
         _remove(dst)
     shutil.copy2(src, dst, follow_symlinks=False)
+
+
+# Returns: "" or why tree ``root`` (an unpacked copy of a place) may not be put back on the
+#   place: it is itself a link (the place would become one), or a link in it is absolute
+#   or leads out of it, followed the way the system will follow it once it is the place,
+#   each link in it on the way resolved where it lies (a ".." past a link to "." is caught).
+def _escaping_link(root: Path) -> str:
+    if os.path.islink(root):
+        return f"the place itself came back as a link (to {os.readlink(root)})"
+    if not os.path.isdir(root):
+        return ""
+    for d, dirs, files in os.walk(root):
+        for name in [*dirs, *files]:
+            p = Path(d) / name
+            if not os.path.islink(p):
+                continue
+            rel = p.relative_to(root)
+            target = os.readlink(p)
+            if os.path.isabs(target) or _resolve(root, list(rel.parts[:-1]), target, 0) is None:
+                return f"{rel} is a link that leads out of the place ({target})"
+    return ""
+
+
+# Returns: The parts (from ``root``) that ``target`` resolves to from folder ``at`` (parts
+#   from ``root``), the links in ``root`` on the way followed; None when it leaves ``root``
+#   on the way, goes through an absolute link, or through too many links.
+def _resolve(root: Path, at: list[str], target: str, depth: int) -> list[str] | None:
+    if depth > 40:
+        return None
+    parts = list(at)
+    for c in target.split("/"):
+        if c in ("", "."):
+            continue
+        if c == "..":
+            if not parts:
+                return None
+            parts.pop()
+            continue
+        parts.append(c)
+        p = root.joinpath(*parts)
+        if os.path.islink(p):
+            t = os.readlink(p)
+            if os.path.isabs(t):
+                return None
+            parts = _resolve(root, parts[:-1], t, depth + 1)
+            if parts is None:
+                return None
+    return parts
 
 
 def _same(a: Path, b: Path) -> bool:
@@ -1020,6 +1085,8 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
                 if got.is_file():
                     with open(launch.guard["record"], "ab") as out:
                         out.write(got.read_bytes())
+        except RemoteRefused as exc:
+            return str(exc)
         except OSError as exc:
             return f"what the entry wrote could not be put back here: {exc}"
     return ""

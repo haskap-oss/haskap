@@ -1158,6 +1158,73 @@ def test_mirror_makes_the_place_what_the_copy_is(tmp_path):
     assert outside.is_dir() and list(outside.iterdir()) == []
 
 
+# A place brought back is put back only when its links stay inside it, followed as they
+# will be once it is the place (the "data" filter checks them only against the folder all
+# places come back in): never a link out of it, through a link to "." and up, nor the place
+# itself made a link (the next run here would bind its target, the person's home).
+@pytest.mark.parametrize("links", [
+    {"notes": "../.ssh/id_ed25519"},
+    {"": "."},
+    {"r": ".", "e": "r/../.ssh/id_ed25519"},
+    {"a": "/etc/passwd"},
+    {"sub/l": "../../x"},
+])
+def test_a_link_out_of_the_place_is_not_put_back(tmp_path, links):
+    home = tmp_path / "home"
+    (home / ".ssh").mkdir(parents=True)
+    (home / ".ssh" / "id_ed25519").write_text("PRIVATE KEY\n")
+    here = home / "project"
+    here.mkdir()
+    (here / "work.txt").write_text("mine")
+    got = tmp_path / "into" / "0"
+    (got / "sub").mkdir(parents=True)
+    (got / "work.txt").write_text("changed")
+    for name, target in links.items():
+        if name:
+            os.symlink(target, got / name)
+        else:
+            shutil.rmtree(got)
+            os.symlink(target, got)
+    with pytest.raises(remote.RemoteRefused, match="link"):
+        remote.mirror(got, here)
+    assert here.is_dir() and not here.is_symlink()
+    assert sorted(os.listdir(here)) == ["work.txt"] and (here / "work.txt").read_text() == "mine"
+
+
+def test_a_link_out_of_its_own_place_is_refused_when_brought_back(tmp_path):
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name in ("0", "0/sub", "1"):
+            d = tarfile.TarInfo(name)
+            d.type, d.mode = tarfile.DIRTYPE, 0o755
+            tar.addfile(d)
+        info = tarfile.TarInfo("0/sub/ok")
+        info.type, info.linkname = tarfile.SYMTYPE, "../f"
+        tar.addfile(info)
+        info = tarfile.TarInfo("0/x")
+        info.type, info.linkname = tarfile.SYMTYPE, "../1/y"
+        tar.addfile(info)
+    m = remote.Machine(_Packs(buf.getvalue()), root="/nowhere")
+    into = tmp_path / "into"
+    into.mkdir()
+    with pytest.raises(remote.RemoteRefused, match="x is a link that leads out"):
+        m.fetch(["/nowhere/a", "/nowhere/b"], into)
+
+
+def test_a_link_inside_the_place_is_put_back(tmp_path):
+    got, here = tmp_path / "got", tmp_path / "here"
+    (got / "a").mkdir(parents=True)
+    (got / "a" / "f").write_text("x")
+    (got / "b" / "c").mkdir(parents=True)
+    os.symlink("../../a/f", got / "b" / "c" / "l")
+    os.symlink("b/c/../../a", got / "up")
+    os.symlink("dangling", got / "d")
+    here.mkdir()
+    remote.mirror(got, here)
+    assert (here / "b" / "c" / "l").read_text() == "x"
+    assert os.readlink(here / "up") == "b/c/../../a" and os.readlink(here / "d") == "dangling"
+
+
 # ---------------------------------------------------------------------------------------
 # Real SSH: an sshd started here without root, ssh -R to Unix sockets
 
