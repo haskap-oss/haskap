@@ -663,23 +663,34 @@ def split_extras(lock: dict, have: dict[str, str]) -> tuple[list[str], list[str]
     return add, there
 
 
+# What the page says an extra is for this entry.
+HELP = ("Optional features Hermes can add to itself, each a set of Python packages (voice "
+        "input, a Microsoft Teams bot, Amazon Bedrock models…).")
+
+
 # Returns: What the layer of ``home`` holds and refused, for Setup: {"available": [its declared
 #   extras that would add something], "included": [those already there: every package of
 #   each comes with it or was added], "installed": [{"name", "version", "sha256" (or "commit"),
 #   "for", "source"?}], "refused": [{"request", "why", "where", "when"}] (newest first), "own":
-#   [the extras its own installer added for a tool that asked]}.
+#   [the extras its own installer added for a tool that asked], "problem": a plain
+#   sentence when the extras on offer could not be worked out (else ""), "help": what an
+#   extra is for}.
 def listing(home: Path, lock_path: Path | None) -> dict:
     layer = Path(home) / LAYER
     available: list[str] = []
     included: list[str] = []
+    problem = ""
     if lock_path is not None and Path(lock_path).is_file():
-        with contextlib.suppress(Exception):
+        try:
             have = base_packages()
             for q in _read(layer / INSTALLED):
                 if isinstance(q, dict) and q.get("name"):
                     have[norm(str(q["name"]))] = str(q.get("version") or "")
             available, included = split_extras(load_lock(lock_path), have)
-    return {"available": available, "included": included,
+        except Exception as exc:  # noqa: BLE001 - said in the listing, the page still draws
+            problem = f"The extras on offer could not be worked out: {exc}"
+    return {"available": available, "included": included, "problem": problem,
+            "help": HELP,
             "installed": _read(layer / INSTALLED),
             "refused": list(reversed(_read(layer / REFUSED))),
             "own": own_installer_extras(home)}

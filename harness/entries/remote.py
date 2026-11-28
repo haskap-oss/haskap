@@ -610,6 +610,61 @@ def _env_without_keys(env: dict[str, str], keys) -> dict[str, str]:
     return out
 
 
+# A withheld key shorter than this (bytes) is not taken out of text by substring: it would
+# also match unrelated words, so a place holding one is refused instead.
+_MIN_WITHHELD = 8
+
+
+# Puts the person's own files back as they were where the machine did not change them.
+# Inputs: ``got`` (a place as brought back), ``here`` (the person's place), ``keys`` as for
+#   _without_keys. A file whose content is still what shipping made of ``here``'s file is
+#   given ``here``'s content; any other file has its placeholders turned back into the keys.
+def _unscrub(got: Path, here: Path, keys) -> None:
+    swaps = [(v.encode(), r.encode()) for v, r in (keys.replacing().items() if keys else ())
+             if v]
+    if not swaps:
+        return
+    back = [(r, v) for v, r in swaps if r]
+    if got.is_symlink() or not got.exists():
+        return
+    if got.is_dir():
+        if here.is_dir() and not here.is_symlink():
+            for name in os.listdir(got):
+                _unscrub(got / name, here / name, keys)
+        else:
+            for f in got.rglob("*"):
+                if f.is_file() and not f.is_symlink():
+                    _restore_file(f, None, swaps, back)
+        return
+    if got.is_file():
+        _restore_file(got, here, swaps, back)
+
+
+def _restore_file(got: Path, here: Path | None, swaps, back) -> None:
+    data = got.read_bytes()
+    kept = None
+    if here is not None and here.is_file() and not here.is_symlink():
+        try:
+            orig = here.read_bytes()
+        except OSError:
+            orig = None
+        if orig is not None:
+            shipped = orig
+            for v, r in swaps:
+                shipped = shipped.replace(v, r)
+            if shipped == data:
+                kept = orig
+    if kept is None:
+        kept = data
+        for r, v in back:
+            kept = kept.replace(r, v)
+    if kept != data:
+        mode = stat.S_IMODE(got.stat().st_mode)
+        os.chmod(got, mode | stat.S_IWUSR)
+        got.write_bytes(kept)
+        os.chmod(got, mode)
+
+
 # Yields: ``src`` (a run's place here) as it is shipped: itself when no file in it holds an
 #   account key of ``keys`` (harness.entries.intercept.KeyPlan, or None), else a copy (in the
 #   spool folder, removed after) in which each key is replaced by its placeholder, or by
@@ -622,6 +677,10 @@ def _without_keys(src: Path, keys):
     if not swaps or not _holds_key(src, swaps):
         yield src
         return
+    short = [v for v, r in swaps if not r and len(v) < _MIN_WITHHELD]
+    if short and _holds_key(src, [(v, b"") for v in short]):
+        raise RemoteRefused(f"{src} holds a withheld key short enough to be ordinary text; "
+                            "taking it out would damage the file, so the place is not sent")
     d = Path(tempfile.mkdtemp(prefix="hx-keys-", dir=spool_dir()))
     try:
         copy = d / "t"
@@ -917,8 +976,10 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         # again in what the run wrote (intercept.resign_outputs).
         exited = {**exited, "key_events": [*(gate.records if gate is not None else ()),
                                            *signed]}
-    if left := [str(r["problem"]) for r in signed if r.get("problem")]:
-        # A presigned URL that could not be signed again here, said in the run's outcome.
+    if left := [str(r["problem"]) for r in [*(gate.records if gate is not None else ()),
+                                            *signed] if r.get("problem")]:
+        # A presigned URL that could not be signed again here, or a password the gate did not
+        # give a server (key_wire), said in the run's outcome.
         exited = {**exited, "problems": [*(exited.get("problems") or ()), *left]}
     if problem:
         exited = {**exited, "returncode": -1,
@@ -950,6 +1011,7 @@ def _bring_back(m: Machine, plan: _Plan, launch: Launch, run_dir: str, guard) ->
                         from harness.entries import intercept
 
                         launch.keys.resigned.extend(intercept.resign_outputs(got, launch.keys))
+                    _unscrub(got, here, launch.keys)
                     mirror(got, here)
             if record and launch.guard and launch.guard.get("record"):
                 got = Path(d) / str(len(plan.back))

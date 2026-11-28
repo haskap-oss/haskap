@@ -1401,3 +1401,39 @@ def test_the_jailed_codex_runs_a_trusted_projects_server_and_hooks(tmp_path, tru
         assert not (ws / "prompt-hook.log").exists()
         assert "codex: --trust-project" in outcome.detail
         assert any("<environment_context>" in s for s in seen)
+
+
+# A comment in the project's own settings does not hide a switch that turns the hooks off, and
+# a file that cannot be read is refused, not let through.
+def test_gemini_and_qwen_refuse_commented_or_unreadable_settings(tmp_path):
+    from adapters._shared.injail import project_config
+
+    (tmp_path / ".gemini").mkdir()
+    (tmp_path / ".qwen").mkdir()
+    gemini, qwen = tmp_path / ".gemini" / "settings.json", tmp_path / ".qwen" / "settings.json"
+    assert project_config.gemini_refusal(tmp_path) == ""
+    gemini.write_text('// note\n{"hooksConfig":{"enabled":false}}')
+    assert "turns Gemini CLI's hooks off" in project_config.gemini_refusal(tmp_path)
+    gemini.write_text('{"hooksConfig": {"enabled": true}}')
+    assert project_config.gemini_refusal(tmp_path) == ""
+    gemini.write_text("{not json")
+    assert "cannot be checked" in project_config.gemini_refusal(tmp_path)
+    qwen.write_text('{/*x*/"disableAllHooks":true}')
+    assert "turns Qwen Code's hooks off" in project_config.qwen_refusal(tmp_path)
+    qwen.write_text("{not json")
+    assert "cannot be checked" in project_config.qwen_refusal(tmp_path)
+
+
+# Every form of a variable reference names the variable; a pi git ref that is an option or has
+# odd characters is not taken.
+def test_variable_forms_and_pi_git_refs():
+    from adapters._shared.injail import project_config
+
+    for ref in ("${KEY:+x}", "${KEY:=x}", "${KEY:?x}", "${KEY:-x}", "${KEY-x}", "${env:KEY}",
+                "$KEY", "{env:KEY}"):
+        assert project_config.variables(ref) == {"KEY"}, ref
+    ok, why = project_config.pi_git_source("git:github.com/o/r@v1.2")
+    assert ok and ok["ref"] == "v1.2" and not why
+    for bad in ("github.com/o/r@--upload-pack=x", "https://github.com/o/r#-x",
+                "github.com/o/r@a;b", "github.com/o/r@a b"):
+        assert project_config.pi_git_source(bad)[0] is None, bad

@@ -503,6 +503,8 @@ def run_command(command: list[str], kind: str, thing, inputs: dict, out: Path,
         return "\n".join(f"{r['index']}. {r['task_id']}: {r['task']}" for r in rows) \
             or "No task outputs are stored yet: run the crew once first."
     if name == "replay":
+        if len(args) != 1 or not args[0].strip():
+            raise Refused("replay takes one task id (see the tasks command for them)")
         return thing.replay(task_id=args[0], inputs=inputs or None)
     if name == "plot":
         path = thing.plot(filename=str(out / "crewai_flow.html"), show=False)
@@ -534,6 +536,11 @@ def run_command(command: list[str], kind: str, thing, inputs: dict, out: Path,
         from crewai.crew import Crew
 
         return asyncio.run(Crew.from_checkpoint(config).akickoff(inputs=given))
+    if name in ("train", "test"):
+        if len(args) != 1 or not args[0].isdecimal() or int(args[0]) < 1:
+            raise Refused(f"{name} takes one number of iterations, 1 or more")
+    elif name != "resume":
+        raise Refused(f"{name} is not a command this entry runs")
     n = int(args[0])
     printed = io.StringIO()
     with contextlib.redirect_stdout(printed):

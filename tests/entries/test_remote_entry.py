@@ -2165,3 +2165,55 @@ def test_a_live_preview_of_a_run_on_a_machine_is_opened_here(tmp_path, monkeypat
     # (Its bridge here was taken away with the run: nothing is listed, nothing is served.)
     assert previews.of_run(run) == []
     assert not (scratch / previews.DIR / "bridge.sock").exists()
+
+
+# What is shipped scrubbed of account keys is not mirrored back over the person's own files
+# where the machine did not change them; where it did, its placeholders are the keys again.
+def test_a_scrubbed_place_does_not_rewrite_the_persons_files_on_return(tmp_path):
+    from harness.entries import remote
+    from harness.entries.intercept import KeyPlan
+
+    place = tmp_path / "work"
+    place.mkdir()
+    (place / ".env").write_text("OPENAI_API_KEY=sk-REALkey0123456789\n")
+    (place / "other.txt").write_text("a note\n")
+    keys = KeyPlan(withheld={"sk-REALkey0123456789": ""})
+    machine = tmp_path / "machine"
+    with remote._without_keys(place, keys) as sent:
+        remote.mirror(sent, machine)
+    (machine / "other.txt").write_text("a changed note\n")
+    remote._unscrub(machine, place, keys)
+    remote.mirror(machine, place)
+    assert (place / ".env").read_text() == "OPENAI_API_KEY=sk-REALkey0123456789\n"
+    assert (place / "other.txt").read_text() == "a changed note\n"
+
+
+def test_a_placeholder_the_machine_wrote_is_the_key_again_on_return(tmp_path):
+    from harness.entries import remote
+    from harness.entries.intercept import KeyPlan
+
+    place = tmp_path / "work"
+    place.mkdir()
+    (place / "a.txt").write_text("k=sk-REALkey0123456789\n")
+    keys = KeyPlan(shaped={"sk-REALkey0123456789": "sk-STANDINxxxxxxxxxxx"})
+    machine = tmp_path / "machine"
+    with remote._without_keys(place, keys) as sent:
+        remote.mirror(sent, machine)
+    (machine / "b.txt").write_text("use sk-STANDINxxxxxxxxxxx\n")
+    remote._unscrub(machine, place, keys)
+    remote.mirror(machine, place)
+    assert (place / "a.txt").read_text() == "k=sk-REALkey0123456789\n"
+    assert (place / "b.txt").read_text() == "use sk-REALkey0123456789\n"
+
+
+def test_a_short_withheld_key_is_refused_not_cut_out_of_text(tmp_path):
+    from harness.entries import remote
+    from harness.entries.intercept import KeyPlan
+
+    place = tmp_path / "work"
+    place.mkdir()
+    (place / "notes.txt").write_text("hello world, pass1 is in the docs\n")
+    with pytest.raises(remote.RemoteRefused, match="short enough"), \
+            remote._without_keys(place, KeyPlan(withheld={"pass1": ""})):
+        pass
+    assert (place / "notes.txt").read_text() == "hello world, pass1 is in the docs\n"

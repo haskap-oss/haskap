@@ -1089,11 +1089,15 @@ class KeyGate:
                         (name, int(port)) in s.service.ports for s in self._on(name)
                         if port.isdigit())):
                     return self._stand_in(conn, head, name)
-                protocol, swaps = self._wire(name, int(port)) if port.isdigit() else ("", [])
+                # A protocol of its own is given its password only at a name the jail asked for
+                # its address here (RESOLVE): its server's certificate may never be checked
+                # against that name, so the jail's own naming of an address is not taken.
+                wired = self._named.get(host, host) if _is_address(host) else host
+                protocol, swaps = self._wire(wired, int(port)) if port.isdigit() else ("", [])
                 if protocol:
                     from harness.entries import key_wire
 
-                    return key_wire.serve(self, conn, head, name, int(port), protocol, swaps)
+                    return key_wire.serve(self, conn, head, wired, int(port), protocol, swaps)
             up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             up.connect(self.upstream)
             up.sendall(head)

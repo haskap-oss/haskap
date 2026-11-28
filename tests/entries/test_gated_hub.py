@@ -69,10 +69,13 @@ def hub(tmp_path, monkeypatch):
         url = req.full_url
         seen.append((url, {**req.headers, **req.unredirected_hdrs}))
         if "/api/models/" in url:
-            return Resp(json.dumps([
+            resp = Resp(json.dumps([
                 {"type": "file", "path": "model.safetensors", "size": len(WEIGHTS),
                  "lfs": {"oid": state["lfs_sha"], "size": len(WEIGHTS)}},
                 {"type": "file", "path": "config.json", "size": len(CONFIG)}]).encode())
+            if state.get("next") and "cursor=" not in url:
+                resp.headers["Link"] = f'<{state["next"]}>; rel="next"'
+            return resp
         return Resp(state["weights"] if url.endswith("model.safetensors") else CONFIG)
 
     monkeypatch.setattr(install.urllib.request, "urlopen", urlopen)
@@ -99,6 +102,24 @@ def test_it_is_fetched_with_the_token_and_checked_against_its_pins(hub):
     assert all(u.startswith("https://huggingface.co/") for u, _h in hub.seen)
     assert hub.seen[0][0] == (f"https://huggingface.co/api/models/{REPO}/tree/{COMMIT}"
                               "?recursive=true")
+
+
+# The listing's next page is followed with the token only on huggingface.co itself.
+@pytest.mark.parametrize("next_url", [
+    f"https://huggingface.co/api/models/{REPO}/tree/{COMMIT}?recursive=true&cursor=x",
+    "https://elsewhere.example/api/models/x?cursor=x",
+    "http://huggingface.co/api/models/x?cursor=x",
+    "https://huggingface.co.elsewhere.example/x?cursor=x"])
+def test_a_listings_next_page_elsewhere_is_not_sent_the_token(hub, next_url):
+    hub.state["next"] = next_url
+    e = hub.entry()
+    if next_url.startswith("https://huggingface.co/"):
+        install.fetch_optional(e, "sfx")
+        assert hub.seen[1][0] == next_url
+    else:
+        with pytest.raises(install.InstallError, match="not on huggingface.co"):
+            install.fetch_optional(e, "sfx")
+    assert all(u.startswith("https://huggingface.co/") for u, _h in hub.seen), hub.seen
 
 
 @pytest.mark.parametrize("change", ["sha", "file", "pin"])

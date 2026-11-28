@@ -1695,3 +1695,11 @@ def test_two_runs_reaching_its_cloud_sign_it_in_one_at_a_time(tmp_path, monkeypa
     assert token() == "hx-first"
     runner.forget_stale_cloud_signin(second)
     assert not auth.exists()
+
+
+# An option's value is not taken for the subcommand: `-c k=v exec` is still exec.
+def test_its_codex_finds_the_subcommand_after_options_with_values(tmp_path):
+    code, given, _ = _shim(tmp_path, "-c", "k=v", "--profile", "p", "exec", "--json")
+    assert code == 0
+    assert given[:6] == ["-c", "k=v", "--profile", "p", "exec", "--json"]
+    assert "--dangerously-bypass-hook-trust" in given

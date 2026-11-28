@@ -1860,3 +1860,17 @@ def test_its_dashboard_and_webapp_build_once_and_serve_jailed(tmp_path):
                        b"Connection: close\r\n\r\n")
             assert b"200 OK" in app and b"<html" in app.lower(), app[:400]
         assert (kept / "frontends" / commit / "webapp" / "index.html").is_file()
+
+
+def test_the_extras_listing_says_so_when_it_cannot_work_out_the_extras(tmp_path, monkeypatch):
+    from adapters.hermes_agent_adapter import extras
+
+    lock = tmp_path / "uv.lock"
+    lock.write_text("")
+
+    def boom(*a, **k):
+        raise ValueError("bad lock")
+
+    monkeypatch.setattr(extras, "load_lock", boom)
+    out = extras.listing(tmp_path, lock)
+    assert "bad lock" in out["problem"] and out["available"] == []

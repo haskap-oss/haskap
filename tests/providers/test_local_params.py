@@ -338,3 +338,26 @@ def test_a_non_local_request_carries_no_sampling_record(allowed, monkeypatch):
     # The caller's temperature is exactly as sent; the local panel never touched it.
     assert json.loads(captured["body"])["temperature"] == 0.9
     assert call.sampling == {}
+
+
+# ------------------------------------------------------------------ the route
+
+# A sandboxed process never changes a person's generation settings (like /api/paid-search).
+def test_the_params_route_refuses_a_sandboxed_process(monkeypatch):
+    pytest.importorskip("langgraph")
+    from harness.ui import server
+
+    sent = []
+    saved = []
+    stub = SimpleNamespace(
+        path="/api/providers/local/params", _host_is_loopback=lambda: True,
+        _write_is_same_site=lambda: "", _access_post=lambda p: False, _locked=lambda: False,
+        _body=lambda: {"model": "m", "values": {"temperature": 0.2}},
+        _json=lambda status, obj: sent.append((status, obj)),
+        state=SimpleNamespace(local_params=lambda b: saved.append(b) or {"ok": True}))
+    for sandboxed, status in ((True, 403), (False, 200)):
+        sent.clear()
+        stub._caller = lambda s=sandboxed: SimpleNamespace(sandboxed=s)
+        server.Handler._do_post(stub)
+        assert sent[0][0] == status
+    assert len(saved) == 1
