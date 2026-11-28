@@ -1112,8 +1112,9 @@ def session_spec(ctx, host: str, flags: tuple[str, ...], env: dict, bin_dir: Pat
 
         installed = install.installed(registry.get("opencode"))
         shared = Path(__file__).resolve().parent / "injail"
-        # (On a machine none: opencode.sessions_plugins.)
-        extra["opencode"] = {} if not opencode.sessions_plugins(ctx) else {
+        # (On a machine too: the links in its configuration folder stay on the machine,
+        # which is bound read-only there, so they are not brought back.)
+        extra["opencode"] = {
             "plugin": str(opencode.PLUGIN), "preload": str(opencode.PRELOAD),
             "check": str(shared / "code_check.py"), "record": str(scratch / opencode.PLUGINS_RECORD),
             "trusted": [str(installed), str(opencode.PLUGIN), str(opencode.PRELOAD.parent),

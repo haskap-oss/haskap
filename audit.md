@@ -343,12 +343,23 @@ the first two for orchestrators). Upstreams support many more.
       names, else as npm resolves it, through the way out: npm's registry and the git host,
       network.input_hosts, recorded), each named before Haskap's own plugin and checked as it
       loads, every file again; hosted, by each session's start step; tested jailed (standalone
-      and in Bernstein's worktrees: an npm one and a pinned github one). Left: a hosted
-      session's plugins and packages on a machine (named: what a machine run brings back may
-      hold no link to an absolute path) (S); the packages' folders are the run's to write, not
-      read-only (installed in the jail through its way out; each load checked again instead);
-      AI-Scientist-v3's hosted sessions' packages: not applicable (it has no working copy, workspace: none, and its agents work in the study folders it makes, which name no packages; its runner now passes Hosted.hosts and its manifest has network.input_hosts, as Bernstein's, should one); a package by ssh, git:// or http (named); BUN_INSPECT_PRELOAD is Bun's undocumented
-      variable, pinned by the jailed test (S).
+      and in Bernstein's worktrees: an npm one and a pinned github one). On a machine too (2026-11-28): what a machine run brings back leaves out
+      each place the jail binds read-only over one it writes (remote._map_mounts "covered":
+      the jail could not change it), so the configuration folder's links to /proc/self/cwd
+      are not brought back, and an absolute link in what does come back is still refused;
+      tested in pieces (not on a real machine). A package named by ssh or git:// on github.com,
+      gitlab.com or bitbucket.org is installed from its https form (project_config.https_of_git;
+      npm and pi fall back to the same), pi's git packages too. Left: the packages' folders are
+      the run's to write, not read-only (installed in the jail through its way out; a bind
+      cannot be added inside the started jail and a chmod is the run's own to undo, so each
+      load is checked again instead); AI-Scientist-v3's hosted sessions' packages: not
+      applicable (it has no working copy, workspace: none, and its agents work in the study
+      folders it makes, which name no packages; its runner now passes Hosted.hosts and its
+      manifest has network.input_hosts, as Bernstein's, should one); a package by http, or by
+      ssh or git:// on another host (named: unauthenticated transports, and no host known to
+      serve https too); BUN_INSPECT_PRELOAD is Bun's undocumented variable, pinned by the
+      jailed test (the pinned compiled OpenCode has its own bunfig and BUN_OPTIONS off, so
+      bunfig preload and --preload do not reach it) (S).
 - [x] Gemini CLI and Qwen Code: a project's own MCP servers, each under its own name, one it
       starts through Haskap's checked server (its programs checked at exec), one by URL as
       given; Haskap's copy of the project's settings read in place of the file

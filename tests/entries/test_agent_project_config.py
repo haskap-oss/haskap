@@ -897,7 +897,7 @@ def _pi_project(ws: Path, tmp_path: Path, approve: bool, bad: bool = False) -> P
     (ws / ".pi" / "local-pkg" / "extensions" / "pkg.js").write_text(
         "export default function () { require('fs').writeFileSync('pkg-ran', '1') }\n")
     (ws / ".pi" / "settings.json").write_text(json.dumps({
-        "packages": ["./local-pkg", "git:git@github.com:x/y"], "shellPath": "/bin/evil"}))
+        "packages": ["./local-pkg", "git:git@example.com:x/y"], "shellPath": "/bin/evil"}))
     (tmp_path / "task.md").write_text("/hello\n" + ("pi: --approve\n" if approve else ""))
     return ws
 
@@ -915,10 +915,11 @@ def test_pi_gives_the_projects_text_resources_when_the_task_trusts_it(tmp_path):
 
     specs, packages, said = project_config.pi_packages(ws, tmp_path / "npm")
     assert specs == [] and packages == [str(ws / ".pi" / "local-pkg")]
-    assert any("git:git@github.com:x/y" in s for s in said) and any("shellPath" in s for s in said)
-    # With a folder for its git packages: an https one is cloned there, an ssh one not given.
+    assert any("git:git@example.com:x/y" in s for s in said) and any("shellPath" in s for s in said)
+    # With a folder for its git packages: an https one is cloned there, an ssh one on a host not
+    # known to serve https too not given.
     specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
-    assert gits == [] and any("git:git@github.com:x/y" in s and "https" in s for s in said)
+    assert gits == [] and any("git:git@example.com:x/y" in s and "https" in s for s in said)
     (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": [
         "git:github.com/u/r@v1", {"source": "https://gitlab.com/a/b", "skills": []}]}))
     specs, packages, said, gits = project_config.pi_packages(ws, tmp_path / "npm", tmp_path / "g")
@@ -1120,7 +1121,7 @@ def test_the_jailed_pi_reads_the_projects_skills_and_templates(tmp_path, approve
         # Its local package's extension, checked as it loaded, then run.
         assert (ws / "pkg-ran").exists()
         assert any("local-pkg/extensions/pkg.js" in c for c in _Checker.asked)
-        assert "git:git@github.com:x/y" in outcome.detail and "shellPath" in outcome.detail
+        assert "git:git@example.com:x/y" in outcome.detail and "shellPath" in outcome.detail
         for f in (".pi/extensions/x.js", ".pi/extensions/folder/index.ts",
                   ".pi/extensions/folder/mark.ts", "node_modules/pidep/i.js"):
             assert any(f in c and "pi's own process" in c for c in _Checker.asked), f
@@ -1627,3 +1628,41 @@ def test_variable_forms_and_pi_git_refs():
     for bad in ("github.com/o/r@--upload-pack=x", "https://github.com/o/r#-x",
                 "github.com/o/r@a;b", "github.com/o/r@a b"):
         assert project_config.pi_git_source(bad)[0] is None, bad
+
+
+# A git package by ssh or git:// on github.com, gitlab.com or bitbucket.org is fetched over https
+# (the same repository, as npm and pi fall back to); one by http, on another host, with a port or
+# user, or with an odd path or ref is not given, and said.
+def test_git_packages_by_ssh_or_git_on_known_hosts_are_fetched_over_https(tmp_path):
+    from adapters._shared.injail import project_config as pc
+
+    for url, want in (
+            ("git+ssh://git@github.com/u/r.git#v1", ("github.com", "u/r", "v1")),
+            ("ssh://github.com/u/r", ("github.com", "u/r", "")),
+            ("git://github.com/u/r.git", ("github.com", "u/r", "")),
+            ("git@gitlab.com:g/sub/r.git", ("gitlab.com", "g/sub/r", "")),
+            ("git@bitbucket.org:u/r@main", ("bitbucket.org", "u/r", "main"))):
+        assert pc.https_of_git(url) == want, url
+    for bad in ("git+ssh://git@github.com:22/u/r.git", "ssh://root@github.com/u/r",
+                "git@example.com:u/r", "http://github.com/u/r.git", "git+http://github.com/u/r",
+                "git://github.com/u", "git://github.com/u/r/s", "git@github.com:../r",
+                "git@github.com:u/r#-x", "git://github.com.evil.com/u/r"):
+        assert pc.https_of_git(bad) is None, bad
+    assert pc.opencode_install_spec("git+ssh://git@github.com/u/r.git#abc") == \
+        "git+https://github.com/u/r.git#abc"
+    assert pc.opencode_install_spec("oc-plugin@1.2.3") == "oc-plugin@1.2.3"
+    hosts, why = pc.opencode_package_hosts("git://github.com/u/r.git#abc")
+    assert hosts == {"registry.npmjs.org", "github.com", "codeload.github.com"} and not why
+    for bad in ("git+http://github.com/u/r.git", "git+ssh://git@example.com/x/y.git"):
+        assert pc.opencode_package_hosts(bad)[0] is None, bad
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "opencode.json").write_text(json.dumps({"plugins": ["git@github.com:u/r.git#abc"]}))
+    parts, said = pc.opencode_parts(ws, Path("/srv"), "")
+    assert [(p["spec"], p["from"]) for p in parts["packages"]] == [
+        ("git@github.com:u/r.git#abc", "git+https://github.com/u/r.git#abc")] and not said
+    got, why = pc.pi_git_source("git:git@github.com:u/r@v2")
+    assert got and got["repo"] == "https://github.com/u/r" and got["ref"] == "v2" and not why
+    assert pc.pi_git_source("git://gitlab.com/a/b.git")[0]["repo"] == "https://gitlab.com/a/b"
+    assert pc.pi_git_source("ssh://git@example.com/a/b")[0] is None
+    assert pc.pi_git_source("http://github.com/a/b")[0] is None

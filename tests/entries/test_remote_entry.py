@@ -34,6 +34,7 @@ import threading
 import time
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -236,6 +237,7 @@ def test_an_entry_runs_on_a_saved_machine_through_the_tunnels(tmp_path, monkeypa
 # itself.
 GUARDED_RUNNER = r'''
 from pathlib import Path
+from types import SimpleNamespace
 from adapters._shared import grant_env, host_agents, model_env
 from harness.entries.contract import LaunchPlan, Outcome
 
@@ -1697,6 +1699,7 @@ open(os.path.join(os.environ["OUT"], "report.md"), "w").write("# Keys\n")
 # writes it into a .env file of its home (as Hermes Agent's does).
 KEY_RUNNER = r'''
 from pathlib import Path
+from types import SimpleNamespace
 from adapters._shared import model_env
 from harness.entries import accounts
 from harness.entries.contract import LaunchPlan, Outcome
@@ -2298,3 +2301,47 @@ def test_a_short_withheld_key_is_refused_not_cut_out_of_text(tmp_path):
             remote._without_keys(place, KeyPlan(withheld={"pass1": ""})):
         pass
     assert (place / "notes.txt").read_text() == "hello world, pass1 is in the docs\n"
+
+
+# A place the jail binds read-only over a place it writes (a sealed configuration folder with a
+# link to /proc/self/cwd) is not brought back: the jail could not change it, and an absolute link
+# is never put back here.
+def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
+    here = tmp_path / "scratch"
+    (here / "conf").mkdir(parents=True)
+    os.symlink("/proc/self/cwd/.opencode/plugins", here / "conf" / "plugins")
+    (here / "conf" / "opencode.json").write_text("{}")
+    (here / "out.txt").write_text("old")
+    launch = SimpleNamespace(
+        spec=SimpleNamespace(mounts=[("--bind", str(here), str(here)),
+                                     ("--ro-bind", str(here / "conf"), str(here / "conf"))]),
+        writable=[here], risk=None, tunnels={}, daemon=None, engine=None, stack=None, keys=None)
+    shipped = []
+    m = SimpleNamespace(sh=lambda *_a: None, _ship=lambda sent, d, there: shipped.append(there))
+    plan = remote._map_mounts(m, launch, "/run")
+    assert plan.covered == {0: ["conf"]}
+    # What the machine sends back: the run's file written, the folder's link as it was.
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, kind, link in (("0", tarfile.DIRTYPE, ""), ("0/conf", tarfile.DIRTYPE, ""),
+                                 ("0/conf/plugins", tarfile.SYMTYPE, "/proc/self/cwd/x")):
+            info = tarfile.TarInfo(name)
+            info.type, info.linkname = kind, link
+            tar.addfile(info)
+        data = b"new"
+        info = tarfile.TarInfo("0/out.txt")
+        info.size = len(data)
+        tar.addfile(info, io.BytesIO(data))
+    mach = remote.Machine(_Packs(buf.getvalue()), root="/nowhere")
+    into = tmp_path / "into"
+    into.mkdir()
+    with pytest.raises(remote.RemoteRefused, match="leads out of the place"):
+        mach.fetch(["/nowhere/a"], into)
+    shutil.rmtree(into)
+    into.mkdir()
+    mach.fetch(["/nowhere/a"], into, plan.covered)
+    assert not (into / "0" / "conf").exists()
+    remote.mirror(into / "0", here, tuple(plan.covered[0]))
+    assert (here / "out.txt").read_text() == "new"
+    assert os.readlink(here / "conf" / "plugins") == "/proc/self/cwd/.opencode/plugins"
+    assert (here / "conf" / "opencode.json").is_file()

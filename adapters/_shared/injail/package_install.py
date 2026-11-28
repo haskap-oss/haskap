@@ -106,6 +106,10 @@ class _Lock:
 #   installed by the pinned npm into a folder of its own, saved there as OpenCode's installer
 #   saves it (so its package.json names it), no install script run.
 def opencode_one(spec: dict, root: Path, env: dict, pkg: str) -> tuple[str, str]:
+    # (A git repository named by ssh or git:// on a host that serves https too is installed
+    # from its https form, which Haskap's parse of the entry gave: its "from".)
+    source = next((e.get("from") for e in spec.get("entries") or []
+                   if e.get("spec") == pkg and isinstance(e.get("from"), str)), pkg)
     where = folder_of(root, pkg)
     done = where / ".haskap-installed"
     where.mkdir(parents=True, exist_ok=True)
@@ -114,7 +118,7 @@ def opencode_one(spec: dict, root: Path, env: dict, pkg: str) -> tuple[str, str]
             (where / "package.json").write_text("{}\n", encoding="utf-8")
             why = run([spec["node"], spec["npm"], "install", "--prefix", str(where),
                        "--ignore-scripts", "--no-audit", "--no-fund", "--save", "--save-prod",
-                       "--save-prefix=", "--loglevel=warn", f"--registry={REGISTRY}", "--", pkg],
+                       "--save-prefix=", "--loglevel=warn", f"--registry={REGISTRY}", "--", source],
                       env)
             if why:
                 return "", why

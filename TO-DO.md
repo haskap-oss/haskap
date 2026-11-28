@@ -62,9 +62,20 @@ its own tests but came after that run.
       hold: a session can add one between Haskap's read and Copilot CLI's. Revisit when Copilot
       CLI takes a project LSP configuration path, or when hosted sessions get a jail of their
       own (where the standalone entry's bind works).
-- [ ] **OpenCode in an orchestrator on a machine** (S): a hosted session's plugins and plugin
-      packages are not given on a remote machine (what a machine run brings back may hold no
-      link to an absolute path).
+- [x] **OpenCode in an orchestrator on a machine** (S), done 2026-11-28: a hosted session's
+      plugins and plugin packages are given on a machine too. What a machine run brings back
+      leaves out each place the jail binds read-only over one it writes (`remote._map_mounts`
+      "covered"), so Haskap's configuration folder's links to /proc/self/cwd are never brought
+      back; absolute links in what comes back stay refused. Real-machine run not done (tested
+      in pieces: the mounts, the fetch and the mirror).
+- [ ] **OpenCode's plugin packages, what stays named** (S): their folders are the run's to
+      write (an installed folder cannot be made read-only once the jail has started: the run
+      could undo a chmod, and a bind cannot be added inside the jail; each load is checked
+      again instead), and Haskap's preload is loaded by `BUN_INSPECT_PRELOAD`, Bun's
+      undocumented variable (the pinned compiled OpenCode has its own bunfig and `BUN_OPTIONS`
+      off, so no documented way reaches it). A package by http, or by ssh or git:// on a host
+      other than github.com, gitlab.com and bitbucket.org, is named (those three are fetched
+      over https instead).
 - [x] **pi in an orchestrator** (S), done 2026-11-28: a package entry with filters is given file
       by file, exactly the files its filters leave (`-e`, `--skill`, `--prompt-template`,
       `--theme`), computed by Haskap with pi's own matching rules (injail/pi_filter.py; pi has no
