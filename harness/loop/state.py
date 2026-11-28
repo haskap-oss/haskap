@@ -122,15 +122,44 @@ def _fsync_dir(path: Path) -> None:
         os.close(fd)
 
 
+# Makes the index end on a complete line, so an append never glues onto a torn one: a last
+# line cut short by a crash (not JSON) is cut off; one that is whole JSON only lacks its
+# newline and gets it.
+# Errors: OSError when the index cannot be read or changed.
+def _end_index_cleanly(path: Path) -> None:
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return
+    if not raw or raw.endswith(b"\n"):
+        return
+    head, _, tail = raw.rpartition(b"\n")
+    try:
+        json.loads(tail)
+        whole = True
+    except ValueError:
+        whole = False
+    with open(path, "r+b") as fh:
+        if whole:
+            fh.seek(0, os.SEEK_END)
+            fh.write(b"\n")
+        else:
+            fh.truncate(len(head) + 1 if b"\n" in raw else 0)
+        fh.flush()
+        os.fsync(fh.fileno())
+
+
 # Writes doc as the next version. doc["version"] must be the last version + 1 and
 # doc["previous_sha256"] the last version's sha256 ("" and 1 for the first).
 # Returns: (version, sha256, path).
-# Errors: StateError for a wrong format, version or previous sha256, or a version file
-#   that already exists; nothing is repaired.
+# Errors: StateError for a wrong format, version or previous sha256. A version file that is
+#   not in the index (a crash between its rename and its index line) is an orphan and is
+#   replaced; a torn last index line is cut off before the new line is appended.
 # Side effects: writes the version file atomically and appends an fsynced index line.
 def write(run_dir: Path, doc: dict[str, Any], reason: str) -> tuple[int, str, Path]:
     d = _dir(run_dir)
     d.mkdir(parents=True, exist_ok=True)
+    _end_index_cleanly(d / INDEX)
     idx = versions(run_dir)
     last_v = idx[-1]["version"] if idx else 0
     last_sha = idx[-1]["sha256"] if idx else ""
@@ -146,8 +175,8 @@ def write(run_dir: Path, doc: dict[str, Any], reason: str) -> tuple[int, str, Pa
     body = canonical(doc)
     sha = hashlib.sha256(body).hexdigest()
     path = d / _name(doc["version"])
-    if path.exists():
-        raise StateError(f"run state version {doc['version']} already exists")
+    # The version is the one after the last indexed, so a file already there was never
+    # indexed (a crash before its line): os.replace below puts this write over it.
     tmp = d / f".{path.name}.tmp"
     with open(tmp, "wb") as fh:
         fh.write(body)

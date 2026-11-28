@@ -462,6 +462,33 @@ class Logins:
                     return self._view(c, now)
         return None
 
+    # Checks the signed-in owner's current password for an account change, under the same
+    # limits as a sign-in: the failure is counted before the hash is computed, per client
+    # and session (FAILS_PER_ACCOUNT) and per client (FAILS_PER_CLIENT), and the hash runs
+    # under _HASHING.
+    # Returns: True when the password is right (the count it took is given back), else False.
+    # Errors: Raises LoginError 429 ("throttled") past the failure limits.
+    def check_current_password(self, password: str, password_hash: str, *, client: str,
+                               session: str) -> bool:
+        with self._lock:
+            now = self.clock()
+            keys = (_h(f"change-fail:{client}:{session}"), _h(f"change-fail:{client}"))
+            wait = max(self._fails.wait(keys[0], now, FAILS_PER_ACCOUNT),
+                       self._fails.wait(keys[1], now, FAILS_PER_CLIENT))
+            if not wait:
+                for k in keys:
+                    self._fails.add(k, now)
+        if wait:
+            raise LoginError("throttled", "Too many wrong passwords from here. Try again "
+                             f"in {_minutes(wait)}.", 429, wait=wait)
+        with _HASHING:
+            good = passwords.verify(password or "", password_hash)
+        if good:
+            with self._lock:
+                for k in keys:
+                    self._fails.refund(k)
+        return good
+
     # The owner's sign-in.
 
     # Step one of a sign-in: the address and password. A code is emailed, to the

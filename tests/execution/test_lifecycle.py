@@ -122,3 +122,40 @@ def test_a_role_stamps_its_stage_on_an_error_passing_through(monkeypatch, config
         raise AssertionError("the error was swallowed")
 
 
+
+
+# A run_end that fails to write is tried again by the next end(), and the heartbeat stops
+# even though the first end() raised.
+def test_a_failed_run_end_write_is_retried_and_the_heartbeat_still_stops(tmp_path, monkeypatch):
+    from harness.record import heartbeat
+
+    stopped = []
+    real_stop = heartbeat.Heartbeat.stop
+    monkeypatch.setattr(heartbeat.Heartbeat, "stop",
+                        lambda self: (stopped.append(1), real_stop(self))[1])
+    fail = {"left": 1}
+
+    async def go():
+        m = Metered(runs_root=tmp_path, run_id="run-f", ledger=_ledger())
+        real_record = m.audit.record
+
+        def flaky(event):
+            if isinstance(event, events.RunEnd) and fail["left"]:
+                fail["left"] -= 1
+                raise OSError("disk full")
+            return real_record(event)
+
+        m.audit.record = flaky
+        try:
+            async with m.session(events.RunInterrupted()):
+                pass
+        except OSError:
+            pass
+        assert stopped == [1]
+        m.end()
+        m.end()
+        return m
+
+    m = asyncio.run(go())
+    names = [e["event"] for e in m.audit.entries()]
+    assert names.count("run_end") == 1

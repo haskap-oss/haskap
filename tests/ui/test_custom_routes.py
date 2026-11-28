@@ -152,3 +152,12 @@ def test_routes_need_the_session(ui):
         status, _ = call(ui, method, path, {} if method == "POST" else None, session=False)
         assert status in (401, 403), (method, path, status)
 
+
+
+# A write body over the 64 KiB limit is refused with 413 and a plain message, not read as an
+# empty request that answers a misleading 400.
+def test_a_message_over_the_body_limit_gets_a_plain_413(ui):
+    status, got = call(ui, "POST", "/api/session",
+                       {"goal": "x" * 70_000, "connection": "c"})
+    assert status == 413
+    assert "too large" in got["error"]

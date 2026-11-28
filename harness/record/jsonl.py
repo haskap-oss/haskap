@@ -25,6 +25,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import stat
@@ -71,6 +72,17 @@ def read_text_safely(path: Path, *, cap: int = MAX_ARTIFACT) -> str:
     return data.decode("utf-8", errors="replace")
 
 
+# Writes all of data to fd, going on after a short write.
+# Errors: OSError from the write; OSError (ENOSPC) when a write takes no bytes.
+def write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        n = os.write(fd, view)
+        if n <= 0:
+            raise OSError(errno.ENOSPC, "a write took no bytes")
+        view = view[n:]
+
+
 # Appends one record to a JSONL artifact as a single whole line, newline last (the newline
 #   is the commit point every reader agrees on). The file (and its directory) is created if
 #   absent. When the file does not already end in a newline (a torn write cut off by a
@@ -90,7 +102,7 @@ def append(path: Path, rec: dict) -> None:
     try:
         size = os.fstat(fd).st_size
         prefix = "\n" if size and os.pread(fd, 1, size - 1) != b"\n" else ""
-        os.write(fd, (prefix + body + "\n").encode("utf-8"))
+        write_all(fd, (prefix + body + "\n").encode("utf-8"))
         os.fsync(fd)
     finally:
         os.close(fd)

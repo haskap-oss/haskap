@@ -40,6 +40,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.loop import spec as loopspec
+from harness.runtime.plain_copy import copy_plain
 
 PROTECTED_DIR = Path("loop") / "protected"
 MEASUREMENTS_DIR = Path("loop") / "measurements"
@@ -296,7 +297,7 @@ def run(run_dir: Path, *, measurement_id: str, purpose: str, argv: Sequence[str]
         (keep / "stdout.txt").write_text(stdout or "")
         (keep / "stderr.txt").write_text(stderr or "")
         outdir = keep / "out"
-        shutil.copytree(out, outdir, symlinks=False, dirs_exist_ok=True)
+        copy_plain(out, outdir, dirs_exist_ok=True)
     metrics = parse_metrics(keep / "out" / "metrics.json")
     env_rec = environment(commit)
     (keep / "env.json").write_text(json.dumps(env_rec, indent=1, sort_keys=True))

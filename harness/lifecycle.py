@@ -99,13 +99,15 @@ class Metered:
     #   the proxy saw spent). Later calls do nothing.
     def end(self) -> None:
         if not self._ended:
-            self._ended = True
             abandon = getattr(self.ledger, "abandon", None)
             if abandon is not None:
                 abandon()
             self.audit.record(events.RunEnd(
                 spend=events.Spend(**self.ledger.summary()),
                 active_seconds=round(time.monotonic() - self._t0, 1)))
+            # Marked only once run_end is written: a failed write is tried again by a
+            # later call.
+            self._ended = True
 
     # The run's frame: starts a heartbeat, turns SIGTERM into cancellation, opens
     # the egress proxy, records start inside it, and writes run_end once however
@@ -135,8 +137,10 @@ class Metered:
                 if self.proxy is not None:
                     self.proxy_calls = list(self.proxy.state.calls)
                 try:
-                    self.end()
-                    beat.stop()
+                    try:
+                        self.end()
+                    finally:
+                        beat.stop()
                 finally:
                     # The logs' held descriptors, closed now rather than whenever the
                     # garbage collector reaches this object (a process that runs many runs,

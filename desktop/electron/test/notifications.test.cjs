@@ -32,7 +32,7 @@ test('the workspace keeps no preload and no web notifications permission',async(
   assert(!fs.existsSync(path.join(__dirname,'../workspace/preload.cjs')));assert(!JSON.stringify(require('../package.json').build.files).includes('workspace'));
   let granted=null;h.ws.permission({getURL:()=>'http://127.0.0.1:8765/'},'notifications',v=>{granted=v;},{requestingUrl:'http://127.0.0.1:8765/'});assert.equal(granted,false);
   assert.equal(h.ws.check({},'notifications','http://127.0.0.1:8765'),false);
-  const main=fs.readFileSync(path.join(__dirname,'../main.cjs'),'utf8');assert(main.includes("permission==='clipboard-sanitized-write'"));assert(!/setBadgeCount|dock\.setBadge|setOverlayIcon/.test(main));assert(!main.includes('haskap:notify'));
+  const main=fs.readFileSync(path.join(__dirname,'../main.cjs'),'utf8');assert(require('../policy.cjs').workspacePermission.toString().includes("permission==='clipboard-sanitized-write'"));assert(main.includes('policy.workspacePermission'));assert(!/setBadgeCount|dock\.setBadge|setOverlayIcon/.test(main));assert(!main.includes('haskap:notify'));
 });
 test('a notification is shown by the main process, opens its item by one fixed call and flashes for what needs you',async()=>{
   const h=await fixture();
