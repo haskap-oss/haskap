@@ -628,17 +628,59 @@ def own_installer_extras(home: Path) -> list[str]:
     return sorted(out)
 
 
+# The packages Haskap installs with it (its requirements.lock, exported from its uv.lock with
+# the extras that file names).
+BASE_LOCK = Path(__file__).resolve().with_name("requirements.lock")
+
+
+# Returns: {normalized name: version} of what Haskap installs with it (BASE_LOCK).
+def base_packages(path: Path = BASE_LOCK) -> dict[str, str]:
+    out: dict[str, str] = {}
+    with contextlib.suppress(OSError):
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            m = re.match(r"^([A-Za-z0-9][A-Za-z0-9_.-]*)==([^\s;\\]+)", line)
+            if m:
+                out[norm(m.group(1))] = m.group(2)
+    return out
+
+
+# Returns: (the declared extras that would add something here, the ones whose every package is
+#   already there: in what Haskap installs with it or added to its layer), each sorted. An
+#   extra its lock cannot give here stays in the first list (adding it says why not).
+def split_extras(lock: dict, have: dict[str, str]) -> tuple[list[str], list[str]]:
+    env = _environment()
+    add, there = [], []
+    for x in declared(lock):
+        try:
+            need, _ = resolve(lock, [f"{OWN}[{x}]"], env)
+        except Refused:
+            add.append(x)
+            continue
+        if all(have.get(norm(q["name"])) == q["version"] for q in need):
+            there.append(x)
+        else:
+            add.append(x)
+    return add, there
+
+
 # Returns: What the layer of ``home`` holds and refused, for Setup: {"available": [its declared
-#   extras], "installed": [{"name", "version", "sha256" (or "commit"), "for", "source"?}],
-#   "refused": [{"request", "why", "where", "when"}] (newest first), "own": [the extras its
-#   own installer added for a tool that asked]}.
+#   extras that would add something], "included": [those already there: every package of
+#   each comes with it or was added], "installed": [{"name", "version", "sha256" (or "commit"),
+#   "for", "source"?}], "refused": [{"request", "why", "where", "when"}] (newest first), "own":
+#   [the extras its own installer added for a tool that asked]}.
 def listing(home: Path, lock_path: Path | None) -> dict:
     layer = Path(home) / LAYER
-    available = []
+    available: list[str] = []
+    included: list[str] = []
     if lock_path is not None and Path(lock_path).is_file():
         with contextlib.suppress(Exception):
-            available = declared(load_lock(lock_path))
-    return {"available": available, "installed": _read(layer / INSTALLED),
+            have = base_packages()
+            for q in _read(layer / INSTALLED):
+                if isinstance(q, dict) and q.get("name"):
+                    have[norm(str(q["name"]))] = str(q.get("version") or "")
+            available, included = split_extras(load_lock(lock_path), have)
+    return {"available": available, "included": included,
+            "installed": _read(layer / INSTALLED),
             "refused": list(reversed(_read(layer / REFUSED))),
             "own": own_installer_extras(home)}
 

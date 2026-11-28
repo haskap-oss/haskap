@@ -170,6 +170,9 @@ def test_a_python_extra_is_offered_from_its_lock_and_a_refusal_says_why(home, mo
     e = registry.get("hermes-agent")
     s = setup.setup_of(e)
     assert {"voice", "stt-whisper"} <= set(s["extras"]["available"])
+    # What already comes with it is named, never offered (acp: its editor server; messaging).
+    assert {"acp", "messaging", "mcp", "telegram"} <= set(s["extras"]["included"])
+    assert not set(s["extras"]["included"]) & set(s["extras"]["available"])
     assert s["extras"]["installed"] == [] and s["extras"]["refused"] == []
     h = _Handler()
     assert r.post(h, "/api/entries/hermes-agent/extras", {"request": "left-pad-not-locked"})
