@@ -105,13 +105,14 @@ class Allowance:
             self.answers += 1
             self.cut += 1 if cut else 0
 
-    # Returns why the call must not go on as it is: "cut" when a cut answer is not yet handled,
-    # "spent" when the allowance is spent, else "".
+    # Returns why the call must not go on as it is: "spent" when the allowance is spent (a cut
+    # answer too: no continuation could be written), "cut" when a cut answer is not yet
+    # handled, else "".
     def pending(self) -> str:
         with self._lock:
-            if self.cut > self.handled:
-                return "cut"
-            return "spent" if self.spent() else ""
+            if self.spent():
+                return "spent"
+            return "cut" if self.cut > self.handled else ""
 
     # Returns the allowance's figures for the call's record.
     def view(self) -> dict:

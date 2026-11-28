@@ -310,3 +310,26 @@ def test_the_client_is_built_with_the_answers_limit(monkeypatch, config):
     monkeypatch.delenv("HASKAP_MAX_OUTPUT_TOKENS", raising=False)
     assert roles.build_llm(spec, usage_id="b", role=Role.BUILDER).max_output_tokens == 64_000
     assert output_allowance.for_role(Role.BUILDER, config) is None
+
+
+# A cut-off answer that also used the call's allowance up ends the call ("spent"): no
+# continuation is sent that could not be written.
+def test_a_cut_answer_that_spent_the_allowance_ends_the_call():
+    import asyncio
+
+    a = output_allowance.Allowance(role="documentation", per_request=4000, per_call=128000,
+                                   continuations=3)
+    a.answered(127500, cut=True)
+    assert a.pending() == "spent"
+    sent = []
+    conv = type("C", (), {"send_message": lambda self, m: sent.append(m),
+                          "arun": lambda self: asyncio.sleep(0)})()
+    with pytest.raises(output_allowance.OutputLimitReached):
+        asyncio.run(output_allowance.go_on(conv, a, finished=lambda: False, steps=10,
+                                           cancelled=lambda: None))
+    assert sent == [] and a.asked == 0
+    # Cut with room left: continued.
+    b = output_allowance.Allowance(role="documentation", per_request=4000, per_call=128000,
+                                   continuations=3)
+    b.answered(4000, cut=True)
+    assert b.pending() == "cut"
