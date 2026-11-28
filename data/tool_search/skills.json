@@ -1262,6 +1262,57 @@
     }
    ]
   },
+  "gstack": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "area": "main",
+   "skills": [
+    {
+     "name": "document-release",
+     "description": "Release documentation audit. Use for: update docs after ship, document what changed. (gstack)",
+     "path": "catalog_upstream/gstack/document-release/SKILL.md"
+    },
+    {
+     "name": "office-hours",
+     "description": "YC Office Hours — two modes. Use for: brainstorm this, is this worth building. (gstack)",
+     "path": "catalog_upstream/gstack/office-hours/SKILL.md"
+    },
+    {
+     "name": "plan-ceo-review",
+     "description": "CEO/founder-mode plan review. Use for: think bigger, expand scope, strategy review. (gstack)",
+     "path": "catalog_upstream/gstack/plan-ceo-review/SKILL.md"
+    },
+    {
+     "name": "plan-design-review",
+     "description": "Designer's eye plan review — interactive, like CEO and Eng review. Use for: design plan review, review ux plan. (gstack)",
+     "path": "catalog_upstream/gstack/plan-design-review/SKILL.md"
+    },
+    {
+     "name": "plan-devex-review",
+     "description": "Interactive developer experience plan review. Use for: developer experience review, dx plan review. (gstack)",
+     "path": "catalog_upstream/gstack/plan-devex-review/SKILL.md"
+    },
+    {
+     "name": "plan-eng-review",
+     "description": "Use when you plan a feature before building it, or review a plan: locks in architecture, data flow, diagrams, edge cases, test coverage and performance. Use for: plan a feature, review architecture, eng plan review. (gstack)",
+     "path": "catalog_upstream/gstack/plan-eng-review/SKILL.md"
+    },
+    {
+     "name": "review",
+     "description": "Use when you review a diff before it lands: local changes, a branch or a PR. Use for: review my changes, look over my diff, review this pr. (gstack)",
+     "path": "catalog_upstream/gstack/review/SKILL.md"
+    },
+    {
+     "name": "spec",
+     "description": "Turn vague intent into a precise, executable spec in five phases. Use for: spec this out, file an issue, write up a ticket. (gstack)",
+     "path": "catalog_upstream/gstack/spec/SKILL.md"
+    },
+    {
+     "name": "test-audit",
+     "description": "Find low-value or duplicate tests and the test-only code they keep alive. Use for: audit the test suite, find low-value tests. (gstack)",
+     "path": "catalog_upstream/gstack/test-audit/SKILL.md"
+    }
+   ]
+  },
   "agent-skills": {
    "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
    "area": "main",

@@ -394,6 +394,15 @@
    "pin": "b2a4eced3016-01788fbfc6f3",
    "source": 7225344
   },
+  "gstack": {
+   "basis": "measured",
+   "bytes": 2027520,
+   "images": 0,
+   "install": 0,
+   "measured": "2026-11-28",
+   "pin": "306ff23b9d2b",
+   "source": 2027520
+  },
   "guarddog": {
    "basis": "measured",
    "bytes": 128417792,
