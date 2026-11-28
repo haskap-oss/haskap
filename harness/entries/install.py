@@ -1650,7 +1650,13 @@ def _gated_sha256s(entry: Entry, d) -> dict[str, str]:
         except (OSError, ValueError) as exc:
             _refuse(f"refused: Hugging Face did not list {repo} for your account ({exc}); "
                     "accept its licence on its page with that account first")
-        url = link.split(";")[0].strip("<> ") if 'rel="next"' in link else ""
+        url = next((part.split(";")[0].strip("<> ") for part in link.split(",")
+                    if 'rel="next"' in part), "")
+        # (Its next page only from huggingface.co itself: the token goes with it.)
+        nxt = urllib.parse.urlsplit(url)
+        if url and (nxt.scheme, nxt.netloc) != ("https", "huggingface.co"):
+            _refuse(f"refused: Hugging Face's listing of {repo} goes on at {url}, not on "
+                    "huggingface.co, which is not given your token")
     lfs = {f.get("path"): (f.get("lfs") or {}).get("oid", "") for f in listed
            if isinstance(f, dict) and f.get("lfs")}
     out: dict[str, str] = {}
