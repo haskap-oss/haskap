@@ -291,6 +291,10 @@ _TERMINAL_ENV = ("TERM", "NO_COLOR")
 # tool, a command or a permission. PreToolUse and PermissionRequest stay Haskap's alone.
 EXTRA_HOOK_EVENTS = frozenset({"SessionStart", "SessionEnd", "UserPromptSubmit", "PreCompact",
                                "Stop", "SubagentStop", "PostToolUse", "Notification"})
+# OpenCode's subcommands (any of them a word that is not the folder its terminal is given).
+_OPENCODE_SUBCOMMANDS = ("acp", "mcp", "attach", "run", "generate", "debug", "auth", "agent",
+                         "upgrade", "uninstall", "serve", "web", "models", "stats", "export",
+                         "import", "github", "pr", "session", "plugin", "providers", "db")
 # Claude Code's maintenance subcommands, refused in a session an orchestrator starts: none is
 # a session, and some would change its installation or configuration.
 _SUBCOMMANDS = ("mcp", "config", "doctor", "update", "upgrade", "install", "migrate-installer",
@@ -1914,6 +1918,28 @@ def _drop_overrides(host: str, more: tuple[str, ...] = (),
             "done"]
 
 
+# Returns: The sh lines that refuse (exit 64, naming ``name``) a call in which any word of its
+#   arguments that is no option and no valued option's value is one of ``refused``: its
+#   subcommand, wherever the options before it put it (`gemini --yolo extensions install`).
+#   ``valued`` are the options that take the next word (--opt=value and -ovalue are one word);
+#   any other option is taken to be alone, so a word after an unknown option is looked at too,
+#   and a word after `--` always is.
+def _refuse_subcommands(name: str, valued, refused) -> list[str]:
+    take = "|".join(shlex.quote(v) for v in sorted(valued))
+    return ["wtake=0; wrest=0",
+            "for a do",
+            '  if [ "$wtake" = 1 ]; then wtake=0; continue; fi',
+            '  if [ "$wrest" = 0 ]; then case "$a" in',
+            "    --) wrest=1; continue;;",
+            *([f"    {take}) wtake=1; continue;;"] if take else []),
+            "    -*) continue;;",
+            "  esac; fi",
+            f'  case "$a" in {"|".join(refused)})',
+            f'    echo "{name} $a is not offered in this sandbox" >&2; exit 64;;',
+            "  esac",
+            "done"]
+
+
 # The wrapper's text for ``h``: its environment set, then its binary started with its
 # controls and the orchestrator's arguments, less any that would replace a control
 # (_OVERRIDES). Claude Code's flags apply to a headless run (-p/--print), and with
@@ -2045,9 +2071,9 @@ def wrapper_text(h: Hosted) -> str:
         flags = " ".join(shlex.quote(f) for f in (*own, *mark, *tail))
         lines += ['case "$1" in',
                   f'  --version|-v|-h|--help) exec {shlex.quote(str(h.binary))} "$1";;',
-                  f'  {"|".join(_SUBCOMMANDS)})',
-                  '    echo "claude $1 is not offered in this sandbox" >&2; exit 64;;',
                   "esac",
+                  # (-p alone, its prompt a word of its own that is looked at too.)
+                  *_refuse_subcommands("claude", _VALUED["claude-code"] - {"-p"}, _SUBCOMMANDS),
                   "headless=0",
                   'for a do case "$a" in -p|--print) headless=1;; esac; done',
                   *(['if [ "$headless" = 1 ]; then export '
@@ -2092,10 +2118,9 @@ def wrapper_text(h: Hosted) -> str:
             offer = [(f"skills=$(/usr/bin/python3 -I {shlex.quote(str(client))} "
                       f"{folder} --for gemini) || exit 64"),
                      f'rm -rf -- {folder} && ln -s "$skills" {folder} || exit 64']
-        lines += ['case "$1" in',
-                  '  mcp|extensions|extension|skills|skill|hooks|hook|gemma|models)',
-                  '    echo "gemini $1 is not offered in this sandbox" >&2; exit 64;;',
-                  "esac",
+        lines += [*_refuse_subcommands("gemini", _VALUED["gemini-cli"], (
+                      "mcp", "extensions", "extension", "skills", "skill", "hooks", "hook",
+                      "gemma", "models")),
                   # Only its hook runner gives these (its terminal shell tells hooks by them).
                   "unset GEMINI_PLANS_DIR CLAUDE_PROJECT_DIR",
                   *_drop_overrides("gemini-cli"),
@@ -2108,11 +2133,10 @@ def wrapper_text(h: Hosted) -> str:
         # settings, its sign-in and model, its MCP allow-list), its prompt and output as the
         # orchestrator asks (Bernstein's `qwen ... PROMPT`, its prompt positional); its
         # commands that change its own configuration or start a server of its own refused.
-        lines += ['case "$1" in',
-                  ('  mcp|memory|extensions|extension|auth|hooks|hook|channel|board|serve|'
-                   'daemon|attach|sessions|agents|batch|update|sandbox|review|autofix-pr)'),
-                  '    echo "qwen $1 is not offered in this sandbox" >&2; exit 64;;',
-                  "esac",
+        lines += [*_refuse_subcommands("qwen", _VALUED["qwen-code"], (
+                      "mcp", "memory", "extensions", "extension", "auth", "hooks", "hook",
+                      "channel", "board", "serve", "daemon", "attach", "sessions", "agents",
+                      "batch", "update", "sandbox", "review", "autofix-pr")),
                   *_drop_overrides("qwen-code"),
                   f'exec {start}{binary}{smark} {flags} "$@"']
         return "\n".join(lines) + "\n"
@@ -2139,9 +2163,8 @@ def wrapper_text(h: Hosted) -> str:
             "$", "").replace("`", "")
         lines += ['case "$1" in',
                   f'  --version|-V|-h|--help) exec {binary} {program} "$1";;',
-                  '  auth|upgrade|list)',
-                  '    echo "roo $1 is not offered in this sandbox" >&2; exit 64;;',
                   "esac",
+                  *_refuse_subcommands("roo", _VALUED["roo-cli"], ("auth", "upgrade", "list")),
                   *_drop_overrides("roo-cli"),
                   "asked=0",
                   'for a do case "$a" in',
@@ -2180,11 +2203,10 @@ def wrapper_text(h: Hosted) -> str:
         # "true" would trust the folder, a provider variable would replace Haskap's proxy),
         # then its adapter's own are set.
         lines.insert(3, "unset $(env | sed -n 's/^\\(COPILOT_[A-Za-z0-9_]*\\)=.*/\\1/p')")
-        lines += ['case "$1" in',
-                  ('  app|login|logout|config|update|plugin|plugins|mcp|skill|skills|sandbox|'
-                   'workflow|completion|lsp|instruction|memories|sessions|init)'),
-                  '    echo "copilot $1 is not offered in this sandbox" >&2; exit 64;;',
-                  "esac",
+        lines += [*_refuse_subcommands("copilot", _VALUED["copilot-cli"], (
+                      "app", "login", "logout", "config", "update", "plugin", "plugins", "mcp",
+                      "skill", "skills", "sandbox", "workflow", "completion", "lsp",
+                      "instruction", "memories", "sessions", "init")),
                   *_drop_overrides("copilot-cli"),
                   # Its prompt mode (-p, or a prompt piped in); its terminal only for an
                   # interactive host, and only in its folders (each trusted and covered).
@@ -2358,7 +2380,21 @@ def wrapper_text(h: Hosted) -> str:
             # Its terminal (an orchestrator's pane: `opencode [--prompt ...] [<directory>]`,
             # the folder named it given that folder's configuration), every shell it starts,
             # its "!" mode's too, checked by Haskap's plugin; none of its other subcommands.
-            lines += ['if [ -z "${1:-}" ] || [ "${1#-}" != "$1" ] || [ -d "$1" ]; then',
+            # (Every word that is no option and no option's value a folder that is none of its
+            # subcommands: `opencode --print-logs serve` is not its terminal.)
+            lines += ["ok=1; wtake=0; wrest=0",
+                      "for a do",
+                      '  if [ "$wtake" = 1 ]; then wtake=0; continue; fi',
+                      '  if [ "$wrest" = 0 ]; then case "$a" in',
+                      "    --) wrest=1; continue;;",
+                      ("    " + "|".join(shlex.quote(v) for v in sorted(
+                          {*_VALUED["opencode"], "--prompt"})) + ") wtake=1; continue;;"),
+                      "    -*) continue;;",
+                      "  esac; fi",
+                      f'  case "$a" in {"|".join(_OPENCODE_SUBCOMMANDS)}) ok=0;; esac',
+                      '  [ -d "$a" ] || ok=0',
+                      "done",
+                      'if [ "$ok" = 1 ]; then',
                       *("  " + x for x in _drop_overrides("opencode")),
                       *("  " + x for x in content),
                       f'  exec {binary} {flags} "$@"',
