@@ -2213,7 +2213,7 @@ def test_a_short_withheld_key_is_refused_not_cut_out_of_text(tmp_path):
     place = tmp_path / "work"
     place.mkdir()
     (place / "notes.txt").write_text("hello world, pass1 is in the docs\n")
-    with pytest.raises(remote.RemoteRefused, match="short enough"):
-        with remote._without_keys(place, KeyPlan(withheld={"pass1": ""})):
-            pass
+    with pytest.raises(remote.RemoteRefused, match="short enough"), \
+            remote._without_keys(place, KeyPlan(withheld={"pass1": ""})):
+        pass
     assert (place / "notes.txt").read_text() == "hello world, pass1 is in the docs\n"
