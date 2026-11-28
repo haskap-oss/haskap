@@ -868,3 +868,16 @@ def test_with_no_model_it_fails_in_words(tmp_path, monkeypatch):
                timeout_s=200)
     assert r.outcome.status == "failed" and "crewAI failed" in r.outcome.detail, r.outcome
     assert not (r.out / "report.md").exists()
+
+
+# Its train, test and replay commands refuse arguments they cannot take, in plain words.
+def test_its_train_test_and_replay_commands_check_their_arguments(tmp_path):
+    spec = __import__("importlib.util").util.spec_from_file_location(
+        "crewai_run", Path(__file__).resolve().parents[2] / "adapters" / "crewai_adapter"
+        / "shim" / "haskap_crewai_run.py")
+    mod = __import__("importlib.util").util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    for command in (["train"], ["train", "x"], ["test", "0"], ["test", "2", "3"], ["replay"],
+                    ["replay", " "]):
+        with pytest.raises(mod.Refused):
+            mod.run_command(command, "crew", object(), {}, tmp_path, None)
