@@ -1304,6 +1304,134 @@ def test_mysql_is_reached_over_checked_tls_whatever_the_jail_asked(tmp_path, mak
     assert tls and len(got) == 2 and got[1].rstrip(b"\0") == pw.encode(), got
 
 
+# A PostgreSQL server, as the gate's client sees it, on each connection made to it: TLS taken
+# (with a certificate for db.example.org, its authority's file ``tmp``/db-ca.pem) when ``tmp``
+# is given, else refused ('N'); then its startup message, the authentication request ``sub``
+# (3 clear, 5 MD5, 10 SASL), the gate's answer kept in ``got``, then AuthenticationOk (SCRAM
+# not checked through: its first message is all that is kept). Each connection's TLS taken is
+# in ``tls``.
+def _pg_server(sub: int, tmp=None):
+    got, tls = [], []
+    srv = socket.create_server(("127.0.0.1", 0))
+    ctx = None
+    if tmp is not None:
+        from cryptography.hazmat.primitives import serialization
+
+        ca_key, ca_name, ca = intercept._authority()
+        (tmp / "db-ca.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+        (tmp / "db-leaf.pem").write_bytes(intercept._leaf(ca_key, ca_name, "db.example.org"))
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(tmp / "db-leaf.pem")
+
+    def one(c):
+        s, f = c, c.makefile("rb")
+        n = struct.unpack("!I", f.read(4))[0]
+        body = f.read(n - 4)
+        if struct.unpack("!I", body[:4])[0] == 80877103:            # SSLRequest
+            if ctx is None:
+                s.sendall(b"N")
+            else:
+                s.sendall(b"S")
+                s = ctx.wrap_socket(c, server_side=True)
+                f = s.makefile("rb")
+                tls.append(True)
+            n = struct.unpack("!I", f.read(4))[0]
+            f.read(n - 4)
+        extra = b"salt" if sub == 5 else b"SCRAM-SHA-256\0\0" if sub == 10 else b""
+        s.sendall(b"R" + struct.pack("!II", 8 + len(extra), sub) + extra)
+        kind = f.read(1)
+        n = struct.unpack("!I", f.read(4))[0]
+        got.append(kind + f.read(n - 4))
+        s.sendall(b"R" + struct.pack("!II", 8, 0))
+
+    def run():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=_quiet, args=(one, c), daemon=True).start()
+
+    threading.Thread(target=run, daemon=True).start()
+    return srv, got, tls
+
+
+# Runs ``fn(c)``, a connection's end of its errors kept quiet; closes ``c``.
+def _quiet(fn, c):
+    with contextlib.suppress(OSError, ssl.SSLError, struct.error):
+        fn(c)
+    c.close()
+
+
+# Returns: The gate's answer (its first message's kind and body) to the jail's client logging in
+#   to PostgreSQL (no TLS) as "me" with ``ph``.
+def _pg_login(g, ph: str) -> bytes:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(str(g.gate.path))
+    s.sendall(b"CONNECT db.example.org:5432 HTTP/1.1\r\n\r\n")
+    head = b""
+    while b"\r\n\r\n" not in head:
+        head += s.recv(1)
+    f = s.makefile("rb")
+    start = struct.pack("!I", 196608) + b"user\0me\0\0"
+    s.sendall(struct.pack("!I", len(start) + 4) + start)
+
+    def read():
+        kind = f.read(1)
+        return kind + f.read(struct.unpack("!I", f.read(4))[0] - 4)
+
+    assert read() == b"R" + struct.pack("!I", 3)
+    s.sendall(b"p" + struct.pack("!I", len(ph) + 5) + ph.encode() + b"\0")
+    answer = read()
+    s.close()
+    return answer
+
+
+# With no PGSSLMODE (prefer), a server is reached over TLS checked for its name whenever it
+# takes TLS, and given the password in clear or as MD5 only over that; one whose certificate
+# cannot be checked (reached again over TLS unchecked), or that takes no TLS, is given SCRAM
+# only: its request for the password in clear or as MD5 refused, and said. verify-full still
+# gives it over checked TLS.
+@pytest.mark.parametrize("case", ["clear-checked", "md5-checked", "clear-untrusted",
+                                  "md5-untrusted", "clear-no-tls", "md5-no-tls",
+                                  "scram-untrusted", "clear-verify-full"])
+def test_postgres_without_checked_tls_is_given_scram_only(tmp_path, make_gate, case):
+    pw = "pgREALpassword0123456789abcdef"
+    sub = {"clear": 3, "md5": 5, "scram": 10}[case.split("-")[0]]
+    untrusted, no_tls = case.endswith("untrusted"), case.endswith("no-tls")
+    srv, got, tls = _pg_server(sub, None if no_tls else tmp_path)
+    acct = {"PGHOST": "db.example.org", "PGUSER": "me", "PGPASSWORD": pw}
+    if case.endswith("verify-full"):
+        acct["PGSSLMODE"] = "verify-full"
+    try:
+        g = make_gate({"postgres": acct}, srv.getsockname()[1],
+                      tmp_path / ("gate-ca.pem" if untrusted or no_tls else "db-ca.pem"))
+        answer = _pg_login(g, g.given["PGPASSWORD"])
+    finally:
+        srv.close()
+    withheld = [r for r in g.gate.records if r["control"] == "wire_withheld"]
+    if (untrusted or no_tls) and sub != 10:
+        assert answer[:1] == b"E" and b"Haskap did not log in" in answer, answer
+        (rec,) = withheld
+        assert rec["accounts"] == ["postgres"] and rec["method"] == "POSTGRES"
+        assert ("certificate" if untrusted else "does not take TLS") in rec["problem"]
+        assert pw not in json.dumps(rec) and got == []
+        assert len(g.out.connects) == (2 if untrusted else 1)
+        return
+    assert answer == b"R" + struct.pack("!I", 0), answer
+    assert not withheld
+    if sub == 10:
+        assert len(tls) == 1 and len(g.out.connects) == 2
+        assert got[0].startswith(b"pSCRAM-SHA-256\0") and pw.encode() not in got[0], got
+        return
+    assert tls and len(got) == 1
+    import hashlib
+
+    md5 = b"md5" + hashlib.md5(hashlib.md5((pw + "me").encode()).hexdigest().encode()
+                               + b"salt").hexdigest().encode()
+    assert got[0][1:].rstrip(b"\0") == (pw.encode() if sub == 3 else md5), got
+
+
 def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):
     from harness.entries import remote
 
