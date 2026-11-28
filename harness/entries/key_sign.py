@@ -3,7 +3,9 @@
 #   request with the key itself (harness.entries.intercept.KeyGate, a run on a machine): the
 #   jail there signs with its placeholder; here the signature is checked against the
 #   placeholder (so only a request the jail itself signed is signed again) and the request is
-#   signed again with the real key, everything else as the jail sent it. Three forms:
+#   signed again with the real key, everything else as the jail sent it (a SigV4 or TC3
+#   signature only over the connection's own host, and never for a service that makes
+#   credentials: _scoped). Three forms:
 #   * AWS Signature Version 4 (Authorization: AWS4-HMAC-SHA256 ...: SageMaker), its signed
 #     headers as the jail listed them, its payload hash its x-amz-content-sha256 or the body's;
 #     an aws-chunked body's chunk and trailer signatures (STREAMING-AWS4-HMAC-SHA256-PAYLOAD),
@@ -52,9 +54,11 @@ def signs(swaps) -> bool:
 #   their placeholders; noted in ``used``. A signature that does not check out is left as it
 #   is (the service refuses it, as it would any bad signature). ``digest``: the body's SHA-256
 #   (hex) when it is not in memory (spooled: a body too large to read whole), for a signature
-#   over it that its fields do not declare (no x-amz-content-sha256).
+#   over it that its fields do not declare (no x-amz-content-sha256). ``host``: the host the
+#   connection is to; a SigV4 or TC3 signature is made again only over that host (_scoped).
 def resign(swaps, method: str, target: str, target_after: str, before, after,
-           body_before: bytes, body_after: bytes, used, digest: str = "") -> tuple[list, bytes]:
+           body_before: bytes, body_after: bytes, used, digest: str = "", *,
+           host: str) -> tuple[list, bytes]:
     headers = list(after)
     streamed = None
     for i, (k, v) in enumerate(headers):
@@ -63,7 +67,7 @@ def resign(swaps, method: str, target: str, target_after: str, before, after,
             for s in swaps:
                 if s.service.sign == "sigv4":
                     got = _sigv4(v, s, method, target, target_after, before, after, body_before,
-                                 body_after, digest)
+                                 body_after, digest, host)
                     if got:
                         headers[i] = (k, got)
                         used.append((s.account, "signature"))
@@ -80,7 +84,7 @@ def resign(swaps, method: str, target: str, target_after: str, before, after,
             for s in swaps:
                 if s.service.sign == "tc3":
                     got = _tc3(v, s, method, target, target_after, before, after, body_before,
-                               body_after, digest)
+                               body_after, digest, host)
                     if got:
                         headers[i] = (k, got)
                         used.append((s.account, "signature"))
@@ -100,7 +104,8 @@ def resign(swaps, method: str, target: str, target_after: str, before, after,
         elif low == "authorization" and v[:6].lower() == "nostr ":
             from harness.entries import key_nostr
 
-            headers[i] = (k, key_nostr.header(v, swaps, used))
+            headers[i] = (k, key_nostr.header(v, swaps, used, f"https://{host}{target}",
+                                              method))
     body = body_after if streamed is None else streamed
     if any(s.kind == "nostr" for s in swaps) and b'"pubkey"' in body:
         # A Nostr event (or a list holding events) in a JSON body: signed again.
@@ -118,6 +123,26 @@ def resign(swaps, method: str, target: str, target_after: str, before, after,
             headers = [(k, str(len(body)) if k.lower() == "content-length" else v)
                        for k, v in headers]
     return headers, body
+
+
+# The credential-scope services, by signature form, whose requests make credentials of their own
+# (a session token, an access key, a role's or a federated user's keys): never signed again
+# here, whatever the account (the jail would be given keys that no placeholder stands for).
+_MINTING = {"sigv4": frozenset({"sts", "iam", "sso", "sso-oidc", "sso-oauth", "cognito-identity",
+                                "signin"}),
+            "tc3": frozenset({"sts", "cam"})}
+
+
+# Returns: Whether a request signed (``form``: "sigv4", "tc3") for credential-scope service
+#   ``service`` over headers ``signed`` of ``headers`` may be signed again on a connection to
+#   ``host``: not a service that makes credentials (_MINTING), and its own host header signed
+#   and naming ``host`` itself (not another the signature would be good for).
+def _scoped(form: str, service: str, signed: list[str], headers, host: str) -> bool:
+    if service.lower() in _MINTING[form] or "host" not in signed:
+        return False
+    given = _field(headers, "host").strip().lower()
+    given = re.sub(r":[0-9]+$", "", given).rstrip(".")
+    return bool(host) and given == host.lower().rstrip(".")
 
 
 def _hmac(key: bytes, msg: str) -> bytes:
@@ -348,7 +373,7 @@ def stream_aws_chunked(f, to, length: int, secret: str, scope: list[str], when: 
 #   placeholder made it (checked against the jail's first: ``target`` as it sent it); else as it
 #   was. Its payload is S3's UNSIGNED-PAYLOAD, or the body's hash, whichever the jail signed.
 def presigned(swaps, method: str, target: str, target_after: str, before, after,
-              body: bytes, used, digest: str = "") -> str:
+              body: bytes, used, digest: str = "", *, host: str) -> str:
     if "X-Amz-Signature=" not in target or "X-Amz-Credential=" not in target:
         return target_after
     q = dict(parse_qsl(target.partition("?")[2], keep_blank_values=True))
@@ -358,6 +383,8 @@ def presigned(swaps, method: str, target: str, target_after: str, before, after,
     signed = q.get("X-Amz-SignedHeaders", "host").split(";")
     sig, when = q.get("X-Amz-Signature", ""), q.get("X-Amz-Date", "")
     if len(scope) != 5 or scope[4] != "aws4_request" or not re.fullmatch(r"[0-9a-f]{64}", sig):
+        return target_after
+    if not _scoped("sigv4", scope[3], signed, before, host):
         return target_after
     for s in swaps:
         if s.service.sign != "sigv4":
@@ -375,7 +402,7 @@ def presigned(swaps, method: str, target: str, target_after: str, before, after,
 
 
 def _sigv4(value: str, s, method, target, target_after, before, after, body_before,
-           body_after, digest: str = "") -> str:
+           body_after, digest: str, host: str) -> str:
     m = _SIGV4.search(value)
     if not m:
         return ""
@@ -383,6 +410,8 @@ def _sigv4(value: str, s, method, target, target_after, before, after, body_befo
     if len(scope) != 5 or scope[4] != "aws4_request":
         return ""
     signed = m.group(2).split(";")
+    if not _scoped("sigv4", scope[3], signed, before, host):
+        return ""
     # (A digest given stands for the body only where its fields declare no payload hash.)
     payload = "" if _field(after, "x-amz-content-sha256") else digest
     mine = _sigv4_signature(s.placeholder, scope, signed, method, target, before, body_before,
@@ -411,7 +440,7 @@ def _tc3_signature(secret: str, scope: list[str], signed: list[str], method: str
 
 
 def _tc3(value: str, s, method, target, target_after, before, after, body_before,
-         body_after, digest: str = "") -> str:
+         body_after, digest: str, host: str) -> str:
     m = _TC3.search(value)
     if not m:
         return ""
@@ -419,6 +448,8 @@ def _tc3(value: str, s, method, target, target_after, before, after, body_before
     if len(scope) != 4 or scope[3] != "tc3_request":
         return ""
     signed = m.group(2).split(";")
+    if not _scoped("tc3", scope[2], signed, before, host):
+        return ""
     mine = _tc3_signature(s.placeholder, scope, signed, method, target, before, body_before,
                           digest)
     if not hmac.compare_digest(mine, m.group(3)):
@@ -684,7 +715,7 @@ def resign_urls(data: bytes, swaps, now: float, on_host,
         others = [n for n in signed if n != "host"]
         if q.get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" or len(scope) != 5 \
                 or scope[4] != "aws4_request" or "host" not in signed \
-                or len(others) > _URL_HEADERS:
+                or len(others) > _URL_HEADERS or scope[3].lower() in _MINTING["sigv4"]:
             return m.group(0)
         try:
             start = calendar.timegm(time.strptime(q.get("X-Amz-Date", ""), "%Y%m%dT%H%M%SZ"))

@@ -7,7 +7,9 @@
 #   mention of the placeholder's pubkey in its tags and content) becomes the real key's, its
 #   id is computed again (NIP-01) and its signature made again (BIP-340). Only an event whose
 #   id and signature check out against the placeholder (the jail's own) is signed again; any
-#   other is passed as it is. Where it goes:
+#   other is passed as it is, as is an event of a kind not signed again where it goes (KINDS;
+#   a NIP-42 AUTH only for the relay the connection is to, a NIP-98 HTTP auth only in the
+#   Authorization header of the request it names). Where it goes:
 #   * a websocket message to the account's relay (["AUTH", event]: NIP-42; ["EVENT", event]),
 #     and the relay's ["OK", id, ...] answer told the id the jail made (so its client sees its
 #     own event accepted);
@@ -267,11 +269,65 @@ def _swap_text(value, before: str, after: str):
     return value
 
 
+# The event kinds signed again anywhere: what a chat bot posts (NIP-01's metadata and notes,
+# NIP-04 and NIP-17's direct messages and their seals, NIP-09 deletions, NIP-18 reposts, NIP-25
+# reactions, NIP-29's group chat, its threads and replies and its moderation, NIP-22 comments)
+# and Buzz's own kinds (40000 and up, its forum posts and comments 45001 and 45003 among them,
+# as buzz-cli sends them). Never others: a real-signed event of a kind that is a
+# credential somewhere (a NIP-46 signer's request, NIP-47 wallet requests, a zap request) is
+# not made here.
+KINDS = frozenset({0, 1, 4, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 1111, *range(9000, 9031),
+                   *range(40000, 50000)})
+# NIP-42's relay AUTH and NIP-98's HTTP auth: signed again only bound to where they go (_bound).
+AUTH_KIND, HTTP_KIND = 22242, 27235
+# Blossom's upload auth (BUD-01, buzz-cli's file uploads): signed again only in an
+# Authorization header, which goes to the account's own server alone (never in a message or
+# a body, which a relay hands anyone who asks for its author's events).
+HEADER_KINDS = frozenset({24242})
+
+
+# Returns: The values of ``event``'s tags named ``name``.
+def _tag(event: dict, name: str) -> list[str]:
+    tags = event.get("tags") if isinstance(event.get("tags"), list) else []
+    return [str(t[1]) for t in tags if isinstance(t, list) and len(t) >= 2 and t[0] == name]
+
+
+# Returns: Whether ``event`` is of a kind signed again here (KINDS), or is the AUTH (NIP-42) or
+#   HTTP auth (NIP-98) of where it goes, ``bound``: {"relay": the host of the relay the
+#   connection is to} for an AUTH message; {"url": the request's URL, "method": its method}
+#   for an Authorization header. Else (an AUTH for another relay, an HTTP auth for another
+#   request, or either in a body or an EVENT message) not.
+def _bound(event: dict, bound: dict) -> bool:
+    from urllib.parse import urlsplit
+
+    kind = event.get("kind")
+    if type(kind) is not int:
+        return False
+    if kind in KINDS or (kind in HEADER_KINDS and bool(bound.get("url"))):
+        return True
+    try:
+        if kind == AUTH_KIND and bound.get("relay"):
+            relay = _tag(event, "relay")
+            return len(relay) == 1 and (urlsplit(relay[0]).hostname or "") == bound["relay"]
+        if kind == HTTP_KIND and bound.get("url"):
+            u, method = _tag(event, "u"), _tag(event, "method")
+            if len(u) != 1 or len(method) != 1 or method[0].upper() != bound["method"].upper():
+                return False
+            got, want = urlsplit(u[0]), urlsplit(bound["url"])
+            return (got.scheme.lower(), got.hostname, got.path or "/", got.query) == \
+                (want.scheme.lower(), want.hostname, want.path or "/", want.query)
+    except ValueError:
+        return False
+    return False
+
+
 # Returns: ``event`` signed again with the real key of the swap whose placeholder signed it (its
-#   id and signature checked first), or None when none did. ``ids`` is told {real id: the id
-#   the jail made}.
-def resign_event(event: dict, swaps, used, ids: dict | None = None) -> dict | None:
-    if not _is_event(event):
+#   id and signature checked first), or None when none did, or when it is not of a kind signed
+#   again where it goes (_bound, given ``bound``). ``ids`` is told {real id: the id the jail
+#   made}.
+def resign_event(event: dict, swaps, used, ids: dict | None = None,
+                 bound: dict | None = None) -> dict | None:
+    if not _is_event(event) or not _bound(event, bound or {}):
         return None
     for s, _ph, ph_pub, real, real_pub in _nostr_swaps(swaps):
         if event["pubkey"].lower() != ph_pub:
@@ -302,9 +358,10 @@ def _dump(doc) -> bytes:
     return json.dumps(doc, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
-# Returns: A websocket text message from the jail to the relay with each event it signed with a
-#   placeholder (["AUTH", event], ["EVENT", event]) signed again; else as it was.
-def client_message(payload: bytes, swaps, used, ids: dict) -> bytes:
+# Returns: A websocket text message from the jail to the relay (on host ``host``) with each
+#   event it signed with a placeholder (["AUTH", event] for that relay, ["EVENT", event])
+#   signed again; else as it was.
+def client_message(payload: bytes, swaps, used, ids: dict, host: str = "") -> bytes:
     if b'"pubkey"' not in payload or not _nostr_swaps(swaps):
         return payload
     try:
@@ -313,7 +370,8 @@ def client_message(payload: bytes, swaps, used, ids: dict) -> bytes:
         return payload
     if not (isinstance(doc, list) and len(doc) >= 2 and doc[0] in ("AUTH", "EVENT")):
         return payload
-    got = resign_event(doc[-1], swaps, used, ids)
+    got = resign_event(doc[-1], swaps, used, ids,
+                       {"relay": host.lower().rstrip(".")} if doc[0] == "AUTH" else {})
     if got is None:
         return payload
     return _dump([*doc[:-1], got])
@@ -333,16 +391,16 @@ def server_message(payload: bytes, ids: dict) -> bytes:
     return payload
 
 
-# Returns: An HTTP header's value with a NIP-98 "Nostr <base64 event>" signed again; else as
-#   it was.
-def header(value: str, swaps, used) -> str:
+# Returns: An HTTP header's value with a NIP-98 "Nostr <base64 event>" signed again when it is
+#   for this request (``url``, ``method``); else as it was.
+def header(value: str, swaps, used, url: str = "", method: str = "") -> str:
     if value[:6].lower() != "nostr ":
         return value
     try:
         event = json.loads(base64.b64decode(value[6:].strip(), validate=True))
     except (binascii.Error, ValueError):
         return value
-    got = resign_event(event, swaps, used)
+    got = resign_event(event, swaps, used, bound={"url": url, "method": method})
     if got is None:
         return value
     return value[:6] + base64.b64encode(_dump(got)).decode("ascii")

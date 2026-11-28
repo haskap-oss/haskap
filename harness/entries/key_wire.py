@@ -5,14 +5,18 @@
 #   * IMAP (993 TLS, 143 STARTTLS): LOGIN's password and AUTHENTICATE PLAIN's (also as an
 #     initial response), then the connection as it is;
 #   * SMTP (465 TLS, 587/25 STARTTLS): AUTH PLAIN and AUTH LOGIN's password, then as it is;
-#   * IRC (6697 TLS, else plain): PASS, SASL PLAIN (AUTHENTICATE) and NickServ IDENTIFY, the
-#     whole session through;
+#   * IRC (6697 TLS, else plain): PASS, SASL PLAIN (AUTHENTICATE) and NickServ IDENTIFY (only
+#     their password parameter; a line with a CR or NUL inside ends the connection), the whole
+#     session through;
 #   (each of these three given its password only once the server's certificate was checked for
 #   its name: over plain IMAP, SMTP or IRC the placeholder goes on as it is, and a
 #   "wire_withheld" record on the gate says why);
 #   * PostgreSQL: the jail's client is asked for its password in clear (over the TLS it chose,
 #     ended here) and must give the placeholder; the server is then authenticated with the real
-#     password by whatever it asks (SCRAM-SHA-256, MD5, clear), and the session goes on as it is;
+#     password by whatever it asks (SCRAM-SHA-256, MD5, clear), and the session goes on as it is
+#     (with no PGSSLMODE, or prefer or allow: over TLS checked for the host whenever the server
+#     takes it; one whose certificate cannot be checked reached again over TLS unchecked, and
+#     there, as over no TLS, given SCRAM only, never the password in clear or as MD5);
 #   * ZeroC Ice (OMERO's Glacier2 router, omero-py): Glacier2's createSession, its user and
 #     password strings given the real password (a session key is both), then as it is;
 #   * MySQL / MariaDB: the jail's client authenticates here (mysql_native_password with a
@@ -25,7 +29,7 @@
 #     the server's RSA key, read where anyone between could give their own), then as it is.
 #   TLS the jail's client uses is ended with the run's certificate for the host; the server's
 #   is checked against this computer's authorities, except where the person's own setting says
-#   not to (PGSSLMODE require/prefer, as libpq does) and for OMERO's Glacier2 (below).
+#   not to (PGSSLMODE require, as libpq does) and for OMERO's Glacier2 (below).
 # Used by: harness.entries.intercept (KeyGate._one), tests/entries/test_machine_keys.py,
 #   tests/machines/test_real_vm.py.
 
@@ -211,6 +215,20 @@ class _Wire:
             self.cli.sendall(self._sbuf)
             self._sbuf = b""
 
+    # Makes ``srv`` a new connection to the server, asked of the run's way out as the jail's was
+    # (``head``).
+    def _again(self) -> None:
+        from harness.entries.intercept import _take_head
+
+        with contextlib.suppress(OSError):
+            self.srv.close()
+        self.srv, self._sbuf = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM), b""
+        self.srv.connect(self.gate.upstream)
+        self.srv.sendall(self.head)
+        answer = _take_head(self.srv)
+        if answer is None or not answer.startswith(b"HTTP/1.1 200"):
+            raise EOFError
+
     # Records on the gate, once a connection, that the password of ``accounts`` was not given
     # to the server, and ``why`` (in words, said in the run's outcome): not only "authentication
     # failed".
@@ -239,6 +257,13 @@ class _Wire:
                 text = text.replace(s.placeholder, s.value)
                 self.used.append((s.account, how))
         return text
+
+    # Returns: ``word``, a whole password parameter, as real() gives it when it is exactly an
+    #   account's placeholder; else as it is (a placeholder elsewhere in a line never put in).
+    def real_word(self, word: str, how: str) -> str:
+        if not any(s.placeholder == word for s in self.swaps):
+            return word
+        return self.real(word, how)
 
     def _plain(self, b64: str) -> str:
         # SASL PLAIN's authzid NUL authcid NUL password, its password put in.
@@ -404,15 +429,26 @@ class _Wire:
             out = b""
             while b"\n" in buf:
                 line, _, buf = buf.partition(b"\n")
-                text = line.decode("utf-8", "replace").rstrip("\r\n")
+                text = line.decode("utf-8", "replace").removesuffix("\r")
+                # (A CR or NUL inside a line: many servers end a line there, so what follows
+                # would be a line of the jail's own, after any password put in before it.)
+                if "\r" in text or "\0" in text:
+                    raise ValueError("a CR or NUL inside an IRC line")
                 cmd = text.split(" ", 1)[0].upper()
+                # Only the password parameter itself is given the password: PASS's one, and
+                # IDENTIFY's last.
                 if cmd == "PASS":
-                    text = self.real(text, "pass")
+                    head, sep, word = text.partition(" ")
+                    colon = ":" if word.startswith(":") else ""
+                    text = head + sep + colon + self.real_word(word[len(colon):], "pass")
                 elif cmd == "AUTHENTICATE" and text[13:].strip() not in ("PLAIN", "+", "*"):
                     text = "AUTHENTICATE " + self._plain(text[13:])
-                elif re.match(r"(?i)^(PRIVMSG\s+NickServ\s+:\s*IDENTIFY|NICKSERV\s+IDENTIFY|"
-                              r"NS\s+IDENTIFY)", text):
-                    text = self.real(text, "identify")
+                elif m := re.match(r"(?i)^(PRIVMSG\s+NickServ\s+:\s*IDENTIFY|NICKSERV\s+IDENTIFY|"
+                                   r"NS\s+IDENTIFY)\s", text):
+                    head, sep, word = text.rpartition(" ")
+                    if len(head) >= m.end() - 1:
+                        colon = ":" if word.startswith(":") else ""
+                        text = head + sep + colon + self.real_word(word[len(colon):], "identify")
                 out += (text + "\r\n").encode("utf-8")
             return out, buf
 
@@ -477,12 +513,30 @@ class _Wire:
             body = self._exact("c", n - 4)
             code = struct.unpack("!I", body[:4])[0]
         mode = next((s.settings.get("PGSSLMODE", "") for s in self.swaps), "") or "prefer"
+        # (No mode the person chose, or prefer or allow: TLS checked for the host whenever the
+        # server takes it; one whose certificate cannot be checked reached again over TLS
+        # unchecked, and then given only SCRAM, never the password in clear or as MD5.)
+        loose = mode in ("prefer", "allow")
+        unchecked = "it was reached without TLS"
         if tls or mode not in ("disable", "allow"):
             self.srv.sendall(struct.pack("!II", 8, 80877103))
             if self._exact("s", 1) == b"S":
-                self.tls_server(verify=mode in ("verify-ca", "verify-full"))
+                try:
+                    self.tls_server(verify=loose or mode in ("verify-ca", "verify-full"))
+                except ssl.SSLCertVerificationError as exc:
+                    if not loose:
+                        raise
+                    unchecked = (f"its TLS certificate could not be checked for its name "
+                                 f"({exc.verify_message or exc.reason})")
+                    self._again()
+                    self.srv.sendall(struct.pack("!II", 8, 80877103))
+                    if self._exact("s", 1) != b"S":
+                        raise EOFError from None
+                    self.tls_server(verify=False)
             elif mode in ("require", "verify-ca", "verify-full"):
                 return self._pg_err("the server does not take TLS")
+            else:
+                unchecked = "the server does not take TLS"
         if code == 80877102:                                # CancelRequest: as it is
             self.srv.sendall(struct.pack("!I", n) + body)
             raise EOFError
@@ -512,6 +566,12 @@ class _Wire:
                 self.used.append((swap.account, "password"))
                 self.cli.sendall(b"R" + struct.pack("!II", 8, 0))
                 return self._drain()
+            if sub in (3, 5) and loose and not self.verified:
+                how = "in clear" if sub == 3 else "as MD5"
+                why = (f"it asks for the password {how}, which Haskap gives only over TLS "
+                       f"checked for its name, or by SCRAM ({unchecked})")
+                self.withheld([swap.account], why)
+                return self._pg_err("Haskap did not log in: " + why)
             if sub == 3:
                 out = real.encode() + b"\0"
                 self.srv.sendall(b"p" + struct.pack("!I", len(out) + 4) + out)
@@ -549,19 +609,9 @@ class _Wire:
         sock.sendall(bytes([n & 255, n >> 8 & 255, n >> 16 & 255, seq & 255]) + payload)
 
     # Returns: The server's handshake packet (its sequence number, its payload) on a new
-    #   connection to it, asked of the run's way out as the jail's was (``head``), in place of
-    #   ``srv``.
+    #   connection to it (_again).
     def _my_again(self) -> tuple[int, bytes]:
-        from harness.entries.intercept import _take_head
-
-        with contextlib.suppress(OSError):
-            self.srv.close()
-        self.srv, self._sbuf = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM), b""
-        self.srv.connect(self.gate.upstream)
-        self.srv.sendall(self.head)
-        answer = _take_head(self.srv)
-        if answer is None or not answer.startswith(b"HTTP/1.1 200"):
-            raise EOFError
+        self._again()
         seq, hs = self._my_packet("s")
         if hs[:1] == b"\xff":
             raise EOFError
