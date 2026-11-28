@@ -116,7 +116,7 @@ function localParamsSection(box, adv, redraw, msg){
       const out = {};
       const t = inputs.thinking();
       if (t === 'off') out.thinking = 'off';
-      else if (t) { const n = Number(t); if (!Number.isInteger(n) || n < 1 || n > (think.max || 1000000)) {
+      else if (t !== null) { const n = Number(t); if (!Number.isInteger(n) || n < 1 || n > (think.max || 1000000)) {
         err.hidden = false; err.textContent = 'Thinking budget must be a whole number of tokens, or Off.'; return null; }
         out.thinking = n; }
       for (const f of fields) {
