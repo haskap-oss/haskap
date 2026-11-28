@@ -46,6 +46,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from pathlib import Path
@@ -717,9 +718,13 @@ class _Runner:
             # Its terminology table (custom_terms.xlsx in its folder), the person's own.
             shutil.copyfile(terms, app / "custom_terms.xlsx")
         bare = ctx.model.split("/", 1)[1] if "/" in ctx.model else ctx.model
-        (app / "config.yaml").write_text(
-            config_yaml(ctx.entry.source_dir, ctx, bare, settings, install), encoding="utf-8")
-        (app / "config.yaml").chmod(0o600)
+        # Made owner-only from the start (it holds the grant token and the person's keys);
+        # upstream reads it throughout the run, so it cannot be removed after loading.
+        conf = app / "config.yaml"
+        conf.unlink(missing_ok=True)
+        fd = os.open(conf, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as out:
+            out.write(config_yaml(ctx.entry.source_dir, ctx, bare, settings, install))
         python = install / "venv" / "bin" / "python"
         argv = [str(python), "-m", "haskap_videolingo_run", "--app", str(app),
                 "--kokoro-model", str(pinned_files.path_of(ctx.entry, install, kokoro.MODEL)),
