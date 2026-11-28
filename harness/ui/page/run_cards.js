@@ -530,7 +530,7 @@ function crFinishParts(v, f, ctx){
       } else lead.append(el('b', null, n + ' can’t be merged: it conflicts with ' + (p.base || 'its base') + '.'));
       const fix = rcButton('Fix it', 'primary small', b => { b.disabled = true; rcFinish(v, {action: 'fix'}, ctx).then(rcFollow); }, {part: 'rc-fix'});
       // Show me: the check's log, the review, or the pull request, on GitHub.
-      const show = rcButton('Show me', 'ghost small', () => window.open(url || '#', '_blank', 'noopener,noreferrer'), {part: 'rc-show-me', url: url || ''});
+      const show = rcButton('Show me', 'ghost small', () => window.nativeOpen(url || '#', '_blank', 'noopener,noreferrer'), {part: 'rc-show-me', url: url || ''});
       return [lead, row(fix, show), foot('“Fix it” runs a small round 2 and pushes to the same pull request.')];
     }
     case 'fixing': return [head('Fixing ' + n + ' in a new round.'), text('It pushes to the same pull request once you approve the fix.'),
