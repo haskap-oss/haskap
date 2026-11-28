@@ -106,3 +106,40 @@ def test_only_the_paid_path_asks_the_cap():
     assert "_day_cap" in inspect.getsource(proxy._Handler._admit)
     assert "_day_cap" not in inspect.getsource(proxy._Handler._admit_subscription)
     assert "key_spend_cap.add" in inspect.getsource(proxy._Handler._reconcile)
+
+
+# Requests admitted at once count against a step's limit before any is answered: a limit of one
+# admits one, the rest are refused unsent; an admission is given back when its request is
+# recorded (refused or answered) or released.
+def test_requests_admitted_at_once_cannot_pass_a_step_s_request_limit():
+    from harness.runtime.proxy import CallRecord, ProxyState
+
+    s = ProxyState({}, generations={})
+    _tok, gid = s.mint(role="entry", entry_id="x", adapter="openai", call_id="c1")
+    s.cap([gid], max_requests=1, what="this run's limit")
+    calls = [CallRecord(grant_id=gid, role="entry", builder_id=None, provider="openai",
+                        route="/v1/chat/completions", status=0) for _ in range(3)]
+    why = [s.cap_admit(gid, c) for c in calls]
+    assert why[0] == "" and all("not sent" in w for w in why[1:])
+    s.cap_release(calls[0])
+    assert s.cap_admit(gid, calls[1]) == ""
+    calls[1].status = 200
+    s.record(calls[1])
+    assert s.cap_admit(gid, calls[2]) != ""
+    assert s.requests_on([gid]) == 1
+
+
+# What admitted requests reserved counts against a step's dollar cap too.
+def test_the_dollars_admitted_requests_reserved_count_against_a_step_s_cap():
+    from harness.runtime.proxy import CallRecord, ProxyState
+
+    s = ProxyState({}, generations={})
+    _tok, gid = s.mint(role="entry", entry_id="x", adapter="openai", call_id="c1")
+    s.cap([gid], max_usd=1.0)
+    a = CallRecord(grant_id=gid, role="entry", builder_id=None, provider="openai",
+                   route="/v1/chat/completions", status=0)
+    b = CallRecord(grant_id=gid, role="entry", builder_id=None, provider="openai",
+                   route="/v1/chat/completions", status=0)
+    assert s.cap_admit(gid, a) == ""
+    a.reserved_usd = 1.5
+    assert "spending cap" in s.cap_admit(gid, b)

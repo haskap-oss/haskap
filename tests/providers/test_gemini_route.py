@@ -351,3 +351,30 @@ def test_video_it_makes_is_charged_at_its_video_rate():
              "candidatesTokensDetails": [{"modality": "VIDEO", "tokenCount": 57920}]}
     assert gemini.cost(price, "gemini-omni-1.2-flash", usage) == pytest.approx(0.6952, abs=1e-3)
     assert gemini.price_of("genie-4") is not None
+
+
+# What is not text counts by its size in an interaction's reservation (a token is never shorter
+# than a byte), so inline media cannot be reserved at a few hundred tokens.
+def test_an_interactions_inline_media_is_reserved_by_its_size():
+    plain = {"model": "gemini-3.8-flash-tts", "input": "Hi"}
+    image = {"model": "gemini-3.8-flash-tts", "input": [
+        {"type": "image", "mime_type": "image/png", "data": "A" * 20_000_000},
+        {"type": "text", "text": "Hi"}]}
+    assert gemini.made_bounds("interactions", plain)[1] < 100
+    assert gemini.made_bounds("interactions", image)[1] >= 20_000_000
+
+
+@pytest.mark.parametrize("extra", [{"previous_interaction_id": "int-0"},
+                                   {"tools": [{"type": "google_search"}]},
+                                   {"background": True}])
+def test_an_interaction_whose_cost_cannot_be_bounded_is_refused_unsent(tmp_path, monkeypatch,
+                                                                        extra):
+    up = _GeminiResources()
+    p, _led, token = _world(monkeypatch, tmp_path, up)
+    try:
+        code, out = _post(p.base_url, token, "/v1beta/interactions",
+                          {"model": "gemini-3.8-flash-tts", "input": "Hi", **extra})
+    finally:
+        p.stop()
+        up.close()
+    assert code == 403 and b"cannot be bounded" in out and up.seen == []

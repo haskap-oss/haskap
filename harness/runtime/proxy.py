@@ -698,6 +698,9 @@ class ProxyState:
         # What each paid search's grant is held at toward its step's cap (cap_join) until its
         # request is on record.
         self.search_holds: dict[str, float] = {}
+        # The requests admitted under a spending cap and not on record yet (cap_admit), by the
+        # admission's token: each is (its grant id, its CallRecord, whose reserved_usd is held).
+        self.inflight: dict[str, tuple[str, Any]] = {}
 
     # Gives the grants ``grant_ids`` the steering mailbox ``mailbox`` (None takes it away).
     def steer(self, grant_ids, mailbox) -> None:
@@ -735,18 +738,48 @@ class ProxyState:
 
     # Returns: Why a new request on ``grant`` would pass its step's spending cap ("" when it
     #   would not, or it has none): what its grants carried so far (requests refused unsent
-    #   are not counted) against the cap.
+    #   are not counted) and what is still on its way (cap_admit) against the cap.
     def cap_refusal(self, grant) -> str:
         gid = grant if isinstance(grant, str) else grant.grant_id
         with self._lock:
-            cap = self.caps.get(gid)
-            if cap is None:
-                return ""
-            sent = self._cap_sent(cap)
-            # (A paid search's own hold was admitted by cap_join already.)
-            holds = self._cap_holds(cap, gid)
-        n = len(sent)
-        usd = sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent) + holds
+            return self._cap_check(gid)
+
+    # Admits a request on ``grant`` to its step's spending cap, the check and the count made
+    # together under the lock, so requests sent at once cannot pass it together: the request
+    # counts (and holds its call's reserved_usd) until it is recorded (record) or released
+    # (cap_release).
+    # Returns: Why it would pass the cap ("" when it was admitted; a grant with no cap is not
+    #   counted).
+    def cap_admit(self, grant, call) -> str:
+        gid = grant if isinstance(grant, str) else grant.grant_id
+        with self._lock:
+            why = self._cap_check(gid)
+            if why or gid not in self.caps:
+                return why
+            token = secrets.token_hex(8)
+            self.inflight[token] = (gid, call)
+            call._admit = token
+        return ""
+
+    # Takes the admission of ``call`` (cap_admit) back, when it is still held. Never raises.
+    def cap_release(self, call) -> None:
+        token = getattr(call, "_admit", None)
+        if token:
+            with self._lock:
+                self.inflight.pop(token, None)
+
+    # Returns: Why a new request on grant ``gid`` would pass its cap, or "". The lock is held.
+    def _cap_check(self, gid: str) -> str:
+        cap = self.caps.get(gid)
+        if cap is None:
+            return ""
+        sent = self._cap_sent(cap)
+        # (A paid search's own hold was admitted by cap_join already.)
+        holds = self._cap_holds(cap, gid)
+        flying = [c for g, c in self.inflight.values() if g in cap["grants"]]
+        n = len(sent) + len(flying)
+        usd = (sum(c.calculated_usd or c.reserved_usd or 0.0 for c in sent) + holds
+               + sum(c.reserved_usd or 0.0 for c in flying))
         if cap["max_requests"] is not None and n >= cap["max_requests"]:
             return (f"{cap['what']} of {cap['max_requests']} model requests is "
                     "reached; not sent" + (f". {cap['where']}" if cap["where"] else ""))
@@ -1118,6 +1151,8 @@ class ProxyState:
             call.elapsed_ms = max(0, int((time.monotonic() - t0) * 1000))
         with self._lock:
             self.calls.append(call)
+            # Counted as sent from here (cap_admit).
+            self.inflight.pop(getattr(call, "_admit", None) or "", None)
             if self.log_path is None:
                 return
             try:
@@ -1735,6 +1770,23 @@ class _Handler(BaseHTTPRequestHandler):
             got[0].delivered(got[1], via="proxy", request_id=call.request_id,
                              grant_id=grant.grant_id)
 
+    # Admits ``call`` to its grant's spending cap (ProxyState.cap_admit); the admission is taken
+    # back when the handler ends (_cap_release) if no record settled it.
+    # Returns: Why it would pass the cap, or "".
+    def _cap_admit(self, grant, call) -> str:
+        why = self.state.cap_admit(grant, call)
+        if not why and getattr(call, "_admit", None):
+            if not hasattr(self, "_admitted"):
+                self._admitted = []
+            self._admitted.append(call)
+        return why
+
+    # Takes back every admission this request made that no record settled. Never raises.
+    def _cap_release(self) -> None:
+        for call in getattr(self, "_admitted", ()):
+            self.state.cap_release(call)
+        self._admitted = []
+
     def _reject(self, status: int, reason: str, call: CallRecord) -> None:
         got = getattr(self, "_steer", None)
         if got and got[1]:
@@ -1942,6 +1994,12 @@ class _Handler(BaseHTTPRequestHandler):
         return True
 
     def do_DELETE(self) -> None:
+        try:
+            self._delete()
+        finally:
+            self._cap_release()
+
+    def _delete(self) -> None:
         if not self._gemini_read():
             payload = b'{"error": {"message": "not found"}}'
             with contextlib.suppress(OSError):
@@ -1952,6 +2010,12 @@ class _Handler(BaseHTTPRequestHandler):
                 self.wfile.write(payload)
 
     def do_GET(self) -> None:
+        try:
+            self._get()
+        finally:
+            self._cap_release()
+
+    def _get(self) -> None:
         from harness.entries import search_service
         from harness.runtime import realtime as realtime_mod
 
@@ -2032,7 +2096,7 @@ class _Handler(BaseHTTPRequestHandler):
             return self._reject(403, "OpenAI's Realtime API is reached on an OpenAI grant (a "
                                      "tool route to OpenAI, or its intercepted address); not "
                                      "sent", call)
-        refusal = self.state.refusal_of(grant) or self.state.cap_refusal(grant)
+        refusal = self.state.refusal_of(grant) or self._cap_admit(grant, call)
         if refusal:
             return self._reject(403, refusal, call)
         try:
@@ -2356,6 +2420,7 @@ class _Handler(BaseHTTPRequestHandler):
                 # Ended before it was sent or refused: its notes wait for the next request.
                 with contextlib.suppress(Exception):
                     got[0].give_back(got[1])
+            self._cap_release()
             self.state.busy(False)
 
     # Handles one model request end to end.
@@ -2499,7 +2564,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if not refusal:
             # Its step's spending cap (a run's modifier), reached: refused unsent.
-            refusal = self.state.cap_refusal(grant)
+            refusal = self._cap_admit(grant, call)
             if refusal:
                 return self._reject(400, refusal, call)
         if refusal:
@@ -2842,7 +2907,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
-        refusal = self.state.cap_refusal(grant)
+        refusal = self._cap_admit(grant, call)
         if refusal:
             return self._reject(400, refusal, call)
         if not grant.images:
@@ -2985,7 +3050,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
-        refusal = self.state.cap_refusal(grant)
+        refusal = self._cap_admit(grant, call)
         if refusal:
             return self._reject(400, refusal, call)
         if not grant.embeddings:
@@ -3034,7 +3099,7 @@ class _Handler(BaseHTTPRequestHandler):
         refusal = request_limit.take_one(call.request_id, note=grant.note)
         if refusal:
             return self._reject(400, refusal, call)
-        refusal = key_spend_cap.refusal(worst)
+        held, refusal = key_spend_cap.hold(worst)
         reserved = None
         ledger = self.state.ledger
         if not refusal and ledger is not None:
@@ -3049,6 +3114,7 @@ class _Handler(BaseHTTPRequestHandler):
             "refused": refusal})
         call.reserved_usd = round(reserved, 9) if reserved is not None else None
         if refusal:
+            key_spend_cap.settle(held, 0.0)
             request_limit.untake(call.request_id)
             if ledger is not None:
                 ledger.refuse(grant.call_id, refusal)
@@ -3059,6 +3125,7 @@ class _Handler(BaseHTTPRequestHandler):
                 emb.PAYER, self.state.upstream_key(emb.PAYER) or "", raw, stream=False,
                 auth=grant.auth)
         except (switchgate.Refused, switchgate.Unknown) as exc:
+            key_spend_cap.settle(held, 0.0)
             request_limit.untake(call.request_id)
             if ledger is not None:
                 ledger.request_done(grant.call_id, call.request_id, 0.0)
@@ -3067,7 +3134,7 @@ class _Handler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
             if ledger is not None:
                 ledger.request_done(grant.call_id, call.request_id, None)
-            key_spend_cap.add(worst)
+            key_spend_cap.settle(held, worst)
             return self._reject(502, f"upstream unreachable: {exc}", call)
         finally:
             self.path = saved
@@ -3091,7 +3158,7 @@ class _Handler(BaseHTTPRequestHandler):
         call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
         if ledger is not None:
             ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
-        key_spend_cap.add(spent)
+        key_spend_cap.settle(held, spent)
         self.state.record(call)
         self.send_response(status)
         self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
@@ -3118,7 +3185,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
-        refusal = self.state.cap_refusal(grant)
+        refusal = self._cap_admit(grant, call)
         if refusal:
             return self._reject(400, refusal, call)
         if not grant.speech:
@@ -3240,7 +3307,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
-        refusal = self.state.cap_refusal(grant)
+        refusal = self._cap_admit(grant, call)
         if refusal:
             return self._reject(400, refusal, call)
         if not grant.transcription:
@@ -3275,7 +3342,7 @@ class _Handler(BaseHTTPRequestHandler):
         refusal = request_limit.take_one(call.request_id, note=grant.note)
         if refusal:
             return self._reject(400, refusal, call)
-        refusal = key_spend_cap.refusal(worst)
+        held, refusal = key_spend_cap.hold(worst)
         reserved = None
         ledger = self.state.ledger
         if not refusal and ledger is not None:
@@ -3290,6 +3357,7 @@ class _Handler(BaseHTTPRequestHandler):
             "refused": refusal})
         call.reserved_usd = round(reserved, 9) if reserved is not None else None
         if refusal:
+            key_spend_cap.settle(held, 0.0)
             request_limit.untake(call.request_id)
             if ledger is not None:
                 ledger.refuse(grant.call_id, refusal)
@@ -3300,6 +3368,7 @@ class _Handler(BaseHTTPRequestHandler):
                 tr.PAYER, self.state.upstream_key(tr.PAYER) or "", raw, stream=False,
                 auth=grant.auth)
         except (switchgate.Refused, switchgate.Unknown) as exc:
+            key_spend_cap.settle(held, 0.0)
             request_limit.untake(call.request_id)
             if ledger is not None:
                 ledger.request_done(grant.call_id, call.request_id, 0.0)
@@ -3308,7 +3377,7 @@ class _Handler(BaseHTTPRequestHandler):
         except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
             if ledger is not None:
                 ledger.request_done(grant.call_id, call.request_id, None)
-            key_spend_cap.add(worst)
+            key_spend_cap.settle(held, worst)
             return self._reject(502, f"upstream unreachable: {exc}", call)
         finally:
             self.path = saved
@@ -3333,7 +3402,7 @@ class _Handler(BaseHTTPRequestHandler):
         call.exceeded = bool(reserved is not None and spent > reserved + 1e-9)
         if ledger is not None:
             ledger.request_done(grant.call_id, call.request_id, spent, grant.role, call.model)
-        key_spend_cap.add(spent)
+        key_spend_cap.settle(held, spent)
         self.state.record(call)
         self.send_response(status)
         self.send_header("Content-Type", (headers.get("Content-Type") if headers is not None
@@ -3363,7 +3432,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
-        refusal = self.state.cap_refusal(grant)
+        refusal = self._cap_admit(grant, call)
         if refusal:
             return self._reject(400, refusal, call)
         a = providers.adapter(provider)
@@ -3473,7 +3542,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
-        refusal = self.state.cap_refusal(grant)
+        refusal = self._cap_admit(grant, call)
         if refusal:
             return self._reject(400, refusal, call)
         if not grant.gemini and grant.adapter != ct.PAYER:
@@ -3626,7 +3695,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
-        refusal = self.state.cap_refusal(grant)
+        refusal = self._cap_admit(grant, call)
         if refusal:
             return self._reject(400, refusal, call)
         refusal = self._picture_payer_refusal(grant, "openrouter")
@@ -3793,7 +3862,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = self._wait_while_held(grant)
         if refusal:
             return self._reject(403, refusal, call)
-        refusal = self.state.cap_refusal(grant)
+        refusal = self._cap_admit(grant, call)
         if refusal:
             return self._reject(400, refusal, call)
         if not (grant.gemini or grant.adapter == gm.PAYER):
@@ -3976,7 +4045,7 @@ class _Handler(BaseHTTPRequestHandler):
         if refusal:
             return self._reject(403, refusal, call)
         if method == "POST" and not ident and not cancel:
-            refusal = self.state.cap_refusal(grant)
+            refusal = self._cap_admit(grant, call)
             if refusal:
                 return self._reject(400, refusal, call)
         if not (grant.gemini or grant.adapter == gm.PAYER):
@@ -3999,6 +4068,7 @@ class _Handler(BaseHTTPRequestHandler):
         raw = self.rfile.read(length) if length else b""
         makes = method == "POST" and not ident and not cancel
         reserved, rate_in, rate_out, ledger = None, 0.0, 0.0, self.state.ledger
+        held = None
         if makes:
             try:
                 doc = json.loads(raw or b"{}")
@@ -4007,6 +4077,8 @@ class _Handler(BaseHTTPRequestHandler):
                 if doc.get("stream") is True:
                     raise gm.GeminiError("a streamed interaction is not offered yet")
                 model, chars, out_max = gm.made_bounds(kind, doc)
+            except gm.GeminiUnbounded as exc:
+                return self._reject(403, str(exc), call)
             except (ValueError, gm.GeminiError) as exc:
                 return self._reject(400, f"the request could not be read: {exc}", call)
             call.model = f"{gm.PAYER}/{model}"
@@ -4022,7 +4094,7 @@ class _Handler(BaseHTTPRequestHandler):
             refusal = request_limit.take_one(call.request_id, note=grant.note)
             if refusal:
                 return self._reject(400, refusal, call)
-            refusal = key_spend_cap.refusal(worst)
+            held, refusal = key_spend_cap.hold(worst)
             if not refusal and ledger is not None:
                 _limit, reserved, refusal, _w = ledger.reserve_request(
                     call_id=grant.call_id, request_id=call.request_id,
@@ -4030,6 +4102,7 @@ class _Handler(BaseHTTPRequestHandler):
                     requested=out_max, minimum=1)
             call.reserved_usd = round(reserved, 6) if reserved is not None else None
             if refusal:
+                key_spend_cap.settle(held, 0.0)
                 request_limit.untake(call.request_id)
                 if ledger is not None:
                     ledger.refuse(grant.call_id, refusal)
@@ -4046,6 +4119,9 @@ class _Handler(BaseHTTPRequestHandler):
         except (switchgate.Refused, switchgate.Unknown, urllib.error.URLError, OSError,
                 http.client.HTTPException) as exc:
             if makes:
+                # (What may have been sent is charged at its worst.)
+                key_spend_cap.settle(held, 0.0 if isinstance(
+                    exc, (switchgate.Refused, switchgate.Unknown)) else worst)
                 request_limit.untake(call.request_id)
                 if ledger is not None:
                     ledger.request_done(grant.call_id, call.request_id, 0.0)
@@ -4068,7 +4144,7 @@ class _Handler(BaseHTTPRequestHandler):
             if ledger is not None:
                 ledger.request_done(grant.call_id, call.request_id, spent, grant.role,
                                     call.model)
-            key_spend_cap.add(spent)
+            key_spend_cap.settle(held, spent)
         self.state.record(call)
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
