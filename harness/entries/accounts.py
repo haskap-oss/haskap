@@ -1272,8 +1272,10 @@ def status(ids=None) -> list[dict]:
             # Who may use it, as saved (a plain setting, never a secret).
             "who": [w.strip() for f in allows for w in str(mine.get(f.env) or "").split(",")
                     if w.strip()],
-            # Signed in with OAuth (Sign in on its Setup), not a pasted token.
+            # Signed in with OAuth (Sign in on its Setup), not a pasted token, and when its last
+            # sign-in ended (0 for none: harness.entries.mcp_oauth).
             "oauth": a.oauth is not None,
+            "signed_in_at": _float(mine.get("_oauth_signed_in")) if a.oauth is not None else 0,
             "fields": [{"env": f.env, "label": f.label, "secret": f.secret, "file": f.file,
                         "required": f.required, "allows": f.allows, "set": bool(mine.get(f.env)),
                         "masked": (_masked(mine[f.env]) if f.secret else mine[f.env])
@@ -1281,6 +1283,14 @@ def status(ids=None) -> list[dict]:
                        if a.oauth is None or f.env != a.oauth.token_env],
             "entries": users.get(a.id, [])})
     return out
+
+
+# Returns: ``v`` as a number (0.0 for none or one that is not).
+def _float(v) -> float:
+    try:
+        return float(v or 0)
+    except (TypeError, ValueError):
+        return 0.0
 
 
 # Returns: {account id: [names of the listed entries that declare it]}.

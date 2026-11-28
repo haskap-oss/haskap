@@ -194,10 +194,10 @@ def test_the_default_is_whole_on_a_phone(journey, tmp_path, every, words):
         got = page.js(f"""const s = document.querySelector('#{f}'), c = s.cloneNode(true);
             c.style.maxWidth = 'none'; c.style.position = 'absolute'; c.style.visibility = 'hidden'; s.parentNode.append(c); c.value = 'follow';
             const want = c.offsetWidth; c.remove();
-            const st = document.querySelector('#{f}-status'), box = s.closest('dd').getBoundingClientRect();
+            const st = document.querySelector('#{f}-status'), box = s.closest('[data-part=catalog-request-limit]').getBoundingClientRect();
             const before = [s.getBoundingClientRect().left, s.getBoundingClientRect().top, box.height];
             st.textContent = 'Saved.';
-            const after = [s.getBoundingClientRect().left, s.getBoundingClientRect().top, s.closest('dd').getBoundingClientRect().height];
+            const after = [s.getBoundingClientRect().left, s.getBoundingClientRect().top, s.closest('[data-part=catalog-request-limit]').getBoundingClientRect().height];
             const line = Math.abs((st.getBoundingClientRect().top + st.getBoundingClientRect().bottom) / 2 - (s.getBoundingClientRect().top + s.getBoundingClientRect().bottom) / 2);
             return {{want, has: s.offsetWidth, before, after, line}}""")
         assert got["has"] >= got["want"], got

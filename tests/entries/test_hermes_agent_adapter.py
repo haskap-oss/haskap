@@ -1199,6 +1199,11 @@ def test_its_python_extras_come_only_from_its_lock_each_wheel_checked(tmp_path):
     assert tool.read_text().startswith("#!/x/python\n") and os.access(tool, os.X_OK)
     listed = extras.listing(home, lock)
     assert listed["available"] == ["bad-build", "source-only", "tampered", "voice"]
+    # Each by what it adds, grouped for Setup (one it does not describe under Other by its name).
+    assert [(x["group"], x["name"]) for x in listed["about"]] == [
+        ("Voice and speech", "voice"), ("Other", "bad-build"), ("Other", "source-only"),
+        ("Other", "tampered")]
+    assert listed["about"][0]["adds"].startswith("Talking to it out loud") and listed["for_account"] == {}
     assert [r["name"] for r in listed["installed"]] == ["alpha", "beta"]
     assert all(len(r["sha256"]) == 64 for r in listed["installed"])
     # Again: nothing to do.
@@ -1874,3 +1879,20 @@ def test_the_extras_listing_says_so_when_it_cannot_work_out_the_extras(tmp_path,
     monkeypatch.setattr(extras, "load_lock", boom)
     out = extras.listing(tmp_path, lock)
     assert "bad lock" in out["problem"] and out["available"] == []
+
+
+# Every Python extra its pinned uv.lock declares is described for Setup (what it adds, under one
+# of its groups), and each account an extra serves names one it declares.
+def test_every_extra_it_declares_says_what_it_adds():
+    from adapters.hermes_agent_adapter import extras
+
+    lock = registry.get("hermes-agent").source_dir / "uv.lock"
+    if not lock.is_file():
+        pytest.skip("Hermes Agent's source is not fetched here")
+    declared = extras.declared(extras.load_lock(lock))
+    assert declared and not [x for x in declared if x not in extras.ABOUT], declared
+    assert all(g in extras.GROUPS for g, _ in extras.ABOUT.values())
+    assert set(extras.FOR_ACCOUNT.values()) <= set(declared)
+    m = registry.get("hermes-agent").manifest
+    assert set(extras.FOR_ACCOUNT) <= set(m.accounts)
+

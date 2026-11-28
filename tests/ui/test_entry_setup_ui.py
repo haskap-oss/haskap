@@ -1,12 +1,14 @@
 # tests/ui/test_entry_setup_ui.py
 # Purpose: Checks in a real Chrome an installed catalog entry's Setup and where its pieces show
-#   (page/entry_setup.js): an entry that is not installed shows its facts, Risk and Install and no
-#   Setup, and Settings has no Installed entries row; once installed, its pop-up has Setup with its
+#   (page/entry_setup.js): an entry that is not installed shows its facts, Risk and Install and
+#   the part of its Setup that can be said then (its requests per run, who pays, Storage), and
+#   Settings has no Installed entries row; once installed, its pop-up has Setup, in its one
+#   layout of five groups, with its
 #   accounts (Connect opens the Connect pop-up; a pasted stand-in token is saved, the row says
 #   Connected, the token never comes back to the page), its gateway (no Start: Haskap runs it on
 #   its own; with no bot it says what to connect), its scheduled jobs in words, what it keeps (a
-#   memory file opening rendered as Markdown), its Python extras (what was added, what was
-#   refused in plain words, an extra from its lock to add, never a run page), and no "Runs on";
+#   memory file opening rendered as Markdown), its Python extras (a row each by what it adds,
+#   grouped, what was added, what was refused in plain words, never a run page), and no "Runs on";
 #   Settings > System has the one Installed entries row linking to it; Settings > Memory shows
 #   what it keeps under its name below Haskap's own; and the Connect in place (entryAccountsInline) for
 #   an account a plan's entry can use but is not connected opens the same Connect pop-up and goes
@@ -36,6 +38,15 @@ pytestmark = [pytest.mark.browser,
 TOKEN = "stand-in-telegram-token-7777"
 POP = ("await until(() => document.querySelector('[data-part=entry-workflow-sheet]"
        " [data-part=catalog-credit] dd'), 15000);")
+
+
+# What this computer can give (a display, a container daemon) is a stand-in: Hermes needs
+# nothing before it can run, on any computer these tests run on.
+@pytest.fixture(autouse=True)
+def _gives_all(monkeypatch):
+    from harness.ui import entries_routes
+
+    monkeypatch.setattr(entries_routes, "_need_blocks", lambda need: "")
 
 
 def _installed(monkeypatch, tmp_path):
@@ -70,7 +81,7 @@ def _installed(monkeypatch, tmp_path):
          "own uv.lock", "where": "run", "when": "2026-11-20T10:00:00Z"}]))
 
 
-def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_path, monkeypatch):
+def test_an_uninstalled_entry_shows_what_it_can_and_settings_no_row(journey, tmp_path, monkeypatch):
     monkeypatch.setattr(setup, "_installed", lambda e: False)
     real = install_queue.state_of
     monkeypatch.setattr(install_queue, "state_of", lambda e: {**real(e), "installed": False,
@@ -78,14 +89,21 @@ def test_an_uninstalled_entry_shows_no_setup_and_settings_no_row(journey, tmp_pa
     page = _page(journey, tmp_path)
     try:
         page.js("location.hash = '#catalog/hermes-agent'; return 1")
-        page.js(POP + " await new Promise(r => setTimeout(r, 800)); return 1")
+        page.js(POP + " await until(() => document.querySelector('[data-part=entry-setup]'), 15000); return 1")
         got = page.js("""const s = document.querySelector('[data-part=entry-workflow-sheet]');
-            return {setup: !!s.querySelector('[data-part=entry-setup]'),
+            const st = s.querySelector('[data-part=entry-setup]');
+            return {installed: st.dataset.installed,
+                    top: [...st.querySelectorAll(':scope > details > summary > h5')].map(h => h.textContent),
+                    limit: !!st.querySelector('[data-part=entry-setup-billing] [data-part=catalog-request-limit]'),
+                    accounts: st.querySelectorAll('[data-part=entry-account]').length,
                     facts: [...s.querySelectorAll('[data-part=catalog-credit] dt')].map(d => d.textContent),
                     text: s.innerText}""")
-        assert not got["setup"] and got["facts"] == ["Pinned version", "Licence", "Made by",
-                                                     "Risk", "Optional", "Requests per run",
-                                                     "Accounts"], got
+        # Before it is installed its Setup has what can be said then, in the same layout: its
+        # requests per run and who pays, and Storage; nothing to connect yet.
+        assert got["installed"] == "0" and got["top"] == ["Usage and billing", "Storage"], got
+        assert got["limit"] and got["accounts"] == 0, got
+        assert got["facts"] == ["Pinned version", "Licence", "Made by", "Risk", "Optional",
+                                "Accounts"], got
         # Its accounts are named before it is installed: its gateway's bots in the Optional row
         # (Setup has them once it is installed), the other optional ones on one quiet line.
         assert ("Messaging from your phone needs a Telegram bot, Discord bot, Slack app or one of "
@@ -121,7 +139,8 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         page.js("await until(() => document.querySelector('[data-part=entry-setup] [data-part=memory-entry]'), 15000); return 1")
         got = page.js("""const s = document.querySelector('[data-part=entry-setup]');
             return {accounts: [...s.querySelectorAll('[data-part=entry-account]')].map(r => [r.dataset.account, r.dataset.connected]),
-                    groups: [...s.querySelectorAll('[data-part=entry-setup-accounts] > summary > h5')].map(h => h.textContent),
+                    groups: [...s.querySelectorAll('[data-part=entry-setup-accounts] > summary > h6')].map(h => h.textContent),
+                    top: [...s.querySelectorAll(':scope > details > summary > h5')].map(h => h.textContent),
                     billed: [...s.querySelectorAll('[data-part=entry-account-billed]')].map(p => p.closest('[data-part=entry-account]').dataset.account),
                     services: [...s.querySelectorAll('[data-part=entry-service]')].map(r => r.dataset.service),
                     start: [...s.querySelectorAll('button')].filter(b => /^(Start|Open run)/.test(b.textContent)).length,
@@ -130,8 +149,11 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
                     runs: !!s.querySelector('[data-part=entry-setup-platforms]') || /Runs on/.test(s.innerText)}""")
         # Its 26 messaging platforms, then its 18 optional extras (its tools' services).
         assert ["telegram", "0"] in got["accounts"] and len(got["accounts"]) == 44, got
-        assert got["groups"] == ["For its messaging gateway: Telegram, Discord, Slack and 23 more",
-                                 "Optional extras: Nous Portal, fal.ai, ElevenLabs and 15 more"], got
+        # One layout: its groups in their order (none needed before it can run), its optional
+        # accounts in Optional features, its bots with its gateway in Runs by itself.
+        assert got["top"] == ["Optional features", "Runs by itself", "Usage and billing", "Storage"], got
+        assert got["groups"] == ["Optional extras: Nous Portal, fal.ai, ElevenLabs and 15 more",
+                                 "For its messaging gateway: Telegram, Discord, Slack and 23 more"], got
         assert got["billed"][:2] == ["nous-portal", "fal"] and "tavily" in got["billed"], got
         assert got["services"] == ["gateway"] and got["start"] == 0, got
         assert "Morning summary" in got["jobs"] and "every day at 08:00" in got["jobs"], got
@@ -139,20 +161,21 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         assert got["kept"].startswith("Hermes Agent · 1 memory file, 1 scheduled job"), got
         # Where it runs is not listed (adapters are to make entries work everywhere).
         assert got["runs"] is False, got
-        # Its Python extras: what was added (with its sha256), what was refused and why, and an
-        # extra from its lock to add (a refusal said in place).
+        # Its Python extras: one row each by what it adds, grouped, with Add; what was added (with
+        # its sha256), what was refused and why (a refusal said in place, on its row).
         def refuse(e, req):
             raise ValueError(f"stand-in refusal of {req}")
 
         monkeypatch.setattr(setup, "add_extra", refuse)
-        got = page.js("""const x = document.querySelector('[data-part=entry-setup-extras]');
-            const pick = x.querySelector('[data-part=entry-extra-pick]');
-            pick.value = 'voice';
-            x.querySelector('[data-part=entry-extra-add]').click();
-            await until(() => /stand-in refusal/.test(x.querySelector('[data-part=entry-extra-msg]').textContent), 10000);
-            return {text: x.innerText, options: [...pick.options].map(o => o.value),
+        got = page.js("""const x = document.querySelector('[data-part=entry-setup-optional] [data-part=entry-setup-extras]');
+            const row = x.querySelector('[data-part=entry-extra-row][data-extra=voice]');
+            row.querySelector('[data-part=entry-extra-add]').click();
+            await until(() => /stand-in refusal/.test(row.querySelector('[data-part=entry-extra-msg]').textContent), 10000);
+            return {text: x.innerText, options: [...x.querySelectorAll('[data-part=entry-extra-row]')].map(r => r.dataset.extra),
+                    kinds: [...x.querySelectorAll('[data-part=entry-extra-kind]')].map(k => k.textContent),
+                    voice: row.querySelector('b').textContent,
                     refused: x.querySelector('[data-part=entry-extra-refused]').textContent,
-                    msg: x.querySelector('[data-part=entry-extra-msg]').textContent}""")
+                    msg: row.querySelector('[data-part=entry-extra-msg]').textContent}""")
         assert "Added: defusedxml (for wecom), pilk (for silk), voice (by its own installer)." in got["text"], got
         # The hashes behind a toggle, there when opened.
         hashes = page.js("""const d = document.querySelector('[data-part=entry-extras-hashes]'); d.open = true;
@@ -160,6 +183,7 @@ def test_an_installed_entry_shows_its_setup_and_connects_an_account(journey, tmp
         assert "defusedxml 0.7.1" in hashes and "pilk 0.2.4 · built from source" in hashes, hashes
         assert "Added by its own installer when a tool asked: voice" in hashes, hashes
         assert "voice" in got["options"] and "stt-whisper" in got["options"], got
+        assert "Voice and speech" in got["kinds"] and got["voice"].startswith("Talking to it out loud"), got
         assert got["refused"].startswith("Not added: left-pad-not-locked (asked for while it worked)."), got
         assert got["msg"] == "stand-in refusal of hermes-agent[voice]", got
         # Connect Telegram: its Connect pop-up, a stand-in token pasted and saved.
@@ -215,9 +239,14 @@ def test_every_setup_section_closes_with_its_chevron_and_no_activity_shows(journ
                     chevs: secs.map(c => getComputedStyle(c.firstElementChild, '::before').width),
                     extra: s.querySelectorAll('summary span[aria-hidden=true], summary svg').length,
                     text: s.innerText}""")
-        assert got["folds"] and "entry-setup-schedules" in got["parts"], got
+        assert got["folds"] and got["parts"] == ["entry-setup-optional", "entry-setup-own",
+                                                 "entry-setup-billing", "entry-setup-storage"], got
         assert set(got["chevs"]) == {"20px"} and got["extra"] == 0, got
-        assert "entry-setup-accounts" in got["parts"] and "entry-setup-home" in got["parts"], got
+        # The blocks in a group open and close too, one chevron each.
+        inner = page.js("""const s = document.querySelector('[data-part=entry-setup]');
+            const bs = ['entry-setup-schedules', 'entry-setup-accounts', 'entry-setup-home'].map(p => s.querySelector('details[data-part=' + p + ']'));
+            return {all: bs.every(Boolean), chevs: bs.filter(Boolean).map(b => getComputedStyle(b.firstElementChild, '::before').width)}""")
+        assert inner["all"] and set(inner["chevs"]) == {"20px"}, inner
         assert "Done here" not in got["text"] and "See its activity" not in got["text"], got
         # Closing one hides its rows; Setup drawn again (a job turned off) leaves it closed.
         got = page.js("""const acc = document.querySelector('[data-part=entry-setup-accounts][data-kind=service]');

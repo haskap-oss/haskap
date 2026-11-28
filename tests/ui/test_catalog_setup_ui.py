@@ -123,9 +123,10 @@ def test_cards_turn_install_off_without_listing_where_they_run(journey, tmp_path
                     page.shot(SHOTS / f"android-skills-workflow-{width}-{scheme}.png")
             _scheme(page, "light")
             page.size(1280, 900)
-        # REA's page: its own programs, what works without them and how to add them.
-        page.js("location.hash = '#catalog/rea'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=rea] [data-part=catalog-works-how]'), 15000); return 1")
-        text = page.js("return document.querySelector('[data-part=entry-workflow-sheet] [data-part=catalog-works-best]').textContent")
+        # REA's page: its own programs, what works without them and how to add them, one row of
+        # its Setup's Optional features.
+        page.js("location.hash = '#catalog/rea'; await until(() => document.querySelector('[data-part=entry-workflow-sheet][data-entry=rea] [data-part=entry-setup-optional] [data-part=entry-works-best][data-kind=tools] [data-part=entry-setup-takes]'), 15000); return 1")
+        text = page.js("return document.querySelector('[data-part=entry-workflow-sheet] [data-part=entry-works-best][data-kind=tools]').textContent")
         assert "Ghidra" in text and "JavaScript" in text and "package manager" in text, text
         for scheme in ("light", "dark"):
             _scheme(page, scheme)
