@@ -7,6 +7,8 @@
 #   * SMTP (465 TLS, 587/25 STARTTLS): AUTH PLAIN and AUTH LOGIN's password, then as it is;
 #   * IRC (6697 TLS, else plain): PASS, SASL PLAIN (AUTHENTICATE) and NickServ IDENTIFY, the
 #     whole session through;
+#   (each of these three given its password only once the server's certificate was checked for
+#   its name: over plain IMAP, SMTP or IRC the placeholder goes on as it is);
 #   * PostgreSQL: the jail's client is asked for its password in clear (over the TLS it chose,
 #     ended here) and must give the placeholder; the server is then authenticated with the real
 #     password by whatever it asks (SCRAM-SHA-256, MD5, clear), and the session goes on as it is;
@@ -15,10 +17,11 @@
 #   * MySQL / MariaDB: the jail's client authenticates here (mysql_native_password with a
 #     challenge of the gate's own, checked against the placeholder); the server with the real
 #     password by its own plugin (mysql_native_password; caching_sha2_password, its full
-#     authentication over TLS or with the server's RSA key), then as it is.
+#     authentication and mysql_clear_password only over TLS checked for the host: never with
+#     the server's RSA key, read where anyone between could give their own), then as it is.
 #   TLS the jail's client uses is ended with the run's certificate for the host; the server's
 #   is checked against this computer's authorities, except where the person's own setting says
-#   not to (PGSSLMODE require/prefer, as libpq does).
+#   not to (PGSSLMODE require/prefer, as libpq does) and for OMERO's Glacier2 (below).
 # Used by: harness.entries.intercept (KeyGate._one), tests/entries/test_machine_keys.py,
 #   tests/machines/test_real_vm.py.
 
@@ -113,6 +116,9 @@ def serve(gate, conn, head: bytes, host: str, port: int, protocol: str, swaps) -
             return
         conn.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
         w = _Wire(gate, conn, up, host, swaps)
+        # A mail or chat password goes only to a server whose certificate was checked for
+        # ``host`` (TLS first, or STARTTLS taken): never in clear, to whoever answers.
+        w.checked_only = protocol in ("imap", "smtp", "irc")
         tls_irc = protocol == "irc" and any(
             str(s.settings.get("IRC_USE_TLS", "")).strip().lower() in ("1", "true", "yes", "on")
             for s in swaps)
@@ -136,6 +142,9 @@ class _Wire:
         self.gate, self.cli, self.srv, self.host, self.swaps = gate, cli, srv, host, swaps
         self.used: list[tuple[str, str]] = []
         self._cbuf, self._sbuf = b"", b""
+        # Whether the server's TLS certificate was checked for ``host``; whether real() puts a
+        # password in only then.
+        self.verified, self.checked_only = False, False
 
     # -- plumbing
 
@@ -149,6 +158,7 @@ class _Wire:
             ctx.check_hostname = False
             ctx.verify_mode = ssl.CERT_NONE
         self.srv = ctx.wrap_socket(self.srv, server_hostname=self.host)
+        self.verified = verify
 
     def tls_both(self) -> None:
         self.tls_client()
@@ -196,6 +206,8 @@ class _Wire:
             self._sbuf = b""
 
     def real(self, text: str, how: str) -> str:
+        if self.checked_only and not self.verified:
+            return text
         for s in self.swaps:
             if s.placeholder in text:
                 text = text.replace(s.placeholder, s.value)
@@ -510,6 +522,11 @@ class _Wire:
         n = len(payload)
         sock.sendall(bytes([n & 255, n >> 8 & 255, n >> 16 & 255, seq & 255]) + payload)
 
+    # Answers the jail's client with an access-denied error saying ``why``; ends the connection.
+    def _my_err(self, seq: int, why: bytes) -> None:
+        self._my_send("c", seq, b"\xff" + struct.pack("<H", 1045) + b"#28000" + why)
+        raise EOFError
+
     def mysql(self) -> None:
         ssl_flag, compress, plugin_auth, secure = 0x800, 0x20, 0x80000, 0x8000
         seq, hs = self._my_packet("s")
@@ -574,10 +591,7 @@ class _Wire:
         swap = next((s for s in self.swaps if hmac.compare_digest(
             _native(s.placeholder, mine), auth)), None)
         if swap is None:
-            err = (b"\xff" + struct.pack("<H", 1045) + b"#28000"
-                   + b"Access denied for user '" + user + b"'")
-            self._my_send("c", cseq + 1, err)
-            raise EOFError
+            return self._my_err(cseq + 1, b"Access denied for user '" + user + b"'")
         real = swap.value
         # The server: TLS when the jail's client asked for it and the server takes it.
         sseq = seq + 1
@@ -586,7 +600,7 @@ class _Wire:
             caps_up |= ssl_flag
             self._my_send("s", sseq, resp[:32][:0] + struct.pack("<I", caps_up) + resp[4:32])
             sseq += 1
-            self.tls_server(verify=False)
+            self.tls_server()
         else:
             caps_up &= ~ssl_flag
         token = _scramble(server_plugin, real, server_salt)
@@ -610,6 +624,9 @@ class _Wire:
                 plugin, _, salt = pkt[1:].partition(b"\0")
                 plugin, salt = plugin.decode(), salt.rstrip(b"\0")
                 if plugin == "mysql_clear_password":
+                    if not self.verified:
+                        return self._my_err(cseq + 1, b"Haskap sends the password in clear "
+                                            b"only over TLS checked for the server's name")
                     out = real.encode() + b"\0"
                 else:
                     out = _scramble(plugin, real, salt)
@@ -618,12 +635,12 @@ class _Wire:
                 if pkt[1:2] == b"\x03":                    # fast authentication: OK follows
                     continue
                 if pkt[1:2] == b"\x04":                    # full authentication
-                    if isinstance(self.srv, ssl.SSLSocket):
-                        self._my_send("s", sseq + 1, real.encode() + b"\0")
-                    else:
-                        self._my_send("s", sseq + 1, b"\x02")
-                        sseq, keypkt = self._my_packet("s")
-                        self._my_send("s", sseq + 1, _rsa(keypkt[1:], real, salt))
+                    # (Not with the server's RSA key read without TLS checked: anyone between
+                    # could give their own.)
+                    if not self.verified:
+                        return self._my_err(cseq + 1, b"Haskap gives the server its full "
+                                            b"authentication only over TLS checked for its name")
+                    self._my_send("s", sseq + 1, real.encode() + b"\0")
                 else:
                     raise ValueError("unexpected caching_sha2_password step")
             else:
@@ -655,18 +672,6 @@ def _scramble(plugin: str, password: str, salt: bytes) -> bytes:
         p2 = hashlib.sha256(hashlib.sha256(p1).digest() + salt[:20]).digest()
         return bytes(a ^ b for a, b in zip(p1, p2, strict=True))
     return _native(password, salt)
-
-
-# Returns: caching_sha2_password's full authentication of ``password`` with the server's RSA key.
-def _rsa(pem: bytes, password: str, salt: bytes) -> bytes:
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import padding
-
-    key = serialization.load_pem_public_key(pem)
-    clear = password.encode() + b"\0"
-    mixed = bytes(c ^ salt[i % len(salt)] for i, c in enumerate(clear))
-    return key.encrypt(mixed, padding.OAEP(mgf=padding.MGF1(hashes.SHA1()),
-                                           algorithm=hashes.SHA1(), label=None))
 
 
 # SCRAM-SHA-256 (RFC 5802, 7677) as PostgreSQL's client, without channel binding.
