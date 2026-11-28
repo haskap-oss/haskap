@@ -192,6 +192,79 @@ def test_its_sets_are_laid_out_where_its_setup_downloads_them(godogen, tmp_path)
     assert env["GODOGEN_ASSETS"] == str(where.resolve())
 
 
+# The checkout is bound read-write into the jail and kept across runs: what a tool plants in it
+# (a link at the marker, at a pinned file, at a part's .venv, at a data link's folder, a hard
+# link) never sends the unjailed host's next prepare_checkout out of it; each planted link is
+# removed itself and the layout made again inside the checkout.
+def test_links_a_jail_plants_in_the_checkout_are_never_followed(godogen, tmp_path):
+    import os
+
+    e, _root, here = godogen
+    sets = e.manifest.install.optional_data
+    for name in ("blender", "make-it-animatable"):
+        ready = tmp_path / "store" / name
+        for f in sets[name].files:
+            p = ready / f.to
+            p.parent.mkdir(parents=True, exist_ok=True)
+            if f.unpack == "file":
+                p.write_text(f.to)
+            else:
+                p.mkdir()
+        here[name] = ready
+    where = packs.prepare_checkout(e)
+    home = tmp_path / "home"
+    (home / "deps").mkdir(parents=True)
+    victims = {n: home / n for n in (".bashrc", ".profile", "venv-file", "deps/blender")}
+    for n, p in victims.items():
+        p.write_text(f"the person's own {n}\n")
+    (home / "elsewhere").mkdir()
+    (home / "elsewhere" / ".gitkeep").write_text("keep\n")
+    # Inside the jail: links (and a hard link) planted for the host's next run.
+    (where / packs.CHECKOUT_MARK).unlink()
+    os.symlink(victims[".bashrc"], where / packs.CHECKOUT_MARK)
+    (where / "image" / "cli.py").unlink()
+    os.symlink(victims[".profile"], where / "image" / "cli.py")
+    (where / "bin" / "qwen-image").unlink()
+    os.link(victims["venv-file"], where / "bin" / "qwen-image")
+    (where / "image" / ".venv").rmdir()
+    os.symlink(home / "elsewhere", where / "image" / ".venv")
+    # A data link's folder replaced by a link to a folder of the person's.
+    os.unlink(where / "deps" / "blender")
+    (where / "deps").rmdir()
+    os.symlink(home, where / "deps")
+    import shutil
+
+    shutil.rmtree(where / "rig" / "Make-It-Animatable" / "data")
+    os.symlink(home / "elsewhere", where / "rig" / "Make-It-Animatable" / "data")
+    packs.prepare_checkout(e)
+    for n, p in victims.items():
+        assert not p.is_symlink() and p.read_text() == f"the person's own {n}\n", n
+    assert (home / "elsewhere" / ".gitkeep").read_text() == "keep\n"
+    assert sorted(x.name for x in (home / "elsewhere").iterdir()) == [".gitkeep"]
+    # The checkout is whole again, inside itself.
+    assert (where / packs.CHECKOUT_MARK).read_text().strip().endswith("godogen_assets")
+    assert not (where / packs.CHECKOUT_MARK).is_symlink()
+    assert (where / "image" / "cli.py").read_text() == "print('cli')\n"
+    assert (where / "bin" / "qwen-image").stat().st_nlink == 1
+    venv = where / "image" / ".venv"
+    assert venv.is_dir() and not venv.is_symlink() and not any(venv.iterdir())
+    assert not (where / "deps").is_symlink() and (where / "deps" / "blender").is_symlink()
+    data = where / "rig" / "Make-It-Animatable" / "data"
+    assert not data.is_symlink() and (data / ".gitkeep").is_symlink()
+    # The marker alone a link (the copy otherwise current): copied again, nothing written out.
+    (where / packs.CHECKOUT_MARK).unlink()
+    os.symlink(victims[".bashrc"], where / packs.CHECKOUT_MARK)
+    packs.prepare_checkout(e)
+    assert victims[".bashrc"].read_text() == "the person's own .bashrc\n"
+    # The hub's folder replaced by a link: removed itself, the cache made inside.
+    hub = where / "hf-hub"
+    shutil.rmtree(hub)
+    os.symlink(home / "elsewhere", hub)
+    packs.prepare_checkout(e)
+    assert hub.is_dir() and not hub.is_symlink()
+    assert (home / "elsewhere" / ".gitkeep").read_text() == "keep\n"
+
+
 def test_a_checkout_not_made_gives_nothing(godogen):
     e, _root, _here = godogen
     env = {"PATH": "/usr/bin"}
