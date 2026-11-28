@@ -763,6 +763,43 @@ def test_a_copilot_plugin_is_given_as_a_copy_through_haskap(tmp_path, monkeypatc
     assert not any("off@mkt" in s for s in said)
 
 
+# Nothing outside a plugin's folder is read or written through a link in it: a plugin whose
+# folder is reached through a link, or whose manifest names a hooks folder that is a link, is
+# not given, and what the link points to is left as it was (Haskap reads a plugin outside the
+# jail, so a link would otherwise reach the person's own files).
+def test_a_copilot_plugin_is_never_read_through_a_link(tmp_path, monkeypatch):
+    from adapters.copilot_cli_adapter import plugins
+
+    _store(monkeypatch, tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "own.json").write_text('{"hooks": {"sessionStart": []}, "mine": 1}')
+    ws = tmp_path / "ws"
+    market = ws / "market"
+    (market / ".github" / "plugin").mkdir(parents=True)
+    (market / "plugins" / "hooked").mkdir(parents=True)
+    (market / "plugins" / "hooked" / "plugin.json").write_text(json.dumps(
+        {"name": "hooked", "hooks": "hooks"}))
+    (market / "plugins" / "hooked" / "hooks").symlink_to(outside)
+    (market / "plugins" / "linked").symlink_to(outside)
+    (market / "via").symlink_to(market / "plugins")
+    (market / ".github" / "plugin" / "marketplace.json").write_text(json.dumps({
+        "name": "local", "plugins": [{"name": "hooked", "source": "./plugins/hooked"},
+                                     {"name": "linked", "source": "./plugins/linked"},
+                                     {"name": "via", "source": "./via/hooked"}]}))
+    (ws / ".github" / "copilot").mkdir(parents=True)
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "enabledPlugins": {"hooked@local": True, "linked@local": True, "via@local": True},
+        "extraKnownMarketplaces": {"local": {"source": {"source": "directory",
+                                                        "path": "market"}}}}))
+    dirs, said = plugins.give(ws, tmp_path / "scratch", Path("/sh"), Path("/srv"), "/r",
+                              "COPILOT_PROVIDER_API_KEY")
+    assert dirs == []
+    assert all(any(f"{n}@local" in s and "link" in s for s in said)
+               for n in ("hooked", "linked", "via")), said
+    assert json.loads((outside / "own.json").read_text())["mine"] == 1
+
+
 def _plugin_steps(body):
     tools = [t.get("function", {}).get("name") for t in body.get("tools") or []]
     if not tools:

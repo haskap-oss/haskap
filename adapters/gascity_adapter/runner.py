@@ -691,6 +691,9 @@ class _Runner:
                           hidden=(*hosted.hidden, *kimi_path),
                           sealed=(*hosted.sealed, hosted.bin_dir, tool_bin, *tool_ro,
                                   city_settings, *extra),
+                          # A hosted Copilot CLI's sealed session homes and plugin copies,
+                          # written by Haskap (host_agents.offered_skills).
+                          offered_skills=host_agents.offered_skills((hosted,)),
                           # The most requests the whole city may make, counted by Haskap: its
                           # own program stops it sooner, at its bound for the beads filed.
                           meter_bound=max(least, per_bead * MAX_BEADS),

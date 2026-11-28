@@ -394,7 +394,9 @@ class Hosted:
     # "risk_socket", "own", "grant", "trust", "log", "workspace", "pylib", and OpenCode's
     # "opencode" (its plugins' preload and packages' install), pi's "pi" (its packages'
     # install), Gas City's terminals' "copies" (a covered folder's configuration read from
-    # Haskap's copy)}), or None.
+    # Haskap's copy), GitHub Copilot CLI's "seal", "sealed_copies" and "plugins" (its sessions'
+    # homes and plugin copies written by Haskap where the jail sees them read-only, from the
+    # marketplaces fetched before the run: _copilot_session_extra)}), or None.
     project_session: dict | None = None
     # What of an orchestrator's own settings (``settings``, ``permissions``) was not given, each
     # said, for the person.
@@ -962,6 +964,58 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
     return hosted
 
 
+# The folder of an orchestrator's scratch Haskap writes its sealed copies into (the
+# orchestrator's LaunchPlan.offered_skills: each call's checked skills, harness.entries.
+# rendered_skills; a hosted Copilot CLI session's home and plugins, copilot_sessions).
+OFFERED_SKILLS = "offered-skills"
+# Where an orchestrator's scratch holds the Copilot CLI marketplaces Haskap fetched for its run.
+COPILOT_MARKETS = "copilot-marketplaces"
+
+
+# Returns: What Haskap's session-start step is told for a hosted GitHub Copilot CLI whose task
+#   trusts its sessions' folders, beside the rest of session_spec's: "seal", the socket of
+#   Haskap's sealing service in the jail (each session's own home and plugin copies written
+#   outside the jail where the jail sees them read-only: harness.entries.copilot_sessions),
+#   "sealed_copies", the folder they are written into (added to ``sealed``: the orchestrator's
+#   adapter gives it as its LaunchPlan.offered_skills, offered_skills below), and "plugins":
+#   the marketplaces and plugin repositories the working copy's settings name, each pinned and
+#   fetched now, outside the jail (its jail reaches none: copilot plugins.prefetch), a copy of
+#   each tree in ``scratch``, sealed, with why each plugin that cannot be is not.
+def _copilot_session_extra(ctx, scratch: Path, sealed: list) -> dict:
+    import hashlib
+    import shutil
+
+    from adapters.copilot_cli_adapter import plugins
+    from harness.entries import rendered_skills
+
+    offered = ctx.scratch / OFFERED_SKILLS
+    offered.mkdir(parents=True, exist_ok=True)
+    sealed.append(offered)
+    trees, why = plugins.prefetch(Path(ctx.workspace))
+    markets = scratch / COPILOT_MARKETS
+    shutil.rmtree(markets, ignore_errors=True)
+    copies: dict[str, str] = {}
+    for key, tree in sorted(trees.items()):
+        copy = markets / hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
+        if not copy.exists():
+            shutil.copytree(tree, copy, symlinks=True)
+        copies[key] = str(copy)
+    if copies:
+        sealed.append(markets)
+    return {"seal": rendered_skills.SOCKET_INSIDE, "sealed_copies": str(offered),
+            "plugins": {"trees": copies, "why": why, "schemes": list(plugins.SCHEMES)}}
+
+
+# Returns: The folder an orchestrator's LaunchPlan gives as its offered_skills for its hosted
+#   agents ``hosts`` (a hosted Copilot CLI's sealed copies: _copilot_session_extra), or
+#   ``own`` (its own folder of checked skills) when it has one; None for none.
+def offered_skills(hosts, own: Path | None = None) -> Path | None:
+    if own is not None:
+        return own
+    return next((Path(h.project_session["sealed_copies"]) for h in hosts
+                 if h.project_session and h.project_session.get("sealed_copies")), None)
+
+
 # Returns: The JSON object at ``path``, or {}.
 def _json_object(path: Path) -> dict:
     try:
@@ -1016,6 +1070,8 @@ def session_spec(ctx, host: str, flags: tuple[str, ...], env: dict, bin_dir: Pat
         if at > 0 and flags[at].startswith("@"):
             own = sorted(_json_object(Path(flags[at][1:])).get("mcpServers") or {})
         trust = agent_project.task_flag(ctx, "copilot", copilot.TRUST)
+        if trust:
+            extra.update(_copilot_session_extra(ctx, scratch, sealed))
     elif host == "pi":
         from adapters.pi_adapter import runner as pi
 

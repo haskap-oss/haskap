@@ -18,7 +18,13 @@
 #     refuses it;
 #   * GitHub Copilot CLI: with the task's `copilot: --trust-folder` line (SPEC's "trust"), the
 #     folder's own MCP servers by --additional-mcp-config, each through Haskap's checked server
-#     (Copilot CLI itself trusting no folder); without it, none, as its headless run;
+#     (Copilot CLI itself trusting no folder); its hooks and how-it-works repository settings
+#     in a Copilot home of the session's own, and a copy of each plugin its settings turn on
+#     (from a marketplace Haskap fetched and pinned before the orchestrator started, or one in
+#     the folder) by --plugin-dir, its hooks and servers through Haskap's checked shell and
+#     server: both written by Haskap outside the jail where the jail sees them read-only (the
+#     spec's "seal": harness.entries.copilot_sessions), so no other session's agent can change
+#     them before Copilot CLI reads them; without it, none, as its headless run;
 #   * pi: with the task's `pi: --approve` line, the folder's skills (--skill), prompt templates
 #     (--prompt-template), SYSTEM.md / APPEND_SYSTEM.md (--system-prompt,
 #     --append-system-prompt), extensions (-e, each checked as it loads by Haskap's preload
@@ -54,7 +60,8 @@
 #   it then becomes COMMAND, exec), or project_session.py SPEC --opencode [ARGS...] (prints
 #   OpenCode's configuration for the folder an OpenCode given ARGS works in: a folder named to
 #   its terminal, else the current folder). SPEC is JSON: {"host", "server", "shell", "risk_socket", "own", "grant",
-#   "trust", "log", "workspace", "pylib", "opencode", "pi", "copies"}.
+#   "trust", "log", "workspace", "pylib", "opencode", "pi", "copies", and Copilot CLI's "seal",
+#   "sealed_copies", "plugins"}.
 # Used by: the wrappers adapters/_shared/host_agents.wrapper_text writes, inside the
 #   orchestrator's jail. Standard library only, and what is beside it.
 
@@ -170,8 +177,9 @@ def copilot(spec: dict, folder: Path, command: list[str]):
     lsp = project_config.copilot_lsp(folder)
     off = [project_config.COPILOT_LSP_OFF] if lsp else []
     lsp_said = [(f"its {project_config.COPILOT_LSP} (Copilot CLI reads it over any language "
-                 "server of Haskap's, trusted or not, and starts it outside Haskap's check: its "
-                 "lsp tool is off)")] if lsp else []
+                 "server of Haskap's, trusted or not, and starts it outside Haskap's check: in "
+                 "an orchestrator's jail no file can be bound over it, and the pinned Copilot "
+                 "CLI reads it at that path alone; its lsp tool is off)")] if lsp else []
     if not spec.get("trust"):
         said = [f"its MCP servers ({present[0]}: as without Haskap, a headless run starts them "
                 "only in a folder it trusts; a task line `copilot: --trust-folder` trusts it)"
@@ -183,20 +191,16 @@ def copilot(spec: dict, folder: Path, command: list[str]):
     given = [f"MCP server {n}" for n in servers]
     shared = os.environ.get("COPILOT_HOME") or ""
     prompt = any(a in ("-p", "--prompt") or a.startswith("--prompt=") for a in command)
+    dirs: list[str] = []
     if shared and spec.get("shell") and prompt:
-        # (Its hooks and repository settings in a Copilot home of the session's own, beside the
-        # orchestrator's shared one: copilot_session_home.)
-        home, g, s = project_config.copilot_session_home(
-            shared, folder, spec["shell"], Path(shared).parent / "sessions")
-        os.environ["COPILOT_HOME"] = str(home)
-        given += g
-        said += s
+        # (Its hooks and repository settings in a Copilot home of the session's own, and its
+        # plugins as copies of the session's own, each written by Haskap outside the jail where
+        # the jail sees it read-only: _copilot_sealed.)
         loaded = (project_config.COPILOT_LSP, Path(".github") / "hooks",
                   Path(".claude") / "settings.json", Path(".claude") / "settings.local.json")
-        said += [f"its {rel}'s plugins (in an orchestrator's session Haskap does not fetch a "
-                 "marketplace: the orchestrator's jail reaches none)"
-                 for rel in project_config.COPILOT_REPO_SETTINGS
-                 if _names_plugins(folder / rel)]
+        g, s, dirs = _copilot_sealed(spec, folder, shared)
+        given += g
+        said += s
     else:
         loaded = (project_config.COPILOT_LSP,)
     said += [f"its {rel} (in an orchestrator's session Copilot CLI's own folder is shared by "
@@ -206,16 +210,120 @@ def copilot(spec: dict, folder: Path, command: list[str]):
              and not (Path(rel) == Path(".github") / "copilot" and len(loaded) > 1)]
     extra = ["--additional-mcp-config", json.dumps({"mcpServers": servers},
                                                    separators=(",", ":"))] if servers else []
+    extra += [a for d in dirs for a in ("--plugin-dir", d)]
     return [*extra, *off], command, given, [*said, *lsp_said]
 
 
-# Returns: Whether the settings file ``path`` names plugins (enabledPlugins).
-def _names_plugins(path: Path) -> bool:
+# Returns: (what is given, what is not given, each said, the plugin folders to give by
+#   --plugin-dir) of a hosted Copilot CLI session's own home and plugins in ``folder``:
+#   its home (project_config.copilot_session_home: Haskap's settings in ``shared`` with the
+#   folder's hooks and how-it-works settings) and a copy of each plugin its settings turn on
+#   (found in a marketplace Haskap fetched and pinned before the orchestrator started, the
+#   spec's "plugins", or one in the folder: _copilot_plugins), sent to Haskap's sealing
+#   service (the spec's "seal": harness.entries.copilot_sessions), which writes them outside
+#   the jail where the jail sees them read-only, its plugins' hooks and servers rewritten
+#   there through Haskap's checked shell and server; COPILOT_HOME set to the sealed home.
+#   Where there is no such service (a machine, which Haskap cannot write into), neither is
+#   given, named: a home written here could be changed by another session's agent in the
+#   instant before Copilot CLI reads it.
+def _copilot_sealed(spec: dict, folder: Path, shared: str):
+    import secrets
+
+    state = Path(shared).parent / "sessions" / secrets.token_hex(12)
+    state.mkdir(parents=True, mode=0o700)
+    files, links, given, said = project_config.copilot_session_home(
+        shared, folder, spec["shell"], state)
+    plugins, s = _copilot_plugins(spec, folder)
+    said += s
+    answer = _ask_seal(spec, {"cwd": str(folder), "home": {"files": files, "links": links},
+                              "plugins": plugins, "shell": spec["shell"],
+                              "server": spec["server"],
+                              "risk_socket": spec.get("risk_socket") or "",
+                              "grant": spec["grant"]})
+    if answer is None:
+        why = ("on this computer Haskap writes them where the orchestrator's jail sees them "
+               "read-only; here it cannot, and a copy written in the jail could be changed by "
+               "another session's agent before Copilot CLI reads it")
+        return [], [*[s for s in said if not s.startswith("its plugin ")],
+                    *([f"its hooks and repository settings ({why})"] if given else []),
+                    *(f"its plugin {p['name']}@{p['market']} ({why})" for p in plugins)], []
+    os.environ["COPILOT_HOME"] = answer["home"]
+    said += [str(x) for x in answer.get("said") or []]
+    dirs = [str(d) for d in answer.get("plugins") or []]
+    given += [f"plugin {Path(d).name}@{Path(d).parent.name}" for d in dirs]
+    return given, said, dirs
+
+
+# Returns: (each plugin the repository settings in ``folder`` turn on, as the sealing service
+#   takes it ({"name", "market", "entry", "files"}: copilot_plugins.gather), what is not given,
+#   each said): found in the marketplace trees Haskap fetched and pinned before the
+#   orchestrator started (the spec's "plugins": {"trees": {pin key: tree}, "why": {"name@
+#   marketplace": why not}, "schemes"}), or in a directory marketplace in ``folder``.
+def _copilot_plugins(spec: dict, folder: Path) -> tuple[list[dict], list[str]]:
+    import copilot_plugins as cp
+
+    told = spec.get("plugins") or {}
+    trees, why = told.get("trees") or {}, told.get("why") or {}
+    schemes = tuple(told.get("schemes") or cp.SCHEMES)
+    specs, markets, said = cp.wanted(folder)
+    out: list[dict] = []
+    for name, market in specs:
+        def tree_of(source: dict, label: str = f"{name}@{market}") -> Path:
+            key = cp.pin_key(*cp.repository(source, schemes))
+            if key not in trees:
+                raise cp.Withheld(why.get(label) or (
+                    "a marketplace the working copy did not name as the run started: Haskap "
+                    "fetches and pins those before the orchestrator starts, and its jail "
+                    "reaches none"))
+            return Path(trees[key])
+
+        try:
+            source = cp.market_source(market, markets)
+            if source.get("source") == "directory" and isinstance(source.get("path"), str):
+                root = cp.inside(folder, source["path"])
+            else:
+                root = tree_of(source)
+            found, entry = cp.locate(root, name, tree_of)
+            files, s = cp.gather(found)
+        except cp.Withheld as exc:
+            said.append(f"its plugin {name}@{market} ({exc})")
+            continue
+        said += [f"its plugin {name}@{market}: {x}" for x in s]
+        out.append({"name": name, "market": market, "entry": entry, "files": files})
+    return out, said
+
+
+# Returns: The sealing service's answer to ``req`` (harness.entries.copilot_sessions.seal), or
+#   None where there is none (its socket is not in the jail, or it says it writes nothing here).
+# Errors: Refused when it refuses, or does not answer as it should.
+def _ask_seal(spec: dict, req: dict) -> dict | None:
+    import socket
+
+    where = spec.get("seal") or ""
+    if not where or not os.path.exists(where):
+        return None
     try:
-        doc = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return False
-    return isinstance(doc, dict) and bool(doc.get("enabledPlugins"))
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(300)
+            s.connect(where)
+            s.sendall(json.dumps({"copilot": req}).encode("utf-8") + b"\n")
+            data = b""
+            while b"\n" not in data:
+                chunk = s.recv(1 << 16)
+                if not chunk:
+                    break
+                data += chunk
+        answer = json.loads(data.split(b"\n", 1)[0] or b"{}")
+    except (OSError, ValueError) as exc:
+        raise Refused(f"Haskap's sealed copy of its Copilot home was not made ({exc})") from None
+    if not isinstance(answer, dict):
+        raise Refused("Haskap's sealed copy of its Copilot home was not made")
+    if answer.get("unsealed"):
+        return None
+    if answer.get("refused") or not isinstance(answer.get("home"), str):
+        raise Refused("Haskap's sealed copy of its Copilot home was not made: "
+                      + str(answer.get("refused") or "no answer"))
+    return answer
 
 
 # Returns: As ``gemini``, for pi.

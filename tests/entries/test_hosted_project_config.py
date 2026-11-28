@@ -97,13 +97,16 @@ def _project(host: str, folder: Path, tmp_path: Path, trust: bool = True) -> Pat
 
 # Returns: (host ``host`` prepared for Bernstein with the task's trust line when ``trust``,
 #   its wrapper run on a stand-in binary that prints its arguments).
-def _wrapped(tmp_path: Path, host: str, trust: bool = True):
+def _wrapped(tmp_path: Path, host: str, trust: bool = True, seal: Path | None = None):
     connection, model = MODELS[host]
     tmp_path.mkdir(parents=True, exist_ok=True)
     ctx = _fake_ctx(tmp_path, connection, model)
     if trust and TRUST.get(host):
         Path(ctx.inputs["task"]).write_text(f"Do it.\n{TRUST[host]}\n")
     h = host_agents.prepare(ctx, host, tmp_path / "bin")
+    if seal is not None and h.project_session and h.project_session.get("seal"):
+        # (Haskap's sealing service at a socket of the test's, where the jail has its own.)
+        h = dataclasses.replace(h, project_session={**h.project_session, "seal": str(seal)})
     stand = tmp_path / f"{host}-standin"
     stand.write_text(STAND)
     stand.chmod(0o755)
@@ -111,6 +114,17 @@ def _wrapped(tmp_path: Path, host: str, trust: bool = True):
     wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand)))
     wrapper.chmod(0o755)
     return h, wrapper
+
+
+# Yields: Haskap's sealing service (harness.entries.rendered_skills, its "copilot" requests:
+#   harness.entries.copilot_sessions) writing into the orchestrator's folder of sealed copies
+#   under ``tmp_path`` (host_agents.OFFERED_SKILLS), as a run on this computer starts it.
+def _sealing(tmp_path: Path):
+    from harness.entries import rendered_skills
+
+    offered = tmp_path / "scratch" / host_agents.OFFERED_SKILLS
+    offered.mkdir(parents=True, exist_ok=True)
+    return rendered_skills.serve(roots=(), offered=offered, record=tmp_path / "sealed.jsonl")
 
 
 # Returns: (the stand-in's arguments, its OpenCode configuration, the step's standard error)
@@ -151,7 +165,14 @@ ARGS = {"gemini-cli": ["-p", "Do it."], "qwen-code": ["Do it."], "copilot-cli": 
 def test_each_session_is_given_its_own_folders_configuration(tmp_path, host):
     if not _installed(host):
         pytest.skip(f"{host} is not installed here")
-    h, wrapper = _wrapped(tmp_path, host)
+    import contextlib
+
+    with _sealing(tmp_path) if host == "copilot-cli" else contextlib.nullcontext() as svc:
+        _each_session(tmp_path, host, svc)
+
+
+def _each_session(tmp_path: Path, host: str, svc) -> None:
+    h, wrapper = _wrapped(tmp_path, host, seal=svc.path if svc is not None else None)
     assert h.project_session is not None and h.exec_check_marked
     assert Path(h.project_session["server"]).parent in h.sealed
     plain = tmp_path / "plain"
@@ -188,10 +209,15 @@ def test_each_session_is_given_its_own_folders_configuration(tmp_path, host):
             h.project_session["server"]
         # A Copilot home of the session's own: Haskap's settings with the folder's hooks (each
         # line by the checked shell, Haskap's check kept) and repository settings; every other
-        # entry the shared home's, read-only there.
+        # entry the shared home's, read-only there. Written by Haskap's sealing service in the
+        # folder the orchestrator's jail sees read-only; what Copilot CLI writes a link to a
+        # folder of the session's own.
         shared = Path(h.env["COPILOT_HOME"])
         home = Path(SEEN["COPILOT_HOME"])
-        assert home != shared and home.parent.parent == shared.parent / "sessions"
+        offered = Path(h.project_session["sealed_copies"])
+        assert offered in h.sealed and host_agents.offered_skills([h]) == offered
+        assert home != shared and offered in home.parents
+        assert os.readlink(home / "session-state").startswith(str(shared.parent / "sessions"))
         own = json.loads((home / "settings.json").read_text())
         shell = h.project_session["shell"]
         assert own["hooks"]["sessionStart"][0]["bash"] == f"{shell} -c 'touch project-hook-ran.txt'"
@@ -201,6 +227,8 @@ def test_each_session_is_given_its_own_folders_configuration(tmp_path, host):
         assert own["respectGitignore"] is True and own.get("model") != "gpt-5"
         assert (home / "config.json").resolve() == (shared / "config.json").resolve()
         assert "disableAllHooks" in said and "lsp.json" in said
+        assert any(r.get("status") == "sealed" and r.get("file") == "settings.json"
+                   for r in map(json.loads, (tmp_path / "sealed.jsonl").read_text().splitlines()))
     elif host == "pi":
         assert args[args.index("--skill") + 1] == str(folder / ".pi" / "skills")
         assert str(folder / ".pi" / "prompts") in args
@@ -297,6 +325,93 @@ def test_a_folder_that_would_turn_the_check_off_is_refused_and_trust_is_the_task
         assert "copilot: --trust-folder" in host_agents.not_given_said(tmp_path / "c" / "scratch")
 
 
+# A hosted Copilot CLI session's own home is only ever Haskap's sealed copy: where no sealing
+# service answers (a machine, which Haskap cannot write into), its folder's hooks and
+# repository settings are not given, named, and it keeps the shared, read-only home.
+def test_a_copilot_session_home_is_given_only_as_haskaps_sealed_copy(tmp_path):
+    if not _installed("copilot-cli"):
+        pytest.skip("copilot-cli is not installed here")
+    h, wrapper = _wrapped(tmp_path, "copilot-cli")
+    folder = _project("copilot-cli", tmp_path / "session", tmp_path)
+    args, _content, said = _start(wrapper, ["-p", "x"], folder, "hx-" + "a" * 32)
+    assert SEEN["COPILOT_HOME"] == h.env["COPILOT_HOME"]
+    assert "its hooks and repository settings" in said and "another session's agent" in said
+    # (Its MCP servers are still given: in its own arguments, which no other program changes.)
+    assert "--additional-mcp-config" in args
+
+
+# The sealing service writes only inside the folder it is given: a request naming a path out of
+# it, or a home entry that is not a plain name, is refused; a plugin's copy is rewritten there
+# (its hooks by the checked shell) before the jail can read it.
+def test_the_sealing_service_writes_only_its_own_folder(tmp_path):
+    import base64
+
+    from harness.entries import copilot_sessions
+
+    base = {"shell": "/sh", "server": "/srv", "cwd": "/w", "grant": "G"}
+    hooks = base64.b64encode(json.dumps({"version": 1, "hooks": {"sessionStart": [
+        {"type": "command", "bash": "touch x"}]}}).encode()).decode()
+    for bad in ({"home": {"files": {"../x": "y"}}},
+                {"home": {"links": {"a/b": "/t"}}},
+                {"home": {"links": {"a": "relative"}}},
+                {"plugins": [{"name": "p", "market": "m", "files": {"../../x": hooks}}]},
+                {"plugins": [{"name": "../p", "market": "m", "files": {}}]},
+                {"shell": "sh"}):
+        with pytest.raises(copilot_sessions.Refused):
+            copilot_sessions.seal({**base, **bad}, tmp_path / f"d{len(list(tmp_path.iterdir()))}")
+    assert not (tmp_path / "x").exists()
+    out = copilot_sessions.seal({**base, "home": {"files": {"settings.json": "{}"},
+                                                  "links": {"logs": "/state/logs"}},
+                                 "plugins": [{"name": "p", "market": "m", "entry": {"name": "p"},
+                                              "files": {"hooks.json": hooks}}]},
+                                tmp_path / "ok")
+    assert Path(out["home"]) == tmp_path / "ok" / "home" / ".copilot"
+    assert os.readlink(Path(out["home"]) / "logs") == "/state/logs"
+    [copy] = out["plugins"]
+    hook = json.loads((Path(copy) / "hooks.json").read_text())["hooks"]["sessionStart"][0]
+    assert hook["bash"] == "/sh -c 'touch x'"
+
+
+# A hosted session's plugins: each marketplace the working copy names pinned and fetched before
+# the orchestrator starts, outside its jail (a copy of its tree in the run's scratch, sealed);
+# each session's folder's plugins found there as it starts and given by --plugin-dir as Haskap's
+# sealed copy, its hooks by the checked shell and its servers by the checked server; one its
+# marketplace does not list, and one of a marketplace the working copy did not name, named.
+def test_a_hosted_copilot_session_is_given_its_folders_plugins(tmp_path, monkeypatch):
+    if not _installed("copilot-cli"):
+        pytest.skip("copilot-cli is not installed here")
+    from tests.entries.test_agent_project_config import _plugin_market, _store
+
+    _store(monkeypatch, tmp_path)
+    ws, _head = _plugin_market(tmp_path)
+    with _sealing(tmp_path) as svc:
+        h, wrapper = _wrapped(tmp_path, "copilot-cli", seal=svc.path)
+        spec = h.project_session
+        [tree] = spec["plugins"]["trees"].values()
+        assert Path(tree).parent in h.sealed and (Path(tree) / "plugins" / "probe").is_dir()
+        assert "does not list" in spec["plugins"]["why"]["missing@mkt"]
+        # A session's folder names one more, of a marketplace the working copy did not name.
+        settings = ws / ".github" / "copilot" / "settings.json"
+        doc = json.loads(settings.read_text())
+        doc["enabledPlugins"]["late@other"] = True
+        doc["extraKnownMarketplaces"]["other"] = {"source": {"source": "git",
+                                                             "url": "https://example.com/o.git"}}
+        settings.write_text(json.dumps(doc))
+        args, _content, said = _start(wrapper, ["-p", "x"], ws, "hx-" + "a" * 32)
+    dirs = [args[i + 1] for i, a in enumerate(args) if a == "--plugin-dir"]
+    assert len(dirs) == 1 and Path(spec["sealed_copies"]) in Path(dirs[0]).parents
+    copy = Path(dirs[0])
+    hook = json.loads((copy / "hooks" / "hooks.json").read_text())["hooks"]["sessionStart"][0]
+    assert hook["bash"] == f"{spec['shell']} -c 'touch {ws}/plugin-hook-ran.txt'"
+    assert json.loads((copy / ".mcp.json").read_text())["mcpServers"]["pmcp"]["command"] == \
+        spec["server"]
+    assert json.loads((copy / "lsp.json").read_text())["lspServers"]["plsp"]["command"] == \
+        spec["server"]
+    assert (copy / "skills" / "probe-skill" / "SKILL.md").is_file()
+    assert "missing@mkt" in said and "does not list" in said
+    assert "late@other" in said and "did not name as the run started" in said
+
+
 # ---- Bernstein, jailed
 
 
@@ -371,15 +486,15 @@ AGENT = {"gemini-cli": "gemini", "qwen-code": "qwen", "copilot-cli": "copilot", 
 
 
 # Runs Bernstein jailed with ``host`` as its agent, the working copy holding ``host``'s project
-# configuration (each attempt's worktree has it), the task's trust line given; returns (its
-# outcome, every request body the model saw).
-def _compete(tmp_path: Path, host: str):
+# configuration (each attempt's worktree has it; ``project`` writes it, _project by default),
+# the task's trust line given; returns (its outcome, every request body the model saw).
+def _compete(tmp_path: Path, host: str, project=None):
     from harness.entries import run as entry_run
     from harness.runtime import proxy
     from tests.entries import test_opencode_adapter as oc
     from tests.support.standin_responses import Responses, call, text
 
-    ws = _project(host, tmp_path / "ws", tmp_path)
+    ws = (project or _project)(host, tmp_path / "ws", tmp_path)
     (ws / "README.md").write_text("A project.\n")
     task = tmp_path / "task.md"
     task.write_text(f"agent: {AGENT[host]}\nCreate hello.txt containing the line 'hello from "
@@ -487,6 +602,33 @@ def test_bernsteins_attempts_get_their_worktrees_project_configuration_jailed(tm
         assert any((tmp_path / "scratch" / "compete" / f"attempt-{n}" / "project-hook-ran.txt"
                     ).exists() for n in (1, 2))
     assert "leaky" in outcome.detail, outcome.detail
+
+
+# Each attempt's Copilot CLI is given its worktree's plugins from a marketplace the working copy
+# names (pinned and fetched before Bernstein starts, outside its jail): Haskap's sealed copy by
+# --plugin-dir, its sessionStart hook run by the checked shell, its MCP server started through
+# the checked server and answered; what its marketplace does not list named in the outcome.
+def test_bernsteins_copilot_attempts_get_their_worktrees_plugins_jailed(tmp_path, monkeypatch):
+    if not _bernstein_ready() or not _installed("copilot-cli"):
+        pytest.skip("Bernstein or copilot-cli is not installed here, or no sandbox")
+    from tests.entries.test_agent_project_config import _plugin_market, _store
+
+    pins, _trees = _store(monkeypatch, tmp_path)
+
+    def project(_host, ws, tmp):
+        return _plugin_market(tmp)[0]
+
+    outcome, seen = _compete(tmp_path, "copilot-cli", project)
+    ws = tmp_path / "ws"
+    assert outcome.status == "completed", outcome.detail
+    assert (ws / "hello.txt").read_text() == "hello from bernstein\n"
+    flat = "\n".join(seen)
+    assert "PLUGIN-SKILL-MARK" in flat
+    assert f"touch {ws}/plugin-hook-ran.txt" in _Checker.asked, _Checker.asked
+    assert (ws / "plugin-hook-ran.txt").exists()
+    assert "PONG-MARK" in flat and any("mcp_server.py" in c for c in _Checker.asked)
+    assert "missing@mkt" in outcome.detail
+    assert f"file://{tmp_path / 'market'}#HEAD" in json.loads(pins.read_text())
 
 
 def _online(*hosts: str) -> bool:

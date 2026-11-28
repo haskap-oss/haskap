@@ -404,18 +404,45 @@ the first two for orchestrators). Upstreams support many more.
       preToolUse rewrite to a refused command refused, Claude Code's PostToolUse hook run; its
       language server through the checked server, its answer the model's; a git marketplace's
       plugin pinned and its skill, hook, MCP and language servers run through Haskap). Hosted
-      Copilot CLI too (Bernstein, Ralph): each session's own folder's servers, with the task's
-      `copilot: --trust-folder` line, by --additional-mcp-config, read as it starts, and its
-      hooks and repository settings in a Copilot home of the session's own (made by the
-      session's start step: Haskap's settings with the folder's hooks, each line by the checked
-      shell, and its how-it-works settings; every other entry a link to the shared, read-only
-      one; Copilot CLI reads them as the session starts and not again, checked); tested jailed
-      in Bernstein's worktrees. Left: a hosted session's plugins (a marketplace is fetched
-      outside the jail; the orchestrator's jail reaches none) and language servers (no file can
-      be bound over another inside the orchestrator's jail: lsp tool off), named (M); a hosted
-      session's own home can be changed by another session's agent in the instant before
-      Copilot CLI reads it (all one user in the orchestrator's jail) (S); a plugin's copy is
-      read-only, where upstream's install folder is writable (its data folder is writable) (S). Its terminal in Gas City too: its folders trusted by Copilot CLI
+      Copilot CLI too (Bernstein, Ralph, Spec Kit): each session's own folder's
+      servers, with the task's `copilot: --trust-folder` line, by --additional-mcp-config, read
+      as it starts, and its hooks and repository settings in a Copilot home of the session's
+      own (Haskap's settings with the folder's hooks, each line by the checked shell, and its
+      how-it-works settings; every other entry a link to the shared, read-only one, and what
+      Copilot CLI writes there, its session state, logs, session store, settings lock and
+      plugins' data folder, a link to a folder of the session's own; Copilot CLI reads them as
+      the session starts and not again, checked). The home is read by the session's start step
+      and written by Haskap outside the jail, into a folder the jail sees read-only (the
+      orchestrator's offered_skills, sealed; the request over the skill service's socket:
+      harness.entries.copilot_sessions), so no other session's agent can change it before
+      Copilot CLI reads it (done 2026-11-28; was: written by the start step in the jail, where
+      every program is the same user). Its plugins too: each marketplace and plugin repository
+      the working copy's settings name pinned and fetched before the orchestrator starts, as
+      the entry pins them (copilot plugins.prefetch, outside the jail; a copy of each tree in
+      the run's scratch, sealed); a session's folder's plugins found there (or in a directory
+      marketplace in the folder) as it starts, sent to the same service, which makes each copy
+      in a folder of Haskap's own, rewrites it there as the entry does (hooks by the checked
+      shell, MCP and language servers and agents' mcp-servers by the checked server) and only
+      then puts it where the jail reads it, given by --plugin-dir; one of a marketplace the
+      working copy did not name as the run started, named (done 2026-11-28). On a machine,
+      which Haskap cannot write into, neither the session's home nor its plugins are given,
+      named. A plugin (entry or hosted) reached through a link, or naming a file of it through
+      one, is not given: Haskap reads plugins outside the jail, and a link would reach the
+      person's own files (fixed 2026-11-28). Tested jailed in Bernstein's worktrees (the
+      folder's hooks; a git marketplace's plugin: its skill, hook and MCP server through
+      Haskap). Left: a hosted session's project language servers stay off (its lsp tool:
+      --excluded-tools=lsp), named: no file can be bound over another inside the orchestrator's
+      jail (every program there is in a Landlock domain, which may not mount), and the pinned
+      1.0.112 reads .github/lsp.json at that path alone, from the repository's root to its
+      folder, trusted or not (its native runtime names only it and the user's lsp-config.json;
+      no option or variable points it elsewhere: checked in its 1.0.112 binary, 2026-11-28),
+      so a project's raw file would be read; disabling its servers by name in Haskap's user
+      settings would not hold, as a session can add a server to the file between Haskap's
+      reading it and Copilot CLI's (M). A plugin's copy is read-only, where upstream's install
+      folder is writable (its data folder, plugin-data, is writable): a writable copy would let
+      a session change a file of it that starts programs before Copilot CLI next reads it, and
+      the pinned binary reloads language server configuration from disk (/lsp reload, its file
+      watcher), so every load could not be kept checked (S). Its terminal in Gas City too: its folders trusted by Copilot CLI
       itself, so what they would load stays covered there and the premade worktrees' checkout
       skips it (skip-worktree); the rig's one commit's files of it read on Haskap's side
       (sealed) and each terminal session in a worktree folder given them by Haskap's

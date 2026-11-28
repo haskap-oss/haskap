@@ -126,6 +126,9 @@ class _Runner:
                           # session can replace the next one's controls.
                           hidden=tuple(p for h in inside for p in h.hidden),
                           sealed=(*(p for h in inside for p in h.sealed), hosted.bin_dir),
+                          # A hosted Copilot CLI's sealed session homes and plugin copies,
+                          # written by Haskap (host_agents.offered_skills).
+                          offered_skills=host_agents.offered_skills(inside),
                           # Its Codex agents' login shell: Haskap's confined shell, so no
                           # command an agent runs can read a start environment through /proc.
                           login_shell=next((h.login_shell for h in inside), None),

@@ -48,10 +48,20 @@ its own tests but came after that run.
 
 ### Orchestrators' agents (Bernstein, Ralph, Spec Kit, Gas City, AI-Scientist-v3)
 
-- [ ] **Copilot CLI in an orchestrator** (M): a hosted session's marketplace plugins (Haskap
-      fetches a marketplace outside the jail; the orchestrator's jail reaches none) and project
-      language servers (a file cannot be bound over another inside the orchestrator's jail, so
-      its lsp tool stays off). Both are named in the run's outcome.
+- [x] **Copilot CLI in an orchestrator: plugins** (M), done 2026-11-28: each marketplace the
+      working copy names is pinned and fetched before the orchestrator starts (outside its
+      jail, the entry's pinning and tree sha256 rules), and each session's plugins are given
+      by --plugin-dir as Haskap's sealed copy, rewritten outside the jail (hooks by the checked
+      shell, servers by the checked server). One of a marketplace the working copy did not
+      name as the run started is named.
+- [ ] **Copilot CLI in an orchestrator: project language servers** (M), blocked upstream: the
+      lsp tool stays off, named. No file can be bound over another inside the orchestrator's
+      jail (Landlock forbids mounts there), and the pinned Copilot CLI 1.0.112 reads only
+      `.github/lsp.json` (checked in its binary: no option or variable points it at another
+      file), so the project's raw file would be read. Disabling its servers by name would not
+      hold: a session can add one between Haskap's read and Copilot CLI's. Revisit when Copilot
+      CLI takes a project LSP configuration path, or when hosted sessions get a jail of their
+      own (where the standalone entry's bind works).
 - [ ] **OpenCode in an orchestrator on a machine** (S): a hosted session's plugins and plugin
       packages are not given on a remote machine (what a machine run brings back may hold no
       link to an absolute path).
@@ -61,9 +71,13 @@ its own tests but came after that run.
       setting for another settings file, and its agent folder is the orchestrator's, shared by
       its sessions). Still named: a filter with brace, bracket or extglob patterns, a manifest
       glob entry, or an ignore file in a folder pi would read it from.
-- [ ] **Copilot CLI's session home** (S): a hosted session's own Copilot home could be changed
-      by another session's agent in the instant before Copilot reads it (one user in the
-      orchestrator's jail).
+- [x] **Copilot CLI's session home** (S), done 2026-11-28: a hosted session's own Copilot home
+      is written by Haskap outside the jail, into a folder the jail sees read-only
+      (`harness/entries/copilot_sessions.py`, over the skill service's socket), so no other
+      session's agent can change it before Copilot CLI reads it. Was: written by the session's
+      start step inside the jail, where every program is the same user. On a machine, which
+      Haskap cannot write into, the session's hooks, repository settings and plugins are not
+      given, named (section 2).
 
 ### Installs
 
@@ -79,8 +93,12 @@ its own tests but came after that run.
 
 ### Agents' own project configuration
 
-- [ ] **Copilot CLI** (S): a plugin's copy is read-only, where upstream's install folder is
-      writable (its data folder is writable).
+- [ ] **Copilot CLI** (S), kept on purpose: a plugin's copy is read-only, where upstream's
+      install folder is writable (its data folder, `plugin-data`, is writable). A writable copy
+      would let a session change a file of it that starts programs before Copilot CLI next
+      reads it, and the pinned binary reloads language server configuration from disk
+      (`/lsp reload`, its file watcher), so not every load could be kept checked. Revisit if
+      Copilot CLI reads a plugin's configuration only once, at start.
 - [ ] **OpenCode** (S): plugin packages by ssh, `git://` or http are named, not given; installed
       package folders are the run's to write (each load is checked again instead); its plugins'
       checks rely on `BUN_INSPECT_PRELOAD`, Bun's undocumented variable (pinned by a jailed test).
@@ -125,6 +143,12 @@ server or a rented machine.
       plain Linux machine as one. Making it a real machine kind would need its setup (bubblewrap,
       a user, lingering), its probe and its pinned host key in Haskap's machine setup, as Incus
       has. It is the base for container-style rentals above.
+- [ ] **A hosted Copilot CLI session's home and plugins on a machine** (S): an orchestrator's
+      Copilot CLI session on a machine gets its folder's MCP servers but not its hooks,
+      repository settings or plugins, named. Haskap writes those outside the jail into a folder
+      the jail sees read-only (`harness/entries/copilot_sessions.py`), and on a machine it has no
+      such folder. Doing it would need the same service, writing a folder the step's container
+      sees read-only, inside the machine.
 - [ ] **A local VM on a Linux PC** (M): the Mac has its own Linux VM; a Linux PC has none, so a
       step in a VM of its own on this computer (for a kernel or distribution an entry needs)
       means setting one up by hand as the tests do.
