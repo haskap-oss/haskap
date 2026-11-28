@@ -26,7 +26,9 @@ MAX_BODY = 64 * 1024 * 1024
 # given a header's name and value and the list ``used`` notes into; ``body``: given a request's
 # body, its content type, the swaps and ``used``, for a request whose body takes a key);
 # ``record(method, path, status, used)`` is called for each stream a key was put in.
-def relay(cli, srv, swaps, target, header, record, body=None) -> None:
+# ``answer``, given an answer's (or its trailers') headers, gives them with the keys taken out
+# (intercept._scrub_fn); None leaves them as they are. (Its data, a gRPC message, as it is.)
+def relay(cli, srv, swaps, target, header, record, body=None, answer=None) -> None:
     import h2.config
     import h2.connection
     import h2.events as ev
@@ -162,13 +164,14 @@ def relay(cli, srv, swaps, target, header, record, body=None) -> None:
                 status = int(dict(e.headers).get(b":status", b"0") or 0)
                 if info.get("used"):
                     record(info["method"], info["path"], status, info["used"])
-                down.send_headers(cid, e.headers, end_stream=e.stream_ended is not None)
+                down.send_headers(cid, answer(e.headers) if answer else e.headers,
+                                  end_stream=e.stream_ended is not None)
             elif isinstance(e, ev.DataReceived):
                 up.acknowledge_received_data(e.flow_controlled_length, e.stream_id)
                 if cid:
                     put("down", down, cid, ("data", e.data))
             elif isinstance(e, ev.TrailersReceived) and cid:
-                put("down", down, cid, ("trailers", e.headers))
+                put("down", down, cid, ("trailers", answer(e.headers) if answer else e.headers))
             elif isinstance(e, ev.StreamEnded) and cid:
                 q = queues.get(("down", cid)) or []
                 if not (q and q[-1][0] == "trailers"):

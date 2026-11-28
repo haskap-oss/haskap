@@ -547,6 +547,14 @@ del _S
 # service shows back to its caller (a search query's, a user agent's) never carries the key.
 AUTH_HEADER = re.compile(r"auth|key|token|secret|session|passw|signature|credential|licen",
                          re.IGNORECASE)
+# A header a storage service keeps as the object's own data and hands back on a read (Azure's
+# x-ms-meta-*, Google's x-goog-meta-*, S3's x-amz-meta-*, Swift's x-object-meta-*...): never a
+# credential, whatever its name says (x-ms-meta-key), so never given the key.
+META_HEADER = re.compile(r"^x-(?:[a-z0-9]+-)?meta-|^x-(?:object|container|account)-meta-",
+                         re.IGNORECASE)
+# The shortest key whose forms are taken out of an answer (_scrub_pairs): a shorter one would
+# match too much of what a service says.
+SCRUB_MIN = 6
 # The most of a request body (or one websocket message) read to put a key in it.
 MAX_BODY = 64 * 1024 * 1024
 MAX_HEAD = 65536
@@ -1178,7 +1186,7 @@ class KeyGate:
                 return key_h2.relay(cli, srv, swaps, _target, _header,
                                     lambda m, path, st, used: self._record(host, m, path, st,
                                                                            used),
-                                    body=_h2_body)
+                                    body=_h2_body, answer=_scrub_fn(swaps))
             self._exchange(cli, srv, host)
         except (OSError, ssl.SSLError, ValueError):
             pass
@@ -1219,6 +1227,11 @@ class KeyGate:
             from harness.entries import key_sign
 
             signer = key_sign.signs(swaps)
+            if not signer and not ws:
+                # Its answer asked for uncompressed, so the keys can be taken out of it
+                # (_relay_answer). (Not for a request signed again: its signature may cover it.)
+                headers = [(k, v) for k, v in headers if k.lower() != "accept-encoding"]
+                headers.append(("Accept-Encoding", "identity"))
             if ws and in_body:
                 # Its messages are read here to put a key in them: none compressed.
                 headers = [(k, v) for k, v in headers if k.lower() != "sec-websocket-extensions"]
@@ -1250,7 +1263,7 @@ class KeyGate:
             else:
                 srv.sendall(_head(method, target, version, headers))
                 _relay_body(cf, srv, chunked, length)
-            status, keep = _relay_answer(sf, cli, method)
+            status, keep = _relay_answer(sf, cli, method, swaps)
             self._record(host, method, shown, status, used)
             if status == 101:
                 before = len(used)
@@ -1475,7 +1488,8 @@ def _target(target: str, swaps, used) -> str:
 
 
 # Returns: Header ``name``'s value with the keys of ``swaps`` put in where it carries a
-#   credential (AUTH_HEADER, or a header a remote MCP server names for the key), its Basic
+#   credential (AUTH_HEADER, not a stored metadata header: META_HEADER; or a header a remote
+#   MCP server names for the key), its Basic
 #   credentials decoded and encoded again around them; noted in ``used``.
 def _header(name: str, value: str, swaps, used) -> str:
     import base64
@@ -1483,7 +1497,7 @@ def _header(name: str, value: str, swaps, used) -> str:
 
     low = name.lower()
     for s in swaps:
-        if not (AUTH_HEADER.search(name) or low in s.headers):
+        if not (low in s.headers or (AUTH_HEADER.search(name) and not META_HEADER.search(name))):
             continue
         if s.placeholder in value:
             value = value.replace(s.placeholder, s.value)
@@ -1797,39 +1811,186 @@ def _relay_body(f, to, chunked: bool, length: int) -> None:
         _relay_body(f, to, False, size + 2)
 
 
+# Returns: (a form of a key of ``swaps``, the same form of its placeholder) for each form the key
+#   may come back in from its service, longest first: as it is, JSON-escaped, URL-encoded
+#   (quote and quote_plus) and base64 (standard and URL-safe, without padding); none for a key
+#   shorter than SCRUB_MIN.
+def _scrub_pairs(swaps) -> list[tuple[bytes, bytes]]:
+    import base64
+    from urllib.parse import quote, quote_plus
+
+    pairs: dict[bytes, bytes] = {}
+    for s in swaps:
+        if len(s.value or "") < SCRUB_MIN:
+            continue
+        real, ph = s.value.encode("utf-8"), s.placeholder.encode("utf-8")
+        forms = [(real, ph),
+                 (json.dumps(s.value)[1:-1].encode(), json.dumps(s.placeholder)[1:-1].encode()),
+                 (quote(s.value, safe="").encode(), quote(s.placeholder, safe="").encode()),
+                 (quote_plus(s.value).encode(), quote_plus(s.placeholder).encode())]
+        for enc in (base64.b64encode, base64.urlsafe_b64encode):
+            forms.append((enc(real).rstrip(b"="), enc(ph).rstrip(b"=")))
+        for r, p in forms:
+            if r and r != p:
+                pairs.setdefault(r, p)
+    return sorted(pairs.items(), key=lambda kv: -len(kv[0]))
+
+
+# Returns: ``data`` with each key form of ``pairs`` (_scrub_pairs) made its placeholder's.
+def _scrubbed(data: bytes, pairs) -> bytes:
+    for r, p in pairs:
+        if r in data:
+            data = data.replace(r, p)
+    return data
+
+
+# Returns: A function giving an HTTP/2 answer's (or trailers') headers, as (name, value) bytes,
+#   with the keys of ``swaps`` taken out (harness.entries.key_h2); None when there are none.
+def _scrub_fn(swaps):
+    pairs = _scrub_pairs(swaps)
+    if not pairs:
+        return None
+    return lambda headers: [(k, _scrubbed(bytes(v), pairs)) for k, v in headers]
+
+
+# Takes the key forms of ``pairs`` out of a body as it comes, a piece at a time: what could be
+# the start of one at a piece's end held back until the next piece (feed), or the end (end).
+class _Scrub:
+
+    def __init__(self, pairs) -> None:
+        self.pairs = pairs
+        self.held = b""
+
+    def feed(self, data: bytes) -> bytes:
+        buf = _scrubbed(self.held + data, self.pairs)
+        keep = 0
+        for r, _p in self.pairs:
+            for k in range(min(len(r) - 1, len(buf)), keep, -1):
+                if buf.endswith(r[:k]):
+                    keep = k
+                    break
+        cut = len(buf) - keep
+        self.held = buf[cut:]
+        return buf[:cut]
+
+    def end(self) -> bytes:
+        out, self.held = self.held, b""
+        return out
+
+
 # Relays one answer from ``sf`` to socket ``cli`` (any 1xx before it first), its body framed by
-# its own fields, streamed as it comes.
+# its own fields, streamed as it comes. Every form of a key of ``swaps`` (_scrub_pairs) in its
+# head and its body is given back as its placeholder's, so a service that keeps what it was
+# sent (a message, an object's metadata) and shows it again never hands the jail the key: a
+# body whose length that would change (a placeholder of another length) is read whole (at most
+# MAX_BODY) and its Content-Length made again; one in chunks is sent in chunks of its own. A
+# body the service sends compressed anyway (asked for uncompressed: _exchange) is sent on as
+# it is.
 # Returns: (its status, whether the connection stays open for another request).
-def _relay_answer(sf, cli, method: str) -> tuple[int, bool]:
+# Errors: ValueError for a body to be read whole that is larger than MAX_BODY.
+def _relay_answer(sf, cli, method: str, swaps=()) -> tuple[int, bool]:
+    pairs = _scrub_pairs(swaps)
     while True:
         raw = _read_head(sf)
         if raw is None:
             raise OSError("closed")
         first = raw.split(b"\r\n", 1)[0].decode("latin-1")
         status = int((first.split(" ") + ["0", "0"])[1])
-        cli.sendall(raw)
+        raw = _scrubbed(raw, pairs)
         if 100 <= status < 200 and status != 101:
+            cli.sendall(raw)
             continue
         break
     if status == 101:
+        cli.sendall(raw)
         return status, True
     fields = {k.strip().lower(): v.strip() for k, _, v in
               (ln.partition(":") for ln in raw.decode("latin-1").split("\r\n")[1:] if ln)}
     keep = first.startswith("HTTP/1.1") and "close" not in fields.get("connection", "").lower()
     if method.upper() == "HEAD" or status in (204, 304):
+        cli.sendall(raw)
         return status, keep
-    if "chunked" in fields.get("transfer-encoding", "").lower():
-        _relay_body(sf, cli, True, 0)
+    chunked = "chunked" in fields.get("transfer-encoding", "").lower()
+    if fields.get("content-encoding", "identity").lower() not in ("", "identity"):
+        pairs = []
+    if not pairs:
+        cli.sendall(raw)
+        if chunked:
+            _relay_body(sf, cli, True, 0)
+        elif "content-length" in fields:
+            _relay_body(sf, cli, False, int(fields["content-length"] or 0))
+        else:
+            while True:
+                data = sf.read1(65536)
+                if not data:
+                    break
+                cli.sendall(data)
+            return status, False
+        return status, keep
+    sc = _Scrub(pairs)
+    if chunked:
+        cli.sendall(raw)
+        _relay_chunks_scrubbed(sf, cli, sc)
     elif "content-length" in fields:
-        _relay_body(sf, cli, False, int(fields["content-length"] or 0))
+        length = int(fields["content-length"] or 0)
+        if all(len(r) == len(p) for r, p in pairs):
+            cli.sendall(raw)
+            left = max(0, length)
+            while left:
+                data = sf.read1(min(left, 65536))
+                if not data:
+                    raise OSError("closed")
+                left -= len(data)
+                cli.sendall(sc.feed(data))
+            cli.sendall(sc.end())
+        else:
+            if length > MAX_BODY:
+                raise ValueError("answer too large")
+            body = _scrubbed(_read_body(sf, False, length), pairs)
+            head = [ln for ln in raw.split(b"\r\n")[:-2]
+                    if not ln.lower().startswith(b"content-length:")]
+            cli.sendall(b"\r\n".join(head) + f"\r\nContent-Length: {len(body)}\r\n\r\n".encode()
+                        + body)
     else:
+        cli.sendall(raw)
         while True:
             data = sf.read1(65536)
             if not data:
                 break
-            cli.sendall(data)
+            cli.sendall(sc.feed(data))
+        cli.sendall(sc.end())
         return status, False
     return status, keep
+
+
+# Sends an answer's body in chunks from ``f`` on to socket ``to``, its data through ``sc``
+# (_Scrub) in chunks of its own, its trailer's lines scrubbed too.
+def _relay_chunks_scrubbed(f, to, sc: _Scrub) -> None:
+    def chunk(data: bytes) -> None:
+        if data:
+            to.sendall(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+
+    while True:
+        line = f.readline(1024)
+        if not line:
+            raise OSError("closed")
+        size = int(line.split(b";", 1)[0].strip() or b"0", 16)
+        if size == 0:
+            chunk(sc.end())
+            to.sendall(b"0\r\n")
+            while True:
+                t = f.readline(MAX_HEAD)
+                to.sendall(_scrubbed(t, sc.pairs))
+                if t in (b"\r\n", b"\n", b""):
+                    return
+        left = size
+        while left:
+            data = f.read1(min(left, 65536))
+            if not data:
+                raise OSError("closed")
+            left -= len(data)
+            chunk(sc.feed(data))
+        f.readline(1024)
 
 
 # Carries a websocket both ways after its upgrade: the server's frames as they come; the jail's

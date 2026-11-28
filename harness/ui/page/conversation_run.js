@@ -265,7 +265,7 @@ function crLive(v, say){
       b.dataset.control = 'preview'; b.dataset.port = String(pv.port);
       b.title = 'Opens what it serves on port ' + pv.port + ' in its sandbox, in a new tab, while it runs.';
       b.onclick = async () => {
-        const tab = window.open('', '_blank');
+        const tab = window.nativeOpen('', '_blank');
         const out = await post('/api/run/' + encodeURIComponent(v.run_id) + '/preview', {step: pv.step, port: pv.port}).catch(err => reachError(err));
         if (out && out.url && tab) tab.location = out.url; else { if (tab) tab.close(); say.textContent = (out && out.error) || ''; }
       };

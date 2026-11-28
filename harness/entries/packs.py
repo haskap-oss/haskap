@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -250,6 +251,44 @@ def given_frontmatter(path: Path) -> dict:
 
 # The folder under Haskap's cache that holds its copies of skills given derived front matter.
 DERIVED_DIR = "derived-skills"
+# The form of those copies, part of each one's name (derived_skill): "l", links kept as links.
+DERIVED_FORM = "l"
+
+
+# Raises ValueError (``what`` first) for a link anywhere in ``folder`` (none followed on the
+# way) that is absolute or, resolved, is not inside ``folder``.
+def _links_inside(folder: Path, what: str) -> None:
+    import os
+
+    top = os.path.realpath(folder)
+    for here, dirs, files in os.walk(top, followlinks=False):
+        for n in (*dirs, *files):
+            p = os.path.join(here, n)
+            if not os.path.islink(p):
+                continue
+            to = os.readlink(p)
+            real = os.path.realpath(p)
+            if os.path.isabs(to) or os.path.commonpath([top, real]) != top:
+                rel = os.path.relpath(p, top)
+                raise ValueError(f"{what}: {rel} is a link out of its folder ({to})")
+
+
+# shutil.copytree ignore: leaves out what is neither a file, a folder nor a link (a pipe, a
+# socket, a device), none followed.
+def _not_plain_or_link(folder: str, names: list[str]) -> list[str]:
+    import os
+    import stat
+
+    out = []
+    for n in names:
+        try:
+            mode = os.lstat(os.path.join(folder, n)).st_mode
+        except OSError:
+            out.append(n)
+            continue
+        if not (stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode)):
+            out.append(n)
+    return out
 
 
 # Returns: For skill ``name`` of ``pack`` at ``folder``, whose SKILL.md has no front matter
@@ -258,6 +297,10 @@ DERIVED_DIR = "derived-skills"
 #   made once under the cache (by the pack's pin and the SKILL.md's sha256, so a new pin or
 #   text makes a new copy), never written into the pinned source. None for a skill with its
 #   own front matter, or one nothing can be derived for (``problems`` says so).
+#   The copy is made on the host, unjailed, and given to the jail, so no link in the folder is
+#   followed: each is copied as a link, and anything but a file, folder or link left out.
+# Errors: ValueError for a link in the folder that is absolute or leads out of it (a pinned
+#   tree may hold one, and following it would copy a host file into the jail's skill).
 def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     import hashlib
     import os
@@ -282,9 +325,12 @@ def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
     body = ("---\n" + yaml.safe_dump({"name": fm["name"], "description": fm["description"]},
                                      sort_keys=False, allow_unicode=True, width=1 << 16)
             + "---\n\n" + text)
+    _links_inside(Path(folder), f"{pack.manifest.name}: skill {name}")
     pin = (pack.manifest.pin or "unpinned")[:12]
+    # DERIVED_FORM in the name: a copy made before links were kept as links (which may hold a
+    # file a link led to) is never taken for this one.
     where = (cache_dir() / DERIVED_DIR / pack.id / pin
-             / f"{name}-{hashlib.sha256(raw).hexdigest()[:12]}")
+             / f"{name}-{hashlib.sha256(raw).hexdigest()[:12]}-{DERIVED_FORM}")
     target = where / "SKILL.md"
     try:
         if target.is_file() and not target.is_symlink() \
@@ -294,7 +340,10 @@ def derived_skill(pack: registry.Entry, name: str, folder: Path) -> Path | None:
         pass
     where.parent.mkdir(parents=True, exist_ok=True)
     tmp = where.with_name(f".{where.name}.{secrets.token_hex(4)}.tmp")
-    shutil.copytree(folder, tmp, symlinks=False, ignore_dangling_symlinks=True)
+    shutil.copytree(folder, tmp, symlinks=True, ignore=_not_plain_or_link)
+    # Its own SKILL.md may be a link (inside the folder): the copy's is made anew, not written
+    # through it.
+    (tmp / "SKILL.md").unlink()
     (tmp / "SKILL.md").write_text(body, encoding="utf-8")
     old = where.with_name(f".{where.name}.{secrets.token_hex(4)}.old")
     if where.exists():
@@ -902,13 +951,22 @@ def checkout_source(pack: registry.Entry) -> Path | None:
 # named there that is here laid out at its folder in the copy the same way (<folder>/<to> a link
 # to the set's file or folder, over the copy's own file there), the links of one that is not
 # here removed.
+# The checkout is bound read-write into the host's jail and kept across runs, so what is in it
+# is the jail's to plant, and this runs unjailed: nothing here follows a link in it. Every step
+# works from a descriptor of the checkout, one component at a time (harness.runtime.anchored);
+# a link, file or anything else where a folder of the layout belongs is removed (the entry
+# itself) and the folder made; each file the copy or the hub writes is made anew (the old
+# entry removed, the new one created exclusively), never written through; the marker is read
+# without following a link.
 # Returns: The checkout's folder, or None for a pack without one or without its source
 #   (checkout_source).
-# Errors: ValueError when it is not installed as pinned, or its source is outside it.
+# Errors: ValueError when it is not installed as pinned, or its source is outside it;
+#   anchored.UnsafePath when the checkout folder itself is a link.
 def prepare_checkout(pack: registry.Entry) -> Path | None:
-    import shutil
+    import os
 
     from harness.entries import install
+    from harness.runtime import anchored
 
     dest = checkout_dir(pack)
     if dest is None:
@@ -918,59 +976,205 @@ def prepare_checkout(pack: registry.Entry) -> Path | None:
     if src is None:
         return None
     sets = pack.manifest.install.optional_data
-    data_links = [dest / where / f.to for where, name in sorted(c.data.items())
+    data_links = [f"{where}/{f.to}" for where, name in sorted(c.data.items())
                   for f in sets[name].files]
-    mark = dest / CHECKOUT_MARK
-    pin = f"{src}\n"
-    if not mark.is_file() or mark.is_symlink() or mark.read_text(encoding="utf-8") != pin:
-        dest.mkdir(parents=True, exist_ok=True)
-        for place in (*(dest / where for where in c.links), *data_links):
-            # A folder bound over, or a link to a set's file, is never copied into.
-            if place.is_symlink() or place.is_file():
-                place.unlink()
-        shutil.copytree(src, dest, symlinks=True, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns(*(Path(w).name for w in c.links)))
-        for f in dest.rglob("*"):
-            # The installation's files are read-only; the copy's are the checkout's own.
-            if not f.is_symlink():
-                f.chmod(f.stat().st_mode | 0o200)
-        mark.write_text(pin, encoding="utf-8")
-    for where in c.links:
-        place = dest / where
-        if place.is_symlink() or place.is_file():
-            place.unlink()
-        place.mkdir(parents=True, exist_ok=True)
-    if c.hub:
-        hub = dest / c.hub
-        shutil.rmtree(hub, ignore_errors=True)
-        hub.mkdir(parents=True)
-        for name, d in sorted(pack.manifest.install.optional_data.items()):
-            ready = install.optional_ready(pack, name) if d.hub else None
-            if ready is None:
-                continue
-            repo, _, commit = d.hub.partition("@")
-            top = hub / ("models--" + repo.replace("/", "--"))
-            (top / "refs").mkdir(parents=True, exist_ok=True)
-            # refs/main, or the tag its tool loads it by (hub_ref), as the Hub's download of
-            # that revision leaves it.
-            (top / "refs" / d.hub_ref).write_text(commit, encoding="utf-8")
-            for f in d.files:
-                link = top / "snapshots" / commit / f.to
-                link.parent.mkdir(parents=True, exist_ok=True)
-                link.symlink_to((ready / f.to).resolve())
-    for where, name in sorted(c.data.items()):
-        # Each set laid out where its setup downloads it, made anew: its links, over the
-        # copy's own file at the same place (as the download replaces it).
-        ready = install.optional_ready(pack, name)
-        for f in sets[name].files:
-            link = dest / where / f.to
-            if link.is_symlink() or link.is_file():
-                link.unlink()
-            if ready is None:
-                continue
-            link.parent.mkdir(parents=True, exist_ok=True)
-            link.symlink_to((ready / f.to).resolve())
+    pin = f"{src}\n".encode()
+    dest.mkdir(parents=True, exist_ok=True)
+    top = anchored.open_anchor(dest)
+    try:
+        try:
+            mark = anchored.read_bytes(dest, CHECKOUT_MARK)
+        except OSError:
+            # A link, a FIFO or a folder at the marker: not the host's, so copied again.
+            mark = None
+        if mark != pin:
+            for place in (*c.links, *data_links):
+                # A folder bound over, or a link to a set's file, is never copied into.
+                _remove_entry(top, place, folders=False)
+            _copy_into(src, top, tuple(Path(w).name for w in c.links))
+            _write_new(top, CHECKOUT_MARK, pin, 0o644)
+        for where in c.links:
+            with _beneath(top, where) as (d, name):
+                os.close(_folder_at(d, name))
+        if c.hub:
+            with _beneath(top, c.hub) as (d, name):
+                _clear(d, name)
+                hub = _folder_at(d, name)
+            try:
+                for set_name, od in sorted(sets.items()):
+                    ready = install.optional_ready(pack, set_name) if od.hub else None
+                    if ready is None:
+                        continue
+                    repo, _, commit = od.hub.partition("@")
+                    model = "models--" + repo.replace("/", "--")
+                    # refs/main, or the tag its tool loads it by (hub_ref), as the Hub's
+                    # download of that revision leaves it.
+                    with _beneath(hub, f"{model}/refs/{od.hub_ref}") as (at, ref):
+                        _write_new(at, ref, commit.encode(), 0o644)
+                    for f in od.files:
+                        with _beneath(hub, f"{model}/snapshots/{commit}/{f.to}") as (at, ln):
+                            _clear(at, ln)
+                            os.symlink((ready / f.to).resolve(), ln, dir_fd=at)
+            finally:
+                os.close(hub)
+        for where, set_name in sorted(c.data.items()):
+            # Each set laid out where its setup downloads it, made anew: its links, over the
+            # copy's own file at the same place (as the download replaces it).
+            ready = install.optional_ready(pack, set_name)
+            for f in sets[set_name].files:
+                rel = f"{where}/{f.to}"
+                if ready is None:
+                    _remove_entry(top, rel, folders=False)
+                    continue
+                with _beneath(top, rel) as (d, ln):
+                    _clear(d, ln)
+                    os.symlink((ready / f.to).resolve(), ln, dir_fd=d)
+    finally:
+        os.close(top)
     return dest
+
+
+# Removes the entry ``name`` in the folder open as ``d`` whatever it is, never following a
+# link: a link, file or other entry unlinked itself, a folder removed with all it holds
+# (shutil.rmtree with dir_fd, which follows no link inside it). Nothing there is no error.
+def _clear(d: int, name: str) -> None:
+    import os
+    import shutil
+    import stat
+
+    try:
+        st = os.stat(name, dir_fd=d, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if stat.S_ISDIR(st.st_mode):
+        shutil.rmtree(name, dir_fd=d)
+    else:
+        os.unlink(name, dir_fd=d)
+
+
+# Returns: A descriptor (the caller closes it) of the real folder ``name`` in the folder open
+#   as ``d``, made when missing; anything else there (a link planted in its place, a file) is
+#   removed first, never followed.
+def _folder_at(d: int, name: str) -> int:
+    import os
+
+    from harness.runtime import anchored
+
+    try:
+        return anchored.descend(d, name, create=True)
+    except anchored.UnsafePath:
+        _clear(d, name)
+        os.mkdir(name, 0o755, dir_fd=d)
+        return anchored.descend(d, name)
+
+
+# Yields: (a descriptor of the folder that holds ``rel`` beneath the folder open as ``top``,
+#   rel's last name), each folder on the way a real one (_folder_at), closed on exit.
+# Errors: anchored.UnsafePath for an absolute rel or one with a "..".
+@contextlib.contextmanager
+def _beneath(top: int, rel: str):
+    import os
+
+    from harness.runtime import anchored
+
+    names = anchored.parts_of(rel)
+    fds: list[int] = []
+    try:
+        d = top
+        for name in names[:-1]:
+            d = _folder_at(d, name)
+            fds.append(d)
+        yield d, names[-1]
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+# Removes the entry ``rel`` beneath the folder open as ``top`` (a folder too unless
+# ``folders`` is false), never following a link: a link or anything but a folder on the way
+# means nothing of the checkout's own is there, and nothing is removed through it.
+def _remove_entry(top: int, rel: str, folders: bool = True) -> None:
+    import os
+    import stat
+
+    from harness.runtime import anchored
+
+    names = anchored.parts_of(rel)
+    fds: list[int] = []
+    try:
+        d = top
+        for name in names[:-1]:
+            try:
+                d = anchored.descend(d, name)
+            except (anchored.UnsafePath, FileNotFoundError):
+                return
+            fds.append(d)
+        try:
+            st = os.stat(names[-1], dir_fd=d, follow_symlinks=False)
+        except FileNotFoundError:
+            return
+        if folders or not stat.S_ISDIR(st.st_mode):
+            _clear(d, names[-1])
+    finally:
+        for fd in fds:
+            os.close(fd)
+
+
+# Puts a new regular file ``name`` holding ``data`` in the folder open as ``d``: whatever was
+# there removed first (_clear), the file then made exclusively (O_EXCL | O_NOFOLLOW), so
+# nothing planted there (a link, a hard link to a file elsewhere) is written through.
+def _write_new(d: int, name: str, data: bytes, mode: int) -> None:
+    import os
+
+    _clear(d, name)
+    fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                 0o600, dir_fd=d)
+    try:
+        view = memoryview(data)
+        while view:
+            view = view[os.write(fd, view):]
+        os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+
+
+# Copies the folder ``src`` (the installation's, which the jail cannot change) into the folder
+# open as ``d``, over what is there: links copied as links, each file made anew (as
+# _write_new) with its mode and times plus its owner's write bit (the installation's files are
+# read-only; the copy's are the checkout's own), each folder a real one (_folder_at); names
+# matching ``skip`` (glob patterns, at any depth) left out; entries ``src`` does not hold kept.
+def _copy_into(src: Path, d: int, skip: tuple[str, ...]) -> None:
+    import fnmatch
+    import os
+    import shutil
+    import stat
+
+    for entry in sorted(os.scandir(src), key=lambda e: e.name):
+        if any(fnmatch.fnmatch(entry.name, p) for p in skip):
+            continue
+        st = entry.stat(follow_symlinks=False)
+        if stat.S_ISLNK(st.st_mode):
+            _clear(d, entry.name)
+            os.symlink(os.readlink(entry.path), entry.name, dir_fd=d)
+        elif stat.S_ISDIR(st.st_mode):
+            sub = _folder_at(d, entry.name)
+            try:
+                os.fchmod(sub, stat.S_IMODE(os.fstat(sub).st_mode) | 0o700)
+                _copy_into(Path(entry.path), sub, skip)
+                os.fchmod(sub, stat.S_IMODE(st.st_mode) | 0o700)
+            finally:
+                os.close(sub)
+        elif stat.S_ISREG(st.st_mode):
+            _clear(d, entry.name)
+            fd = os.open(entry.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+                         | os.O_CLOEXEC, 0o600, dir_fd=d)
+            try:
+                with open(entry.path, "rb") as fin, os.fdopen(fd, "wb", closefd=False) as fout:
+                    shutil.copyfileobj(fin, fout)
+                os.fchmod(fd, stat.S_IMODE(st.st_mode) | 0o200)
+                os.utime(fd, ns=(st.st_atime_ns, st.st_mtime_ns))
+            finally:
+                os.close(fd)
 
 
 # Returns: The text of ``pack``'s brief (manifest pack.brief, a file in its adapter folder;

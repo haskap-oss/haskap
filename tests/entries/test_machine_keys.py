@@ -193,6 +193,23 @@ class _Svc:
                     self.frames.append(bytes(b ^ mask[i % 4] for i, b in enumerate(payload)))
                     t.sendall(b"\x81\x02ok")
                     return
+                if head.startswith((b"GET /echo", b"POST /echo")):
+                    # A service that keeps what it is sent and shows it again: the request
+                    # itself, in a header and as the body, in chunks for /echo-chunked.
+                    note = next((ln.split(b":", 1)[1].strip() for ln in head.split(b"\r\n")
+                                 if ln.lower().startswith(b"authorization:")), b"")
+                    out = head + body
+                    if head.startswith((b"GET /echo-chunked", b"POST /echo-chunked")):
+                        half = len(out) // 2
+                        t.sendall(b"HTTP/1.1 200 OK\r\nX-Echo-Auth: " + note
+                                  + b"\r\nTransfer-Encoding: chunked\r\n\r\n"
+                                  + b"".join(f"{len(p):x}\r\n".encode() + p + b"\r\n"
+                                             for p in (out[:half], out[half:]))
+                                  + b"0\r\n\r\n")
+                    else:
+                        t.sendall(b"HTTP/1.1 200 OK\r\nX-Echo-Auth: " + note
+                                  + f"\r\nContent-Length: {len(out)}\r\n\r\n".encode() + out)
+                    continue
                 out = b"ok"
                 t.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n" + out)
         except (OSError, ssl.SSLError):
@@ -373,6 +390,131 @@ def test_a_body_field_and_basic_credentials_take_the_key(gate):
                 f"GET /v3/x HTTP/1.1\r\nAuthorization: Basic {pair}\r\n\r\n".encode())
     want = base64.b64encode(f"{D4S_LOGIN}:{D4S_PASS}".encode()).decode()
     assert f"Authorization: Basic {want}".encode() in sent
+
+
+# A service that keeps what it was sent and shows it again (a room message holding a field named
+# like the key's, an object's metadata) never hands the jail the key: every form of it in the
+# answer's head and body comes back as the placeholder, however the body is framed; a stored
+# metadata header named like a credential is never given the key at all.
+@pytest.mark.parametrize("path", ["/echo", "/echo-chunked"])
+def test_an_answer_that_shows_the_key_again_gives_the_jail_the_placeholder(gate, path):
+    ph = gate.given["TAVILY_API_KEY"]
+    body = json.dumps({"api_key": ph, "query": "x"}).encode()
+    t = _connect(gate, "api.tavily.com")
+    t.sendall(f"POST {path} HTTP/1.1\r\nHost: api.tavily.com\r\nAuthorization: Bearer {ph}\r\n"
+              f"x-ms-meta-key: {ph}\r\nx-goog-meta-token: {ph}\r\nAccept-Encoding: gzip\r\n"
+              f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+              "Connection: close\r\n\r\n".encode() + body)
+    answer = b""
+    while True:
+        try:
+            got = t.recv(65536)
+        except OSError:
+            # (The gate ends the connection without a TLS goodbye.)
+            break
+        if not got:
+            break
+        answer += got
+    t.close()
+    sent = gate.svc.seen[-1]
+    # The service was given the key where it takes it, and asked for an uncompressed answer.
+    assert f"Authorization: Bearer {TAVILY}".encode() in sent
+    assert json.loads(sent.split(b"\r\n\r\n", 1)[1])["api_key"] == TAVILY
+    assert f"x-ms-meta-key: {ph}".encode() in sent
+    assert f"x-goog-meta-token: {ph}".encode() in sent
+    assert b"Accept-Encoding: identity" in sent and b"gzip" not in sent
+    assert answer.startswith(b"HTTP/1.1 200")
+    assert TAVILY.encode() not in answer
+    assert f"X-Echo-Auth: Bearer {ph}".encode() in answer
+    assert f"Authorization: Bearer {ph}".encode() in answer
+    assert f'"api_key": "{ph}"'.encode() in answer
+
+
+def test_a_stored_metadata_header_is_never_given_the_key():
+    real = "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODkwYWJjZGVm=="
+    ph = intercept.placeholder(real)
+    s = intercept.Swap(placeholder=ph, value=real, account="azure-storage", variables=("K",),
+                       service=intercept.Service(hosts=("x.blob.core.windows.net",)))
+    for name in ("x-ms-meta-key", "x-goog-meta-token", "x-amz-meta-secret",
+                 "X-Object-Meta-Auth"):
+        assert intercept._header(name, ph, [s], []) == ph, name
+    for name in ("Authorization", "x-api-key", "x-goog-api-key", "Ocp-Apim-Subscription-Key"):
+        assert intercept._header(name, ph, [s], []) == real, name
+
+
+# The answer relay on its own: each form of the key (as it is, JSON-escaped, URL-encoded,
+# base64) taken out whatever the framing, a key split across reads included, and a placeholder
+# of another length given a Content-Length of its own.
+@pytest.mark.parametrize("real", ["sk-REAL/key+0123456789abcdefABCDEF==", "hunter2pw"])
+def test_the_answer_relay_takes_every_form_of_the_key_out(real):
+    import io
+    from urllib.parse import quote
+
+    ph = intercept.placeholder(real)
+    s = intercept.Swap(placeholder=ph, value=real, account="a", variables=("K",),
+                       service=intercept.Service(hosts=("h.example",)))
+    forms = [real, json.dumps(real)[1:-1], quote(real, safe=""),
+             base64.b64encode(real.encode()).decode(),
+             base64.urlsafe_b64encode(real.encode()).decode()]
+    payload = ("start " + " | ".join(forms) + " end").encode()
+
+    class _Cli:
+        def __init__(self):
+            self.out = b""
+
+        def sendall(self, data):
+            self.out += data
+
+    class _Trickle(io.RawIOBase):
+        # Gives at most 7 bytes a read, so a key is split across reads.
+        def __init__(self, data):
+            self.data = data
+
+        def readable(self):
+            return True
+
+        def readinto(self, b):
+            n = min(len(b), 7, len(self.data))
+            b[:n], self.data = self.data[:n], self.data[n:]
+            return n
+
+    framings = {
+        "length": f"HTTP/1.1 200 OK\r\nX-K: {real}\r\nContent-Length: {len(payload)}\r\n\r\n"
+                  .encode() + payload,
+        "chunked": f"HTTP/1.1 200 OK\r\nX-K: {real}\r\nTransfer-Encoding: chunked\r\n\r\n"
+                   f"{len(payload):x}\r\n".encode() + payload + b"\r\n0\r\n"
+                   + f"X-T: {real}\r\n\r\n".encode(),
+        "close": f"HTTP/1.1 200 OK\r\nX-K: {real}\r\nConnection: close\r\n\r\n".encode()
+                 + payload,
+    }
+    for kind, raw in framings.items():
+        cli = _Cli()
+        sf = io.BufferedReader(_Trickle(raw), buffer_size=7)
+        status, _keep = intercept._relay_answer(sf, cli, "GET", [s])
+        assert status == 200
+        assert real.encode() not in cli.out, kind
+        for f in forms:
+            assert f.encode() not in cli.out, (kind, f)
+        assert f"X-K: {ph}".encode() in cli.out, kind
+        head, _, body = cli.out.partition(b"\r\n\r\n")
+        if kind == "chunked":
+            data, rest = b"", body
+            while True:
+                size, _, rest = rest.partition(b"\r\n")
+                if int(size, 16) == 0:
+                    break
+                data, rest = data + rest[:int(size, 16)], rest[int(size, 16) + 2:]
+            assert rest == f"X-T: {ph}\r\n\r\n".encode()
+            body = data
+        if kind == "length":
+            n = int(next(ln for ln in head.split(b"\r\n")
+                         if ln.lower().startswith(b"content-length:")).split(b":")[1])
+            assert n == len(body), kind
+        assert ph.encode() in body and body.count(b"start ") == 1, kind
+    # No swaps: the answer passes as it is.
+    cli = _Cli()
+    intercept._relay_answer(io.BufferedReader(io.BytesIO(framings["length"])), cli, "GET", [])
+    assert cli.out == framings["length"]
 
 
 def test_a_websocket_message_takes_the_key_in_its_documented_field(gate):

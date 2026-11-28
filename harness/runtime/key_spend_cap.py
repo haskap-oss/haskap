@@ -19,7 +19,8 @@
 # once are checked against each other; it is charged what its answer reports in place of that
 # (settle), and the one that reports more than its estimate can end slightly past the cap, after
 # which the next is not sent. A cap file that cannot be read caps at $0 (nothing is sent on a key
-# until it is saved again); a day's record that cannot be read refuses while a cap is set.
+# until it is saved again); a day's record that cannot be read refuses while a cap is set, and
+# is never written over (what an answer then costs is not added to it).
 # Reading or saving sends nothing to any provider.
 
 from __future__ import annotations
@@ -150,12 +151,12 @@ def settle(held: tuple[str, float] | None, usd: float | None) -> None:
 
 
 # Adds ``usd`` and ``n`` requests to the record of ``day``; DAY_LOCK is held.
+# Errors: OSError or ValueError when the day's record exists and cannot be read (spent): it is
+#   left as it is, never written over from $0, so refusal keeps refusing while a cap is set
+#   (add and settle pass the error over).
 def _count(day: str, usd: float, n: int) -> None:
     p = _day_dir() / f"{day}.json"
-    try:
-        before = spent(day)
-    except (OSError, ValueError):
-        before = 0.0
+    before = spent(day)
     try:
         had = int((json.loads(p.read_text(encoding="utf-8")) or {}).get("requests") or 0)
     except (OSError, ValueError, AttributeError):

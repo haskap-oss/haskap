@@ -80,6 +80,21 @@ def test_a_damaged_day_record_refuses_while_a_cap_is_set():
     assert cap.view()["spent_today"] is None
 
 
+# An answer charged while the day's record cannot be read (a request admitted before it was
+# damaged) never writes it over from $0: it stays unreadable, so the cap keeps refusing.
+@pytest.mark.parametrize("bad", ['{"usd": true}', '{"usd": NaN}', "not json"])
+def test_a_damaged_day_record_is_never_written_over_from_nothing(bad):
+    assert cap.save(10)["ok"]
+    day = cap._day_dir() / f"{cap._today()}.json"
+    day.parent.mkdir(parents=True, exist_ok=True)
+    day.write_text(bad)
+    cap.add(0.5)
+    cap.settle((cap._today(), 0.25), 0.5)
+    assert day.read_text() == bad
+    assert "could not be read" in cap.refusal(1.0)
+    assert cap.hold(1.0)[0] is None and day.read_text() == bad
+
+
 # The proxy asks the cap for an API request at its worst case (input bound at the input rate,
 # the output asked for at the output rate), and refuses one with no known price while a cap
 # stands; with no cap it asks nothing of it.
