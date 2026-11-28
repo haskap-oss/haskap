@@ -950,8 +950,9 @@ def event_words(r: dict, calls_model: bool = True) -> str:
         if c == "browser_approval":
             return (f"Its browser was stopped before {_ACTION_WORDS.get(str(r.get('action')), 'an action')}"
                     f" on {str(r.get('url') or '')[:300]}; it waits for your approval.")
-        if c == "presigned_left" and r.get("reason"):
-            # A presigned URL it wrote on a machine, not signed again here: already in words.
+        if c in ("presigned_left", "wire_withheld") and r.get("reason"):
+            # A presigned URL it wrote on a machine, not signed again here, or a password the
+            # key gate did not give a server: already in words.
             return str(r.get("reason"))[:800]
         if c == "model_cache" and r.get("reason"):
             # Its model cache: what was checked, deleted and recorded, already in words.

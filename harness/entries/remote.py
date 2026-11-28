@@ -976,8 +976,10 @@ def _run(m: Machine, launch: Launch, run_dir: str, send, ops, on_start, jail,
         # again in what the run wrote (intercept.resign_outputs).
         exited = {**exited, "key_events": [*(gate.records if gate is not None else ()),
                                            *signed]}
-    if left := [str(r["problem"]) for r in signed if r.get("problem")]:
-        # A presigned URL that could not be signed again here, said in the run's outcome.
+    if left := [str(r["problem"]) for r in [*(gate.records if gate is not None else ()),
+                                            *signed] if r.get("problem")]:
+        # A presigned URL that could not be signed again here, or a password the gate did not
+        # give a server (key_wire), said in the run's outcome.
         exited = {**exited, "problems": [*(exited.get("problems") or ()), *left]}
     if problem:
         exited = {**exited, "returncode": -1,

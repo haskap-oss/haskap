@@ -1041,39 +1041,58 @@ def test_plain_imap_without_starttls_is_not_given_the_password(tmp_path, make_ga
         srv.close()
     assert f"a1 LOGIN me@mail.example {ph}" in srv.lines, srv.lines
     assert MAIL_PW not in "\n".join(srv.lines)
+    (rec,) = [r for r in g.gate.records if r["control"] == "wire_withheld"]
+    assert rec["accounts"] == ["hermes-email"] and rec["method"] == "IMAP"
+    assert "STARTTLS" in rec["problem"] and ph not in json.dumps(rec)
 
 
-# A MySQL server's login, as the gate's client sees it: its handshake (no TLS), then
-# ``after(read, send)`` given the gate's login; what the gate sent is in ``got``.
-def _mysql_server(after):
-    got = []
+# A MySQL server's login, as the gate's client sees it: its handshake (offering TLS with a
+# certificate for db.example.org, its authority's file ``tmp``/db-ca.pem, when ``tmp`` is
+# given; else no TLS), then ``after(read, send)`` given the gate's login; what the gate sent is in
+# ``got``, and whether it came over TLS in ``tls``.
+def _mysql_server(after, tmp=None):
+    got, tls = [], []
     srv = socket.create_server(("127.0.0.1", 0))
+    ctx = None
+    if tmp is not None:
+        from cryptography.hazmat.primitives import serialization
 
-    def pkt(c, seq, payload):
-        n = len(payload)
-        c.sendall(bytes([n & 255, n >> 8 & 255, n >> 16 & 255, seq]) + payload)
+        ca_key, ca_name, ca = intercept._authority()
+        (tmp / "db-ca.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+        (tmp / "db-leaf.pem").write_bytes(intercept._leaf(ca_key, ca_name, "db.example.org"))
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(tmp / "db-leaf.pem")
 
     def run():
         c, _ = srv.accept()
-        f = c.makefile("rb")
+        conn = [c, c.makefile("rb")]
+
+        def pkt(seq, payload):
+            n = len(payload)
+            conn[0].sendall(bytes([n & 255, n >> 8 & 255, n >> 16 & 255, seq]) + payload)
 
         def read():
-            h = f.read(4)
-            seq, body = h[3], f.read(h[0] | h[1] << 8 | h[2] << 16)
+            h = conn[1].read(4)
+            seq, body = h[3], conn[1].read(h[0] | h[1] << 8 | h[2] << 16)
+            if ctx is not None and not tls and len(body) == 32:     # its SSLRequest
+                conn[0] = ctx.wrap_socket(c, server_side=True)
+                conn[1] = conn[0].makefile("rb")
+                tls.append(True)
+                return read()
             got.append(body)
             return seq
 
-        caps = 0x0200 | 0x8000 | 0x80000
+        caps = 0x0200 | 0x8000 | 0x80000 | (0x800 if ctx is not None else 0)
         salt = b"A" * 20
-        pkt(c, 0, b"\x0a8.0.0\0" + struct.pack("<I", 1) + salt[:8] + b"\0"
+        pkt(0, b"\x0a8.0.0\0" + struct.pack("<I", 1) + salt[:8] + b"\0"
             + struct.pack("<H", caps & 0xFFFF) + b"\x21\x02\x00" + struct.pack("<H", caps >> 16)
             + bytes([21]) + bytes(10) + salt[8:] + b"\0" + b"caching_sha2_password\0")
-        with contextlib.suppress(OSError, IndexError):
-            after(read, lambda seq, payload: pkt(c, seq, payload))
+        with contextlib.suppress(OSError, IndexError, ssl.SSLError):
+            after(read, pkt)
         c.close()
 
     threading.Thread(target=run, daemon=True).start()
-    return srv, got
+    return srv, got, tls
 
 
 # Returns: The gate's answer to the jail's client logging in to MySQL (no TLS) with ``ph``.
@@ -1121,7 +1140,7 @@ def test_mysql_without_checked_tls_is_never_sent_the_password(tmp_path, make_gat
         seq = read()
         send(seq + 1, b"\x00\x00\x00\x02\x00\x00\x00")
 
-    srv, got = _mysql_server(after)
+    srv, got, _tls = _mysql_server(after)
     try:
         g = make_gate({"mysql": {"MYSQL_HOST": "db.example.org", "MYSQL_USER": "me",
                                  "MYSQL_PWD": pw}}, srv.getsockname()[1], tmp_path / "none.pem")
@@ -1129,7 +1148,45 @@ def test_mysql_without_checked_tls_is_never_sent_the_password(tmp_path, make_gat
     finally:
         srv.close()
     assert answer[:1] == b"\xff" and b"TLS" in answer, answer
+    # Said in the run's records, in words: not only "access denied".
+    (rec,) = [r for r in g.gate.records if r["control"] == "wire_withheld"]
+    assert rec["accounts"] == ["mysql"] and rec["method"] == "MYSQL"
+    assert "TLS" in rec["problem"] and pw not in json.dumps(rec)
     assert len(got) == 1 and pw.encode() not in got[0], got
+
+
+# A server that takes TLS is reached over TLS checked for its name even when the jail's client
+# asked for none (its side is a local socket), so a first caching_sha2_password login (full
+# authentication) or a mysql_clear_password server is given the password over it; one whose
+# certificate cannot be checked is not, and that is said.
+@pytest.mark.parametrize("step", ["clear", "full", "untrusted"])
+def test_mysql_is_reached_over_checked_tls_whatever_the_jail_asked(tmp_path, make_gate, step):
+    pw = "mysqlREALpassword0123456789abcdef"
+
+    def after(read, send):
+        seq = read()
+        send(seq + 1, b"\xfemysql_clear_password\0" if step == "clear" else b"\x01\x04")
+        seq = read()
+        send(seq + 1, b"\x00\x00\x00\x02\x00\x00\x00")
+
+    srv, got, tls = _mysql_server(after, tmp_path)
+    # (Untrusted: the gate's TLS client trusting only the run's own authority, not the server's.)
+    try:
+        g = make_gate({"mysql": {"MYSQL_HOST": "db.example.org", "MYSQL_USER": "me",
+                                 "MYSQL_PWD": pw}}, srv.getsockname()[1],
+                      tmp_path / ("gate-ca.pem" if step == "untrusted" else "db-ca.pem"))
+        answer = _mysql_login(g, g.given["MYSQL_PWD"])
+    finally:
+        srv.close()
+    if step == "untrusted":
+        assert answer[:1] == b"\xff" and b"certificate" in answer, answer
+        assert not got
+        (rec,) = [r for r in g.gate.records if r["control"] == "wire_withheld"]
+        assert "certificate" in rec["problem"]
+        return
+    assert answer[:1] == b"\x00", answer
+    assert tls and len(got) == 2 and got[1].rstrip(b"\0") == pw.encode(), got
+    assert not [r for r in g.gate.records if r["control"] == "wire_withheld"]
 
 
 def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):

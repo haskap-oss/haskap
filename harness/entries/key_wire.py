@@ -8,7 +8,8 @@
 #   * IRC (6697 TLS, else plain): PASS, SASL PLAIN (AUTHENTICATE) and NickServ IDENTIFY, the
 #     whole session through;
 #   (each of these three given its password only once the server's certificate was checked for
-#   its name: over plain IMAP, SMTP or IRC the placeholder goes on as it is);
+#   its name: over plain IMAP, SMTP or IRC the placeholder goes on as it is, and a
+#   "wire_withheld" record on the gate says why);
 #   * PostgreSQL: the jail's client is asked for its password in clear (over the TLS it chose,
 #     ended here) and must give the placeholder; the server is then authenticated with the real
 #     password by whatever it asks (SCRAM-SHA-256, MD5, clear), and the session goes on as it is;
@@ -16,7 +17,8 @@
 #     password strings given the real password (a session key is both), then as it is;
 #   * MySQL / MariaDB: the jail's client authenticates here (mysql_native_password with a
 #     challenge of the gate's own, checked against the placeholder); the server with the real
-#     password by its own plugin (mysql_native_password; caching_sha2_password, its full
+#     password by its own plugin, over TLS checked for the host whenever the server takes TLS
+#     (whatever the jail's client asked) (mysql_native_password; caching_sha2_password, its full
 #     authentication and mysql_clear_password only over TLS checked for the host: never with
 #     the server's RSA key, read where anyone between could give their own), then as it is.
 #   TLS the jail's client uses is ended with the run's certificate for the host; the server's
@@ -118,7 +120,7 @@ def serve(gate, conn, head: bytes, host: str, port: int, protocol: str, swaps) -
         w = _Wire(gate, conn, up, host, swaps)
         # A mail or chat password goes only to a server whose certificate was checked for
         # ``host`` (TLS first, or STARTTLS taken): never in clear, to whoever answers.
-        w.checked_only = protocol in ("imap", "smtp", "irc")
+        w.checked_only, w.protocol, w.port = protocol in ("imap", "smtp", "irc"), protocol, port
         tls_irc = protocol == "irc" and any(
             str(s.settings.get("IRC_USE_TLS", "")).strip().lower() in ("1", "true", "yes", "on")
             for s in swaps)
@@ -145,6 +147,7 @@ class _Wire:
         # Whether the server's TLS certificate was checked for ``host``; whether real() puts a
         # password in only then.
         self.verified, self.checked_only = False, False
+        self.protocol, self.port, self._said = "", 0, False
 
     # -- plumbing
 
@@ -205,8 +208,28 @@ class _Wire:
             self.cli.sendall(self._sbuf)
             self._sbuf = b""
 
+    # Records on the gate, once a connection, that the password of ``accounts`` was not given
+    # to the server, and ``why`` (in words, said in the run's outcome): not only "authentication
+    # failed".
+    def withheld(self, accounts, why: str) -> None:
+        if self._said:
+            return
+        self._said = True
+        accounts = sorted(set(accounts))
+        problem = (f"{', '.join(accounts)}'s password was not given to {self.host} "
+                   f"({self.protocol.upper()}, port {self.port}): {why}")
+        with self.gate._lock:
+            self.gate.records.append({
+                "event": "adapter_control", "control": "wire_withheld", "host": self.host,
+                "method": self.protocol.upper(), "path": f":{self.port}", "status": 0,
+                "accounts": accounts, "reason": problem, "problem": problem})
+
     def real(self, text: str, how: str) -> str:
         if self.checked_only and not self.verified:
+            if mine := [s.account for s in self.swaps if s.placeholder in text]:
+                self.withheld(mine, "the connection to it is not TLS checked for its name "
+                              "(use its TLS port, or STARTTLS), so whoever answers there could "
+                              "be anyone")
             return text
         for s in self.swaps:
             if s.placeholder in text:
@@ -593,14 +616,20 @@ class _Wire:
         if swap is None:
             return self._my_err(cseq + 1, b"Access denied for user '" + user + b"'")
         real = swap.value
-        # The server: TLS when the jail's client asked for it and the server takes it.
+        # The server: TLS checked for its name whenever it takes TLS, whatever the jail's client
+        # asked (its side is a local socket), so its full authentication can be given over it.
         sseq = seq + 1
         caps_up = (client_caps & server_caps & ~compress) | plugin_auth | secure
-        if tls and server_caps & ssl_flag:
+        if server_caps & ssl_flag:
             caps_up |= ssl_flag
-            self._my_send("s", sseq, resp[:32][:0] + struct.pack("<I", caps_up) + resp[4:32])
+            self._my_send("s", sseq, struct.pack("<I", caps_up) + resp[4:32])
             sseq += 1
-            self.tls_server()
+            try:
+                self.tls_server()
+            except ssl.SSLError as exc:
+                why = f"its TLS certificate could not be checked for its name ({exc.reason})"
+                self.withheld([swap.account], why)
+                return self._my_err(cseq + 1, b"Haskap did not log in: " + why.encode())
         else:
             caps_up &= ~ssl_flag
         token = _scramble(server_plugin, real, server_salt)
@@ -625,8 +654,10 @@ class _Wire:
                 plugin, salt = plugin.decode(), salt.rstrip(b"\0")
                 if plugin == "mysql_clear_password":
                     if not self.verified:
-                        return self._my_err(cseq + 1, b"Haskap sends the password in clear "
-                                            b"only over TLS checked for the server's name")
+                        why = ("it asks for the password in clear (mysql_clear_password), "
+                               "which Haskap sends only over TLS checked for its name")
+                        self.withheld([swap.account], why)
+                        return self._my_err(cseq + 1, b"Haskap did not log in: " + why.encode())
                     out = real.encode() + b"\0"
                 else:
                     out = _scramble(plugin, real, salt)
@@ -638,8 +669,11 @@ class _Wire:
                     # (Not with the server's RSA key read without TLS checked: anyone between
                     # could give their own.)
                     if not self.verified:
-                        return self._my_err(cseq + 1, b"Haskap gives the server its full "
-                                            b"authentication only over TLS checked for its name")
+                        why = ("it asks for caching_sha2_password's full authentication, "
+                               "which Haskap gives only over TLS checked for its name (the "
+                               "server does not take TLS)")
+                        self.withheld([swap.account], why)
+                        return self._my_err(cseq + 1, b"Haskap did not log in: " + why.encode())
                     self._my_send("s", sseq + 1, real.encode() + b"\0")
                 else:
                     raise ValueError("unexpected caching_sha2_password step")
