@@ -1732,10 +1732,30 @@ def kimi_with_hooks(path: Path, hooks) -> None:
 #   table).
 def kimi_with_skill_dirs(path: Path, dirs) -> None:
     import re
+    import tomllib
 
     text = path.read_text(encoding="utf-8")
-    line = f"extra_skill_dirs = {json.dumps([str(d) for d in dirs])}\n"
     table = re.search(r"^\[", text, re.MULTILINE)
+    top = text[:table.start()] if table else text
+    wanted = [str(d) for d in dirs]
+    own = re.search(r"^extra_skill_dirs[ \t]*=", top, re.MULTILINE)
+    if own:
+        # Its own key is kept in place, the folders added to its list (it may span lines).
+        lines = top[own.start():].splitlines(keepends=True)
+        for n in range(1, len(lines) + 1):
+            chunk = "".join(lines[:n])
+            try:
+                have = tomllib.loads(chunk).get("extra_skill_dirs")
+            except ValueError:
+                continue
+            merged = [*have, *(d for d in wanted if d not in have)] \
+                if isinstance(have, list) else wanted
+            line = f"extra_skill_dirs = {json.dumps(merged)}\n"
+            path.write_text(text[:own.start()] + line + text[own.start() + len(chunk):],
+                            encoding="utf-8")
+            return
+        raise ValueError("Kimi CLI's configuration has an extra_skill_dirs this cannot read")
+    line = f"extra_skill_dirs = {json.dumps(wanted)}\n"
     at = table.start() if table else len(text)
     if not table and text and not text.endswith("\n"):
         line = "\n" + line

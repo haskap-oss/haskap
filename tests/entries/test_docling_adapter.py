@@ -373,9 +373,12 @@ def test_each_linux_gets_its_own_tesseract_and_ffmpeg():
     assert not [d for d in m.install.data if d.unpack == "deb" or d.to == "ffmpeg/bin"]
     x64, arm = m.install.extra["linux-x64"], m.install.extra["linux-arm64"]
     assert [d.to for d in x64] == [d.to for d in arm] == ["tesseract"] * 3 + ["ffmpeg/bin"]
-    pool = "https://ports.ubuntu.com/ubuntu-ports/pool/universe/"
-    assert {d.url: (d.sha256, d.size) for d in arm[:3]} == {
-        pool + k: v for k, v in ARM64_DEBS.items()}
+    # Each by https from Ubuntu's ports archive, Launchpad or the snapshot service, pinned.
+    hosts = ("https://ports.ubuntu.com/", "https://launchpadlibrarian.net/",
+             "https://snapshot.ubuntu.com/")
+    assert all(d.url.startswith(hosts) and len(d.sha256) == 64 for d in arm[:3])
+    assert {d.url.rsplit("/", 1)[1]: (d.sha256, d.size) for d in arm[:3]} == {
+        k.rsplit("/", 1)[1]: v for k, v in ARM64_DEBS.items()}
     assert all(d.unpack == "deb" for d in arm[:3])
     # Each is the amd64 package's arm64 build: the same package and version.
     assert [d.url.rsplit("/", 1)[1].replace("_arm64", "") for d in arm[:3]] == [

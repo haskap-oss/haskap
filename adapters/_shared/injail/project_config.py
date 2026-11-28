@@ -39,8 +39,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 HOOK = os.path.join(HERE, "project_hook.py")
 HOOK_FILTER = claude_settings.HOOK_FILTER
 # A variable reference as these agents write one in their settings: $NAME, ${NAME},
-# ${NAME:-default}, ${env:NAME} (Roo, VS Code), {env:NAME} (OpenCode).
-_REF = re.compile(r"\$(\w+)|\$\{(?:env:)?([^}:]+)(?::-[^}]*)?\}|\{env:([^}]+)\}")
+# ${NAME:-default} (also :+ := :? and the forms without the colon), ${env:NAME} (Roo, VS Code),
+# {env:NAME} (OpenCode).
+_REF = re.compile(r"\$(\w+)|\$\{(?:env:)?([A-Za-z_]\w*)[^}]*\}|\{env:([^}]+)\}")
 
 
 # Returns: The variable names ``value`` (text, or a list or mapping of it) refers to.
@@ -364,10 +365,9 @@ def tool_call_env(hooks_spec: dict) -> dict:
 # Returns: Why the project's own settings (its .gemini/settings.json in ``workspace``) cannot be
 #   run with Haskap's check, or "": they would turn the check off.
 def gemini_refusal(workspace) -> str:
-    try:
-        doc = json.loads((Path(workspace) / GEMINI_SETTINGS).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ""
+    doc, why = read_json(Path(workspace) / GEMINI_SETTINGS)
+    if why:
+        return f"the project's .gemini/settings.json cannot be checked ({why})"
     if not isinstance(doc, dict):
         return ""
     hooks_config = doc.get("hooksConfig") if isinstance(doc.get("hooksConfig"), dict) else {}
@@ -388,10 +388,9 @@ QWEN_MCP = Path(".mcp.json")
 #   with Haskap's check, or "": they would turn every hook off. (Its tool commands are given
 #   through Haskap's checked shell: qwen_tools.)
 def qwen_refusal(workspace) -> str:
-    try:
-        doc = json.loads((Path(workspace) / QWEN_SETTINGS).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return ""
+    doc, why = read_json(Path(workspace) / QWEN_SETTINGS)
+    if why:
+        return f"the project's .qwen/settings.json cannot be checked ({why})"
     if not isinstance(doc, dict):
         return ""
     if doc.get("disableAllHooks") is True:
@@ -923,6 +922,8 @@ def pi_git_source(source: str) -> tuple[dict | None, str]:
     if "@" in rest:
         rest, ref = rest.split("@", 1)
     path = rest.strip("/").removesuffix(".git")
+    if ref and (ref.startswith("-") or not re.fullmatch(r"[\w./-]+", ref)):
+        return None, "a git ref pi would not take (it starts with - or holds odd characters)"
     if (not host or ("." not in host and host != "localhost") or len(path.split("/")) < 2
             or any(p in ("", "..") for p in path.split("/")) or "\\" in path):
         return None, "not a git repository pi would clone"

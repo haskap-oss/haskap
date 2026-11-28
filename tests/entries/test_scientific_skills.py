@@ -447,9 +447,15 @@ def test_the_programs_its_later_skills_run_are_pinned():
                       ("node", "https://nodejs.org/dist/v24.21.0/"),
                       ("bcftools-src", "https://github.com/samtools/bcftools/releases/"),
                       ("omero-java", "https://downloads.openmicroscopy.org/omero/5.6.18/"),
-                      ("make", "https://archive.ubuntu.com/ubuntu/pool/main/m/make-dfsg/")):
+                      ("make", "")):
         d = extra[to]
-        assert d.url.startswith(start) and len(d.sha256) == 64 and d.size, to
+        if to == "make":
+            # Ubuntu's package by https, from the archive, Launchpad or the snapshot service.
+            assert re.fullmatch(r"https://(?:archive\.ubuntu\.com|launchpadlibrarian\.net|"
+                                r"snapshot\.ubuntu\.com)/\S*/make_[\w.+~-]+_amd64\.deb", d.url), d.url
+        else:
+            assert d.url.startswith(start), to
+        assert len(d.sha256) == 64 and d.size, to
     assert extra["bcftools-src"].unpack == "tar.bz2"
     builds = {b.name: b for b in m.install.builds["linux-x64"]}
     bcf = builds["bcftools 1.24"]
@@ -982,3 +988,32 @@ print(json.dumps({{"cdp": os.environ.get("HASKAP_BROWSER_CDP"), "said": said}}))
     assert texts[0] == f"Opened Shop ({site})" and "Shop\nSign in" in texts[1], texts
     rows = browser_relay.rows(tmp_path / "run" / "browser.jsonl")
     assert [r["url"] for r in rows if r["kind"] == "page" and r["status"] == "opened"] == [site]
+
+
+# A password or card field's value is never read into what browser_find matches or what the
+# page's elements are described as.
+def test_the_browser_tools_never_read_a_password_or_card_fields_value(tmp_path):
+    import json
+    import shutil
+
+    if not shutil.which("node"):
+        pytest.skip("no node")
+    spec = __import__("importlib.util").util.spec_from_file_location("hbm", SHIM)
+    mod = __import__("importlib.util").util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    script = tmp_path / "t.js"
+    script.write_text(f"""
+const mk = (type, ac) => ({{tagName: 'INPUT', type, innerText: '', value: 'hunter2',
+  disabled: false, placeholder: 'Field', getAttribute: (k) => k === 'autocomplete' ? ac : null,
+  getBoundingClientRect: () => ({{width: 5, height: 5}})}});
+const els = [mk('password', null), mk('text', 'cc-number'), mk('text', 'name')];
+const describe = {mod.DESCRIBE_JS};
+const find = {mod.FIND_JS};
+global.document = {{querySelectorAll: () => els}};
+console.log(JSON.stringify({{described: els.map((e) => describe.call(e)),
+  found: find('hunter2').length}}));
+""", encoding="utf-8")
+    out = json.loads(subprocess.run(["node", str(script)], capture_output=True, text=True,
+                                    check=True).stdout)
+    assert not any("hunter2" in d for d in out["described"][:2])
+    assert "hunter2" in out["described"][2] and out["found"] == 1

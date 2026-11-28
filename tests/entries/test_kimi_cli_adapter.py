@@ -723,3 +723,19 @@ def test_jailed_its_visualizer_is_served(tmp_path):
         assert b" 200 " in page.get(5495, "/api/vis/sessions").split(b"\r\n", 1)[0]
     assert page.outcome is not None and page.outcome.status in ("stopped", "completed"), \
         page.outcome
+
+
+# Its skill folders are added to an extra_skill_dirs the file already has, not set twice.
+def test_kimi_skill_folders_join_an_existing_extra_skill_dirs(tmp_path):
+    import tomllib
+
+    from adapters._shared import host_agents
+
+    path = tmp_path / "config.toml"
+    path.write_text('model = "m"\nextra_skill_dirs = [\n  "a",\n]\n[loop]\nx = 1\n')
+    host_agents.kimi_with_skill_dirs(path, ["b"])
+    doc = tomllib.loads(path.read_text())
+    assert doc["extra_skill_dirs"] == ["a", "b"] and doc["loop"] == {"x": 1}
+    path.write_text('model = "m"\n[loop]\nx = 1\n')
+    host_agents.kimi_with_skill_dirs(path, ["b"])
+    assert tomllib.loads(path.read_text())["extra_skill_dirs"] == ["b"]
