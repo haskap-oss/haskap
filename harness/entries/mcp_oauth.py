@@ -25,6 +25,7 @@ import base64
 import hashlib
 import json
 import secrets
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -42,6 +43,7 @@ _KEYS = ("_oauth_refresh", "_oauth_expires", "_oauth_client_id", "_oauth_client_
          "_oauth_token_endpoint", "_oauth_resource")
 # Sign-ins started and not yet back, by state: {state: {...}} (this process only).
 _PENDING: dict[str, dict] = {}
+_PENDING_LOCK = threading.Lock()
 
 
 # How an account signs in with OAuth.
@@ -171,10 +173,14 @@ def start(account_id: str, redirect_uri: str) -> str:
         .decode().rstrip("=")
     state = secrets.token_urlsafe(32)
     scope = o.scope or " ".join(prm.get("scopes_supported") or [])
-    _PENDING[state] = {"account": account_id, "verifier": verifier, "client_id": client_id,
-                       "client_secret": client_secret, "redirect_uri": redirect_uri,
-                       "token_endpoint": _https(meta["token_endpoint"], "its token endpoint"),
-                       "resource": o.resource, "at": time.time()}
+    entry = {"account": account_id, "verifier": verifier, "client_id": client_id,
+             "client_secret": client_secret, "redirect_uri": redirect_uri,
+             "token_endpoint": _https(meta["token_endpoint"], "its token endpoint"),
+             "resource": o.resource, "at": time.time()}
+    with _PENDING_LOCK:
+        for old in [k for k, v in _PENDING.items() if entry["at"] - v["at"] > PENDING_S]:
+            del _PENDING[old]
+        _PENDING[state] = entry
     query = {"response_type": "code", "client_id": client_id, "redirect_uri": redirect_uri,
              "code_challenge": challenge, "code_challenge_method": "S256", "state": state,
              "resource": o.resource, **({"scope": scope} if scope else {})}
@@ -186,7 +192,8 @@ def start(account_id: str, redirect_uri: str) -> str:
 # Returns: The account's id. Errors: OAuthError for an unknown or expired state, or a refused
 #   exchange.
 def finish(state: str, code: str) -> str:
-    p = _PENDING.pop(state or "", None)
+    with _PENDING_LOCK:
+        p = _PENDING.pop(state or "", None)
     if p is None or time.time() - p["at"] > PENDING_S:
         raise OAuthError("this sign-in is not one Haskap started, or it took too long: start it "
                          "again")

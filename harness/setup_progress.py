@@ -290,7 +290,8 @@ def start(size: str, parts: list[dict], **kw) -> Progress:
 #   ``name``, expected ``total`` bytes, 0 when not known), measured as the bytes that have
 #   landed in the install root since ``before`` (its folders then) — so pip's and npm's own
 #   downloads, which this process cannot count, show as the files they leave. ``phase``: a
-#   callable giving the phase word the installation reports, or None. ``shown`` remembers what
+#   callable giving the phase word the installation reports, or None. ``before`` may be a dict
+#   of those folders' bytes then, so growth of a folder that already existed counts too. ``shown`` remembers what
 #   was last said, so the same note is not repeated; a note is given every 5% of a known size,
 #   or every 25 MB when the size is not known, and whenever the phase word changes. None when
 #   there is nothing new to say.
@@ -298,11 +299,19 @@ def _progress_line(name: str, here: Path | None, before: set[Path], total: int,
                    phase, shown: dict) -> str | None:
     from harness.entries import sizes
 
-    made = _tops(here) - before
+    now = _tops(here)
+    made = now - set(before)
     # entries/ and entries/<id>/ can both be new (the first entry makes entries/ itself); keep
     # only the top-most so _tree_bytes, which recurses, counts each file once.
     made = {p for p in made if not any(q in p.parents for q in made)}
     taken = sum(_tree_bytes(d) for d in made) if made else 0
+    # On a reinstall the entry's folder is already there: count what its folders have grown by
+    # since ``before`` (a dict of their bytes then) as well. A folder that holds another listed
+    # folder (entries/) is skipped, so nothing is counted twice.
+    if isinstance(before, dict):
+        for d in now & set(before):
+            if not any(d in q.parents for q in now):
+                taken += max(0, _tree_bytes(d) - before[d])
     if taken <= 0:
         return None
     word = ""
@@ -336,7 +345,7 @@ def _progress_line(name: str, here: Path | None, before: set[Path], total: int,
 def text_meter(say, name: str, total: int = 0, *, phase=None, sample: float = SAMPLE_SECONDS,
                root=_root):
     here = root() if callable(root) else root
-    before = _tops(here)
+    before = {d: _tree_bytes(d) for d in _tops(here)}
     shown: dict = {}
     stop = threading.Event()
 

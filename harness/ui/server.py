@@ -4621,7 +4621,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json(403, {"error": refusal})
             return self._json(200, self.state.local_setup(body))
         if path == "/api/providers/local/params":
-            # Settings, Models, Local model: one model's advanced generation settings.
+            # Settings, Models, Local model: one model's advanced generation settings; a
+            # sandboxed process never changes them.
+            if self._caller().sandboxed:
+                return self._json(403, {"ok": False, "error": "not for a sandboxed process"})
             return self._json(200, self.state.local_params(body))
         if path == "/api/local-models":
             # Settings, Models, Local model, "Haskap runs it for you" (harness.local_llm.route):

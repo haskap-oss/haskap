@@ -94,7 +94,8 @@ async function paidSearchRow(tab){
       const p = el('p', null, k.name + ': ' + k.why + '. '); const a = el('a', null, k.named || 'Its page'); a.href = k.source; a.target = '_blank'; a.rel = 'noopener noreferrer';
       p.append(a, ', read ' + k.read + '.'); reasons.append(p);
     }
-    pick.hidden = !d.on || !d.keys.length; say.hidden = !d.on;
+    const would = d.keys.find(k => k.id === (d.chosen || d.automatic) && k.available) || usable[0];
+    pick.hidden = !d.on || !d.keys.length; say.hidden = !d.on && !would;
     sel.textContent = '';
     const auto = d.keys.find(k => k.id === d.automatic);
     const add = (v, words, can) => { const o = el('option', null, words); o.value = v; o.disabled = !can; sel.append(o); };
@@ -102,13 +103,14 @@ async function paidSearchRow(tab){
     if (d.keys.length > 1 || d.chosen) for (const k of d.keys) add(k.id, paidSearchChoice(k), k.available || k.id === d.chosen);
     if (d.chosen && !d.keys.some(k => k.id === d.chosen)) add(d.chosen, d.chosen + ' (not connected)', true);
     sel.value = d.chosen;
-    idle.textContent = d.keys.length ? (using ? 'Now: ' + using.name + ', ' + using.words + ', as of ' + d.as_of + '.' : 'No search is sent: ' + (d.chosen ? 'that key can’t search now.' : 'no connected key can search now.'))
+    idle.textContent = !d.on ? (would ? 'Would use ' + would.name + ', ' + would.words + ', as of ' + d.as_of + '.' : '')
+      : d.keys.length ? (using ? 'Now: ' + using.name + ', ' + using.words + ', as of ' + d.as_of + '.' : 'No search is sent: ' + (d.chosen ? 'that key can’t search now.' : 'no connected key can search now.'))
       : 'No key that can search is connected, so nothing is billed.';
   };
   const save = async body => {
-    tell('Saving…', true); sel.disabled = true;
+    tell('Saving…', true); sel.disabled = true; sw.disabled = true; sw.setAttribute('aria-disabled', 'true');
     const r = await post('/api/paid-search', body).catch(e => ({ok: false, error: String(e.message || e)}));
-    sel.disabled = false;
+    sel.disabled = false; sw.disabled = false; sw.removeAttribute('aria-disabled');
     if (!r.ok) { paint(); tell('Not saved: ' + (r.error || 'try again.')); return false; }
     d = r.paid_search; paint();
     const using = d.keys.find(k => k.id === d.using);
@@ -118,7 +120,7 @@ async function paidSearchRow(tab){
     return true;
   };
   // One click turns it on: the row already says it bills the key, so no separate warning pop-up.
-  sw.onclick = e => { e.stopPropagation(); save(d.on ? {on: false} : {on: true, confirm: true}); };
+  sw.onclick = e => { e.stopPropagation(); if (sw.disabled) return; save(d.on ? {on: false} : {on: true, confirm: true}); };
   sel.onchange = () => save({connection: sel.value});
   paint();
   // A cap set or taken away in its own row, above: said here once it is saved.

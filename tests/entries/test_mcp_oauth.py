@@ -108,3 +108,10 @@ def test_googles_needs_the_persons_own_client_first(service):
     assert not any(u.endswith("/register") for u, _ in service["posts"])
     mcp_oauth.finish(q["state"], "c")
     assert service["posts"][-1][1]["client_secret"] == "s"
+
+
+def test_a_started_sign_in_older_than_its_expiry_is_dropped_when_another_starts(service):
+    mcp_oauth._PENDING.clear()
+    mcp_oauth._PENDING["old"] = {"at": time.time() - mcp_oauth.PENDING_S - 5}
+    mcp_oauth.start("atlassian", CB)
+    assert "old" not in mcp_oauth._PENDING and len(mcp_oauth._PENDING) == 1
