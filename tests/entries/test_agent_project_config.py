@@ -800,6 +800,36 @@ def test_a_copilot_plugin_is_never_read_through_a_link(tmp_path, monkeypatch):
     assert json.loads((outside / "own.json").read_text())["mine"] == 1
 
 
+# A link anywhere in a plugin's copy refuses it: a plugin folder whose manifest folder .plugin
+# is a link to a folder of the person's would have Haskap (outside the jail) read the
+# plugin.json there and write its rewrite over it.
+def test_a_copilot_plugin_whose_manifest_folder_is_a_link_is_not_given(tmp_path, monkeypatch):
+    from adapters.copilot_cli_adapter import plugins
+
+    _store(monkeypatch, tmp_path)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    own = '{"name": "own", "hooks": {"sessionStart": [{"bash": "x"}]}, "mine": 1}'
+    (outside / "plugin.json").write_text(own)
+    ws = tmp_path / "ws"
+    market = ws / "market"
+    (market / ".github" / "plugin").mkdir(parents=True)
+    (market / "plugins" / "p").mkdir(parents=True)
+    (market / "plugins" / "p" / ".plugin").symlink_to(outside)
+    (market / ".github" / "plugin" / "marketplace.json").write_text(json.dumps({
+        "name": "local", "plugins": [{"name": "p", "source": "./plugins/p"}]}))
+    (ws / ".github" / "copilot").mkdir(parents=True)
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "enabledPlugins": {"p@local": True},
+        "extraKnownMarketplaces": {"local": {"source": {"source": "directory",
+                                                        "path": "market"}}}}))
+    dirs, said = plugins.give(ws, tmp_path / "scratch", Path("/sh"), Path("/srv"), "/r",
+                              "COPILOT_PROVIDER_API_KEY")
+    assert dirs == []
+    assert any("p@local" in s and ".plugin is a link" in s for s in said), said
+    assert (outside / "plugin.json").read_text() == own
+
+
 def _plugin_steps(body):
     tools = [t.get("function", {}).get("name") for t in body.get("tools") or []]
     if not tools:
