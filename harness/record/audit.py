@@ -24,7 +24,7 @@ from pathlib import Path
 from harness.paths import guard_write
 from harness.record import events
 from harness.record.events import AuditEvent
-from harness.record.jsonl import MAX_ARTIFACT, parse, read_jsonl
+from harness.record.jsonl import MAX_ARTIFACT, parse, read_jsonl, write_all
 
 
 # Opens the log once for appending and reading (O_APPEND, O_NOFOLLOW, created with `mode`).
@@ -109,8 +109,8 @@ class AuditLog:
         lines = [json.dumps(event.to_record(self.run_id), ensure_ascii=False)]
         with self._lock:
             if not self._tail_checked:
-                self._tail_checked = True
                 cut = self._discard_incomplete_tail()
+                self._tail_checked = True       # only once the tail is known to be clean
                 if cut:
                     lines.insert(0, json.dumps(events.IncompleteRecordDiscarded(
                         bytes=cut).to_record(self.run_id), ensure_ascii=False))
@@ -121,7 +121,7 @@ class AuditLog:
             # the record and every read of it during the run.
             if self._fd is None:
                 self._fd = _open_held(self.path, 0o644)
-            os.write(self._fd, "".join(line + "\n" for line in lines).encode("utf-8"))
+            write_all(self._fd, "".join(line + "\n" for line in lines).encode("utf-8"))
             os.fsync(self._fd)
 
     # Returns: The completed records as dicts (harness.record.jsonl rules). While this log

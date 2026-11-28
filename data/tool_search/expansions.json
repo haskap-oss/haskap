@@ -7347,6 +7347,82 @@
     "People ask for this when they want documents an agent will follow."
    ]
   },
+  "gstack/review": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when they want their diff reviewed before it lands.",
+    "People ask for this when checking a branch for bugs, security holes or risky changes before merging.",
+    "People ask for this when looking over their own changes and wanting a second pair of eyes.",
+    "People ask for this when they want to know what a change could break."
+   ]
+  },
+  "gstack/test-audit": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when their test suite feels bloated or slow and they want to know which tests are worth keeping.",
+    "People ask for this when looking for duplicate or low-value tests.",
+    "People ask for this when wanting to find code that only exists to support tests."
+   ]
+  },
+  "gstack/plan-eng-review": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when they have a plan for a feature and want its architecture checked before building.",
+    "People ask for this when reviewing a design for data flow, edge cases, test coverage and performance.",
+    "People ask for this when wanting a tough engineering review of a plan before writing code.",
+    "People ask for this when unsure a technical approach will hold up."
+   ]
+  },
+  "gstack/plan-ceo-review": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when they want a plan challenged on whether it is the right thing to build.",
+    "People ask for this when wondering if their scope is too small and a bigger version is worth it.",
+    "People ask for this when wanting a founder's strategy review of a plan or product idea.",
+    "People ask for this when rethinking a plan before committing to it."
+   ]
+  },
+  "gstack/plan-design-review": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when they want the design side of a plan reviewed before it is built.",
+    "People ask for this when checking a plan's user experience, hierarchy and states for gaps.",
+    "People ask for this when wanting each part of a design rated and told what would make it better."
+   ]
+  },
+  "gstack/plan-devex-review": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when building something developers will use and wanting its developer experience reviewed.",
+    "People ask for this when checking an API, SDK or CLI plan for how easy the first run and daily use will be.",
+    "People ask for this when wanting to know where a developer would get stuck using their product."
+   ]
+  },
+  "gstack/office-hours": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when they have a new idea and want to know if it is worth building.",
+    "People ask for this when wanting hard questions about a startup idea or side project before starting.",
+    "People ask for this when brainstorming what to build and who it is for.",
+    "People ask for this when a project needs sharpening before any code is written."
+   ]
+  },
+  "gstack/spec": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when they have a vague idea and need a precise spec someone can build from.",
+    "People ask for this when writing up a ticket or issue with clear acceptance criteria.",
+    "People ask for this when turning a rough request into a written plan an agent can carry out."
+   ]
+  },
+  "gstack/document-release": {
+   "pinned": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+   "lines": [
+    "People ask for this when they have changed the code and need the docs brought up to date.",
+    "People ask for this when checking that the README and other docs still match what the project does.",
+    "People ask for this when preparing the documentation for a release."
+   ]
+  },
   "agent-skills/accessibility-engineering": {
    "pinned": "e997ac5b9a74eab332d5e9793bb38a38c8cfdd74",
    "lines": [

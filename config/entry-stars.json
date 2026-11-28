@@ -252,6 +252,12 @@
    "repo": "graphviz/graphviz",
    "stars": 1473
   },
+  "gstack": {
+   "forge": "github",
+   "read": "2026-11-28",
+   "repo": "garrytan/gstack",
+   "stars": 142820
+  },
   "guarddog": {
    "forge": "github",
    "read": "2026-11-20",

@@ -1,0 +1,249 @@
+# adapters/gstack_adapter/manifest.yaml
+# gstack: Garry Tan's gstack skill pack (review, plan reviews, office hours, spec, test audit,
+# release docs), run on a host agent.
+# A skill pack (harness.entries.packs): its skills, unmodified at the pinned commit in
+# catalog_upstream/gstack, are offered read-only to a host agent entry, which does the work
+# under the host's adapter and Haskap's controls. It installs nothing; its connections are its
+# hosts'.
+#
+# Imported in part (scripts/upstream_import.py --keep): the nine skill folders offered, their
+# own sections and checklists, ETHOS.md and the three docs the skills read, and LICENSE,
+# NOTICE.md and licenses/ (NOTICE.md says which files carry material derived from Apache-2.0 and
+# MIT works, and licenses/ holds those texts). Everything else of the repository is not in the
+# pinned copy: its bin/ (the helper programs every skill's preamble calls), its compiled browser
+# (browse/), design tool (design/), its install, update and hook scripts, its other skills and
+# its Supabase and telemetry code. A repository this size (about 480 MB with its dependencies)
+# is not imported whole for nine folders of Markdown.
+#
+# Offered, because they are Markdown that works on the files of the working copy and needs no
+# program of gstack's: review, plan-eng-review, plan-ceo-review, plan-design-review,
+# plan-devex-review, office-hours, spec, document-release and test-audit.
+# Left out, each with its reason:
+#   * browse, scrape, skillify, qa, qa-only, design-review, design-html, design-shotgun,
+#     design-consultation, design-motion, benchmark, connect-chrome,
+#     open-gstack-browser, setup-browser-cookies, pair-agent, devex-review: they drive gstack's
+#     compiled browser, the Aside browser or Chrome.
+#   * ios-qa, ios-fix, ios-design-review, ios-clean, ios-sync: an iOS device or simulator.
+#   * ubicloud: an Ubicloud VM and the person's account there.
+#   * setup-gbrain, sync-gbrain: gbrain with a local database or the person's Supabase.
+#   * gstack-ship, land-and-deploy, setup-deploy, landing-report, canary: they merge, push, open
+#     pull requests and deploy.
+#   * gstack-upgrade: it upgrades gstack from the network (an install this pack does not have).
+#   * health, build-check: they run gstack's bun-built `gstack-checks`; retro: its metrics come
+#     from `gstack-retro-metrics` and `gstack-global-discover`, which the skill says not to
+#     replace with guesses; careful, freeze, guard, unfreeze: their hooks run programs under
+#     ~/.claude/skills/gstack, which are not here (Haskap checks every command itself).
+#   * autoplan, codex, benchmark-models: they run other models' CLIs through gstack's programs.
+#   * the rest of its skills (context-save, context-restore, learn, plan-tune, write-skill,
+#     document-generate, diagram, make-pdf, runaway-stopper, eval-plan, deslop-shared-libs and
+#     others): not a review or plan of the project, or they keep their state in gstack's own
+#     programs. Not read one by one; they can be added with their own check later.
+#
+# gstack's own telemetry and update check. Read at the pinned commit: a skill's preamble runs
+# `gstack-skill-start`, which runs `gstack-update-check` (it fetches the latest version from
+# raw.githubusercontent.com and GitHub's API, and pings gstack's Supabase with a tier and a
+# version) and asks, once, whether to send usage telemetry; `gstack-skill-end` writes the usage
+# record (and sends it when the person chose to) and drains gstack's optional artifacts and
+# gbrain sync. All of it is in gstack's bin/ programs, which are not in this pack, and the run's
+# only way out is its model connection (network.models: proxy-only), so none of it runs. The
+# skills handle the missing programs themselves (their "degraded mode": no telemetry, no
+# onboarding, safe defaults), and brief.md tells the host not to look for or recreate them.
+# plan-ceo-review's own PostToolUse hook runs a program only if it exists under
+# ~/.claude/skills/gstack, which it does not here, so it does nothing; every command a hook or
+# the host runs is checked by Haskap first in any case.
+schema: 1
+id: gstack
+name: gstack
+summary: >-
+  Garry Tan's review and planning skills: an engineering, product, design and developer
+  experience review of a plan, office hours on a new idea, a spec written from a vague one, a
+  review of your diff before it lands, an audit of the tests, and the docs brought up to date
+  with a release.
+outcome: Review my change or my plan
+kind: skill-pack
+shelf: software
+group: skills
+upstream:
+  repo: https://github.com/garrytan/gstack
+  # The commit the annotated tag v1.104.1.0 points to.
+  commit: 306ff23b9d2bd7951b7f6c408c7376f3237520c9
+  tag: v1.104.1.0
+  licence: MIT
+  licence_files: [LICENSE, NOTICE.md]
+  authors: Garry Tan
+source:
+  path: catalog_upstream/gstack
+install:
+  method: none
+pack:
+  # Claude Code first: it is the Claude plan's own client; Codex is the ChatGPT plan's.
+  hosts: [claude-code, codex, opencode]
+  # One brief for every entry point, naming the skills each starts ({entry_point}).
+  brief: brief.md
+  skills:
+    - {name: review, path: review, risk: R1}
+    - {name: test-audit, path: test-audit, risk: R1}
+    - {name: plan-eng-review, path: plan-eng-review, risk: R0}
+    - {name: plan-ceo-review, path: plan-ceo-review, risk: R0}
+    - {name: plan-design-review, path: plan-design-review, risk: R0}
+    - {name: plan-devex-review, path: plan-devex-review, risk: R0}
+    - {name: office-hours, path: office-hours, risk: R0}
+    - {name: spec, path: spec, risk: R0}
+    - {name: document-release, path: document-release, risk: R1}
+entry_points:
+  - id: review-change
+    summary: Reviews the change the task names (your diff or a branch) for bugs, risk and gaps, or audits the tests, and writes what it found in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      # Files from the person's Library, read-only, outside the working copy
+      # (harness.record.library_inputs; harness.entries.run binds them and names
+      # each in the task).
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+  - id: review-plan
+    summary: Reviews a plan from the engineering, product, design or developer experience side, runs office hours on an idea, or turns it into a spec, written as files in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+  - id: update-docs
+    summary: Checks the project's docs against what changed and brings them up to date in the working copy.
+    uses: change
+    inputs:
+      - {name: task, kind: task}
+      - {name: library, kind: files, required: false}
+    outputs:
+      - {name: change, kind: files}
+    timeout_s: 3600
+network:
+  models: proxy-only
+  search: none
+sandbox:
+  workspace: rw
+compute:
+  local: true
+  machine: true
+  gpu: none
+  memory_mb: 2048
+notices:
+  - >-
+    gstack's own programs (its telemetry, update check and helper scripts) are not part of this
+    entry and do not run: nothing is sent to gstack. Pull requests, pushing, shipping and its
+    browser skills are not offered.
+# Delivered by its host's adapter, exactly as the host delivers them (checked by
+# tests/entries/test_skill_packs.py).
+controls:
+  pause: proxy-hold-and-stop
+  resume: restart
+  search: recorded
+  risky_commands: hooks
+  result_checks: by-output-kind
+  approval: settings-mode
+  credit: graph-node
+risk:
+  tier: R1
+  reasons:
+    - review, test-audit and document-release read your project and may run its tests and git commands, and may edit and commit in the working copy (git), which you can undo; each command is checked first.
+    - Pushing, pull requests and deploys need your own sign-in, which a run does not have, so they stop there and say so.
+tests:
+  offline: [tests/entries/test_skill_packs.py, tests/entries/test_gstack_pack.py]
+# Its own steps, from its skills (catalog_upstream/gstack/review/SKILL.md, plan-eng-review,
+# plan-ceo-review, plan-design-review, plan-devex-review, office-hours, spec, document-release
+# and test-audit): each is one agent following one skill's sections, asking you where the
+# skill asks (harness.entries.ask_person, brief.md), with no rounds of its own.
+graph:
+  rows:
+    - id: read
+      label: Read
+      steps:
+        - id: reader
+          kind: agent
+          label: Reads the work
+          note: Your coding agent
+          does: Reads the task, the diff or the plan, and the project around it, and loads the skill the task needs.
+    - id: review
+      label: Review
+      steps:
+        - id: reviewer
+          kind: agent
+          label: Follows the skill
+          note: Its sections and checklists
+          does: Works through the skill's own sections and checklists on what it read, asking you where the skill asks.
+    - id: write
+      label: Write up
+      steps:
+        - id: report
+          kind: agent
+          label: Findings
+          note: In the working copy
+          does: Writes what it found, ranked, with where in the work and what to do about it, and what it could not check.
+  edges:
+    - {from: reader, to: reviewer}
+    - {from: reviewer, to: report}
+  entry_points:
+    review-change:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - {id: reader, kind: agent, label: "Reads the change", note: "Diff and base branch", does: "Works out the base branch and what the diff touches, with git."}
+        - id: review
+          label: Review
+          steps:
+            - {id: checklist, kind: agent, label: "Review", note: "review", does: "Goes through the review checklist and the specialist reviews (security, performance, data migration, API contract and others) the change calls for."}
+            - {id: tests, kind: agent, label: "Test audit", note: "test-audit", when: "When the task asks about the tests.", when_tag: "If the tests", does: "Finds low-value or duplicate tests and the test-only code they keep alive."}
+        - id: write
+          label: Write up
+          steps:
+            - {id: report, kind: agent, label: "Findings", note: "In the working copy", does: "Lists what it found by severity, with the fix, and what it could not check."}
+      edges:
+        - {from: reader, to: [checklist, tests]}
+        - {from: checklist, to: report}
+        - {from: tests, to: report}
+    review-plan:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - {id: reader, kind: agent, label: "Reads the plan", note: "And the code it touches", does: "Reads the plan or idea and the code and docs it concerns."}
+        - id: review
+          label: Review
+          steps:
+            - {id: eng, kind: agent, label: "Engineering", note: "plan-eng-review", when: "When the task asks for it, or names none.", when_tag: "Default", does: "Locks in architecture, data flow, edge cases, tests and performance, one question at a time."}
+            - {id: ceo, kind: agent, label: "Product and scope", note: "plan-ceo-review", when: "When the task asks for a product or strategy review.", when_tag: "If asked", does: "Challenges the premise and the scope and looks for the bigger version."}
+            - {id: design, kind: agent, label: "Design", note: "plan-design-review", when: "When the task asks for a design review of the plan.", when_tag: "If asked", does: "Rates each design dimension and says what would make it a 10."}
+            - {id: devex, kind: agent, label: "Developer experience", note: "plan-devex-review", when: "When the task asks for a developer experience review.", when_tag: "If asked", does: "Reviews the plan from a developer's first run to their daily use."}
+            - {id: office, kind: agent, label: "Office hours", note: "office-hours", when: "When the task is a new idea.", when_tag: "If an idea", does: "Questions whether the idea is worth building and shapes it."}
+            - {id: spec, kind: agent, label: "Spec", note: "spec", when: "When the task asks for a spec.", when_tag: "If asked", does: "Turns a vague intent into a precise spec in five phases."}
+        - id: write
+          label: Write up
+          steps:
+            - {id: report, kind: agent, label: "Review or spec", note: "In the working copy", does: "Writes the review, decisions and open questions, or the spec, as a file."}
+      edges:
+        - {from: reader, to: [eng, ceo, design, devex, office, spec]}
+        - {from: eng, to: report}
+        - {from: ceo, to: report}
+        - {from: design, to: report}
+        - {from: devex, to: report}
+        - {from: office, to: report}
+        - {from: spec, to: report}
+    update-docs:
+      rows:
+        - id: read
+          label: Read
+          steps:
+            - {id: reader, kind: agent, label: "Reads the change", note: "And the docs", does: "Reads what changed since the base and the project's docs."}
+        - id: docs
+          label: Docs
+          steps:
+            - {id: audit, kind: agent, label: "Audits the docs", note: "document-release", does: "Checks each doc against the change and cross-references them."}
+            - {id: update, kind: agent, label: "Updates them", note: "In the working copy", does: "Edits the docs the change made wrong, and asks you before a risky or subjective change."}
+      edges:
+        - {from: reader, to: audit}
+        - {from: audit, to: update}

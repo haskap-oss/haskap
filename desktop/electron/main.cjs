@@ -63,8 +63,8 @@ function guardWindow(window,session,origin=null){
   window.webContents.on('will-redirect',(event,url)=>{if(!allowed(event.url||url))event.preventDefault();});
   window.webContents.setWindowOpenHandler(details=>{const {url}=details;const action=policy.appAction(url);if(action){void runAppAction(action,{window,referrer:details.referrer&&details.referrer.url});return{action:'deny'};}if(origin&&policy.backendNavigation(url,origin)){void window.loadURL(url);}else void openExternal(url);return{action:'deny'};});
   window.webContents.on('will-attach-webview',event=>event.preventDefault());
-  session.setPermissionRequestHandler((contents,permission,callback,details)=>callback(Boolean(origin&&permission==='clipboard-sanitized-write'&&policy.backendNavigation(details.requestingUrl||contents.getURL(),origin))));
-  session.setPermissionCheckHandler((contents,permission,requestingOrigin)=>Boolean(origin&&permission==='clipboard-sanitized-write'&&policy.backendNavigation(requestingOrigin+'/',origin)));
+  session.setPermissionRequestHandler((contents,permission,callback,details)=>callback(policy.workspacePermission(permission,(details&&details.requestingUrl)||contents.getURL(),origin,details&&details.mediaTypes)));
+  session.setPermissionCheckHandler((contents,permission,requestingOrigin,details)=>policy.workspacePermission(permission,requestingOrigin+'/',origin,details&&details.mediaType));
   session.webRequest.onBeforeRequest((details,callback)=>{const permitted=origin?policy.backendResource(details.url,origin):policy.startupURL(details.url);callback({cancel:!permitted});});
   if(session._haskapDownloadHandler)session.removeListener('will-download',session._haskapDownloadHandler);
   session._haskapDownloadHandler=(event,item)=>{if(!origin||!policy.backendResource(item.getURL(),origin)){event.preventDefault();return;}item.setSaveDialogOptions({title:'Save Haskap download',defaultPath:path.basename(item.getFilename())});};session.on('will-download',session._haskapDownloadHandler);

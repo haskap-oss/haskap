@@ -1218,6 +1218,20 @@ LangSmith tracing is never turned on.
   MIT, Copyright (c) 2026 Matt Pocock. Its pr skill credits Dex Horthy (HumanLayer)'s show-me,
   as its front matter and CREDITS.md say. Kept unmodified in catalog_upstream/matt-pocock-skills.
   It installs nothing.
+* **gstack** v1.104.1.0 (gstack; https://github.com/garrytan/gstack, commit
+  306ff23b9d2bd7951b7f6c408c7376f3237520c9; part: the nine skill folders offered (review,
+  test-audit, plan-eng-review, plan-ceo-review, plan-design-review, plan-devex-review,
+  office-hours, spec, document-release), ETHOS.md, three docs, LICENSE, NOTICE.md and
+  licenses/): MIT, Copyright (c) 2026 Garry Tan. Its NOTICE.md is kept in
+  `catalog_upstream/gstack/NOTICE.md` with the licence texts it names in
+  `catalog_upstream/gstack/licenses/`: some files of gstack carry material derived from
+  Apache-2.0 and MIT works (impeccable, Pbakaus, Apache-2.0; ai-design-skills and
+  redesign-skill, Elaya, MIT; hallmark, MIT; the DESIGN.md specification, Google, Apache-2.0;
+  skill-diet, Nico Bailon, MIT; tstack, Theo Browne, MIT; pstack, Lauren Tan, MIT), rewritten
+  in gstack's words; of the folders offered, plan-design-review carries the Elaya-derived
+  review sections and plan-eng-review the pstack ideas. Kept unmodified in
+  catalog_upstream/gstack. Its helper programs, telemetry, update check and browser are not
+  part of the pinned copy and are not run. It installs nothing.
 * **Agent Skills by Addy Osmani** 0.6.18 (agent-skills; https://github.com/addyosmani/agent-skills,
   commit e997ac5b9a74eab332d5e9793bb38a38c8cfdd74; kept whole, its 26 skills and 5 agents offered):
   MIT, Copyright (c) 2025 Addy Osmani. Kept unmodified in catalog_upstream/agent-skills. Node.js
