@@ -2013,6 +2013,10 @@ def wrapper_text(h: Hosted) -> str:
     lines = ["#!/bin/sh",
              f"# Written by Haskap for this run (adapters/_shared/host_agents.py): {h.host},",
              "# its pinned binary with the controls its own adapter gives it.",
+             # Whatever the orchestrator's environment would load into the agent's own process
+             # or its shell (a library, startup code, Node options) is cleared; its adapter's
+             # own variables below are set after (Roo Code's NODE_OPTIONS is one).
+             "unset NODE_OPTIONS LD_PRELOAD LD_LIBRARY_PATH BASH_ENV",
              # OpenCode reads its settings from OPENCODE_* variables too (OPENCODE_PERMISSION,
              # as Bernstein sets it, would replace its adapter's permission rules): every one
              # the orchestrator set is cleared, then its adapter's own are set.

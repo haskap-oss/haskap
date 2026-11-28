@@ -73,7 +73,7 @@ def main(args: list[str]) -> int:
                          "nothing was run.\n")
         return checked_shell.REFUSED
     line = args[at]
-    allowed, reason = risk_client.ask(line, os.getcwd())
+    allowed, reason = risk_client.ask(checked_shell.asked_line(args, at), os.getcwd())
     if not allowed:
         sys.stderr.write(f"Haskap's safety check refused this server's command: "
                          f"{reason or 'no reason given'}\n")
@@ -83,8 +83,7 @@ def main(args: list[str]) -> int:
     if bash is None:
         sys.stderr.write("Haskap's checked server found no bash to run the server in.\n")
         return checked_shell.REFUSED
-    env = {k: v for k, v in confine.without_client_only(os.environ).items()
-           if k not in ("BASH_ENV", "ENV")}
+    env = confine.without_loader_env(confine.without_client_only(os.environ))
     try:
         env[confine.CONFINED_ENV] = str(confine.restrict())
     except OSError:

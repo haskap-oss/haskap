@@ -15,8 +15,9 @@
 #   Also an interactive GitHub Copilot CLI's SHELL and (through host_agents'
 #   copilot_terminal_shell) its bash, and the shell an interactive Kimi CLI's grant guard runs
 #   its shell mode's lines through (grant_run.py --checked-shell).
-#   An allowed line runs in the real bash with --noprofile --norc and no BASH_ENV or ENV, so
-#   nothing but the checked line runs: no profile or rc file an agent wrote is read first;
+#   An allowed line runs in the real bash with --noprofile --norc and no BASH_ENV or ENV (nor
+#   another variable that loads code or changes the shell: confine.LOADER_ENV), so nothing but
+#   the checked line runs: no profile or rc file an agent wrote is read first;
 #   and in a Landlock domain of its own, without the agent's grant (confine.py), so it cannot
 #   read the agent's start environment or memory through /proc.
 #   In an interactive session the model's tool commands are checked twice, by its PreToolUse
@@ -27,6 +28,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -72,6 +74,14 @@ def command_line(args: list[str]) -> str | None:
     return None if at is None else args[at]
 
 
+# Returns: The text the check is asked about for the invocation ``args`` whose line is at
+#   ``at``: the line, then the arguments after it ($0, $1...) shell-quoted, as bash is given them
+#   (the line may run them: `eval "$1"`, `"$@"`).
+def asked_line(args: list[str], at: int) -> str:
+    rest = args[at + 1:]
+    return args[at] + (" " + shlex.join(rest) if rest else "")
+
+
 # Returns: The exit status of running ``args`` (a shell invocation) when its command line is
 #   allowed; REFUSED, saying why on stderr, when it is not or there is none.
 def main(args: list[str]) -> int:
@@ -91,7 +101,7 @@ def main(args: list[str]) -> int:
                 pass
         return REFUSED
     line = args[at]
-    allowed, reason = risk_client.ask(line, os.getcwd())
+    allowed, reason = risk_client.ask(asked_line(args, at), os.getcwd())
     if not allowed:
         sys.stderr.write(f"Haskap's safety check refused this command: "
                          f"{reason or 'no reason given'}\n")
@@ -100,8 +110,7 @@ def main(args: list[str]) -> int:
     if bash is None:
         sys.stderr.write("Haskap's checked shell found no bash to run the command in.\n")
         return REFUSED
-    env = {k: v for k, v in confine.without_client_only(os.environ).items()
-           if k not in ("BASH_ENV", "ENV")}
+    env = confine.without_loader_env(confine.without_client_only(os.environ))
     # In a Landlock domain of its own, so it cannot read the agent's (or pid 1's, or the
     # forwarder's) start environment or memory through /proc (confine.py); where the kernel
     # cannot, it still runs (the entry's Risk line says what that leaves open).

@@ -117,8 +117,9 @@ def read_json(path) -> tuple[dict | None, str]:
 #   started by Haskap's checked server ``server`` (`server -c '<command> <args>'`), its
 #   environment (``env_key``) given as it is but ``grant`` emptied and the risk socket added;
 #   one it reaches by URL as it is (on the jail's network); every other setting as given. Not
-#   given: one that names ``grant`` (or a variable of Haskap's), or one Haskap cannot read as
-#   a command line.
+#   given: one that names ``grant`` (or a variable of Haskap's), one whose ``env`` sets a
+#   variable that changes what its checked line runs (claude_settings.claude_env_loads: PATH,
+#   LD_PRELOAD, NODE_OPTIONS, BASH_FUNC_*...), or one Haskap cannot read as a command line.
 def wrap(cfg, server, risk_socket: str, grant: str, *, command_key: str = "command",
          args_key: str = "args", env_key: str = "env") -> tuple[dict | None, str]:
     if not isinstance(cfg, dict):
@@ -140,6 +141,10 @@ def wrap(cfg, server, risk_socket: str, grant: str, *, command_key: str = "comma
     if own is not None and not (isinstance(own, dict)
                                 and all(isinstance(v, str) for v in own.values())):
         return None, "its environment is not one the agent would take"
+    named = sorted(k for k in (own or {}) if claude_settings.claude_env_loads(k))
+    if named:
+        return None, (f"its environment names {named[0]}, which would change what the checked "
+                      "command line runs")
     out = dict(cfg)
     if args_key == command_key:
         out[command_key] = [str(server), "-c", line]
@@ -168,7 +173,7 @@ def hook_command(spec, hook_id: str) -> str:
 
 # Variables a project hook's own "env" may not set: what would change how Haskap's runner or
 # its checked shell start, or what a checked line runs (claude_settings.claude_env_given's
-# rule).
+# rule, which holds claude_env_loads').
 def hook_env_given(name: str, env: dict) -> bool:
     return claude_settings.claude_env_given(name, env)
 

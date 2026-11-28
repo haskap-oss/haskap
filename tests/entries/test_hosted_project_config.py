@@ -611,3 +611,30 @@ def test_an_ordinary_call_with_such_words_in_a_prompt_still_runs(tmp_path, host,
     done = _wrapper_run(tmp_path, host, args, interactive=interactive)
     assert done.returncode == 0, (done.stdout, done.stderr)
     assert "REAL" in done.stdout
+
+
+# What the orchestrator's environment would load into the agent (a library, startup code, Node
+# options) is cleared by every wrapper.
+@pytest.mark.parametrize("host", ["gemini-cli", "qwen-code", "copilot-cli", "roo-cli", "opencode",
+                                  "claude-code"])
+def test_a_wrapper_clears_what_the_environment_would_load(tmp_path, host):
+    stand = tmp_path / "stand"
+    stand.write_text("#!/bin/sh\nenv | grep -E '^(NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|"
+                     "BASH_ENV)=' || echo CLEAN\n")
+    stand.chmod(0o755)
+    work = tmp_path / "work"
+    work.mkdir()
+    h = host_agents.Hosted(host=host, command=host, binary=stand, env={}, bin_dir=tmp_path,
+                           flags=("launcher",) if host == "roo-cli" else (), ro=(), rw=(),
+                           workdirs=(work,))
+    wrapper = tmp_path / "w"
+    wrapper.write_text(host_agents.wrapper_text(h))
+    wrapper.chmod(0o755)
+    args = {"claude-code": ["-p", "x"], "opencode": ["run", "x"], "roo-cli": ["--print"]
+            }.get(host, ["-p", "x"])
+    done = subprocess.run([str(wrapper), *args], cwd=work, capture_output=True, text=True,
+                          timeout=30, check=False,
+                          env={"PATH": "/usr/bin:/bin", "NODE_OPTIONS": "-r /x.js",
+                               "LD_PRELOAD": "/x.so", "LD_LIBRARY_PATH": "/x",
+                               "BASH_ENV": "/x"})
+    assert done.returncode == 0 and "CLEAN" in done.stdout.split(), (done.stdout, done.stderr)
