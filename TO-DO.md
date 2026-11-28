@@ -238,8 +238,11 @@ Mac's own Linux VM (`harness/machines/local_vm.py`, vfkit, arm64), none of it ru
 
 - [ ] Native macOS support for every entry that can run natively, and the Mac's Linux VM for
       the rest, tested on a real Mac.
-- [ ] The Mac's Linux VM: a step there refuses the Claude plan's sign-in and gives no live
-      preview (`harness/machines/vm_session.py`).
+- [x] The Mac's Linux VM: the Claude plan's own client is relayed there as on a machine (its
+      sign-in stays on the Mac), and a live preview or exposed port (ZAP's proxy) is served on
+      the Mac through the bridge's way home over the VM's SSH session. Tested with stand-ins;
+      a real run is part of the real-Mac test above. Other plans' sign-ins in a sandbox and
+      agents in jails of their own are still refused there.
 - [ ] Per entry on macOS, each done as far as it can be without a Mac (a Mac still has to run
       them):
   - rea: Node 22.23.4 pinned for all four platforms (it was linux-x64's only) and the Macs
@@ -248,7 +251,8 @@ Mac's own Linux VM (`harness/machines/local_vm.py`, vfkit, arm64), none of it ru
     are published only as source and Haskap builds nothing from source on a Mac. Needs a
     sandbox for builds on the Mac, or those three as wheels.
   - zaproxy: runs from ZAP's Docker image, so on a Mac only in the Mac's VM (Haskap says so);
-    a native ZAP (its Java build on a pinned JRE) is not written.
+    its proxy is served on the Mac from the VM; a native ZAP (its Java build on a
+    pinned JRE) is not written.
   - pandoc: TinyTeX's macOS build is pinned but never run on a Mac; its hyphenation beyond
     English and French and its Type 1 fonts (S) are configured by a build Haskap runs on
     Linux only, so a Mac PDF of other languages says what its TeX lacks. Needs a Mac build

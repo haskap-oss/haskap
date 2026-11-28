@@ -440,3 +440,65 @@ def test_claude_code_runs_on_a_machine_on_the_claude_plan(anthropic, tmp_path, m
     finally:
         shutil.rmtree(rroot, ignore_errors=True)
     check_machine_run(got, b"".join(t.sent))
+
+
+# A stand-in for this Mac's Linux VM session (harness.machines.vm_session.Session): its entry
+# installed and prepared here by its own adapter; the launch it is sent is kept, and refused.
+class _StandinVm:
+    def __init__(self):
+        self.ctx = self.request = None
+
+    def installed(self, entry, emit):
+        from harness.entries import install
+
+        return install.installed(entry)
+
+    def prepare(self, ctx, extra=()):
+        from harness.entries.run import load_runner
+
+        self.ctx = ctx
+        return load_runner(ctx.entry).prepare(ctx)
+
+    def broker(self, request, tmp):
+        self.request = request
+        raise ValueError("stopped here by the test")
+
+
+def test_in_the_macs_linux_vm_claude_code_is_relayed_as_on_a_machine(tmp_path, monkeypatch):
+    from harness.entries import install
+    from harness.entries import run as entry_run
+    from tests.entries.test_run_entry import _Checker
+
+    entry = registry.entries()["claude-code"]
+    if cc.installed() is None or install.installed(entry) is None:
+        pytest.skip("the pinned Claude Code is not installed here")
+    monkeypatch.setattr(cc, "auth_status", lambda *a, **k: {
+        "loggedIn": True, "authMethod": cc.SUBSCRIPTION_METHOD, "apiKeySource": None})
+    config = _signed_in(monkeypatch, tmp_path)
+    ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
+    ws.mkdir()
+    task = tmp_path / "task.md"
+    task.write_text("Say done.")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxvm-", dir="/tmp"))
+    vm = _StandinVm()
+    try:
+        with proxy.Proxy({}, generations={}) as p:
+            with pytest.raises(entry_run.EntryRefused, match="stopped here by the test"):
+                entry_run.run_entry(
+                    "claude-code", "change", proxy_state=p.state,
+                    proxy_port=int(p.base_url.rsplit(":", 1)[1]),
+                    provider="claude-code", workspace=ws, outputs_dir=out, scratch=scratch,
+                    inputs={"task": task}, connection="claude_sub",
+                    model="claude-code/anthropic/claude-haiku-5-5", checker=_Checker(),
+                    broker_path=str(ptmp / "unused.sock"), tmp=ptmp, _vm=vm)
+            relayed = [g for g in p.state._grants.values() if getattr(g, "relay", False)]
+    finally:
+        shutil.rmtree(ptmp, ignore_errors=True)
+    # Its adapter prepared it as on a machine: the run's grant as its OAuth token, no sign-in.
+    assert vm.ctx.compute == "machine"
+    env = vm.request["plan"]["env"]
+    assert env["CLAUDE_CODE_OAUTH_TOKEN"].startswith("hx-")
+    assert env["CLAUDE_CONFIG_DIR"] == str(scratch / "config")
+    # Not through a gate with the sign-in in its jail: relayed by the proxy on the Mac.
+    assert not vm.request.get("signin") and relayed
+    assert str(config) not in json.dumps(vm.request)

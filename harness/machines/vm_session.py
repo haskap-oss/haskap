@@ -15,9 +15,13 @@
 #   are then checked here as always. Each service socket of the run on the Mac is a Unix
 #   socket at the same path there, forwarded home over the one SSH session, so every model
 #   request is admitted and charged on the Mac and the guest holds only the run's grant.
-#   Not given in the VM yet, each refused before anything starts: a plan's own sign-in in the
-#   sandbox (it never leaves the Mac), agents in jails of their own, a live preview, a caller's
-#   own runner.
+#   The Claude plan's own client (the pinned Claude Code) is relayed, as on a machine: it holds
+#   only the run's grant, and Haskap's proxy on the Mac sends its requests with the plan's
+#   sign-in, which never leaves the Mac (harness.entries.support.relayed_on_machine). A live
+#   preview (and a port its entry point exposes) is served on the Mac through its bridge there,
+#   which dials home over the same SSH session (harness.entries.inbound.serve_machine_bridge).
+#   Not given in the VM yet, each refused before anything starts: any other plan's own sign-in
+#   in the sandbox, agents in jails of their own, a caller's own runner.
 # Used by: harness.entries.run (run_entry on a Mac), tests/machines/test_vm_session.py,
 #   scripts/macos_vm_smoke.py.
 
@@ -179,7 +183,6 @@ class Session:
         if request.get("agents_socket"):
             raise VmRefused("its agents each run in a jail of their own, which Haskap does not "
                             "give in this Mac's Linux VM yet")
-        request.pop("preview_dir", None)
         socks, folders = _sockets_and_folders(request, Path(tmp))
         self._record = str(request.get("exec_record") or "")
         tmp = Path(tmp)
