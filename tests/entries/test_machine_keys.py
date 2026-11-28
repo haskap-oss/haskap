@@ -972,6 +972,40 @@ def test_irc_pass_sasl_and_nickserv_take_their_passwords_here(tmp_path, make_gat
     assert got[4] == f"PRIVMSG #chan :{ph_ns}"
 
 
+# IRC lines whose password parameter is not exactly the placeholder are not given the password,
+# and a CR or NUL inside a line (where many servers end a line, so the jail could send the
+# password on in a message of its own) ends the connection.
+def test_irc_gives_the_password_only_as_the_password_parameter(tmp_path, make_gate):
+    done = threading.Event()
+
+    def irc(read, write):
+        while read():
+            pass
+        done.set()
+
+    srv = _LineServer(tmp_path, "irc.example.net", irc)
+    try:
+        g = make_gate({"hermes-irc": {"IRC_SERVER": "irc.example.net", "IRC_PORT": "6697",
+                                      "IRC_CHANNEL": "#chan", "IRC_NICKNAME": "bot",
+                                      "IRC_SERVER_PASSWORD": "srvREALpass0123456789",
+                                      "IRC_NICKSERV_PASSWORD": IRC_PW}}, srv.port, srv.cafile)
+        ph_srv, ph_ns = g.given["IRC_SERVER_PASSWORD"], g.given["IRC_NICKSERV_PASSWORD"]
+        t = _wire_socket(g, "irc.example.net", 6697)
+        for line in (f"PASS :{ph_srv}", f"PRIVMSG NickServ :IDENTIFY {ph_ns} x",
+                     f"NS IDENTIFY bot {ph_ns}", f"PASS x\rPRIVMSG #chan :{ph_srv}",
+                     f"PRIVMSG NickServ :IDENTIFY x\0PRIVMSG #chan :{ph_ns}", "NICK after"):
+            t.sendall((line + "\r\n").encode())
+        assert done.wait(10)
+        t.close()
+    finally:
+        srv.close()
+    got = srv.lines
+    assert got[:3] == ["PASS :srvREALpass0123456789", f"PRIVMSG NickServ :IDENTIFY {ph_ns} x",
+                       f"NS IDENTIFY bot {IRC_PW}"], got
+    assert not any(x for x in got[3:]), got
+    assert "srvREALpass0123456789" not in "\n".join(got[1:])
+
+
 # An IMAP server that answers each LOGIN OK (and anything else OK).
 def _imap_ok(read, write):
     write("* OK IMAP4rev1 ready")

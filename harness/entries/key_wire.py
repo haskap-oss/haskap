@@ -5,8 +5,9 @@
 #   * IMAP (993 TLS, 143 STARTTLS): LOGIN's password and AUTHENTICATE PLAIN's (also as an
 #     initial response), then the connection as it is;
 #   * SMTP (465 TLS, 587/25 STARTTLS): AUTH PLAIN and AUTH LOGIN's password, then as it is;
-#   * IRC (6697 TLS, else plain): PASS, SASL PLAIN (AUTHENTICATE) and NickServ IDENTIFY, the
-#     whole session through;
+#   * IRC (6697 TLS, else plain): PASS, SASL PLAIN (AUTHENTICATE) and NickServ IDENTIFY (only
+#     their password parameter; a line with a CR or NUL inside ends the connection), the whole
+#     session through;
 #   (each of these three given its password only once the server's certificate was checked for
 #   its name: over plain IMAP, SMTP or IRC the placeholder goes on as it is, and a
 #   "wire_withheld" record on the gate says why);
@@ -240,6 +241,13 @@ class _Wire:
                 self.used.append((s.account, how))
         return text
 
+    # Returns: ``word``, a whole password parameter, as real() gives it when it is exactly an
+    #   account's placeholder; else as it is (a placeholder elsewhere in a line never put in).
+    def real_word(self, word: str, how: str) -> str:
+        if not any(s.placeholder == word for s in self.swaps):
+            return word
+        return self.real(word, how)
+
     def _plain(self, b64: str) -> str:
         # SASL PLAIN's authzid NUL authcid NUL password, its password put in.
         try:
@@ -404,15 +412,26 @@ class _Wire:
             out = b""
             while b"\n" in buf:
                 line, _, buf = buf.partition(b"\n")
-                text = line.decode("utf-8", "replace").rstrip("\r\n")
+                text = line.decode("utf-8", "replace").removesuffix("\r")
+                # (A CR or NUL inside a line: many servers end a line there, so what follows
+                # would be a line of the jail's own, after any password put in before it.)
+                if "\r" in text or "\0" in text:
+                    raise ValueError("a CR or NUL inside an IRC line")
                 cmd = text.split(" ", 1)[0].upper()
+                # Only the password parameter itself is given the password: PASS's one, and
+                # IDENTIFY's last.
                 if cmd == "PASS":
-                    text = self.real(text, "pass")
+                    head, sep, word = text.partition(" ")
+                    colon = ":" if word.startswith(":") else ""
+                    text = head + sep + colon + self.real_word(word[len(colon):], "pass")
                 elif cmd == "AUTHENTICATE" and text[13:].strip() not in ("PLAIN", "+", "*"):
                     text = "AUTHENTICATE " + self._plain(text[13:])
-                elif re.match(r"(?i)^(PRIVMSG\s+NickServ\s+:\s*IDENTIFY|NICKSERV\s+IDENTIFY|"
-                              r"NS\s+IDENTIFY)", text):
-                    text = self.real(text, "identify")
+                elif m := re.match(r"(?i)^(PRIVMSG\s+NickServ\s+:\s*IDENTIFY|NICKSERV\s+IDENTIFY|"
+                                   r"NS\s+IDENTIFY)\s", text):
+                    head, sep, word = text.rpartition(" ")
+                    if len(head) >= m.end() - 1:
+                        colon = ":" if word.startswith(":") else ""
+                        text = head + sep + colon + self.real_word(word[len(colon):], "identify")
                 out += (text + "\r\n").encode("utf-8")
             return out, buf
 
