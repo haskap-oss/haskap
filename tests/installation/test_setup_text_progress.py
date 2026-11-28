@@ -78,3 +78,12 @@ def test_sample_off_starts_no_thread(tmp_path):
     with sp.text_meter(lines.append, "X", 10_000_000, sample=0, root=lambda: tmp_path):
         _write(tmp_path / "entries" / "x" / "a.bin", 5_000_000)
     assert lines == []
+
+
+# On a reinstall the entry's folder already exists; its growth since the start still shows.
+def test_growth_of_an_existing_entry_folder_is_counted(tmp_path):
+    _write(tmp_path / "entries" / "hermes" / "old.bin", 10_000_000)
+    before = {d: sp._tree_bytes(d) for d in sp._tops(tmp_path)}
+    assert sp._progress_line("Hermes", tmp_path, before, 0, None, {}) is None
+    _write(tmp_path / "entries" / "hermes" / "new.bin", 30_000_000)
+    assert sp._progress_line("Hermes", tmp_path, before, 0, None, {}) == "    Hermes: 30 MB so far"
