@@ -485,6 +485,11 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
 
     monkeypatch.setattr(entry_run, "_way_out", way_out)
     monkeypatch.setattr(entry_run, "_model_grant", lambda *a, **k: ("hx-t", "grant-t"))
+    # The way out is the question here, not the display: a computer without Xvfb or
+    # bubblewrap still runs this test.
+    from harness.runtime import display
+
+    monkeypatch.setattr(display, "problem", lambda: "")
     # The run asks about godogen_assets once (its having no licence) and goes on at once
     # without it, on the paid APIs.
     from harness import paths

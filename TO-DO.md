@@ -22,6 +22,11 @@ its own tests but came after that run.
       snapshot.ubuntu.com). Their real install has not run from the new addresses: install
       each (`./setup.sh install entry:<id>`) and run the tests that skip while it is not
       installed. Launchpad sometimes answers 502/503 for a while; trying again later works.
+      Tried 2026-11-28 in a fresh Ubuntu 24.04 container in the cloud: the Launchpad files
+      download and match their sha256, and the tests that run without an install pass, but
+      each install stopped on a download the cloud's network refuses (GitHub source archives
+      for godogen and scientific-skills, go.dev for gamedev-skills). Run them on a computer
+      with open network.
 - [ ] **Real installs of non-free entries** (S): Unity CLI, Unreal Engine, MotherDuck,
       opengrep-rules and Paper2All install only after their terms are accepted on the entry's
       catalog page (`#catalog/<id>`); Haskap never accepts terms for anyone. None has had a
