@@ -327,6 +327,22 @@ def test_its_speech_without_gemini_for_the_entry_is_refused_unsent(tmp_path, mon
     assert code == 403 and b"does not use Gemini" in out and up.seen == []
 
 
+# A step's request cap holds for a paid Interactions/Voices request as it does for generateContent.
+def test_the_step_request_cap_refuses_a_paid_interaction_unsent(tmp_path, monkeypatch):
+    up = _GeminiResources()
+    p, _led, token = _world(monkeypatch, tmp_path, up)
+    speech = {"model": "gemini-3.8-flash-tts",
+              "input": [{"type": "user_input", "content": [{"type": "text", "text": "Hello."}]}],
+              "response_format": {"type": "audio"}}
+    p.state.cap([p.state.grant_for(token).grant_id], max_requests=0)
+    try:
+        code, _ = _post(p.base_url, token, "/v1beta/interactions", speech)
+    finally:
+        p.stop()
+        up.close()
+    assert code == 400 and up.seen == []
+
+
 # Video Gemini makes (Gemini Omni, Genie 4: the Gemini API's video models, as its pricing page
 # lists them) charged at its video rate: ten seconds of 720p Omni 1.2 Flash about $0.70.
 def test_video_it_makes_is_charged_at_its_video_rate():
