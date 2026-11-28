@@ -524,3 +524,15 @@ def test_a_member_is_a_tar_inside_a_zip(unpack, member):
     section["data"][0].update(unpack=unpack, member=member, to="ffmpeg")
     with pytest.raises(ValueError, match="member"):
         manifest.EntryManifest.model_validate(_m(install=section))
+
+
+def test_a_download_moved_to_another_address_keeps_the_pin_but_other_bytes_move_it(world):
+    # The pin is the files' content: the same bytes at a new address (Ubuntu's archive
+    # superseding a package, a project moving its downloads) are the same installation.
+    section = _release(_sha(world["archive"]), _sha(DATA))
+    pinned = install.lock_sha256(world["write"](section))
+    section["release"][install.platform_key()]["url"] = "https://mirror.example/tool-linux.tar.gz"
+    section["data"][0]["url"] = "https://mirror.example/rules.json"
+    assert install.lock_sha256(world["write"](section)) == pinned
+    section["data"][0]["sha256"] = "0" * 64
+    assert install.lock_sha256(world["write"](section)) != pinned

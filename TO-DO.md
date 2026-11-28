@@ -66,7 +66,9 @@ its own tests but came after that run.
 
 ### Installs
 
-- [ ] **Pin installs by content, not by address** (M): an installation's folder name and marker
+- [x] **Pin installs by content, not by address** (M), done 2026-11-28: a download's `url` is left
+      out of the pin when its `sha256` (or a Hub file's object id) is there (`install._by_content`).
+      Every installed entry reinstalls once after this change. Was: an installation's folder name and marker
       (`install.lock_sha256`) cover each download's URL as well as its sha256, so moving a file
       to another address forces every entry that pins it to install again, though its bytes are
       the same (seen when Ubuntu's archive.ubuntu.com and ports.ubuntu.com URLs, which break when
