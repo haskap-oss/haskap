@@ -612,6 +612,65 @@ def test_a_request_the_jail_did_not_sign_is_not_signed_here(tmp_path, make_gate)
     assert got["h"]["Authorization"] == forged
 
 
+# A request signed for a service that makes credentials (AWS STS, IAM; Tencent Cloud STS, CAM),
+# or signed over a host other than the one the connection is to, is never signed again: the
+# jail would be given keys no placeholder stands for. A host that makes credentials is never
+# stood in for at all.
+def test_a_signature_is_made_again_only_for_its_own_host_and_never_to_make_keys():
+    from harness.entries import key_sign
+
+    def sigv4(service, host, signed_host):
+        ph = "awsPHsecret/0123456789abcdefABCDEF01234"
+        s = intercept.Swap(placeholder=ph, value=AWS_SECRET, account="aws-sagemaker",
+                           variables=("AWS_SECRET_ACCESS_KEY",),
+                           service=intercept.SERVICES["aws-sagemaker"])
+        scope = [AWS_ID, "20261128", "us-east-1", service, "aws4_request"]
+        target = "/?Action=GetSessionToken&Version=2011-06-15"
+        heads = [("Host", signed_host), ("X-Amz-Date", "20261128T000000Z")]
+        sig = key_sign._sigv4_signature(ph, scope, ["host", "x-amz-date"], "GET", target,
+                                        heads, b"")
+        auth = (f"AWS4-HMAC-SHA256 Credential={'/'.join(scope)}, "
+                f"SignedHeaders=host;x-amz-date, Signature={sig}")
+        used = []
+        key_sign.resign([s], "GET", target, target, heads + [("Authorization", auth)],
+                        heads + [("Authorization", auth)], b"", b"", used, host=host)
+        return used
+
+    def tc3(service, host):
+        ph = "tcPHsecret0123456789abcdefABCDEFGH"
+        s = intercept.Swap(placeholder=ph, value=TENCENT_SECRET, account="hunyuan3d",
+                           variables=("TENCENTCLOUD_SECRET_KEY",),
+                           service=intercept.SERVICES["hunyuan3d"])
+        heads = [("Host", host), ("X-TC-Timestamp", "1764158400")]
+        scope = ["AKIDexample", "2025-11-26", service, "tc3_request"]
+        sig = key_sign._tc3_signature(ph, scope, ["host"], "POST", "/", heads, b"{}")
+        auth = (f"TC3-HMAC-SHA256 Credential={'/'.join(scope)}, SignedHeaders=host, "
+                f"Signature={sig}")
+        used = []
+        key_sign.resign([s], "POST", "/", "/", heads + [("Authorization", auth)],
+                        heads + [("Authorization", auth)], b"{}", b"{}", used, host=host)
+        return used
+
+    rt = "runtime.sagemaker.us-east-1.amazonaws.com"
+    assert sigv4("sagemaker", rt, rt) == [("aws-sagemaker", "signature")]
+    assert sigv4("sagemaker", rt, rt + ":443") == [("aws-sagemaker", "signature")]
+    assert sigv4("sts", "sts.amazonaws.com", "sts.amazonaws.com") == []
+    assert sigv4("iam", "iam.amazonaws.com", "iam.amazonaws.com") == []
+    assert sigv4("sts", rt, rt) == []
+    # (Signed over another host than the one it goes to.)
+    assert sigv4("sagemaker", rt, "runtime.sagemaker.eu-west-1.amazonaws.com") == []
+    assert tc3("ai3d", "ai3d.tencentcloudapi.com") == [("hunyuan3d", "signature")]
+    assert tc3("sts", "sts.tencentcloudapi.com") == []
+    assert tc3("cam", "cam.tencentcloudapi.com") == []
+    gate = SimpleNamespace(swaps=[intercept.Swap(
+        placeholder="x", value="y", account="google-service-account", variables=(),
+        service=intercept.SERVICES["google-service-account"])])
+    on = intercept.KeyGate._on
+    assert on(gate, "analyticsdata.googleapis.com")
+    for host in ("iam.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com"):
+        assert on(gate, host) == [], host
+
+
 # Signed as Blender MCP's add-on signs Hunyuan3D's requests (addon.py's TC3-HMAC-SHA256, its
 # canonical x-tc-action in lower case): what Tencent receives is the same signature made with the
 # real SecretKey.
@@ -972,6 +1031,40 @@ def test_irc_pass_sasl_and_nickserv_take_their_passwords_here(tmp_path, make_gat
     assert got[4] == f"PRIVMSG #chan :{ph_ns}"
 
 
+# IRC lines whose password parameter is not exactly the placeholder are not given the password,
+# and a CR or NUL inside a line (where many servers end a line, so the jail could send the
+# password on in a message of its own) ends the connection.
+def test_irc_gives_the_password_only_as_the_password_parameter(tmp_path, make_gate):
+    done = threading.Event()
+
+    def irc(read, write):
+        while read():
+            pass
+        done.set()
+
+    srv = _LineServer(tmp_path, "irc.example.net", irc)
+    try:
+        g = make_gate({"hermes-irc": {"IRC_SERVER": "irc.example.net", "IRC_PORT": "6697",
+                                      "IRC_CHANNEL": "#chan", "IRC_NICKNAME": "bot",
+                                      "IRC_SERVER_PASSWORD": "srvREALpass0123456789",
+                                      "IRC_NICKSERV_PASSWORD": IRC_PW}}, srv.port, srv.cafile)
+        ph_srv, ph_ns = g.given["IRC_SERVER_PASSWORD"], g.given["IRC_NICKSERV_PASSWORD"]
+        t = _wire_socket(g, "irc.example.net", 6697)
+        for line in (f"PASS :{ph_srv}", f"PRIVMSG NickServ :IDENTIFY {ph_ns} x",
+                     f"NS IDENTIFY bot {ph_ns}", f"PASS x\rPRIVMSG #chan :{ph_srv}",
+                     f"PRIVMSG NickServ :IDENTIFY x\0PRIVMSG #chan :{ph_ns}", "NICK after"):
+            t.sendall((line + "\r\n").encode())
+        assert done.wait(10)
+        t.close()
+    finally:
+        srv.close()
+    got = srv.lines
+    assert got[:3] == ["PASS :srvREALpass0123456789", f"PRIVMSG NickServ :IDENTIFY {ph_ns} x",
+                       f"NS IDENTIFY bot {IRC_PW}"], got
+    assert not any(x for x in got[3:]), got
+    assert "srvREALpass0123456789" not in "\n".join(got[1:])
+
+
 # An IMAP server that answers each LOGIN OK (and anything else OK).
 def _imap_ok(read, write):
     write("* OK IMAP4rev1 ready")
@@ -1209,6 +1302,134 @@ def test_mysql_is_reached_over_checked_tls_whatever_the_jail_asked(tmp_path, mak
         assert len(got) == 1 and pw.encode() not in got[0]
         return
     assert tls and len(got) == 2 and got[1].rstrip(b"\0") == pw.encode(), got
+
+
+# A PostgreSQL server, as the gate's client sees it, on each connection made to it: TLS taken
+# (with a certificate for db.example.org, its authority's file ``tmp``/db-ca.pem) when ``tmp``
+# is given, else refused ('N'); then its startup message, the authentication request ``sub``
+# (3 clear, 5 MD5, 10 SASL), the gate's answer kept in ``got``, then AuthenticationOk (SCRAM
+# not checked through: its first message is all that is kept). Each connection's TLS taken is
+# in ``tls``.
+def _pg_server(sub: int, tmp=None):
+    got, tls = [], []
+    srv = socket.create_server(("127.0.0.1", 0))
+    ctx = None
+    if tmp is not None:
+        from cryptography.hazmat.primitives import serialization
+
+        ca_key, ca_name, ca = intercept._authority()
+        (tmp / "db-ca.pem").write_bytes(ca.public_bytes(serialization.Encoding.PEM))
+        (tmp / "db-leaf.pem").write_bytes(intercept._leaf(ca_key, ca_name, "db.example.org"))
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain(tmp / "db-leaf.pem")
+
+    def one(c):
+        s, f = c, c.makefile("rb")
+        n = struct.unpack("!I", f.read(4))[0]
+        body = f.read(n - 4)
+        if struct.unpack("!I", body[:4])[0] == 80877103:            # SSLRequest
+            if ctx is None:
+                s.sendall(b"N")
+            else:
+                s.sendall(b"S")
+                s = ctx.wrap_socket(c, server_side=True)
+                f = s.makefile("rb")
+                tls.append(True)
+            n = struct.unpack("!I", f.read(4))[0]
+            f.read(n - 4)
+        extra = b"salt" if sub == 5 else b"SCRAM-SHA-256\0\0" if sub == 10 else b""
+        s.sendall(b"R" + struct.pack("!II", 8 + len(extra), sub) + extra)
+        kind = f.read(1)
+        n = struct.unpack("!I", f.read(4))[0]
+        got.append(kind + f.read(n - 4))
+        s.sendall(b"R" + struct.pack("!II", 8, 0))
+
+    def run():
+        while True:
+            try:
+                c, _ = srv.accept()
+            except OSError:
+                return
+            threading.Thread(target=_quiet, args=(one, c), daemon=True).start()
+
+    threading.Thread(target=run, daemon=True).start()
+    return srv, got, tls
+
+
+# Runs ``fn(c)``, a connection's end of its errors kept quiet; closes ``c``.
+def _quiet(fn, c):
+    with contextlib.suppress(OSError, ssl.SSLError, struct.error):
+        fn(c)
+    c.close()
+
+
+# Returns: The gate's answer (its first message's kind and body) to the jail's client logging in
+#   to PostgreSQL (no TLS) as "me" with ``ph``.
+def _pg_login(g, ph: str) -> bytes:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(str(g.gate.path))
+    s.sendall(b"CONNECT db.example.org:5432 HTTP/1.1\r\n\r\n")
+    head = b""
+    while b"\r\n\r\n" not in head:
+        head += s.recv(1)
+    f = s.makefile("rb")
+    start = struct.pack("!I", 196608) + b"user\0me\0\0"
+    s.sendall(struct.pack("!I", len(start) + 4) + start)
+
+    def read():
+        kind = f.read(1)
+        return kind + f.read(struct.unpack("!I", f.read(4))[0] - 4)
+
+    assert read() == b"R" + struct.pack("!I", 3)
+    s.sendall(b"p" + struct.pack("!I", len(ph) + 5) + ph.encode() + b"\0")
+    answer = read()
+    s.close()
+    return answer
+
+
+# With no PGSSLMODE (prefer), a server is reached over TLS checked for its name whenever it
+# takes TLS, and given the password in clear or as MD5 only over that; one whose certificate
+# cannot be checked (reached again over TLS unchecked), or that takes no TLS, is given SCRAM
+# only: its request for the password in clear or as MD5 refused, and said. verify-full still
+# gives it over checked TLS.
+@pytest.mark.parametrize("case", ["clear-checked", "md5-checked", "clear-untrusted",
+                                  "md5-untrusted", "clear-no-tls", "md5-no-tls",
+                                  "scram-untrusted", "clear-verify-full"])
+def test_postgres_without_checked_tls_is_given_scram_only(tmp_path, make_gate, case):
+    pw = "pgREALpassword0123456789abcdef"
+    sub = {"clear": 3, "md5": 5, "scram": 10}[case.split("-")[0]]
+    untrusted, no_tls = case.endswith("untrusted"), case.endswith("no-tls")
+    srv, got, tls = _pg_server(sub, None if no_tls else tmp_path)
+    acct = {"PGHOST": "db.example.org", "PGUSER": "me", "PGPASSWORD": pw}
+    if case.endswith("verify-full"):
+        acct["PGSSLMODE"] = "verify-full"
+    try:
+        g = make_gate({"postgres": acct}, srv.getsockname()[1],
+                      tmp_path / ("gate-ca.pem" if untrusted or no_tls else "db-ca.pem"))
+        answer = _pg_login(g, g.given["PGPASSWORD"])
+    finally:
+        srv.close()
+    withheld = [r for r in g.gate.records if r["control"] == "wire_withheld"]
+    if (untrusted or no_tls) and sub != 10:
+        assert answer[:1] == b"E" and b"Haskap did not log in" in answer, answer
+        (rec,) = withheld
+        assert rec["accounts"] == ["postgres"] and rec["method"] == "POSTGRES"
+        assert ("certificate" if untrusted else "does not take TLS") in rec["problem"]
+        assert pw not in json.dumps(rec) and got == []
+        assert len(g.out.connects) == (2 if untrusted else 1)
+        return
+    assert answer == b"R" + struct.pack("!I", 0), answer
+    assert not withheld
+    if sub == 10:
+        assert len(tls) == 1 and len(g.out.connects) == 2
+        assert got[0].startswith(b"pSCRAM-SHA-256\0") and pw.encode() not in got[0], got
+        return
+    assert tls and len(got) == 1
+    import hashlib
+
+    md5 = b"md5" + hashlib.md5(hashlib.md5((pw + "me").encode()).hexdigest().encode()
+                               + b"salt").hexdigest().encode()
+    assert got[0][1:].rstrip(b"\0") == (pw.encode() if sub == 3 else md5), got
 
 
 def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):
@@ -1451,6 +1672,50 @@ def test_a_nip98_http_authorization_is_signed_again(tmp_path, make_gate):
     assert sent["pubkey"] == real_pub and sent["tags"] == ev["tags"]
     assert kn.verify(bytes.fromhex(sent["id"]), bytes.fromhex(real_pub),
                      bytes.fromhex(sent["sig"])) and kn.event_id(sent).hex() == sent["id"]
+
+
+# Only the event kinds a chat bot sends are signed again anywhere; a NIP-42 AUTH only for the
+# relay the connection is to, and a NIP-98 HTTP auth only in the Authorization header of the
+# request it names (else the jail could have a real-signed token for anywhere, and read it back
+# from the relay by its author).
+def test_a_nostr_event_is_signed_again_only_of_its_kinds_and_where_it_goes():
+    from harness.entries import key_nostr as kn
+
+    ph = kn.placeholder(BUZZ_KEY)
+    s = SimpleNamespace(kind="nostr", placeholder=ph, value=BUZZ_KEY, account="hermes-buzz",
+                        service=intercept.SERVICES["hermes-buzz"])
+    d = kn.secret(ph)
+
+    def event(kind, tags):
+        ev = {"pubkey": kn.public_key(d).hex(), "created_at": 1790000000, "kind": kind,
+              "tags": tags, "content": ""}
+        ev["id"] = kn.event_id(ev).hex()
+        ev["sig"] = kn.sign(bytes.fromhex(ev["id"]), d).hex()
+        return ev
+
+    def message(kind, tags, verb="EVENT", host=RELAY):
+        got = kn.client_message(json.dumps([verb, event(kind, tags)]).encode(), [s], [], {},
+                                host)
+        return json.loads(got)[1]["pubkey"] != kn.public_key(d).hex()
+
+    def header(kind, tags, url=f"https://{RELAY}/api/x", method="GET"):
+        value = "Nostr " + base64.b64encode(json.dumps(event(kind, tags)).encode()).decode()
+        return kn.header(value, [s], [], url, method) != value
+
+    assert message(9, [["h", "channel-1"]]) and message(45001, [["h", "c"]])
+    assert not message(23194, [["p", "ab"]]) and not message(24133, [])
+    assert message(22242, [["relay", f"wss://{RELAY}"], ["challenge", "x"]], "AUTH")
+    assert not message(22242, [["relay", "wss://other.example"], ["challenge", "x"]], "AUTH")
+    assert not message(22242, [["relay", f"wss://{RELAY}"], ["challenge", "x"]])
+    u = [["u", f"https://{RELAY}/api/x"], ["method", "GET"]]
+    assert not message(27235, u)
+    assert header(27235, u)
+    assert not header(27235, [["u", "https://victim.example/v1/withdraw"], ["method", "POST"]])
+    assert not header(27235, u, method="POST")
+    assert not header(27235, u, url=f"https://{RELAY}/api/y")
+    assert not header(27235, [*u, ["u", "https://victim.example/"]])
+    body = json.dumps(event(27235, u)).encode()
+    assert kn.body(body, [s], []) == body
 
 
 # ---- SigV4: presigned URLs and aws-chunked uploads

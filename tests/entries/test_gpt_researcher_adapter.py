@@ -405,6 +405,8 @@ def test_its_shim_loads_only_the_modelslab_key_from_the_runs_file(tmp_path, monk
     mod.load_accounts()
     assert os.environ["MODELSLAB_API_KEY"] == "ml-test" and os.environ["PATH"] == path
     assert "HASKAP_GPTR_ACCOUNTS" not in os.environ
+    # The file is gone once read, before any model or agent code runs.
+    assert not f.exists()
 
 
 # Its own web app (main.py's server and frontend) served in its jail for the person to open

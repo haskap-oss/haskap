@@ -195,6 +195,27 @@ def without_client_only(env) -> dict:
     return {k: v for k, v in dict(env).items() if k not in hidden}
 
 
+# Variables that change what a program starts or loads before the checked line itself does
+# (a library, a module path, startup code, shell options and functions), and the prefixes of
+# those: a checked line runs without them.
+LOADER_ENV = frozenset({
+    "BASH_ENV", "ENV", "NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME",
+    "PYTHONINSPECT", "PYTHONUSERBASE", "PERL5OPT", "PERL5LIB", "PERLLIB", "RUBYOPT", "RUBYLIB",
+    "SHELLOPTS", "BASHOPTS", "PS4", "IFS", "GLOBIGNORE", "PROMPT_COMMAND", "CDPATH", "GCONV_PATH",
+    "LOCPATH", "NLSPATH", "HOSTALIASES"})
+LOADER_ENV_PREFIXES = ("LD_", "DYLD_", "BASH_FUNC_")
+
+
+# Returns: Whether ``name`` is one of those variables (LOADER_ENV).
+def is_loader_env(name: str) -> bool:
+    return name in LOADER_ENV or name.startswith(LOADER_ENV_PREFIXES)
+
+
+# Returns: ``env`` without the variables that change what a checked line runs (LOADER_ENV).
+def without_loader_env(env) -> dict:
+    return {k: v for k, v in dict(env).items() if not is_loader_env(k)}
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--probe"]:
         print(abi())

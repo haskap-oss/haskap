@@ -40,6 +40,11 @@ class GeminiError(ValueError):
     pass
 
 
+# A request that asks for what its cost cannot be bounded by: refused unsent (403).
+class GeminiUnbounded(GeminiError):
+    pass
+
+
 @functools.lru_cache(maxsize=1)
 def extras() -> dict:
     return yaml.safe_load(EXTRAS_FILE.read_text(encoding="utf-8")) or {}
@@ -286,18 +291,47 @@ def _texts(value: Any) -> str:
     return ""
 
 
+# Returns: The length of every string in ``value`` that is not text (inline media, a mime type, a
+#   link): a token is never shorter than one byte, so it bounds what they are billed at.
+def _rest(value: Any) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, list):
+        return sum(_rest(v) for v in value)
+    if isinstance(value, dict):
+        return sum(_rest(v) for k, v in value.items()
+                   if not (k in ("text", "content", "input", "parts", "prompted")
+                           and isinstance(v, str)))
+    return 0
+
+
 # Returns: (its model, its input's characters, the most output tokens it is reserved at) of a
-#   made interaction or voice's request ``doc``.
-# Errors: GeminiError for a request that names no model.
+#   made interaction or voice's request ``doc``; what is not text counts by its size.
+# Errors: GeminiError for a request that names no model; GeminiUnbounded for an interaction that
+#   pulls in an earlier one's history (previous_interaction_id), calls a hosted tool, or runs in
+#   the background (its answer carries no usage), whose cost cannot be bounded.
 def made_bounds(kind: str, doc: dict) -> tuple[str, int, int]:
     x = extras()
     cap = int(x.get("default_max_output") or 65536)
     if kind == "voices":
         voice = doc.get("voice") if isinstance(doc.get("voice"), dict) else {}
         model, chars = str(voice.get("model") or ""), len(_texts(voice.get("prompted")))
+        chars += _rest({k: v for k, v in voice.items() if k != "model"})
         out = VOICE_SAMPLE_TOKENS + TTS_TOKENS_PER_CHAR * chars
     else:
-        model, chars = str(doc.get("model") or ""), len(_texts(doc.get("input")))
+        if doc.get("previous_interaction_id"):
+            raise GeminiUnbounded("an interaction that continues an earlier one "
+                                  "(previous_interaction_id) pulls in its history, so its cost "
+                                  "cannot be bounded; not sent")
+        if doc.get("tools"):
+            raise GeminiUnbounded("an interaction with tools (hosted tools are billed beyond "
+                                  "their tokens) cannot be bounded in cost; not sent")
+        if doc.get("background"):
+            raise GeminiUnbounded("a background interaction's answer carries no usage, so its "
+                                  "cost cannot be bounded; not sent")
+        model = str(doc.get("model") or "")
+        chars = (len(_texts(doc.get("input"))) + _rest(doc.get("input"))
+                 + len(_texts(doc.get("system_instruction"))) + _rest(doc.get("system_instruction")))
         cfg = doc.get("generation_config") or doc.get("generationConfig") or {}
         asked = cfg.get("max_output_tokens") if isinstance(cfg, dict) else None
         fmt = doc.get("response_format")

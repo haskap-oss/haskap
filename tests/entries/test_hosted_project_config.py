@@ -556,3 +556,85 @@ def test_bernsteins_attempts_install_their_worktrees_packages_jailed(tmp_path, h
         assert any("node_modules/is-odd/index.js" in c and "OpenCode's own process" in c
                    for c in _Checker.asked), _Checker.asked
     assert not (ws / "node_modules").exists()
+
+
+# A wrapper of each host (its binary a stand-in that prints "REAL") run with ``args``.
+def _wrapper_run(tmp_path: Path, host: str, args: list[str], *, interactive: bool = False):
+    stand = tmp_path / "stand"
+    stand.write_text("#!/bin/sh\necho REAL\n")
+    stand.chmod(0o755)
+    work = tmp_path / "work"
+    (work / "proj").mkdir(parents=True, exist_ok=True)
+    h = host_agents.Hosted(host=host, command=host, binary=stand, env={},
+                           flags=("launcher",) if host == "roo-cli" else (),
+                           bin_dir=tmp_path / "bin", ro=(), rw=(), interactive=interactive,
+                           workdirs=(work,))
+    wrapper = tmp_path / f"w-{host}"
+    wrapper.write_text(host_agents.wrapper_text(h))
+    wrapper.chmod(0o755)
+    return subprocess.run([str(wrapper), *args], cwd=work, capture_output=True, text=True,
+                          timeout=30, check=False, env={"PATH": "/usr/bin:/bin"})
+
+
+# A refused subcommand is refused wherever the options before it put it, not only as the first
+# word; a prompt that only contains its name, and an option's value, still run.
+@pytest.mark.parametrize("host,args,interactive", [
+    ("gemini-cli", ["--yolo", "extensions", "install", "x"], False),
+    ("gemini-cli", ["--unknown", "mcp", "add"], False),
+    ("gemini-cli", ["-m", "x", "--", "hooks"], False),
+    ("qwen-code", ["-m", "x", "mcp", "add", "y"], False),
+    ("copilot-cli", ["-p", "x", "login"], False),
+    ("copilot-cli", ["--allow-all-tools", "-p", "x", "plugin", "install"], False),
+    ("roo-cli", ["--print", "upgrade"], False),
+    ("roo-cli", ["-p", "--ephemeral", "auth"], False),
+    ("opencode", ["--print-logs", "serve"], True),
+    ("opencode", ["--port", "1", "web"], True),
+    ("claude-code", ["--verbose", "mcp", "add", "x"], True),
+    ("claude-code", ["--model", "x", "install"], True),
+])
+def test_a_refused_subcommand_after_options_is_refused(tmp_path, host, args, interactive):
+    done = _wrapper_run(tmp_path, host, args, interactive=interactive)
+    assert done.returncode == 64, (done.stdout, done.stderr)
+    assert "REAL" not in done.stdout
+    assert "not offered in this sandbox" in done.stderr
+
+
+@pytest.mark.parametrize("host,args,interactive", [
+    ("gemini-cli", ["-p", "list the mcp servers", "--yolo"], False),
+    ("gemini-cli", ["--model", "mcp", "-p", "hello"], False),
+    ("qwen-code", ["-m", "x", "explain mcp and extensions"], False),
+    ("copilot-cli", ["-p", "login page", "--allow-all-tools"], False),
+    ("opencode", ["--prompt", "mcp", "proj"], True),
+])
+def test_an_ordinary_call_with_such_words_in_a_prompt_still_runs(tmp_path, host, args,
+                                                                 interactive):
+    done = _wrapper_run(tmp_path, host, args, interactive=interactive)
+    assert done.returncode == 0, (done.stdout, done.stderr)
+    assert "REAL" in done.stdout
+
+
+# What the orchestrator's environment would load into the agent (a library, startup code, Node
+# options) is cleared by every wrapper.
+@pytest.mark.parametrize("host", ["gemini-cli", "qwen-code", "copilot-cli", "roo-cli", "opencode",
+                                  "claude-code"])
+def test_a_wrapper_clears_what_the_environment_would_load(tmp_path, host):
+    stand = tmp_path / "stand"
+    stand.write_text("#!/bin/sh\nenv | grep -E '^(NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|"
+                     "BASH_ENV)=' || echo CLEAN\n")
+    stand.chmod(0o755)
+    work = tmp_path / "work"
+    work.mkdir()
+    h = host_agents.Hosted(host=host, command=host, binary=stand, env={}, bin_dir=tmp_path,
+                           flags=("launcher",) if host == "roo-cli" else (), ro=(), rw=(),
+                           workdirs=(work,))
+    wrapper = tmp_path / "w"
+    wrapper.write_text(host_agents.wrapper_text(h))
+    wrapper.chmod(0o755)
+    args = {"claude-code": ["-p", "x"], "opencode": ["run", "x"], "roo-cli": ["--print"]
+            }.get(host, ["-p", "x"])
+    done = subprocess.run([str(wrapper), *args], cwd=work, capture_output=True, text=True,
+                          timeout=30, check=False,
+                          env={"PATH": "/usr/bin:/bin", "NODE_OPTIONS": "-r /x.js",
+                               "LD_PRELOAD": "/x.so", "LD_LIBRARY_PATH": "/x",
+                               "BASH_ENV": "/x"})
+    assert done.returncode == 0 and "CLEAN" in done.stdout.split(), (done.stdout, done.stderr)

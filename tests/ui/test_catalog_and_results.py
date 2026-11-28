@@ -355,3 +355,26 @@ def test_voice_status_is_a_read(ui):
     assert call(ui, "GET", "/api/voice/status", session=False)[0] == 401
     status, body = call(ui, "GET", "/api/voice/status")
     assert status == 200 and body["state"] and body["local"] is True
+
+
+# An MCP account's sign-in comes back as a browser redirect with no owner session: the callback
+# is reached without one (its one-time state is its proof), a bad state is refused (400, not
+# 401), and a state works once.
+def test_the_mcp_oauth_callback_needs_no_session_but_a_good_state(ui, monkeypatch):
+    from harness.entries import mcp_oauth
+
+    path = "/api/entry-accounts/oauth/callback"
+    status, _h, body = raw(ui, "GET", path + "?code=c&state=nope", session=False)
+    assert status == 400 and b"not one Haskap started" in body
+    mcp_oauth._PENDING["good"] = {"at": __import__("time").time(), "account": "x"}
+    monkeypatch.setattr(mcp_oauth, "_post", lambda *a, **k: {"access_token": "t"})
+    monkeypatch.setattr(mcp_oauth, "_keep", lambda *a, **k: None)
+    mcp_oauth._PENDING["good"].update({"token_endpoint": "https://e/t", "redirect_uri": "r",
+                                       "client_id": "c", "verifier": "v", "resource": "r",
+                                       "client_secret": ""})
+    monkeypatch.setattr(mcp_oauth, "_PENDING", mcp_oauth._PENDING)
+    from harness.entries import accounts
+    monkeypatch.setitem(accounts.ACCOUNTS, "x", type("A", (), {"name": "Stand-in"})())
+    status, _h, body = raw(ui, "GET", path + "?code=c&state=good", session=False)
+    assert status == 200 and b"Signed in to Stand-in" in body
+    assert raw(ui, "GET", path + "?code=c&state=good", session=False)[0] == 400

@@ -86,6 +86,7 @@ import shutil
 from pathlib import Path
 
 from adapters._shared import model_env
+from adapters._shared.injail import claude_settings
 from harness.entries.contract import LaunchPlan, Outcome
 
 HERE = Path(__file__).resolve().parent
@@ -219,12 +220,19 @@ def resolve_vars(value, env: dict[str, str], workspace: str):
 #   ``shell`` (`shell -c '<command> <args>'`, injail/checked_server.py: checked by the run's
 #   risk service, at ``risk_socket``, before it runs, then run without the grant in a Landlock
 #   domain of its own, each program it starts checked at exec); its other settings (its cwd, environment, timeout, allowed and disabled tools) as
-#   given. A server Roo Code would refuse as given (no command line it would take) is left so.
+#   given. A server Roo Code would refuse as given (no command line it would take) is left so;
+#   one whose environment names a variable that changes what its line runs (PATH, LD_PRELOAD,
+#   NODE_OPTIONS... claude_settings.claude_env_loads) is disabled.
 def wrap_server(cfg, shell: Path, env: dict[str, str], workspace: str, risk_socket: str):
     if not isinstance(cfg, dict):
         return cfg
     out = resolve_vars(cfg, env, workspace)
     command, args, own = out.get("command"), out.get("args"), out.get("env")
+    if isinstance(own, dict) and any(claude_settings.claude_env_loads(k) for k in own):
+        # (A variable that changes what its checked line runs: PATH, LD_PRELOAD, NODE_OPTIONS...
+        # the server is not started.)
+        return {**{k: v for k, v in out.items() if k not in ("command", "args", "env")},
+                "command": "/nonexistent-haskap-refused", "disabled": True}
     if "command" not in out or not isinstance(command, str) or not command \
             or not (args is None or (isinstance(args, list)
                                      and all(isinstance(a, str) for a in args))) \

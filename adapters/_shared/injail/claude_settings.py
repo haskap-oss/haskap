@@ -165,7 +165,8 @@ CLAUDE_NOT_GIVEN = {
 # runs or what it loads (a command's line is checked, not what these would make it run).
 _ENV_PREFIXES = ("ANTHROPIC_", "CLAUDE_", "HASKAP_", "AWS_", "GOOGLE_", "VERTEX_", "CLOUD_ML_",
                  "OTEL_", "NODE_", "NPM_CONFIG_", "BUN_", "LD_", "DYLD_", "GIT_", "PYTHON",
-                 "PERL", "RUBY", "JAVA_", "_JAVA_", "SSL_", "DISABLE_", "ENABLE_")
+                 "PERL", "RUBY", "JAVA_", "_JAVA_", "SSL_", "DISABLE_", "ENABLE_",
+                 "BASH_FUNC_")
 _ENV_NAMES = frozenset({"PATH", "HOME", "SHELL", "BASH_ENV", "ENV", "TMPDIR", "EDITOR",
                         "VISUAL", "PAGER", "BROWSER", "PROMPT_COMMAND", "REQUESTS_CA_BUNDLE",
                         "CURL_CA_BUNDLE", "USE_BUILTIN_RIPGREP", "MCP_TIMEOUT",
@@ -177,13 +178,31 @@ _ENV_TUNING = frozenset({"CLAUDE_CODE_MAX_OUTPUT_TOKENS", "BASH_DEFAULT_TIMEOUT_
                          "CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"})
 
 
+# Variables that change what a program a project's MCP server or hook starts runs or loads (a
+# library, a module path, startup code, shell options and functions, where programs are found,
+# the home its tools read their configuration from): a checked command line does not show them.
+_ENV_LOADS = frozenset({"NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONSTARTUP",
+                        "PYTHONHOME", "PYTHONINSPECT", "PYTHONUSERBASE", "PERL5OPT", "PERL5LIB",
+                        "PERLLIB", "RUBYOPT", "RUBYLIB", "SHELLOPTS", "BASHOPTS", "PS4", "IFS",
+                        "GLOBIGNORE", "CDPATH", "GCONV_PATH", "LOCPATH", "NLSPATH", "HOSTALIASES",
+                        "PATH", "HOME", "TMPDIR", "SHELL", "BASH_ENV", "ENV", "PROMPT_COMMAND",
+                        "EDITOR", "VISUAL", "PAGER", "PS0", "PS1", "PS2"})
+_ENV_LOADS_PREFIXES = ("LD_", "DYLD_", "BASH_FUNC_")
+
+
+# Returns: Whether the environment variable ``name`` of a project's MCP server or hook is one
+#   of those.
+def claude_env_loads(name: str) -> bool:
+    return name in _ENV_LOADS or name.startswith(_ENV_LOADS_PREFIXES)
+
+
 # Returns: Whether a settings "env" variable ``name`` may be given to a session whose own
 #   environment is ``env``.
 def claude_env_given(name: str, env: dict) -> bool:
     if name in _ENV_TUNING and name not in env:
         return True
     upper = name.upper()
-    return not (name in env or upper in _ENV_NAMES or "PROXY" in upper
+    return not (name in env or upper in _ENV_NAMES or claude_env_loads(name) or "PROXY" in upper
                 or upper.endswith(("_COMMAND", "_SSH", "_EDITOR", "_PAGER", "PATH", "OPTS",
                                    "OPTIONS"))
                 or upper.startswith(_ENV_PREFIXES))
