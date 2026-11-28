@@ -447,9 +447,17 @@ the first two for orchestrators). Upstreams support many more.
       way out reaches npm's registry and the git hosts the working copy's packages name (443,
       recorded), and each session's start step installs its own folder's (npm by the pinned npm,
       git cloned over https, scripts off), each given by -e, a package with no pi resources
-      loading nothing as its settings would; tested jailed in Bernstein's worktrees. Left: a
-      hosted session's package entry with filters (pi's -e takes a package whole, and a
-      session's own settings file would be the run's to write: named) (S); AI-Scientist-v3's: not applicable (no working copy, workspace: none; its runner passes Hosted.hosts, its manifest network.input_hosts, as Bernstein's).
+      loading nothing as its settings would; tested jailed in Bernstein's worktrees. A hosted session's package entry with
+      filters is given file by file, exactly the files its filters leave (-e for each
+      extension, --skill, --prompt-template, --theme), computed by Haskap with pi's own
+      matching rules (injail/pi_filter.py, from pi's package-manager.ts: include, !exclude,
+      +force-include, -force-exclude, autoload false, a package's manifest and folders, minimatch's
+      * ? ** with no dot matching, checked against minimatch; tested on package folders, include,
+      exclude, force, autoload false, manifest); pi takes no path for a settings
+      file and a hosted session's agent folder is shared, so no settings file is given. Left,
+      named: a filter with brace, bracket or extglob patterns, a manifest glob entry, or an
+      ignore file (.gitignore, .ignore, .fdignore) in a folder pi would read it from (S);
+      AI-Scientist-v3's: not applicable (no working copy, workspace: none; its runner passes Hosted.hosts, its manifest network.input_hosts, as Bernstein's).
 - [x] Every skill pack offered to every hosted agent that reads skills: all 45 packs list Claude Code, Codex and OpenCode.
 
 ## 2. Entries with features cut silently

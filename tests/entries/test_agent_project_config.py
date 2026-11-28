@@ -904,6 +904,140 @@ def test_pi_gives_the_projects_text_resources_when_the_task_trusts_it(tmp_path):
     assert found == [str(ws / ".pi/extensions" / n) for n in ("bad.js", "folder", "x.js")]
 
 
+# A package folder as pi's own convention lays one out (no manifest): extensions (a file, a test
+# file, a folder with an index), two skills, two prompt templates and a theme.
+def _pi_package(root: Path) -> Path:
+    for rel, text in {
+            "extensions/a.ts": "", "extensions/b.ts": "", "extensions/c.test.ts": "",
+            "extensions/sub/index.ts": "", "skills/one/SKILL.md": "# one",
+            "skills/two/SKILL.md": "# two", "prompts/p1.md": "p1", "prompts/p2.md": "p2",
+            "themes/t.json": "{}"}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    return root
+
+
+# What a hosted pi's session-start step gives for the working copy's .pi/settings.json package
+# entries ``packages``: (its options, what it names of the files, what it says is not given).
+def _pi_given(tmp_path, monkeypatch, packages):
+    from adapters._shared.injail import project_session
+
+    ws = tmp_path / "ws"
+    (ws / ".pi").mkdir(parents=True, exist_ok=True)
+    (ws / ".pi" / "settings.json").write_text(json.dumps({"packages": packages}))
+    # (The check's variables it sets are put back as the test ends.)
+    monkeypatch.setenv("NODE_OPTIONS", "")
+    monkeypatch.setenv("HASKAP_PI_CHECK", "")
+    spec = {"host": "pi", "trust": True, "log": str(tmp_path / "scratch" / "log")}
+    extra, _command, given, said = project_session.pi(spec, ws, ["pi", "-p", "x"])
+    return extra, given, said
+
+
+def _pairs(extra: list[str], root: Path) -> set[tuple[str, str]]:
+    return {(extra[i], str(Path(extra[i + 1]).relative_to(root)))
+            for i in range(0, len(extra), 2)}
+
+
+# A hosted pi's package entry with an include filter is given exactly the files pi's settings
+# would load from it: each by its own option, the kinds the filter says nothing of whole.
+def test_a_hosted_pi_is_given_a_package_with_an_include_filter_file_by_file(tmp_path,
+                                                                            monkeypatch):
+    import os
+
+    pkg = _pi_package(tmp_path / "ws" / ".pi" / "pkg")
+    extra, given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["a.ts", "extensions/sub/*"], "skills": ["one"],
+         "prompts": ["p1.md"]}])
+    assert _pairs(extra, pkg) == {
+        ("-e", "extensions/a.ts"), ("-e", "extensions/sub/index.ts"),
+        ("--skill", "skills/one/SKILL.md"), ("--prompt-template", "prompts/p1.md"),
+        ("--theme", "themes/t.json")}
+    assert not any("pkg" in s for s in said)
+    assert ".pi/pkg/extensions/a.ts" in given
+    # (Its extensions are checked as they load, as a whole package's are.)
+    assert "--import=" in os.environ["NODE_OPTIONS"]
+
+
+# An exclude filter (!), a force-exclude (-) and an empty list (nothing of that kind), and a
+# package that is a folder with a manifest.
+def test_a_hosted_pi_is_given_a_package_with_an_exclude_filter_file_by_file(tmp_path,
+                                                                            monkeypatch):
+    pkg = _pi_package(tmp_path / "ws" / ".pi" / "pkg")
+    extra, _given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["!*.test.ts", "-extensions/b.ts"], "skills": ["!two"],
+         "prompts": []}])
+    assert _pairs(extra, pkg) == {
+        ("-e", "extensions/a.ts"), ("-e", "extensions/sub/index.ts"),
+        ("--skill", "skills/one/SKILL.md"), ("--theme", "themes/t.json")}
+    assert not said
+    # (A manifest: its entries are the files, its own ! pattern applying, then the filter.)
+    (pkg / "package.json").write_text(json.dumps({"pi": {
+        "extensions": ["extensions", "!extensions/sub/*"], "skills": ["skills/two"],
+        "prompts": ["prompts"]}}))
+    extra, _given, _said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["!a.ts"], "prompts": ["p2.md"]}])
+    assert _pairs(extra, pkg) == {
+        ("-e", "extensions/b.ts"), ("-e", "extensions/c.test.ts"),
+        ("--skill", "skills/two/SKILL.md"), ("--prompt-template", "prompts/p2.md"),
+        ("--theme", "themes/t.json")}
+
+
+# A filter that is not computed as pi computes it is named, not given (nothing of that package):
+# a brace pattern (minimatch's syntax), an ignore file, a manifest glob.
+def test_a_hosted_pi_names_a_filtered_package_it_cannot_compute(tmp_path, monkeypatch):
+    pkg = _pi_package(tmp_path / "ws" / ".pi" / "pkg")
+    extra, _given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["{a,b}.ts"]}])
+    assert extra == [] and len(said) == 1 and "its filters" in said[0] and "{a,b}" in said[0]
+    (pkg / "extensions" / ".gitignore").write_text("b.ts\n")
+    extra, _given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["a.ts"]}])
+    assert extra == [] and ".gitignore" in said[0]
+    (pkg / "extensions" / ".gitignore").unlink()
+    (pkg / "package.json").write_text(json.dumps({"pi": {"extensions": ["extensions/*.ts"]}}))
+    extra, _given, said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "extensions": ["a.ts"]}])
+    assert extra == [] and "glob" in said[0]
+
+
+# autoload: false gives only what the patterns name, a later pattern over an earlier one.
+def test_a_hosted_pi_gives_only_what_an_autoload_false_filter_names(tmp_path, monkeypatch):
+    pkg = _pi_package(tmp_path / "ws" / ".pi" / "pkg")
+    extra, _given, _said = _pi_given(tmp_path, monkeypatch, [
+        {"source": "pkg", "autoload": False, "extensions": ["*.ts", "!c.test.ts"],
+         "skills": ["+skills/two/SKILL.md"]}])
+    assert _pairs(extra, pkg) == {
+        ("-e", "extensions/a.ts"), ("-e", "extensions/b.ts"),
+        ("-e", "extensions/sub/index.ts"), ("--skill", "skills/two/SKILL.md")}
+
+
+# Haskap's glob matching is minimatch's (as pi's own, version 10) for the patterns it computes:
+# checked against npm's own copy of minimatch where Node is installed.
+def test_pi_filter_matches_as_minimatch_does(tmp_path):
+    from adapters._shared.injail import pi_filter
+
+    node = shutil.which("node")
+    mini = Path(node).resolve().parents[1] / "lib" / "node_modules" / "npm" / "node_modules" \
+        / "minimatch" if node else None
+    if mini is None or not mini.is_dir():
+        pytest.skip("npm's minimatch is not here")
+    texts = ["a.ts", "x/a.ts", "x/y/a.ts", ".h.ts", "x/.h/a.ts", "a", "a/b", "ext/foo.ts",
+             "ext/foo-test.ts", "skills/a/SKILL.md", "/abs/ext/a.ts", "a.test.ts", "ab", "a/b/c",
+             "SKILL.md", ".a", "a.js"]
+    pats = ["*.ts", "**", "**/*.ts", "a/**", "*", "?.ts", "ext/*", "ext/**", "ext/*-test.ts",
+            "**/a.ts", "a", "x/**/a.ts", "**/.h/*", "*.test.*", "a**", "/abs/**", ".*",
+            "**/*", "x/*/*", "?", "a/**/c", "**/**/a.ts", "*/a.ts", "a*b", "skills/*",
+            "skills/**/SKILL.md", "*test*"]
+    script = tmp_path / "mm.cjs"
+    script.write_text("const {minimatch}=require(process.argv[2]);"
+                      "const [t,p]=JSON.parse(process.argv[3]);"
+                      "console.log(JSON.stringify(p.map(x=>t.map(y=>minimatch(y,x)))))")
+    out = subprocess.run([node, str(script), str(mini), json.dumps([texts, pats])],
+                         capture_output=True, text=True, check=True).stdout
+    got = [[pi_filter._minimatch(t, p) for t in texts] for p in pats]
+    assert got == json.loads(out)
+
+
 @pytest.mark.skipif(_installed("pi") is None or not _bwrap_works(),
                     reason="pi or bubblewrap is missing")
 @pytest.mark.parametrize("approve,bad", [(True, False), (False, False), (True, True)])

@@ -24,8 +24,10 @@
 #     --append-system-prompt), extensions (-e, each checked as it loads by Haskap's preload
 #     in pi's own process, NODE_OPTIONS) and .pi/settings.json packages (an npm one installed
 #     by the pinned npm, a git one cloned over https, scripts off, through the orchestrator's
-#     way out: injail/package_install.py; each by -e, which takes a package whole, so one with
-#     filters is named not given); without it, none, as its headless run;
+#     way out: injail/package_install.py; each by -e, which takes a package whole, and one with
+#     filters by the files its filters leave, one by one (-e, --skill, --prompt-template,
+#     --theme: injail/pi_filter.py computes them as pi does); without it, none, as its headless
+#     run;
 #   * Codex: with the task's `codex: --trust-project` line, the folder's .codex/config.toml as
 #     `-c` settings (its MCP servers through Haskap's checked server, its hooks by Haskap's
 #     checked shell, PreToolUse and PermissionRequest answers filtered; never its providers,
@@ -68,6 +70,7 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import pi_filter
 import project_config
 
 MARK = "--haskap-project-session"
@@ -227,29 +230,35 @@ def pi(spec: dict, folder: Path, command: list[str]):
         return [], command, [], said
     said += s
     extra = list(options)
-    packages, s = pi_packages(spec, folder)
+    packages, filtered, s = pi_packages(spec, folder)
     said += s
     found = [*found, *(p for p in packages if pi_package_loads(p))]
+    # (A filtered package's files, one by one: its options, each file after its option.)
+    extra += filtered
     if "SYSTEM.md" in files:
         extra += ["--system-prompt", str(files["SYSTEM.md"])]
     if "APPEND_SYSTEM.md" in files:
         extra += ["--append-system-prompt", str(files["APPEND_SYSTEM.md"])]
-    if found:
+    if found or "-e" in filtered:
         # (Each checked as it loads, by Haskap's preload in pi's own process: NODE_OPTIONS,
         # which the preload takes out of the environment again.)
         extra += [a for e in found for a in ("-e", e)]
         os.environ.update(pi_check_env(command, spec))
     given = [options[i + 1] for i in range(0, len(options), 2)] + [f".pi/{n}" for n in files] \
-        + [os.path.relpath(e, folder) for e in dict.fromkeys([*found, *packages])]
+        + [os.path.relpath(e, folder) for e in dict.fromkeys(
+            [*found, *packages, *(filtered[i + 1] for i in range(0, len(filtered), 2))])]
     return extra, command, given, said
 
 
 # Returns: (the folders of the packages of ``folder``'s .pi/settings.json, each for pi's -e (an
 #   npm one installed by the pinned npm into the run's folder of them, a git one cloned over
 #   https, scripts off, as the session starts: injail/package_install.py; a local one in place),
-#   what is not given, each said): pi's -e takes a package's folder whole (its extensions,
-#   skills, prompt templates and themes), as its settings do one named with no filter.
-def pi_packages(spec: dict, folder: Path) -> tuple[list[str], list[str]]:
+#   the options (-e, --skill, --prompt-template, --theme, each followed by its file) that give a
+#   package with filters the files its filters leave (injail/pi_filter.py), what is not given,
+#   each said): pi's -e takes a package's folder whole (its extensions, skills, prompt templates
+#   and themes), as its settings do one named with no filter. A filtered one whose filters are
+#   not computed as pi computes them (pi_filter.Unsupported) is named, not given.
+def pi_packages(spec: dict, folder: Path) -> tuple[list[str], list[str], list[str]]:
     npm = (spec.get("pi") or {}).get("npm") or {}
     root = Path(npm.get("root") or Path(spec.get("log") or "/nonexistent").parent / "packages")
     specs, entries, said, gits = project_config.pi_packages(folder, root / "npm", root)
@@ -269,21 +278,30 @@ def pi_packages(spec: dict, folder: Path) -> tuple[list[str], list[str]]:
     where = {str(root / "npm" / "node_modules" / re.sub(r"(?<=.)@.*$", "", x)): x for x in specs}
     where.update({str(root / "git" / g["host"] / g["path"]): g["source"] for g in gits})
     out: list[str] = []
+    filtered: list[str] = []
     installed = set(dirs.values())
     for e in entries:
         path = str(e if isinstance(e, str) else e.get("source"))
         source = where.get(path, path)
-        if not isinstance(e, str):
-            said.append(f"its package {source} with its filters (a session's packages are given "
-                        "by pi's -e, which takes a package whole: not given)")
-            continue
         if path in where and path not in installed:
             if npm:
                 said.append(f"its package {source} (it could not be installed: "
                             f"{failed.get(source) or 'not where it was installed'})")
             continue
-        out.append(path)
-    return out, said
+        if isinstance(e, str):
+            out.append(path)
+            continue
+        try:
+            files = pi_filter.resolve(path, e)
+        except pi_filter.Unsupported as exc:
+            said.append(f"its package {source} with its filters (pi's -e takes a package whole, "
+                        f"and a filtered one is given file by file only as pi would compute it: "
+                        f"{exc}; not given)")
+            continue
+        for kind, flag in (("extensions", "-e"), ("skills", "--skill"),
+                           ("prompts", "--prompt-template"), ("themes", "--theme")):
+            filtered += [a for f in files[kind] for a in (flag, f)]
+    return out, filtered, said
 
 
 # Returns: Whether pi loads anything of the package folder ``path`` its settings name: its

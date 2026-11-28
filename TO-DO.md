@@ -55,8 +55,12 @@ its own tests but came after that run.
 - [ ] **OpenCode in an orchestrator on a machine** (S): a hosted session's plugins and plugin
       packages are not given on a remote machine (what a machine run brings back may hold no
       link to an absolute path).
-- [ ] **pi in an orchestrator** (S): a package entry with filters (pi's `-e` takes a package
-      whole).
+- [x] **pi in an orchestrator** (S), done 2026-11-28: a package entry with filters is given file
+      by file, exactly the files its filters leave (`-e`, `--skill`, `--prompt-template`,
+      `--theme`), computed by Haskap with pi's own matching rules (injail/pi_filter.py; pi has no
+      setting for another settings file, and its agent folder is the orchestrator's, shared by
+      its sessions). Still named: a filter with brace, bracket or extglob patterns, a manifest
+      glob entry, or an ignore file in a folder pi would read it from.
 - [ ] **Copilot CLI's session home** (S): a hosted session's own Copilot home could be changed
       by another session's agent in the instant before Copilot reads it (one user in the
       orchestrator's jail).
