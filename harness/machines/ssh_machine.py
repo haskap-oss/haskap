@@ -9,7 +9,8 @@
 #     what RunPod pods, Vast.ai and Modal give) before anything is installed;
 #   * the pinned Ansible runs adapters/_shared/machines/setup_ssh.yml there (prepare_ssh.sh as
 #     root by the machine's own sudo): bubblewrap and what a step's sandbox needs, STEPS_USER
-#     (no password, no sudo, no group but its own) whom the person's SSH agent keys log in as,
+#     (no password, no sudo, no group but its own) whom the person's SSH agent keys log in as
+#     (kept by root in KEYS_DIR, named by an sshd drop-in, never in the user's own home),
 #     and its systemd manager kept running (loginctl enable-linger);
 #   * then the probe, logged in as STEPS_USER: the machine's facts, and harness.entries.remote's
 #     probe (bubblewrap starts a sandbox there, a memory scope can be set): a machine where
@@ -42,6 +43,10 @@ KIND = "ssh"
 # The unprivileged user steps run as there (made by prepare_ssh.sh).
 STEPS_USER = "haskap-steps"
 SCRIPT = setup.SHARED / "prepare_ssh.sh"
+# Where prepare_ssh.sh keeps the person's keys for STEPS_USER (root's, outside its home), and
+# the sshd drop-in that names them as its only authorized keys.
+KEYS_DIR = "/etc/ssh/haskap"
+SSHD_DROP_IN = "/etc/ssh/sshd_config.d/40-haskap.conf"
 PLAYBOOK = setup.SHARED / "setup_ssh.yml"
 # What `harness machines add` is given for this kind (said in a sudo-password refusal).
 FLAG = " --without-incus"
@@ -255,7 +260,7 @@ def remove(m: dict) -> str:
         _drop_keys(str(ssh["host"]), int(ssh["port"]))
     return (f"{m.get('label') or m['id']} was removed. Haskap's user there stays until you "
             f"remove it: sudo loginctl disable-linger {STEPS_USER}, then sudo userdel -r "
-            f"{STEPS_USER}.")
+            f"{STEPS_USER}, then sudo rm {KEYS_DIR}/{STEPS_USER} {SSHD_DROP_IN}.")
 
 
 # Runs ``launch`` on machine ``m`` in its bubblewrap sandbox there (harness.entries.remote.run:

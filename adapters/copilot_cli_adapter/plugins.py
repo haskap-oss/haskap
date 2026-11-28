@@ -208,11 +208,16 @@ def locate(root: Path, name: str, pins: Path, trees: Path) -> tuple[Path, dict]:
 #   project's own (the header), ``shell`` Haskap's checked shell and ``server`` its checked
 #   server; ``entry`` its catalog entry (whose fields are its manifest where it has none).
 # Returns: What is not given of it, each said.
-# Errors: Withheld when a file of it that starts programs cannot be read as Copilot CLI reads it.
+# Errors: Withheld when a file of it that starts programs cannot be read as Copilot CLI reads it,
+#   or when the copy holds a link anywhere (its manifest folder .plugin a link to a folder of
+#   the person's would have Haskap, outside the jail, read and rewrite a plugin.json there).
 def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str,
             grant: str, workspace: Path) -> list[str]:
     from adapters._shared.injail import project_config
 
+    linked = _first_link(copy)
+    if linked:
+        raise Withheld(f"its {linked} is a link, which Haskap does not follow")
     said: list[str] = []
     found = manifest_path(copy)
     if found is None:
@@ -307,6 +312,18 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
     found.unlink()
     found.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return said
+
+
+# Returns: "" or the first link in tree ``root`` (relative to it), ``root`` itself included
+#   (".").
+def _first_link(root: Path) -> str:
+    if os.path.islink(root):
+        return "."
+    for here, dirs, names in os.walk(root, followlinks=False):
+        for n in sorted([*dirs, *names]):
+            if os.path.islink(os.path.join(here, n)):
+                return os.path.relpath(os.path.join(here, n), root)
+    return ""
 
 
 # Rewrites the agent file ``path`` so that its own MCP servers (its front matter's mcp-servers)

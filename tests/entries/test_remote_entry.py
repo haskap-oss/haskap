@@ -2345,3 +2345,76 @@ def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
     assert (here / "out.txt").read_text() == "new"
     assert os.readlink(here / "conf" / "plugins") == "/proc/self/cwd/.opencode/plugins"
     assert (here / "conf" / "opencode.json").is_file()
+
+
+def _archive(members) -> bytes:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w") as tar:
+        for name, kind, link in members:
+            info = tarfile.TarInfo(name)
+            info.type, info.mode = kind, 0o755
+            if kind == tarfile.SYMTYPE:
+                info.linkname = link
+                tar.addfile(info)
+            elif kind == tarfile.REGTYPE:
+                info.size = len(link)
+                tar.addfile(info, io.BytesIO(link.encode()))
+            else:
+                tar.addfile(info)
+    return buf.getvalue()
+
+
+# A link the jail made into a place it binds read-only is refused: the place is left out of the
+# copy (so the link seems to lead nowhere there), but here it holds a link to /proc/self/cwd,
+# and the link put back would lead out of the place through it.
+@pytest.mark.parametrize("target", ["conf/plugins", "conf", "sub/../conf/plugins/x"])
+def test_a_link_into_a_place_the_jail_binds_read_only_is_refused(tmp_path, target):
+    here = tmp_path / "scratch"
+    (here / "conf").mkdir(parents=True)
+    os.symlink("/proc/self/cwd/.opencode/plugins", here / "conf" / "plugins")
+    archive = _archive([("0", tarfile.DIRTYPE, ""), ("0/sub", tarfile.DIRTYPE, ""),
+                        ("0/conf", tarfile.DIRTYPE, ""),
+                        ("0/conf/plugins", tarfile.SYMTYPE, "/proc/self/cwd/x"),
+                        ("0/x", tarfile.SYMTYPE, target)])
+    mach = remote.Machine(_Packs(archive), root="/nowhere")
+    into = tmp_path / "into"
+    into.mkdir()
+    with pytest.raises(remote.RemoteRefused, match="x is a link that leads out"):
+        mach.fetch(["/nowhere/a"], into, {0: ["conf"]})
+    # And mirror refuses it on its own (what IncusMachine.fetch brings back).
+    got = tmp_path / "got"
+    (got / "sub").mkdir(parents=True)
+    os.symlink(target, got / "x")
+    with pytest.raises(remote.RemoteRefused, match="x is a link that leads out"):
+        remote.mirror(got, here, ("conf",))
+    assert not os.path.lexists(here / "x")
+
+
+# The jail moves the folder holding a place it binds read-only and leaves a link in its stead
+# (mv a a2 && ln -s a2 a around a covered a/b): the bring-back is refused before anything is
+# removed, and the place here (a/b, the person's) is never removed.
+def test_a_folder_holding_a_read_only_place_swapped_for_a_link_is_refused(tmp_path):
+    here = tmp_path / "scratch"
+    (here / "a" / "b").mkdir(parents=True)
+    (here / "a" / "b" / "keep.txt").write_text("mine")
+    (here / "a" / "other.txt").write_text("old")
+    archive = _archive([("0", tarfile.DIRTYPE, ""), ("0/a2", tarfile.DIRTYPE, ""),
+                        ("0/a2/b", tarfile.DIRTYPE, ""), ("0/a2/b/keep.txt", tarfile.REGTYPE, "x"),
+                        ("0/a", tarfile.SYMTYPE, "a2")])
+    mach = remote.Machine(_Packs(archive), root="/nowhere")
+    into = tmp_path / "into"
+    into.mkdir()
+    with pytest.raises(remote.RemoteRefused, match="came back as a link"):
+        mach.fetch(["/nowhere/a"], into, {0: ["a/b"]})
+    assert (into / "0" / "a2" / "b" / "keep.txt").exists()
+    for how in ("link", "file", "missing"):
+        got = tmp_path / f"got-{how}"
+        (got / "a2").mkdir(parents=True)
+        if how == "link":
+            os.symlink("a2", got / "a")
+        elif how == "file":
+            (got / "a").write_text("x")
+        with pytest.raises(remote.RemoteRefused, match="holds a/b"):
+            remote.mirror(got, here, ("a/b",))
+        assert (here / "a" / "b" / "keep.txt").read_text() == "mine"
+        assert (here / "a" / "other.txt").read_text() == "old"

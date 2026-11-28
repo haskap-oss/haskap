@@ -451,18 +451,61 @@ class Machine:
             except (tarfile.TarError, OSError) as exc:
                 raise RemoteRefused("what the entry wrote on the machine was refused "
                                     f"when brought back: {exc}") from None
-        for i, rels in (covered or {}).items():
-            for rel in rels:
-                if os.path.lexists(into / str(i) / rel):
-                    _remove(into / str(i) / rel)
+        drop_covered(into, covered)
         # (The "data" filter holds links inside ``into``; each path is put back on a place
         # of its own, so its links must stay inside its own copy.)
         for i in range(len(paths)):
             if os.path.lexists(into / str(i)):
-                problem = _escaping_link(into / str(i))
+                problem = _escaping_link(into / str(i), tuple((covered or {}).get(i, ())))
                 if problem:
                     raise RemoteRefused("what the entry wrote on the machine was refused "
                                         f"when brought back: {problem}")
+
+
+# Removes each path's ``covered`` places (Machine.fetch) from its copy ``into/<index>``.
+# Errors: RemoteRefused, before anything is removed, when a copy is itself a link, or a folder
+#   on the way to one of its covered places (each parent, from the copy down) came back as a
+#   link, as something other than a folder, or not at all: the jail moved the folder holding
+#   the place it could not change (``mv a a2 && ln -s a2 a`` around a covered ``a/b``), so
+#   removing it would follow the link, and putting the copy back would remove the place here.
+def drop_covered(into: Path, covered: dict[int, list[str]] | None) -> None:
+    for i, rels in (covered or {}).items():
+        root = into / str(i)
+        if not os.path.lexists(root):
+            continue
+        problem = _covered_way_problem(root, rels)
+        if problem:
+            raise RemoteRefused("what the entry wrote on the machine was refused when brought "
+                                f"back: {problem}")
+    for i, rels in (covered or {}).items():
+        for rel in rels:
+            if os.path.lexists(into / str(i) / rel):
+                _remove(into / str(i) / rel)
+
+
+# Returns: "" or why the folders on the way to the ``kept`` places (relative paths) in tree
+#   ``root`` are not the folders they were: ``root`` or one of them is a link, is not a
+#   folder, or is missing.
+def _covered_way_problem(root: Path, kept) -> str:
+    for rel in kept:
+        parts = Path(os.path.normpath(rel)).parts
+        if os.path.isabs(rel) or ".." in parts:
+            return f"{rel} is not a place inside it"
+        for n in range(len(parts)):
+            p = root.joinpath(*parts[:n])
+            shown = "/".join(parts[:n]) or "the place itself"
+            try:
+                mode = os.lstat(p).st_mode
+            except FileNotFoundError:
+                return (f"{shown} (which holds {rel}, a place the entry could not change) "
+                        "did not come back")
+            if stat.S_ISLNK(mode):
+                return (f"{shown} (which holds {rel}, a place the entry could not change) "
+                        "came back as a link")
+            if not stat.S_ISDIR(mode):
+                return (f"{shown} (which holds {rel}, a place the entry could not change) "
+                        "came back as something other than a folder")
+    return ""
 
 
 # Returns: tarfile's "data" filter, except that a link inside a ``covered`` place (Machine.fetch:
@@ -514,15 +557,31 @@ def build_kit(into: Path) -> Path:
 #   holds a link that leads out of it (_escaping_link).
 #   ``kept`` (relative paths of places the jail could not change, Machine.fetch's ``covered``)
 #   are left as they are in ``dst``.
+#   The folders on the way to them must have come back as folders (_covered_way_problem),
+#   and a link that leads into one of them is refused (_escaping_link): they are not in
+#   ``src``, and here they hold what the jail could not change (a link to /proc/self/cwd).
 def mirror(src: Path, dst: Path, kept: tuple[str, ...] = ()) -> None:
-    problem = _escaping_link(src)
+    problem = _escaping_link(src, kept) or (
+        _covered_way_problem(src, kept) if os.path.lexists(src) else "")
     if problem:
         raise RemoteRefused(f"what the entry wrote was not put back: {problem}")
     _mirror(src, dst, frozenset(os.path.normpath(k) for k in kept), "")
 
 
+# Returns: Whether folder ``rel`` (relative to the place; "" for the place) holds one of the
+#   ``kept`` places.
+def _holds_kept(rel: str, kept: frozenset) -> bool:
+    return any(not rel or k.startswith(rel + "/") for k in kept)
+
+
 def _mirror(src: Path, dst: Path, kept: frozenset = frozenset(), rel: str = "") -> None:
     s = os.lstat(src)
+    if kept and _holds_kept(rel, kept) and os.path.lexists(dst) and \
+            not (stat.S_ISDIR(s.st_mode) and os.path.isdir(dst) and not os.path.islink(dst)):
+        # (Never reached after mirror's checks; a folder here holding a kept place is never
+        # removed or replaced.)
+        raise RemoteRefused(f"what the entry wrote was not put back: {rel or 'the place'} "
+                            "holds a place the entry could not change")
     if stat.S_ISDIR(s.st_mode):
         if os.path.lexists(dst) and not (os.path.isdir(dst) and not os.path.islink(dst)):
             _remove(dst)
@@ -532,6 +591,10 @@ def _mirror(src: Path, dst: Path, kept: frozenset = frozenset(), rel: str = "") 
         for name in os.listdir(dst):
             if name in names or os.fsencode(name) in SKIP or os.path.join(rel, name) in kept:
                 continue
+            if _holds_kept(os.path.join(rel, name), kept):
+                raise RemoteRefused("what the entry wrote was not put back: "
+                                    f"{os.path.join(rel, name)} holds a place the entry could "
+                                    "not change")
             mode = os.lstat(dst / name).st_mode
             if stat.S_ISREG(mode) or stat.S_ISDIR(mode) or stat.S_ISLNK(mode):
                 _remove(dst / name)
@@ -558,8 +621,10 @@ def _mirror(src: Path, dst: Path, kept: frozenset = frozenset(), rel: str = "") 
 # Returns: "" or why tree ``root`` (an unpacked copy of a place) may not be put back on the
 #   place: it is itself a link (the place would become one), or a link in it is absolute
 #   or leads out of it, followed the way the system will follow it once it is the place,
-#   each link in it on the way resolved where it lies (a ".." past a link to "." is caught).
-def _escaping_link(root: Path) -> str:
+#   each link in it on the way resolved where it lies (a ".." past a link to "." is caught),
+#   or leads into one of the ``kept`` places (relative paths left out of the copy, whose
+#   content here, a link to /proc/self/cwd, was never judged).
+def _escaping_link(root: Path, kept=()) -> str:
     if os.path.islink(root):
         return f"the place itself came back as a link (to {os.readlink(root)})"
     if not os.path.isdir(root):
@@ -571,15 +636,19 @@ def _escaping_link(root: Path) -> str:
                 continue
             rel = p.relative_to(root)
             target = os.readlink(p)
-            if os.path.isabs(target) or _resolve(root, list(rel.parts[:-1]), target, 0) is None:
+            if os.path.isabs(target) or \
+                    _resolve(root, list(rel.parts[:-1]), target, 0, kept) is None:
                 return f"{rel} is a link that leads out of the place ({target})"
     return ""
 
 
 # Returns: The parts (from ``root``) that ``target`` resolves to from folder ``at`` (parts
 #   from ``root``), the links in ``root`` on the way followed; None when it leaves ``root``
-#   on the way, goes through an absolute link, or through too many links.
-def _resolve(root: Path, at: list[str], target: str, depth: int) -> list[str] | None:
+#   on the way, goes through an absolute link, through too many links, or into one of the
+#   ``kept`` places (relative paths from ``root``).
+def _resolve(root: Path, at: list[str], target: str, depth: int, kept=()
+             ) -> list[str] | None:
+    held = [h for h in (Path(os.path.normpath(k)).parts for k in kept) if h]
     if depth > 40:
         return None
     parts = list(at)
@@ -592,12 +661,14 @@ def _resolve(root: Path, at: list[str], target: str, depth: int) -> list[str] | 
             parts.pop()
             continue
         parts.append(c)
+        if any(tuple(parts[:len(h)]) == h for h in held):
+            return None
         p = root.joinpath(*parts)
         if os.path.islink(p):
             t = os.readlink(p)
             if os.path.isabs(t):
                 return None
-            parts = _resolve(root, parts[:-1], t, depth + 1)
+            parts = _resolve(root, parts[:-1], t, depth + 1, kept)
             if parts is None:
                 return None
     return parts

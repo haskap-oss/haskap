@@ -54,14 +54,22 @@ def test_the_container_toolkit_is_pinned_and_given_to_the_setup_script():
 # ---------------------------------------------------------------- the script's NVIDIA block
 
 
+# Returns: The script's one_key_fpr function (what both key checks read a key file with).
+def _key_check() -> str:
+    s = (ROOT / setup.SCRIPT).read_text()
+    start = s.index("one_key_fpr() {\n")
+    return s[start:s.index("\n}\n", start) + 3]
+
+
 def _block() -> str:
     s = (ROOT / setup.SCRIPT).read_text()
     start = s.index("nvidia_runtime=false\n")
     end = s.index('\nif [ -z "$(incus storage list')
-    return s[start:end]
+    return _key_check() + s[start:end]
 
 
-def _run_block(tmp_path: Path, *, gpu: bool, key_fpr: str = FPR, args: bool = True):
+def _run_block(tmp_path: Path, *, gpu: bool, key_fpr: str = FPR, args: bool = True,
+               listing: str = ""):
     bin_ = tmp_path / "bin"
     bin_.mkdir()
     log = tmp_path / "log"
@@ -70,7 +78,9 @@ def _run_block(tmp_path: Path, *, gpu: bool, key_fpr: str = FPR, args: bool = Tr
         "nvidia-smi": "exit 0" if gpu else "exit 9",
         "curl": 'while [ $# -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done; '
                 f'echo "curl $out" >> {log}; echo key > "$out"',
-        "gpg": f'echo "fpr:::::::::{key_fpr}:"',
+        "gpg": f"printf %s {shlex.quote(listing)}" if listing else
+               f'echo "pub:-:255:22:AB12:1700000000:::-:::scESC::::::23::0:"; '
+               f'echo "fpr:::::::::{key_fpr}:"',
         "apt-get": f'echo "apt-get $*" >> {log}',
         "dpkg": "echo amd64",
         "nvidia-ctk": "exit 0",
@@ -123,6 +133,57 @@ def test_a_key_that_is_not_the_pinned_one_installs_nothing(tmp_path):
     assert p.returncode == 6 and "not the pinned one" in p.stderr
     assert not any("install" in ln for ln in log.splitlines())
     assert not list(etc.rglob("*.sources")) and not list(etc.rglob("*.asc*"))
+
+
+# apt trusts every key in a Signed-By file: a second key beside the pinned one (the pinned one
+# first, as a check of the first key alone passed it) installs nothing either.
+def test_a_key_file_with_another_key_beside_the_pinned_one_installs_nothing(tmp_path):
+    listing = (f"pub:-:255:22:AB12:1700000000:::-:::scESC::::::23::0:\nfpr:::::::::{FPR}:\n"
+               "uid:-::::1700000000::H::NVIDIA::::::::::0:\n"
+               "pub:-:255:22:CD34:1700000000:::-:::scESC::::::23::0:\n"
+               f"fpr:::::::::{'E' * 40}:\n")
+    p, log, etc = _run_block(tmp_path, gpu=True, listing=listing)
+    assert p.returncode == 6 and "not the pinned one alone" in p.stderr
+    assert not any("install" in ln for ln in log.splitlines())
+    assert not list(etc.rglob("*.sources")) and not list(etc.rglob("*.asc*"))
+
+
+# Read with the real gpg: one key (its subkey's fingerprint not counted) gives its fingerprint;
+# two keys in one file, or none, give nothing. Zabbly's key is read the same way.
+def test_the_key_check_reads_one_key_alone(tmp_path):
+    import os
+    import shutil
+
+    if not shutil.which("gpg"):
+        pytest.skip("no gpg")
+    home = tmp_path / "gnupg"
+    home.mkdir(mode=0o700)
+    env = {**os.environ, "GNUPGHOME": str(home)}
+
+    def gpg(*a):
+        return subprocess.run(["gpg", "--batch", "--quiet", *a], env=env, check=True,
+                              capture_output=True).stdout
+
+    fprs = []
+    for who in ("one@example.org", "two@example.org"):
+        gpg("--passphrase", "", "--quick-gen-key", who, "ed25519", "sign", "never")
+        out = gpg("--with-colons", "--list-keys", who).decode()
+        fprs.append(next(ln.split(":")[9] for ln in out.splitlines() if ln.startswith("fpr:")))
+    gpg("--passphrase", "", "--quick-add-key", fprs[0], "cv25519", "encr", "never")
+    (tmp_path / "one.asc").write_bytes(gpg("--armor", "--export", fprs[0]))
+    (tmp_path / "two.asc").write_bytes(gpg("--armor", "--export", *fprs))
+    (tmp_path / "none.asc").write_text("")
+
+    def check(name):
+        return subprocess.run(["sh", "-c", _key_check() + f'one_key_fpr "{tmp_path / name}"'],
+                              capture_output=True, text=True, env=env).stdout.strip()
+
+    assert check("one.asc") == fprs[0]
+    assert check("two.asc") == "" and check("none.asc") == ""
+    s = (ROOT / setup.SCRIPT).read_text()
+    assert 'got="$(one_key_fpr /etc/apt/keyrings/zabbly.asc.new)"' in s
+    assert 'got="$(one_key_fpr /etc/apt/keyrings/nvidia-container-toolkit.asc.new)"' in s
+    assert "exit}" not in s.replace(" ", "")
 
 
 def test_an_nvidia_host_with_no_pinned_toolkit_is_left_alone_and_says_so(tmp_path):

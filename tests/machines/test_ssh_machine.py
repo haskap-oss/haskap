@@ -186,7 +186,7 @@ def test_its_script_is_sound_shell_and_weakens_nothing():
     subprocess.run(["sh", "-n", str(path)], check=True)
     s = path.read_text()
     for must in ("[ ! -d /run/systemd/system ]", "bubblewrap", "dbus-user-session",
-                 "useradd -m -U", "passwd -l", "loginctl enable-linger", "authorized_keys",
+                 "useradd -m -U", "passwd -l", "loginctl enable-linger", "AuthorizedKeysFile",
                  "in none but its own", "exit 6"):
         assert must in s, must
     # No sysctl, no AppArmor change, no setuid bubblewrap, no sudo for the user.
@@ -198,6 +198,24 @@ def test_its_script_is_sound_shell_and_weakens_nothing():
     assert book[0]["become"] is True and book[0]["gather_facts"] is False
     assert "ansible.builtin.raw" in book[0]["tasks"][0]
     assert "ansible.builtin.script" in book[0]["tasks"][1]
+
+
+
+# The person's keys are root's, outside the user's home (which the user, and so its steps, can
+# change): root never writes, follows or changes the ownership of anything there (a link
+# ~/.ssh/authorized_keys.new -> /etc/shadow, or ~/.ssh -> /etc, planted by a step, would
+# otherwise be written through on the next setup), and sshd reads the user's keys only from
+# the file root keeps, by a drop-in it checks before telling sshd.
+def test_its_script_keeps_the_keys_out_of_the_users_home():
+    s = (ROOT / ssh_machine.SCRIPT).read_text()
+    code = "\n".join(ln for ln in s.splitlines() if not ln.lstrip().startswith("#"))
+    assert "$home" not in code and ".ssh/" not in code.replace("/etc/ssh/", "")
+    assert "runuser" not in code and "chown \"$STEPS" not in code
+    for must in ("keys_dir=/etc/ssh/haskap", "drop_in=/etc/ssh/sshd_config.d/",
+                 "Match User %s", "AuthorizedKeysFile %s/%%u", '"$sshd" -t',
+                 '-T -C "user=$STEPS,$probe"', '-T -C "user=root,$probe")" != "$before"',
+                 'rm -f "$drop_in"', "chown root:root", "try-reload-or-restart"):
+        assert must in code, must
 
 
 # ---------------------------------------------------------------- adding it

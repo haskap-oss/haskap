@@ -399,7 +399,8 @@ class IncusMachine(remote.Machine):
     # Brings back each path there (as "0", "1", ...) into ``into`` here: packed there, pulled,
     # its archive's sha256 and then each file's checked against what the instance said.
     # Errors: RemoteRefused when it could not be packed or pulled, a fingerprint differs, or
-    #   the archive is unsafe (tarfile's "data" filter).
+    #   the archive is unsafe (tarfile's "data" filter), or a folder on the way to a covered
+    #   place came back as a link or not as a folder (remote.drop_covered).
     #   ``covered`` as in remote.Machine.fetch: places the jail bound read-only, left out.
     def fetch(self, paths: list[str], into: Path,
               covered: dict[int, list[str]] | None = None) -> None:
@@ -418,10 +419,9 @@ class IncusMachine(remote.Machine):
                 raise remote.RemoteRefused(f"what the step wrote could not be pulled: {exc}") \
                     from None
             check_pulled(got, prints, into, covered)
-        for i, rels in (covered or {}).items():
-            for rel in rels:
-                if os.path.lexists(into / str(i) / rel):
-                    remote._remove(into / str(i) / rel)
+        # (Refused, before anything is removed, when a folder on the way to a covered place
+        # came back as a link or not as a folder: removing would follow it.)
+        remote.drop_covered(into, covered)
 
 
 # Extracts the pulled archive ``tar_path`` into ``into`` once its sha256 is ``prints``'s, then
