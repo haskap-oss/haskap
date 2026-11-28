@@ -3912,6 +3912,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/auth/callback" and self._openai_callback(url.query):
             return None
 
+        # Where an MCP account's authorization server sends the browser back: it carries no
+        # session, so its one-time state (harness.entries.mcp_oauth.finish) is its proof.
+        from harness.ui import entry_accounts_routes
+
+        if path == entry_accounts_routes.CALLBACK:
+            entry_accounts_routes.get(self, path, query)
+            return None
+
         # Everything else needs the owner's session, including a path that
         # does not exist: a signed-out browser learns nothing from the answer.
         if self._locked():
