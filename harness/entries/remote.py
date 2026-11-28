@@ -618,46 +618,48 @@ _MIN_WITHHELD = 8
 # Puts the person's own files back as they were where the machine did not change them.
 # Inputs: ``got`` (a place as brought back), ``here`` (the person's place), ``keys`` as for
 #   _without_keys. A file whose content is still what shipping made of ``here``'s file is
-#   given ``here``'s content; any other file has its placeholders turned back into the keys.
+#   given ``here``'s content. A file the machine changed has placeholders turned back only
+#   into the keys ``here``'s file at that path held (what _without_keys took out of it), so
+#   a key goes back only where it already was; a file the machine made, or one under a
+#   place that is no longer a folder here, keeps its placeholders (the machine's jail only
+#   ever saw those, and writing one out must not put the real key in the person's place).
 def _unscrub(got: Path, here: Path, keys) -> None:
     swaps = [(v.encode(), r.encode()) for v, r in (keys.replacing().items() if keys else ())
              if v]
     if not swaps:
         return
-    back = [(r, v) for v, r in swaps if r]
     if got.is_symlink() or not got.exists():
         return
     if got.is_dir():
         if here.is_dir() and not here.is_symlink():
             for name in os.listdir(got):
                 _unscrub(got / name, here / name, keys)
-        else:
-            for f in got.rglob("*"):
-                if f.is_file() and not f.is_symlink():
-                    _restore_file(f, None, swaps, back)
         return
     if got.is_file():
-        _restore_file(got, here, swaps, back)
+        _restore_file(got, here, swaps)
 
 
-def _restore_file(got: Path, here: Path | None, swaps, back) -> None:
+def _restore_file(got: Path, here: Path, swaps) -> None:
+    if not here.is_file() or here.is_symlink():
+        return
+    try:
+        orig = here.read_bytes()
+    except OSError:
+        return
+    held = [(v, r) for v, r in swaps if v in orig]
+    if not held:
+        return
     data = got.read_bytes()
-    kept = None
-    if here is not None and here.is_file() and not here.is_symlink():
-        try:
-            orig = here.read_bytes()
-        except OSError:
-            orig = None
-        if orig is not None:
-            shipped = orig
-            for v, r in swaps:
-                shipped = shipped.replace(v, r)
-            if shipped == data:
-                kept = orig
-    if kept is None:
+    shipped = orig
+    for v, r in swaps:
+        shipped = shipped.replace(v, r)
+    if shipped == data:
+        kept = orig
+    else:
         kept = data
-        for r, v in back:
-            kept = kept.replace(r, v)
+        for v, r in held:
+            if r:
+                kept = kept.replace(r, v)
     if kept != data:
         mode = stat.S_IMODE(got.stat().st_mode)
         os.chmod(got, mode | stat.S_IWUSR)

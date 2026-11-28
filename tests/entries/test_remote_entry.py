@@ -2188,22 +2188,36 @@ def test_a_scrubbed_place_does_not_rewrite_the_persons_files_on_return(tmp_path)
     assert (place / "other.txt").read_text() == "a changed note\n"
 
 
-def test_a_placeholder_the_machine_wrote_is_the_key_again_on_return(tmp_path):
+# A placeholder goes back to its key only in a file that held that key when shipped: a
+# file the machine made, or one that held another key or none, keeps the placeholder (its
+# jail could write one anywhere, echo "$OPENAI_API_KEY" > leak.txt).
+def test_a_placeholder_is_the_key_again_only_where_the_key_was(tmp_path):
     from harness.entries import remote
     from harness.entries.intercept import KeyPlan
 
     place = tmp_path / "work"
     place.mkdir()
     (place / "a.txt").write_text("k=sk-REALkey0123456789\n")
-    keys = KeyPlan(shaped={"sk-REALkey0123456789": "sk-STANDINxxxxxxxxxxx"})
+    (place / "c.txt").write_text("other=sk-OTHERkey987654321\n")
+    (place / "d.txt").write_text("no key\n")
+    keys = KeyPlan(shaped={"sk-REALkey0123456789": "sk-STANDINxxxxxxxxxxx",
+                           "sk-OTHERkey987654321": "sk-STANDINyyyyyyyyyyy"})
     machine = tmp_path / "machine"
     with remote._without_keys(place, keys) as sent:
         remote.mirror(sent, machine)
+    (machine / "a.txt").write_text("k=sk-STANDINxxxxxxxxxxx\nalso sk-STANDINyyyyyyyyyyy\n")
     (machine / "b.txt").write_text("use sk-STANDINxxxxxxxxxxx\n")
+    (machine / "c.txt").write_text("other=sk-STANDINyyyyyyyyyyy sk-STANDINxxxxxxxxxxx\n")
+    (machine / "d.txt").write_text("leak sk-STANDINxxxxxxxxxxx\n")
+    (machine / "new").mkdir()
+    (machine / "new" / "e.txt").write_text("sk-STANDINxxxxxxxxxxx\n")
     remote._unscrub(machine, place, keys)
     remote.mirror(machine, place)
-    assert (place / "a.txt").read_text() == "k=sk-REALkey0123456789\n"
-    assert (place / "b.txt").read_text() == "use sk-REALkey0123456789\n"
+    assert (place / "a.txt").read_text() == "k=sk-REALkey0123456789\nalso sk-STANDINyyyyyyyyyyy\n"
+    assert (place / "b.txt").read_text() == "use sk-STANDINxxxxxxxxxxx\n"
+    assert (place / "c.txt").read_text() == "other=sk-OTHERkey987654321 sk-STANDINxxxxxxxxxxx\n"
+    assert (place / "d.txt").read_text() == "leak sk-STANDINxxxxxxxxxxx\n"
+    assert (place / "new" / "e.txt").read_text() == "sk-STANDINxxxxxxxxxxx\n"
 
 
 def test_a_short_withheld_key_is_refused_not_cut_out_of_text(tmp_path):
