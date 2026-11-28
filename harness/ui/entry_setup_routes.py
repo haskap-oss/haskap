@@ -20,7 +20,8 @@
 # GET  /api/entry-memory[?entry=<id>]      {"entries": setup.memories()} (or that one entry's)
 # GET  /api/entry-services?after=<time>    the services' notices since then (the notifications
 #                                          record them: harness.ui.notifications_routes; services.notices)
-# GET  /api/entries/<id>/setup             {"setup": setup.setup_of(e), "services": [status],
+# GET  /api/entries/<id>/setup             (every entry, installed or not)
+#                                          {"setup": setup.setup_of(e), "services": [status],
 #                                          "jobs": schedules.jobs_view (an entry with scheduled
 #                                          jobs)}
 # GET  /api/entries/<id>/home-file?path=   {"path", "text"}: one memory or skill file
@@ -69,6 +70,10 @@ def _entry(handler, entry_id: str, part: str = ""):
     e = registry.get(entry_id)
     from harness.entries import licence_accept
 
+    # Its Setup is read on every entry, installed or not (what can be said before it is
+    # installed: its needs, its size); accepting a licence only where it asks for one.
+    if e is not None and part == "setup":
+        return e
     if e is not None and part in _BEFORE_INSTALL \
             and licence_accept.holder(e).manifest.install.accept is not None:
         return e

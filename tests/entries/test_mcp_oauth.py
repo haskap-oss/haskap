@@ -76,6 +76,8 @@ def test_sign_in_registers_haskap_and_uses_pkce(service):
     assert env == {"ATLASSIAN_MCP_TOKEN": "AT-1"}
     st = accounts.status(["atlassian"])[0]
     assert st["connected"] and st["oauth"] and st["fields"] == []
+    # When its sign-in ended, for its Setup's "Sign in again" to wait for a newer one.
+    assert 0 < st["signed_in_at"] <= time.time()
 
 
 def test_a_token_near_its_end_is_refreshed_before_a_run(service):
@@ -85,8 +87,11 @@ def test_a_token_near_its_end_is_refreshed_before_a_run(service):
     data = accounts._read()
     data["hex"]["_oauth_expires"] = str(int(time.time()) + 10)
     accounts._write(data)
+    signed = accounts.status(["hex"])[0]["signed_in_at"]
     env = accounts.env_for(SimpleNamespace(accounts=("hex",)))
     assert env == {"HEX_MCP_TOKEN": "AT-2"}
+    # A refresh is not a sign-in: its Setup keeps waiting for the person's own.
+    assert accounts.status(["hex"])[0]["signed_in_at"] == signed > 0
     # The refresh token it had is kept when the service sends no new one.
     assert accounts._read()["hex"]["_oauth_refresh"] == "RT-1"
 

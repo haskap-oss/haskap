@@ -67,7 +67,7 @@ def test_its_setup_shows_the_cache_and_clear_empties_it(journey, tmp_path, monke
         _open(page)
         got = page.js(f"""const g = {CACHE};
             const b = g.querySelector('[data-part=entry-cache-clear]');
-            return {{head: g.querySelector('h5').textContent,
+            return {{head: g.querySelector('h6').textContent,
                     sum: g.querySelector('[data-part=entry-cache-summary]').textContent,
                     button: b.textContent, state: b.dataset.state, disabled: b.disabled,
                     label: b.getAttribute('aria-label'),

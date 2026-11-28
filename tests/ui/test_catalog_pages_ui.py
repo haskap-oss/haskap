@@ -219,8 +219,8 @@ def test_catalog_shelves_as_tabs_and_view_workflow(journey, tmp_path, monkeypatc
         assert entry["slug"].startswith("SWE-agent / mini-swe-agent") and entry["slug"].endswith("↗"), entry
         assert entry["mark"] and int(entry["name"]) >= 600, entry
         assert entry["order"] == ["entry-repo", "entry-summary", "cat-sep", "catalog-credit"], entry
-        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk",
-                                  "Requests per run"], entry
+        # (Its requests per run are in its Setup's Usage and billing, not a fact.)
+        assert entry["facts"] == ["Pinned version", "Licence", "Made by", "Risk"], entry
         assert entry["values"][0] == "v2.4.6" and entry["values"][1] == "MIT", entry
         assert "Runs on" not in entry["text"], entry["text"]
         assert entry["risk"] == "Low" and entry["values"][3] == "Low" + entry["about"], entry
@@ -450,8 +450,7 @@ def test_view_workflow_says_what_its_risk_means(journey, tmp_path):
 
         searches = registry.get(eid).manifest.network.search == "haskap"
         assert got["facts"] == ["Pinned version", "Licence", "Made by", "Risk",
-                                *(["Optional"] if searches else []),
-                                "Requests per run"], got
+                                *(["Optional"] if searches else [])], got
         assert not TIER_CODE.search(got["text"]), got["text"]
     assert seen[("claude-code", 1440)]["word"] == "Low"
     assert seen[("claude-code", 1440)]["about"].startswith(

@@ -32,25 +32,17 @@ its own tests but came after that run.
       catalog page (`#catalog/<id>`); Haskap never accepts terms for anyone. None has had a
       real install and test run since its terms step was added: accept, install, and run its
       tests.
-- [ ] **One Setup layout for every entry** (M): each catalog entry's page has a Setup section
-      (`harness/ui/page/entry_setup.js`, drawn from `harness/entries/setup.py`). It already
-      shows the entry's size, its accounts, its own sign-in with its vendor, who pays for its
-      pictures, its services, scheduled jobs and what it keeps, each section collapsible. What
-      is left is making every entry's Setup follow one layout:
-      - the same five groups in this order, each left out when empty except Storage: Before
-        it can run (terms, required sign-ins and accounts, a program folder, a GPU), Optional
-        features, Runs on its own (services, scheduled jobs), Usage and billing (requests per
-        run, who pays for paid features), Storage (size, what it keeps, its cache);
-      - every row the same: name, what it does, what it takes, one action;
-      - the "Needs from you" box above Setup (`catalogNeedsBox` in `harness/ui/page/catalog.js`)
-        folded into Before it can run, so each need shows once and the card's badge comes from
-        that group alone;
-      - optional downloads, "Works best with", companion entries, optional accounts and Hermes
-        Agent's Python extras as rows of Optional features (Hermes' extras listed by what each
-        adds and grouped, not as a dropdown of package names);
-      - "Requests per run" moved from the entry's facts to Usage and billing.
-      To decide: whether connecting one of Hermes Agent's messaging accounts should also
-      install the Python extra that platform needs.
+- [x] **One Setup layout for every entry** (M), done 2026-11-28: every entry's page has its
+      Setup, installed or not (`drawEntrySetup` in `harness/ui/page/entry_setup.js`), in five
+      groups in one order, each left out when empty except Storage: Before it can run (the
+      needs its card's badge comes from, each once with its action; the "Needs from you" box is
+      gone), Optional features (optional downloads, "Works best with" and companions, optional
+      accounts, Python extras by what each adds and grouped), Runs by itself (services, scheduled
+      jobs; not "Runs on", which the catalog never says), Usage and billing (requests per run,
+      moved from the facts; pictures; paid features) and Storage (size, what it keeps, packages,
+      cache). Decided: connecting one of Hermes Agent's messaging accounts does not install its
+      Python extra; the account's row offers it with Add once connected (an install stays the
+      person's choice).
 
 ## 1. Code work that can be done now
 

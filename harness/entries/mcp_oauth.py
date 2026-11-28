@@ -201,12 +201,14 @@ def finish(state: str, code: str) -> str:
         "grant_type": "authorization_code", "code": code, "redirect_uri": p["redirect_uri"],
         "client_id": p["client_id"], "code_verifier": p["verifier"], "resource": p["resource"],
         **({"client_secret": p["client_secret"]} if p["client_secret"] else {})})
-    _keep(p["account"], tok, p)
+    _keep(p["account"], tok, p, signed_in=True)
     return p["account"]
 
 
-# Keeps a token answer for ``account_id`` (its access token as the account's token field).
-def _keep(account_id: str, tok: dict, client: dict) -> None:
+# Keeps a token answer for ``account_id`` (its access token as the account's token field);
+# ``signed_in``: it ends a sign-in (not a refresh), whose time is kept for its Setup, which
+# waits for a new one after Sign in again (harness.entries.accounts.status "signed_in_at").
+def _keep(account_id: str, tok: dict, client: dict, *, signed_in: bool = False) -> None:
     from harness.entries import accounts
 
     access = str(tok.get("access_token") or "")
@@ -225,6 +227,8 @@ def _keep(account_id: str, tok: dict, client: dict) -> None:
             mine["_oauth_client_secret"] = client["client_secret"]
         mine["_oauth_token_endpoint"] = client["token_endpoint"]
         mine["_oauth_resource"] = client["resource"]
+        if signed_in:
+            mine["_oauth_signed_in"] = str(time.time())
         data[account_id] = mine
         accounts._write(data)
 
