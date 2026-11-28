@@ -447,7 +447,7 @@ class Machine:
             fh.seek(0)
             try:
                 with tarfile.open(fileobj=fh, mode="r:") as tar:
-                    tar.extractall(into, filter="data")
+                    tar.extractall(into, filter=covered_filter(covered))
             except (tarfile.TarError, OSError) as exc:
                 raise RemoteRefused("what the entry wrote on the machine was refused "
                                     f"when brought back: {exc}") from None
@@ -463,6 +463,20 @@ class Machine:
                 if problem:
                     raise RemoteRefused("what the entry wrote on the machine was refused "
                                         f"when brought back: {problem}")
+
+
+# Returns: tarfile's "data" filter, except that a link inside a ``covered`` place (Machine.fetch:
+#   "<index>/<relative path>" members the jail bound read-only) is left out, not refused: it is
+#   as it was shipped, and the place is removed from the copy after.
+def covered_filter(covered: dict[int, list[str]] | None):
+    names = [f"{i}/{os.path.normpath(rel)}" for i, rels in (covered or {}).items() for rel in rels]
+
+    def keep(member: tarfile.TarInfo, dest: str):
+        name = os.path.normpath(member.name)
+        if member.issym() and any(name == n or name.startswith(n + "/") for n in names):
+            return None
+        return tarfile.data_filter(member, dest)
+    return keep
 
 
 # tarfile filter for what is shipped: the same members tree_digest counts (no __pycache__,

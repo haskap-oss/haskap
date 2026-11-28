@@ -398,7 +398,7 @@ class IncusMachine(remote.Machine):
             except (incus.IncusError, OSError) as exc:
                 raise remote.RemoteRefused(f"what the step wrote could not be pulled: {exc}") \
                     from None
-            check_pulled(got, prints, into)
+            check_pulled(got, prints, into, covered)
         for i, rels in (covered or {}).items():
             for rel in rels:
                 if os.path.lexists(into / str(i) / rel):
@@ -408,7 +408,8 @@ class IncusMachine(remote.Machine):
 # Extracts the pulled archive ``tar_path`` into ``into`` once its sha256 is ``prints``'s, then
 # checks every regular file against ``prints["files"]`` (none missing, none extra, none other).
 # Errors: remote.RemoteRefused naming the first difference; nothing is left in ``into`` then.
-def check_pulled(tar_path: Path, prints: dict, into: Path) -> None:
+def check_pulled(tar_path: Path, prints: dict, into: Path,
+                 covered: dict[int, list[str]] | None = None) -> None:
     if _sha(tar_path) != prints.get("sha256"):
         raise remote.RemoteRefused("what the step wrote changed on its way back (its "
                                    "archive's fingerprint differs), so none of it was kept")
@@ -417,7 +418,7 @@ def check_pulled(tar_path: Path, prints: dict, into: Path) -> None:
     try:
         try:
             with tarfile.open(tar_path, mode="r:") as tar:
-                tar.extractall(work, filter="data")
+                tar.extractall(work, filter=remote.covered_filter(covered))
         except (tarfile.TarError, OSError) as exc:
             raise remote.RemoteRefused(f"what the step wrote was refused: {exc}") from None
         seen = {}

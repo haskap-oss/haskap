@@ -2335,7 +2335,7 @@ def test_a_place_the_jail_binds_read_only_is_not_brought_back(tmp_path):
     mach = remote.Machine(_Packs(buf.getvalue()), root="/nowhere")
     into = tmp_path / "into"
     into.mkdir()
-    with pytest.raises(remote.RemoteRefused, match="leads out of the place"):
+    with pytest.raises(remote.RemoteRefused, match="absolute path"):
         mach.fetch(["/nowhere/a"], into)
     shutil.rmtree(into)
     into.mkdir()
