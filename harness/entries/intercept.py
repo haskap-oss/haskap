@@ -599,6 +599,16 @@ def connection_endpoints(conn: str) -> list[tuple[str, str, int]]:
 
 
 # Returns: Whether ``host`` is one of ``hosts`` (an exact name, or a name under "*.suffix").
+# Hosts under an account's service hosts whose requests make credentials of their own (a
+# service account's keys, tokens for another account, a federated token; AWS STS and IAM,
+# Tencent Cloud STS and CAM): never stood in for, so a key put in or signed again here never
+# makes the jail keys no placeholder stands for (key_sign._MINTING refuses their signatures on
+# any host too).
+MINTING_HOSTS = ("iam.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com",
+                 "sts.amazonaws.com", "iam.amazonaws.com", "sts.tencentcloudapi.com",
+                 "cam.tencentcloudapi.com")
+
+
 def host_matches(host: str, hosts) -> bool:
     host = host.lower().rstrip(".")
     for h in hosts:
@@ -1024,8 +1034,11 @@ class KeyGate:
                 with contextlib.suppress(OSError):
                     s.close()
 
-    # Returns: The swaps whose service is on ``host``.
+    # Returns: The swaps whose service is on ``host`` (none on a host that makes credentials of
+    #   its own: MINTING_HOSTS).
     def _on(self, host: str) -> list[Swap]:
+        if host_matches(host, MINTING_HOSTS):
+            return []
         return [s for s in self.swaps if host_matches(host, s.service.hosts)]
 
     # Returns: A TLS server context with ``host``'s certificate, signed by the run's authority
@@ -1218,17 +1231,17 @@ class KeyGate:
                 # only its hash, or an aws-chunked one in HTTP chunks (however long): signed
                 # again as it is sent on (_signed_large).
                 if not _signed_large(cf, srv, cli, method, shown, target, version, original,
-                                     headers, chunked, length, swaps, used, self._dir):
+                                     headers, chunked, length, swaps, used, self._dir, host):
                     return
             elif (in_body or signer) and (chunked or length > 0 or signer):
                 sent = _read_body(cf, chunked, length) if (chunked or length > 0) else b""
                 body = _body(sent, low.get("content-type", ""), swaps, used)
                 if signer:
                     headers, body = key_sign.resign(swaps, method, shown, target, original,
-                                                    headers, sent, body, used)
+                                                    headers, sent, body, used, host=host)
                     # (A SigV4 presigned URL's signature, in its query.)
                     target = key_sign.presigned(swaps, method, shown, target, original,
-                                                headers, sent, used)
+                                                headers, sent, used, host=host)
                 if chunked or length > 0 or body:
                     headers = [(k, v) for k, v in headers
                                if k.lower() not in ("content-length", "transfer-encoding")]
@@ -1613,10 +1626,11 @@ def _spool_chunked(f, spool) -> tuple[str, object, int]:
 #   * a presigned URL's S3 UNSIGNED-PAYLOAD: its query signed again, the body sent on;
 #   * a signature over the body's own hash (none declared): the body spooled to an unnamed file
 #     in folder ``spool`` while it is hashed (at most SPOOL_MAX), then signed and sent.
+# (Each only over ``host``, the host the connection is to: key_sign.resign.)
 # Returns: False when it was refused (one larger than SPOOL_MAX: the jail's client told so with
 #   413), else True.
 def _signed_large(cf, srv, cli, method: str, shown: str, target: str, version: str, original,
-                  headers, chunked: bool, length: int, swaps, used, spool) -> bool:
+                  headers, chunked: bool, length: int, swaps, used, spool, host: str) -> bool:
     from harness.entries import key_sign
 
     low = {k.lower(): v for k, v in headers}
@@ -1627,8 +1641,9 @@ def _signed_large(cf, srv, cli, method: str, shown: str, target: str, version: s
     if payload or shared or (not auth and "X-Amz-Signature=" in shown):
         before = len(used)
         out, _ = key_sign.resign(swaps, method, shown, target, original, headers, b"", b"",
-                                 used)
-        at = key_sign.presigned(swaps, method, shown, target, original, out, b"", used)
+                                 used, host=host)
+        at = key_sign.presigned(swaps, method, shown, target, original, out, b"", used,
+                                host=host)
         if payload or shared or at != target:
             srv.sendall(_head(method, at, version, out))
             signed = next((s for s in swaps if s.service.sign == "sigv4"
@@ -1662,9 +1677,9 @@ def _signed_large(cf, srv, cli, method: str, shown: str, target: str, version: s
         cli.sendall(too_large)
         return False
     out, _ = key_sign.resign(swaps, method, shown, target, original, headers, b"", b"", used,
-                             digest=digest)
+                             digest=digest, host=host)
     at = key_sign.presigned(swaps, method, shown, target, original, out, b"", used,
-                            digest=digest)
+                            digest=digest, host=host)
     out = [(k, v) for k, v in out if k.lower() not in ("content-length", "transfer-encoding")]
     out.append(("Content-Length", str(n)))
     srv.sendall(_head(method, at, version, out))

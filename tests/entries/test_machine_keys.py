@@ -612,6 +612,65 @@ def test_a_request_the_jail_did_not_sign_is_not_signed_here(tmp_path, make_gate)
     assert got["h"]["Authorization"] == forged
 
 
+# A request signed for a service that makes credentials (AWS STS, IAM; Tencent Cloud STS, CAM),
+# or signed over a host other than the one the connection is to, is never signed again: the
+# jail would be given keys no placeholder stands for. A host that makes credentials is never
+# stood in for at all.
+def test_a_signature_is_made_again_only_for_its_own_host_and_never_to_make_keys():
+    from harness.entries import key_sign
+
+    def sigv4(service, host, signed_host):
+        ph = "awsPHsecret/0123456789abcdefABCDEF01234"
+        s = intercept.Swap(placeholder=ph, value=AWS_SECRET, account="aws-sagemaker",
+                           variables=("AWS_SECRET_ACCESS_KEY",),
+                           service=intercept.SERVICES["aws-sagemaker"])
+        scope = [AWS_ID, "20261128", "us-east-1", service, "aws4_request"]
+        target = "/?Action=GetSessionToken&Version=2011-06-15"
+        heads = [("Host", signed_host), ("X-Amz-Date", "20261128T000000Z")]
+        sig = key_sign._sigv4_signature(ph, scope, ["host", "x-amz-date"], "GET", target,
+                                        heads, b"")
+        auth = (f"AWS4-HMAC-SHA256 Credential={'/'.join(scope)}, "
+                f"SignedHeaders=host;x-amz-date, Signature={sig}")
+        used = []
+        key_sign.resign([s], "GET", target, target, heads + [("Authorization", auth)],
+                        heads + [("Authorization", auth)], b"", b"", used, host=host)
+        return used
+
+    def tc3(service, host):
+        ph = "tcPHsecret0123456789abcdefABCDEFGH"
+        s = intercept.Swap(placeholder=ph, value=TENCENT_SECRET, account="hunyuan3d",
+                           variables=("TENCENTCLOUD_SECRET_KEY",),
+                           service=intercept.SERVICES["hunyuan3d"])
+        heads = [("Host", host), ("X-TC-Timestamp", "1764158400")]
+        scope = ["AKIDexample", "2025-11-26", service, "tc3_request"]
+        sig = key_sign._tc3_signature(ph, scope, ["host"], "POST", "/", heads, b"{}")
+        auth = (f"TC3-HMAC-SHA256 Credential={'/'.join(scope)}, SignedHeaders=host, "
+                f"Signature={sig}")
+        used = []
+        key_sign.resign([s], "POST", "/", "/", heads + [("Authorization", auth)],
+                        heads + [("Authorization", auth)], b"{}", b"{}", used, host=host)
+        return used
+
+    rt = "runtime.sagemaker.us-east-1.amazonaws.com"
+    assert sigv4("sagemaker", rt, rt) == [("aws-sagemaker", "signature")]
+    assert sigv4("sagemaker", rt, rt + ":443") == [("aws-sagemaker", "signature")]
+    assert sigv4("sts", "sts.amazonaws.com", "sts.amazonaws.com") == []
+    assert sigv4("iam", "iam.amazonaws.com", "iam.amazonaws.com") == []
+    assert sigv4("sts", rt, rt) == []
+    # (Signed over another host than the one it goes to.)
+    assert sigv4("sagemaker", rt, "runtime.sagemaker.eu-west-1.amazonaws.com") == []
+    assert tc3("ai3d", "ai3d.tencentcloudapi.com") == [("hunyuan3d", "signature")]
+    assert tc3("sts", "sts.tencentcloudapi.com") == []
+    assert tc3("cam", "cam.tencentcloudapi.com") == []
+    gate = SimpleNamespace(swaps=[intercept.Swap(
+        placeholder="x", value="y", account="google-service-account", variables=(),
+        service=intercept.SERVICES["google-service-account"])])
+    on = intercept.KeyGate._on
+    assert on(gate, "analyticsdata.googleapis.com")
+    for host in ("iam.googleapis.com", "iamcredentials.googleapis.com", "sts.googleapis.com"):
+        assert on(gate, host) == [], host
+
+
 # Signed as Blender MCP's add-on signs Hunyuan3D's requests (addon.py's TC3-HMAC-SHA256, its
 # canonical x-tc-action in lower case): what Tencent receives is the same signature made with the
 # real SecretKey.
