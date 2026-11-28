@@ -25,7 +25,7 @@ def main(argv: list[str]) -> int:
         sys.stderr.write("codex: Haskap's settings for Codex Security's Codex were not given\n")
         return 127
     me = os.path.realpath(__file__)
-    sub = next((a for a in argv if not a.startswith("-")), "")
+    at, sub = _subcommand(argv)
     if sub == "sandbox":
         inner = argv[argv.index("--") + 1:] if "--" in argv else []
         if len(inner) == 2 and inner[1] == "--version" and os.path.realpath(inner[0]) in (
@@ -37,7 +37,6 @@ def main(argv: list[str]) -> int:
     if sub in ("exec", "e"):
         # Codex's own settings for a run inside another sandbox (the jail), its hooks (Haskap's
         # command check) run without asking to trust them.
-        at = argv.index(sub)
         rest = argv[at + 1:]
         os.execv(binary, [binary, *argv[:at], sub, *_without_sandbox(rest),
                           "--dangerously-bypass-approvals-and-sandbox",
@@ -46,6 +45,29 @@ def main(argv: list[str]) -> int:
         os.execv(binary, [binary, *added, *argv])
     os.execv(binary, [binary, *argv])
     return 127
+
+
+# Codex's options before its subcommand that take a value (the next word, unless given as
+# --option=value).
+_VALUED = {"-c", "--config", "-p", "--profile", "-m", "--model", "-s", "--sandbox", "-a",
+           "--ask-for-approval", "-C", "--cd", "-i", "--image", "--add-dir", "--enable",
+           "--disable", "--color", "--local-provider", "-o", "--output-last-message",
+           "--output-schema"}
+
+
+# Returns: (the place of the subcommand in ``argv``, its name): the first word that is no option
+#   and no option's value; (len(argv), "") for none.
+def _subcommand(argv: list[str]) -> tuple[int, str]:
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in _VALUED:
+            i += 2
+        elif a.startswith("-"):
+            i += 1
+        else:
+            return i, a
+    return len(argv), ""
 
 
 # Returns: ``args`` without a --sandbox choice and without the settings the bypass replaces (a
