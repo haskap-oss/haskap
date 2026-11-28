@@ -4,8 +4,10 @@
 //   its full facts (harness.machines.inventory's reading: architecture, GPU memory, disk, and
 //   Haskap's share of it, the "haskap" Incus project's limits with what is free of them now) and,
 //   for a machine added, Check now and Remove. Add machine opens a guide: a computer reached over
-//   SSH (Haskap sets Incus up on it with Ansible) or a new VM or server (a one-time setup snippet
-//   to paste into its cloud-init, then its address), what Haskap checks, and the real join flow.
+//   SSH (Haskap sets Incus up on it with Ansible), a new VM or server (a one-time setup snippet
+//   to paste into its cloud-init, then its address), or a computer over SSH without Incus (its
+//   steps in Haskap's bubblewrap sandbox there; container-style rentals said to be unsupported),
+//   what Haskap checks, and the real join flow.
 //   Then the Safety checks switch, "When you approve, open a pull request" (page/run_cards.js) and
 //   this PC's limits for measurements, one row of three fields.
 // Used by: index.html renderSettings (drawMachinesSettings); reads GET /api/machines and changes
@@ -87,7 +89,7 @@ function machineDetails(m, redraw){
   const instances = share.instances != null ? (used.instances != null ? used.instances + ' running · ' : '') + 'at most ' + share.instances
     : used.instances != null ? used.instances + ' running' : '';
   s.body.append(setFacts([
-    ['Kind', local ? 'This PC' + (m.arch ? ' · ' + m.arch : '') : (m.os ? m.os + ' · ' : '') + (m.arch || '')],
+    ['Kind', local ? 'This PC' + (m.arch ? ' · ' + m.arch : '') : (m.os ? m.os + ' · ' : '') + (m.arch || '') + (m.machine_kind === 'ssh' ? ' · without Incus' : '')],
     ['Address', local ? '' : (m.address || '') + (m.port && m.port !== 22 ? ':' + m.port : '')],
     ['CPUs', m.cpus != null ? m.cpus + machineShareOf(m, 'cpus', n) : ''],
     ['Memory', m.memory_mb != null ? g(m.memory_mb) + machineShareOf(m, 'memory_mb', g) : ''],
@@ -134,7 +136,13 @@ function machineField(id, label, value, type){
   input.value = value ?? ''; input.autocomplete = 'off'; input.spellcheck = false; lab.append(input); return [lab, input];
 }
 
-// Add machine: one guide with the two kinds (a computer reached over SSH, or a new VM or server),
+// What every kind says of container-style rentals (harness.machines.ssh_machine.RENTALS).
+function machineRentals(){
+  return el('p', 'dim', 'Not supported: container-style GPU rentals (RunPod pods, Vast.ai, Modal and the like). They give a Docker container, not a machine: no systemd, and usually no user namespaces for the sandbox. Rent a VM or a bare-metal machine instead.');
+}
+
+// Add machine: one guide with the three kinds (a computer reached over SSH, a new VM or server,
+// or a computer over SSH without Incus),
 // each with its steps, what Haskap needs, what it checks, and its button.
 function addMachineDialog(redraw){
   const s = setPop('Add a machine', {part: 'machine-add', cls: 'mach-dialog'});
@@ -144,11 +152,39 @@ function addMachineDialog(redraw){
     r.checked = on; r.onchange = () => { if (r.checked) draw(value); }; lab.append(r, ' ' + words); kinds.append(lab); };
   pick('ssh', 'Computer over SSH', true);
   pick('new', 'New VM or server', false);
-  s.body.append(kinds, el('p', null, 'Each step runs in an Incus instance of its own on the machine, with the same controls as here. Results come back here and are checked. Haskap reaches it through SSH with your own SSH agent; it never stores a private key or a cloud sign-in.'), pane);
+  pick('bare', 'Computer over SSH, without Incus', false);
+  const intro = el('p');
+  s.body.append(kinds, intro, pane);
   const draw = kind => {
     pane.replaceChildren(); s.foot.replaceChildren();
+    intro.textContent = (kind === 'bare'
+      ? 'Each step runs in Haskap’s bubblewrap sandbox on the machine, as a user of its own, with the same controls as here.'
+      : 'Each step runs in an Incus instance of its own on the machine, with the same controls as here.')
+      + ' Results come back here and are checked. Haskap reaches it through SSH with your own SSH agent; it never stores a private key or a cloud sign-in.';
     const error = el('p', 'mach-error'); error.setAttribute('role', 'status');
     const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
+    if (kind === 'bare') {
+      pane.append(setSteps(['Log in to it with ssh once yourself, so your SSH knows its key; Haskap uses that key.',
+        'Your user there needs sudo: Haskap installs bubblewrap with Ansible and makes the user steps run as (haskap-steps), which your SSH agent’s keys log in as.',
+        'Give its address below. Haskap checks that a sandbox starts there before adding it.']));
+      const [a, label] = machineField('machine-bare-label', 'Name (shown here)', '');
+      const grid = el('div', 'mach-fields');
+      const [b, host] = machineField('machine-bare-host', 'Address (name or IP)', '');
+      const [c, port] = machineField('machine-bare-port', 'SSH port', '22', 'number');
+      const [d, user] = machineField('machine-bare-user', 'User name there', '');
+      grid.append(b, c);
+      pane.append(a, grid, d, el('p', 'dim', 'Checks: it answers over SSH with the key your SSH already accepted, it runs Debian or Ubuntu with systemd, bubblewrap starts a sandbox there, and a step can be held to a memory limit.'),
+        machineRentals(), error);
+      const go = el('button', 'primary', 'Set it up and add it'); go.type = 'button'; go.id = 'machine-bare-go';
+      go.onclick = async () => { go.disabled = true; s.wrap.classList.add('locked');
+        error.textContent = 'Setting it up. Installing bubblewrap can take a minute…';
+        const r = await machinePost('', 'add-ssh', {label: label.value, host: host.value.trim(), port: Number(port.value), user: user.value.trim()});
+        s.wrap.classList.remove('locked'); go.disabled = false;
+        if (!r.ok) { error.textContent = r.error; return; }
+        s.close(); redraw(); };
+      s.foot.append(cancel, go);
+      return;
+    }
     if (kind === 'ssh') {
       pane.append(setSteps(['Log in to it with ssh once yourself, so your SSH knows its key; Haskap uses that key.',
         'Your user there needs sudo: Haskap installs Incus with Ansible.', 'Give its address below. Haskap reads its CPUs, memory, GPUs and free disk, and sets a share for Haskap.']));
@@ -157,7 +193,7 @@ function addMachineDialog(redraw){
       const [b, host] = machineField('machine-host', 'Address (name or IP)', '');
       const [c, port] = machineField('machine-port', 'SSH port', '22', 'number');
       const [d, user] = machineField('machine-user', 'User name there', '');
-      grid.append(b, c); pane.append(a, grid, d, el('p', 'dim', 'Checks: it answers over SSH with the key your SSH already accepted, it runs Debian 13 or Ubuntu 24.04 or later, and Incus works there.'), error);
+      grid.append(b, c); pane.append(a, grid, d, el('p', 'dim', 'Checks: it answers over SSH with the key your SSH already accepted, it runs Debian 13 or Ubuntu 24.04 or later, and Incus works there.'), machineRentals(), error);
       const go = el('button', 'primary', 'Set it up and add it'); go.type = 'button'; go.id = 'machine-existing-go';
       go.onclick = async () => { go.disabled = true; s.wrap.classList.add('locked');
         error.textContent = 'Setting it up. Installing Incus can take several minutes…';
@@ -171,7 +207,7 @@ function addMachineDialog(redraw){
     pane.append(setSteps(['Make the setup snippet here (it works once, within 7 days).', 'Create the machine with Debian 13 or Ubuntu 24.04 or later, pasting the snippet into its user-data (cloud-init) field. It installs Incus on first boot.',
       'When it is up, log in once (ssh haskap@its-address) to accept its key, then give its address here.']));
     const [a, label] = machineField('machine-new-label', 'Name (shown here)', '');
-    pane.append(a, error);
+    pane.append(a, machineRentals(), error);
     const make = el('button', 'primary', 'Make the setup snippet'); make.type = 'button'; make.id = 'machine-new-make';
     make.onclick = async () => { make.disabled = true; error.textContent = '';
       const r = await machinePost('', 'new', {label: label.value});

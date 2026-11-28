@@ -122,8 +122,13 @@ its own tests but came after that run.
 Today a step can run on any Linux machine the person can log in to over SSH, or one they are
 creating (a cloud-init snippet for its user-data): Haskap sets Incus up there (pinned Ansible,
 `adapters/_shared/machines/prepare_incus.sh`) and runs each step in an unprivileged Incus
-container of its own. Haskap never calls a cloud provider and never holds a cloud sign-in or
-key; the person rents or creates the machine. Machine runs are tested through LocalTransport
+container of its own. A machine can also be added without Incus (`harness machines add
+--without-incus`, or "Computer over SSH, without Incus" on the Machines page:
+`harness/machines/ssh_machine.py`): Haskap sets up bubblewrap and an unprivileged
+`haskap-steps` user with lingering there (`adapters/_shared/machines/prepare_ssh.sh`), probes it
+as that user, and runs each step in its bubblewrap sandbox as on this PC. Haskap never calls a
+cloud provider and never holds a cloud sign-in or key; the person rents or creates the machine.
+Machine runs are tested through LocalTransport
 (the same pipeline on this computer) and on a real QEMU/KVM Debian 13 VM over SSH
 (`tests/machines/test_real_vm.py`, opt-in with `HASKAP_REAL_VM=1`), never on a real Incus
 server or a rented machine.
@@ -147,21 +152,29 @@ server or a rented machine.
       (`config/toolchains.yaml` `incus: nvidia_toolkit:`); the join file and a machine check say
       whether it is there (`nvidia_runtime`); and an instance that asks for a GPU on such a
       machine gets `nvidia.runtime=true` and the NVIDIA card (`vendorid=10de`). Hosts without a
-      GPU are untouched. Still needed: a real run on a rented NVIDIA machine, which also checks
-      the pinned key fingerprint and toolkit version against the live repository (they could not
-      be fetched where this was written), that the restricted project accepts
-      `nvidia.runtime`, and that a CUDA program runs in the container. Doing this also opens
+      GPU are untouched. The key's fingerprint and the version (1.20.2-1, amd64 and arm64) were
+      read from NVIDIA's published repository on 2026-11-28. Still needed: a real run on a
+      rented NVIDIA machine, to see that the restricted project accepts `nvidia.runtime` and
+      that a CUDA program runs in the container. Doing this also opens
       section 3's GPU checks on a rented machine.
 - [ ] **Container-style GPU rentals** (L): RunPod pods, Vast.ai, Modal and similar give a Docker
       container, not a machine: no systemd, so no Incus, and bubblewrap's user namespaces are
-      usually refused there. Running on them would need a machine kind without Incus whose
-      sandbox works inside such a container, if one can; until then they are not supported, and
-      the machine setup should say so.
-- [ ] **A machine reached by SSH alone, without Incus** (M): the SSH transport the real-VM tests
-      use (`SSHTransport` in `tests/machines/test_real_vm.py`) is test code; a person cannot add a
-      plain Linux machine as one. Making it a real machine kind would need its setup (bubblewrap,
-      a user, lingering), its probe and its pinned host key in Haskap's machine setup, as Incus
-      has. It is the base for container-style rentals above.
+      usually refused there. They are not supported, and the machine setup says so: every kind
+      of machine refuses one whose systemd did not boot it, before anything is installed, and a
+      machine without Incus is also refused when bubblewrap cannot start a sandbox there or no
+      memory limit can be set, each naming why (`ssh_machine.problem`); the Machines page and
+      `harness machines add --help` say it too. Left: a sandbox that works inside such a
+      container, if one can (never by loosening the sandbox), and seeing the refusal on a real
+      RunPod pod or Vast.ai instance (tested only with fakes and in Haskap's own test container).
+- [ ] **A machine reached by SSH alone, without Incus, on a real machine** (S): the machine kind
+      is in (`harness/machines/ssh_machine.py`: its setup, its probe, its host key pinned from the
+      person's known-hosts file, its own `SSHTransport`, placement, check and removal; tested
+      with fakes in `tests/machines/test_ssh_machine.py`). Never run for real: add a rented VM
+      (or the real-VM test's Debian 13 VM, with a key in an SSH agent) with `harness machines add
+      --without-incus`, which runs the playbook and `prepare_ssh.sh` there, then run a step on
+      it. The real-VM test still uses its own test transport. Not given on such a machine: a
+      measurement (it runs in an Incus instance) and a paused step's snapshot; a new machine's
+      cloud-init snippet is for Incus only.
 - [ ] **A hosted Copilot CLI session's home and plugins on a machine** (S): an orchestrator's
       Copilot CLI session on a machine gets its folder's MCP servers but not its hooks,
       repository settings or plugins, named. Haskap writes those outside the jail into a folder

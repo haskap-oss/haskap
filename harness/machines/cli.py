@@ -1,7 +1,8 @@
 # harness/machines/cli.py
 # Purpose: `harness machines`: the Machines page in a terminal: list this PC and the machines
 #   added, add an existing machine (set up by Ansible; --ask-sudo-password when its sudo wants
-#   one, asked by Ansible in this terminal and never kept), make a new machine's cloud-init
+#   one, asked by Ansible in this terminal and never kept; --without-incus for one reached by
+#   SSH alone, harness.machines.ssh_machine), make a new machine's cloud-init
 #   snippet and finish adding it, check one now, remove one.
 # Used by: harness.cli (add_parser), tests/machines.
 
@@ -22,6 +23,10 @@ def add_parser(sub) -> None:
     add.add_argument("--name", default="", help="the name shown for it")
     add.add_argument("--ask-sudo-password", action="store_true",
                      help="its sudo asks for a password: Ansible asks you for it here")
+    add.add_argument("--without-incus", action="store_true",
+                     help="no Incus there: each step runs in its bubblewrap sandbox as a user of "
+                          "its own (it needs systemd; containers such as RunPod pods, Vast.ai "
+                          "and Modal are not supported)")
     new = a.add_parser("new", help="print the cloud-init snippet for a machine you are about to "
                                    "create")
     new.add_argument("--name", default="")
@@ -65,7 +70,8 @@ def run(args: argparse.Namespace) -> int:
             for m in registry.load():
                 f = m.get("facts") or {}
                 gpu = (f.get("gpu") or {}).get("name") or "none"
-                print(f"{m['id']}: {m.get('label')} ({m['ssh']['user']}@{m['ssh']['host']}) -- "
+                how = ", without Incus" if m.get("kind") == "ssh" else ""
+                print(f"{m['id']}: {m.get('label')} ({m['ssh']['user']}@{m['ssh']['host']}{how}) -- "
                       f"{m.get('state')}; {f.get('cpus')} CPUs, {f.get('memory_mb')} MB, "
                       f"GPU {gpu}")
             for j in registry.joins():
@@ -73,8 +79,14 @@ def run(args: argparse.Namespace) -> int:
             return 0
         if act == "add":
             user, host = _split(args.address)
-            m = join.add_existing(args.name, user, host, args.port,
-                                  ask_sudo=args.ask_sudo_password)
+            if args.without_incus:
+                from harness.machines import ssh_machine
+
+                m = ssh_machine.add(args.name, user, host, args.port,
+                                    ask_sudo=args.ask_sudo_password)
+            else:
+                m = join.add_existing(args.name, user, host, args.port,
+                                      ask_sudo=args.ask_sudo_password)
             print(f"{m['id']}: {m['label']} added")
             return 0
         if act == "new":

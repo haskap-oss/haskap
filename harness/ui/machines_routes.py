@@ -2,7 +2,8 @@
 # Purpose: Settings, Machines: what GET /api/machines answers (this PC and each machine added,
 #   with state, CPUs, memory and GPU; the machines still waiting to join; this PC's capabilities
 #   for the agents' profiles) and the changes POST /api/machines/... makes: add an existing
-#   machine (its SSH address; set up by Ansible), start a new one (its cloud-init snippet) and
+#   machine (its SSH address; set up by Ansible), add one reached by SSH alone without Incus
+#   (harness.machines.ssh_machine), start a new one (its cloud-init snippet) and
 #   finish adding it, check a machine now, remove it, cancel a join, and save this PC's per-run
 #   limits for measurements; on a Mac also this Mac's Linux VM (harness.machines.local_vm:
 #   its state, set it up after the person's yes, stop it, remove it, and its memory and CPU
@@ -83,6 +84,13 @@ def action(state, mid: str, act: str, body: dict) -> dict:
         if act == "add-existing":
             m = join.add_existing(str(body.get("label") or ""), str(body.get("user") or ""),
                                   str(body.get("host") or ""), _port(body))
+            return {"ok": True, "machine": _public(m)}
+        if act == "add-ssh":
+            # Reached by SSH alone, without Incus (harness.machines.ssh_machine).
+            from harness.machines import ssh_machine
+
+            m = ssh_machine.add(str(body.get("label") or ""), str(body.get("user") or ""),
+                                str(body.get("host") or ""), _port(body))
             return {"ok": True, "machine": _public(m)}
         if act == "new":
             started = join.start_new(str(body.get("label") or ""))

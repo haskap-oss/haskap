@@ -25,6 +25,8 @@
 #     from it.
 #   * before anything is made there, the step's instance must fit what the machine and
 #     Haskap's share of it have now (fit: harness.machines.fit), or it stops with why.
+#   A machine reached by SSH alone (kind "ssh") has no Incus: there the step runs in the
+#   machine's own bubblewrap sandbox as Haskap's user, by harness.machines.ssh_machine.
 # Used by: harness.entries.broker (a launch placed on a machine), harness.compute.remote
 #   (a measurement on a machine), tests/machines.
 
@@ -83,6 +85,11 @@ class Target:
     def local(self) -> bool:
         return self.machine is None
 
+    # Whether it is a machine reached by SSH alone (harness.machines.ssh_machine: no Incus).
+    @property
+    def ssh_only(self) -> bool:
+        return (self.machine or {}).get("kind") == "ssh"
+
     # Returns: The client's project option ([] for the remote's default).
     def p(self) -> list[str]:
         return ["--project", self.project] if self.project else []
@@ -100,6 +107,9 @@ def target(name: str) -> Target:
                       gpu=_local_gpu())
     m = registry.get(name)
     gpu = bool(((m.get("facts") or {}).get("gpu") or {}).get("present"))
+    if m.get("kind") == "ssh":
+        # Reached by SSH alone: no Incus remote; a step runs in its bubblewrap sandbox there.
+        return Target(remote="", project=None, machine=m, gpu=gpu)
     nvidia = gpu and (m.get("facts") or {}).get("nvidia_runtime") is True
     return Target(remote=m["remote"], project=m.get("project") or incus.PROJECT, machine=m,
                   gpu=gpu, nvidia=nvidia)
@@ -460,7 +470,7 @@ def _sha(p: Path) -> str:
 @dataclass
 class Placement:
     target: Target
-    instance: Instance
+    instance: Instance | None
     api: tunnel.Tunnel | None = None
     snapshots: list[str] = field(default_factory=list)
     started: float = field(default_factory=time.time)
@@ -497,6 +507,13 @@ def run(name: str, launch, send, ops, on_start=None, *, resumable: bool = False,
     why = misfit(t, launch)
     if why:
         raise remote.RemoteRefused(why)
+    if t.ssh_only:
+        # No instance there: the step runs in the machine's own bubblewrap sandbox, held to its
+        # limits by a systemd user scope (harness.machines.ssh_machine); nothing to snapshot.
+        from harness.machines import ssh_machine
+
+        ssh_machine.run(t.machine, launch, send, ops, on_start)
+        return Placement(target=t, instance=None)
     inst = Instance(t)
     try:
         api = open_api(t)

@@ -9,7 +9,9 @@
 # agent logs in, and Haskap never stores a private key), the host keys pinned when it was
 # added, the name of its Incus remote in Haskap's own client configuration (whose client
 # certificate is what that machine trusts, only for the "haskap" project), the local port its
-# tunnel listens on, and the facts last read from it (CPUs, memory, GPU). A join code is kept
+# tunnel listens on, and the facts last read from it (CPUs, memory, GPU). A machine reached by
+# SSH alone (kind "ssh", harness.machines.ssh_machine) has no Incus remote or tunnel port: its
+# SSH user is Haskap's unprivileged user there, and "owner" the person's own. A join code is kept
 # only as its sha256; the code itself is shown once (in the cloud-init snippet or given to the
 # playbook) and is spent when the machine joins.
 
@@ -130,7 +132,8 @@ def free_port() -> int:
 def add(record: dict) -> dict:
     record = {**record, "id": record.get("id") or "m-" + uuid.uuid4().hex[:10],
               "added": record.get("added") or time.time()}
-    if not incus.valid_name(record.get("remote", "x")):
+    # (A machine reached by SSH alone, kind "ssh", has no Incus remote.)
+    if record.get("kind") != "ssh" and not incus.valid_name(record.get("remote", "x")):
         raise MachineError("the machine's Incus remote has no usable name")
     with _locked() as data:
         if any(m.get("id") == record["id"] for m in data["machines"]):
