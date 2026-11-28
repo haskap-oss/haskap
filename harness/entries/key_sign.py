@@ -104,7 +104,8 @@ def resign(swaps, method: str, target: str, target_after: str, before, after,
         elif low == "authorization" and v[:6].lower() == "nostr ":
             from harness.entries import key_nostr
 
-            headers[i] = (k, key_nostr.header(v, swaps, used))
+            headers[i] = (k, key_nostr.header(v, swaps, used, f"https://{host}{target}",
+                                              method))
     body = body_after if streamed is None else streamed
     if any(s.kind == "nostr" for s in swaps) and b'"pubkey"' in body:
         # A Nostr event (or a list holding events) in a JSON body: signed again.

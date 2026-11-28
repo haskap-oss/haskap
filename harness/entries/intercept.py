@@ -1254,7 +1254,7 @@ class KeyGate:
             self._record(host, method, shown, status, used)
             if status == 101:
                 before = len(used)
-                _websocket(cf, sf, cli, srv, in_body, used)
+                _websocket(cf, sf, cli, srv, in_body, used, host)
                 # What its messages were given (a key in a field, an event signed again).
                 self._record(host, "WEBSOCKET", shown, status, used[before:])
                 return
@@ -1837,7 +1837,7 @@ def _relay_answer(sf, cli, method: str) -> tuple[int, bool]:
 # Discord's IDENTIFY) when ``in_body`` has swaps, masked again for the server. A Nostr key's
 # (harness.entries.key_nostr): each event the jail signed signed again, and the server's frames
 # read one at a time too, its ["OK", id] answers told the id the jail made.
-def _websocket(cf, sf, cli, srv, in_body, used) -> None:
+def _websocket(cf, sf, cli, srv, in_body, used, host: str = "") -> None:
     import secrets
     import struct
     import threading
@@ -1915,7 +1915,7 @@ def _websocket(cf, sf, cli, srv, in_body, used) -> None:
             if b0 & 0x0F in (0, 1, 2):
                 payload = _body(payload, "application/json", in_body, used)
                 if nostr:
-                    payload = key_nostr.client_message(payload, nostr, used, ids)
+                    payload = key_nostr.client_message(payload, nostr, used, ids, host)
             key = secrets.token_bytes(4)
             size = len(payload)
             frame = bytes([b0]) + (bytes([0x80 | size]) if size < 126 else

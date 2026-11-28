@@ -1546,6 +1546,50 @@ def test_a_nip98_http_authorization_is_signed_again(tmp_path, make_gate):
                      bytes.fromhex(sent["sig"])) and kn.event_id(sent).hex() == sent["id"]
 
 
+# Only the event kinds a chat bot sends are signed again anywhere; a NIP-42 AUTH only for the
+# relay the connection is to, and a NIP-98 HTTP auth only in the Authorization header of the
+# request it names (else the jail could have a real-signed token for anywhere, and read it back
+# from the relay by its author).
+def test_a_nostr_event_is_signed_again_only_of_its_kinds_and_where_it_goes():
+    from harness.entries import key_nostr as kn
+
+    ph = kn.placeholder(BUZZ_KEY)
+    s = SimpleNamespace(kind="nostr", placeholder=ph, value=BUZZ_KEY, account="hermes-buzz",
+                        service=intercept.SERVICES["hermes-buzz"])
+    d = kn.secret(ph)
+
+    def event(kind, tags):
+        ev = {"pubkey": kn.public_key(d).hex(), "created_at": 1790000000, "kind": kind,
+              "tags": tags, "content": ""}
+        ev["id"] = kn.event_id(ev).hex()
+        ev["sig"] = kn.sign(bytes.fromhex(ev["id"]), d).hex()
+        return ev
+
+    def message(kind, tags, verb="EVENT", host=RELAY):
+        got = kn.client_message(json.dumps([verb, event(kind, tags)]).encode(), [s], [], {},
+                                host)
+        return json.loads(got)[1]["pubkey"] != kn.public_key(d).hex()
+
+    def header(kind, tags, url=f"https://{RELAY}/api/x", method="GET"):
+        value = "Nostr " + base64.b64encode(json.dumps(event(kind, tags)).encode()).decode()
+        return kn.header(value, [s], [], url, method) != value
+
+    assert message(9, [["h", "channel-1"]]) and message(45001, [["h", "c"]])
+    assert not message(23194, [["p", "ab"]]) and not message(24133, [])
+    assert message(22242, [["relay", f"wss://{RELAY}"], ["challenge", "x"]], "AUTH")
+    assert not message(22242, [["relay", "wss://other.example"], ["challenge", "x"]], "AUTH")
+    assert not message(22242, [["relay", f"wss://{RELAY}"], ["challenge", "x"]])
+    u = [["u", f"https://{RELAY}/api/x"], ["method", "GET"]]
+    assert not message(27235, u)
+    assert header(27235, u)
+    assert not header(27235, [["u", "https://victim.example/v1/withdraw"], ["method", "POST"]])
+    assert not header(27235, u, method="POST")
+    assert not header(27235, u, url=f"https://{RELAY}/api/y")
+    assert not header(27235, [*u, ["u", "https://victim.example/"]])
+    body = json.dumps(event(27235, u)).encode()
+    assert kn.body(body, [s], []) == body
+
+
 # ---- SigV4: presigned URLs and aws-chunked uploads
 
 def test_aws_chunked_signatures_match_aws_s_own_example():
