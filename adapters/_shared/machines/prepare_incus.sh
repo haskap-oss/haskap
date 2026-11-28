@@ -5,11 +5,13 @@
 #   boot of a new one (harness/machines/setup.py renders both):
 #   1. installs Incus: the distribution's own package where it has one (Debian 13 or later,
 #      Ubuntu 24.04 or later), else Zabbly's LTS 7.0 repository, whose signing key must have
-#      the pinned fingerprint before apt trusts it (both are Incus's documented ways);
+#      the pinned fingerprint, and be the only key in its file, before apt trusts it (both are
+#      Incus's documented ways);
 #      On a machine with an NVIDIA GPU and driver only (nvidia-smi answers, or
 #      /proc/driver/nvidia exists): also NVIDIA's container toolkit from its apt repository, the
-#      signing key checked against the pinned fingerprint, the packages at the pinned version,
-#      so a step's instance can ask Incus for nvidia.runtime=true and get the driver's libraries;
+#      signing key checked against the pinned fingerprint (the only key in its file), the
+#      packages at the pinned version, so a step's instance can ask Incus for
+#      nvidia.runtime=true and get the driver's libraries;
 #   2. initialises it once (incus admin init --minimal) and has its API listen on the loopback
 #      alone (127.0.0.1:8443), so it is reached only through an SSH tunnel;
 #   3. makes the "haskap" project, restricted: no network device, unprivileged containers,
@@ -38,6 +40,17 @@ case "$JOIN_ID" in j-[0-9a-f]*) ;; *) echo "not a join id: $JOIN_ID" >&2; exit 2
 [ "$(id -u)" = 0 ] || { echo "prepare_incus.sh runs as root" >&2; exit 2; }
 id "$OWNER" >/dev/null 2>&1 || { echo "no user $OWNER on this machine" >&2; exit 2; }
 
+# Prints the fingerprint of the one key in the key file $1, or nothing when it holds no key,
+# more than one (apt trusts every key in a Signed-By file, so a second key beside the pinned
+# one would be trusted too) or a secret key. (A primary key's fpr line follows its pub line;
+# its subkeys', bound to it by its own signature, are not counted.)
+one_key_fpr() {
+  gpg --show-keys --with-colons "$1" 2>/dev/null | awk -F: '
+    $1 == "pub" || $1 == "sec" { n++; want = 1; next }
+    $1 == "fpr" && want { f = $10; want = 0 }
+    END { if (n == 1 && f != "") print f }'
+}
+
 . /etc/os-release
 major="${VERSION_ID%%.*}"
 case "$ID" in
@@ -53,11 +66,11 @@ if ! command -v incus >/dev/null 2>&1; then
     apt-get install -y -q curl gpg ca-certificates
     mkdir -p /etc/apt/keyrings
     curl -fsSL "$ZKEY" -o /etc/apt/keyrings/zabbly.asc.new
-    got="$(gpg --show-keys --with-colons /etc/apt/keyrings/zabbly.asc.new \
-           | awk -F: '/^fpr:/ {print $10; exit}')"
+    got="$(one_key_fpr /etc/apt/keyrings/zabbly.asc.new)"
     if [ "$got" != "$ZFPR" ]; then
       rm -f /etc/apt/keyrings/zabbly.asc.new
-      echo "Zabbly's signing key is not the pinned one ($got); nothing was installed" >&2
+      echo "Zabbly's signing key is not the pinned one alone (${got:-not one key});" \
+           "nothing was installed" >&2
       exit 4
     fi
     mv /etc/apt/keyrings/zabbly.asc.new /etc/apt/keyrings/zabbly.asc
@@ -89,11 +102,11 @@ if { command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi -L >/dev/null 2>&1; } \
     fi
     mkdir -p /etc/apt/keyrings
     curl -fsSL "$NVKEY" -o /etc/apt/keyrings/nvidia-container-toolkit.asc.new
-    got="$(gpg --show-keys --with-colons /etc/apt/keyrings/nvidia-container-toolkit.asc.new \
-           | awk -F: '/^fpr:/ {print $10; exit}')"
+    got="$(one_key_fpr /etc/apt/keyrings/nvidia-container-toolkit.asc.new)"
     if [ "$got" != "$NVFPR" ]; then
       rm -f /etc/apt/keyrings/nvidia-container-toolkit.asc.new
-      echo "NVIDIA's signing key is not the pinned one ($got); its toolkit was not installed" >&2
+      echo "NVIDIA's signing key is not the pinned one alone (${got:-not one key});" \
+           "its toolkit was not installed" >&2
       exit 6
     fi
     mv /etc/apt/keyrings/nvidia-container-toolkit.asc.new \
