@@ -48,3 +48,12 @@ test('native-windows launches through the local backend host, never a shell',asy
  await assert.rejects(r.launch('C:\\src','build',{platform:'win32',backend:'native-windows',backendHost:host}),/unavailable/);
  await assert.rejects(r.launch('/src','run',{platform:'linux',backend:'native-windows',backendHost:host}),/Unsupported/);
 });
+test('the workspace may use the microphone and the clipboard write on the backend origin only, never the camera',()=>{
+  const o='http://127.0.0.1:8765',u=o+'/';
+  assert(p.workspacePermission('media',u,o,['audio']));assert(p.workspacePermission('media',u,o,'audio'));
+  assert(!p.workspacePermission('media',u,o,['audio','video']));assert(!p.workspacePermission('media',u,o,['video']));
+  assert(!p.workspacePermission('media',u,o,'video'));assert(!p.workspacePermission('media',u,o,undefined));assert(!p.workspacePermission('media',u,o,[]));
+  assert(!p.workspacePermission('media','http://127.0.0.1:9999/',o,['audio']));assert(!p.workspacePermission('media','https://example.com/',o,['audio']));
+  assert(!p.workspacePermission('media',u,null,['audio']));assert(p.workspacePermission('clipboard-sanitized-write',u,o));
+  for(const other of ['notifications','geolocation','display-capture','clipboard-read'])assert(!p.workspacePermission(other,u,o,['audio']));
+});

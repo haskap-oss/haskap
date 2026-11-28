@@ -28,7 +28,7 @@
 #   adapters/ai_scientist_v3_adapter/shim/haskap_docker.py, tests/entries/test_docker_user.py.
 
 if [ "${0##*/}" = kind ]; then
-  kind="${HASKAP_KIND_CLI:?Haskap's kind is not named}"
+  kind="${HASKAP_KIND_CLI:?the kind CLI for Haskap is not named}"
   # Its command: the first two arguments that are not options (or a global option's value).
   first=""; second=""; skip=0
   for a do
@@ -62,7 +62,7 @@ if [ "${0##*/}" = kind ]; then
   exit "$rc"
 fi
 
-real="${HASKAP_DOCKER_CLI:?Haskap's Docker CLI is not named}"
+real="${HASKAP_DOCKER_CLI:?the Docker CLI for Haskap is not named}"
 me=$(id -u)
 mine=$(id -g)
 proxy="${HASKAP_CONTAINER_PROXY:-}"

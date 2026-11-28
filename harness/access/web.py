@@ -239,7 +239,13 @@ class Access:
         what = _one(body, "what")
         if what not in CHANGES:
             return Result(400, {"error": "Choose what to change.", "reason": "input"})
-        if not passwords.verify(_one(body, "current_password"), current.password_hash):
+        try:
+            right = self.logins.check_current_password(
+                _one(body, "current_password"), current.password_hash, client=client,
+                session=session_id or "")
+        except LoginError as exc:
+            return _error(exc)
+        if not right:
             return Result(401, {"error": "The current password is not correct.",
                                 "reason": "wrong"})
         to = [("owner", current.email)]

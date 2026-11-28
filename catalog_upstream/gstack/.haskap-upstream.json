@@ -1,0 +1,26 @@
+{
+  "repo": "https://github.com/garrytan/gstack",
+  "commit": "306ff23b9d2bd7951b7f6c408c7376f3237520c9",
+  "tag": "v1.104.1.0",
+  "licence": "MIT",
+  "imported": "2026-11-28",
+  "tree_sha256": "7bd9ff7f0979cc4849d679e4943b0e2e2dc7da277f4ec4f88f7f51d6b9656d85",
+  "paths": [
+    "ETHOS.md",
+    "LICENSE",
+    "NOTICE.md",
+    "docs/askuserquestion-cjk.md",
+    "docs/askuserquestion-split.md",
+    "docs/test-value-bar.md",
+    "document-release",
+    "licenses",
+    "office-hours",
+    "plan-ceo-review",
+    "plan-design-review",
+    "plan-devex-review",
+    "plan-eng-review",
+    "review",
+    "spec",
+    "test-audit"
+  ]
+}

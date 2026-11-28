@@ -510,8 +510,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 173855468771,
-   "needs_bytes": 183996720355,
+   "bytes": 173857496291,
+   "needs_bytes": 183998747875,
    "unknown_entries": 0,
    "parts": [
     {
@@ -551,8 +551,8 @@
     },
     {
      "id": "entries",
-     "name": "Catalog entries (115)",
-     "bytes": 167753539584
+     "name": "Catalog entries (116)",
+     "bytes": 167755567104
     }
    ],
    "components": [
@@ -667,6 +667,11 @@
     {
      "id": "matt-pocock-skills",
      "name": "Matt Pocock Skills",
+     "area": "main"
+    },
+    {
+     "id": "gstack",
+     "name": "gstack",
      "area": "main"
     },
     {

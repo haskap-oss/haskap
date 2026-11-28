@@ -52,6 +52,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -148,6 +149,14 @@ PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsaf
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "[::1]", "::1"}
 
 MAX_BODY = 64 * 1024
+
+
+# A request body over its limit (_body); do_POST answers it with 413.
+class BodyTooLarge(Exception):
+    def __init__(self, limit: int) -> None:
+        super().__init__(f"request body over {limit} bytes")
+        self.limit = limit
+
 
 # The writes after which the project context index is woken (Handler.do_POST): a new
 # conversation or message, a conversation's or a project's change, a run's start or decision.
@@ -3545,6 +3554,21 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
+    # Answers 413 for a body over its limit, after reading and dropping what the browser is
+    # still sending (up to 8 MiB; the connection is closed either way), so the answer arrives
+    # instead of a reset.
+    def _refuse_large_body(self, limit: int) -> None:
+        left = min(max(_content_length(self.headers), 0), 8 * 1024 * 1024)
+        with contextlib.suppress(OSError, ValueError):
+            while left > 0:
+                chunk = self.rfile.read(min(left, 65536))
+                if not chunk:
+                    break
+                left -= len(chunk)
+        self.close_connection = True
+        self._json(413, {"error": f"That is too large to send in one message (the limit is "
+                                  f"{limit // 1024} KB). Attach it as a file or shorten it."})
+
     # Sends obj as a JSON answer with status.
     def _json(self, status: int, obj) -> None:
         self._send(status, json.dumps(obj, default=str).encode(), "application/json")
@@ -3563,11 +3587,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(payload)
 
-    # Returns the request's JSON object, or {} when there is none, it is over ``limit`` bytes
-    # (MAX_BODY unless a route reads more), or it is not a JSON object.
+    # Returns the request's JSON object, or {} when there is none or it is not a JSON object.
+    # Errors: BodyTooLarge when it is over ``limit`` bytes (MAX_BODY unless a route reads
+    #   more); do_POST answers it with 413 and a plain message.
     def _body(self, limit: int = MAX_BODY) -> dict:
         length = _content_length(self.headers)
-        if length <= 0 or length > limit:
+        if length > limit:
+            raise BodyTooLarge(limit)
+        if length <= 0:
             return {}
         try:
             obj = json.loads(self.rfile.read(length))
@@ -4273,7 +4300,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         self._sent_status = 0
         try:
-            self._do_post()
+            try:
+                self._do_post()
+            except BodyTooLarge as exc:
+                self._refuse_large_body(exc.limit)
         finally:
             path = urlparse(self.path).path
             if 200 <= self._sent_status < 300 and path.startswith(CONTEXT_WRITES):

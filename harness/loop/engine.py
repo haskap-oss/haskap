@@ -4534,7 +4534,7 @@ class Engine:
                 out = ref / "out"
                 sub = f"{RESULTS_DIR}/{cond}" + ("" if len(ms) == 1 else f"/seed-{m['seed']}")
                 for f in sorted(out.rglob("*")) if out.is_dir() else []:
-                    if f.is_file() and f.stat().st_size < 5_000_000:
+                    if not f.is_symlink() and f.is_file() and f.stat().st_size < 5_000_000:
                         files[f"{sub}/{f.relative_to(out)}"] = f.read_text(errors="replace")
                 raw = out / "raw.json"
                 if len(ms) > 1 and raw.is_file():
