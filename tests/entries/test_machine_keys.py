@@ -972,6 +972,166 @@ def test_irc_pass_sasl_and_nickserv_take_their_passwords_here(tmp_path, make_gat
     assert got[4] == f"PRIVMSG #chan :{ph_ns}"
 
 
+# An IMAP server that answers each LOGIN OK (and anything else OK).
+def _imap_ok(read, write):
+    write("* OK IMAP4rev1 ready")
+    while True:
+        line = read()
+        if not line:
+            return
+        write(f"{line.partition(' ')[0]} OK done")
+
+
+MAIL_ACCT = {"hermes-email": {"EMAIL_ADDRESS": "me@mail.example", "EMAIL_PASSWORD": MAIL_PW,
+                              "EMAIL_IMAP_HOST": "imap.mail.example",
+                              "EMAIL_SMTP_HOST": "smtp.mail.example"}}
+
+
+# Logs in as ``ph`` on a connection asked for by ``connect`` (TLS when ``tls``, for
+# imap.mail.example) and returns the server's answer to it.
+def _imap_login(g, connect: bytes, ph: str, tls: bool) -> bytes:
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(str(g.gate.path))
+    s.sendall(connect)
+    got = b""
+    while b"\r\n\r\n" not in got:
+        got += s.recv(1)
+    assert got.startswith(b"HTTP/1.1 200"), got
+    if tls:
+        s = ssl.create_default_context(cafile=g.ca).wrap_socket(
+            s, server_hostname="imap.mail.example")
+    f = s.makefile("rb")
+    f.readline()
+    s.sendall(f"a1 LOGIN me@mail.example {ph}\r\n".encode())
+    answer = f.readline()
+    s.close()
+    return answer
+
+
+# A bare address the jail itself names as the account's IMAP host (X-Haskap-Name) is not taken
+# as it: only an address the jail looked the name up as here (RESOLVE) is.
+def test_a_wire_password_goes_only_to_an_address_looked_up_here(tmp_path, make_gate):
+    srv = _LineServer(tmp_path, "imap.mail.example", _imap_ok)
+    try:
+        g = make_gate(MAIL_ACCT, srv.port, srv.cafile)
+        ph = g.given["EMAIL_PASSWORD"]
+        named = (b"CONNECT 203.0.113.9:993 HTTP/1.1\r\n"
+                 b"X-Haskap-Name: imap.mail.example\r\n\r\n")
+        # (Not stood in for: the jail's TLS reaches the server itself, which refuses it.)
+        with pytest.raises((OSError, ssl.SSLError)):
+            _imap_login(g, named, ph, tls=True)
+        assert MAIL_PW not in "\n".join(srv.lines)
+        g.gate._named["203.0.113.9"] = "imap.mail.example"
+        assert _imap_login(g, b"CONNECT 203.0.113.9:993 HTTP/1.1\r\n\r\n", ph, tls=True) \
+            .startswith(b"a1 OK")
+    finally:
+        srv.close()
+    assert f"a1 LOGIN me@mail.example {MAIL_PW}" in srv.lines, srv.lines
+
+
+# Plain IMAP (143 without STARTTLS) is never given the password: whoever answers there could be
+# anyone.
+def test_plain_imap_without_starttls_is_not_given_the_password(tmp_path, make_gate):
+    srv = _LineServer(tmp_path, "imap.mail.example", _imap_ok, tls_first=False)
+    try:
+        g = make_gate(MAIL_ACCT, srv.port, srv.cafile)
+        ph = g.given["EMAIL_PASSWORD"]
+        _imap_login(g, b"CONNECT imap.mail.example:143 HTTP/1.1\r\n\r\n", ph, tls=False)
+    finally:
+        srv.close()
+    assert f"a1 LOGIN me@mail.example {ph}" in srv.lines, srv.lines
+    assert MAIL_PW not in "\n".join(srv.lines)
+
+
+# A MySQL server's login, as the gate's client sees it: its handshake (no TLS), then
+# ``after(read, send)`` given the gate's login; what the gate sent is in ``got``.
+def _mysql_server(after):
+    got = []
+    srv = socket.create_server(("127.0.0.1", 0))
+
+    def pkt(c, seq, payload):
+        n = len(payload)
+        c.sendall(bytes([n & 255, n >> 8 & 255, n >> 16 & 255, seq]) + payload)
+
+    def run():
+        c, _ = srv.accept()
+        f = c.makefile("rb")
+
+        def read():
+            h = f.read(4)
+            seq, body = h[3], f.read(h[0] | h[1] << 8 | h[2] << 16)
+            got.append(body)
+            return seq
+
+        caps = 0x0200 | 0x8000 | 0x80000
+        salt = b"A" * 20
+        pkt(c, 0, b"\x0a8.0.0\0" + struct.pack("<I", 1) + salt[:8] + b"\0"
+            + struct.pack("<H", caps & 0xFFFF) + b"\x21\x02\x00" + struct.pack("<H", caps >> 16)
+            + bytes([21]) + bytes(10) + salt[8:] + b"\0" + b"caching_sha2_password\0")
+        with contextlib.suppress(OSError, IndexError):
+            after(read, lambda seq, payload: pkt(c, seq, payload))
+        c.close()
+
+    threading.Thread(target=run, daemon=True).start()
+    return srv, got
+
+
+# Returns: The gate's answer to the jail's client logging in to MySQL (no TLS) with ``ph``.
+def _mysql_login(g, ph: str) -> bytes:
+    from harness.entries import key_wire
+
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.connect(str(g.gate.path))
+    s.sendall(b"CONNECT db.example.org:3306 HTTP/1.1\r\n\r\n")
+    head = b""
+    while b"\r\n\r\n" not in head:
+        head += s.recv(1)
+    f = s.makefile("rb")
+
+    def read():
+        h = f.read(4)
+        return f.read(h[0] | h[1] << 8 | h[2] << 16)
+
+    hs = read()
+    i = hs.index(b"\0", 1) + 5
+    mine = hs[i:i + 8] + hs[i + 27:i + 39]
+    auth = key_wire._native(ph, mine)
+    caps = 0x0200 | 0x8000 | 0x80000
+    login = (struct.pack("<I", caps) + struct.pack("<I", 1 << 24) + b"\x21" + bytes(23)
+             + b"me\0" + bytes([len(auth)]) + auth + b"mysql_native_password\0")
+    s.sendall(bytes([len(login), 0, 0, 1]) + login)
+    answer = read()
+    s.close()
+    return answer
+
+
+# A MySQL server reached without TLS checked for its name is never sent the password in clear
+# (mysql_clear_password) nor by caching_sha2_password's full authentication (its RSA key read
+# where anyone between could give their own); the jail's client is refused.
+@pytest.mark.parametrize("step", ["clear", "full"])
+def test_mysql_without_checked_tls_is_never_sent_the_password(tmp_path, make_gate, step):
+    pw = "mysqlREALpassword0123456789abcdef"
+
+    def after(read, send):
+        seq = read()
+        if step == "clear":
+            send(seq + 1, b"\xfemysql_clear_password\0")
+        else:
+            send(seq + 1, b"\x01\x04")
+        seq = read()
+        send(seq + 1, b"\x00\x00\x00\x02\x00\x00\x00")
+
+    srv, got = _mysql_server(after)
+    try:
+        g = make_gate({"mysql": {"MYSQL_HOST": "db.example.org", "MYSQL_USER": "me",
+                                 "MYSQL_PWD": pw}}, srv.getsockname()[1], tmp_path / "none.pem")
+        answer = _mysql_login(g, g.given["MYSQL_PWD"])
+    finally:
+        srv.close()
+    assert answer[:1] == b"\xff" and b"TLS" in answer, answer
+    assert len(got) == 1 and pw.encode() not in got[0], got
+
+
 def test_a_pinned_tree_holding_a_key_is_never_shipped(tmp_path, saved):
     from harness.entries import remote
 
@@ -2385,6 +2545,8 @@ def test_omeros_glacier2_login_takes_the_password_here(tmp_path, make_gate, fiel
                       router.port, router.cafile)
         ph = g.given[field]
         assert ph != OMERO_PW
+        # (The address the jail's resolver looked the name up as, here: RESOLVE.)
+        g.gate._named["203.0.113.7"] = host
         fwd = _Transparent(g.gate.path, "203.0.113.7", 4064, host)
         user = "alice" if field == "OMERO_PASSWORD" else ph
         script = (
