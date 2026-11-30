@@ -33,7 +33,9 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
      Never ask whether to spread models over families: each agent's own Spread models pill
      on Agents and workflows decides that.
    End your turn after asking; the answers come as the person's message. These answers set
-   up the run; never ask for them again in the plan.
+   up the run; never ask for them again in the plan. A spending limit the person already
+   stated in their own words and you do not ask about goes in `propose_task`'s `max_usd`,
+   so the run keeps to it (otherwise it runs at the default limit).
    Some entries are non-free: their licence limits how they may be used (`read_entry`'s
    credit says so in `licence_line` and `allows`, such as "Free for non-commercial use
    only"). Before a plan uses one, ask about it among your questions with `sets: licence`

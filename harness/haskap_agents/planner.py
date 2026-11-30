@@ -873,6 +873,13 @@ class Planner(Conversation):
                     s["refused_before"] = said
             self.doc["plan"] = steps
             self.doc["alternatives"] = alternatives
+            # A limit the person stated in words (no question asked it): the run's limit, as
+            # an answer would set it; an answer always wins.
+            stated = a.get("max_usd")
+            setup = self.doc.setdefault("setup", {})
+            if isinstance(stated, int | float) and not isinstance(stated, bool) \
+                    and "max_usd" not in setup:
+                _set(setup, "max_usd", str(stated), "Spending limit", f"${float(stated):g}")
             # With Haskap's Spread models pill on (its View agent), each step's model
             # (harness.haskap_agents.spread).
             from harness.haskap_agents import spread

@@ -233,6 +233,23 @@ def test_a_spending_limit_answered_in_cents_is_cents(typed, usd):
     assert setup["max_usd"] == usd and setup["words"]["max_usd"] == typed
 
 
+# A spending limit the person stated in words, with no question asking it, is the run's limit
+# when the plan carries it (propose_task's max_usd); an answer to a limit question wins over it.
+def test_a_stated_spending_limit_is_the_runs_limit(tmp_path, monkeypatch):
+    # (Whether the plan's entries are installed here is not what this checks.)
+    monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
+    op, made = opener([[("call", "propose_task", {**TASK, "max_usd": 1}), ("text", "Plan.")]])
+    view = planner.start("Fix my login bug, $1 limit", CLAUDE, root=tmp_path, opener=op)
+    assert not made[0].results[0]["isError"]
+    assert view["setup"]["max_usd"] == 1.0 and view["setup"]["words"]["max_usd"] == "$1"
+    op, made = opener([[("call", "ask_questions", SURVEY), ("text", "?")]])
+    view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    made[0].turns.append([("call", "propose_task", {**TASK, "max_usd": 1}), ("text", "Plan.")])
+    view = planner.answer_survey(view["id"], [{"choice": 0}, {"choice": 0}, {"choice": 1},
+                                              {"choice": 0}], root=tmp_path, opener=op)
+    assert view["setup"]["max_usd"] == 20.0
+
+
 def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):
     op, made = opener([[("call", "ask_questions", SURVEY), ("text", "?")]])
     view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)

@@ -280,6 +280,10 @@ TASK_SCHEMA = _obj({
     "kill_criteria": {**_STRS, "minItems": 1,
                       "description": "Results that mean stop, not ship"},
     "assumptions": {**_STRS, "description": "What you assumed instead of asking"},
+    "max_usd": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000,
+                "description": "The spending limit in US dollars the person stated in their "
+                "own words (\"$1 limit\": 1), when no answer to a spending-limit question "
+                "set one; the run stops before it spends more"},
     "plan": {"type": "array", "minItems": 1, "items": PLAN_STEP,
              "description": "The steps; left out only with from_workflow"},
     "alternatives": {"type": "array", "items": _obj(

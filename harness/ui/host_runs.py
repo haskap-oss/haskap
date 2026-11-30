@@ -1290,14 +1290,8 @@ def view(state, run_id: str) -> tuple[int, dict]:
     wf = _read(folder / "host" / "workflow.json")
     node = _entry_node(wf)
     st = desc["state"]
-    stopped = _read(_ui_dir(state, run_id) / "stopped.json")
-    if st != "running" and isinstance(stopped, dict):
-        try:
-            seen = (folder / "host" / "status.json").stat().st_mtime
-        except OSError:
-            seen = 0.0
-        if float(stopped.get("at") or 0) > seen:
-            st = "stopped"
+    if st != "running" and _stopped_by_you(state, run_id, folder):
+        st = "stopped"
     reason = str(status.get("reason") or "")
     changes = _read(folder / "host" / "changes.json")
     calls = bool(started.get("model")) if isinstance(started, dict) else True
@@ -1530,6 +1524,19 @@ def _entry_view(entry_id) -> dict:
 #   "outcome", "step" (where a run under way is: progress_of), "asking" (how many questions a
 #   running run waits on), "pr" (its pull request as last read: run_finish.listing_pr)}]} for
 #   the newest 50 host runs.
+# Returns: True when the person stopped run ``run_id`` (its folder ``folder``) with Stop after it
+#   last recorded a status: it reads as "stopped" (Stopped by you), never as interrupted.
+def _stopped_by_you(state, run_id: str, folder: Path) -> bool:
+    stopped = _read(_ui_dir(state, run_id) / "stopped.json")
+    if not isinstance(stopped, dict):
+        return False
+    try:
+        seen = (Path(folder) / "host" / "status.json").stat().st_mtime
+    except OSError:
+        seen = 0.0
+    return float(stopped.get("at") or 0) > seen
+
+
 def listing(state) -> dict:
     from harness.host import runs
 
@@ -1541,6 +1548,8 @@ def listing(state) -> dict:
         entry = _entry_node(wf).get("entry") or ""
         started = _read(Path(r["folder"]).parent / UI_DIR / r["run_id"] / "started.json")
         started = started if isinstance(started, dict) else {}
+        if r["state"] != "running" and _stopped_by_you(state, r["run_id"], Path(r["folder"])):
+            r = {**r, "state": "stopped"}
         row = {"run_id": r["run_id"], "state": r["state"], "entry": entry,
                "workflow": r.get("workflow", ""), "goal": r.get("goal", ""),
                "started": r.get("started", ""),
