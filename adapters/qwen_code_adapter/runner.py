@@ -54,6 +54,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 
 from adapters._shared import model_env
@@ -181,7 +182,7 @@ class _Runner:
             d.mkdir(parents=True, exist_ok=True)
         shell = host_agents.write_confined_shell(ctx.scratch / "confined-shell")
         shared = HERE.parent / "_shared" / "injail"
-        hook = f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared}"
+        hook = f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} {shlex.quote(str(shared))}"
         settings_file = ctx.scratch / SYSTEM_SETTINGS
         settings_file.write_text(json.dumps(settings(ctx, hook), indent=2) + "\n",
                                  encoding="utf-8")

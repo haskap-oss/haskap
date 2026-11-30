@@ -106,6 +106,19 @@ def test_what_runs_on_a_mac_and_why_not(on_a_mac, entry_id, expected):
         assert "" in whys, whys
 
 
+# Claude Code (and every entry that signs in to the Claude plan itself) keeps that sign-in in the
+# Mac's Keychain, which its sandbox does not open: on the plan it is refused before it starts,
+# saying why and what works instead; on an API key it runs.
+def test_an_entry_on_its_own_claude_sign_in_is_refused_on_the_plan_in_the_mac_app(on_a_mac):
+    m = _m("claude-code")
+    why = support.here_refusal(m, "claude_sub", "local")
+    assert "Keychain" in why and "Anthropic API key" in why, why
+    assert support.here_refusal(m, "api_key", "local") == ""
+    # Outside the Mac app (a source checkout, Linux) the plan is untouched.
+    on_a_mac.delenv("HASKAP_NATIVE_DESKTOP")
+    assert "Keychain" not in support.here_refusal(m, "claude_sub", "local")
+
+
 def test_entries_run_on_a_mac_exactly_when_its_sandbox_is_ready(on_a_mac):
     from harness.runtime import macos_sandbox
 
@@ -472,3 +485,12 @@ def test_the_relays_browser_runs_confined_on_this_mac(tmp_path):
         assert svc.limit is not None and svc.limit.members()
     finally:
         svc.close()
+
+
+# Haskap's checks pass over a reviewer whose agent cannot run here: in the Mac app, Claude
+# Code on the Claude plan (its sign-in is in the Keychain), never Codex on a ChatGPT plan.
+def test_a_claude_plan_reviewer_is_passed_over_in_the_mac_app(on_a_mac):
+    from harness.host import checks
+
+    assert "Keychain" in checks._reviewer_refusal("claude-code/claude-sonnet-5-5")
+    assert "Keychain" not in checks._reviewer_refusal("chatgpt/gpt-6.1-sol")

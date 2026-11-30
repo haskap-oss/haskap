@@ -52,7 +52,8 @@ def facts(repo: Path, test_command: str) -> dict:
             langs[_LANG.get(os.path.splitext(n)[1].lower(), "")] += 1
             name = n.lower()
             if name.startswith("test_") or name.endswith(("_test.py", ".test.js", ".spec.js",
-                                                         ".test.ts")):
+                                                         ".test.ts", ".test.mjs",
+                                                         ".test.cjs")):
                 tests += 1
             if files >= _MAX_FILES:
                 break

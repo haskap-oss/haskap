@@ -190,6 +190,21 @@ def test_questions_before_a_plan_come_together_once_a_turn(tmp_path):
         planner.answer_survey(view["id"], [{"choice": 0}], root=tmp_path, opener=op)
 
 
+# A question with one choice (where it runs, with this PC as the only machine) is refused with
+# its own reason, so Haskap leaves it out and asks the rest, rather than reading a vague refusal.
+def test_a_question_with_one_choice_is_left_out(tmp_path):
+    one = {"questions": [*SURVEY["questions"], {"question": "Where it runs", "sets": "machine",
+                                                "options": [{"label": "This PC", "value": "local"}]}]}
+    op, made = opener([[("call", "ask_questions", one), ("call", "ask_questions", SURVEY),
+                        ("text", "A few questions first.")]])
+    view = planner.start("Write a CLI", CLAUDE, root=tmp_path, opener=op)
+    bad, why = _error(made[0].results[0])
+    n = len(SURVEY["questions"]) + 1
+    assert bad and why == (f"Question {n} has only one option (This PC), so there is nothing "
+                           "to choose: leave it out and ask the others.")
+    assert not made[0].results[1]["isError"] and view["state"] == "asking"
+
+
 # Haskap is told the models the person has connected, and a model question offering another
 # (one it made up, such as "codex/default") is refused, naming the ones it may offer.
 def test_model_options_are_the_models_the_person_has_connected(tmp_path, monkeypatch):
@@ -216,6 +231,23 @@ def test_a_spending_limit_answered_in_cents_is_cents(typed, usd):
     setup: dict = {}
     planner._set(setup, "max_usd", typed, "A spending limit?", typed)
     assert setup["max_usd"] == usd and setup["words"]["max_usd"] == typed
+
+
+# A spending limit the person stated in words, with no question asking it, is the run's limit
+# when the plan carries it (propose_task's max_usd); an answer to a limit question wins over it.
+def test_a_stated_spending_limit_is_the_runs_limit(tmp_path, monkeypatch):
+    # (Whether the plan's entries are installed here is not what this checks.)
+    monkeypatch.setattr(planner, "install_problems", lambda doc, steps: [])
+    op, made = opener([[("call", "propose_task", {**TASK, "max_usd": 1}), ("text", "Plan.")]])
+    view = planner.start("Fix my login bug, $1 limit", CLAUDE, root=tmp_path, opener=op)
+    assert not made[0].results[0]["isError"]
+    assert view["setup"]["max_usd"] == 1.0 and view["setup"]["words"]["max_usd"] == "$1"
+    op, made = opener([[("call", "ask_questions", SURVEY), ("text", "?")]])
+    view = planner.start("Fix my login bug", CLAUDE, root=tmp_path, opener=op)
+    made[0].turns.append([("call", "propose_task", {**TASK, "max_usd": 1}), ("text", "Plan.")])
+    view = planner.answer_survey(view["id"], [{"choice": 0}, {"choice": 0}, {"choice": 1},
+                                              {"choice": 0}], root=tmp_path, opener=op)
+    assert view["setup"]["max_usd"] == 20.0
 
 
 def test_answers_are_the_persons_message_and_set_up_the_run(tmp_path):

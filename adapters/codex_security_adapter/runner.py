@@ -44,6 +44,7 @@ from __future__ import annotations
 import glob
 import json
 import os
+import shlex
 import shutil
 from pathlib import Path
 
@@ -71,7 +72,8 @@ CODEX = "node_modules/@openai/codex-*/vendor/*/bin/codex"
 #   at Haskap's proxy ``base``, each shell command checked first by Haskap's hook (in ``shared``)
 #   and run without the grant, no web search of its own.
 def codex_settings(base: str, shared: Path) -> list[str]:
-    hook = f"{helper_python()} -I {shared / 'pretooluse_hook.py'} {shared}"
+    hook = (f"{shlex.quote(str(helper_python()))} -I "
+            f"{shlex.quote(str(shared / 'pretooluse_hook.py'))} {shlex.quote(str(shared))}")
     return [f'openai_base_url="{base}"', 'web_search="disabled"', "features.hooks=true",
             ('hooks.PreToolUse=[{matcher="^Bash$", hooks=[{type="command", '
              f'command={json.dumps(hook)}, timeout={HOOK_TIMEOUT}}}]}}]'),

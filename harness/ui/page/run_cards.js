@@ -538,6 +538,8 @@ function crFinishParts(v, f, ctx){
     case 'merged': return [head(p.merged_by === 'standing' ? 'Merged ' + n + ', because you asked me to merge it when it’s green.' : 'Merged ' + n + '.'), row(gh())];
     case 'closed': return [head(n + ' was closed without merging.'), row(gh())];
     case 'rejected': return [text('Rejected. Nothing was kept: no branch, no pull request. The run’s record stays in Activity.')];
+    case 'not_applied': return [head('You approved it, but the change could not be applied.'),
+      text(sentence(f.why) + ' Nothing was kept: no branch, no pull request. The run’s record stays in Activity.'), row(see())];
   }
   return [];
 }

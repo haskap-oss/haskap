@@ -351,6 +351,9 @@ def test_pause_resume_and_stop_follow_the_runs_state(ui, ready, monkeypatch):  #
     (d / "host" / "status.json").write_text(json.dumps({"status": "waiting", "reason": "person"}))
     v = call(ui, "GET", "/api/entry-runs/host-p1")[1]
     assert v["state"] == "stopped" and v["can"]["resume"] and not v["can"]["decide"]
+    # The run list says so too, so a run you stopped is never notified as stopped unexpectedly.
+    rows = call(ui, "GET", "/api/entry-runs")[1]["runs"]
+    assert [r["state"] for r in rows if r["run_id"] == "host-p1"] == ["stopped"]
 
 
 # Resume checks the recorded process's identity: a run whose recorded pid was taken by an unrelated

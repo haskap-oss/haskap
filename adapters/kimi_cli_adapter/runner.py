@@ -50,6 +50,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 
 from adapters._shared import grant_env, model_env
@@ -270,7 +271,8 @@ def served_plan(ctx):
     python, package = installed(ctx)
     which = ctx.entry_point.id
     shared = HERE.parent / "_shared" / "injail"
-    hook = (f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared} || exit 2")
+    hook = (f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} "
+            f"{shlex.quote(str(shared))} || exit 2")
     share, sealed = write_home(ctx, ctx.scratch)
     config = share / "config.toml"
     config.write_text(config_text(ctx, hook), encoding="utf-8")
@@ -327,7 +329,8 @@ class _Runner:
         shared = HERE.parent / "_shared" / "injail"
         # Any ending of Haskap's check but "allowed" (0) refuses: its hooks let a command run
         # on any other code.
-        hook = (f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared} || exit 2")
+        hook = (f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} "
+            f"{shlex.quote(str(shared))} || exit 2")
         share, sealed = write_home(ctx, ctx.scratch)
         config = ctx.scratch / CONFIG
         config.write_text(config_text(ctx, hook), encoding="utf-8")

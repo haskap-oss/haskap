@@ -718,6 +718,11 @@ class Planner(Conversation):
                     return f"Question {k}: {why}", True
                 qs.append({"n": k, **got})
                 continue
+            if text and len(opts) == 1 and opts[0]["label"]:
+                # A question with one choice decides nothing: leave it out (the planner asked
+                # where it runs with this PC as the only machine).
+                return (f"Question {k} has only one option ({opts[0]['label']}), so there is "
+                        "nothing to choose: leave it out and ask the others."), True
             if not text or not 2 <= len(opts) <= 6 or not all(o["label"] for o in opts):
                 return (f"Question {k} needs its text and two to six options, each with a label, "
                         "your recommended one first."), True
@@ -868,6 +873,13 @@ class Planner(Conversation):
                     s["refused_before"] = said
             self.doc["plan"] = steps
             self.doc["alternatives"] = alternatives
+            # A limit the person stated in words (no question asked it): the run's limit, as
+            # an answer would set it; an answer always wins.
+            stated = a.get("max_usd")
+            setup = self.doc.setdefault("setup", {})
+            if isinstance(stated, int | float) and not isinstance(stated, bool) \
+                    and "max_usd" not in setup:
+                _set(setup, "max_usd", str(stated), "Spending limit", f"${float(stated):g}")
             # With Haskap's Spread models pill on (its View agent), each step's model
             # (harness.haskap_agents.spread).
             from harness.haskap_agents import spread

@@ -262,7 +262,7 @@ def _apply_branch(run, node_id: str, *, by: str, branch_name: str = "") -> dict:
         proc = host_git.run_confined(
             repo, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
             "--end-of-options", str(cand["frozen"]), f"refs/frozen/candidate:{ref}",
-            writable=(git_dir,))
+            writable=(git_dir,), readable=(str(cand["frozen"]),))
         if proc.returncode != 0:
             return {"ok": False, "patch": patch,
                     "why": f"git could not make the branch: {proc.stderr.strip()[:300]}"}

@@ -230,6 +230,21 @@ def tests_of_change(tree: Path) -> str:
                 return "node --test"
     return ""
 
+# Returns: Why the host agent that reviews on ``model`` (its route's own client, as
+#   graph.host_agent_for picks it) cannot run on this computer ("" when it can, or when that
+#   cannot be told).
+def _reviewer_refusal(model: str) -> str:
+    from harness.entries import registry, support
+    from harness.host.graph import host_agent_for
+
+    route = model.split("/", 1)[0]
+    try:
+        m = registry.get(host_agent_for(route)).manifest
+        return support.here_refusal(m, support.connection_of(route))
+    except Exception:  # noqa: BLE001 - an unknown route or entry: the review says why itself
+        return ""
+
+
 # Runs Haskap's candidate checks of the change the run's copy holds for check node `node`.
 # Inputs: results are the run's node results (whose shared nodes are the change's authors);
 #   review(model, role, task, cand) runs one reviewing turn and returns (verdict document
@@ -316,15 +331,28 @@ def run_checks(run, node, visit: int, results: dict,
 
     pool = list(dict.fromkeys(m for m in [*node.reviewers, *run.reviewers, run.second_model,
                                           run.model] if m and "/" in m))
-    chosen = [m for m in pool if not independence_problem(m, by)][:len(ROLES)]
+    # A reviewer whose agent cannot run here (on a Mac, Claude Code on the Claude plan, whose
+    # sign-in the sandbox cannot reach) would only end failed: it is passed over, and said so
+    # when no other reviewer is left.
+    refused: dict[str, str] = {}
+
+    def usable(m: str) -> bool:
+        if independence_problem(m, by):
+            return False
+        why = _reviewer_refusal(m)
+        if why:
+            refused[m] = why
+        return not why
+
+    chosen = [m for m in pool if usable(m)][:len(ROLES)]
     if not chosen:
-        chosen = [m for m in dict.fromkeys(result_review.connected())
-                  if not independence_problem(m, by)][:len(ROLES)]
+        chosen = [m for m in dict.fromkeys(result_review.connected()) if usable(m)][:len(ROLES)]
     problems_before: list[str] = []
     not_reviewed = "" if chosen else (
         "No model of another family than the one that made the change ("
         + (", ".join(sorted(by)) or "unknown") + ") is connected or named, so no independent "
-        "review was made. Connect another plan, or name a reviewer, to have it reviewed.")
+        "review was made. Connect another plan, or name a reviewer, to have it reviewed."
+        + ("".join(f" {m} could not review here: {why}." for m, why in refused.items())))
     roles = {ROLES[k]: m for k, m in enumerate(chosen)}
     try:
         if roles:

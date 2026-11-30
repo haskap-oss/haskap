@@ -293,7 +293,7 @@ function measureLimitsRow(m){
     status.textContent = r.ok ? 'Limits saved.' : (r.error || 'The limits were not saved.');
   };
   for (const i of [mem, cpu, wall]) i.onchange = save;
-  const row = setRow('Limits for measurements on this PC', 'Memory, CPU time and wall time per measurement', field, status);
+  const row = setRow('Limits for measurements on this computer', 'Memory, CPU time and wall time per measurement', field, status);
   row.id = 'machine-limits';
   return row;
 }

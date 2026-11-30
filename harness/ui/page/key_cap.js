@@ -20,7 +20,7 @@ async function keySpendCapRow(){
   if (c.error) return setRow('Spending cap for pay-per-use keys', null, el('p', 'problem', 'Could not load the spending cap: ' + c.error));
   keySpendCap = c;
   const status = setStatus('key-cap-status');
-  const input = el('input'); input.type = 'number'; input.min = '0'; input.step = '1'; input.id = 'key-cap-usd';
+  const input = el('input'); input.type = 'number'; input.min = '0'; input.step = '0.01'; input.id = 'key-cap-usd';
   input.className = 'set-num'; input.placeholder = 'none'; input.setAttribute('aria-label', 'Spending cap for pay-per-use keys, US dollars a day');
   input.value = c.usd_per_day == null ? '' : String(c.usd_per_day);
   const field = el('label', 'set-field'); field.htmlFor = input.id;
