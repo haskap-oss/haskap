@@ -190,6 +190,21 @@ def test_questions_before_a_plan_come_together_once_a_turn(tmp_path):
         planner.answer_survey(view["id"], [{"choice": 0}], root=tmp_path, opener=op)
 
 
+# A question with one choice (where it runs, with this PC as the only machine) is refused with
+# its own reason, so Haskap leaves it out and asks the rest, rather than reading a vague refusal.
+def test_a_question_with_one_choice_is_left_out(tmp_path):
+    one = {"questions": [*SURVEY["questions"], {"question": "Where it runs", "sets": "machine",
+                                                "options": [{"label": "This PC", "value": "local"}]}]}
+    op, made = opener([[("call", "ask_questions", one), ("call", "ask_questions", SURVEY),
+                        ("text", "A few questions first.")]])
+    view = planner.start("Write a CLI", CLAUDE, root=tmp_path, opener=op)
+    bad, why = _error(made[0].results[0])
+    n = len(SURVEY["questions"]) + 1
+    assert bad and why == (f"Question {n} has only one option (This PC), so there is nothing "
+                           "to choose: leave it out and ask the others.")
+    assert not made[0].results[1]["isError"] and view["state"] == "asking"
+
+
 # Haskap is told the models the person has connected, and a model question offering another
 # (one it made up, such as "codex/default") is refused, naming the ones it may offer.
 def test_model_options_are_the_models_the_person_has_connected(tmp_path, monkeypatch):

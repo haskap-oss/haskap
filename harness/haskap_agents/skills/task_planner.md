@@ -25,7 +25,8 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
    panel above the chat box, each with numbered choices (your recommended one first) and
    their own answer always possible. Ask there, as well as anything that changes the plan:
    - the model and connection (`sets: model`, each option's `value` a route/model they have);
-   - where it runs (`sets: machine`: `local`, or a machine's id);
+   - where it runs (`sets: machine`: `local`, or a machine's id), only when the person has
+     added a machine: with this PC alone there is nothing to choose, so do not ask it;
    - what it works on (`sets: works_on`: project, documents or empty);
    - project memory (`sets: memory`: on or off), which guests check the plan (`sets:
      guests`: guest ids, or none), and the spending limit (`sets: max_usd`: US dollars).

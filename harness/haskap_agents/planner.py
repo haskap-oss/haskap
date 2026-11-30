@@ -718,6 +718,11 @@ class Planner(Conversation):
                     return f"Question {k}: {why}", True
                 qs.append({"n": k, **got})
                 continue
+            if text and len(opts) == 1 and opts[0]["label"]:
+                # A question with one choice decides nothing: leave it out (the planner asked
+                # where it runs with this PC as the only machine).
+                return (f"Question {k} has only one option ({opts[0]['label']}), so there is "
+                        "nothing to choose: leave it out and ask the others."), True
             if not text or not 2 <= len(opts) <= 6 or not all(o["label"] for o in opts):
                 return (f"Question {k} needs its text and two to six options, each with a label, "
                         "your recommended one first."), True

@@ -1773,7 +1773,13 @@ def _starting(d: dict | None) -> dict | None:
 # Returns: True when process pid is `harness host` driving run_id (its command line says so).
 def _drives(pid: int, run_id: str) -> bool:
     try:
-        argv = Path(f"/proc/{int(pid)}/cmdline").read_bytes().split(b"\0")
+        if sys.platform == "darwin":
+            # No /proc on the Mac: its argv comes from KERN_PROCARGS2.
+            from harness.runtime import macos_process
+
+            argv = macos_process.args_environment(int(pid))[0]
+        else:
+            argv = Path(f"/proc/{int(pid)}/cmdline").read_bytes().split(b"\0")
     except (OSError, ValueError):
         return False
     return b"host" in argv and (run_id.encode() in argv

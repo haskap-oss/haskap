@@ -106,3 +106,21 @@ def test_an_approval_that_could_not_be_applied_is_not_called_a_rejection(tmp_pat
     assert got["stage"] == "not_applied"
     assert got["why"] == "git could not make the branch: denied"
     assert finish("the person chose reject")["stage"] == "rejected"
+
+
+# On the Mac (no /proc), a running run's process is still recognised as the one driving it, so
+# the run reads as running and offers Stop and Pause instead of reading as "starting" forever.
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS has no /proc")
+def test_the_process_driving_a_run_is_recognised_on_the_mac(tmp_path):
+    from harness.ui import host_runs
+
+    rid = "host-20261129-000000-abcdef"
+    wf = tmp_path / ".ui" / rid / "workflow.json"
+    proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "host", "run",
+                             str(wf)])
+    try:
+        assert host_runs._drives(proc.pid, rid)
+        assert not host_runs._drives(proc.pid, "host-20261129-000000-other0")
+    finally:
+        proc.kill()
+        proc.wait()
