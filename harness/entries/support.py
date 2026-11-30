@@ -269,6 +269,12 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local") -> s
         why = _mac_refusal(m)
         if why:
             return why
+        conns = getattr(m.models, "connections", None) or {}
+        if connection == "claude_sub" and conns.get("claude_sub") == "native":
+            from harness.subscription import native_claude
+
+            if native_claude.enabled():
+                return f"{m.name} {MAC_CLAUDE_PLAN}"
     if sys.platform == "win32":
         why = _windows_refusal(m)
         if why:
@@ -387,6 +393,13 @@ MAC_EXEC_CHECK = ("checks every command before it runs, which needs Linux seccom
                   "notification; macOS has no equivalent Haskap can use without root "
                   "(Endpoint Security needs Apple's entitlement and root, and a Seatbelt "
                   "policy cannot ask about each command)")
+# Why an entry that signs in to the Claude plan itself (models.connections claude_sub: native)
+# cannot run on the plan in the Mac app: the official Claude Code keeps that sign-in in the
+# Keychain (harness.subscription.native_claude), which Haskap neither reads nor opens to a
+# sandbox, so inside the jail it starts "Not logged in" and ends at once.
+MAC_CLAUDE_PLAN = ("signs in to the Claude plan itself, and on this Mac the plan's sign-in is in "
+                   "the Keychain, which Haskap's sandbox does not open: run it on an Anthropic "
+                   "API key, or use another agent (such as Codex on a ChatGPT plan) for this step")
 
 
 # Returns: Why catalog entries do not run on this Mac now ("" when they do): exactly the native

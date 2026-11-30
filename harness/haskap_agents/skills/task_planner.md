@@ -74,6 +74,13 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
      steps whose results it checks (none: the working copy). Haskap's own checks (the file
      is what it says, a reviewer from another model family, quotes in reports) always run;
      do not plan them;
+   - Haskap's checks run the project's tests on a code change, and a change with no tests to
+     run does not pass them. When a step changes code in a project with no test suite (or
+     one you cannot confirm has one), have that step add a small automated test with its
+     change and say so in its task and in `done_when`: for JavaScript, `*.test.mjs` files
+     that Node's built-in runner runs (`node --test`) or a package.json `test` script; for
+     Python, pytest tests; for Go or Rust, their own. A plain web page's logic can be tested
+     this way when its script exports or exposes it;
    - alternatives when there is a real choice, with the trade-off.
    Haskap builds the workflow that runs the steps in order (then Haskap's checks, then the
    person's decision) and shows it with the plan.

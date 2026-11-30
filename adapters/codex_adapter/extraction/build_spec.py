@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 from harness.extract import agentspec as spec
@@ -452,7 +453,8 @@ def build(entry) -> dict:
                                        "Step 3 - Apply custom excludes.")]}
     hook = {"event": "PreToolUse", "matcher": "^Bash$",
             "hooks": [{"type": "command", "timeout": 120,
-                       "command": f"/usr/bin/python3 -I {shared}/pretooluse_hook.py {shared}"}]}
+                       "command": f"/usr/bin/python3 -I {shlex.quote(f'{shared}/pretooluse_hook.py')} "
+                                  f"{shlex.quote(str(shared))}"}]}
 
     settings = {
         "model": {"type": "string", "default": "gpt-5.5", "set_by": "the workflow (-m)",

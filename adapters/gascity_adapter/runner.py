@@ -84,6 +84,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 from pathlib import Path
 
@@ -151,7 +152,7 @@ def hooks(source: Path, gc: Path, meter: Path) -> dict:
                                               "hooks": kept})
     own = [{"matcher": "", "hooks": [{
         "type": "command", "timeout": 30,
-        "command": f"/usr/bin/python3 -I {METER} {meter}"}]}]
+        "command": f"/usr/bin/python3 -I {shlex.quote(str(METER))} {shlex.quote(str(meter))}"}]}]
     for event in ("PostToolUse", "Stop"):
         out[event] = [*out.get(event, []), *own]
     return out

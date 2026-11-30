@@ -659,10 +659,14 @@ async function drawNotificationSettings(page){
   // 6. The desktop app: the tray.
   if (desk && typeof desk.setTray === 'function') {
     const app = setCard('The app', null, 'notif-app-card');
-    const tsw = setSwitch(!!s.tray, 'Keep running in the tray when the window is closed',
-      on => save({tray: on}, on ? 'Closing the window keeps Haskap running in the tray.' : 'Closing the window quits Haskap.'), 'notif-tray');
-    app.append(setRow('Keep running in the tray when the window is closed',
-      'Off: closing the window quits Haskap. On: closing it hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming. Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.', tsw));
+    // A Mac has a menu bar, not a tray, and no GNOME to warn about.
+    const mac = /Mac/.test(navigator.platform || navigator.userAgent || '');
+    const tray = mac ? 'menu bar' : 'tray';
+    const tsw = setSwitch(!!s.tray, `Keep running in the ${tray} when the window is closed`,
+      on => save({tray: on}, on ? `Closing the window keeps Haskap running in the ${tray}.` : 'Closing the window quits Haskap.'), 'notif-tray');
+    app.append(setRow(`Keep running in the ${tray} when the window is closed`,
+      mac ? 'Off: closing the window quits Haskap. On: closing it hides Haskap to an icon in the menu bar, with Open and Quit, so notifications keep coming.'
+        : 'Off: closing the window quits Haskap. On: closing it hides Haskap to an icon in the tray, with Open and Quit, so notifications keep coming. Plain GNOME shows no tray icons without the AppIndicator extension; without it, open Haskap again from the app launcher.', tsw));
     page.append(app);
   }
   page.append(said);

@@ -241,7 +241,24 @@ def problem(agent: Agent) -> str:
         return f"{agent.entry.manifest.name} has no entry point {agent.entry_point!r}"
     if protocol != RESPONSES and not trajectory_output(agent)[0]:
         return f"{agent.entry.manifest.name}'s {agent.entry_point} declares no trajectory output"
-    return ""
+    return mac_programs_refusal(agent)
+
+
+# Returns: Why ``agent`` cannot run in the Mac app ("" elsewhere, or when it can): an agent whose
+#   spec was extracted from, and checked against, the pinned Codex's own apply_patch and
+#   code-mode host needs those programs, and the Mac's verified Codex is another version,
+#   installed as its one executable. Said before a plan names it, not when its step starts.
+def mac_programs_refusal(agent: Agent) -> str:
+    from harness.entries import install
+    from harness.subscription import native_codex
+
+    declared = agent.meta.get("settings") or {}
+    if "apply_patch_program" not in declared or not native_codex.enabled():
+        return ""
+    return (f"this extracted agent applies patches and runs code mode with the pinned Codex "
+            f"{install.declared_version('codex')}'s own programs, which are not on this Mac "
+            f"(Haskap runs the verified native Codex {native_codex.VERSION} here, without "
+            f"them): use the entry's own entry point instead")
 
 
 # Returns: The settings of ``agent`` Haskap sets for every run, which a workflow may not:
@@ -443,20 +460,12 @@ class Runner:
     # Errors: ValueError when the pinned binary is not installed.
     def _responses(self, ctx, plan) -> dict:
         from adapters._shared import model_env
-        from harness.entries import install
         from harness.runtime import toolchains
-        from harness.subscription import native_codex
 
         declared = self.agent.meta.get("settings") or {}
-        if "apply_patch_program" in declared and native_codex.enabled():
-            # Its spec was extracted from, and checked against, the pinned Codex's own
-            # apply_patch and code-mode host; the Mac's verified Codex is another version,
-            # installed as its one executable.
-            pinned = install.declared_version("codex")
-            raise ValueError(
-                f"this extracted agent applies patches and runs code mode with the pinned Codex "
-                f"{pinned}'s own programs, which are not on this Mac (Haskap runs the verified "
-                f"native Codex {native_codex.VERSION} here, without them)")
+        why = mac_programs_refusal(self.agent)
+        if why:
+            raise ValueError(why)
         found = toolchains.codex() if "apply_patch_program" in declared else {}
         if found is None:
             raise ValueError("the pinned Codex is not installed")

@@ -1277,7 +1277,8 @@ def metered(host: str, bound: int) -> dict:
 
     hook = Path(__file__).resolve().parent / "injail" / "meter_hook.py"
     run = [{"type": "command", "timeout": 60,
-            "command": f"/usr/bin/python3 -I {hook} {meter_service.SOCKET_INSIDE}"}]
+            "command": f"/usr/bin/python3 -I {shlex.quote(str(hook))} "
+                       f"{shlex.quote(str(meter_service.SOCKET_INSIDE))}"}]
     return {"keep_sessions": True, "hooks": {
         "PostToolUse": [{"matcher": "*", "hooks": run}], "Stop": [{"hooks": run}],
         "SubagentStop": [{"hooks": run}], "SessionEnd": [{"hooks": run}]}}

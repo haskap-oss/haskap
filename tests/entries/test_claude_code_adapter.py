@@ -96,3 +96,22 @@ def test_the_broker_binds_the_sign_in_only_for_its_own_client(tmp_path, monkeypa
     else:
         with pytest.raises(broker.Refused, match="may not write"):
             b.command(req)
+
+
+# The Mac app lives at "/Applications/Haskap OSS.app": the meter hook's command line keeps a
+# folder with a space in it as one argument, so Claude Code's hooks find their script.
+def test_the_meter_hook_survives_a_folder_with_a_space(tmp_path):
+    import shlex
+
+    from adapters.claude_code_adapter import runner
+    from harness.entries import meter_service
+
+    shared = tmp_path / "Haskap OSS.app" / "injail"
+    hooks = runner._meter_hooks(shared)
+    for entries in hooks.values():
+        for e in entries:
+            for h in e["hooks"]:
+                argv = shlex.split(h["command"])
+                assert argv[:2] == ["/usr/bin/python3", "-I"]
+                assert argv[2] == str(shared / runner.METER_HOOK)
+                assert argv[3] == str(meter_service.SOCKET_INSIDE)

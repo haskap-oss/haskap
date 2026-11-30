@@ -80,6 +80,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 from pathlib import Path
 
 from adapters._shared import model_env, skills
@@ -210,7 +211,7 @@ class _Runner:
                 raise ValueError("Claude Code is not signed in with a Claude account (run its "
                                  "own sign-in from Settings, Model providers)")
         shared = HERE.parent / "_shared" / "injail"
-        hook = f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared}"
+        hook = f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} {shlex.quote(str(shared))}"
         settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
             {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT}]}],
             **_meter_hooks(shared)},
@@ -424,7 +425,8 @@ def _meter_hooks(shared: Path) -> dict:
     from harness.entries import meter_service
 
     run = [{"type": "command", "timeout": HOOK_TIMEOUT, "command":
-            f"/usr/bin/python3 -I {shared / METER_HOOK} {meter_service.SOCKET_INSIDE}"}]
+            f"/usr/bin/python3 -I {shlex.quote(str(shared / METER_HOOK))} "
+            f"{shlex.quote(str(meter_service.SOCKET_INSIDE))}"}]
     return {"PostToolUse": [{"matcher": "*", "hooks": run}],
             "PostToolUseFailure": [{"matcher": "*", "hooks": run}],
             "Stop": [{"hooks": run}], "SubagentStop": [{"hooks": run}],

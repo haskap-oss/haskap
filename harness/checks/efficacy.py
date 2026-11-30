@@ -66,13 +66,13 @@ _TEST_PATTERNS = (
     re.compile(r"(^|/)test_[^/]+$"),
     re.compile(r"_test\.[a-z]+$"),
     re.compile(r"(^|/)conftest\.py$"),
-    re.compile(r"\.spec\.[jt]sx?$"),
-    re.compile(r"\.test\.[jt]sx?$"),
+    re.compile(r"\.spec\.[cm]?[jt]sx?$"),
+    re.compile(r"\.test\.[cm]?[jt]sx?$"),
 )
 
 
 # Returns: True when a path looks like a test (tests/ folder, test_*, *_test.*, conftest.py,
-#   *.spec.* or *.test.* for JS/TS). Deliberately broad: misclassifying a test as source only
+#   *.spec.* or *.test.* for JS/TS, .mjs/.cjs/.mts/.cts included). Deliberately broad: misclassifying a test as source only
 #   makes the check stricter.
 def is_test_file(path: str) -> bool:
     p = path.replace("\\", "/")
@@ -393,9 +393,10 @@ def _write_base(worktree: Path, paths: list[str], base_ref: str,
 
 
 # The version of the rule check decides by. Raise it whenever check can decide differently for
-# the same candidate and inputs (a documentation task's outcome was added at 2), so that a
+# the same candidate and inputs (a documentation task's outcome was added at 2; ES module
+# tests, *.test.mjs, were counted as tests at 3), so that a
 # resumed run does not take up a result another rule decided (rule_of).
-RULE_VERSION = 2
+RULE_VERSION = 3
 
 
 # Returns: The key of the rule and the inputs an efficacy result was decided with: RULE_VERSION,

@@ -39,6 +39,8 @@
 #   PATH, for a pack with pack.clients ["codex"]); ``placeholder_auth`` by the broker for the
 #   read-only placeholder home it names as CODEX_HOME. Standard library only.
 
+from __future__ import annotations
+
 import base64
 import json
 import os

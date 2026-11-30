@@ -185,15 +185,16 @@ def test_a_timeout_is_not_a_verification(repo):
     assert "timed out" in result.reason
 
 
-# is_test_file recognises test files by path across languages and does not match lookalikes
-# such as contest.py.
+# is_test_file recognises test files by path across languages (ES and CommonJS module tests,
+# *.test.mjs and *.spec.cjs, included) and does not match lookalikes such as contest.py.
 @pytest.mark.parametrize(
     "path,expected",
     [
         ("tests/test_a.py", True), ("src/test_helper.py", True),
         ("pkg/foo_test.go", True), ("conftest.py", True),
         ("web/Button.spec.tsx", True), ("src/app.py", False),
-        ("src/contest.py", False),
+        ("src/contest.py", False), ("breakout.test.mjs", True),
+        ("lib/a.spec.cjs", True), ("src/b.test.mts", True), ("src/game.mjs", False),
     ],
 )
 def test_test_file_classification(path, expected):

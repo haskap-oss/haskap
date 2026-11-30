@@ -234,6 +234,17 @@ def _last_decision(folder: Path) -> str:
     return {"accept": "approve"}.get(out, out)
 
 
+# Returns: Why an approval could not be applied (harness.host.graph records it as a reject with
+#   "<who> chose approve, but the change was not applied: <why>"), or "" when the last
+#   decision was not an approval that failed so.
+def _approval_not_applied(folder: Path) -> str:
+    rows = [r for r in _audit(folder) if r.get("event") == "host_step"
+            and r.get("node_type") == "person"]
+    detail = str((rows[-1] if rows else {}).get("detail") or "")
+    mark = ", but the change was not applied: "
+    return detail.split(mark, 1)[1].strip() if mark in detail else ""
+
+
 # ------------------------------------------------------------------ the Done sentence
 
 _SUMMARY: dict[str, tuple[str, dict]] = {}
@@ -369,7 +380,8 @@ def _pr_part(pr: dict, watch: dict) -> dict:
 
 # Returns: The finish card of run ``rid`` (view ``v``), or None while the run is not at its
 #   end: {"stage": done | approving | opening | not_opened | open | draft | review | ready |
-#   failed | changes | conflict | fixing | merged | closed | kept | rejected, "title", and
+#   failed | changes | conflict | fixing | merged | closed | kept | rejected | not_applied,
+#   "title", and
 #   by stage the Done facts (summary), "pr" (_pr_part), "why", "branch", "fix_run",
 #   "open_pr" (Approve opens a pull request)}.
 def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
@@ -382,6 +394,9 @@ def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
         return {"stage": "done", **base, **summary(folder, v)}
     last = _last_decision(folder)
     if v.get("state") == "ended" and last == "reject":
+        why = _approval_not_applied(folder)
+        if why:
+            return {"stage": "not_applied", "why": why, **base}
         return {"stage": "rejected", **base}
     if not v.get("applied"):
         if intent.get("approved_at") and (v.get("busy") or v.get("state") == "running"):
