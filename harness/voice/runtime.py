@@ -45,6 +45,26 @@ MODEL = "model"
 CHECK = "check"
 OWNER_FILE = "voice-model.json"
 INSTALL_HINT = "./setup.sh install voice"
+# What a person of the no-VM Mac app is told instead: it has no ./setup.sh; its Tools
+# (harness.runtime.app_install) install voice input.
+MAC_APP_NOTE = "install it with Voice input's Install button in Settings > System > Tools"
+
+
+# Returns: How to install voice input here, said in a sentence after what is missing: the
+#   command on a checkout, and on the no-VM Mac app (harness.desktop_host) its Tools.
+def how_to_install(what: str = "") -> str:
+    if _mac_app():
+        return MAC_APP_NOTE[:1].upper() + MAC_APP_NOTE[1:] + "."
+    return f"Run {INSTALL_HINT}" + (f" {what}" if what else "") + "."
+
+
+# Returns: Whether this backend runs behind the no-VM Mac app (harness.desktop_host).
+def _mac_app() -> bool:
+    from harness import desktop_host
+
+    return desktop_host.kind() == desktop_host.NATIVE_MACOS
+
+
 # The parts a Whisper model in sherpa-onnx's format has.
 PARTS = ("encoder", "decoder", "tokens")
 # The parts of each kind of model the engine loads: Whisper, and NVIDIA's NeMo transducers
@@ -326,10 +346,12 @@ def preflight() -> dict:
                     "fix": "", "home": "", "model": "", "engine": ""}
         size = _bytes(decl.get("model") or {}) or 0
         return {"state": "not_installed",
-                "detail": f"Voice input is not installed. Run {INSTALL_HINT} to install the "
-                          f"speech engine and model (about {(ENGINE_BYTES + size) // 1_000_000} "
-                          "MB, nothing is sent anywhere when you talk).",
-                "fix": INSTALL_HINT, "home": str(home_dir(decl)), "model": "", "engine": ""}
+                "detail": "Voice input is not installed. " + how_to_install(
+                    f"to install the speech engine and model (about "
+                    f"{(ENGINE_BYTES + size) // 1_000_000} MB, nothing is sent anywhere when "
+                    "you talk)"),
+                "fix": "" if _mac_app() else INSTALL_HINT, "home": str(home_dir(decl)),
+                "model": "", "engine": ""}
     engine = decl.get("engine") or {}
     return {"state": "ready", "detail": "Voice input: ready.", "fix": "", "home": str(rt.home),
             "model": rt.model.name, "engine": f"{engine.get('name', '')} "

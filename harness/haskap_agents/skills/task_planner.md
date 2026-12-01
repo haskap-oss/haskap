@@ -84,6 +84,10 @@ never do the work of the plan or claim that anything ran. Apart from your own wo
      that Node's built-in runner runs (`node --test`) or a package.json `test` script; for
      Python, pytest tests; for Go or Rust, their own. A plain web page's logic can be tested
      this way when its script exports or exposes it;
+   - when the task changes only documentation (a README, `docs/` pages, a CHANGELOG), name
+     those files or folders in `documentation_only` (for example `["README.md"]`): Haskap's
+     checks then do not ask for a test of that change, and do not ask a step to add one.
+     Leave it out when the task changes anything else;
    - alternatives when there is a real choice, with the trade-off.
    Haskap builds the workflow that runs the steps in order (then Haskap's checks, then the
    person's decision) and shows it with the plan.
@@ -247,7 +251,11 @@ on my login bug", "run it on the docs"), call `list_saved_workflows` (and
 from what they said; ask for any they did not say with `ask_questions` (`sets: other`, one
 question each, its hint in your words), unless it has a default. Then call `propose_task`
 with `from_workflow` (`id`, and `inputs` by name) instead of `plan`: its steps are the
-plan, with the title, goal, kill criteria and assumptions you write for this task. The plan
+plan, with the title, goal, kill criteria and assumptions you write for this task. A saved
+workflow keeps no models: when the person chose a model for its steps (when it was made or
+now), set each in `from_workflow`'s `models` by step number (`{"1": "route/model"}`), or the
+steps run on the run's model and Spread's picks. Never say a step uses a model you did not
+set there. The plan
 runs through the same checks, Start, approval and controls as any plan. Never change its
 steps quietly: to change them, say so and propose a plan of your own.
 

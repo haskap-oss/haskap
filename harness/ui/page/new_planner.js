@@ -399,7 +399,9 @@ function npMessage(m){
     n.append(el('span', null, m.text || '')); return n; }
   const d = el('div', 'np-msg'); d.dataset.who = m.who;
   // A guest speaks by its name, as anyone in the conversation does: no tag, no verdict badge.
-  const who = {person: 'You', planner: 'Haskap', guest: m.name || '', card: m.name || '', haskap: 'Haskap'}[m.who] || m.who;
+  // A guest's verdict card names its guest on the card (card.name), not on the message.
+  const who = {person: 'You', planner: 'Haskap', guest: m.name || '', card: m.name || (m.card || {}).name || '',
+    haskap: 'Haskap'}[m.who] || m.who;
   // Its round mark beside the words (drawn by the CSS): Haskap's logo for Haskap, a guest's
   // first letter.
   if (m.who === 'planner') { d.dataset.mark = ''; d.dataset.logo = ''; }

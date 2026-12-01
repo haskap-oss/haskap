@@ -248,6 +248,10 @@ class CheckNode(_Strict):
     reviewers: list[StrictStr] = Field(default_factory=list)
     # What would make the result a failure, given to its reviewer with the task.
     kill_criteria: list[StrictStr] = Field(default_factory=list)
+    # The documentation files or folders the task is limited to, when it changes nothing else
+    # (the plan's documentation_only): a change of only those needs no test of its own
+    # (harness.checks.efficacy.documentation_task); one that touches source still does.
+    documentation: list[StrictStr] = Field(default_factory=list)
     measure: Measure | None = None
 
 

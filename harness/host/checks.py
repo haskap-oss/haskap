@@ -289,8 +289,13 @@ def run_checks(run, node, visit: int, results: dict,
     builder = next(iter(by.values()), run.model)
     if command:
         suite = testing.run_tests(command=command, cwd=tree, timeout=TEST_TIMEOUT)
+        # A task limited to documentation (the check's documentation, from the plan) whose
+        # change is only documentation has no source change for a test to catch.
+        docs = eff_mod.documentation_task(
+            SimpleNamespace(expected_files=tuple(getattr(node, "documentation", ()) or ())))
         eff = eff_mod.check(worktree=tree, base_ref=cand["base"], files=diff.files,
-                            test_command=command, timeout=TEST_TIMEOUT, git_dir=frozen)
+                            test_command=command, timeout=TEST_TIMEOUT, git_dir=frozen,
+                            documentation=docs)
     else:
         why = ("no test command was given (the check's tests, or the run's --test-command), "
                "so the change's tests were not run")

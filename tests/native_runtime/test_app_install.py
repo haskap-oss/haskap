@@ -252,6 +252,32 @@ class NativeComponents(_Env):
             self.assertEqual(install.install_component("writing"), (True, "w"))
         self.assertEqual(calls, ["node", "writing"])
 
+    def test_voice_installs_from_the_page_and_brings_its_pinned_uv_on_a_mac(self):
+        from harness.voice import install as voice_install
+        from harness.voice import runtime as voice_runtime
+
+        self.assertIn("voice", app_install.APP_COMPONENTS)
+        self.assertEqual(app_install.command("voice")[-1], "voice")
+        got = []
+
+        def uv_installed():
+            got.append("uv")
+            return "uv installed"
+
+        # uv is missing until install_uv runs; the engine step is where the test stops.
+        with patch.object(sys, "platform", "darwin"), \
+                patch.object(voice_runtime, "find", return_value=None), \
+                patch.object(voice_runtime, "cannot_run", return_value=""), \
+                patch.object(toolchain_install, "install_uv", side_effect=uv_installed), \
+                patch("harness.runtime.toolchains.uv",
+                      side_effect=lambda: Path("/uv") if got else None), \
+                patch.object(voice_install, "_engine",
+                             side_effect=toolchain_install.InstallError("stop here")):
+            with self.assertRaises(toolchain_install.InstallError) as stopped:
+                voice_install.install_voice()
+        self.assertEqual(str(stopped.exception), "stop here")
+        self.assertEqual(got, ["uv"])
+
     def test_platform_text_names_the_exact_versions(self):
         from harness.ui import platform_text
 

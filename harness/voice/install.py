@@ -195,6 +195,12 @@ def install_voice(progress=None) -> str:
     if why:
         raise CannotRun(f"Voice input is not installed: {why}")
     uv = toolchains.uv()
+    if uv is None and sys.platform == "darwin":
+        # The Mac app has no ./setup.sh to install uv: the pinned one, checked by its sha256.
+        from harness.runtime.toolchain_install import install_uv
+
+        print(f"    voice input: {install_uv()}", flush=True)
+        uv = toolchains.uv()
     if uv is None:
         raise InstallError("refused: uv is not installed; run ./setup.sh first")
     dest = runtime.home_dir(decl)
