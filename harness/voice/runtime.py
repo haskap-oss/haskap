@@ -45,13 +45,13 @@ MODEL = "model"
 CHECK = "check"
 OWNER_FILE = "voice-model.json"
 INSTALL_HINT = "./setup.sh install voice"
-# What a person of the no-VM Mac app is told instead: it has no ./setup.sh, and its Tools
-# (harness.runtime.app_install) do not install voice input yet.
-MAC_APP_NOTE = "the Mac app cannot install it yet"
+# What a person of the no-VM Mac app is told instead: it has no ./setup.sh; its Tools
+# (harness.runtime.app_install) install voice input.
+MAC_APP_NOTE = "install it with Voice input's Install button in Settings > System > Tools"
 
 
 # Returns: How to install voice input here, said in a sentence after what is missing: the
-#   command on a checkout, and on the no-VM Mac app (harness.desktop_host) that it cannot yet.
+#   command on a checkout, and on the no-VM Mac app (harness.desktop_host) its Tools.
 def how_to_install(what: str = "") -> str:
     if _mac_app():
         return MAC_APP_NOTE[:1].upper() + MAC_APP_NOTE[1:] + "."
