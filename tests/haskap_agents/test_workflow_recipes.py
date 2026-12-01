@@ -249,3 +249,49 @@ def test_a_saved_workflow_of_its_own_runs_as_the_plans_own_workflow(tmp_path):
     assert nodes["check"]["kill_criteria"] == USE["kill_criteria"]
     assert planner.checked(v["workflow"])[2] == []
     assert [s["entry"] for s in v["plan"]] == ["superpowers", "gitleaks"]
+
+
+# A saved workflow keeps no models: the ones the person chose are given by step number in
+# from_workflow's models, set on the plan's steps and checked as a plan step's model is; a step
+# it does not have is refused.
+def test_a_saved_workflow_used_on_a_task_takes_the_models_chosen_for_its_steps(tmp_path):
+    rec = saved_workflows.save(OWN, name="Scan until clean", description="Loops until clean.",
+                               steps=workflow_recipes.steps_of(OWN), shape="own",
+                               inputs=[{"name": "What to fix", "hint": "the bug"}])
+    fw = {"id": rec["id"], "inputs": {"What to fix": "the login bug"}}
+    a, use, problems = workflow_recipes.taking(
+        {**USE, "from_workflow": {**fw, "models": {"2": "chatgpt/gpt-6-luna"}}})
+    assert problems == [] and use is not None
+    assert "model" not in a["plan"][0] and a["plan"][1]["model"] == "chatgpt/gpt-6-luna"
+    assert "steps 1 to 2" in workflow_recipes.taking(
+        {**USE, "from_workflow": {**fw, "models": {"3": "chatgpt/gpt-6-luna"}}})[2][0]
+    op, made = opener([[("call", "propose_task", {**USE, "from_workflow": {
+        **fw, "models": {"1": "nowhere/no-such-model"}}}), ("text", "ok")]])
+    planner.start("Use Scan until clean on my login bug", CLAUDE, root=tmp_path, opener=op)
+    refused, why = _error(made[0].results[0])
+    assert refused and "nowhere/no-such-model" in why, why
+
+
+# A task limited to documentation names its files in documentation_only: Haskap's checks of a
+# plan's own workflow and of a saved workflow's are told, and anything else there is refused.
+def test_a_documentation_task_tells_haskaps_checks(tmp_path):
+    rec = saved_workflows.save(OWN, name="Scan until clean", description="Loops until clean.",
+                               steps=workflow_recipes.steps_of(OWN), shape="own",
+                               inputs=[{"name": "What to fix", "hint": "the bug"}])
+    docs = {**USE, "documentation_only": ["README.md"]}
+    own = {**docs, "from_workflow": {"id": rec["id"], "inputs": {"What to fix": "the README"}}}
+    op, made = opener([[("call", "propose_task", {**USE, "plan": STEPS,
+                                                  "documentation_only": ["app.py"]}),
+                        ("call", "propose_task", {**docs, "plan": STEPS}), ("text", "ok")]])
+    v = planner.start("Add a usage section to the README", CLAUDE, root=tmp_path, opener=op)
+    refused, why = _error(made[0].results[0])
+    assert refused and "documentation_only" in why, why
+    assert not _error(made[0].results[1])[0], _said(made[0].results[1])
+    check = next(n for n in v["workflow"]["nodes"] if n["type"] == "check")
+    assert check["documentation"] == ["README.md"]
+    assert v["task"]["documentation_only"] == ["README.md"]
+    op2, made2 = opener([[("call", "propose_task", own), ("text", "ok")]])
+    u = planner.start("Use Scan until clean on my README", CLAUDE, root=tmp_path, opener=op2)
+    assert not _error(made2[0].results[0])[0], _said(made2[0].results[0])
+    assert {n["id"]: n for n in u["workflow"]["nodes"]}["check"]["documentation"] == ["README.md"]
+    assert planner.checked(u["workflow"])[2] == []

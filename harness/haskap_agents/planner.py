@@ -164,7 +164,9 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
     kill = "; ".join(task.get("kill_criteria") or [])
     nodes += [{"id": "check", "type": "check", "label": "Haskap's checks", "of": made,
                "kinds": ["files"] if code else [],
-               "kill_criteria": [str(k) for k in task.get("kill_criteria") or []]},
+               "kill_criteria": [str(k) for k in task.get("kill_criteria") or []],
+               **({"documentation": [str(f) for f in task["documentation_only"]]}
+                  if task.get("documentation_only") else {})},
               {"id": "approve", "type": "person", "label": "Your decision", "of": every,
                "question": ("Is this what you asked for?"
                             + (f" Stop if: {kill}." if kill else ""))},
@@ -295,6 +297,17 @@ def step_machines(raw, steps: list[dict]) -> list[str]:
         else:
             s["machine"], s["machine_label"] = str(machine["id"]), got.label
     return problems
+
+
+# Returns: Whether ``paths`` (a plan's documentation_only) name only documentation and tests,
+#   at least one of them documentation: the rule Haskap's checks read it by
+#   (harness.checks.efficacy.documentation_task).
+def _documentation_only(paths: list[str]) -> bool:
+    from types import SimpleNamespace
+
+    from harness.checks import efficacy
+
+    return bool(efficacy.documentation_task(SimpleNamespace(expected_files=tuple(paths))))
 
 
 # Puts on each checked step of ``steps`` the model its raw step pins ("model": route/model), so
@@ -808,6 +821,11 @@ class Planner(Conversation):
         kill = _strings(a.get("kill_criteria"))
         if not kill:
             problems.append("give at least one kill criterion: a result that means stop")
+        docs_only = _strings(a.get("documentation_only"))
+        if docs_only and not _documentation_only(docs_only):
+            problems.append("documentation_only names only documentation files or folders "
+                            "(such as README.md or docs/), at least one of them a document; "
+                            "leave it out when the task changes anything else")
         kind = self.connection_kind()
         steps, why = catalog_view.check_plan(a.get("plan"), kind)
         problems += why
@@ -835,7 +853,8 @@ class Planner(Conversation):
         # The workflow that runs the plan, built and checked now, shown with the plan.
         inputs = use["values"] if use else []
         brief = {"title": title, "goal": goal, "done_when": _strings(a.get("done_when")),
-                 "kill_criteria": kill, "inputs": inputs}
+                 "kill_criteria": kill, "inputs": inputs,
+                 **({"documentation_only": docs_only} if docs_only else {})}
         try:
             wf, sha, why = checked(plan_to_workflow(brief, steps))
         except AgentError as exc:
@@ -858,6 +877,7 @@ class Planner(Conversation):
                 "request": self.doc.get("request", ""),
                 "done_when": _strings(a.get("done_when")),
                 "kill_criteria": kill, **({"inputs": inputs} if inputs else {}),
+                **({"documentation_only": docs_only} if docs_only else {}),
                 "assumptions": [{"n": n, "text": t}
                                 for n, t in enumerate(_strings(a.get("assumptions")), 1)],
                 "questions": [{"question": q["question"], "answer": q.get("answer")}

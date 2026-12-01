@@ -422,8 +422,23 @@ def taking(a: dict) -> tuple[dict, dict | None, list[str]]:
             "and the person has not said it: ask them with ask_questions (sets: other, one "
             "question each, its hint in your words), then call propose_task again with their "
             "answers in from_workflow's inputs"]
-    plan = rec["steps"] or steps_of(rec["workflow"])
-    return {**a, "plan": copy.deepcopy(plan)}, {"rec": rec, "values": values}, []
+    plan = copy.deepcopy(rec["steps"] or steps_of(rec["workflow"]))
+    # The models the person chose for its steps this time (a saved workflow keeps none): each
+    # set on its step as a plan step's model, checked by planner.step_models as one.
+    models = fw.get("models") if fw.get("models") is not None else {}
+    if not isinstance(models, dict):
+        return a, None, ["from_workflow's models is an object of {step number: route/model}"]
+    for k, ref in models.items():
+        n = int(k) if str(k).strip().isdigit() else 0
+        if not 1 <= n <= len(plan) or not isinstance(plan[n - 1], dict):
+            return a, None, [(f"from_workflow's models names step {k}, but {rec['name']} has "
+                              f"steps 1 to {len(plan)}")]
+        ref = str(ref or "").strip()
+        if ref:
+            plan[n - 1]["model"] = ref
+            for key in ("spread", "model_why", "stays", "spread_off"):
+                plan[n - 1].pop(key, None)
+    return {**a, "plan": plan}, {"rec": rec, "values": values}, []
 
 
 # Returns: Why each step of saved workflow ``rec`` (every's shape) done by one of the person's
@@ -475,6 +490,10 @@ def for_run(use: dict, task: dict, steps: list[dict]) -> tuple[dict | None, str,
                          + (f"\n\nA finished result shows: {done}" if done else "")).strip()
         elif n.get("type") == "check":
             n["kill_criteria"] = kill
+            # Whether this time's task is documentation only is the task's, never the recipe's.
+            n.pop("documentation", None)
+            if task.get("documentation_only"):
+                n["documentation"] = [str(f) for f in task["documentation_only"]]
     data, sha, problems = planner.checked(wf)
     if data is None:
         return None, "", problems

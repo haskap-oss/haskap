@@ -280,6 +280,11 @@ TASK_SCHEMA = _obj({
     "kill_criteria": {**_STRS, "minItems": 1,
                       "description": "Results that mean stop, not ship"},
     "assumptions": {**_STRS, "description": "What you assumed instead of asking"},
+    "documentation_only": {**_STRS, "description": (
+        "Only when the task changes documentation and nothing else (a README, docs/ pages, a "
+        "CHANGELOG): those files or folders, such as [\"README.md\"]. Haskap's checks then "
+        "do not ask for a test of the change; a change that also touches source still needs "
+        "one")},
     "max_usd": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000,
                 "description": "The spending limit in US dollars the person stated in their "
                 "own words (\"$1 limit\": 1), when no answer to a spending-limit question "
@@ -294,7 +299,13 @@ TASK_SCHEMA = _obj({
         "id": {**_STR, "description": "The saved workflow's id (list_saved_workflows)"},
         "inputs": {"type": "object", "additionalProperties": {"type": "string"},
                    "description": "Each input it asks for, by its name, filled from what the "
-                   "person said; one with a default may be left out"}}, ["id"]) | {
+                   "person said; one with a default may be left out"},
+        "models": {"type": "object", "additionalProperties": {"type": "string"},
+                   "description": "A model for a step of the saved workflow, by its step "
+                   "number (\"1\", \"2\", ...): the connection and model it runs on "
+                   "(route/model, one of the connected models), as a plan step's model. A saved "
+                   "workflow keeps no models, so set each one the person chose for it"}},
+        ["id"]) | {
         "description": "Use one of the person's saved workflows as the plan: its steps are the "
                        "plan (leave plan out), its inputs filled; a missing input is asked with "
                        "ask_questions first"}},

@@ -130,6 +130,27 @@ def test_a_failed_check_fails_the_check_with_why(tmp_path, monkeypatch, change, 
     assert res["outcome"] == "failed" and why in res["detail"], res["detail"]
 
 
+# A task the plan limits to documentation (its check's documentation) whose change is only
+# that passes without a test of its own; the same change without it, or a change to source
+# under it, still needs one.
+@pytest.mark.parametrize("documentation, change, passes", [
+    (["README.md"], {"README.md": "# greet\n\n## Usage\n\nCall greet().\n"}, True),
+    ([], {"README.md": "# greet\n\n## Usage\n\nCall greet().\n"}, False),
+    (["README.md"], {"README.md": "# greet\n", "app.py": FIXED}, False),
+])
+def test_a_documentation_task_needs_no_test_of_its_own(tmp_path, monkeypatch, documentation,
+                                                       change, passes):
+    w = World(tmp_path, monkeypatch, git=True)
+    w.script = {"claude-code": lambda n: act(workspace=change)}
+    settings = {**SETTINGS, "fail_to_pass": ()}
+    check = {"documentation": documentation} if documentation else {}
+    w.host(_wf(check=check), **settings).start()
+    res = w.host(_wf(check=check), **settings).results()["check"]
+    assert (res["outcome"] == "passed") is passes, res["detail"]
+    if not passes:
+        assert "efficacy" in res["detail"], res["detail"]
+
+
 def test_with_no_reviewer_named_a_connected_plan_of_another_family_reviews_it(
         tmp_path, monkeypatch):
     from harness.checks import review as result_review

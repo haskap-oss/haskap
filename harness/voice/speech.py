@@ -252,8 +252,8 @@ def state() -> dict:
                 "total": total, **st}
     if runtime.find() is None:
         return {"state": "no_engine", "done": 0, "total": total,
-                "detail": "Voice input is not installed, and calls need it. Run "
-                          f"{runtime.INSTALL_HINT} first."}
+                "detail": "Voice input is not installed, and calls need it. "
+                          + runtime.how_to_install("first")}
     return {"state": "not_installed", "done": 0, "total": total,
             "detail": f"The voices are not installed yet (about {total // (1 << 20)} MB, "
                       "installed the first time you start a call)."}
