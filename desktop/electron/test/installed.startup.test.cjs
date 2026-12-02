@@ -2,7 +2,7 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const {verify,inspect}=require('../verify_startup.cjs');
 const ready=()=>({origin:'haskap://startup',title:'Haskap OSS',start:'Start Haskap OSS',disabled:false,
-  buttonColor:'rgb(77, 103, 151)',brand:'Haskap',subtitleAbsent:true,
+  buttonFill:'linear-gradient(rgb(94, 99, 174), color(srgb 0.327216 0.33302 0.601255))',brand:'Haskap',subtitleAbsent:true,
   logo:true,fonts:true,requirementsCollapsed:true,emptyLogs:true,nodeExposed:false,overflow:false});
 test('installed startup evidence requires decoded assets, controls and isolated renderer',()=>{
   assert.deepEqual(verify(ready()),ready());

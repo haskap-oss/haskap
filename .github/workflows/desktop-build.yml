@@ -65,6 +65,21 @@ jobs:
           node-version: '26'
           cache: npm
           cache-dependency-path: desktop/electron/package-lock.json
+      # The desktop icons and the startup logo are drawn from harness/ui/assets/haskap-oss.svg
+      # by the checkout's .venv (build.cjs brandPython), which ./setup.sh makes. The tests and
+      # the package need only its logo renderer: make .venv with resvg-py and Pillow, the
+      # hash-pinned wheels in the project lock.
+      - name: Make .venv with the logo renderer
+        shell: bash
+        run: |
+          python -m venv .venv
+          for name in resvg-py pillow; do
+            awk -v start="^$name==" '$0 ~ start {p=1} p {print} p && !/\\$/ {exit}' requirements.lock
+          done > "$RUNNER_TEMP/brand-packages.txt"
+          test "$(grep -c '==' "$RUNNER_TEMP/brand-packages.txt")" -eq 2
+          if [ -x .venv/Scripts/python.exe ]; then venv=.venv/Scripts/python.exe; else venv=.venv/bin/python; fi
+          "$venv" -m pip install --require-hashes --only-binary :all: -r "$RUNNER_TEMP/brand-packages.txt"
+          "$venv" -I -c 'import resvg_py, PIL'
       - run: npm ci
         working-directory: desktop/electron
       - run: npm test
