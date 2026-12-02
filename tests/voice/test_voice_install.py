@@ -277,3 +277,28 @@ def test_the_installed_folder_is_the_pinned_one():
 @installed
 def test_installing_again_changes_nothing():
     assert install.install_voice().startswith("Voice input is installed at")
+
+
+# Behind a desktop app the person has no shell to run ./setup.sh in: the Linux app (whose
+# installer puts voice input in with every size) says its own step, with no command to copy, as
+# the Mac app names its Tools; a checkout keeps the command.
+@pytest.mark.parametrize(("env", "platform", "says", "fix"), [
+    ({}, "linux", "./setup.sh install voice", runtime.INSTALL_HINT),
+    ({"HASKAP_LINUX_DESKTOP": "1"}, "linux", "Start / reconnect", ""),
+    ({"HASKAP_NATIVE_DESKTOP": "1"}, "darwin", "Settings > System > Tools", ""),
+])
+def test_not_installed_says_how_to_install_where_it_runs(monkeypatch, env, platform, says, fix):
+    for name in ("HASKAP_LINUX_DESKTOP", "HASKAP_NATIVE_DESKTOP", "HASKAP_DESKTOP_CONTAINER"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr("harness.desktop_host.sys.platform", platform)
+    monkeypatch.setattr(runtime, "find", lambda: None)
+    monkeypatch.setattr(runtime, "cannot_run", lambda: "")
+    pre = runtime.preflight()
+    assert pre["state"] == "not_installed" and says in pre["detail"] and pre["fix"] == fix
+    assert says in runtime.install_clause()
+    if fix == "":
+        assert "setup.sh" not in pre["detail"] + runtime.install_clause()
+    with pytest.raises(InstallError, match=re.escape(runtime.install_clause())):
+        choices.install_choice(next(c for c in choices.catalogue() if not c.default).id)

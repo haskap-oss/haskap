@@ -289,7 +289,7 @@ def install(progress=None) -> str:
         return f"The voices are installed at {home_dir(decl)}"
     rt = runtime.find()
     if rt is None:
-        raise InstallError(f"refused: voice input is not installed; run {runtime.INSTALL_HINT}")
+        raise InstallError(f"refused: voice input is not installed; {runtime.install_clause()}")
     dest = home_dir(decl)
     dest.parent.mkdir(parents=True, exist_ok=True)
     done = 0

@@ -261,11 +261,11 @@ def install_choice(cid: str, progress=None) -> str:
         raise ChoiceError(f"{cid!r} is not one of the speech models Haskap offers.")
     if c.default:
         raise ChoiceError(f"{c.name} is installed with voice input itself "
-                          f"({runtime.INSTALL_HINT}).")
+                          f"({runtime.install_clause()}).")
     rt = runtime.find()
     if rt is None:
-        raise InstallError("refused: voice input itself is not installed; run "
-                           f"{runtime.INSTALL_HINT} first")
+        raise InstallError("refused: voice input itself is not installed; "
+                           f"{runtime.install_clause()} first")
     if installed(c):
         return f"{c.name} is installed at {home_dir(c)}"
     dest = home_dir(c)
@@ -576,8 +576,8 @@ def readiness() -> dict:
             return {"state": "ready", "model": cur.name, "detail": "Voice: ready.", "settings": ""}
         if cur.default:
             return {"state": "none", "model": cur.name, "settings": SETTINGS_ADDRESS,
-                    "detail": f"{cur.name} cannot be used: {st.get('error')}. Run "
-                              f"{runtime.INSTALL_HINT} again."}
+                    "detail": f"{cur.name} cannot be used: {st.get('error')}. "
+                              + runtime.how_to_install("again")}
         mark_failed(cur.id, f"{cur.name} is not the pinned model: {st.get('error')}")
     return {"state": "none", "model": "", "detail": NONE_WORDS, "settings": SETTINGS_ADDRESS}
 
