@@ -272,11 +272,37 @@ class NativeComponents(_Env):
                 patch("harness.runtime.toolchains.uv",
                       side_effect=lambda: Path("/uv") if got else None), \
                 patch.object(voice_install, "_engine",
-                             side_effect=toolchain_install.InstallError("stop here")):
-            with self.assertRaises(toolchain_install.InstallError) as stopped:
-                voice_install.install_voice()
+                             side_effect=toolchain_install.InstallError("stop here")), \
+                self.assertRaises(toolchain_install.InstallError) as stopped:
+            voice_install.install_voice()
         self.assertEqual(str(stopped.exception), "stop here")
         self.assertEqual(got, ["uv"])
+
+    def test_a_download_says_its_progress_and_the_job_keeps_the_latest(self):
+        import urllib.request
+
+        body = b"x" * 3000
+        out = io.StringIO()
+        real = urllib.request.urlopen
+        resp = _Response(body)
+        resp.headers = {"Content-Length": str(len(body))}
+        try:
+            with patch.object(urllib.request, "urlopen", return_value=resp), \
+                    patch.object(app_install, "PROGRESS_EVERY", 0):
+                app_install._watch_downloads(out)
+                with urllib.request.urlopen("https://example.test/files/model%20a.onnx") as r:
+                    got = b"".join(iter(lambda: r.read(1000), b""))
+        finally:
+            urllib.request.urlopen = real
+        self.assertEqual(got, body)
+        lines = [json.loads(x[len(app_install._PROGRESS):]) for x in out.getvalue().splitlines()]
+        self.assertEqual(lines[0], {"name": "model a.onnx", "done": 1000, "total": 3000, "all": 1000})
+        self.assertEqual(lines[-1]["done"], 3000)
+        with patch.dict(app_install._JOB, {"state": "running"}, clear=True):
+            app_install._progress(json.dumps(lines[1]))
+            app_install._progress("not json")
+            self.assertEqual(app_install.snapshot()["progress"],
+                             {"name": "model a.onnx", "done": 2000, "total": 3000, "all": 2000})
 
     def test_platform_text_names_the_exact_versions(self):
         from harness.ui import platform_text

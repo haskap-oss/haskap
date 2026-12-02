@@ -39,6 +39,12 @@ APP_COMPONENTS = ("node", "codex", "kimi-code", "claude-code", "pnpm", "chrome",
 # Graphviz is built from source within writing: allow a long time, then stop the job.
 TIMEOUT = 3600
 _RESULT = "HASKAP-APP-INSTALL-RESULT "
+# The child's download progress, one marked JSON line at a time (_watch_downloads):
+# {"name": the file, "done": its bytes so far, "total": its size or 0 when the server gives
+# none, "all": every download's bytes so far}.
+_PROGRESS = "HASKAP-APP-INSTALL-PROGRESS "
+# How often the child says a download's progress, at most (seconds).
+PROGRESS_EVERY = 0.5
 _LOCK = threading.Lock()
 _JOB: dict = {"state": "idle"}
 _PROCESS: subprocess.Popen | None = None
@@ -53,7 +59,8 @@ def available() -> bool:
 
 # Returns: The current job as the page reads it: {"available", "state" (idle, running,
 #   installed, failed, cancelled, timed_out), "component", "name", "lines", "result",
-#   "started", "finished"}.
+#   "started", "finished", and while a download runs "progress" ({"name", "done", "total",
+#   "all"}, as _PROGRESS)}.
 def snapshot() -> dict:
     with _LOCK:
         job = {**_JOB, "lines": list(_JOB.get("lines") or [])}
@@ -126,6 +133,9 @@ def _run(cid: str) -> None:
         try:
             for raw in proc.stdout:
                 line = raw.rstrip("\n")
+                if line.startswith(_PROGRESS):
+                    _progress(line[len(_PROGRESS):])
+                    continue
                 if line.startswith(_RESULT):
                     try:
                         answer = json.loads(line[len(_RESULT):])
@@ -152,6 +162,7 @@ def _run(cid: str) -> None:
     finally:
         with _LOCK:
             _PROCESS = None
+            _JOB.pop("progress", None)
             _JOB.update(state=state, result=result[:2000], finished=time.time())
         try:
             from harness.subscription import native_claude
@@ -159,6 +170,19 @@ def _run(cid: str) -> None:
             native_claude.find(fresh=True)   # the next status read sees a new install at once
         except Exception:  # noqa: BLE001, S110 - only a cache refresh
             pass
+
+
+# Keeps the child's latest download progress (a _PROGRESS line's JSON) on the job; a line that
+#   is not one is left out.
+def _progress(raw: str) -> None:
+    try:
+        got = json.loads(raw)
+        view = {"name": str(got.get("name") or "")[:120], "done": max(0, int(got["done"])),
+                "total": max(0, int(got.get("total") or 0)), "all": max(0, int(got["all"]))}
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return
+    with _LOCK:
+        _JOB["progress"] = view
 
 
 def _stop(proc: subprocess.Popen) -> None:
@@ -188,6 +212,70 @@ def cancel() -> None:
         _kill(proc)
 
 
+# In the child only: every download made through urllib.request.urlopen says its progress as
+#   _PROGRESS lines (the file's name, its bytes so far and its size when the server gives one,
+#   and all downloads' bytes so far), at most every PROGRESS_EVERY seconds and at its end. The
+#   bytes read are unchanged: each installer checks them as before.
+def _watch_downloads(out=None) -> None:
+    import urllib.parse
+    import urllib.request
+
+    out = out or sys.stdout
+    real = urllib.request.urlopen
+    seen = {"all": 0}
+
+    class Counted:
+        def __init__(self, resp, url: str):
+            self._resp, self._done, self._said = resp, 0, 0.0
+            self._name = urllib.parse.unquote(urllib.parse.urlparse(url).path.rsplit("/", 1)[-1])
+            try:
+                self._total = int(resp.headers.get("Content-Length") or 0)
+            except (TypeError, ValueError, AttributeError):
+                self._total = 0
+
+        def _say(self, end: bool = False) -> None:
+            now = time.monotonic()
+            if not end and now - self._said < PROGRESS_EVERY:
+                return
+            self._said = now
+            print(_PROGRESS + json.dumps({"name": self._name, "done": self._done,
+                                          "total": self._total, "all": seen["all"]}),
+                  file=out, flush=True)
+
+        def read(self, *args, **kwargs):
+            block = self._resp.read(*args, **kwargs)
+            self._done += len(block)
+            seen["all"] += len(block)
+            self._say(end=not block)
+            return block
+
+        def readinto(self, buf):
+            n = self._resp.readinto(buf)
+            self._done += n or 0
+            seen["all"] += n or 0
+            self._say(end=not n)
+            return n
+
+        def __enter__(self):
+            self._resp.__enter__()
+            return self
+
+        def __exit__(self, *exc):
+            return self._resp.__exit__(*exc)
+
+        def __iter__(self):
+            return iter(self._resp)
+
+        def __getattr__(self, name):
+            return getattr(self._resp, name)
+
+    def urlopen(url, *args, **kwargs):
+        target = url if isinstance(url, str) else getattr(url, "full_url", "")
+        return Counted(real(url, *args, **kwargs), str(target))
+
+    urllib.request.urlopen = urlopen
+
+
 # The child: installs one component through harness.install.install_component and prints
 # its result as one marked JSON line (the installers' own progress lines come before it).
 def _main(argv: list[str]) -> int:
@@ -200,6 +288,7 @@ def _main(argv: list[str]) -> int:
         print(_RESULT + json.dumps({"ok": False, "line": "refused: not the Haskap Mac app"}),
               flush=True)
         return 2
+    _watch_downloads()
     ok, line = install.install_component(argv[0])
     print(_RESULT + json.dumps({"ok": ok, "line": line}), flush=True)
     return 0 if ok else 1

@@ -5,6 +5,14 @@
 // harness.runtime.app_install); a Linux installation's answer has none, so nothing here draws.
 // The page sends a component id and nothing else; the backend runs the installer and its checks.
 
+// The progress bar of a running install: the full width of its row, the words under it.
+const APP_INSTALL_CSS = `
+.app-install-progress{display:grid;gap:4px;width:100%;min-width:220px}
+.app-install-progress progress{width:100%;height:6px;accent-color:var(--accent)}
+#system-tools-progress{margin:8px 0}
+`;
+(() => { const s = document.createElement('style'); s.id = 'app-install-css'; s.textContent = APP_INSTALL_CSS; document.head.append(s); })();
+
 // Whether a component can be installed from the page: GET /api/install's app_install lists it,
 // it is installable and not ready, and it is not unavailable on this Mac.
 function appInstallable(inst, c){
@@ -25,6 +33,30 @@ async function appInstallWait(paint){
   }
 }
 
+// Megabytes, for a progress line.
+function appInstallMB(bytes){ return (bytes / 1e6).toFixed(bytes < 10e6 ? 1 : 0) + ' MB'; }
+
+// A job's progress bar and its words: the download running now (of its size when the server
+// gives one; a moving bar otherwise) and all that was downloaded so far. Between downloads,
+// or before the first, a moving bar with the installer's last line.
+function appInstallProgress(job){
+  const box = el('span', 'app-install-progress');
+  const bar = el('progress'); bar.setAttribute('aria-label', 'Install progress');
+  const words = el('span', 'dim small');
+  const p = job.progress, last = (job.lines || []).slice(-1)[0] || 'Installing…';
+  if (p && p.total > 0 && p.done < p.total) {
+    bar.max = p.total; bar.value = p.done;
+    words.textContent = 'Downloading ' + p.name + ': ' + appInstallMB(p.done) + ' of ' + appInstallMB(p.total)
+      + ' (' + Math.floor(100 * p.done / p.total) + '%) · ' + appInstallMB(p.all) + ' downloaded in all';
+  } else if (p && p.total === 0 && p.done > 0) {
+    words.textContent = 'Downloading ' + p.name + ': ' + appInstallMB(p.done) + ' · ' + appInstallMB(p.all) + ' downloaded in all';
+  } else {
+    words.textContent = last + (p && p.all ? ' · ' + appInstallMB(p.all) + ' downloaded in all' : '');
+  }
+  box.append(bar, words);
+  return box;
+}
+
 // An Install button for component c with a status line beside it. Starts POST /api/install,
 // then follows the job; done(job) runs when it ends (to read the components again).
 function appInstallControl(c, done){
@@ -36,7 +68,8 @@ function appInstallControl(c, done){
     const mine = job.component === c.id;
     if (job.state === 'running') {
       go.disabled = true;
-      said.textContent = mine ? ((job.lines || []).slice(-1)[0] || 'Installing…') : 'Another install is running.';
+      if (mine) said.replaceChildren(appInstallProgress(job));
+      else said.textContent = 'Another install is running.';
     } else if (mine && job.state === 'installed') { go.hidden = true; said.textContent = 'Installed. ' + (job.result || ''); }
     else if (mine) { go.disabled = false; go.textContent = 'Try again';
       said.textContent = ({cancelled: 'The install was stopped.', timed_out: 'The install took too long and was stopped.'}[job.state] || 'Not installed: ') + (job.result || ''); }
@@ -84,6 +117,11 @@ async function drawAppInstall(page){
   draw(inst);
   card.append(list, log); page.append(card);
   if (inst.app_install.state === 'running') {
-    appInstallWait(job => { log.textContent = (job.lines || []).join('\n'); log.hidden = !log.textContent; }).then(refresh);
+    // An install started before this page was drawn: its bar above the output.
+    const now = el('div'); now.id = 'system-tools-progress'; card.insertBefore(now, log);
+    appInstallWait(job => {
+      now.replaceChildren(...(job.state === 'running' ? [appInstallProgress(job)] : []));
+      log.textContent = (job.lines || []).join('\n'); log.hidden = !log.textContent;
+    }).then(refresh);
   }
 }
