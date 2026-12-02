@@ -19,6 +19,7 @@
 
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
@@ -111,7 +112,8 @@ def main(argv: list[str]) -> int:
                          "Anthropic key, or run on the Claude plan)\n")
         return 2
     tmp = tempfile.mkdtemp(prefix="nested-claude-", dir=os.environ.get("TMPDIR") or None)
-    hook = f"/usr/bin/python3 -I {os.path.join(HERE, 'pretooluse_hook.py')} {HERE}"
+    hook = (f"/usr/bin/python3 -I {shlex.quote(os.path.join(HERE, 'pretooluse_hook.py'))} "
+            f"{shlex.quote(str(HERE))}")
     settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
         {"type": "command", "command": hook, "timeout": 120}]}]},
         "disableSkillShellExecution": True}

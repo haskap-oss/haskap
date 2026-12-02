@@ -77,6 +77,7 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 from adapters._shared import model_env, skills
@@ -384,7 +385,7 @@ class _Runner:
             # through its way out), then given: injail/package_install.py.
             install, hosts = self._install
             helper = HERE.parent / "_shared" / "injail" / "package_install.py"
-            argv[2] = (f"given=$(/usr/bin/python3 -I {helper} \"$HASKAP_OC_INSTALL\" "
+            argv[2] = (f"given=$(/usr/bin/python3 -I {shlex.quote(str(helper))} \"$HASKAP_OC_INSTALL\" "
                        "--opencode-sh) || exit 65; eval \"$given\"; unset HASKAP_OC_INSTALL; "
                        + argv[2])
         xdg = ctx.scratch / "xdg"

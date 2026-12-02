@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import shlex
 import shutil
 import subprocess
 import tempfile
@@ -364,3 +365,14 @@ def test_the_jailed_claude_code_lists_every_command_and_agent_and_runs_one(tmp_p
             "vulnerability" in r["system"]]
     # With only the tools its front matter names.
     assert subs and set(subs[0]["tools"]) == {"Read", "Grep", "Glob"}
+
+
+# Haskap's check is one word to the shell however its folder is named: an installed app's
+# (/Applications/Haskap OSS.app on a Mac) or a checkout under a folder with a space in its name.
+def test_a_hooks_check_survives_a_folder_with_a_space(tmp_path):
+    shared = tmp_path / "Haskap OSS.app" / "injail"
+    doc = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+        {"type": "command", "command": "echo 'it ran'"}]}]}}
+    command = packs.checked_hooks_of(tmp_path, shared, doc)["hooks"]["PreToolUse"][0]["hooks"][0]
+    assert shlex.split(command["command"]) == [
+        "/usr/bin/python3", "-I", str(shared / "hook_check.py"), str(shared), "--", "echo 'it ran'"]

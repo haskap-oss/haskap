@@ -65,6 +65,7 @@ import dataclasses
 import json
 import os
 import re
+import shlex
 import signal
 import socket
 import stat
@@ -3160,7 +3161,8 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
     route = next(r for r in pack.manifest.pack.tool_routes if r.provider == "openai")
     wrapper = (base or harness_root()) / "adapters" / "_shared" / "injail" / "nested_codex.py"
     shared = wrapper.parent.resolve()
-    hook = f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared}"
+    hook = (f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} "
+            f"{shlex.quote(str(shared))}")
     account = "chatgpt" if env.get("HASKAP_NESTED_CODEX_ACCOUNT") == "chatgpt" else "apikey"
     try:
         home.mkdir(mode=0o700)
