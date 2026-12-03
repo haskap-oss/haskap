@@ -137,6 +137,27 @@ def test_the_registry_file_is_the_owners_alone(_own_settings):
     assert "s3cret" not in registry.path().read_text()
 
 
+
+# A machine added again at the same SSH address (set up again, as Haskap asks when its image is
+# out of date, or added as the other kind) replaces its record, and its old Incus remote is
+# removed from Haskap's client: two records under one name made the name name neither (found
+# setting a real Debian 13 machine up again, 2026-12-02). Another address is another machine.
+def test_a_machine_added_again_at_its_address_replaces_its_record(monkeypatch):
+    removed: list[tuple] = []
+    monkeypatch.setattr(incus, "run", lambda *a, **kw: removed.append(a))
+    registry.add(_machine())
+    registry.add(_machine(id="m-1111111111", remote="m-1111111111",
+                          ssh={"user": "ray", "host": "LAB.example.org", "port": 2222}))
+    assert [m["id"] for m in registry.load()] == ["m-1111111111"]
+    assert removed == [("remote", "remove", "m-0123456789")]
+    # The same machine added without Incus replaces it too; its own record has no remote.
+    registry.add(_machine(id="m-2222222222", kind="ssh", remote="",
+                          ssh={"user": "haskap-steps", "host": "lab.example.org", "port": 2222}))
+    assert [m["id"] for m in registry.load()] == ["m-2222222222"]
+    registry.add(_machine(id="m-3333333333", remote="m-3333333333",
+                          ssh={"user": "ray", "host": "lab.example.org", "port": 22}))
+    assert {m["id"] for m in registry.load()} == {"m-2222222222", "m-3333333333"}
+
 # ---------------------------------------------------------------- the SSH tunnel
 
 
