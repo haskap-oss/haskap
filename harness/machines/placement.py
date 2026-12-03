@@ -193,11 +193,12 @@ def _call(args: list[str], input: str | None = None, timeout: float = incus.TIME
 
 # The commands that prepare the image steps start from, as root in a fresh Debian instance with
 # network (the same as adapters/_shared/machines/prepare_incus.sh does on a machine). git too:
-# Gas City's rigs and worktrees, which the Debian image lacks.
+# Gas City's rigs and worktrees, which the Debian image lacks; nftables and iproute2 for a jail's
+# own network (harness.runtime.netjail: nft and ip), as the Mac's Linux VM has them.
 PREPARE = ("i=0; until getent hosts deb.debian.org >/dev/null; do i=$((i+1)); "
            "[ $i -gt 120 ] && exit 5; sleep 1; done; apt-get update -q && "
            "DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "
-           "python3 bubblewrap xvfb ca-certificates git && apt-get clean && "
+           "python3 bubblewrap xvfb ca-certificates git nftables iproute2 && apt-get clean && "
            "useradd -m -u 1000 -s /bin/sh haskap")
 BUILD_TIMEOUT = 1800.0
 # The pin of what the prepared image holds (PREPARE's content), kept with the image as its
@@ -237,7 +238,8 @@ def ensure_local_image(t: Target, call=None) -> None:
             name = (t.machine or {}).get("label") or t.remote
             raise remote.RemoteRefused(
                 f"the machine {name}'s prepared image ({IMAGE}) was made by an older Haskap "
-                f"setup and lacks what steps now need there (git among them); set the machine "
+                f"setup and lacks what steps now need there (git, and nftables for a jail's "
+                f"network, among them); set the machine "
                 f"up again (its setup script makes the image again, nothing else changes)")
         return
     if not t.pool:
@@ -260,7 +262,7 @@ def ensure_local_image(t: Target, call=None) -> None:
 
             logging.getLogger(__name__).warning(
                 "This PC's prepared image (%s) was made before what it holds changed (git "
-                "among it); it is made again now, once (a few minutes).", IMAGE)
+                "and nftables among it); it is made again now, once (a few minutes).", IMAGE)
         except incus.IncusError:
             pass
         source = str((toolchains_decl().get("image")) or "images:debian/13")

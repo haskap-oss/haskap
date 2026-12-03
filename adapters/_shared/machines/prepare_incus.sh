@@ -150,7 +150,7 @@ fi
 
 # The pin of what haskap-base holds: harness.machines.placement.PREPARE_PIN, the same for
 # this PC's image (tests/machines/test_machines.py checks they agree).
-PREPARE_PIN="0097e7dcbc7ae882"
+PREPARE_PIN="45aa82b1baa96488"
 have="$(incus image get-property haskap-base user.haskap.prepare --project haskap 2>/dev/null \
   || true)"
 if [ "$have" != "$PREPARE_PIN" ]; then
@@ -170,7 +170,7 @@ if [ "$have" != "$PREPARE_PIN" ]; then
   done
   incus exec "$b" -- sh -c 'apt-get update -q && DEBIAN_FRONTEND=noninteractive \
     apt-get install -y -q --no-install-recommends python3 bubblewrap xvfb ca-certificates \
-    git && apt-get clean && useradd -m -u 1000 -s /bin/sh haskap'
+    git nftables iproute2 && apt-get clean && useradd -m -u 1000 -s /bin/sh haskap'
   incus stop "$b"
   incus publish "$b" --alias haskap-base-build user.haskap.prepare="$PREPARE_PIN"
   # Copied into the haskap project, then haskap-base pointed at it: the distributions' Incus
