@@ -227,6 +227,41 @@ def test_a_gpu_step_is_refused_on_a_machine_without_one(monkeypatch):
         placement.run("m-2222222222", launch, lambda e: None, iter(()))
 
 
+# The step's "exited" goes out only once its instance is deleted: the run ends on it (and the
+# broker that called this with it), which cut the delete short and left every step's instance
+# on the machine (found on a real Incus, 2026-12-02). A paused-and-stopped resumable step's
+# instance is still kept, and its "exited" still sent.
+@pytest.mark.parametrize("resumable", [False, True])
+def test_a_steps_instance_is_deleted_before_it_says_it_exited(monkeypatch, resumable):
+    t = placement.Target(remote="m-1", project="haskap", machine=_machine())
+    order: list[str] = []
+    monkeypatch.setattr(placement, "target", lambda name: t)
+    monkeypatch.setattr(placement, "misfit", lambda t, launch: "")
+    monkeypatch.setattr(placement, "open_api", lambda t: None)
+    monkeypatch.setattr(placement, "ensure_local_image", lambda t, call: None)
+    monkeypatch.setattr(placement, "_wait_ready", lambda inst, call: None)
+
+    def fake_run(m, launch, send, ops, on_start=None):
+        send({"event": "started"})
+        list(ops)
+        send({"event": "exited", "returncode": 0, "stopped": resumable})
+
+    monkeypatch.setattr(remote, "run", fake_run)
+
+    def call(args, input=None, timeout=None):
+        order.append(args[0] if args[0] != "snapshot" else "snapshot")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    launch = SimpleNamespace(gpu="none", entry_name="Scanner", memory_mb=0, tasks_max=0)
+    placement.run("m-1", launch, lambda e: order.append(e["event"]),
+                  iter(["pause"] if resumable else []), resumable=resumable, call=call)
+    assert order[-1] == "exited", order
+    if resumable:
+        assert "delete" not in order and "snapshot" in order
+    else:
+        assert order.index("delete") < order.index("exited"), order
+
+
 def test_this_pc_without_incus_says_what_to_do():
     with pytest.raises(registry.MachineError, match=r"Run \./setup\.sh again: it installs Incus"):
         placement.target("this-pc")

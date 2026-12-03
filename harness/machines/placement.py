@@ -547,19 +547,30 @@ def run(name: str, launch, send, ops, on_start=None, *, resumable: bool = False,
 
         ended: dict = {}
 
+        # Its "exited" is held until the instance is deleted, as remote.run sends its own only
+        # once the run's folder there is removed: the run ends on it, and the broker with it,
+        # which would cut the delete short and leave the instance on the machine.
         def record(event: dict) -> None:
             if event.get("event") == "exited":
                 ended.update(event)
+                return
             send(event)
 
         remote.run(m, launch, record, controls(), on_start)
         keep = resumable and bool(placement.snapshots) and bool(ended.get("stopped"))
     finally:
         if made and not keep:
-            with contextlib.suppress(incus.IncusError):
+            try:
                 call(inst.delete_call())
+            except incus.IncusError as exc:
+                import logging
+
+                logging.getLogger(__name__).warning(
+                    "The step's instance %s could not be deleted: %s", inst.ref, exc)
         if api is not None:
             api.close()
+    if ended:
+        send(dict(ended))
     return placement
 
 
