@@ -6,7 +6,7 @@
 #   step inside an orchestrator's jail (injail/project_session.py), which reads the folder
 #   each hosted session works in as the session starts:
 #   * the plugins a folder's repository settings turn on (enabledPlugins, `name@marketplace`:
-#     true) and the marketplaces they add (extraKnownMarketplaces), as the pinned 1.0.112
+#     true) and the marketplaces they add (extraKnownMarketplaces), as the pinned 1.0.119
 #     reads them (``wanted``); its built-in marketplace (``BUILT_IN``);
 #   * a marketplace's or plugin's repository as Haskap fetches it (``repository``: https only,
 #     no credentials) and the key its pin is kept under (``pin_key``);

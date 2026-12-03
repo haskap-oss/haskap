@@ -1,7 +1,7 @@
 # adapters/copilot_cli_adapter/plugins.py
 # Purpose: A working copy's own GitHub Copilot CLI plugins from a marketplace, given through
 #   Haskap's controls for a run whose task trusts the folder (`copilot: --trust-folder`), as the
-#   pinned 1.0.112 gives them in a folder it trusts: its repository settings
+#   pinned 1.0.119 gives them in a folder it trusts: its repository settings
 #   (.github/copilot/settings.json and settings.local.json, and Claude Code's .claude/
 #   settings.json and settings.local.json, which it reads for these too) name plugins in
 #   enabledPlugins (`name@marketplace`: true), each from its built-in marketplace
@@ -34,8 +34,8 @@
 #     language servers (its manifest's, or .lsp.json, lsp.json) each started through Haskap's
 #     checked server (every program they start checked at exec); an agent's own MCP servers
 #     (its front matter's mcp-servers) through the checked server too. Its extensions
-#     (in-process code) stay off, as every extension is in Haskap's run (extensions.mode
-#     "disabled"), named. One whose files cannot be read as Copilot CLI reads them is not given,
+#     (in-process code) stay off, as every extension is in Haskap's run (extensions.enabled
+#     false), named. One whose files cannot be read as Copilot CLI reads them is not given,
 #     nor one reached through a link (nothing outside its folder is read or written).
 #   For an orchestrator's sessions (adapters/_shared/host_agents.py), whose jail reaches no
 #   marketplace: each marketplace and plugin repository the working copy's settings name is

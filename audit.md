@@ -459,6 +459,23 @@ the first two for orchestrators). Upstreams support many more.
       (sealed) and each terminal session in a worktree folder given them by Haskap's
       session-start step as a hosted Copilot CLI is, the folder trusted as Gas City trusts it; a
       working copy with that configuration no longer refused; tested jailed in a real city.
+      2026-12-02: pin moved from v1.0.112 to v1.0.119 (f2d66f78770f), what changed in
+      1.0.113-1.0.119 checked against the binary offline: its new `env` setting (1.0.116,
+      variables for every shell, hook, MCP and LSP server and extension it starts) works from
+      user settings only (a repository's .github/copilot/settings*.json or .claude/settings*.json
+      `env` is not applied, even in a folder it trusts), Haskap's sets none, and Haskap gives a
+      repository's settings only by name (not `env`: named as not given); its extensions
+      setting is now extensions.enabled (Haskap's settings set it false beside the legacy mode,
+      an extension in its user folder not started with either, the file read-only); a
+      --plugin-dir plugin's hooks run in a folder it does not trust (1.0.119; they did in
+      1.0.112 too), which in Haskap are only the copies it rewrote (checked shell and server);
+      a workspace's .mcp.json and .github/mcp.json are read as JSONC (1.0.115) and still only
+      in a folder it trusts, so Haskap reads them as JSONC with the trust line; a hook from a
+      hooks file has COPILOT_HOOK_DIR its file's folder, which Haskap now gives the project's
+      hooks (they run from Haskap's copy in its hooks folder); .github/lsp.json is still strict
+      JSON, read at that path alone, with no option, setting or variable to point it elsewhere
+      or turn it off (`copilot help lsp`, its settings catalog), so the hosted session's lsp
+      item above stands.
 - [~] pi: upstream's headless run ignores a project's resources without a saved trust decision
       ("ask" as "never"), and Haskap's matches; a task line `pi: --approve` (its own flag) gives
       its skills (.pi/skills, .agents/skills) by --skill, its prompt templates by

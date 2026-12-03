@@ -113,7 +113,7 @@ SEALED_FILES = {"mcp-config.json": {"mcpServers": {}}, "lsp-config.json": {"lspS
 # covered, empty and read-only (``covers``). Its project hooks (.github/hooks) are not among
 # them: they run through COPILOT_BASH_PATH, where an interactive one's every line but Haskap's
 # own hooks' is checked (adapters/_shared/host_agents.copilot_terminal_shell); its extensions
-# (.github/extensions, in-process code) are off by its settings (extensions.mode "disabled").
+# (.github/extensions, in-process code) are off by its settings (extensions.enabled false).
 REPO_CONFIG = (".mcp.json", ".github/mcp.json", ".github/lsp.json", ".github/copilot",
                ".claude/settings.json", ".claude/settings.local.json", ".vscode/mcp.json")
 
@@ -203,8 +203,11 @@ def settings(hook: str) -> dict:
         "ide": {"autoConnect": False},
         "disableAllHooks": False,
         # Extensions (in-process code, its own or a project's or plugin's) and its tools that
-        # start or message other sessions are off: none could be checked by Haskap.
-        "experimental": False, "extensions": {"mode": "disabled"},
+        # start or message other sessions are off: none could be checked by Haskap. Its
+        # extensions setting is "enabled" (`copilot help extensions`); the legacy "mode" it
+        # replaced is kept beside it, as Copilot CLI itself writes the two, so it has nothing
+        # to migrate in this read-only file.
+        "experimental": False, "extensions": {"enabled": False, "mode": "disabled"},
         "sessionManagementTools": {"enabled": False},
         "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
             {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT_S}]}]},

@@ -21,7 +21,7 @@
 # request as it starts (``assistant.turn_start``) and its tokens (``assistant.usage``), each tool
 # call (``tool.execution_start``/``_complete``), the answer (``assistant.message``), an error
 # (``session.error``) and the end (``result``, with the premium requests it cost).
-# The request grant: the CLI has no per-turn request limit (1.0.112), so Haskap holds it at the
+# The request grant: the CLI has no per-turn request limit (1.0.119), so Haskap holds it at the
 # one hop it controls. The CLI's MCP bridge reaches Haskap's tool server only through the
 # session's ``ToolGate``; a tool call's result goes on to the CLI only when the request it
 # would go back in is within the turn's grant. At the grant the call is held (never passed on,

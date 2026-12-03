@@ -21,9 +21,9 @@ shelf: software
 group: coding-agents
 upstream:
   repo: https://github.com/github/copilot-cli
-  # The commit the tag v1.0.112 points to, the release of the pinned binary.
-  commit: a0d26c24bac920219dccbd39ee99632d67fe1cbe
-  tag: v1.0.112
+  # The commit the tag v1.0.119 points to, the release of the pinned binary.
+  commit: f2d66f78770fa7f3a2f769dc533c74ecc97e06a5
+  tag: v1.0.119
   licence: LicenseRef-GitHub-Copilot-CLI
   licence_files: [LICENSE.md]
   authors: GitHub, Inc.

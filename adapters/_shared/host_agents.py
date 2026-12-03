@@ -270,7 +270,7 @@ _VALUED = {
                     "--name", "-n", "--plugin-dir", "--reasoning-effort", "--resume", "-r",
                     "--secret-env-vars", "--session-id", "--share", "--stream",
                     "--usage-output-file", "--add-github-mcp-tool", "--add-github-mcp-toolset",
-                    "--dynamic-retrieval"},
+                    "--dynamic-retrieval", "--decision", "--choice"},
     "kimi-cli": {"-w", "--work-dir", "--add-dir", "--session", "--resume", "-S", "-r",
                  "--config", "--config-file", "--model", "-m", "-p", "--prompt", "--command",
                  "-c", "--input-format", "--output-format", "--agent", "--agent-file",

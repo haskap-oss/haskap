@@ -1356,26 +1356,26 @@ tool_search:
 # copies", and forbids modifying it. Haskap downloads it from its publisher and never
 # carries it. Not built for macOS yet (it would need a Seatbelt policy of its own).
 copilot:
-  version: "1.0.112"            # released 2026-11-13
+  version: "1.0.119"            # released 2026-12-02
   package: "@github/copilot-linux-x64"
-  url: https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-1.0.112.tgz
-  sha512: "uvlB+3hFwrcg2Il+i/amD9jlrDqN1nG0MKRAsXkTCXaVNuW38QS1LLbzN2jNj6CVfuU/dGtulqU93qJzbcJXBQ=="
-  sha256: 63bf5f8b77f2e78bbc79d347645e79df297d557afcb84f310d1ae769ccdbebdc
-  shasum: 711a375cb660ed50f924b4ad239d949c7dd9d446
+  url: https://registry.npmjs.org/@github/copilot-linux-x64/-/copilot-linux-x64-1.0.119.tgz
+  sha512: "uJP0BWdjpbWv0VqIGA4iPhTMrmXOS7dcNcv+e1aSdfgG4r0iDXXEJPHH2ckHcBQUqtp1yQQRQNqHFAYepkPAkg=="
+  sha256: dd77b1b78a2d2db711afcb192defd2ae9a27b4fd649b7dfb21e087ad134b2567
+  shasum: 05f518046efdfeb0c2c8c0b4e3a10451a7bf390d
   binary: package/copilot
-  binary_sha256: 463978cdea4ad6973b615f1ba07b7837634218632480ef06307ea844ee369a69
+  binary_sha256: a60a684cff8fff43a90ccd211d55b7047ea70fab63df06d95808006a6665c359
   licence: LicenseRef-GitHub-Copilot-CLI
   licence_url: https://github.com/github/copilot-cli/blob/main/LICENSE.md
   area: non-free
-  checked: "2026-11-18"          # sha512 and shasum against the registry's dist; binary_sha256 against the release's copilot-linux-x64.tar.gz (its sha256 in SHA256SUMS.txt)
+  checked: "2026-12-02"          # sha512 and shasum against the registry's dist; binary_sha256 against the release's copilot-linux-x64.tar.gz (its sha256 in SHA256SUMS.txt)
   aarch64:
     package: "@github/copilot-linux-arm64"
-    url: https://registry.npmjs.org/@github/copilot-linux-arm64/-/copilot-linux-arm64-1.0.112.tgz
-    sha512: "cy6L7HS8A0GcHkrLpDdzS6y5bw/k1gQkCZyf7mxr3jScfXW32D7Cr1aKFomZwNODhIE8CWukBftQAg75UB6Whw=="
-    sha256: cf77fcb546cb8b5a07c752751f2af25bbdb53e83a82e00143560e3d85da552f0
-    shasum: 64514b95d827804a4cc8d93b951bf93853c8e216
-    binary_sha256: a7796ef0b42a247e77128d5e95375c78370d7e8a34af2d8395450ed956b91cf7
-    checked: "2026-11-18"        # as above, against the release's copilot-linux-arm64.tar.gz
+    url: https://registry.npmjs.org/@github/copilot-linux-arm64/-/copilot-linux-arm64-1.0.119.tgz
+    sha512: "1xEgR2/HjYU9Cqhh9o1L0cLFwl25ztHMLi5orXYfnI24hpcc0yP0L2oTbql0CAxjOd9VfiFHLEcwqU35SZadag=="
+    sha256: 626dc9f449ebe5d3c113405c950e59cac04a78fe1387821ba11b4981fe91bed3
+    shasum: d3098af19a8e24ccf319a7ef6fb9d0429be7c727
+    binary_sha256: 10aad833665a5b5f05d2a378a6141da97c8a85201c7c18fbc3aced5ab5215425
+    checked: "2026-12-02"        # as above, against the release's copilot-linux-arm64.tar.gz
   darwin-arm64:
     unavailable: "GitHub Copilot is not built for macOS in Haskap yet"
   darwin-x64:

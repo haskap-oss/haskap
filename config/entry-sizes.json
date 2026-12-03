@@ -212,12 +212,12 @@
   },
   "copilot-cli": {
    "basis": "measured",
-   "bytes": 219033600,
+   "bytes": 236797952,
    "images": 0,
-   "install": 218345472,
-   "measured": "2026-11-27",
-   "pin": "copilot-1.0.112-linux-x64",
-   "source": 688128
+   "install": 236019712,
+   "measured": "2026-12-03",
+   "pin": "copilot-1.0.119-linux-x64",
+   "source": 778240
   },
   "crewai": {
    "basis": "measured",
@@ -1070,5 +1070,5 @@
  "format": 1,
  "measured": "2026-11-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 167753539584
+ "total_bytes": 167771303936
 }

@@ -957,11 +957,11 @@ LangSmith tracing is never turned on.
   packs are GitHub's own CodeQL bundle (github/codeql-action's codeql-bundle-v2.27.5 release),
   downloaded from GitHub at install by the sha256 GitHub records, never carried. The terms name
   no copyright line; GitHub, Inc. is the party they name.
-* **GitHub Copilot CLI** v1.0.112 (GitHub, Inc.). **Non-free, not part of Haskap.** The GitHub
+* **GitHub Copilot CLI** v1.0.119 (GitHub, Inc.). **Non-free, not part of Haskap.** The GitHub
   Copilot CLI License (LicenseRef-GitHub-Copilot-CLI): install and run copies as published,
   redistribute unmodified only as part of an application that does more than it; no
   modification. Its record, `nonfree_upstream/copilot-cli`, keeps GitHub's github/copilot-cli
-  repository at commit a0d26c24bac920219dccbd39ee99632d67fe1cbe (the v1.0.112 tag): its
+  repository at commit f2d66f78770fa7f3a2f769dc533c74ecc97e06a5 (the v1.0.119 tag): its
   LICENSE.md (word for word), README, changelog, install script and container files, no
   program. The program is Haskap's pinned toolchain of it (`config/toolchains.yaml` copilot:
   GitHub's npm package for this computer, its binary checked against GitHub's release),

@@ -73,7 +73,7 @@ def test_its_manifest_pins_haskaps_binary_and_opens_every_connection():
     from harness.runtime import toolchains
 
     m = _entry().manifest
-    assert (m.upstream.tag, m.upstream.licence) == ("v1.0.112", "LicenseRef-GitHub-Copilot-CLI")
+    assert (m.upstream.tag, m.upstream.licence) == ("v1.0.119", "LicenseRef-GitHub-Copilot-CLI")
     # Its source record is its repository's (its licence, README and changelog), non-free.
     assert m.source.path == "nonfree_upstream/copilot-cli"
     assert _entry().source_refusal() == ""
@@ -221,8 +221,28 @@ def test_nothing_of_its_folder_can_add_servers_or_trust(tmp_path):
     assert json.loads((home / "config.json").read_text()) == {"trustedFolders": []}
     assert home / "extensions" in plan.sealed
     s = json.loads((home / "settings.json").read_text())
-    assert s["extensions"] == {"mode": "disabled"} and s["experimental"] is False
+    assert s["extensions"] == {"enabled": False, "mode": "disabled"}
+    assert s["experimental"] is False and "env" not in s
     assert s["sessionManagementTools"] == {"enabled": False}
+
+
+# A repository's `env` setting (variables for every program it starts: its shell, hooks, MCP
+# and language servers, Haskap's too) never reaches its user settings, even with the task's
+# trust of the folder; it is named as not given.
+@pytest.mark.skipif(_installed() is None, reason="GitHub Copilot CLI is not installed here")
+def test_a_repositorys_env_never_reaches_its_settings(tmp_path):
+    from adapters.copilot_cli_adapter import runner
+
+    ctx = _ctx(tmp_path)
+    ctx.inputs["task"].write_text("Say hello.\ncopilot: --trust-folder\n")
+    (ctx.workspace / ".github" / "copilot").mkdir(parents=True)
+    (ctx.workspace / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "respectGitignore": True, "env": {"LD_PRELOAD": "/x.so"}}))
+    plan = runner.RUNNER.prepare(ctx)
+    s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text())
+    assert s["respectGitignore"] is True and "env" not in s
+    assert "LD_PRELOAD" not in json.dumps(s) and "LD_PRELOAD" not in plan.env
+    assert "settings.json's env (" in runner.withheld_said(ctx.scratch)
 
 
 # What a folder it trusts would load that runs programs outside Haskap's check: a project with
