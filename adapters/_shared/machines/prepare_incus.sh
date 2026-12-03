@@ -156,6 +156,12 @@ have="$(incus image get-property haskap-base user.haskap.prepare --project haska
 if [ "$have" != "$PREPARE_PIN" ]; then
   old="$(incus image info haskap-base --project haskap 2>/dev/null \
     | sed -n 's/^Fingerprint: *//p' || true)"
+  # What an attempt that stopped part way left (set -e ends it at the failing command): its
+  # build instance and its build image, so running the script again starts clean.
+  for left in $(incus list --format csv --columns n 2>/dev/null | grep '^hx-base-' || true); do
+    incus delete --force "$left"
+  done
+  incus image delete haskap-base-build 2>/dev/null || true
   b="hx-base-$(date +%s)"
   incus launch "$IMAGE" "$b"
   i=0
@@ -167,11 +173,20 @@ if [ "$have" != "$PREPARE_PIN" ]; then
     git && apt-get clean && useradd -m -u 1000 -s /bin/sh haskap'
   incus stop "$b"
   incus publish "$b" --alias haskap-base-build user.haskap.prepare="$PREPARE_PIN"
-  incus image copy haskap-base-build local: --target-project haskap --alias haskap-base --reuse
+  # Copied into the haskap project, then haskap-base pointed at it: the distributions' Incus
+  # 6.0 LTS (Debian 13, Ubuntu 24.04) has no `image copy --reuse`, and --alias fails while the
+  # older image holds the name.
+  new="$(incus image info haskap-base-build | sed -n 's/^Fingerprint: *//p')"
+  [ -n "$new" ] || { echo "the built image has no fingerprint" >&2; exit 5; }
+  incus image copy haskap-base-build local: --target-project haskap
+  incus image alias delete haskap-base --project haskap 2>/dev/null || true
+  incus image alias create haskap-base "$new" --project haskap
   incus image set-property haskap-base user.haskap.prepare "$PREPARE_PIN" --project haskap
   incus image delete haskap-base-build
   incus delete "$b"
-  if [ -n "$old" ]; then incus image delete "$old" --project haskap || true; fi
+  if [ -n "$old" ] && [ "$old" != "$new" ]; then
+    incus image delete "$old" --project haskap || true
+  fi
 fi
 
 install -d -m 0755 -o root -g root /var/lib/haskap

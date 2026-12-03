@@ -591,7 +591,51 @@ def test_an_image_made_before_prepare_changed_is_made_again(tmp_path, caplog):
     pkgs = re.search(r"--no-install-recommends (.*?) &&", placement.PREPARE).group(1).split()
     there = re.search(r"--no-install-recommends ([^&]*?)\s*&&", script.replace("\\\n", " "))
     assert there and there.group(1).split() == pkgs
-    assert 'user.haskap.prepare="$PREPARE_PIN"' in script and "--reuse" in script
+    assert 'user.haskap.prepare="$PREPARE_PIN"' in script
+
+
+# The distributions' Incus 6.0 LTS (Debian 13, Ubuntu 24.04: the package the script installs
+# there) has no `incus image copy --reuse`: the image is copied into the haskap project and its
+# alias moved to it, and what an attempt that stopped part way left (its build instance and
+# build image) is removed first, so the script can be run again (found on a real Debian 13).
+def test_the_machine_script_works_with_incus_6_0_and_runs_again_after_a_failure():
+    script = (Path(__file__).resolve().parents[2] / "adapters/_shared/machines/"
+              "prepare_incus.sh").read_text()
+    copy = next(ln for ln in script.splitlines() if "incus image copy" in ln)
+    assert "--reuse" not in copy and "--alias" not in copy and "--target-project haskap" in copy
+    assert "incus image alias create haskap-base \"$new\" --project haskap" in script
+    build = script.index('b="hx-base-')
+    assert script.index("incus image delete haskap-base-build 2>/dev/null || true") < build
+    assert script.index("grep '^hx-base-'") < build
+
+
+# A playbook that fails says why in the failed task's own words (its script's last line of
+# error output), not Ansible's recap line, which names no reason.
+@pytest.mark.parametrize("result, said", [
+    ({"changed": True, "msg": "non-zero return code", "rc": 1,
+      "stderr_lines": ["+ incus image copy x", "Error: unknown flag: --reuse"],
+      "stdout_lines": ["Setting up git"]}, "Error: unknown flag: --reuse"),
+    ({"changed": False, "msg": "Could not find the requested service incus"},
+     "Could not find the requested service incus"),
+    ({"msg": "non-zero return code", "stdout_lines": ["no user ray on this machine"]},
+     "no user ray on this machine"),
+])
+def test_a_failed_setup_says_the_failed_tasks_own_reason(monkeypatch, result, said):
+    from harness.machines import install
+
+    monkeypatch.setattr(install, "ansible_playbook", lambda: Path("/tc/ansible-playbook"))
+    j, code = registry.new_join("existing")
+    m = {"ssh": {"user": "ray", "host": "lab.example.org", "port": 22}}
+    out = ("TASK [Set Incus up]\n"
+           f"fatal: [lab.example.org]: FAILED! => {json.dumps(result)}\n\nPLAY RECAP\n"
+           "lab.example.org : ok=1 changed=0 unreachable=0 failed=1 skipped=0\n")
+
+    def runner(argv, **kw):
+        return subprocess.CompletedProcess(argv, 2, stdout=out, stderr="")
+
+    with pytest.raises(registry.MachineError) as e:
+        setup.run_playbook(m, j, code, runner=runner)
+    assert str(e.value) == f"Setting the machine up failed: {said}"
 
 
 # What an instance brings back is held to the same: a folder on the way to a place the jail

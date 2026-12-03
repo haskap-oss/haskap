@@ -147,8 +147,36 @@ def run_with(m: dict, variables: dict, playbook: Path, *, ask_sudo: bool = False
     if "UNREACHABLE" in out:
         raise MachineError("Ansible could not reach the machine: "
                            + tunnel.reason(out))
-    last = [ln for ln in out.strip().splitlines() if ln.strip()][-1:] or ["no reason given"]
-    raise MachineError(f"Setting the machine up failed: {last[0][:300]}")
+    raise MachineError(f"Setting the machine up failed: {failure(out)[:300]}")
+
+
+# Returns: The non-empty lines of a task result's ``key`` (stderr_lines, stdout_lines).
+def _lines(result: dict, key: str) -> list[str]:
+    return [str(x).strip() for x in (result.get(key) or []) if str(x).strip()]
+
+
+# Returns: Why Ansible's run in ``out`` failed, in its own words: the failed task's last line
+#   of error output (a script's stderr, as "Error: unknown flag: --reuse"), else its message,
+#   else the last line Ansible printed (its recap, which names no reason).
+def failure(out: str) -> str:
+    for ln in out.splitlines():
+        _, sep, result = ln.partition("FAILED! => ")
+        if not sep:
+            continue
+        try:
+            r = json.loads(result)
+        except ValueError:
+            continue
+        if not isinstance(r, dict):
+            continue
+        msg = str(r.get("msg") or "").strip()
+        said = (_lines(r, "stderr_lines")
+                or ([msg] if msg and msg != "non-zero return code" else [])
+                or _lines(r, "stdout_lines") or [msg])
+        if said[-1]:
+            return said[-1]
+    last = [ln for ln in out.strip().splitlines() if ln.strip()][-1:]
+    return last[0] if last else "no reason given"
 
 
 # Returns: The public keys the person's SSH agent holds (none when it has none or is not
