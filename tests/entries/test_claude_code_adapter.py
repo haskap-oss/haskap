@@ -8,6 +8,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -92,7 +95,12 @@ def test_the_broker_binds_the_sign_in_only_for_its_own_client(tmp_path, monkeypa
                     "rw": [str(ws), str(signin_dir)]}}
     if ok:
         cmd, _env, _tok = b.command(req)
-        assert str(signin_dir) in cmd
+        if sys.platform == "darwin":
+            # Granted writable in the jail's Seatbelt policy, at the place it really is.
+            assert (f'(allow file-write* (subpath {json.dumps(os.path.realpath(signin_dir))}))'
+                    in cmd[2])
+        else:
+            assert str(signin_dir) in cmd
     else:
         with pytest.raises(broker.Refused, match="may not write"):
             b.command(req)

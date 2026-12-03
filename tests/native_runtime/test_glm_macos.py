@@ -119,6 +119,14 @@ class _Base(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="haskap-glm-mac-")).resolve()
         self.addCleanup(shutil.rmtree, self.tmp, True)
+        # Scratch data folders: the turn command reads the catalogue, which reads the
+        # connections' own model lists from Haskap's state (client_models).
+        env = patch.dict(os.environ, {
+            "HASKAP_HOME": str(self.tmp / "data-home"), "HASKAP_LAYOUT": "xdg",
+            "XDG_CONFIG_HOME": str(self.tmp / "config"), "XDG_DATA_HOME": str(self.tmp / "data"),
+            "XDG_CACHE_HOME": str(self.tmp / "cache"), "XDG_STATE_HOME": str(self.tmp / "state")})
+        env.start()
+        self.addCleanup(env.stop)
         home = self.tmp / "glm"
         self.profile = cc.Profile(route="glm-coding", home_fn=lambda: home, endpoint=ENDPOINT,
                                   allowed_hosts=("api.z.ai",), confined_network=True)

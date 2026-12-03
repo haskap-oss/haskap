@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import copy
 import os
+import sys
 
 import pytest
 import yaml
@@ -268,6 +269,16 @@ def test_support_reports_a_sandbox_need_this_computer_cannot_give(monkeypatch):
     from harness.runtime import display
 
     m = manifest.EntryManifest.model_validate(_m(sandbox={"needs": ["display"]}))
+    if sys.platform == "darwin":
+        # On a Mac a display is given by this Mac's Linux VM (harness.machines.local_vm):
+        # refused saying so until it is set up, supported once it is.
+        from harness.machines import local_vm
+
+        monkeypatch.setattr(local_vm, "state", dict)
+        assert "this Mac's Linux VM" in support.refusal(m, "api_key")
+        monkeypatch.setattr(local_vm, "state", lambda: {"ready": True})
+        assert support.refusal(m, "api_key") == ""
+        return
     monkeypatch.setattr(display, "problem", lambda: "needs Xvfb, which is not installed")
     assert "Xvfb" in support.refusal(m, "api_key")
     monkeypatch.setattr(display, "problem", lambda: "")

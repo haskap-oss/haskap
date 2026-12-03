@@ -24,7 +24,10 @@
 #   its ja layer (Linux) or its UniDic (fetched the first time Japanese is read) is not here,
 #   the Chinese timed one where its zh layer is not, the Hebrew ones where its Hebrew model
 #   (fetched the first time Hebrew is read for non-commercial work) is not, the fp32 one where
-#   its fp32 export is not; fetching them is gated on HASKAP_NETWORK_ALLOW (test_its_hebrew_and_fp32_are_fetched_when_asked).
+#   its fp32 export is not (a test never writes them into the person's data store, the pinned
+#   installation: they are fetched by a run, or `harness entries` on the person's computer).
+#   Fetching them is checked where HASKAP_NETWORK_ALLOW names the hosts they come from
+#   (test_its_hebrew_and_fp32_are_fetched_when_asked), into a data store of the test's own.
 
 from __future__ import annotations
 
@@ -622,17 +625,38 @@ def _rms(path: Path) -> float:
     return math.sqrt(sum(s * s for s in pcm) / len(pcm))
 
 
+# Returns: Whether this run may reach every host optional data sets ``names`` of kokoro-onnx
+#   are downloaded from (HASKAP_NETWORK_ALLOW names each; tests/conftest.py names only npm's
+#   registry by default).
+def _hosts_allowed(*names: str) -> bool:
+    from urllib.parse import urlsplit
+
+    e = _entry()
+    if e is None:
+        return False
+    allowed = {h.strip() for h in os.environ.get("HASKAP_NETWORK_ALLOW", "").split(",")}
+    sets = e.manifest.install.optional_data
+    return all(n in sets for n in names) and all(
+        urlsplit(f.url).hostname in allowed for n in names for f in sets[n].files)
+
+
 # Fetches its Hebrew set and its v1.0 fp32 export (about 670 MB) where the network is allowed
-# (HASKAP_NETWORK_ALLOW), as a run asking for them would: each checked against its pin.
-@pytest.mark.skipif(not os.environ.get("HASKAP_NETWORK_ALLOW") or not _ready(),
-                    reason="needs HASKAP_NETWORK_ALLOW and kokoro-onnx installed")
-def test_its_hebrew_and_fp32_are_fetched_when_asked(monkeypatch):
+# (HASKAP_NETWORK_ALLOW names their hosts), as a run asking for them would: each checked
+# against its pin, laid out and marked. Into a data store of the test's own: the person's, in
+# the pinned installation, is read only under a test (harness.paths).
+@pytest.mark.skipif(not _ready() or not _hosts_allowed(kokoro.HEBREW, "fp32"),
+                    reason="needs kokoro-onnx installed and HASKAP_NETWORK_ALLOW naming the "
+                           "hosts of its Hebrew set and fp32 export")
+def test_its_hebrew_and_fp32_are_fetched_when_asked(tmp_path, monkeypatch):
     from harness import paths
 
     monkeypatch.setattr(paths, "local_only", lambda: False)
+    monkeypatch.setattr(install, "data_store", lambda: tmp_path / "store")
     e = _entry()
     for name in (kokoro.HEBREW, "fp32"):
-        where = install.optional_ready(e, name) or install.fetch_optional(e, name)
+        assert install.optional_ready(e, name) is None
+        where = install.fetch_optional(e, name)
+        assert where.is_relative_to(tmp_path / "store")
         assert install.optional_ready(e, name) == where
 
 

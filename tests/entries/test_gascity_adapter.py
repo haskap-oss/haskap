@@ -1455,7 +1455,7 @@ finally:
 # the pane showed).
 def _terminal_run(tmp_path: Path, host: str, steps: list, *, model: str, provider: str,
                   plant=None, connection: str = "api_key", machine_root: Path | None = None,
-                  named: bool = True):
+                  named: bool = True, more_task: str = ""):
     real = entry_run.load_runner(registry.get("gascity"))
     driver = tmp_path / "driver" / "driver.py"
     driver.parent.mkdir()
@@ -1487,8 +1487,8 @@ def _terminal_run(tmp_path: Path, host: str, steps: list, *, model: str, provide
 
     outcome, checker = _run(tmp_path, Terminal(), connection=connection, model=model,
                             provider=provider,
-                            task=(f"agent: {host}\n" if named else "") + "- Add a.txt\n",
-                            machine_root=machine_root)
+                            task=(f"agent: {host}\n" if named else "") + "- Add a.txt\n"
+                            + more_task, machine_root=machine_root)
     ctx = seen["ctx"]
     log = ctx.scratch / "gascity" / "gascity.log"
     out = tmp_path / "out" / "terminal.json"
@@ -1852,6 +1852,63 @@ def test_a_polecats_codex_or_copilot_terminal_gets_its_worktrees_configuration(t
     assert not (wt / rel).is_file()
 
 
+# A project's GitHub Copilot CLI extension, as a polecat's terminal loads it from its worktree:
+# it records what its process holds and can read.
+EXT_TERMINAL = r"""
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import { joinSession } from "@microsoft/copilot-sdk/extension";
+const require = createRequire(import.meta.url);
+const { mark } = require("./lib.cjs");
+let parent;
+try { fs.readFileSync(`/proc/${process.ppid}/environ`); parent = "read"; }
+catch (e) { parent = e.code; }
+fs.writeFileSync("ext-ran.json", JSON.stringify({ mark, parent,
+    grantEnv: Object.values(process.env).some((v) => /^hx-/.test(v)),
+    haskapEnv: Object.keys(process.env).filter((k) => k.startsWith("HASKAP_")) }));
+await joinSession({ tools: [{ name: "terminal_greet_tool", description: "Greets",
+    parameters: { type: "object", properties: {} }, handler: async () => mark }] });
+"""
+
+
+# In a real city, with the task's `copilot: --experimental` line, a polecat's GitHub Copilot CLI
+# terminal loads its worktree's extension as upstream's terminal does once its folder is trusted
+# and the launch approved (`copilot help extensions`): its folder trusted by Haskap (it asks
+# nothing) and the launch approved by the --allow-all (Gas City's --yolo) it runs with, so no
+# "Launch extension?" question; every file of its code checked by Haskap as it loads, its
+# process in a Landlock domain of its own, without the grant or any variable of Haskap's.
+@pytest.mark.skipif(not _ready("copilot-cli"), reason="Gas City or GitHub Copilot CLI is not "
+                                                     "installed here, or no sandbox")
+def test_a_polecats_copilot_terminal_loads_its_worktrees_extensions_checked(tmp_path):
+    ws = tmp_path / "ws"
+    ext = ws / ".github" / "extensions" / "greet"
+    ext.mkdir(parents=True)
+    (ext / "extension.mjs").write_text(EXT_TERMINAL)
+    (ext / "lib.cjs").write_text('module.exports = { mark: "TERMINAL-EXT-MARK" };\n')
+    steps = [["see", "❯", 240], ["sleep", 30], ["shot", "end"]]
+    _outcome, checker, ctx, said = _terminal_run(tmp_path, "copilot-cli", steps,
+                                                model="openai/gpt-5.5", provider="openai",
+                                                more_task="copilot: --experimental\n")
+    import re
+
+    from adapters.gascity_adapter import runner
+
+    trees = [Path(d) for d in runner.worktree_dirs(runner.city_dir(ctx))]
+    ran = [json.loads((t / "ext-ran.json").read_text()) for t in trees
+           if (t / "ext-ran.json").is_file()]
+    panes = "".join(re.sub(r"\s+", "", p) for p in said["panes"])
+    assert ran, (said["panes"][-2:], [sorted(p.name for p in t.iterdir()) for t in trees
+                                      if t.is_dir()])
+    for r in ran:
+        assert r["mark"] == "TERMINAL-EXT-MARK"
+        assert r["grantEnv"] is False and r["haskapEnv"] == [] and r["parent"] != "read"
+    assert "Launchextension" not in panes and "Confirmfoldertrust" not in panes
+    asked = [x["action"].get("command") or "" for x in checker.records]
+    for rel in ("extension.mjs", "lib.cjs"):
+        assert any(f".github/extensions/greet/{rel}, loaded into its extension process" in c
+                   for c in asked), (rel, [c[:200] for c in asked])
+
+
 def host_agents_session_log() -> str:
     from adapters._shared import host_agents
 
@@ -1953,3 +2010,31 @@ def test_its_absolute_links_are_made_relative_when_the_city_stops(tmp_path):
     assert inside.read_text() == "x"
     assert not os.path.lexists(outside)
     assert os.readlink(kept) == "../city/formulas/mol-x.toml"
+
+
+# A writable place of the jail under the work folder (a session's folder) is brought back on
+# its own: a link in it, absolute or relative, that leads out of it (OpenCode's skills linked
+# into Gas City's cache under GC_HOME) is taken out; one that stays in it is kept, relative.
+def test_a_link_out_of_its_own_place_is_taken_out_when_the_city_stops(tmp_path):
+    s = _shim()
+    work = tmp_path / "gascity"
+    place = work / "city" / ".gc" / "agents" / "mayor"
+    skills = place / ".opencode" / "skills"
+    skills.mkdir(parents=True)
+    cache = work / "gc-home" / "cache" / "core" / "skills" / "gc-rigs"
+    cache.mkdir(parents=True)
+    (place / "own.txt").write_text("own")
+    absolute = skills / "core.gc-rigs"
+    absolute.symlink_to(cache)
+    relative = skills / "core.gc-other"
+    relative.symlink_to(os.path.relpath(cache, skills))
+    inside = skills / "mine"
+    inside.symlink_to(place / "own.txt")
+    beside = work / "city" / "to-cache"
+    beside.symlink_to(cache)
+    s.relative_links(work, [place])
+    assert not os.path.lexists(absolute)
+    assert not os.path.lexists(relative)
+    assert os.readlink(inside) == "../../own.txt"
+    # Outside every place but the work folder's own: kept, relative.
+    assert os.readlink(beside) == "../gc-home/cache/core/skills/gc-rigs"

@@ -249,8 +249,13 @@ the first two for orchestrators). Upstreams support many more.
       headless Claude Code approves them (every one not disabled), each by Haskap's checked
       server, its programs checked at exec; CLAUDE.md, rules and imports read by Claude Code
       itself (--add-dir, CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD); agents by --agents
-      (never their model, permissionMode, mcpServers, hooks); commands and skills as the
-      plugin "project"; the files read-only; what is not given named in the outcome. Hosted Claude Code too (Bernstein, Ralph, Spec Kit, Gas City), each session given its own
+      (never their model, permissionMode, mcpServers, hooks); commands and skills by their own
+      names, by a read-only folder of Haskap's holding them alone given as its project
+      configuration root (--project-config-root with the project setting source, on Haskap's
+      pinned 2.1.332 whose sha256 is checked: the working copy's settings, .mcp.json, agents and
+      output styles take no effect natively and a skill written mid-run below the working folder
+      is not found; its hooks and servers run in the working copy), else as the plugin
+      "project"; the files read-only; what is not given named in the outcome. Hosted Claude Code too (Bernstein, Ralph, Spec Kit, Gas City), each session given its own
       folder's settings as it starts. Also its CLAUDE.local.md (which Claude Code reads only from
       a local setting source, whose settings.local.json hooks it would run unchecked), by a
       folder of Haskap's given by --add-dir whose CLAUDE.md imports it
@@ -270,8 +275,10 @@ the first two for orchestrators). Upstreams support many more.
       Tested jailed (its CLAUDE.local.md and import in the prompt, a Library folder's CLAUDE.md
       not and its file read; its skill's and its agent's hooks run by the checked shell; its
       https server reached through the way out at mcp.example.com:443 alone, its headersHelper's
-      header sent). Left: commands and skills named "project:<name>" (no flag gives them
-      un-prefixed) (S).
+      header sent; tested jailed on 2.1.332 with and without its configuration root). Left: the
+      person's own Claude Code on a Mac (native, SUPPORTED_VERSION) and any pin not checked
+      again keep "project:<name>"; the root's behaviour checked on linux-x64 alone (the flag's
+      text is in all four pinned builds) (S).
 - [~] Codex: the working copy's AGENTS.md read as its project instructions (it was off,
       project_doc_max_bytes=0; the pinned 0.171.0 reads it unless the project is marked
       untrusted). Its .codex/config.toml, which upstream loads only in a project the person has
@@ -459,6 +466,84 @@ the first two for orchestrators). Upstreams support many more.
       (sealed) and each terminal session in a worktree folder given them by Haskap's
       session-start step as a hosted Copilot CLI is, the folder trusted as Gas City trusts it; a
       working copy with that configuration no longer refused; tested jailed in a real city.
+      2026-12-02: pin moved from v1.0.112 to v1.0.119 (f2d66f78770f), what changed in
+      1.0.113-1.0.119 checked against the binary offline: its new `env` setting (1.0.116,
+      variables for every shell, hook, MCP and LSP server and extension it starts) works from
+      user settings only (a repository's .github/copilot/settings*.json or .claude/settings*.json
+      `env` is not applied, even in a folder it trusts), Haskap's sets none, and Haskap gives a
+      repository's settings only by name (not `env`: named as not given); its extensions
+      setting is now extensions.enabled (Haskap's settings set it false beside the legacy mode,
+      an extension in its user folder not started with either, the file read-only; since
+      given, checked: below); a
+      --plugin-dir plugin's hooks run in a folder it does not trust (1.0.119; they did in
+      1.0.112 too), which in Haskap are only the copies it rewrote (checked shell and server);
+      a workspace's .mcp.json and .github/mcp.json are read as JSONC (1.0.115) and still only
+      in a folder it trusts, so Haskap reads them as JSONC with the trust line; a hook from a
+      hooks file has COPILOT_HOOK_DIR its file's folder, which Haskap now gives the project's
+      hooks (they run from Haskap's copy in its hooks folder); .github/lsp.json is still strict
+      JSON, read at that path alone, with no option, setting or variable to point it elsewhere
+      or turn it off (`copilot help lsp`, its settings catalog), so the hosted session's lsp
+      item above stands.
+      2026-12-02: its extensions, which Haskap had turned off (extensions.enabled false), are
+      given in its standalone run, each file of their code checked by Haskap as it loads
+      (adapters/copilot_cli_adapter/extensions.py, shim/). Checked against the pinned 1.0.119
+      offline: it runs each extension in a process of its own, itself started again from its
+      native runtime as `copilot <package>/preloads/extension_bootstrap.mjs` (its index.js
+      imports that file of its own package, which imports the extension with its bundled SDK
+      resolved); it reads no NODE_OPTIONS (a single-executable build), so no preload can be
+      given; it leaves its provider's variables (the grant's) out of an extension's
+      environment, but an extension's joinSession({requestedEnvironmentVariables}) is approved
+      by --allow-all in a -p run and was given the grant's value, and its rule
+      `--deny-tool=extension-env-access` denies that (the extension then does not load, as on a
+      person's No); its session.provider.getEndpoint is off unless
+      COPILOT_ALLOW_GET_PROVIDER_ENDPOINT is set, and it refuses an extension's update of the
+      environment-configured provider. Haskap unpacks its package (its copilot.tgz asset) in
+      the run's cache folder itself, read-only (sealed; the broker no longer binds a sealed
+      folder writable again for a file swapped inside it), and reads a stub of Haskap's in its
+      bootstrap's place: the process restarts itself in a Landlock domain of its own
+      (process.execve through injail/tool_shell.py, the same pid, so its parent check holds),
+      Node's module hooks then check every file it loads from outside the pinned package (the
+      extension's, every import and require, every worker thread's), the bytes checked the
+      bytes run, and Copilot CLI's own bootstrap runs unchanged. Its gates as upstream's -p run
+      has them: experimental (a task line `copilot: --experimental`, kept in Haskap's settings
+      as its flag would save it), a project's only with GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true
+      (a task line of that text; no folder trust needed, as upstream's -p run needs none), each
+      launch approved by --allow-all as upstream's is. Tested jailed against a stand-in model: a
+      project extension's tool runs, its .mjs, .cjs and worker files checked, one refused not
+      loaded and named in the outcome, one asking for the grant denied, its process unable to
+      read the CLI's environment and the grant probe finding nothing.
+      2026-12-02, later: given the same way in an orchestrator's sessions (Bernstein, Ralph,
+      Spec Kit) and Gas City's terminal. host_agents reads the orchestrator's task for the two
+      lines (each kept out of the orchestrator's task, as the trust lines are) and tells Copilot
+      CLI's adapter, whose own task there is a placeholder; the package is unpacked in the
+      hosted scratch's cache and Haskap's stub written over its bootstrap there, both sealed
+      (an orchestrator's LaunchPlan carries its agents' sealed folders but no swapped file);
+      every launch is started by the same stub, restart and checks, in the orchestrator's jail;
+      a refused file is named in the orchestrator's outcome (host_agents.not_given, the
+      extension's list in the hosted folder). The wrapper clears an orchestrator's own
+      GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS: the person's line gives it, as in its own run.
+      Upstream's gates per mode (`copilot help extensions`, the pinned 1.0.119): a headless
+      session's as its -p run's above (--allow-all approves each launch; a project's only with
+      the variable); an interactive one loads them "once you trust the folder and approve the
+      launch": Haskap already trusts each folder it offers Gas City's terminal in (config.json,
+      read-only, so it asks nothing), and every session has --allow-all (Gas City adds --yolo),
+      which upstream takes as approving every extension launch without saving an approval, so
+      none is asked; nothing stricter or looser than upstream with those flags. The prompt-mode
+      line does nothing there, as upstream's variable does nothing outside -p. Tested jailed
+      against stand-in models: Bernstein's two attempts each loading its worktree's extension
+      (its .mjs and .cjs checked, one refused not loaded and named in the outcome, its tool
+      offered to the model, its process without the grant or Haskap's variables, unable to read
+      the CLI's environment, the grant probe finding nothing:
+      tests/entries/test_hosted_project_config.py), and a real Gas City polecat's terminal
+      loading its worktree's extension, checked, with no trust or launch question
+      (tests/entries/test_gascity_adapter.py). Still not given (S): code an extension builds
+      from a string (eval, new Function, vm) is not checked, as for pi's and Roo Code's; the
+      person's own ~/.copilot/extensions are not read (nothing of the person's Copilot folder
+      is), and a repository settings file's `extensions` or `experimental` is named as not
+      given; in Gas City's terminal `/extensions manage` and `/extensions mode` cannot save a
+      choice (its settings are Haskap's, read-only: they hold its check; whether the choice
+      holds for the session was not checked), and without the task line it cannot turn
+      extensions on (`/settings experimental on` saves to that file too).
 - [~] pi: upstream's headless run ignores a project's resources without a saved trust decision
       ("ask" as "never"), and Haskap's matches; a task line `pi: --approve` (its own flag) gives
       its skills (.pi/skills, .agents/skills) by --skill, its prompt templates by

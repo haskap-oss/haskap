@@ -1,6 +1,6 @@
 # Support status
 
-This page says which parts of Haskap 0.6.0-alpha.1 are supported, which are
+This page says which parts of Haskap 0.7.0-alpha.1 are supported, which are
 experimental, which are not supported, and how far each was verified. Haskap is
 an alpha: "supported" means the part is complete and tested, not that it is
 proven on every provider and computer.

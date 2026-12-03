@@ -65,6 +65,7 @@ import dataclasses
 import json
 import os
 import re
+import shlex
 import signal
 import socket
 import stat
@@ -143,7 +144,9 @@ def _real(raw: str) -> Path:
 #   ``swapped`` files ((Haskap's copy, the file it is seen as): a project's file Haskap gives
 #   rewritten, LaunchPlan.swapped) has the copy bound read-only over the file, both regular
 #   files reached through no link, the copy inside one of its sealed paths, the folders on the
-#   way to the file bound again as for a cover, so neither can be moved aside.
+#   way to the file bound again as for a cover, so neither can be moved aside; inside a sealed
+#   folder (already read-only, where nothing can be moved) none is bound again, so it stays
+#   read-only (GitHub Copilot CLI's unpacked package, its extension bootstrap swapped).
 # Errors: Refused for a folder outside its binds, not absolute or normal, or reached
 #   through a link or a file; or a sealed folder that is not there; or a swapped file or copy
 #   that is not as above.
@@ -198,6 +201,9 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
                         or (last and kind == "swapped" and not file_ok):
                     raise Refused(f"{inside} is a link or not a folder, so Haskap cannot keep "
                                   f"{named} as it must be")
+            if kind == "swapped" and inside in done and inside not in hid:
+                # (A sealed folder: read-only already, nothing in it bound again writable.)
+                writable = False
             if not last and writable and inside not in rebound:
                 rebound.add(inside)
                 out.append(("--bind", str(host), str(inside)))
@@ -1013,12 +1019,13 @@ class Broker:
         if login:
             # Its login shell (LaunchPlan.login_shell): Haskap's checked shell, named in a
             # passwd of its own bound over the jail's /etc/passwd, so the interactive Codex it
-            # runs has every command line checked before it runs.
-            if sys.platform == "win32":
+            # runs has every command line checked before it runs. On a machine the passwd is
+            # the machine's own (a Linux one, written there), whatever this computer is.
+            if sys.platform == "win32" and not remote:
                 raise Refused(f"{entry.manifest.name} needs Haskap's checked shell as its login "
                               "shell, which Windows has no form for (a Windows program's shell "
                               "is not read from /etc/passwd)")
-            if sys.platform == "darwin":
+            if sys.platform == "darwin" and not remote:
                 # The shell comes from a passwd shown over the system's own. macOS reads this
                 # user's shell from Open Directory, not /etc/passwd, and a Seatbelt policy can
                 # show no file at another place, so the program would keep the owner's shell
@@ -1429,6 +1436,10 @@ class Broker:
                 # wrapper, which asks this service first.
                 signin = signin_hold.Service(self.private_tmp)
                 mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
+                if sys.platform == "darwin":
+                    # A Mac jail has no /run: the wrapper and its hook find the socket by
+                    # this name, which the jail's environment gives where it really is.
+                    env[signin_hold.SOCKET_ENV] = signin_hold.SOCKET_INSIDE
         engine = None
         daemon_req = machine_engine = machine_stack = None
         closers: list = []
@@ -3160,7 +3171,8 @@ def _codex_client_mounts(pack, base: Path | None, env: dict,
     route = next(r for r in pack.manifest.pack.tool_routes if r.provider == "openai")
     wrapper = (base or harness_root()) / "adapters" / "_shared" / "injail" / "nested_codex.py"
     shared = wrapper.parent.resolve()
-    hook = f"/usr/bin/python3 -I {shared / 'pretooluse_hook.py'} {shared}"
+    hook = (f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} "
+            f"{shlex.quote(str(shared))}")
     account = "chatgpt" if env.get("HASKAP_NESTED_CODEX_ACCOUNT") == "chatgpt" else "apikey"
     try:
         home.mkdir(mode=0o700)

@@ -25,6 +25,7 @@ import shutil
 import socket
 import stat
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -273,6 +274,9 @@ def test_the_brief_is_filled_in_for_the_run(tmp_path):
     assert text.rstrip().endswith("## The task")
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
+                           "VM, and natively is refused (test_sandbox_needs)")
 def test_the_broker_binds_what_its_server_runs_from(tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)
     monkeypatch.setattr(install, "interpreter_root", lambda p: None)

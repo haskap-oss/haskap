@@ -7,7 +7,11 @@ function verify(value){
   assert.equal(value.title,'Haskap OSS');
   assert.equal(value.start,'Start Haskap OSS');
   assert.equal(value.disabled,false);
-  assert.equal(value.buttonColor,'rgb(77, 103, 151)');
+  // The Start button is filled with Haskap's berry gradient (startup.css .start-button), from
+  // the berry of the light or the dark scheme toward its shade; no flat background colour.
+  // Under the pointer (a runner's pointer can rest where the window opens) it is :hover's,
+  // the shade to itself.
+  assert.match(value.buttonFill,/^linear-gradient\((rgb\((94, 99, 174|140, 147, 224)\), |(color\(srgb [0-9. ]+\)), \3\)$)/);
   assert.equal(value.brand,'Haskap');
   assert.equal(value.subtitleAbsent,true);
   assert.equal(value.logo,true,'bundled logo must decode');
@@ -39,7 +43,7 @@ async function inspect(endpoint){
         await Promise.all([document.fonts.load('14px Geist'),document.fonts.load('italic 20px "Instrument Serif"')]);
         const logo=document.querySelector('.brand-mark'),start=document.getElementById('start');
         return {origin:location.origin,title:document.title,start:start?.textContent,disabled:start?.disabled,
-          buttonColor:start&&getComputedStyle(start).backgroundColor,
+          buttonFill:start&&getComputedStyle(start).backgroundImage,
           brand:document.querySelector('.brand span')?.textContent,
           subtitleAbsent:!document.querySelector('.intro'),
           logo:!!logo&&logo.complete&&logo.naturalWidth>0,

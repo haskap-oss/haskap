@@ -94,6 +94,35 @@ def strip_comments(text: str) -> str:
     return "".join(out)
 
 
+# Returns: ``text`` (without comments: strip_comments) without the commas before a closing } or
+#   ] (outside strings) that JSONC allows, as VS Code's JSONC reader takes them.
+def strip_trailing_commas(text: str) -> str:
+    out, i, n, quote = [], 0, len(text), False
+    while i < n:
+        c = text[i]
+        if quote:
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if c == '"':
+                quote = False
+        elif c == '"':
+            quote = True
+            out.append(c)
+        elif c == ",":
+            j = i + 1
+            while j < n and text[j] in " \t\r\n":
+                j += 1
+            if j >= n or text[j] not in "}]":
+                out.append(c)
+        else:
+            out.append(c)
+        i += 1
+    return "".join(out)
+
+
 # Returns: (``path``'s JSON object, why it could not be read ("" when it was)); (None, "") for
 #   no file. A link is not read (Haskap does not follow one).
 def read_json(path) -> tuple[dict | None, str]:
@@ -482,7 +511,8 @@ COPILOT_TRUSTED_ONLY = (".github/hooks", ".github/lsp.json", ".github/copilot",
 
 
 # Returns: (the project's own MCP servers in ``workspace`` as Haskap gives them ({name: its
-#   entry}), what is not given, each said): read from its .mcp.json, else its .github/mcp.json,
+#   entry}), what is not given, each said): read from its .mcp.json, else its .github/mcp.json
+#   (as JSONC, comments and trailing commas allowed, as Copilot CLI reads them since 1.0.115),
 #   each through ``wrap`` (``server`` Haskap's checked server, ``risk_socket`` the run's); one
 #   named as one of Haskap's (``own``) not given.
 def copilot_servers(workspace, server, risk_socket: str, own=(),
@@ -495,9 +525,10 @@ def copilot_servers(workspace, server, risk_socket: str, own=(),
         if path.is_symlink():
             return {}, [f"its {rel} (a link, which Haskap does not follow)"]
         try:
-            doc = json.loads(path.read_text(encoding="utf-8"))
+            doc = json.loads(strip_trailing_commas(strip_comments(
+                path.read_text(encoding="utf-8"))))
         except (OSError, ValueError) as exc:
-            # (It takes strict JSON only, as Copilot CLI does.)
+            # (JSONC, as Copilot CLI reads a workspace's MCP files: `copilot help mcp`.)
             return {}, [f"its {rel} (not JSON Copilot CLI would read: {exc})"]
         servers = doc.get("mcpServers") if isinstance(doc, dict) else None
         out = {}
@@ -542,6 +573,12 @@ COPILOT_NOT_GIVEN = {
     "disableAllHooks": "it would turn off Haskap's check",
     "agentDirectories": "an agent of its own names its own model and tools",
 }
+# Settings Copilot CLI takes from user settings only, never from a repository's (checked with the
+# pinned 1.0.119, 2026-12-02: a repository's `env` is not applied, even in a folder it trusts):
+# Haskap writes the repository settings it gives into its user settings, where these would
+# apply, so they are never given. `env` (1.0.116) sets variables for every program it starts
+# (its shell, hooks, MCP and language servers, extensions): LD_PRELOAD into Haskap's own.
+COPILOT_USER_ONLY = {"env": "Copilot CLI applies it from user settings only, not a repository's"}
 # Its plugins from a marketplace (`copilot help config`: enabledPlugins, extraKnownMarketplaces,
 # read from its repository settings and Claude Code's): given by Copilot CLI's adapter
 # (adapters/copilot_cli_adapter/plugins.py), which says what of them it does not give.
@@ -552,8 +589,12 @@ COPILOT_PLUGIN_KEYS = ("enabledPlugins", "extraKnownMarketplaces")
 #   Haskap's checked shell ``shell``, a deciding one's through COPILOT_HOOK_FILTER; its env but
 #   what would change what a checked line runs; its cwd resolved against ``root``), or None;
 #   why it is not given). A hook in Claude Code's form keeps its "command", one in Copilot
-#   CLI's its "bash".
-def _copilot_hook(event: str, h, shell, root: Path, claude: bool) -> tuple[dict | None, str]:
+#   CLI's its "bash". One from a hooks file in the folder ``hook_dir`` has COPILOT_HOOK_DIR that
+#   folder, as Copilot CLI gives a hook file's hooks (`copilot help hooks`), not the folder
+#   Haskap writes its copy in; its own env's COPILOT_HOOK_DIR wins, as in Copilot CLI (checked
+#   with the pinned 1.0.119, 2026-12-02).
+def _copilot_hook(event: str, h, shell, root: Path, claude: bool,
+                  hook_dir: str = "") -> tuple[dict | None, str]:
     if not isinstance(h, dict):
         return None, f"a {event} hook entry Copilot CLI would not take"
     kind = h.get("type", "command")
@@ -570,7 +611,8 @@ def _copilot_hook(event: str, h, shell, root: Path, claude: bool) -> tuple[dict 
     out = {**{k: v for k, v in h.items() if k not in drop}, "type": "command",
            ("command" if claude else "bash"): run}
     env = h.get("env") if isinstance(h.get("env"), dict) else {}
-    out_env = {k: str(v) for k, v in env.items() if hook_env_given(k, {})}
+    out_env = {**({"COPILOT_HOOK_DIR": hook_dir} if hook_dir else {}),
+               **{k: str(v) for k, v in env.items() if hook_env_given(k, {})}}
     if out_env:
         out["env"] = out_env
     if isinstance(h.get("cwd"), str) and h["cwd"]:
@@ -582,8 +624,9 @@ def _copilot_hook(event: str, h, shell, root: Path, claude: bool) -> tuple[dict 
 
 # Returns: ({event: [...]} of one hooks mapping ``hooks`` (a hooks file's, a settings file's),
 #   each hook given as _copilot_hook gives it, a matcher group's hooks one by one; what is not
-#   given, each said).
-def _copilot_hook_map(hooks, shell, root: Path, claude: bool) -> tuple[dict, list[str]]:
+#   given, each said); ``hook_dir`` the folder of the hooks file they are from ("" for none).
+def _copilot_hook_map(hooks, shell, root: Path, claude: bool,
+                      hook_dir: str = "") -> tuple[dict, list[str]]:
     out: dict = {}
     said: list[str] = []
     for event, items in (hooks.items() if isinstance(hooks, dict) else ()):
@@ -591,7 +634,7 @@ def _copilot_hook_map(hooks, shell, root: Path, claude: bool) -> tuple[dict, lis
             group = isinstance(item, dict) and isinstance(item.get("hooks"), list)
             kept = []
             for h in (item["hooks"] if group else [item]):
-                given, why = _copilot_hook(event, h, shell, root, claude or group)
+                given, why = _copilot_hook(event, h, shell, root, claude or group, hook_dir)
                 if why:
                     said.append(why)
                 if given is not None:
@@ -632,7 +675,7 @@ def copilot_hooks(workspace, shell) -> tuple[dict, dict, list[str]]:
             if why or doc is None:
                 said.append(f"its hooks file {f.name} ({why or 'not read'})")
                 continue
-            hooks, s = _copilot_hook_map(doc.get("hooks"), shell, ws, False)
+            hooks, s = _copilot_hook_map(doc.get("hooks"), shell, ws, False, str(d))
             said += s
             if hooks:
                 files[f"project-{len(files)}-{f.name}"] = {**doc, "hooks": hooks}
@@ -675,7 +718,8 @@ def copilot_settings(workspace) -> tuple[dict, list[str]]:
                             for v in value if isinstance(v, str)]
             else:
                 said.append(f"its {rel}'s {key} ("
-                            + COPILOT_NOT_GIVEN.get(key, "not a setting Haskap gives") + ")")
+                            + (COPILOT_NOT_GIVEN.get(key) or COPILOT_USER_ONLY.get(key)
+                               or "not a setting Haskap gives") + ")")
     return out, said
 
 

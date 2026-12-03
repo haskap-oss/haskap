@@ -957,11 +957,11 @@ LangSmith tracing is never turned on.
   packs are GitHub's own CodeQL bundle (github/codeql-action's codeql-bundle-v2.27.5 release),
   downloaded from GitHub at install by the sha256 GitHub records, never carried. The terms name
   no copyright line; GitHub, Inc. is the party they name.
-* **GitHub Copilot CLI** v1.0.112 (GitHub, Inc.). **Non-free, not part of Haskap.** The GitHub
+* **GitHub Copilot CLI** v1.0.119 (GitHub, Inc.). **Non-free, not part of Haskap.** The GitHub
   Copilot CLI License (LicenseRef-GitHub-Copilot-CLI): install and run copies as published,
   redistribute unmodified only as part of an application that does more than it; no
   modification. Its record, `nonfree_upstream/copilot-cli`, keeps GitHub's github/copilot-cli
-  repository at commit a0d26c24bac920219dccbd39ee99632d67fe1cbe (the v1.0.112 tag): its
+  repository at commit f2d66f78770fa7f3a2f769dc533c74ecc97e06a5 (the v1.0.119 tag): its
   LICENSE.md (word for word), README, changelog, install script and container files, no
   program. The program is Haskap's pinned toolchain of it (`config/toolchains.yaml` copilot:
   GitHub's npm package for this computer, its binary checked against GitHub's release),
@@ -1945,7 +1945,7 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   The Ratatui Developers) in `catalog_upstream/codex/NOTICE`. Run unmodified as OpenAI's own
   npm build (`@openai/codex`, as `config/toolchains.yaml` codex pins it; see "Installed, not
   included").
-* **Claude Code** 2.1.328 (claude-code): Anthropic's own licence, not open source; see
+* **Claude Code** 2.1.332 (claude-code): Anthropic's own licence, not open source; see
   "Installed, not included". **Non-free, not part of Haskap**; downloaded from its publisher
   and never carried. It has no source record.
 * **OpenCode** v2.2.7 (https://github.com/anomalyco/opencode, commit

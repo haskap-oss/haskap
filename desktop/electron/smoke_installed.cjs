@@ -56,7 +56,16 @@ async function smoke(executable,output,port=19491){
     result.exit=await waitExit(child);
     if(result.exit.code!==0||result.exit.signal)throw Error('App did not exit cleanly: '+JSON.stringify(result.exit));
     result.passed=true;
-  }catch(error){result.error=error.message;throw error;}
+  }catch(error){
+    result.error=error.message;
+    // Still running (a renderer check failed): its window closed normally if it can be, then
+    // let go of, so this script ends and says why. Never signalled.
+    if(child.exitCode===null&&child.signalCode===null&&!launchError){
+      try{await closeWindow(endpoint);await waitExit(child,10000);}catch{}
+      child.unref();
+    }
+    throw error;
+  }
   finally{
     fs.closeSync(log);fs.writeFileSync(output,JSON.stringify(result,null,2)+'\n');
     if(result.passed)fs.rmSync(profile,{recursive:true,force:true});

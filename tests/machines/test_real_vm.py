@@ -479,9 +479,10 @@ def _mysql8():
         subprocess.run(["docker", "rm", "-f", cid], capture_output=True, check=False)
 
 
-# The VM's PostgreSQL (a SCRAM-SHA-256 user, then an MD5 one) and MariaDB
-# (mysql_native_password), or MySQL 8.4 (caching_sha2_password), reached by the VM's own clients
-# in the entry's jail there, the passwords put in here.
+# The VM's PostgreSQL (a SCRAM-SHA-256 user; an MD5 one, refused over its unchecked TLS) and
+# MariaDB (mysql_native_password), or MySQL 8.4 (caching_sha2_password's full authentication,
+# refused over its unchecked TLS), reached by the VM's own clients in the entry's jail there,
+# the passwords put in here.
 @pytest.mark.parametrize("pg_user,my_server", [("hx", "mariadb"), ("hxmd5", "mariadb"),
                                                ("hx", "mysql8")])
 def test_database_passwords_are_given_to_the_servers_here(vm, tmp_path, monkeypatch, pg_user,
@@ -535,9 +536,23 @@ def test_database_passwords_are_given_to_the_servers_here(vm, tmp_path, monkeypa
         with contextlib.suppress(Exception):
             vm.out(f"rm -rf {shlex.quote(root)}")
     assert outcome.status == "completed", outcome
-    # Each server took its real password, from here.
-    assert said["pg"][:2] == [0, pg_user], said["pg"]
-    assert said["my"][0] == 0 and said["my"][1].startswith("hx@"), said["my"]
+    # Each server took its real password, from here; except PostgreSQL asking for it as MD5:
+    # the VM's server has a self-signed certificate, which cannot be checked for its name, and
+    # there Haskap gives SCRAM only (harness.entries.key_wire), so it does not log in, and says
+    # why.
+    if pg_user == "hxmd5":
+        assert said["pg"][0] != 0 and "Haskap did not log in" in said["pg"][2], said["pg"]
+        assert "as MD5" in said["pg"][2] and "could not be checked" in said["pg"][2]
+    else:
+        assert said["pg"][:2] == [0, pg_user], said["pg"]
+    if my_server == "mysql8":
+        # A new MySQL 8.4 asks for caching_sha2_password's full authentication (its cache is
+        # empty), the password itself, which Haskap gives only over TLS checked for the host's
+        # name; its certificate is self-signed, so it does not log in, and says why.
+        assert said["my"][0] != 0 and "Haskap did not log in" in said["my"][2], said["my"]
+        assert "full authentication" in said["my"][2]
+    else:
+        assert said["my"][0] == 0 and said["my"][1].startswith("hx@"), said["my"]
     # The jail there held placeholders, and nothing sent there or left there holds a password.
     assert said["env"]["PGPASSWORD"] != pg_pw and said["env"]["MYSQL_PWD"] != MY_PW
     blob = json.dumps(said)
@@ -546,7 +561,12 @@ def test_database_passwords_are_given_to_the_servers_here(vm, tmp_path, monkeypa
     assert pg_pw.encode() not in sent and MY_PW.encode() not in sent
     assert found.strip() == "", found
     used = {(e["host"], e["method"]) for e in events if e.get("control") == "account_key"}
-    assert ("db.test", "POSTGRES") in used and ("db.test", "MYSQL") in used, events
+    withheld = {(e["host"], e["method"]) for e in events if e.get("control") == "wire_withheld"}
+    assert (("db.test", "MYSQL") in (withheld if my_server == "mysql8" else used)), events
+    if pg_user == "hxmd5":
+        assert ("db.test", "POSTGRES") in withheld and ("db.test", "POSTGRES") not in used
+    else:
+        assert ("db.test", "POSTGRES") in used and ("db.test", "POSTGRES") not in withheld
 
 
 # An engine container on the VM, in a run whose jail holds an account's placeholder: its TLS

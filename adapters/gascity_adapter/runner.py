@@ -645,6 +645,11 @@ class _Runner:
                   if host in ("codex", "copilot-cli") and "worktrees" in d.parts
                   for x in ("--worktree", str(d))),
                 *(x for c in covered(host) for x in ("--covered", c)),
+                # Its writable places under the work folder (its sessions' folders: the city
+                # folder the shim knows), each brought back from a machine on its own: a link
+                # in one must stay in it (the shim's relative_links).
+                *(x for p in hosted.rw if Path(p).is_relative_to(work)
+                  for x in ("--place", str(p))),
                 # (What of them the rig's commit holds, read on Haskap's side: the working
                 # copy's own are covered in the jail too, Codex's .codex.)
                 *(["--rig-files", str(ctx.scratch / "hosts" / host / "rig-commit")]

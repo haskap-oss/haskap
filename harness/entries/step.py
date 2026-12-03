@@ -177,6 +177,61 @@ def _refused(detail: str, cause: str) -> dict:
 # host agent's tools narrowed to them (harness.entries.run.run_entry).
 # Returns: The record described at run_state (without its step); refused, naming why,
 #   when an input is not one the entry point declares or is missing.
+# Returns: The on_event a step gives its entry's run: each adapter_* event recorded with
+#   ``record`` as the strict event of ``ticket_id`` and ``state`` (an output's path relative to
+#   ``run_dir``); a control with no grant (a run's exposed port, a preview that cannot be
+#   served) recorded with none.
+def recorder(record, *, ticket_id: str, state: str, entry: str, run_dir: Path):
+    from harness.record import events
+
+    def on_event(e: dict) -> None:
+        kind = e.get("event")
+        common = {"ticket_id": ticket_id, "state": state}
+        if kind == "adapter_started":
+            record(events.AdapterStarted(**common, **{
+                k: e[k] for k in ("entry_id", "entry_point", "commit", "connection", "model",
+                                  "grant_id")}, host=str(e.get("host") or ""),
+                host_commit=str(e.get("host_commit") or ""),
+                connections=[{k: str(c.get(k) or "") for k in
+                              ("connection", "model", "grant_id", "agent")}
+                             for c in e.get("connections") or ()]))
+        elif kind == "adapter_control":
+            record(events.AdapterControl(**common, entry_id=entry, control=e["control"],
+                                         reason=str(e.get("reason") or ""),
+                                         grant_id=str(e.get("grant_id") or "")))
+        elif kind == "adapter_finished":
+            record(events.AdapterFinished(
+                **common, entry_id=e["entry_id"], entry_point=e["entry_point"],
+                status=e["status"], detail=e["detail"][:4000],
+                outputs=[{**o, "path": _relative(o["path"], run_dir)} for o in e["outputs"]],
+                problems=e["problems"], grant_id=e["grant_id"]))
+        elif kind == "adapter_signal":
+            record(events.AdapterSignal(**common, entry_id=entry, **{
+                k: e[k] for k in ("signal", "path", "change", "size", "lines_added",
+                                  "lines_removed", "text", "tool") if k in e}))
+        elif kind == "adapter_steering":
+            record(events.AdapterSteering(
+                **common, entry_id=entry, note_id=str(e["note_id"]), text=str(e["text"]),
+                by=e["by"], posted=str(e.get("posted") or ""), via=e["via"],
+                request_id=str(e.get("request_id") or ""),
+                grant_id=str(e.get("grant") or ""), point=str(e.get("point") or "")))
+        elif kind == "adapter_question":
+            record(events.AdapterQuestion(
+                **common, entry_id=entry, question_id=str(e["question_id"]),
+                status=e["status"], question=str(e.get("question") or ""),
+                choices=[str(c) for c in e.get("choices") or ()],
+                answer=str(e.get("answer") or ""),
+                choice=e.get("choice") if isinstance(e.get("choice"), int) else None,
+                by=str(e.get("by") or ""), why=str(e.get("why") or ""),
+                grant_id=str(e.get("grant_id") or "")))
+        elif kind == "adapter_grant_revoked":
+            record(events.AdapterGrantRevoked(**common, **{
+                k: e[k] for k in ("entry_id", "grant_id", "grant_role", "use", "requests",
+                                  "reason")}))
+
+    return on_event
+
+
 def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspace: Path,
            task_text: str, route: str, model: str, config, ticket_id: str, state: str,
            record, goal: str = "", controls: entry_run.Controls | None = None,
@@ -186,7 +241,6 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
            workspace_skills: tuple = (), notes: str = "", timeout_s: int | None = None,
            cap: dict | None = None, stops: tuple[str, ...] = (),
            capabilities: frozenset[str] | None = None, as_check: bool = False) -> dict:
-    from harness.record import events
     from harness.runtime import proxy as proxy_mod
 
     named = {**{str(k): Path(v) for k, v in (inputs or {}).items()},
@@ -223,50 +277,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
                          builder_id=builder_id)
         except BudgetExceeded as exc:
             return _refused(f"{entry} was not started: {exc}", "quota")
-    def on_event(e: dict) -> None:
-        kind = e.get("event")
-        common = {"ticket_id": ticket_id, "state": state}
-        if kind == "adapter_started":
-            record(events.AdapterStarted(**common, **{
-                k: e[k] for k in ("entry_id", "entry_point", "commit", "connection", "model",
-                                  "grant_id")}, host=str(e.get("host") or ""),
-                host_commit=str(e.get("host_commit") or ""),
-                connections=[{k: str(c.get(k) or "") for k in
-                              ("connection", "model", "grant_id", "agent")}
-                             for c in e.get("connections") or ()]))
-        elif kind == "adapter_control":
-            record(events.AdapterControl(**common, entry_id=entry, control=e["control"],
-                                         reason=str(e.get("reason") or ""),
-                                         grant_id=e["grant_id"]))
-        elif kind == "adapter_finished":
-            record(events.AdapterFinished(
-                **common, entry_id=e["entry_id"], entry_point=e["entry_point"],
-                status=e["status"], detail=e["detail"][:4000],
-                outputs=[{**o, "path": _relative(o["path"], run_dir)} for o in e["outputs"]],
-                problems=e["problems"], grant_id=e["grant_id"]))
-        elif kind == "adapter_signal":
-            record(events.AdapterSignal(**common, entry_id=entry, **{
-                k: e[k] for k in ("signal", "path", "change", "size", "lines_added",
-                                  "lines_removed", "text", "tool") if k in e}))
-        elif kind == "adapter_steering":
-            record(events.AdapterSteering(
-                **common, entry_id=entry, note_id=str(e["note_id"]), text=str(e["text"]),
-                by=e["by"], posted=str(e.get("posted") or ""), via=e["via"],
-                request_id=str(e.get("request_id") or ""),
-                grant_id=str(e.get("grant") or ""), point=str(e.get("point") or "")))
-        elif kind == "adapter_question":
-            record(events.AdapterQuestion(
-                **common, entry_id=entry, question_id=str(e["question_id"]),
-                status=e["status"], question=str(e.get("question") or ""),
-                choices=[str(c) for c in e.get("choices") or ()],
-                answer=str(e.get("answer") or ""),
-                choice=e.get("choice") if isinstance(e.get("choice"), int) else None,
-                by=str(e.get("by") or ""), why=str(e.get("why") or ""),
-                grant_id=str(e.get("grant_id") or "")))
-        elif kind == "adapter_grant_revoked":
-            record(events.AdapterGrantRevoked(**common, **{
-                k: e[k] for k in ("entry_id", "grant_id", "grant_role", "use", "requests",
-                                  "reason")}))
+    on_event = recorder(record, ticket_id=ticket_id, state=state, entry=entry,
+                        run_dir=run_dir)
 
     # Its safety checks' grants are recorded with the entry's own (adapter_grant_revoked).
     _on_run_connection(checker, proxy, route, model, call_id, entry, on_event)

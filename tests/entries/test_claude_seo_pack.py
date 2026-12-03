@@ -255,13 +255,28 @@ def test_a_run_of_a_pack_that_needs_the_web_holds_its_hosts_search_grant(tmp_pat
     (tmp_path / "venv" / "bin").mkdir(parents=True)
     (tmp_path / "venv" / "bin" / "python3").touch()
     monkeypatch.setattr(install, "installed", lambda entry: tmp_path)
+    runner = SimpleNamespace(prepare=prepare)
+    if sys.platform == "darwin":
+        # On a Mac a pack that reads the public web runs in this Mac's Linux VM
+        # (harness.machines.vm_session), its grant still minted here: the VM stands in, set
+        # up, installing nothing and preparing through the same adapter step.
+        import contextlib
+
+        from harness.machines import local_vm, vm_session
+
+        vm = SimpleNamespace(installed=lambda entry, emit: tmp_path,
+                             prepare=lambda ctx, extra=(): prepare(ctx))
+        monkeypatch.setattr(local_vm, "state", lambda: {"ready": True})
+        monkeypatch.setattr(vm_session, "open_session",
+                            lambda **kw: contextlib.nullcontext(vm))
+        runner = None
     with pytest.raises(Stop):
         entry_run.run_entry(
             "claude-seo", "audit-page", proxy_state=proxy.ProxyState({}, generations={}),
             proxy_port=1, provider="anthropic", workspace=tmp_path, outputs_dir=tmp_path / "o",
             scratch=tmp_path / "s", inputs={"task": _task(tmp_path)}, connection="api_key",
             model="anthropic/claude-haiku-5-5", checker=None, broker_path="",
-            runner=SimpleNamespace(prepare=prepare))
+            runner=runner)
     # Its host (Claude Code) searches through Haskap, so the grant may search and fetch.
     assert minted == [{"fetch_only": False}] and seen["token"] == "hx-s"
 

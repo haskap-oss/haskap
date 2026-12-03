@@ -19,6 +19,7 @@ from __future__ import annotations
 import shutil
 import socket
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -125,6 +126,9 @@ class _Screen:
 
 # Only this computer's folder of libraries is named to its builds: the other Linux's is not in
 # its installation, and an installation with neither names none.
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
+                           "VM, and natively is refused (test_sandbox_needs)")
 def test_the_broker_names_only_this_computers_library_folders(tmp_path, monkeypatch):
     inst = tmp_path / "inst"
     (inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu" / "pkgconfig").mkdir(parents=True)

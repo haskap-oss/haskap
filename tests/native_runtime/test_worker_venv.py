@@ -196,7 +196,9 @@ class Relocation(VenvFixture):
         self.assertTrue((staged_proj / "main.py").is_file())
         self.assertFalse(os.path.lexists(staged_proj / ".venv"))
         cfg = (copy / "pyvenv.cfg").read_text()
-        self.assertIn(f"home = {os.path.dirname(os.path.realpath(PYTHON))}", cfg)
+        # (The interpreter the venv runs on: /usr/bin/python3 is Xcode's shim for another.)
+        base = VENV_PYTHON["base"] if VENV_PYTHON else os.path.realpath(PYTHON)
+        self.assertIn(f"home = {os.path.dirname(base)}", cfg)
         self.assertNotIn(str(self.venv), cfg)
         out = subprocess.run(argv, capture_output=True, text=True, env={"PATH": "/usr/bin"}, check=False)
         self.assertEqual(out.returncode, 0, out.stderr)
@@ -495,8 +497,10 @@ class SameUserVenvEndToEnd(VenvFixture):
         threading.Thread(target=server.handle, args=(launcher_side,), daemon=True).start()
         self.lease = macos_worker.Lease(self.slot, owner_side, self.config, self.layout).begin()
         self.addCleanup(self.lease.release)
-        private = self.case / "owner-private"
-        private.mkdir()
+        # Short, as a run's own is (/private/tmp/haskap-mac-...): a Unix socket's path on
+        # macOS is at most 103 bytes, and this case's folder is under the deep TMPDIR.
+        private = Path(tempfile.mkdtemp(prefix="hx-", dir="/tmp")).resolve()
+        self.addCleanup(shutil.rmtree, private, True)
         self.service = macos_exec.Service(private, readable=[self.proj], writable=[self.proj],
                                           worker=self.lease)
         self.addCleanup(self.service.close)

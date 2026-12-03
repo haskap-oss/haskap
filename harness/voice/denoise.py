@@ -308,7 +308,7 @@ def install(fid: str | None = None, progress=None) -> str:
         return f"{f.name} is installed at {home_dir(f)}"
     rt = runtime.find()
     if rt is None:
-        raise InstallError(f"refused: voice input is not installed; run {runtime.INSTALL_HINT}")
+        raise InstallError(f"refused: voice input is not installed; {runtime.install_clause()}")
     dest = home_dir(f)
     dest.parent.mkdir(parents=True, exist_ok=True)
     pin = f.files["model"]

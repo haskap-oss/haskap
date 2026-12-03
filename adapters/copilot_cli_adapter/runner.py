@@ -26,11 +26,10 @@
 #     run in a folder it has not been told to trust (no --trust-folder, COPILOT_ALLOW_ALL not
 #     set), so none can rewrite a command after Haskap's check has allowed it. Its own files
 #     that would add MCP or language servers or trust a folder (mcp-config.json,
-#     lsp-config.json, config.json's trustedFolders) are Haskap's, read-only, as are its
-#     extensions folder (extensions are off by its settings) and its session tools (off);
-#     hosted interactively (Gas City's terminal: adapters/_shared/host_agents.py) its folders
-#     are trusted, each with what a trusted folder would load that runs unchecked covered
-#     (REPO_CONFIG, ``covers``), a project with any of it refused (``project_refusal``);
+#     lsp-config.json, config.json's trustedFolders) are Haskap's, read-only, and its session
+#     tools are off; hosted interactively (Gas City's terminal: adapters/_shared/host_agents.py)
+#     its folders are trusted, each with what a trusted folder would load that runs unchecked
+#     covered (REPO_CONFIG, ``covers``), a project with any of it refused (``project_refusal``);
 #   * its web search and page reading are Haskap's (adapters/_shared/web_tool.py), as for every
 #     other host agent: Haskap's web server and Haskap's ask tool (ask_tool) as its MCP
 #     servers (--additional-mcp-config), when the run holds a grant for them;
@@ -66,6 +65,32 @@
 #     of the file, which Copilot CLI reads in its place (bound read-only over it:
 #     LaunchPlan.swapped; injail/project_config.copilot_lsp_servers), its lsp tool on; without
 #     it, its lsp tool off (LSP_OFF), named with the line that gives them.
+#   * its extensions (`copilot help extensions`: JavaScript in a process of its own per
+#     extension, from a project's .github/extensions, its user folder's extensions, a session's
+#     or a plugin's), as without Haskap: experimental, so loaded only with its --experimental (a
+#     task line `copilot: --experimental`, which Haskap's settings then keep as its flag would);
+#     in its headless run a project's only with GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true (a
+#     task line `copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`), each launch approved by
+#     its --allow-all, as upstream's -p run approves it. Every file of an extension's code is
+#     checked by Haskap's safety check as it loads, the bytes checked the bytes run, a refused
+#     one not loaded (and named in the outcome), its process confined in a Landlock domain of
+#     its own (extensions.py, shim/haskap_extension_bootstrap.mjs; its package unpacked by
+#     Haskap in its cache folder, read-only to it). Without the line, they are off, as its
+#     own default is (``settings``). Its request
+#     for a sensitive variable (joinSession's requestedEnvironmentVariables: the grant's is
+#     the only one in the run) is denied by its own rule (--deny-tool=extension-env-access,
+#     which wins over --allow-all), so no extension is given the grant; its provider-endpoint
+#     API stays off (COPILOT_ALLOW_GET_PROVIDER_ENDPOINT unset). Hosted for an orchestrator
+#     (adapters/_shared/host_agents.py reads the orchestrator's task for these lines and tells
+#     this its "copilot_extensions" input) the same, its package unpacked in the hosted
+#     scratch's cache and Haskap's stub written over its bootstrap there (the orchestrator's
+#     LaunchPlan carries no swapped file), with upstream's gates for the session's mode: a
+#     headless session's as above; in Gas City's terminal (interactive), as `copilot help
+#     extensions` has it, once the folder is trusted (Haskap trusts each folder it offers the
+#     terminal in, so it asks nothing, as it did before) and the launch approved (by the
+#     --allow-all every session is given, which upstream's interactive session takes as
+#     approving every launch without saving an approval); the prompt-mode line has no effect
+#     there, as upstream's variable has none outside -p.
 #   For a skill pack the pack's skills are given as its personal skills, read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its personal custom instructions.
 # Used by: harness.entries.run (loaded from this file as RUNNER), adapters/_shared/host_agents.py.
@@ -96,7 +121,9 @@ HOOK_TIMEOUT_S = 600
 # The variable that holds the grant token, read by it alone.
 GRANT_ENV = "COPILOT_PROVIDER_API_KEY"
 # Its user folder's entries that would add hooks, servers, plugins or extensions of their own,
-# given read-only and empty (its settings.json is Haskap's, read-only too).
+# given read-only and empty (its settings.json is Haskap's, read-only too). Its extensions
+# folder is given writable and empty in a run given its extensions, each checked as it loads
+# (``write_home``), so that, as without Haskap, its agent can write one there.
 SEALED_DIRS = ("hooks", "installed-plugins", "agents", "extensions")
 # Its user folder's files that would add MCP or language servers (programs it starts itself,
 # outside Haskap's check) or trust a folder (config.json's trustedFolders, which loads a
@@ -113,7 +140,9 @@ SEALED_FILES = {"mcp-config.json": {"mcpServers": {}}, "lsp-config.json": {"lspS
 # covered, empty and read-only (``covers``). Its project hooks (.github/hooks) are not among
 # them: they run through COPILOT_BASH_PATH, where an interactive one's every line but Haskap's
 # own hooks' is checked (adapters/_shared/host_agents.copilot_terminal_shell); its extensions
-# (.github/extensions, in-process code) are off by its settings (extensions.mode "disabled").
+# (.github/extensions) are off by its settings there (extensions.enabled false: ``settings``)
+# but with the orchestrator's task's --experimental line, when each file of their code is
+# checked as it loads (extensions.py), so they need no covering.
 REPO_CONFIG = (".mcp.json", ".github/mcp.json", ".github/lsp.json", ".github/copilot",
                ".claude/settings.json", ".claude/settings.local.json", ".vscode/mcp.json")
 
@@ -128,6 +157,16 @@ TRUSTED_ONLY = (".github/hooks", ".github/lsp.json", ".github/copilot", ".claude
 WITHHELD = "copilot-project-withheld.json"
 # The task's line that trusts the working copy (its own option of that name).
 TRUST = "--trust-folder"
+# The task's lines that give its extensions as its headless run takes them (`copilot help
+# extensions`): its --experimental (they are experimental), and the variable that has its -p
+# run load a project's (.github/extensions) too.
+EXPERIMENTAL = "--experimental"
+PROMPT_MODE_ENV = "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS"
+PROMPT_MODE = f"{PROMPT_MODE_ENV}=true"
+PROJECT_EXTENSIONS = ".github/extensions"
+# Its rule that denies an extension's request for a sensitive variable (the grant's), which wins
+# over --allow-all (`copilot help permissions`: deny rules win over every allow).
+DENY_ENV_ACCESS = "--deny-tool=extension-env-access"
 # Its option that turns its lsp tool off (where a project's own language servers would start
 # outside Haskap's check: injail/project_config.COPILOT_LSP_OFF), the project's file of them,
 # and where Haskap's copy of it is kept (the run's scratch, read-only).
@@ -196,15 +235,27 @@ def mcp_config(ctx) -> dict:
                            for name, s in own.items()}}
 
 
-# Returns: Its user settings for the run.
-def settings(hook: str) -> dict:
+# Returns: Its user settings for the run: ``checked`` where it is given its extensions, each
+#   file of their code checked as it loads (the task's --experimental line: extensions.py).
+def settings(hook: str, checked: bool = False) -> dict:
+    if checked:
+        # Its extensions as without Haskap: experimental on, as its --experimental flag (also
+        # given) would save it in its settings (so it writes nothing into this read-only
+        # file), and its extensions setting its own default (enabled).
+        ext = {"experimental": True}
+    else:
+        # Off in a run not given them (upstream's default too: experimental is off without
+        # --experimental), standalone or hosted. Its extensions
+        # setting is "enabled" (`copilot help extensions`); the legacy "mode" it replaced is kept
+        # beside it, as Copilot CLI itself writes the two, so it has nothing to migrate in
+        # this read-only file.
+        ext = {"experimental": False, "extensions": {"enabled": False, "mode": "disabled"}}
     return {
         "autoUpdate": False, "banner": "never", "remoteExport": False,
         "ide": {"autoConnect": False},
         "disableAllHooks": False,
-        # Extensions (in-process code, its own or a project's or plugin's) and its tools that
-        # start or message other sessions are off: none could be checked by Haskap.
-        "experimental": False, "extensions": {"mode": "disabled"},
+        **ext,
+        # Its tools that start or message other sessions are off: Haskap could not check them.
         "sessionManagementTools": {"enabled": False},
         "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
             {"type": "command", "command": hook, "timeout": HOOK_TIMEOUT_S}]}]},
@@ -217,7 +268,7 @@ def options(ctx, mcp: Path, more: tuple[str, ...] = ()) -> list[str]:
     return ["--model", _bare(ctx), "--output-format", "json", "--allow-all",
             "--no-auto-update", "--disable-builtin-mcps", "--disable-client-telemetry",
             "--no-ask-user", "--additional-mcp-config", f"@{mcp}",
-            f"--secret-env-vars={GRANT_ENV}", *more]
+            f"--secret-env-vars={GRANT_ENV}", DENY_ENV_ACCESS, *more]
 
 
 # Returns: The environment it runs with: ``home`` its folder, ``shell`` Haskap's confined shell.
@@ -245,18 +296,22 @@ def environment(ctx, home: Path, shell: Path) -> dict[str, str]:
 
 
 # Returns: (its folder, its settings file, its MCP configuration file, the sealed paths): its
-#   folder in ``scratch`` with Haskap's settings, the run's pack skills and notes.
-def write_home(ctx, scratch: Path, hook: str) -> tuple[Path, Path, Path, tuple[Path, ...]]:
+#   folder in ``scratch`` with Haskap's settings (``checked`` as for ``settings``), the run's
+#   pack skills and notes.
+def write_home(ctx, scratch: Path, hook: str, checked: bool = False
+               ) -> tuple[Path, Path, Path, tuple[Path, ...]]:
     home = scratch / HOME_DIR / ".copilot"
     home.mkdir(parents=True, exist_ok=True)
     settings_file = home / "settings.json"
-    settings_file.write_text(json.dumps(settings(hook), indent=2) + "\n", encoding="utf-8")
+    settings_file.write_text(json.dumps(settings(hook, checked), indent=2) + "\n",
+                             encoding="utf-8")
     mcp = scratch / MCP_CONFIG
     mcp.write_text(json.dumps(mcp_config(ctx), indent=2) + "\n", encoding="utf-8")
     sealed = [settings_file, mcp]
     for name in SEALED_DIRS:
         (home / name).mkdir(exist_ok=True)
-        sealed.append(home / name)
+        if not (checked and name == "extensions"):
+            sealed.append(home / name)
     for name, doc in SEALED_FILES.items():
         (home / name).write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
         sealed.append(home / name)
@@ -332,22 +387,45 @@ class _Runner:
         task = ctx.inputs.get("task")
         if task is None:
             raise ValueError("GitHub Copilot CLI needs a task")
-        from adapters._shared import host_agents
+        from adapters._shared import agent_project, host_agents
 
         shell = host_agents.write_confined_shell(ctx.scratch / "confined-shell")
         shared = HERE.parent / "_shared" / "injail"
         hook = f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} {shlex.quote(str(shared))}"
-        home, settings_file, mcp, sealed = write_home(ctx, ctx.scratch, hook)
+        # Its extensions, given with the task's --experimental line (they are experimental),
+        # each file of their code checked as it loads; hosted, as the orchestrator's task gives
+        # them (host_agents reads its lines: this one's task is a placeholder).
+        hosted = bool(ctx.inputs.get("hosted"))
+        given_ext = ctx.inputs.get("copilot_extensions")
+        checked = given_ext is not None if hosted \
+            else agent_project.task_flag(ctx, "copilot", EXPERIMENTAL)
+        prompt_mode = bool((given_ext or {}).get("prompt_mode")) if hosted \
+            else agent_project.task_flag(ctx, "copilot", PROMPT_MODE)
+        home, settings_file, mcp, sealed = write_home(ctx, ctx.scratch, hook, checked)
         given, more, swapped = self._project(ctx, mcp, shared, home, settings_file)
-        from adapters._shared import agent_project
+        ext_env: dict[str, str] = {}
+        if checked:
+            from adapters.copilot_cli_adapter import extensions
 
-        # (Its `copilot: --trust-folder` line is Haskap's to read, not its prompt.)
+            # Its package unpacked by Haskap in its cache folder, read-only to it, with
+            # Haskap's stub read in its extension bootstrap's place (hosted, written over it
+            # there: an orchestrator's LaunchPlan carries its agents' sealed folders, not their
+            # swapped files).
+            package = extensions.unpack(program, ctx.scratch / CACHE_DIR)
+            folder, swap = extensions.write_run(ctx.scratch, package, shared,
+                                                ctx.risk_socket or "", in_place=hosted)
+            given = (*given, package, folder)
+            swapped = (*swapped, *((swap,) if swap is not None else ()))
+            more = (*more, EXPERIMENTAL)
+            if prompt_mode:
+                ext_env[PROMPT_MODE_ENV] = "true"
+        # (Its `copilot: ...` lines are Haskap's to read, not its prompt.)
         text = agent_project.without_flag(Path(task).read_text(encoding="utf-8"), "copilot",
-                                          TRUST)
+                                          TRUST, EXPERIMENTAL, PROMPT_MODE)
         inner = [str(program), "-p", text, *options(ctx, mcp, more)]
         # A shell started as `exec`, the arguments passed as arguments: its events kept whole.
         argv = ["/bin/sh", "-c", 'exec "$@" > "$HASKAP_STREAM"', "sh", *inner]
-        env = {**environment(ctx, home, shell),
+        env = {**environment(ctx, home, shell), **ext_env,
                "HASKAP_STREAM": str(ctx.scratch / EVENTS)}
         pack_ro = tuple(Path(p) for _n, p in ctx.skills)
         notes = ctx.inputs.get("notes")
@@ -356,9 +434,11 @@ class _Runner:
                               *((Path(notes),) if notes is not None else ())),
                           rw=(ctx.workspace, ctx.outputs_dir, ctx.scratch),
                           # Its settings, its MCP servers, its folders that would add hooks,
-                          # plugins or skills of its own and its confined shell are read-only.
+                          # plugins or skills of its own, its confined shell and Haskap's
+                          # extension bootstrap are read-only.
                           sealed=(*sealed, shell.parent, *given),
-                          # Its project language servers' file read as Haskap's copy of it.
+                          # Its project language servers' file read as Haskap's copy of it; its
+                          # extension bootstrap as Haskap's stub.
                           swapped=swapped,
                           # The project's own MCP and language servers, marked by the checked
                           # server: every program they start checked at exec.
@@ -382,7 +462,7 @@ class _Runner:
     #   folder's, as it starts: adapters/_shared/injail/project_session.py).
     def _project(self, ctx, mcp: Path, shared: Path, home: Path, settings_file: Path
                  ) -> tuple[tuple[Path, ...], tuple[str, ...], tuple[tuple[Path, Path], ...]]:
-        from adapters._shared import host_agents
+        from adapters._shared import agent_project, host_agents
         from adapters._shared.injail import project_config
         from adapters.roo_cli_adapter import runner as roo
 
@@ -452,6 +532,13 @@ class _Runner:
             said.append(f"its MCP servers ({present[0]}: as without Haskap, a headless run "
                         "starts them only in a folder it trusts; a task line "
                         f"`copilot: {TRUST}` trusts it)")
+        if (Path(ctx.workspace) / PROJECT_EXTENSIONS).is_dir() and not (
+                agent_project.task_flag(ctx, "copilot", EXPERIMENTAL)
+                and agent_project.task_flag(ctx, "copilot", PROMPT_MODE)):
+            said.append(f"its extensions ({PROJECT_EXTENSIONS}: as without Haskap, a headless "
+                        f"run loads a project's only with {EXPERIMENTAL} and {PROMPT_MODE}; "
+                        f"task lines `copilot: {EXPERIMENTAL}` and `copilot: {PROMPT_MODE}` "
+                        "give them, each file of their code checked by Haskap as it loads)")
         if not trusts_folder(ctx):
             said += [f"its {rel} (as without Haskap, a headless run loads it only in a folder "
                      f"it trusts; a task line `copilot: {TRUST}` trusts it)"
@@ -470,21 +557,25 @@ class _Runner:
 
     # Returns: completed when its result says it ended with status 0; failed otherwise, saying
     #   what it reported.
+    #   Each says what of the project's own configuration was not given, and what of its
+    #   extensions' code Haskap checked and refused (extensions.said).
     def interpret(self, ctx, returncode, outputs, problems):
+        from adapters.copilot_cli_adapter import extensions
+
         drop_cache(ctx.scratch / CACHE_DIR)
         seen = events(ctx.scratch / EVENTS)
         result = next((e for e in reversed(seen) if e.get("type") == "result"), {})
         turns = sum(1 for e in seen if e.get("type") == "assistant.turn_start")
         detail = f" ({turns} turns)" if turns else ""
+        more = withheld_said(ctx.scratch) + extensions.said(ctx.scratch) + extensions.failed(seen)
         if returncode == 0 and not problems and result.get("exitCode") == 0:
             return Outcome(status="completed", outputs=outputs,
-                           detail=f"GitHub Copilot CLI finished its task{detail}."
-                                  + withheld_said(ctx.scratch))
+                           detail=f"GitHub Copilot CLI finished its task{detail}." + more)
         why = next((str((e.get("data") or {}).get("message") or "")[:500] for e in reversed(seen)
                     if e.get("type") in ("session.error", "error")), "")
         return Outcome(status="failed", outputs=outputs, problems=problems,
                        detail=f"GitHub Copilot CLI exited with status {returncode}{detail}"
-                              + (f": {why}" if why else ".") + withheld_said(ctx.scratch))
+                              + (f": {why}" if why else ".") + more)
 
 
 # Removes its unpacked cache ``folder`` (its binary unpacks itself there, read-only, at each

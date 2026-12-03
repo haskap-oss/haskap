@@ -16,7 +16,7 @@ group: coding-agents
 upstream:
   repo: https://github.com/anthropics/claude-code
   commit: ""
-  tag: "2.1.328"
+  tag: "2.1.332"
   licence: proprietary
   licence_files: []
   authors: Anthropic

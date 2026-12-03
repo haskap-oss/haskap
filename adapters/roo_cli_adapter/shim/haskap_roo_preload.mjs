@@ -33,6 +33,9 @@
 //     project's own esbuild-wasm, as its release ships none where it looks): started through
 //     Haskap's checked shell (HASKAP_ROO_SHELL: its command line checked, run without the grant,
 //     in a Landlock domain of its own) instead of directly, with Roo Code's own arguments;
+//     the folders Roo Code gives it to find a tool's imports in (NODE_PATH, its nodePaths) are
+//     named in that command line, so the check sees them (the checked shell starts its line
+//     with no NODE_PATH of its environment: confine.LOADER_ENV);
 //   * a project's MCP servers (.roo/mcp.json, read-only in its jail): Roo Code reads that file
 //     itself and starts each server directly. Every read of it in this process
 //     (HASKAP_ROO_PROJECT_MCP) reads Haskap's copy instead (HASKAP_ROO_PROJECT_MCP_FROM,
@@ -417,7 +420,10 @@ if (toolsRecord && checkedShell) {
 	const spawn = cp.spawn;
 	cp.spawn = function (file, args, options) {
 		if (isBundler(file, args)) {
-			const line = [file, ...args].map(quote).join(" ");
+			// Its NODE_PATH (esbuild reads it to resolve a tool's imports) in the line itself.
+			const nodePath = options && options.env && options.env.NODE_PATH;
+			const line = (nodePath ? `NODE_PATH=${quote(nodePath)} ` : "")
+				+ [file, ...args].map(quote).join(" ");
 			return spawn.call(this, checkedShell, ["-c", line], options);
 		}
 		return spawn.apply(this, arguments);

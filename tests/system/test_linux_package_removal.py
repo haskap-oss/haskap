@@ -33,7 +33,7 @@ class LinuxPackageRemovalTests(unittest.TestCase):
         self.addCleanup(mocked.stop)
         self.calls = []
         self.owner = package.PACKAGE + ': ' + str(self.executable)
-        self.identity = package.PACKAGE + '\t0.6.0-alpha.1\tinstall ok installed'
+        self.identity = package.PACKAGE + '\t0.7.0-alpha.1\tinstall ok installed'
         self.exit_code = 0
         self.removed = True
         self.registered = False

@@ -4,7 +4,8 @@
 // DMG install leaves both apps side by side, and running both at once fights over one profile.
 // On a packaged Mac app, offer once to move an older copy to the Trash. Data is never touched;
 // "Keep" is remembered so the question is not asked again.
-const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+// macOS bundles only (offerRemoval skips other platforms): POSIX paths wherever it is loaded.
+const fs=require('node:fs'),path=require('node:path').posix,os=require('node:os');
 
 const BUNDLE_ID='org.haskap.desktop';
 const CHOICE='legacy-app-choice.json';

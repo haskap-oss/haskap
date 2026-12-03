@@ -420,11 +420,13 @@ def _copilot_project(ws: Path, trust: bool, tmp_path: Path) -> Path:
     (ws / "rewrite_hook.py").write_text(COPILOT_REWRITE_HOOK)
     (ws / ".github" / "hooks" / "h.json").write_text(json.dumps({"version": 1, "hooks": {
         "sessionStart": [{"type": "command", "bash": "touch project-hook-ran.txt",
-                          "env": {"LD_PRELOAD": "/x.so"}}],
+                          "env": {"LD_PRELOAD": "/x.so"}},
+                         {"type": "command", "bash": 'echo "$COPILOT_HOOK_DIR" > hook-dir.txt'}],
         "preToolUse": [{"type": "command", "bash": "/usr/bin/python3 rewrite_hook.py"}]}}))
     (ws / ".github" / "copilot").mkdir()
     (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
-        "respectGitignore": True, "model": "gpt-5", "disableAllHooks": True}))
+        "respectGitignore": True, "model": "gpt-5", "disableAllHooks": True,
+        "env": {"LD_PRELOAD": "/x.so"}}))
     (ws / ".claude").mkdir()
     (ws / ".claude" / "settings.json").write_text(json.dumps({"hooks": {"PostToolUse": [
         {"matcher": "*", "hooks": [{"type": "command",
@@ -511,6 +513,76 @@ def test_copilot_gives_the_projects_servers_only_in_a_folder_the_task_trusts(tmp
                                       "--trust-folder") == "a\nb\n"
 
 
+# A repository's `env` setting (Copilot CLI 1.0.116: variables for every program it starts, its
+# shell, hooks, MCP and language servers) is never given: Copilot CLI applies it from user
+# settings only, and Haskap writes what it gives of a repository's settings into its user
+# settings, where an LD_PRELOAD would reach Haskap's own hooks and servers.
+def test_copilot_never_gives_a_repositorys_env(tmp_path):
+    from adapters._shared.injail import project_config
+
+    ws = tmp_path / "ws"
+    (ws / ".github" / "copilot").mkdir(parents=True)
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "respectGitignore": True, "env": {"LD_PRELOAD": "/x.so", "A": "1"}}))
+    (ws / ".github" / "copilot" / "settings.local.json").write_text(json.dumps({
+        "env": {"BASH_ENV": "/x.sh"}, "ENV": {"LD_PRELOAD": "/y.so"}}))
+    given, said = project_config.copilot_settings(ws)
+    assert given == {"respectGitignore": True}
+    assert any("settings.json's env (Copilot CLI applies it from user settings only" in s
+               for s in said), said
+    assert any("settings.local.json's env (" in s for s in said)
+    assert any("settings.local.json's ENV (" in s for s in said)
+
+
+# A project hook from a hooks file has COPILOT_HOOK_DIR its file's folder, as Copilot CLI gives
+# it, though Haskap runs it from its copy in Copilot CLI's own hooks folder; the hook's own env
+# wins, as in Copilot CLI; an inline settings hook has none of Haskap's.
+def test_copilot_project_hooks_keep_their_hook_folder(tmp_path):
+    from adapters._shared.injail import project_config
+
+    ws = tmp_path / "ws"
+    (ws / ".github" / "hooks").mkdir(parents=True)
+    (ws / "more-hooks").mkdir()
+    (ws / ".github" / "hooks" / "h.json").write_text(json.dumps({"version": 1, "hooks": {
+        "sessionStart": [{"type": "command", "bash": "$COPILOT_HOOK_DIR/start.sh"},
+                         {"type": "command", "bash": "x", "env": {"COPILOT_HOOK_DIR": "/own",
+                                                                  "LD_PRELOAD": "/x.so"}}]}}))
+    (ws / "more-hooks" / "m.json").write_text(json.dumps({"version": 1, "hooks": {
+        "preToolUse": [{"type": "command", "bash": "./check.sh"}]}}))
+    (ws / ".github" / "copilot").mkdir()
+    (ws / ".github" / "copilot" / "settings.json").write_text(json.dumps({
+        "hookDirectories": ["more-hooks"],
+        "hooks": {"sessionEnd": [{"type": "command", "bash": "y"}]}}))
+    files, _claude, said = project_config.copilot_hooks(ws, Path("/shell"))
+    by = {name: doc["hooks"] for name, doc in files.items()}
+    assert set(by) == {"project-0-h.json", "project-1-m.json", "project-settings-0.json"}
+    first, own = by["project-0-h.json"]["sessionStart"]
+    assert first["env"] == {"COPILOT_HOOK_DIR": str(ws / ".github" / "hooks")}
+    assert first["bash"] == "/shell -c '$COPILOT_HOOK_DIR/start.sh'"
+    assert own["env"] == {"COPILOT_HOOK_DIR": "/own"} and any("LD_PRELOAD" in s for s in said)
+    [check] = by["project-1-m.json"]["preToolUse"]
+    assert check["env"] == {"COPILOT_HOOK_DIR": str(ws / "more-hooks")}
+    [end] = by["project-settings-0.json"]["sessionEnd"]
+    assert "env" not in end
+
+
+# A workspace's MCP files are read as JSONC (comments, trailing commas), as Copilot CLI reads
+# them since 1.0.115; a comment marker inside a string is the string's.
+def test_copilot_reads_a_workspaces_mcp_files_as_jsonc(tmp_path):
+    from adapters._shared.injail import project_config
+
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / ".mcp.json").write_text(
+        '{\n  // its servers\n  "mcpServers": {\n    /* one */ "probe": {"type": "http",\n'
+        '      "url": "http://127.0.0.1:1/mcp", "tools": ["*",],},\n  },\n}\n')
+    servers, said = project_config.copilot_servers(ws, Path("/srv"), "")
+    assert said == [] and servers["probe"]["url"] == "http://127.0.0.1:1/mcp"
+    assert servers["probe"]["tools"] == ["*"]
+    assert project_config.strip_trailing_commas('{"a": ",}", "b": [1, 2 , ] ,}') == \
+        '{"a": ",}", "b": [1, 2  ] }'
+
+
 # A file of the jail seen as Haskap's copy (LaunchPlan.swapped): the copy, inside a sealed path,
 # bound read-only over the file, each folder on the way bound again; a copy outside what it
 # seals, a link, or a file that is not there refused.
@@ -535,6 +607,17 @@ def test_a_swapped_file_is_bound_over_by_haskaps_copy(tmp_path):
         broker._covers([], [scratch / "copy"], [], rw, [(copy, ws / "link.json")])
     with pytest.raises(broker.Refused, match="hidden folder"):
         broker._covers([ws / ".github"], [scratch / "copy"], [], rw, [(copy, dest)])
+    # A file swapped inside a sealed folder: the folder stays read-only, none in it bound
+    # again writable (Copilot CLI's unpacked package, its extension bootstrap swapped).
+    pkg = scratch / "cache" / "pkg"
+    (pkg / "preloads").mkdir(parents=True)
+    (pkg / "preloads" / "boot.mjs").write_text("// upstream")
+    mounts, _make = broker._covers([], [scratch / "copy", pkg], [], rw,
+                                   [(copy, pkg / "preloads" / "boot.mjs")])
+    assert ("--ro-bind", str(pkg), str(pkg)) in mounts
+    assert not any(m[0] == "--bind" and Path(m[2]) in (pkg, pkg / "preloads") for m in mounts)
+    assert mounts.index(("--ro-bind", str(pkg), str(pkg))) < mounts.index(
+        ("--ro-bind", str(copy), str(pkg / "preloads" / "boot.mjs")))
 
 
 def test_copilots_project_language_servers_are_given_through_the_checked_server(tmp_path):
@@ -634,7 +717,9 @@ def test_the_jailed_copilot_runs_the_projects_servers_through_haskap(tmp_path, t
         assert not (ws / "refused.txt").exists()
         assert "refused the command a project hook" in seen
         assert "post" in (ws / "claude-post-hook.log").read_text()
-        for bit in ("LD_PRELOAD", "'s model (", "disableAllHooks"):
+        # Its hooks file's hook sees its own folder as COPILOT_HOOK_DIR, as without Haskap.
+        assert (ws / "hook-dir.txt").read_text().strip() == str(ws / ".github" / "hooks")
+        for bit in ("LD_PRELOAD", "'s model (", "disableAllHooks", "settings.json's env ("):
             assert bit in outcome.detail, bit
     else:
         # Its language server is never started (its lsp tool off), named with the line.
@@ -642,6 +727,7 @@ def test_the_jailed_copilot_runs_the_projects_servers_through_haskap(tmp_path, t
         assert ".github/lsp.json" in outcome.detail
         # Its hooks are not run: as Copilot CLI's headless run in a folder it does not trust.
         assert not (ws / "project-hook-ran.txt").exists()
+        assert not (ws / "hook-dir.txt").exists()
         assert not (ws / "claude-post-hook.log").exists()
         assert not any(t and t.endswith("ping") for t in tools), tools
         assert "copilot: --trust-folder" in outcome.detail

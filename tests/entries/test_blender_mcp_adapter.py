@@ -269,6 +269,9 @@ def test_the_hook_checks_blender_code_before_it_runs(tmp_path, allowed, code):
     assert got.returncode == 0 and len(risk.asked) == 1
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
+                           "VM, and natively is refused (test_sandbox_needs)")
 def test_the_broker_binds_what_its_server_runs_from(tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)
     interp = tmp_path / "python-link"

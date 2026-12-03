@@ -19,7 +19,7 @@
 #     SHELL <command>         ask to run <command> with the CLI's own shell tool
 #     FAIL <errorType>        end with a session.error of that type
 #     SAY <text>              answer <text> (default: "done" and what the tools answered)
-# Every JSONL record it prints is one the pinned 1.0.112 documents (session events and the final
+# Every JSONL record it prints is one the pinned 1.0.119 documents (session events and the final
 # `result`), and it writes --usage-output-file.
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ import time
 import uuid
 from pathlib import Path
 
-VERSION = "1.0.112"
+VERSION = "1.0.119"
 CODE = "WXYZ-1234"
 
 

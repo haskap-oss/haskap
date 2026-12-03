@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version 0.6.0-alpha.1" src="https://img.shields.io/badge/version-0.6.0--alpha.1-526B98">
+  <img alt="Version 0.7.0-alpha.1" src="https://img.shields.io/badge/version-0.7.0--alpha.1-526B98">
   <img alt="Status: alpha" src="https://img.shields.io/badge/status-alpha-c9822b">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-Linux%20and%20macOS-5c6670">
   <img alt="Licence: Apache-2.0" src="https://img.shields.io/badge/licence-Apache--2.0-5c6670">
@@ -46,7 +46,7 @@ support is experimental and opt-in; see [Windows](docs/windows.md).
 Download the `.deb` from [Releases](https://github.com/haskap-oss/haskap/releases), then:
 
 ```bash
-sudo apt install ./Haskap-0.6.0-alpha.1-linux-amd64.deb
+sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 ```
 
 Open **Haskap OSS** from your application menu. On first start it checks this computer and

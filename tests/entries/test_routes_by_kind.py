@@ -185,6 +185,27 @@ PDF = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
        b"trailer<</Root 1 0 R>>\n%%EOF\n")
 
 
+# Stands in, for an offline cell, for the first-use fetch of an optional data set its adapter
+# asks for (harness.entries.install.fetch_optional: the ASR model a clip in the working copy
+# needs, an OCR language's models). The cell checks the run's connection, not the data: a set
+# not yet in the data store is never downloaded here, nor written into that store, which under
+# a test is the person's pinned installation (read only: harness.paths); it is an empty folder
+# of the test's own instead. A set already in the store is used where it is, read only
+# (install.optional_ready, unchanged).
+# Returns: The names of the sets stood in, in the order asked.
+def offline_optional_data(monkeypatch, tmp_path: Path) -> list[str]:
+    asked: list[str] = []
+
+    def fetch(entry, name, data_url=""):
+        asked.append(name)
+        where = tmp_path / "optional" / f"{entry.id}-{name}"
+        where.mkdir(parents=True, exist_ok=True)
+        return where
+
+    monkeypatch.setattr(install, "fetch_optional", fetch)
+    return asked
+
+
 def _context(entry_id: str, connection: str, model: str, tmp_path: Path, token: str):
     entry, pack = registry.entries()[entry_id], None
     point = next((p for p in entry.manifest.entry_points
@@ -288,6 +309,7 @@ def check_cell(stand_in, tmp_path, monkeypatch, entry_id: str, route: str) -> No
     if listed.exception(connection, "local") is not None:
         pytest.skip(f"{entry_id} lists {connection} as an exception")
     _plans_signed_in(monkeypatch)
+    offline_optional_data(monkeypatch, tmp_path)
     with proxy.Proxy(dict(KEYS), generations={}) as p:
         host = registry.entries()[entry_id]
         if host.manifest.kind == "skill-pack":

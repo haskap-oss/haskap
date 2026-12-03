@@ -1,7 +1,7 @@
 # adapters/copilot_cli_adapter/plugins.py
 # Purpose: A working copy's own GitHub Copilot CLI plugins from a marketplace, given through
 #   Haskap's controls for a run whose task trusts the folder (`copilot: --trust-folder`), as the
-#   pinned 1.0.112 gives them in a folder it trusts: its repository settings
+#   pinned 1.0.119 gives them in a folder it trusts: its repository settings
 #   (.github/copilot/settings.json and settings.local.json, and Claude Code's .claude/
 #   settings.json and settings.local.json, which it reads for these too) name plugins in
 #   enabledPlugins (`name@marketplace`: true), each from its built-in marketplace
@@ -33,9 +33,11 @@
 #     (injail/copilot_project_hook.py); its MCP servers (its manifest's, or .mcp.json) and
 #     language servers (its manifest's, or .lsp.json, lsp.json) each started through Haskap's
 #     checked server (every program they start checked at exec); an agent's own MCP servers
-#     (its front matter's mcp-servers) through the checked server too. Its extensions
-#     (in-process code) stay off, as every extension is in Haskap's run (extensions.mode
-#     "disabled"), named. One whose files cannot be read as Copilot CLI reads them is not given,
+#     (its front matter's mcp-servers) through the checked server too. Its extensions load as
+#     every extension does in Haskap's run, standalone or an orchestrator's session (with the
+#     task's --experimental line, each file of their code checked by Haskap as it loads:
+#     extensions.py). One
+#     whose files cannot be read as Copilot CLI reads them is not given,
 #     nor one reached through a link (nothing outside its folder is read or written).
 #   For an orchestrator's sessions (adapters/_shared/host_agents.py), whose jail reaches no
 #   marketplace: each marketplace and plugin repository the working copy's settings name is
@@ -206,7 +208,9 @@ def locate(root: Path, name: str, pins: Path, trees: Path) -> tuple[Path, dict]:
 
 # Rewrites the plugin copy ``copy`` so that what in it starts programs is given as Haskap gives a
 #   project's own (the header), ``shell`` Haskap's checked shell and ``server`` its checked
-#   server; ``entry`` its catalog entry (whose fields are its manifest where it has none).
+#   server; ``entry`` its catalog entry (whose fields are its manifest where it has none). Its
+#   extensions are left as they are: every extension's code is checked as it loads
+#   (extensions.py), in an orchestrator's sessions too.
 # Returns: What is not given of it, each said.
 # Errors: Withheld when a file of it that starts programs cannot be read as Copilot CLI reads it,
 #   or when the copy holds a link anywhere (its manifest folder .plugin a link to a folder of
@@ -305,10 +309,6 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
         p = _inside(copy, rel)
         for f in ([p] if p.is_file() else sorted(p.rglob("*.md")) if p.is_dir() else []):
             said += _agent_servers(f, server, risk_socket, grant)
-    ext = manifest.get("extensions")
-    if ext or (copy / "extensions").is_dir():
-        said.append("its extensions (in-process code, off in Haskap's run as every extension "
-                    "is)")
     found.unlink()
     found.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return said

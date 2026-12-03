@@ -274,7 +274,7 @@ LOCAL_MD = "CLAUDE.local.md"
 # Returns: The folder under ``root`` (one per working folder) whose CLAUDE.md imports ``local``
 #   (a working folder's CLAUDE.local.md, "@<its path>", a space in it escaped as Claude Code
 #   reads an import's), so a session given that folder by --add-dir (with
-#   CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD) reads it as the pinned 2.1.328 reads an
+#   CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD) reads it as the pinned 2.1.332 reads an
 #   imported file: at its own path, its own @imports from its own folder, labelled as project
 #   instructions (its "private project instructions" label is a local setting source's alone);
 #   None for a path an import cannot name (another kind of white space in it).

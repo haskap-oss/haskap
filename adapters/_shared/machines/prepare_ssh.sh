@@ -41,7 +41,7 @@ case "$ID" in
 esac
 export DEBIAN_FRONTEND=noninteractive
 need=""
-for pkg in python3 bubblewrap xvfb ca-certificates git dbus-user-session; do
+for pkg in python3 bubblewrap xvfb ca-certificates git dbus-user-session nftables iproute2; do
   dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "ok installed" || need="$need $pkg"
 done
 if [ -n "$need" ]; then

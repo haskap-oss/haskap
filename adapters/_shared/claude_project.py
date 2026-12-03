@@ -1,10 +1,11 @@
 # adapters/_shared/claude_project.py
 # Purpose: Gives Claude Code (the claude-code entry, and Claude Code hosted for an orchestrator:
 #   adapters/_shared/host_agents.py) its working copy's own Claude Code project configuration,
-#   as the pinned 2.1.328 reads it with its default setting sources, through Haskap's controls.
-#   Haskap starts it with no setting sources (`--setting-sources ""`, so nothing it reads by
-#   itself can start a program outside Haskap's check), which withholds every project file:
-#   checked with the pinned binary against a stand-in (2026-11-27), it then reads no
+#   as the pinned Claude Code reads it with its default setting sources, through Haskap's
+#   controls. Haskap starts it with no setting sources (`--setting-sources ""`, so nothing it
+#   reads by itself can start a program outside Haskap's check), which withholds every project
+#   file: checked with the pinned binary against a stand-in (2.1.328 on 2026-11-27, 2.1.332 on
+#   2026-12-02), it then reads no
 #   .claude/settings.json or settings.local.json, no .mcp.json, no project CLAUDE.md,
 #   CLAUDE.local.md, .claude/rules or @imports, and no .claude/agents, commands or skills. Here
 #   Haskap reads them before the session starts and gives each the way its own controls allow:
@@ -36,8 +37,12 @@
 #     source's alone), after the project's CLAUDE.md files and rules, as it reads it;
 #   * its agents (.claude/agents/*.md), as --agents (the fields Claude Code's --agents takes;
 #     never an agent's model, permissionMode, mcpServers, memory or isolation, each named); its
-#     commands and skills (.claude/commands, .claude/skills) as a plugin of links to them,
-#     read-only (Claude Code names a plugin's "project:<name>");
+#     commands and skills (.claude/commands, .claude/skills) by a folder of Haskap's holding
+#     links to them alone, read-only, as a project's .claude folder holds them (write_config_root:
+#     the claude-code entry gives it by --project-config-root with the project setting source,
+#     so they keep their own names, where its pinned binary is the one that was checked:
+#     adapters/claude_code_adapter/runner.py), else as a plugin of links to them, read-only
+#     (write_plugin: Claude Code names a plugin's "project:<name>");
 #   * the hooks of an agent's, a skill's or a command's frontmatter (which Claude Code runs
 #     while that agent, skill or command is active: an --agents agent's, as a flag setting's,
 #     and a plugin skill's, as it runs a project's), given as its settings' hooks are
@@ -315,12 +320,44 @@ def _mirror(folder: Path, place: Path, texts: dict) -> None:
 #   ``shell`` is Haskap's checked shell, ``allowed`` the tools Haskap lets the session use.
 def write_plugin(project: Project, dest: Path, shell: Path | None = None,
                  allowed=()) -> tuple[Path | None, list[str]]:
+    if not project.skills and project.commands is None:
+        return None, []
+    (dest / ".claude-plugin").mkdir(parents=True, exist_ok=True)
+    (dest / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": PLUGIN}),
+                                                         encoding="utf-8")
+    said = _write_tree(project, dest, dest, shell, allowed)
+    return dest, said
+
+
+# Returns: (the folder ``dest`` Claude Code is given as its project configuration root
+#   (--project-config-root, with the project setting source: adapters/claude_code_adapter/
+#   runner.py), holding only ``project``'s commands and skills as a project's .claude folder
+#   holds them (.claude/commands, .claude/skills: links to them, a command or skill whose
+#   frontmatter has hooks a copy of its file with them given through Haskap's controls, as for
+#   write_plugin), so Claude Code names them as a project's, without a prefix; and nothing else:
+#   no settings file, .mcp.json, agents, output styles, workflows or any other file a project's
+#   configuration has; or None when it has none; what of their hooks is not given, each said).
+def write_config_root(project: Project, dest: Path, shell: Path | None = None,
+                      allowed=()) -> tuple[Path | None, list[str]]:
+    if not project.skills and project.commands is None:
+        return None, []
+    (dest / ".claude").mkdir(parents=True, exist_ok=True)
+    said = _write_tree(project, dest / ".claude", dest, shell, allowed)
+    return dest, said
+
+
+# Puts ``project``'s commands and skills in ``folder`` (its "skills" folder of links and its
+#   "commands" link or folder), each one whose frontmatter has hooks a copy of its file with
+#   them given through Haskap's controls (_hooked_text) in ``work`` (a skill's in
+#   work/hooked-skills/<name>, beside links to the rest of its folder).
+# Returns: What of their hooks is not given, each said.
+# Errors: ValueError for hooks to give without Haskap's checked shell ``shell``.
+def _write_tree(project: Project, folder: Path, work: Path, shell: Path | None,
+                allowed) -> list[str]:
     import os
 
     from adapters._shared import skills
 
-    if not project.skills and project.commands is None:
-        return None, []
     if project.hooked and shell is None:
         raise ValueError("a project's skill or command hooks are given only with Haskap's "
                          "checked shell")
@@ -331,19 +368,16 @@ def write_plugin(project: Project, dest: Path, shell: Path | None = None,
                 else f"its command {path.stem}")
         texts[path], left = _hooked_text(data, body, shell, allowed, what)
         said += left
-    (dest / ".claude-plugin").mkdir(parents=True, exist_ok=True)
-    (dest / ".claude-plugin" / "plugin.json").write_text(json.dumps({"name": PLUGIN}),
-                                                         encoding="utf-8")
     given = []
-    for name, folder in project.skills:
-        if folder / "SKILL.md" in texts:
-            copy = dest / "hooked-skills" / name
-            _mirror(folder, copy, texts)
+    for name, skill in project.skills:
+        if skill / "SKILL.md" in texts:
+            copy = work / "hooked-skills" / name
+            _mirror(skill, copy, texts)
             given.append((name, copy))
         else:
-            given.append((name, folder))
-    skills.link(tuple(given), dest / "skills")
-    link = dest / "commands"
+            given.append((name, skill))
+    skills.link(tuple(given), folder / "skills")
+    link = folder / "commands"
     if link.is_symlink():
         link.unlink()
     if project.commands is not None:
@@ -351,4 +385,4 @@ def write_plugin(project: Project, dest: Path, shell: Path | None = None,
             _mirror(project.commands, link, texts)
         else:
             os.symlink(project.commands, link, target_is_directory=True)
-    return dest, said
+    return said

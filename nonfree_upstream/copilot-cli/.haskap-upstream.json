@@ -1,8 +1,8 @@
 {
   "repo": "https://github.com/github/copilot-cli",
-  "commit": "a0d26c24bac920219dccbd39ee99632d67fe1cbe",
-  "tag": "v1.0.112",
+  "commit": "f2d66f78770fa7f3a2f769dc533c74ecc97e06a5",
+  "tag": "v1.0.119",
   "licence": "LicenseRef-GitHub-Copilot-CLI",
-  "imported": "2026-11-26",
-  "tree_sha256": "988cd14cadf60b6be1fb2bcb9ef2aacfe5b56e7f4761db7b89541145b008b4a6"
+  "imported": "2026-12-03",
+  "tree_sha256": "0bf1f4030881ded3edac34b844bf8ceaaf6f0f223b34e923bf67573e3bd406e6"
 }

@@ -127,6 +127,7 @@ def test_the_jail_cuts_the_silence_out_of_its_example_clip(tmp_path):
 
 
 # Its timeline export for an editor, from an export: line, with an option of its own.
+@pytest.mark.skipif(not _ready(), reason="auto-editor or bubblewrap is missing")
 def test_the_jail_exports_a_premiere_timeline_of_its_example_clip(tmp_path):
     from harness.entries import run as entry_run
     from harness.runtime import proxy

@@ -160,3 +160,29 @@ class _Allow:
 
         ok = "rm -rf" not in action.command
         return risk_checker.Decision(ok, "fine" if ok else "deletes everything")
+
+
+# Every control an entry's run notes (an adapter_control event, from harness.entries or an
+# adapter) is one the strict AdapterControl event takes, with or without a grant: a step of a
+# host workflow records each one (harness.entries.step), and one it did not take ended the step
+# there. OWASP ZAP's exposed proxy port ended its run on a real Incus machine (2026-12-02): it
+# was neither among them nor had a grant.
+def test_every_control_a_run_notes_is_one_the_step_records():
+    import re
+    import typing
+
+    root = Path(__file__).resolve().parents[2]
+    emitted = set()
+    for folder in ("harness", "adapters"):
+        for f in (root / folder).rglob("*.py"):
+            emitted |= set(re.findall(r'"control": "([a-z_]+)"', f.read_text(encoding="utf-8")))
+    taken = set(typing.get_args(events.AdapterControl.model_fields["control"].annotation))
+    assert emitted and not emitted - taken, sorted(emitted - taken)
+    recorded = []
+    on_event = entry_step.recorder(recorded.append, ticket_id="t", state="s",
+                                   entry="zaproxy", run_dir=Path("/nowhere"))
+    on_event({"event": "adapter_control", "control": "exposed_port", "host": "127.0.0.1",
+              "port": 8090, "inside": 8090, "reason": "ZAP's proxy listens here"})
+    (e,) = recorded
+    assert e.control == "exposed_port" and e.grant_id == ""
+

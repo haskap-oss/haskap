@@ -10,6 +10,9 @@ on:
       - 'harness/**'
       - 'adapters/**'
       - 'desktop/native-macos/**'
+      - 'desktop/electron/stage_runtime.py'
+      - 'catalog_upstream/**'
+      - 'nonfree_upstream/**'
       - 'tests/entries/**'
       - 'tests/native_runtime/**'
       - 'config/**'
@@ -37,22 +40,89 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
+      # setup-python's Python only runs the step below: its macOS 3.12 stops at 3.12.10 (python.org
+      # makes no Mac installer of a security-only release), whose tarfile data filter has the
+      # bypasses (CVE-2025-4517, CVE-2025-4138, CVE-2025-4330) Haskap refuses to unpack with
+      # (harness/entries/install.py _tar_filter).
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      # The tests run on the Mac app's own Python instead: python-build-standalone's CPython
+      # pinned in config/toolchains.yaml (python_runtime) for this runner's architecture,
+      # fetched and checked against its pinned sha256 by desktop/electron/stage_runtime.py (as
+      # the packaged app's runtime is), and first on PATH for every later step.
+      # Kept outside this user's home and readable by other users, as the app's own is (inside
+      # /Applications): a worker slot's policy grants no place under the owner's home
+      # (macos_staging.split_defaults), so an interpreter there could not start a slot's tool.
+      - name: The Mac app's pinned Python
+        run: |
+          sudo mkdir -p /opt/haskap-python
+          sudo chown "$(id -u):$(id -g)" /opt/haskap-python
+          chmod 755 /opt/haskap-python
+          python3 -I - /opt/haskap-python <<'EOF'
+          import os, sys, tarfile, tempfile
+          from pathlib import Path
+          sys.path.insert(0, 'desktop/electron')
+          import stage_runtime
+          pin = stage_runtime.read_pin('python_runtime', stage_runtime.host_tag())
+          if pin.get('unavailable') or not (pin.get('url') and pin.get('sha256')):
+              sys.exit(pin.get('unavailable') or 'config/toolchains.yaml pins no Python for this Mac')
+          dest = Path(sys.argv[1])
+          with tempfile.TemporaryDirectory() as work:
+              archive = stage_runtime.fetch_verified(pin['url'], pin['sha256'], Path(work))
+              with tarfile.open(archive) as tar:
+                  tar.extractall(dest, filter='data')
+          python = dest / pin['binary']
+          if not python.is_file():
+              sys.exit(f'the pinned archive holds no {pin["binary"]}')
+          with open(os.environ['GITHUB_PATH'], 'a') as path:
+              path.write(f'{python.parent}\n')
+          EOF
       # Same install as desktop-build.yml's macOS test step: the locked, hash-checked
       # set (pytest included), with no dependency resolution on the runner.
       - name: Install test packages from requirements.lock
         run: |
           python3 -m pip install -q --require-hashes --no-deps -r requirements.lock
-      - name: Confirm the runner architecture
+      - name: Confirm the runner architecture and the pinned Python
         run: |
           uname -m
-          python3 -c "import platform, sys; print(platform.machine(), sys.version)"
+          python3 -c "import platform, sys; print(platform.machine(), sys.executable, sys.version)"
+          python3 -I -c "import os, sys; sys.exit(0 if hasattr(os.path, 'ALLOW_MISSING') else 'this Python lacks the tarfile data filter fixes')"
+      # The repository keeps only each pinned source's record; these tests read the sources of
+      # the entries below (their skills, configs and the folders the broker binds), and the
+      # licence terms records of the non-free ones. Each is fetched at its recorded commit (or
+      # terms URL) and kept only when its tree hash is the record's (scripts/upstream_restore.py).
+      # Under the suite the network reaches only loopback stand-ins, so a source a test needs
+      # that is not restored here fails as "its source is not fetched yet": add it here.
+      # (Up to three tries: a runner's git fetch from GitHub fails now and then.)
+      - name: Restore the pinned upstream sources these tests read
+        run: |
+          restore() {
+            for try in 1 2 3; do
+              python3 -I scripts/upstream_restore.py "$@" && return 0
+              echo "upstream_restore failed (try $try of 3)"
+              sleep 20
+            done
+            return 1
+          }
+          restore ai-scientist-v3 blender-mcp browser-use claude-seo gamedev-skills godogen \
+            godot-ai impeccable mlt ppt-master premortem text-to-cad videolingo
+          restore --non-free android-sdk unity-cli unreal-engine
+      # Plain pytest, not scripts/run_tests.py: its workers' read guard and pidfd-checked
+      # cleanup are Linux-only. tests/conftest.py still gives this run its own root, scratch
+      # data and config places and the loopback-only network.
       - name: Catalog entries that cover macOS, jails, the broker and sandbox needs
         run: python3 -m pytest -q tests/entries -k "macos or darwin or jail or broker or support or needs"
       - name: Native runtime tests
         run: python3 -m unittest discover -s tests/native_runtime -q
+      # When a step fails: what the Seatbelt sandbox denied in the last half hour, so a grant a
+      # policy lacks (on one architecture only, say) shows by name.
+      - name: Sandbox denials (on failure)
+        if: failure()
+        run: |
+          log show --last 30m --style compact --predicate 'sender == "Sandbox"' 2>/dev/null \
+            | grep -i "deny" | sed -E 's/^[^ ]+ [^ ]+ //; s/\([0-9:]+\)/(N)/g; s/\[[0-9:]+\]/[N]/g' \
+            | sort | uniq -c | sort -rn | head -80 || true
       # launcher.py --doctor inserts the checkout into sys.path itself, so it runs
       # from this checkout. It is read-only: it reports READY or NOT READY and
       # exits 0 when the report ran (2 only when the probes could not run).

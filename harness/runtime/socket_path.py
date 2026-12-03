@@ -4,8 +4,9 @@
 #   NUL), macOS 104 (103), and a run's private folder on a Mac (under /var/folders/...) is deep,
 #   so a service's socket there could be too long where the same run fits on Linux.
 # Used by: harness.runtime.proxy_socket (the model proxy relay), harness.entries.risk_service,
-#   meter_service, ask_person, rendered_skills, agent_jails and signin_hold (each checks before
-#   it binds on macOS), tests/entries/test_entry_services_macos.py.
+#   meter_service, ask_person, rendered_skills, agent_jails and signin_hold, and
+#   harness.subscription.zai_gate (the hosts gate a run's way out is: harness.entries.way_out)
+#   (each checks before it binds on macOS), tests/entries/test_entry_services_macos.py.
 
 from __future__ import annotations
 

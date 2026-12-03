@@ -38,6 +38,7 @@ import os
 import select
 import socket
 import struct
+import sys
 import tempfile
 import threading
 import time
@@ -47,13 +48,23 @@ from harness.runtime import winsock_unix
 from harness.subscription import claude_code as cc
 
 SOCKET_INSIDE = "/run/haskap-signin.sock"
+# The variable naming that socket in the jail: on macOS a jail has no /run of its own, so the
+# broker names it here and the jail's environment carries where it really is
+# (macos_jail.MacJail.rewrite_env); on Linux it is SOCKET_INSIDE itself. Read by Haskap's
+# wrapper as it is written and by the client and hook inside the jail
+# (adapters/_shared/host_agents.py, injail/signin_hold.py, injail/pretooluse_hook.py).
+SOCKET_ENV = "HASKAP_SIGNIN_SOCKET"
 # How often what a holder has done is looked at.
 POLL_SECONDS = 0.2
 
 
 # Returns: The pid of the process at the other end of Unix socket ``conn``, as this process sees
-#   it (0 where the system does not say: not Linux).
+#   it (macOS: LOCAL_PEERPID; 0 where the system does not say).
 def _peer(conn: socket.socket) -> int:
+    if sys.platform == "darwin":
+        from harness.access import peers
+
+        return peers.unix_peer_pid(conn)
     if not hasattr(socket, "SO_PEERCRED"):
         return 0
     try:
@@ -63,11 +74,20 @@ def _peer(conn: socket.socket) -> int:
         return 0
 
 
-# Returns: ``pid`` and each process it runs under, nearest first (from /proc; at most 64).
+# Returns: ``pid`` and each process it runs under, nearest first (from /proc; on macOS from the
+#   kernel's process table, harness.runtime.macos_process; at most 64).
 def _ancestry(pid: int) -> list[int]:
     out: list[int] = []
     while pid > 1 and pid not in out and len(out) < 64:
         out.append(pid)
+        if sys.platform == "darwin":
+            from harness.runtime import macos_process
+
+            row = macos_process.stat(pid)
+            if row is None:
+                break
+            pid = int(row["ppid"])
+            continue
         try:
             stat = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="replace")
             pid = int(stat.rpartition(")")[2].split()[1])

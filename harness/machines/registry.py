@@ -127,7 +127,20 @@ def free_port() -> int:
         return int(s.getsockname()[1])
 
 
-# Adds machine ``record`` (made by harness.machines.join) under a new id.
+# Returns: The SSH address (host, port) machine record ``m`` is reached at, or None.
+def _address(m: dict) -> tuple[str, int] | None:
+    ssh = m.get("ssh") or {}
+    try:
+        return (str(ssh["host"]).lower(), int(ssh["port"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+# Adds machine ``record`` (made by harness.machines.join) under a new id. A machine already
+# added at the same SSH address is the same machine set up again (as Haskap asks when its
+# prepared image is out of date, or to change its kind): its record is replaced, and its Incus
+# remote, if it had one, removed from Haskap's client; its pinned host keys stay, the new
+# record's own. (Two records of one machine under one name made the name name neither.)
 # Returns: The record saved.
 def add(record: dict) -> dict:
     record = {**record, "id": record.get("id") or "m-" + uuid.uuid4().hex[:10],
@@ -135,10 +148,17 @@ def add(record: dict) -> dict:
     # (A machine reached by SSH alone, kind "ssh", has no Incus remote.)
     if record.get("kind") != "ssh" and not incus.valid_name(record.get("remote", "x")):
         raise MachineError("the machine's Incus remote has no usable name")
+    at = _address(record)
     with _locked() as data:
         if any(m.get("id") == record["id"] for m in data["machines"]):
             raise MachineError("that machine is already added")
+        replaced = [m for m in data["machines"] if at is not None and _address(m) == at]
+        data["machines"] = [m for m in data["machines"] if m not in replaced]
         data["machines"].append(record)
+    for m in replaced:
+        if m.get("kind") != "ssh" and m.get("remote") and m.get("remote") != record.get("remote"):
+            with contextlib.suppress(incus.IncusError):
+                incus.run("remote", "remove", str(m["remote"]))
     return dict(record)
 
 

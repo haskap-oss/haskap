@@ -12,8 +12,10 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -23,12 +25,14 @@ from harness.entries import (
     broker,
     install,
     manifest,
+    needs,
     packs,
     registry,
     support,
     upstream,
 )
 from harness.entries.contract import RunContext
+from harness.machines import local_vm
 
 PERMISSIVE = {"MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"}
 # A copyleft pack the owner chose to offer, always run unmodified from its pinned source
@@ -133,8 +137,15 @@ def test_every_listed_pack_is_sound(pack_id):
 def test_a_packs_support_is_exactly_its_hosts(pack_id):
     m = registry.entries()[pack_id].manifest
     hosts = packs.hosts(m)
-    # A pack's own sandbox needs (a display for its engine) or computes can only narrow it.
-    own = bool(m.sandbox.needs) or not m.compute.machine
+    # A pack's own sandbox needs (a display for its engine) or computes can only narrow it, as
+    # can platforms of its own this computer is not, and on a Mac what macOS cannot give the
+    # pack's own tools natively while its hosts run there (the public web, interception, the
+    # exec check, a Linux-only build): run in this Mac's Linux VM
+    # (harness.machines.local_vm.reason), or refused where that VM cannot run the pack.
+    own = (bool(m.sandbox.needs) or not m.compute.machine
+           or install.platform_key() not in m.platforms
+           or (sys.platform == "darwin"
+               and bool(local_vm.reason(m) or needs.network_problem(m) or m.pack.exec_check)))
     for c in manifest.CONNECTIONS:
         for k in support.COMPUTE:
             works = not support.refusal(m, c, k)
@@ -345,6 +356,12 @@ def test_the_broker_lets_a_host_read_only_a_pack_it_hosts(tmp_path, monkeypatch,
                     "ro": [str(skill)], "rw": [str(ws)]}}
     if ok:
         cmd, _env, _tok = b.command(req)
+        if sys.platform == "darwin":
+            # A Mac's Seatbelt policy: read, never written.
+            real = os.path.realpath(skill)
+            assert f'(allow file-read* (subpath "{real}"))' in cmd[2]
+            assert f'(allow file-write* (subpath "{real}"))' not in cmd[2]
+            return
         i = cmd.index(str(skill.resolve()))
         assert cmd[i - 1] == "--ro-bind"
     else:

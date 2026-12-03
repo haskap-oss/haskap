@@ -24,7 +24,10 @@
 #     the folder) by --plugin-dir, its hooks and servers through Haskap's checked shell and
 #     server: both written by Haskap outside the jail where the jail sees them read-only (the
 #     spec's "seal": harness.entries.copilot_sessions), so no other session's agent can change
-#     them before Copilot CLI reads them; without it, none, as its headless run;
+#     them before Copilot CLI reads them; without it, none, as its headless run; its
+#     extensions (.github/extensions) are not this step's to give (its adapter gives them, each
+#     file checked as it loads, with the task's `copilot: --experimental` line), only named when
+#     upstream's gates skip them (_copilot_extensions_said);
 #   * pi: with the task's `pi: --approve` line, the folder's skills (--skill), prompt templates
 #     (--prompt-template), SYSTEM.md / APPEND_SYSTEM.md (--system-prompt,
 #     --append-system-prompt), extensions (-e, each checked as it loads by Haskap's preload
@@ -61,7 +64,7 @@
 #   OpenCode's configuration for the folder an OpenCode given ARGS works in: a folder named to
 #   its terminal, else the current folder). SPEC is JSON: {"host", "server", "shell", "risk_socket", "own", "grant",
 #   "trust", "log", "workspace", "pylib", "opencode", "pi", "copies", and Copilot CLI's "seal",
-#   "sealed_copies", "plugins"}.
+#   "sealed_copies", "plugins", "extensions"}.
 # Used by: the wrappers adapters/_shared/host_agents.wrapper_text writes, inside the
 #   orchestrator's jail. Standard library only, and what is beside it.
 
@@ -180,6 +183,7 @@ def copilot(spec: dict, folder: Path, command: list[str]):
                  "server of Haskap's, trusted or not, and starts it outside Haskap's check: in "
                  "an orchestrator's jail no file can be bound over it, and the pinned Copilot "
                  "CLI reads it at that path alone; its lsp tool is off)")] if lsp else []
+    lsp_said += _copilot_extensions_said(spec, folder, command)
     if not spec.get("trust"):
         said = [f"its MCP servers ({present[0]}: as without Haskap, a headless run starts them "
                 "only in a folder it trusts; a task line `copilot: --trust-folder` trusts it)"
@@ -212,6 +216,31 @@ def copilot(spec: dict, folder: Path, command: list[str]):
                                                    separators=(",", ":"))] if servers else []
     extra += [a for d in dirs for a in ("--plugin-dir", d)]
     return [*extra, *off], command, given, [*said, *lsp_said]
+
+
+# Returns: Why the project's own GitHub Copilot CLI extensions in ``folder`` (.github/
+#   extensions) are not loaded by its session (``command``), each said ([] when they are, or it
+#   has none), as upstream's gates have it (`copilot help extensions`): experimental, so off
+#   without the task's `copilot: --experimental` line (the spec's "extensions" None); in a
+#   headless session (-p) a project's skipped without its `copilot:
+#   GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true` line. (An interactive one, in a folder Haskap
+#   trusts for it, loads them, each launch approved by its --allow-all; every file of their
+#   code checked as it loads: copilot_cli_adapter extensions.py.)
+def _copilot_extensions_said(spec: dict, folder: Path, command: list[str]) -> list[str]:
+    rel = Path(".github") / "extensions"
+    if not (folder / rel).is_dir():
+        return []
+    given = spec.get("extensions")
+    if not isinstance(given, dict):
+        return [(f"its extensions ({rel}: experimental, as without Haskap loaded only with "
+                 "--experimental; a task line `copilot: --experimental` gives them, each file "
+                 "of their code checked by Haskap as it loads)")]
+    prompt = any(a in ("-p", "--prompt") or a.startswith("--prompt=") for a in command)
+    if prompt and not given.get("prompt_mode"):
+        return [(f"its extensions ({rel}: as without Haskap, a headless run loads a "
+                 "project's only with GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true; a task line "
+                 "`copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true` gives them)")]
+    return []
 
 
 # Returns: (what is given, what is not given, each said, the plugin folders to give by

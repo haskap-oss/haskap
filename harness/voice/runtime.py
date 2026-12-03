@@ -51,11 +51,27 @@ MAC_APP_NOTE = "install it with Voice input's Install button in Settings > Syste
 
 
 # Returns: How to install voice input here, said in a sentence after what is missing: the
-#   command on a checkout, and on the no-VM Mac app (harness.desktop_host) its Tools.
+#   command on a checkout; on the no-VM Mac app (harness.desktop_host) its Tools; behind the
+#   Linux desktop app (or Windows' container), which has no shell to run the command in, the
+#   app's own step (desktop_host.say), whose installer puts voice input in with every size.
 def how_to_install(what: str = "") -> str:
+    from harness import desktop_host
+
     if _mac_app():
         return MAC_APP_NOTE[:1].upper() + MAC_APP_NOTE[1:] + "."
-    return f"Run {INSTALL_HINT}" + (f" {what}" if what else "") + "."
+    return desktop_host.say(f"Run {INSTALL_HINT}" + (f" {what}" if what else "") + ".",
+                            "install")
+
+
+# Returns: How to install voice input here as a clause that follows "; " or "(": the command
+#   (``run ./setup.sh install voice``) on a checkout, else what how_to_install says, in lower case.
+def install_clause() -> str:
+    from harness import desktop_host
+
+    if _mac_app():
+        return MAC_APP_NOTE
+    kind = desktop_host.kind()
+    return desktop_host.ACTIONS[kind]["install"] if kind else f"run {INSTALL_HINT}"
 
 
 # Returns: Whether this backend runs behind the no-VM Mac app (harness.desktop_host).
@@ -63,6 +79,14 @@ def _mac_app() -> bool:
     from harness import desktop_host
 
     return desktop_host.kind() == desktop_host.NATIVE_MACOS
+
+
+# Returns: Whether this backend runs behind any desktop app (harness.desktop_host), where the
+#   person has no shell to run INSTALL_HINT in.
+def _desktop_app() -> bool:
+    from harness import desktop_host
+
+    return desktop_host.kind() is not None
 
 
 # The parts a Whisper model in sherpa-onnx's format has.
@@ -350,7 +374,7 @@ def preflight() -> dict:
                     f"to install the speech engine and model (about "
                     f"{(ENGINE_BYTES + size) // 1_000_000} MB, nothing is sent anywhere when "
                     "you talk)"),
-                "fix": "" if _mac_app() else INSTALL_HINT, "home": str(home_dir(decl)),
+                "fix": "" if _desktop_app() else INSTALL_HINT, "home": str(home_dir(decl)),
                 "model": "", "engine": ""}
     engine = decl.get("engine") or {}
     return {"state": "ready", "detail": "Voice input: ready.", "fix": "", "home": str(rt.home),

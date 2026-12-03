@@ -164,7 +164,7 @@ def test_a_working_steps_details(ui, world):  # noqa: F811
     assert s["billing"] == "plan" and s["requests"] == 3 and s["usd"] is None
     assert s["limit"] == {"percent": 62, "window": "5-hour window"}
     assert s["usual"] == {"seconds": 300.0, "basis": "your runs", "runs": 2}
-    assert s["using"]["name"] == "Claude Code" and s["using"]["version"] == "2.1.328"
+    assert s["using"]["name"] == "Claude Code" and s["using"]["version"] == "2.1.332"
     assert [m["name"] for m in s["makes"]] and not any(m["made"] for m in s["makes"])
 
 

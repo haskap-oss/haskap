@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 10037976291,
-   "needs_bytes": 11574849763,
+   "bytes": 10114260195,
+   "needs_bytes": 11651133667,
    "unknown_entries": 0,
    "parts": [
     {
@@ -22,7 +22,7 @@
     {
      "id": "clients",
      "name": "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
-     "bytes": 1357508608
+     "bytes": 1404489728
     },
     {
      "id": "voice",
@@ -32,7 +32,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (18)",
-     "bytes": 7499010048
+     "bytes": 7528312832
     }
    ],
    "components": [
@@ -154,8 +154,8 @@
   "medium": {
    "name": "Medium",
    "default": true,
-   "bytes": 35698842851,
-   "needs_bytes": 37585288419,
+   "bytes": 35775126755,
+   "needs_bytes": 37661572323,
    "unknown_entries": 0,
    "parts": [
     {
@@ -166,7 +166,7 @@
     {
      "id": "clients",
      "name": "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
-     "bytes": 1357508608
+     "bytes": 1404489728
     },
     {
      "id": "documents",
@@ -186,7 +186,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (58)",
-     "bytes": 31108259840
+     "bytes": 31137562624
     }
    ],
    "components": [
@@ -510,8 +510,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 173857496291,
-   "needs_bytes": 183998747875,
+   "bytes": 173951544547,
+   "needs_bytes": 184092796131,
    "unknown_entries": 0,
    "parts": [
     {
@@ -522,7 +522,7 @@
     {
      "id": "clients",
      "name": "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
-     "bytes": 1357508608
+     "bytes": 1404489728
     },
     {
      "id": "documents",
@@ -552,7 +552,7 @@
     {
      "id": "entries",
      "name": "Catalog entries (116)",
-     "bytes": 167755567104
+     "bytes": 167802634240
     }
    ],
    "components": [
@@ -1154,5 +1154,5 @@
    "sources": []
   }
  },
- "min_needs_bytes": 11574849763
+ "min_needs_bytes": 11651133667
 }

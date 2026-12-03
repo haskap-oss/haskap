@@ -1,7 +1,8 @@
 # adapters/claude_code_adapter/runner.py
 # Purpose: How Haskap starts Claude Code as a catalog entry (its official pinned binary,
 #   unmodified, its sha256 checked before each start) and reads how it ended. Everything is
-#   set through its documented flags and variables: headless (`-p`, stream-json), nothing of
+#   set through its documented flags and variables (but one, --project-config-root, below):
+#   headless (`-p`, stream-json), nothing of
 #   the person's own Claude Code (no settings files, no MCP servers but none, no claude.ai
 #   connectors, memory or updates), its built-in tools approved by name with its own web
 #   search and web fetch off, the run's request bound as its turn limit, and every shell
@@ -65,8 +66,19 @@
 #   .py): its hooks by Haskap's checked shell, its permissions and other settings but Haskap's
 #   controls, its MCP servers through Haskap's checked server (approved as Claude Code approves
 #   them headless), its CLAUDE.md files read by it as a project's, its agents by --agents, its
-#   commands and skills as the plugin "project"; its files read-only, what is not given named in
+#   commands and skills with their own names; its files read-only, what is not given named in
 #   the run's outcome.
+#   One flag is not documented: --project-config-root, by which its commands and skills keep
+#   their own names ("/<name>", not a plugin's "/project:<name>"). With the project setting
+#   source on, Claude Code would read the working copy's settings, .mcp.json, agents and output
+#   styles by itself, and would find and run a skill written during the run in a .claude/skills
+#   folder below its working folder, that skill's hooks unchecked; given a project
+#   configuration root it reads those from that folder alone, and finds no such skill. Haskap's
+#   folder holds the commands and skills alone, read-only. It is passed only where the binary
+#   is Haskap's own pin at the version it was checked on, its sha256 the pinned one
+#   (config_root_verified, PROJECT_CONFIG_ROOT_VERSION); anywhere else (the person's own CLI on
+#   a Mac, a pin moved without checking it again) they are given as the plugin "project", with
+#   no setting sources, as before.
 #   Files from the person's Library (the "library" input) are a folder outside the working
 #   copy, bound read-only and named in its task by harness.entries.run; its settings'
 #   permissions.additionalDirectories let it open them (not --add-dir, which would have it read
@@ -150,6 +162,24 @@ ANSWER = "answer.md"
 # skills, and what of its own Claude Code configuration is not given (_project).
 PROJECT_AGENTS = "project-agents.json"
 PROJECT_PLUGIN = "project-plugin"
+# The folder in its scratch it is given as its project configuration root (--project-config-root,
+# with the project setting source): the working copy's commands and skills alone, read-only, so
+# Claude Code names them as a project's, without the plugin's "project:" prefix (_project).
+PROJECT_CONFIG_ROOT = "project-config"
+# The pinned Claude Code version whose --project-config-root was checked (config_root_verified).
+# The flag is not in its --help: its text in the binary reads "Read project settings, .mcp.json
+# and the .claude config trees (commands, agents, skills, workflows, routines, output-styles ...)
+# from this directory rather than the working directory (for a session a host starts in a
+# worktree of it)". Checked on 2.1.332 (linux-x64, offline against a stand-in, 2026-12-02;
+# tests/entries/test_claude_project_config.py), with --setting-sources project,
+# --strict-mcp-config and no --add-dir of the working copy: the folder's commands and skills
+# load with their own names; the working copy's .claude/settings.json (its hooks, env,
+# apiKeyHelper, outputStyle, agent), .mcp.json, .claude/agents and .claude/output-styles take no
+# effect; and a skill written during the run in a .claude/skills folder below the working folder
+# is not found (the project setting source alone, with no such root, finds and runs one, its
+# frontmatter hooks unchecked). The flag's text is in all four pinned builds (linux-x64 and
+# -arm64, darwin-arm64 and -x64). A pin moved without checking it again keeps the plugin route.
+PROJECT_CONFIG_ROOT_VERSION = "2.1.332"
 NOT_GIVEN = "project-claude-not-given.json"
 PROJECT_MCP_LOG = "project-mcp.jsonl"
 # The folder in its scratch whose CLAUDE.md imports the working copy's CLAUDE.local.md
@@ -309,7 +339,7 @@ class _Runner:
                # Its MCP tools (Haskap's web tools, a pack's) given whole, never deferred
                # behind ToolSearch, which is not among its allowed tools: ENABLE_TOOL_SEARCH
                # "false loads all tools upfront" (code.claude.com/docs/en/env-vars, read
-               # 2026-11-18; 2.1.328 defers them when it is unset).
+               # 2026-11-18; 2.1.328 and 2.1.332 defer them when it is unset).
                "ENABLE_TOOL_SEARCH": "false",
                # Each command its shell runs starts through Haskap's tool shell: a pack's own
                # routes given to it, its own grant (ANTHROPIC_AUTH_TOKEN) not.
@@ -366,14 +396,15 @@ class _Runner:
                 # A model it does not know it takes to have a window of a million tokens, so
                 # it would not compact before a smaller one is full (a local server's 32k):
                 # told the model's own (CLAUDE_CODE_MAX_CONTEXT_TOKENS, which the pinned
-                # 2.1.328 reports back as the model's contextWindow).
+                # 2.1.332 reports back as the model's contextWindow).
                 window = model_env.context_window(ctx)
                 if window:
                     env["CLAUDE_CODE_MAX_CONTEXT_TOKENS"] = str(window)
         # The working copy's own Claude Code project configuration (its settings, MCP servers,
         # instructions, agents, commands and skills), which no setting sources withhold, given
         # through Haskap's controls (adapters/_shared/claude_project.py), its files read-only.
-        inner, own_project = _project(ctx, inner, env, shared, bare)
+        inner, own_project = _project(ctx, inner, env, shared, bare,
+                                      config_root=config_root_verified(found))
         if plan:
             argv = [*argv[:argv.index("--") + 1], *inner]
         else:
@@ -485,13 +516,17 @@ _pack_mcp = _mcp
 #   settings); its .mcp.json servers, approved as Claude Code approves them headless (every
 #   one its settings do not disable), each started by Haskap's checked server
 #   (injail/claude_project_mcp.py, which then becomes its command); its CLAUDE.md files read
-#   by it as a project's (--add-dir of its working folder,
-#   CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD), its CLAUDE.local.md by a folder of Haskap's
-#   whose CLAUDE.md imports it (PROJECT_LOCAL_MD); its agents by --agents; its commands and
-#   skills as the plugin "project" (but on a skill pack's run, whose skills are its only ones).
-#   What is not given is written to NOT_GIVEN in its scratch, for the run's outcome.
-def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str
-             ) -> tuple[list[str], dict]:
+#   by it as a project's (by the project setting source when that is on, below, else by
+#   --add-dir of its working folder, CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD), its
+#   CLAUDE.local.md by a folder of Haskap's whose CLAUDE.md imports it (PROJECT_LOCAL_MD); its
+#   agents by --agents; its commands and skills (but on a skill pack's run, whose skills are its
+#   only ones) with their own names, by Haskap's folder of them alone as its project
+#   configuration root (--project-config-root, the project setting source on) where
+#   ``config_root`` (config_root_verified: its binary the checked pin), else as the plugin
+#   "project" ("/project:<name>"). What is not given is written to NOT_GIVEN in its scratch, for
+#   the run's outcome.
+def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str,
+             config_root: bool = False) -> tuple[list[str], dict]:
     from adapters._shared import claude_project, host_agents
     from adapters._shared.injail import claude_project_mcp
 
@@ -503,11 +538,19 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str
     sealed: tuple[Path, ...] = ()
     marked = False
     hosts: tuple[str, ...] = ()
+    # Its commands and skills by Haskap's project configuration root (config_root: its pinned
+    # binary the checked one) with the project setting source: as a project's, their own names.
+    # Else as the plugin "project" (below), with no setting sources.
+    by_root = config_root and not ctx.skills \
+        and bool(project.skills or project.commands is not None)
     # Its CLAUDE.md, .claude/CLAUDE.md, .claude/rules and their imports, read by Claude Code
     # itself, as "project instructions": the pinned binary reads an added folder's with no
-    # setting sources when this is set.
+    # setting sources when this is set (and its CLAUDE.local.md's folder's, below). With the
+    # project setting source it reads its working folder's itself; the working copy is then
+    # never an added folder, whose .claude/commands, skills and agents it would read as they are.
     env["CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD"] = "1"
-    inner = [*inner, f"--add-dir={ctx.workspace}"]
+    if not by_root:
+        inner = [*inner, f"--add-dir={ctx.workspace}"]
     if project.local_md is not None:
         # Its CLAUDE.local.md (a local setting source's, which would run its local settings'
         # hooks unchecked): imported by the CLAUDE.md of a folder of Haskap's given beside it,
@@ -523,7 +566,11 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str
     shell = None
     if project.settings or (ctx.workspace / claude_project.MCP_JSON).is_file() \
             or project.agent_hooks or project.hooked:
-        shell = host_agents.write_checked_shell(ctx.scratch / "project-shell")
+        # (With Haskap's project configuration root Claude Code starts its hooks there, naming
+        # it as CLAUDE_PROJECT_DIR: Haskap's checked shell runs each in the working copy, named
+        # so, as without Haskap. Its MCP servers the same, below.)
+        shell = host_agents.write_checked_shell(ctx.scratch / "project-shell",
+                                                in_folder=ctx.workspace if by_root else None)
         sealed += (shell.parent,)
     if project.settings or (ctx.workspace / claude_project.MCP_JSON).is_file():
         at = {k: inner.index(k) + 1 for k in ("--settings", "--allowedTools",
@@ -536,7 +583,8 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str
             # Headless, Claude Code approves every .mcp.json server its settings do not
             # disable (its non_interactive approval): the same here, each server through
             # Haskap's checked server, its programs checked at exec.
-            server = host_agents.write_checked_server(ctx.scratch / "project-server")
+            server = host_agents.write_checked_server(
+                ctx.scratch / "project-server", in_folder=ctx.workspace if by_root else None)
             sealed += (server.parent,)
             given = json.loads(flags[1]).get("env") or {}
             # Its servers by https off this computer: their hosts opened by the run's way out
@@ -575,13 +623,29 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str
         if "Skill" not in inner[i].split(","):
             inner[i] = f"{inner[i]},Skill"
         # (A command's or skill's frontmatter hooks as its settings' are: a copy of its file.)
-        plugin, left = claude_project.write_plugin(project, ctx.scratch / PROJECT_PLUGIN,
-                                                   shell, _session_tools(inner))
-        said += left
-        sealed += (plugin,)
-        inner += ["--plugin-dir", str(plugin)]
-        said.append("its commands and skills under the plugin name \"project\" "
-                    "(\"/project:<name>\": Claude Code names a plugin's so)")
+        if by_root:
+            # Its project configuration root, Haskap's folder of its commands and skills alone,
+            # read-only (so no settings file, .mcp.json or anything else can be made in it), and
+            # the project setting source, which then reads its project settings, .mcp.json and
+            # .claude folders from that folder alone and finds no skill below its working
+            # folder during the run (PROJECT_CONFIG_ROOT_VERSION); its MCP servers stay only
+            # those of --mcp-config (--strict-mcp-config).
+            root, left = claude_project.write_config_root(
+                project, ctx.scratch / PROJECT_CONFIG_ROOT, shell, _session_tools(inner))
+            said += left
+            sealed += (root,)
+            inner[inner.index("--setting-sources") + 1] = "project"
+            inner += ["--project-config-root", str(root)]
+        else:
+            # Where its binary is not the checked pin (config_root_verified): a plugin, whose
+            # commands and skills Claude Code reads with no setting sources.
+            plugin, left = claude_project.write_plugin(project, ctx.scratch / PROJECT_PLUGIN,
+                                                       shell, _session_tools(inner))
+            said += left
+            sealed += (plugin,)
+            inner += ["--plugin-dir", str(plugin)]
+            said.append("its commands and skills under the plugin name \"project\" "
+                        "(\"/project:<name>\": Claude Code names a plugin's so)")
         j = inner.index("--disallowedTools") + 1
         if project.asks and "AskUserQuestion" not in inner[j].split(","):
             # Its question tool needs a terminal: refused, so no command's allowed-tools brings
@@ -594,6 +658,31 @@ def _project(ctx, inner: list[str], env: dict, shared: Path, bare: str
     sealed += tuple(project.sealed)
     (ctx.scratch / NOT_GIVEN).write_text(json.dumps(said), encoding="utf-8")
     return inner, {"sealed": tuple(dict.fromkeys(sealed)), "marked": marked, "hosts": hosts}
+
+
+# Returns: Whether ``found`` (harness.subscription.claude_code.installed) is the pinned Claude
+#   Code whose --project-config-root was checked (PROJECT_CONFIG_ROOT_VERSION): Haskap's own
+#   pinned toolchain (config/toolchains.yaml claude_code), at that version, its file's sha256 the
+#   pinned binary_sha256 (Anthropic's signed manifest's). False for anything else, so the run
+#   keeps the plugin route: the person's own official CLI on a Mac (native_macos:
+#   harness/subscription/native_claude.py, pinned to its own SUPPORTED_VERSION, whose
+#   --project-config-root was not checked), a pin moved without checking it again, a pin with no
+#   binary_sha256, or a binary that cannot be read or hashed.
+def config_root_verified(found: dict | None) -> bool:
+    from harness.runtime import toolchains
+
+    if not found or found.get("native_macos"):
+        return False
+    decl = toolchains.declared().get("claude_code") or {}
+    if str(found.get("version") or "") != PROJECT_CONFIG_ROOT_VERSION \
+            or str(decl.get("version") or "") != PROJECT_CONFIG_ROOT_VERSION:
+        return False
+    expected = str(decl.get("binary_sha256") or "")
+    try:
+        binary = Path(found["binary"])
+        return bool(expected) and binary.is_file() and toolchains.file_sha256(binary) == expected
+    except (KeyError, OSError):
+        return False
 
 
 # Returns: (the hosts of the working copy's own .mcp.json servers by https off this computer
@@ -660,7 +749,7 @@ def _ask_timeout_ms() -> int:
 #   "library" input: a folder outside its working copy, which harness.entries.run binds
 #   read-only and names in its task): the folder as one of its permissions'
 #   additionalDirectories (a working folder of its own, as --add-dir would make it), not by
-#   --add-dir, whose folders the pinned 2.1.328 also reads CLAUDE.md files from when
+#   --add-dir, whose folders the pinned 2.1.332 also reads CLAUDE.md files from when
 #   CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD is set (the working copy's own instructions,
 #   _project), which it would not read from a folder the person opened beside it; {} for a
 #   run with none.

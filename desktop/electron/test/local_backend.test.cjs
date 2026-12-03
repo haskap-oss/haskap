@@ -6,7 +6,7 @@ const record={protocol:1,ok:true,runtime:'native-process',virtual_machine:false,
 function fixture(){
  const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.exitCode=null;child.kill=signal=>{child.killed=true;child.exitCode=0;process.nextTick(()=>child.emit('close',0));};
  let command,args,options;
- const backend=new LocalBackend({python:'/fixture/python',spawnProcess:(c,a,o)=>{command=c;args=a;options=o;return child;},timeout:1000});
+ const backend=new LocalBackend({platform:'darwin',python:'/fixture/python',spawnProcess:(c,a,o)=>{command=c;args=a;options=o;return child;},timeout:1000});
  return{child,backend,get command(){return command;},get args(){return args;},get options(){return options;}};
 }
 test('private startup grant goes only to the canonical loopback destination',()=>{
@@ -70,13 +70,13 @@ test('status shows agent execution enabled only from an accepted, verified hands
 });
 test('doctor runs the real launcher probe report read-only, never a shell or a backend',async()=>{
  const runs=[];const spawnProcess=(command,args,options)=>{const child=new EventEmitter();child.stdout=new EventEmitter();child.stderr=new EventEmitter();child.killed=false;child.kill=()=>{child.killed=true;};runs.push({command,args,options,child});return child;};
- const out=[];const pending=doctor('/source',{spawnProcess,python:'/fixture/python',onOutput:t=>out.push(t)});
+ const out=[];const pending=doctor('/source',{spawnProcess,platform:'darwin',python:'/fixture/python',onOutput:t=>out.push(t)});
  const run=runs[0];assert.equal(run.command,'/fixture/python');assert.equal(run.options.shell,false);
  assert.deepEqual(run.args,['-I','-B',path.posix.join('/source','desktop','native-macos','runtime','launcher.py'),'--doctor','--source-root','/source']);
  assert(!run.args.includes('--serve'));assert.equal(run.options.env.HASKAP_NATIVE_WORKFLOWS,undefined);
  run.child.stderr.emit('data',Buffer.from('private diagnostic'));run.child.stdout.emit('data',Buffer.from('READINESS\n  [--]  process arguments and environment  readable by any same-user process\nNOT READY: 2 blocking item(s), marked [--] above.\n'));run.child.emit('close',0);
  const text=await pending;assert.match(text,/NOT READY/);assert(!text.includes('private diagnostic'));assert.equal(out.join(''),text);
- const failing=doctor('/source',{spawnProcess,python:'/fixture/python'});runs[1].child.emit('close',2);await assert.rejects(failing,/could not run \(exit 2\).*stays blocked/);
+ const failing=doctor('/source',{spawnProcess,platform:'darwin',python:'/fixture/python'});runs[1].child.emit('close',2);await assert.rejects(failing,/could not run \(exit 2\).*stays blocked/);
 });
 
 test('native-windows runs the Windows launcher with the bundled Python and a system-only PATH',async()=>{

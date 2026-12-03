@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from typing import ClassVar
@@ -125,6 +126,9 @@ def _installed(tmp_path: Path, monkeypatch) -> Path:
     return inst
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="reads web pages itself through a Linux network namespace: on a Mac "
+                           "it runs in this Mac's Linux VM, and natively is refused")
 def test_the_broker_puts_its_python_first_with_its_interpreter_and_skill(tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)
     ws, ptmp = tmp_path / "run" / "ws", tmp_path / "ptmp"

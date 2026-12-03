@@ -78,10 +78,12 @@ def without_flag(text: str, name: str, *flags: str) -> str:
 
 # The task lines that give a coding agent the trust its headless run needs, each Haskap's to
 # read (host_agents.session_spec, the agent's own adapter), never an agent's prompt: GitHub
-# Copilot CLI's (copilot_cli_adapter TRUST), pi's (pi_adapter APPROVE, and its short form) and
-# Codex's (codex_adapter TRUST).
-TRUST_LINES = (("copilot", ("--trust-folder",)), ("pi", ("--approve", "-a")),
-               ("codex", ("--trust-project",)))
+# Copilot CLI's (copilot_cli_adapter TRUST, and EXPERIMENTAL and PROMPT_MODE, which give its
+# extensions: host_agents.prepare), pi's (pi_adapter APPROVE, and its short form) and Codex's
+# (codex_adapter TRUST).
+TRUST_LINES = (("copilot", ("--trust-folder", "--experimental",
+                            "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true")),
+               ("pi", ("--approve", "-a")), ("codex", ("--trust-project",)))
 
 
 # Returns: Whether ``line`` (one line of a task) is one of TRUST_LINES.

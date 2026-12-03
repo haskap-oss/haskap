@@ -53,6 +53,16 @@ PROCESS_INFO_RULES = [
 # Operation not permitted", then the GPU process exits and the browser aborts); this policy is
 # the confinement for every Chrome process instead. The DevTools connection is a pipe (no TCP
 # listener) and MAC_CHROMIUM_TMPDIR must name a folder inside a writable grant.
+# setsid under the Chrome policy (and only there): Google Chrome's Crashpad handler is started by
+# a forked child that calls setsid() and aborts when it fails (crashpad
+# util/posix/spawn_subprocess.cc, with no option to skip it, and --disable-breakpad and
+# --disable-crash-reporter do not stop the branded Mac Chrome starting it). With setsid denied,
+# Chrome on Intel (macos-15-intel) logged "setsid: Operation not permitted" and died with
+# SIGSEGV. A process that leaves its group this way is still under the policy and its mark
+# (policy_mark), which is what finds and ends every process of a launch, as it does for one
+# posix_spawned with SETSID; setpgid stays denied. The Chrome probe expects it
+# (EXPECTED_CHROME_CONTROLS).
+CHROME_SETSID = True
 CHROME_MACH_SERVICES = (
     # LaunchServices check-in: HIServices' RegisterApplication (TransformProcessType at
     # browser start) aborts the browser with SIGABRT without it. Opening apps or URLs
@@ -135,10 +145,22 @@ def inherited_listener_rules(port):
 # answers "denied" for a path that does not exist (measured on macOS 27), so both are real,
 # empty files of this user's own (MARK_DIR, 0700, made by new_mark), named by their resolved
 # path; each grant opens one empty file and nothing else.
+# The home is the account's from the password database. Inside a jail that database cannot be
+# asked (the outer and tool policies do not grant com.apple.system.opendirectoryd.libinfo, and
+# a Mac's own accounts are only in Open Directory: getpwuid raises KeyError, "uid not found:
+# 501"; measured on GitHub's macos-latest runner, 2026-12-02), so this module, which
+# a jailed program imports (confine.command, run through macos_exec's bridge), then takes
+# $HOME, and "/var/empty" without one (new_mark then fails with OSError, never a relative path).
+# Processes outside a jail, which make and look for the marks, always get the database's.
 def _mark_dir():
     import pwd
 
-    home = pwd.getpwuid(os.getuid()).pw_dir
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        home = os.environ.get("HOME") or ""
+        if not os.path.isabs(home):
+            home = "/var/empty"
     return os.path.realpath(os.path.join(home, "Library", "Caches", "org.haskap.jail-marks"))
 
 
@@ -440,9 +462,10 @@ def profile(
         '(allow file-write-data (literal "/dev/null" "/dev/tty"))',
     ]
     if not trusted_outer:
-        # Apple XNU syscall numbers; a live forked-child probe verifies both.
+        # Apple XNU syscall numbers; a live forked-child probe verifies both. Chrome's policy
+        # alone lets setsid through (CHROME_SETSID): its marks still find every process.
         lines += [
-            "(deny syscall-unix (syscall-number 147))",
+            *(() if chrome else ("(deny syscall-unix (syscall-number 147))",)),
             "(deny syscall-unix (syscall-number 82))",
         ]
         # Other processes stay invisible. "deny default" does not cover
@@ -1037,6 +1060,8 @@ print(json.dumps(r))"""
 EXPECTED_CHROME_CONTROLS = {
     "mach_launchservices": True,
     "bind_own": True,
+    # Crashpad's handler needs it (CHROME_SETSID); setpgid stays denied.
+    "setsid": CHROME_SETSID,
     **dict.fromkeys(
         ["mach_windowserver", "mach_windowserver_main", "mach_cfprefsd", "mach_fonts",
          "mach_coreservicesd", "mach_pasteboard", "bind_outside"],

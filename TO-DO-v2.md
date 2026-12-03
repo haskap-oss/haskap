@@ -1,0 +1,351 @@
+# TO-DO v2
+
+Everything still to do before every catalog entry works on Haskap exactly as it does without it,
+on every connection and every compute. It holds every open item of the first TO-DO (removed
+2026-12-02; its record of what was done up to then is in git history) and what the 2026-12-02
+audit found. Linux first (sections 1 to 6), then macOS and Windows (sections 7 and 8).
+
+Status: [ ] open, [~] in progress, [x] done. Size: (S) small, (M) medium, (L) large.
+"Needs" says what finishing an item takes when code alone cannot: hardware, an account, or the
+owner's decision. `audit.md` holds the full record behind each catalog item.
+
+Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, no arm64).
+
+## 1. Keeping main healthy (new)
+
+- [x] **Desktop build CI** (S): it had not passed on main since late October. Fixed on branch
+      `fix/desktop-build-ci` (PR #53); all six jobs pass on GitHub (2026-12-03, run 47069786878):
+      Linux x64 and arm64, macOS, Windows x64 and arm64, developer tools. The fixes:
+      - a .venv with the logo renderer, and the startup check expects the berry gradient;
+      - on Ubuntu 24.04 runners the Linux smoke step lifts
+        `kernel.apparmor_restrict_unprivileged_userns`, so Chromium's sandbox starts, and prints
+        the app's log when the app does not start;
+      - the native-runtime tests give their socket a short folder;
+      - Windows: the Mac-only old-bundle finder uses POSIX paths, and the launcher tests say
+        they are darwin's;
+      - Windows x64: the startup check takes the Start button's hover gradient (the runner's
+        pointer can rest on it), a failed check no longer leaves the smoke script waiting on
+        the app, and the install step stops after 15 minutes.
+      desktop-build runs on PRs into `ui/glass-desktop` only, so it was started by hand
+      (`gh workflow run desktop-build.yml --ref fix/desktop-build-ci`). Needs: merge PR #53.
+- [~] **macOS native tests workflow** (M): 93 failures on macos-latest and macos-15-intel.
+      Apple silicon now passes every step (2026-12-03). Fixed on `fix/desktop-build-ci`:
+      - the job restores the upstream sources the tests read, with three tries, since a
+        runner's git fetch fails now and then;
+      - it runs on the Mac app's pinned Python (python-build-standalone, hash-checked), installed
+        in /opt/haskap-python, outside the home as the app's is. setup-python's 3.12.10 lacks
+        the tarfile CVE fixes, and a worker slot's policy grants nothing under the owner's home;
+      - Mac product fixes:
+        - the hosts gate's socket fits macOS's 103-byte limit;
+        - the Claude sign-in hold works in a Mac jail (HASKAP_SIGNIN_SOCKET in place of /run,
+          LOCAL_PEERPID, the process table for ancestry);
+        - the checked-shell refusal applies only to runs on this computer;
+        - jail marks fall back to $HOME when there is no passwd entry;
+      - tests that check bubblewrap arguments, or entries a Mac refuses natively (they need a
+        virtual display or a Linux network namespace and run in the Mac's Linux VM), are
+        skipped on darwin or check the Seatbelt form instead.
+      - on macos-15-intel the real Google Chrome died under the Chrome tool policy: Chrome's
+        Crashpad handler forks and calls setsid() (crashpad util/posix/spawn_subprocess.cc, with
+        no flag that avoids it), which every tool policy denied. The owner's choice
+        (2026-12-03): the Chrome policy alone allows setsid (macos_seatbelt.CHROME_SETSID); the
+        policy's mark still finds every process, and setpgid stays denied. This affects
+        Mermaid, the CAD viewer and the browser relay on Intel Macs. Needs: a green Intel run.
+      Also not yet verified on a real Mac: the sign-in service's LOCAL_PEERPID and ancestry
+      code.
+- [ ] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
+      author without review while CI was not running; seven tests broke across five commits
+      unnoticed (fixed on `fix/desktop-build-ci`). Needs: the owner's rule for merges (a
+      reviewer, or `scripts/run_tests.py` passing on a full install, before merging).
+      Two more such breaks found on the full install (2026-12-02), both fixed:
+      - Roo Code's `.ts` custom tools silently did not load since 03e2a4cb (the checked shell
+        drops NODE_PATH, which Roo Code gives its esbuild to find a tool's imports): now named
+        in the bundler's checked line (commit 9f1a3e26).
+      - Gas City on a machine failed to bring its work back: OpenCode's skill links in the city
+        folder (a jail place of its own) into Gas City's cache were made relative across
+        places and refused. Teardown now keeps a link only inside its own place (badd7a56).
+      And the whole suite on the full install found three more stale tests, left behind by
+      deliberate earlier changes (OCRmyPDF's package hosts, paper-qa's account file: 0687b1ae;
+      tests writing optional data into the person's store once its entry is installed:
+      1ac5c70e), and one comment of this branch's own naming Claude's OAuth address (3e8dea82).
+
+- [ ] **rea's isomorphic-git** (S): rea's own direct dependency (adapters/rea_adapter
+      package.json and package-lock.json) has a high-severity advisory: arbitrary file write
+      via a symlink when cloning a crafted repository, fixed in 1.38.8 (Dependabot, 2026-12-02).
+      Under Haskap the write can land only in rea's jail's writable places (its workspace and
+      scratch), not elsewhere on the computer, but it can still damage the workspace. Move the
+      pin to 1.38.8 or later as rea's upstream takes it (check its own lockfile first), reinstall
+      and run rea's tests.
+- [ ] **Dependabot alerts in pinned lockfiles** (M), low priority: 122 open on 2026-12-02 (48
+      high), nearly all transitive npm packages in catalog entries' adapters' package-lock.json
+      files (AI-Scientist-v3's inspector 15, Scientific Skills' node packages 13, pi 10, Motion
+      Canvas 9, promptfoo, promptfoo MCP and Marp 6 each, others fewer), which run inside each
+      entry's jail without the grant. One is in the desktop app's own lockfile
+      (desktop/electron: tar, a hang on a failing extraction, in its build tooling). Vite's in
+      Motion Canvas and AI-Scientist-v3's inspector (their live previews) are mostly Windows-only
+      (launch-editor, server.fs.deny bypasses): raise them when Windows work starts (section 8).
+      Pinning keeps installs identical, not safe: move each pin deliberately, faithful to
+      upstream (where a lockfile mirrors upstream's own, upstream's bump first), reinstall and
+      test each entry it touches.
+- [ ] **GitHub Actions pinned by tag** (S), low priority: the workflows in .github/workflows
+      name actions by major tag (actions/checkout@v4 and @v5, setup-node, setup-python,
+      upload-artifact), which can be moved; pin each by its full commit SHA (the tag in a
+      comment) so CI is pinned as installs are. CI only; nothing a person installs.
+- [ ] **Haskap's mirror is not set up** (S), the owner's decision: installs fall back to a mirror
+      of the pinned files only when one is set (`config/mirror.yaml` or `HASKAP_MIRROR`), and
+      none is. On 2026-12-02 Scientific Skills could not be installed because paperclip's
+      vendor replaced its wheel at its one unversioned address (0.8.26 -> 0.8.27; the pin was
+      moved, commit d3a62a4b). Any pinned file whose upstream changes or vanishes breaks every
+      new install the same way. `scripts/build_mirror.py` builds one; it needs a host (a GitHub
+      release's assets, or any static host) and `config/mirror.yaml` pointing at it.
+
+## 2. On this computer
+
+- [x] **The whole suite on a full install** (S): done 2026-12-02 with all 116 entries
+      installed (`scripts/run_tests.py -n 4`, 66 min): 19802 passed, 27 failed, 248 skipped. All
+      27 settled: 21 fixed (above, section 1), 3 Copilot CLI tests caught mid-change by the
+      extensions work (pass), and 3 that failed once under load and passed on three reruns each
+      (test_bambooai_adapter's jailed run, review_gate's cancelled comparison, host_boundary's
+      flag-like objective: watch them). The commits made after the suite started (Copilot
+      CLI's extensions in hosted sessions, the test fixes) rechecked by every test module
+      that touches the code they changed (71 modules): 1183 passed, 11 skipped. Left: Kokoro's Hebrew and fp32 fetch test runs only
+      with its download hosts (huggingface.co, github.com) in HASKAP_NETWORK_ALLOW, about
+      670 MB into the test's own store: not run (S); most of the 248 skips are network checks
+      and optional data not fetched, not looked through one by one (S).
+- [x] **Real installs of the Ubuntu-package entries** (S): godogen, gamedev-skills and
+      scientific-skills installed 2026-12-02 from their Launchpad and snapshot.ubuntu.com
+      addresses (Scientific Skills after its paperclip pin moved, d3a62a4b); their tests ran in
+      the whole suite above.
+- [x] **Real installs of the non-free entries** (S): with the owner's acceptance for testing
+      (2026-12-02), `./setup.sh install entries:all` installed every entry, the non-free ones
+      included (116 of 116 installed); their tests ran in the whole suite above. Unity's and
+      Unreal's activation and a build are a live check (section 6).
+
+## 3. Agents' own configuration
+
+- [x] **Claude Code's project commands without the `/project:` prefix** (M). Done
+      2026-12-02 (5dbdb68a): pin moved to 2.1.332 (stable channel, all four platforms checked);
+      on that pin, its sha256 checked, the commands and skills are given by Haskap's read-only
+      folder as `--project-config-root` with `--setting-sources project --strict-mcp-config`
+      and no `--add-dir` of the working copy, so they load as `/<name>`. The bind route was
+      rejected (a skill the agent writes mid-run under the working copy would be discovered and
+      its hooks run unchecked); the root route finds no such skill (tested jailed, with a
+      control run without the root). Any other binary keeps the plugin route. Left:
+  - [ ] the root route checked on linux-x64 alone; check it on darwin-arm64/x64 and
+        linux-arm64 (the flag's text is in all four builds).
+  - [ ] macOS native (the person's own CLI, `native_claude.py` SUPPORTED_VERSION 2.1.316)
+        keeps `/project:` names; check `--project-config-root` there before widening.
+  - [ ] the old 2.1.328 toolchain is still in haskap-data; older 2.1.328 comments remain in
+        `claude_runtime.py`, `models.yaml`, `plan_names.py` and some tests; Claude Code's
+        legal terms not re-read for 2.1.332.
+  - [ ] the short sign-in link (2.1.330+) is not tested offline (the stand-in is given the
+        full one); the live Claude plan check covers it.
+- [ ] **Copilot CLI in an orchestrator: project language servers** (M), still blocked upstream:
+      no release up to 1.0.119 (re-checked on its binary 2026-12-02) takes another LSP
+      configuration path or can turn the project's `.github/lsp.json` off (docs: add-lsp-servers, lsp-servers). Language
+      servers given in a plugin by `--plugin-dir` are read (1.0.115's `copilot help lsp`), but
+      the project file wins a name clash. Revisit on each Copilot CLI release.
+- [~] **Copilot CLI extensions are off** (M): given in its standalone run 2026-12-02, each file of their code checked by Haskap as it loads: a stub of Haskap's
+      read in the place of its package's preloads/extension_bootstrap.mjs (it reads no
+      NODE_OPTIONS), which restarts the extension's process in a Landlock domain of its own,
+      checks every file it loads (import, require, worker threads; the bytes checked the bytes
+      run) and runs Copilot CLI's own bootstrap unchanged; its package unpacked by Haskap in
+      the run's cache, read-only. Its gates as upstream's -p run: task lines
+      `copilot: --experimental` and, for a project's, `copilot:
+      GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`; launches approved by --allow-all as
+      upstream's; an extension's request for the grant's variable denied by
+      `--deny-tool=extension-env-access` (upstream's --allow-all otherwise grants it). Listed
+      in docs/entries.md and audit.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
+      Also given 2026-12-02 in an orchestrator's sessions (Bernstein, Ralph, Spec Kit) and in
+      Gas City's terminal, the same way: host_agents reads the orchestrator's task for those
+      lines (kept out of the orchestrator's task, as the trust lines are) and tells Copilot
+      CLI's adapter, which unpacks the package in the hosted scratch's cache and writes the stub
+      over its bootstrap there (sealed; an orchestrator's LaunchPlan carries no swapped file);
+      the wrapper clears an orchestrator's own GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS (the
+      person's line gives it). Gates as upstream's per mode: a headless session's as its -p run
+      above; the terminal's as upstream's interactive session (`copilot help extensions`):
+      loaded once the folder is trusted (Haskap trusts each folder it offers the terminal in,
+      as before, so no trust question) and the launch approved (the --allow-all every session
+      has, Gas City's --yolo too, approves every launch without saving one, so no "Launch
+      extension?" question). What a session's folder is not given is named (no line; a headless
+      one without the prompt-mode line), and a refused file in the orchestrator's outcome.
+      Tested jailed: tests/entries/test_hosted_project_config.py (Bernstein's attempts, each
+      worktree's extension loaded, its files checked, one refused and named, its process without
+      the grant and unable to read the CLI's environment), tests/entries/test_gascity_adapter.py
+      (a real city's polecat terminal loading its worktree's extension, checked, no question).
+      Left: code an extension builds from a string (eval, new Function, vm) unchecked, as for
+      pi and Roo Code (S); an extension that asks for any sensitive variable
+      (requestedEnvironmentVariables) is not loaded at all, where upstream's --allow-all would
+      load it and hand the value over (the deny rule ignores its argument, so it cannot be
+      narrowed to the grant's variable) (S); the person's own ~/.copilot/extensions are not
+      read, as nothing of their Copilot folder is (S); in Gas City's terminal, `/extensions
+      manage` and `/extensions mode` save their choice in its user settings, which are
+      Haskap's and read-only (they hold its check), so the choice is not saved; whether it
+      still holds for the session was not checked (S); the task line stands for upstream's
+      `--experimental` and `/settings experimental on` alike: without it, the terminal cannot
+      turn extensions on (S, by design: the settings file is read-only).
+- [ ] **pi in an orchestrator: filters still named** (S): a package entry's filters are given
+      file by file (injail/pi_filter.py, pi's own matching rules), but a filter with brace,
+      bracket or extglob patterns, a manifest glob entry, or an ignore file in a folder pi would
+      read it from is still named, not given.
+- [ ] **OpenCode in an orchestrator on a machine, for real** (S): a hosted session's plugins and
+      plugin packages are given on a machine (what comes back leaves out the places bound
+      read-only over a written one: `remote._map_mounts` "covered"), tested in pieces (the
+      mounts, the fetch, the mirror) but never in one real run on a machine.
+- [ ] **Copilot CLI plugin copies read-only** (S), kept on purpose: upstream still re-reads
+      plugins during a session (`/lsp reload`; reload on trust, `/cd`, `/restart`, resume, and
+      since 1.0.69 without a restart), with no load-once option. Revisit when one exists.
+- [x] **Copilot CLI pin 1.0.112 to 1.0.119** (S): done 2026-12-02 (commit 6ae4ad2e). Checked on
+      the pinned binary, offline: a repository's `env` is applied from user settings only and
+      Haskap never gives it; workspace MCP files read as JSONC as upstream does; a hooks file's
+      hooks get its folder as COPILOT_HOOK_DIR; extensions off by `extensions.enabled` (since
+      given, checked: above);
+      `--plugin-dir` hooks in an untrusted folder only ever Haskap's own checked copies.
+      Left small: inline repository-settings hooks see Haskap's hooks folder as
+      COPILOT_HOOK_DIR (upstream leaves it unset for them); a plugin's own `.mcp.json` is still
+      read as strict JSON (not probed whether upstream takes JSONC there).
+- [ ] **OpenCode plugin packages** (S): packages by `http:`, or by ssh / `git://` on hosts other
+      than github.com, gitlab.com and bitbucket.org, are named, not given; installed package
+      folders stay the run's to write (each load checked again). Its preload still relies on
+      Bun's undocumented `BUN_INSPECT_PRELOAD` (no documented preload reaches the compiled
+      OpenCode: it turns bunfig autoload off; `BUN_OPTIONS` is Bun's documented route for
+      compiled executables). OpenCode's current `dev` installs plugins in-process with
+      @npmcli/arborist (`ignoreScripts: true`); check which way the pinned version does before
+      widening what is given.
+
+## 4. Machines
+
+- [x] **A machine reached by SSH alone, on a real machine** (S): done 2026-12-02 on a Debian 13
+      VM under KVM on this computer: `harness machines add --without-incus` (Ansible,
+      `machines check`: ready), then a host workflow's gitleaks `scan` step on it
+      (`harness host run --machine`): the step ran in the VM's step user's sandbox and found the
+      planted key, the same finding gitleaks gives run by hand here. After the nftables fix
+      (74f7954a), DuckDB's UI there as a live preview too: its page served here through the
+      preview bridge, the step stopped at its time limit, nothing left on the machine.
+- [ ] **What a machine without Incus does not give** (M): a step's measurement (it runs in an
+      Incus instance) and a paused step's snapshot are not given on a machine reached by SSH
+      alone, and a new machine's cloud-init snippet is for Incus machines only.
+- [ ] **A scanner step that scans an empty folder** (S), found doing the above: in a hand-written
+      workflow, an entry node whose entry point makes no code change (gitleaks `scan`) gets
+      `workspace: "auto"` -> its own empty folder, so it scans nothing and reports no findings
+      as a pass. Haskap's planner writes `shared` for such a step, so composed workflows are not
+      affected. Refuse (or say) at load time when a scanner's entry point would scan an empty
+      folder: no `inputs`, no `check`, no Library items, workspace not `shared`.
+- [x] **A real Incus server** (M): done 2026-12-02 inside a Debian 13 VM under KVM on this
+      computer (the owner chose a VM over installing Incus here; Haskap's pinned Incus client
+      installed here with their OK). Five bugs found on the way and fixed, each with a test:
+      - `prepare_incus.sh` failed on every Debian 13 / Ubuntu 24.04 machine (their Incus 6.0
+        LTS has no `image copy --reuse`), and could not be run again after a failure; a failed
+        setup said only Ansible's recap line (commit 0d10a0ff).
+      - Every step left its Incus instance behind, some still running: "exited" went out
+        before the delete, and the run's end cut the delete short (commit 5bc1c239).
+      - A host workflow's step ended on 32 of the 51 controls runs note (ZAP's exposed proxy
+        port, account keys, withheld passwords, containers, stacks, previews...): the strict
+        event took 19 and required a grant (commit 124d9fa6).
+      - A jail with its own network (DuckDB's UI) was refused on both machine kinds: neither
+        had nftables (commit 74f7954a; the image's pin changes, so machines rebuild it when
+        set up again).
+      - Setting a machine up again made a second record under the same name, and steps naming
+        it were refused (commit 2eee8382).
+      Then, for real on the VM: a gitleaks step in an instance (finds the planted key, nothing
+      left behind, twice in a row); OWASP ZAP's proxy through the tunnel (example.com and
+      ZAP's own API UI browsed through 127.0.0.1:8080 here; stopped at its time limit, its
+      instances deleted); DuckDB's UI as a live preview (its page served here through the
+      preview bridge from the jail in the instance).
+      Not run there yet: Gas City in an instance on the real Incus machine; ZAP's proxy driven
+      by a real browser (it was checked with HTTP requests through the tunnel).
+      Not settled: twice an `incus create` through Haskap's client hung for 120 s, both times
+      right after an instance was deleted mid-run; later creates took 4 s. Not reproduced
+      since the fixes above; watch for "Incus did not answer in 120 s (create)".
+- [ ] **Rented machines from third-party providers** (M). Needs: the owner rents one (Hetzner,
+      DigitalOcean, AWS, GCP, Azure, OVH or Lambda) and gives SSH. Then a guide per provider
+      kind (its image, its SSH user, its user-data field).
+- [ ] **GPU machines** (M): code done offline: `prepare_incus.sh` installs NVIDIA's container
+      toolkit (pinned version and signing-key fingerprint, `config/toolchains.yaml` `incus:
+      nvidia_toolkit:`) only on a host with an NVIDIA GPU and driver; an instance that asks for
+      a GPU gets `nvidia.runtime=true` and the card. Left: see on a real machine that the
+      restricted project accepts `nvidia.runtime` and a CUDA program runs in the container.
+      Needs: a rented NVIDIA machine (it also opens section 5's GPU checks).
+- [ ] **Container-style GPU rentals** (L): RunPod, Vast.ai, Modal: refused, with reasons. Left:
+      a sandbox that works inside such a container, if one can (never by loosening it), and
+      the refusal seen on a real pod. Needs: a pod for the last part.
+- [ ] **A hosted Copilot CLI session's home and plugins on a machine** (S): its hooks,
+      repository settings and plugins are named, not given, on a machine. Needs the session
+      service to write a folder the step's container sees read-only, inside the machine.
+- [ ] **A local VM on a Linux PC** (M): the Mac has its own Linux VM; a Linux PC has none. The
+      real-VM tests already boot a pinned Debian 13 under KVM; make that a machine kind.
+
+- [x] **The real-VM tests** (`HASKAP_REAL_VM=1 tests/machines/test_real_vm.py`), run 2026-12-02:
+      10 passed, 2 skipped (the pinned Podman/Docker CLI and Gas City/OpenCode were not
+      installed yet). Two cases were stale: they expected PostgreSQL's MD5 and MySQL 8.4's
+      caching_sha2 full authentication to log in over a self-signed certificate, which Haskap
+      has refused since 2026-11-28; brought up to date (commit 6b3d6c60).
+- [ ] **Passwords over TLS that cannot be checked** (S), the owner's decision: since 2a98308a
+      and 55085642 (2026-11-28) Haskap gives a database password as MD5, in clear, or by MySQL
+      8's full authentication only over TLS checked for the server's name. Without Haskap,
+      `psql` and `mysql` (sslmode/ssl-mode prefer) log in to a server with a self-signed
+      certificate; under Haskap they are refused, with the reason. A deliberate trade of the
+      "works as without Haskap" promise for not handing a password to whoever answers; decide
+      whether to keep it, or offer a per-account "trust this server's certificate" setting
+      (pinning its fingerprint) so self-signed servers work again.
+
+## 5. Hardware this computer does not have
+
+Each needs the hardware; the owner chose to leave these open for now (2026-12-02).
+
+- [ ] NVIDIA GPU, each never run for real (their CUDA environments build and import here):
+  - godogen's local generators (L): `gen3d` (TRELLIS.2), `gen-moves` (Kimodo), `qwen-image`,
+    `qwen-tts`, Kimodo's basic move-set bake and its text encoder setup. Blackwell (sm_120) is
+    not built for, as upstream's README says.
+  - DiffDock's ESMFold path in Scientific Skills (L): a real fold (OpenFold's CUDA extension
+    compiles on the pinned CUDA 11.7 toolchain).
+  - Paper2Video in Paper2All (L): untested end to end (its cursor step hard-codes
+    `device="cuda"`); its Hallo2 talking head is not wired yet: it needs an environment of its
+    own (PyTorch 2.2.2 for CUDA 11.8), its weights and a 48 GB GPU.
+  - Kokoro TTS, Docling and AIDE on CUDA (L each): their CUDA layers install only with an
+    NVIDIA GPU and fall back to the CPU here.
+- [ ] arm64 Linux, each built from pinned parts and checked under emulation only (S each):
+      VideoLingo (its sphn built from source), Penpot and Strix installs and runs; MLT's arm64
+      image; the Android SDK and Android Skills through the pinned qemu-x86_64.
+
+## 6. Live checks on the owner's accounts
+
+- [~] **Claude Code on a remote machine on the Claude plan** (S): the owner allowed using the
+      plan (2026-12-02); run on a local Debian VM as the machine (the test VMs of section 4 were
+      shut down and removed after the session ran out of memory: boot one again from the
+      real-VM tests' cached image and add it, `harness machines add`). The pinned Claude Code
+      2.1.332 is installed; Haskap's Claude connection is not signed in yet. Needs: the owner
+      runs the sign-in once in a terminal (an interactive browser sign-in; copying this
+      computer's own `~/.claude` sign-in would share one rotating refresh token between two
+      clients):
+      `CLAUDE_CONFIG_DIR=haskap-data/state/claude-code/config
+      haskap-data/toolchains/claude-code-2.1.332-linux-x64/package/claude auth login --claudeai`
+      (Settings, Models, Sign in with Claude shows the same command).
+- [ ] **Codex Security Cloud** (M): whether chatgpt.com accepts Haskap's ChatGPT sign-in token
+      for its Cloud API and its findings connector, and the real connector's tool list. Needs: a
+      ChatGPT sign-in, and the owner's go-ahead.
+- [ ] **Stable Audio 3 in godogen** (M). Needs: a Hugging Face token with the model's gate
+      accepted.
+- [ ] **Unity and Unreal** (S): a real serial activation (to confirm where Unity's licence file
+      is written) and a real Unity or Unreal project build. Needs: the owner's Unity serial or
+      Epic account.
+
+## 7. macOS
+
+- [ ] Native macOS for every entry that can run natively, the Mac's Linux VM for the rest,
+      tested on a real Mac (L).
+- [ ] The Mac's Linux VM with the Claude plan and previews: built and tested with stand-ins; a
+      real run on a Mac. Still refused there: other plans' sign-ins in a sandbox, and agents in
+      jails of their own.
+- [ ] Per entry on macOS (each needs a Mac): rea's `npm ci`/compile and a run; gpt-researcher
+      (three source-only packages, needs a build sandbox or wheels); zaproxy natively (Java on
+      a pinned JRE); pandoc's TinyTeX on a Mac and its other languages' hyphenation; Vale's Typst
+      files (typst2vast has no release build); lychee's mail checks through the VM; Hermes
+      Agent's webhooks (a parent that listens and hands the socket over); Codex Security's
+      Sonar import on Intel (no upstream build); Codex's Mac app.
+
+## 8. Windows (L), after Linux and macOS
+
+- [ ] Native Windows support (a sandbox for Windows, or WSL 2), Haskap's controls there, every
+      entry's Windows parts; goose's data folder; syft's `attest` (cosign for windows-amd64, a
+      launcher without /bin/sh).
+- [x] The Windows desktop CI jobs pass (x64 and arm64, 2026-12-03; see section 1).

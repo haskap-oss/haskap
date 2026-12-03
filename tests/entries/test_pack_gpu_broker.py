@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import dataclasses
 import shutil
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +21,11 @@ import pytest
 
 from harness.entries import broker, install, manifest, registry
 from harness.runtime import confine_check, gpu, host_view
+
+# Godogen needs a virtual X display and its GPU environments are Linux's: on a Mac it runs
+# in this Mac's Linux VM, and natively is refused (test_sandbox_needs).
+pytestmark = pytest.mark.skipif(sys.platform == "darwin",
+                                reason="Godogen runs in this Mac's Linux VM")
 
 BWRAP = "/usr/bin/bwrap"
 

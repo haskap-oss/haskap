@@ -16,6 +16,8 @@ import os
 import socket
 import sys
 
+# Where the socket is in a Linux jail (harness.entries.signin_hold.SOCKET_INSIDE).
+DEFAULT_SOCKET = "/run/haskap-signin.sock"
 # Longer than Haskap waits for the sign-in (claude_code.SIGNIN_WAIT_SECONDS).
 WAIT_SECONDS = 180
 
@@ -41,6 +43,10 @@ def main(argv: list[str]) -> None:
                 conn.settimeout(None)
                 # Kept open in the program: its end lets the sign-in go.
                 os.set_inheritable(conn.fileno(), True)
+                if path != DEFAULT_SOCKET:
+                    # Elsewhere than /run (a Mac jail has none): named to the program, whose
+                    # command check (injail/pretooluse_hook.py) tells Haskap it was answered.
+                    os.environ["HASKAP_SIGNIN_SOCKET"] = path
             else:
                 conn.close()
         except (OSError, ValueError, AttributeError):

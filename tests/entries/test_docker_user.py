@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shutil
 import subprocess
@@ -200,13 +201,30 @@ def test_kind_create_cluster_forwards_its_api_servers_port_into_the_jail(tmp_pat
         b.close()
         # The forwarder goes on in a session of its own (until the jail ends); here it is
         # stopped by the socket it was given.
+        for pid in _with_in_environment(str(tmp_path / "ports.sock")):
+            if pid != os.getpid():
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(pid, signal.SIGKILL)
+
+
+# Returns: The pids of this user's processes whose environment holds ``text``: read from /proc
+# on Linux; macOS has no /proc, and its ps -E shows each process's environment after its
+# command.
+def _with_in_environment(text: str) -> list[int]:
+    if os.path.isdir("/proc"):
+        found = []
         for pid in filter(str.isdigit, os.listdir("/proc")):
             try:
                 environ = Path(f"/proc/{pid}/environ").read_bytes()
             except OSError:
                 continue
-            if str(tmp_path / "ports.sock").encode() in environ and int(pid) != os.getpid():
-                os.kill(int(pid), signal.SIGKILL)
+            if text.encode() in environ:
+                found.append(int(pid))
+        return found
+    listed = subprocess.run(["ps", "-axwwE", "-o", "pid=,command="], capture_output=True,
+                            text=True, timeout=30, check=False).stdout
+    return [int(line.split(None, 1)[0]) for line in listed.splitlines()
+            if text in line and line.split(None, 1)[0].isdigit()]
 
 
 def test_the_jail_runs_the_shim_as_docker():

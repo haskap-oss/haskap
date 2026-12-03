@@ -174,7 +174,7 @@ Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start
 
 | Command | What it does |
 |---|---|
-| `harness --version` | The version (`Haskap 0.6.0-alpha.1`) |
+| `harness --version` | The version (`Haskap 0.7.0-alpha.1`) |
 | `harness access status` | The owner, the mail settings and the number of sessions, without secrets |
 | `harness access sessions list` | List the signed-in browsers ([access.md](access.md#signed-in-browsers)) |
 | `harness access sessions revoke <device>` | Sign out one browser; `--all` signs out every browser |

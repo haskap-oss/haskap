@@ -26,6 +26,7 @@ import pytest
 from harness.host import apply, checks, graph, runs
 from harness.host import workflow as hw
 from harness.record import events
+from tests.host import host_world
 from tests.host.host_world import (
     FIXED,
     REVIEWER,
@@ -132,14 +133,17 @@ def test_a_failed_check_fails_the_check_with_why(tmp_path, monkeypatch, change, 
 
 # A task the plan limits to documentation (its check's documentation) whose change is only
 # that passes without a test of its own; the same change without it, or a change to source
-# under it, still needs one.
+# under it, still needs one. The project's tests already pass before the change (its greet()
+# is the fixed one), so only the change decides.
 @pytest.mark.parametrize("documentation, change, passes", [
     (["README.md"], {"README.md": "# greet\n\n## Usage\n\nCall greet().\n"}, True),
     ([], {"README.md": "# greet\n\n## Usage\n\nCall greet().\n"}, False),
-    (["README.md"], {"README.md": "# greet\n", "app.py": FIXED}, False),
+    (["README.md"], {"README.md": "# greet\n", "app.py": FIXED + "\n\ndef bye():\n"
+                                                        "    return 'bye'\n"}, False),
 ])
 def test_a_documentation_task_needs_no_test_of_its_own(tmp_path, monkeypatch, documentation,
                                                        change, passes):
+    monkeypatch.setattr(host_world, "APP", FIXED)
     w = World(tmp_path, monkeypatch, git=True)
     w.script = {"claude-code": lambda n: act(workspace=change)}
     settings = {**SETTINGS, "fail_to_pass": ()}

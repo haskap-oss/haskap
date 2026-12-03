@@ -255,10 +255,17 @@ def send(pid: int, start: str, sig: int) -> bool:
 # session that moves to, so the mark finds every process of the launch, from outside.
 # The same paths as macos_seatbelt.MARK_PREFIX and MARK_PROBE, worked out here: this module
 # is also loaded by file path, with no package to import (macos_keeper, run as a script).
+# The home as macos_seatbelt._mark_dir finds it (inside a jail, where getpwuid raises KeyError,
+# $HOME, else "/var/empty").
 def _mark_dir() -> str:
     import pwd
 
-    home = pwd.getpwuid(os.getuid()).pw_dir
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        home = os.environ.get("HOME") or ""
+        if not os.path.isabs(home):
+            home = "/var/empty"
     return os.path.realpath(os.path.join(home, "Library", "Caches", "org.haskap.jail-marks"))
 
 

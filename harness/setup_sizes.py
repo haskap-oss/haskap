@@ -69,11 +69,12 @@ SUDO_COMPONENTS = ("chrome",)
 # Each part's disk space once installed, measured on 2026-11-22 from an installation made by
 # ./setup.sh (du of each folder in the toolchains root; harness.entries.sizes measures only the
 # catalog's entries): haskap: the pinned uv, uv's Python and .venv with the OpenHands SDK;
-# clients: Node, Codex, Claude Code, the GitHub Copilot CLI, the Kimi Code CLI and pnpm.
+# clients: Node, Codex, Claude Code (its pin 2.1.332, measured 2026-12-02), the GitHub Copilot
+# CLI (its pin 1.0.119, measured 2026-12-02), the Kimi Code CLI and pnpm.
 COMPONENTS_MEASURED = "2026-11-22"
 PART_BYTES = {
     "haskap": 48_340_992 + 113_602_560 + 761_339_904 + 6_062_080,
-    "clients": 240_373_760 + 444_108_800 + 373_055_488 + 218_345_472 + 57_745_408 + 23_879_680,
+    "clients": 240_373_760 + 444_108_800 + 402_358_272 + 236_023_808 + 57_745_408 + 23_879_680,
     "documents": 3_428_352,
     "tool-search": 2_048_188_416,
     "cad": 930_971_648,

@@ -58,12 +58,12 @@ MESSAGES = {
 # inside it).
 _URL = re.compile(r"(https?://\S+/oauth/authorize\?\S+)\s")
 # What the pinned version prints when what was pasted is not a code it can
-# use; it then waits for another. 2.1.296 said "Invalid code"; 2.1.328 says
+# use; it then waits for another. 2.1.296 said "Invalid code"; 2.1.328 (and 2.1.332) says
 # "That doesn't look like the full code. Copy all of it, including the # in the
 # middle." Both are read (an apostrophe either way: ``_plain``).
 _NOT_A_CODE = ("Invalid code", "doesn't look like the full code")
 # What it prints, and exits on, when Anthropic refused a code: 2.1.296 "Invalid code" or
-# a login failure with status code 400 or invalid_grant; 2.1.328 "Couldn't log in: That
+# a login failure with status code 400 or invalid_grant; 2.1.328 and 2.1.332 "Couldn't log in: That
 # code wasn't accepted. It may be incomplete, expired, already used, or from an earlier
 # sign-in attempt. ...".
 _REFUSED_CODE = ("invalid code", "invalid_grant", "code wasn't accepted")
@@ -326,6 +326,17 @@ def start() -> dict:
     return view()
 
 
+# Returns: what asks Claude Code for its full sign-in link against the stand-in, {} elsewhere.
+#   Since 2.1.330 it prints a short one (claude.ai's authorize page, with its scopes and
+#   client and its code challenge, no state: the pinned 2.1.332's sign-in link code), unless
+#   CLAUDE_CODE_FULL_SIGN_IN_LINK is set ("to print the full sign-in link, if the short one
+#   shows an error or a script reads values from it", its 2.1.330 changelog). The stand-in's page
+#   reads the state and challenge from the link (tests.support.claude_standin); a person is
+#   shown the link Claude Code prints by itself, as without Haskap (on SIGNIN_HOSTS either way).
+def _link_env() -> dict[str, str]:
+    return {"CLAUDE_CODE_FULL_SIGN_IN_LINK": "1"} if cc.standin() is not None else {}
+
+
 # Starts Claude Code's sign-in from this thread and reads it to its end. The sandbox's
 # ``--die-with-parent`` fires when the starting thread ends, so the process is
 # started here, on a thread that lasts as long as it does, not on a page request's.
@@ -335,7 +346,7 @@ def _run(argv: list[str], attempt_id: str) -> None:
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT,
-                                env=subprocess_env(cc.env(), harness_tools=False),
+                                env=subprocess_env(cc.env(**_link_env()), harness_tools=False),
                                 cwd=str(cc.work_dir()), start_new_session=True)
     except OSError as exc:
         with _lock:

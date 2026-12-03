@@ -47,6 +47,13 @@ def _shown(spec, tool_input: dict) -> str:
     return "python3 -c " + shlex.quote(text if code is not None else "")
 
 
+# Returns: Where the jail has Haskap's sign-in socket: /run/haskap-signin.sock, or (a Mac jail,
+#   which has no /run) where HASKAP_SIGNIN_SOCKET says (harness.entries.signin_hold.SOCKET_ENV,
+#   given on by injail/signin_hold.py).
+def _signin_socket() -> str:
+    return os.environ.get("HASKAP_SIGNIN_SOCKET") or "/run/haskap-signin.sock"
+
+
 # Tells Haskap, where this Claude Code holds the plan's sign-in (an orchestrator's jail:
 # harness.entries.signin_hold), that it has been answered: it is asking for a tool. Best effort:
 # without it the hold is let go as it was (its transcript, its end, its longest).
@@ -56,7 +63,7 @@ def _answered() -> None:
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
             s.settimeout(2)
-            s.connect("/run/haskap-signin.sock")
+            s.connect(_signin_socket())
             s.sendall(b'{"op": "answered"}\n')
             s.recv(1)       # closed once it is done
     except (OSError, AttributeError):
@@ -66,7 +73,7 @@ def _answered() -> None:
 def main() -> int:
     sys.path.insert(0, sys.argv[1] if len(sys.argv) > 1
                     else os.path.dirname(os.path.abspath(__file__)))
-    if os.path.exists("/run/haskap-signin.sock"):
+    if os.path.exists(_signin_socket()):
         _answered()
     try:
         from risk_client import ask, ask_with_note

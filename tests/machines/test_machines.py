@@ -137,6 +137,27 @@ def test_the_registry_file_is_the_owners_alone(_own_settings):
     assert "s3cret" not in registry.path().read_text()
 
 
+
+# A machine added again at the same SSH address (set up again, as Haskap asks when its image is
+# out of date, or added as the other kind) replaces its record, and its old Incus remote is
+# removed from Haskap's client: two records under one name made the name name neither (found
+# setting a real Debian 13 machine up again, 2026-12-02). Another address is another machine.
+def test_a_machine_added_again_at_its_address_replaces_its_record(monkeypatch):
+    removed: list[tuple] = []
+    monkeypatch.setattr(incus, "run", lambda *a, **kw: removed.append(a))
+    registry.add(_machine())
+    registry.add(_machine(id="m-1111111111", remote="m-1111111111",
+                          ssh={"user": "ray", "host": "LAB.example.org", "port": 2222}))
+    assert [m["id"] for m in registry.load()] == ["m-1111111111"]
+    assert removed == [("remote", "remove", "m-0123456789")]
+    # The same machine added without Incus replaces it too; its own record has no remote.
+    registry.add(_machine(id="m-2222222222", kind="ssh", remote="",
+                          ssh={"user": "haskap-steps", "host": "lab.example.org", "port": 2222}))
+    assert [m["id"] for m in registry.load()] == ["m-2222222222"]
+    registry.add(_machine(id="m-3333333333", remote="m-3333333333",
+                          ssh={"user": "ray", "host": "lab.example.org", "port": 22}))
+    assert {m["id"] for m in registry.load()} == {"m-2222222222", "m-3333333333"}
+
 # ---------------------------------------------------------------- the SSH tunnel
 
 
@@ -225,6 +246,41 @@ def test_a_gpu_step_is_refused_on_a_machine_without_one(monkeypatch):
     launch = SimpleNamespace(gpu="required", entry_name="Trainer", memory_mb=0, tasks_max=0)
     with pytest.raises(remote.RemoteRefused, match="needs a GPU"):
         placement.run("m-2222222222", launch, lambda e: None, iter(()))
+
+
+# The step's "exited" goes out only once its instance is deleted: the run ends on it (and the
+# broker that called this with it), which cut the delete short and left every step's instance
+# on the machine (found on a real Incus, 2026-12-02). A paused-and-stopped resumable step's
+# instance is still kept, and its "exited" still sent.
+@pytest.mark.parametrize("resumable", [False, True])
+def test_a_steps_instance_is_deleted_before_it_says_it_exited(monkeypatch, resumable):
+    t = placement.Target(remote="m-1", project="haskap", machine=_machine())
+    order: list[str] = []
+    monkeypatch.setattr(placement, "target", lambda name: t)
+    monkeypatch.setattr(placement, "misfit", lambda t, launch: "")
+    monkeypatch.setattr(placement, "open_api", lambda t: None)
+    monkeypatch.setattr(placement, "ensure_local_image", lambda t, call: None)
+    monkeypatch.setattr(placement, "_wait_ready", lambda inst, call: None)
+
+    def fake_run(m, launch, send, ops, on_start=None):
+        send({"event": "started"})
+        list(ops)
+        send({"event": "exited", "returncode": 0, "stopped": resumable})
+
+    monkeypatch.setattr(remote, "run", fake_run)
+
+    def call(args, input=None, timeout=None):
+        order.append(args[0] if args[0] != "snapshot" else "snapshot")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    launch = SimpleNamespace(gpu="none", entry_name="Scanner", memory_mb=0, tasks_max=0)
+    placement.run("m-1", launch, lambda e: order.append(e["event"]),
+                  iter(["pause"] if resumable else []), resumable=resumable, call=call)
+    assert order[-1] == "exited", order
+    if resumable:
+        assert "delete" not in order and "snapshot" in order
+    else:
+        assert order.index("delete") < order.index("exited"), order
 
 
 def test_this_pc_without_incus_says_what_to_do():
@@ -591,7 +647,51 @@ def test_an_image_made_before_prepare_changed_is_made_again(tmp_path, caplog):
     pkgs = re.search(r"--no-install-recommends (.*?) &&", placement.PREPARE).group(1).split()
     there = re.search(r"--no-install-recommends ([^&]*?)\s*&&", script.replace("\\\n", " "))
     assert there and there.group(1).split() == pkgs
-    assert 'user.haskap.prepare="$PREPARE_PIN"' in script and "--reuse" in script
+    assert 'user.haskap.prepare="$PREPARE_PIN"' in script
+
+
+# The distributions' Incus 6.0 LTS (Debian 13, Ubuntu 24.04: the package the script installs
+# there) has no `incus image copy --reuse`: the image is copied into the haskap project and its
+# alias moved to it, and what an attempt that stopped part way left (its build instance and
+# build image) is removed first, so the script can be run again (found on a real Debian 13).
+def test_the_machine_script_works_with_incus_6_0_and_runs_again_after_a_failure():
+    script = (Path(__file__).resolve().parents[2] / "adapters/_shared/machines/"
+              "prepare_incus.sh").read_text()
+    copy = next(ln for ln in script.splitlines() if "incus image copy" in ln)
+    assert "--reuse" not in copy and "--alias" not in copy and "--target-project haskap" in copy
+    assert "incus image alias create haskap-base \"$new\" --project haskap" in script
+    build = script.index('b="hx-base-')
+    assert script.index("incus image delete haskap-base-build 2>/dev/null || true") < build
+    assert script.index("grep '^hx-base-'") < build
+
+
+# A playbook that fails says why in the failed task's own words (its script's last line of
+# error output), not Ansible's recap line, which names no reason.
+@pytest.mark.parametrize("result, said", [
+    ({"changed": True, "msg": "non-zero return code", "rc": 1,
+      "stderr_lines": ["+ incus image copy x", "Error: unknown flag: --reuse"],
+      "stdout_lines": ["Setting up git"]}, "Error: unknown flag: --reuse"),
+    ({"changed": False, "msg": "Could not find the requested service incus"},
+     "Could not find the requested service incus"),
+    ({"msg": "non-zero return code", "stdout_lines": ["no user ray on this machine"]},
+     "no user ray on this machine"),
+])
+def test_a_failed_setup_says_the_failed_tasks_own_reason(monkeypatch, result, said):
+    from harness.machines import install
+
+    monkeypatch.setattr(install, "ansible_playbook", lambda: Path("/tc/ansible-playbook"))
+    j, code = registry.new_join("existing")
+    m = {"ssh": {"user": "ray", "host": "lab.example.org", "port": 22}}
+    out = ("TASK [Set Incus up]\n"
+           f"fatal: [lab.example.org]: FAILED! => {json.dumps(result)}\n\nPLAY RECAP\n"
+           "lab.example.org : ok=1 changed=0 unreachable=0 failed=1 skipped=0\n")
+
+    def runner(argv, **kw):
+        return subprocess.CompletedProcess(argv, 2, stdout=out, stderr="")
+
+    with pytest.raises(registry.MachineError) as e:
+        setup.run_playbook(m, j, code, runner=runner)
+    assert str(e.value) == f"Setting the machine up failed: {said}"
 
 
 # What an instance brings back is held to the same: a folder on the way to a place the jail

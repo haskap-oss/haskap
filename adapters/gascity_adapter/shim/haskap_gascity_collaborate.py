@@ -589,13 +589,18 @@ def give_task(city: Path, task: str, a) -> str:
         time.sleep(5)
 
 
-# Makes each link under ``root`` to an absolute path one that can be brought back from a
-# machine (Haskap refuses an absolute link there): one into ``root`` relative, to the same
-# file; one out of it (a view Gas City makes again when a city starts) taken out. Gas City
-# links its rigs' formulas by their absolute paths (cmd/gc/formula_resolve.go
-# ResolveFormulas), and the city is stopped by now.
-def relative_links(root: Path) -> None:
+# Makes each link under ``root`` one that can be brought back from a machine, where each
+# writable place of the jail (``places``: those under ``root``, each brought back on its own,
+# and ``root``) comes back alone, and a link that is absolute or leads out of its place is
+# refused: one into the innermost place holding it relative, to the same file; one out of that
+# place (a view Gas City makes again when a city starts: its rigs' formulas by their absolute
+# paths, cmd/gc/formula_resolve.go ResolveFormulas; a session folder's .opencode/skills links
+# into its own cache under GC_HOME) taken out. The city is stopped by now.
+def relative_links(root: Path, places=()) -> None:
     base = os.path.abspath(root)
+    inner = {os.path.abspath(p) for p in places}
+    roots = sorted({base, *(r for r in inner if os.path.commonpath([base, r]) == base)},
+                   key=len, reverse=True)
     for dirpath, dirs, files in os.walk(base):
         for name in (*dirs, *files):
             p = os.path.join(dirpath, name)
@@ -603,12 +608,14 @@ def relative_links(root: Path) -> None:
                 target = os.readlink(p)
             except OSError:
                 continue
-            if not os.path.isabs(target):
+            real = os.path.normpath(os.path.join(dirpath, target))
+            own = next(r for r in roots if os.path.commonpath([r, p]) == r)
+            stays = os.path.commonpath([own, real]) == own
+            if stays and not os.path.isabs(target):
                 continue
-            real = os.path.normpath(target)
             try:
                 os.unlink(p)
-                if os.path.commonpath([base, real]) == base:
+                if stays:
                     os.symlink(os.path.relpath(real, dirpath), p)
             except OSError as exc:
                 say(f"a link in its work folder could not be made relative: {p}: {exc}")
@@ -616,8 +623,9 @@ def relative_links(root: Path) -> None:
 
 # Stops everything of Gas City's this program started: the city's sessions and Dolt server
 # (gc stop), the supervisor, and every tmux server under this jail's tmux folder; then its
-# work folder's absolute links are made relative (relative_links).
-def teardown(city: Path, sup) -> None:
+# work folder's links made ones that can be brought back (relative_links: the city folder,
+# and ``places``, the jail's other writable places under it).
+def teardown(city: Path, sup, places=()) -> None:
     if (city / "city.toml").is_file():
         run(["gc", "stop", str(city)], cwd=city, check=False, timeout=180)
     if sup is not None and sup.poll() is None:
@@ -630,7 +638,9 @@ def teardown(city: Path, sup) -> None:
     for sock in _sockets():
         run(["tmux", "-S", str(sock), "kill-server"], check=False, timeout=30, quiet=True)
     keep_home()
-    relative_links(city.parent)
+    # (The city folder is a place of its own, bound over it with its .claude folder, which holds
+    # Haskap's sealed settings.)
+    relative_links(city.parent, (city, city / ".claude", *places))
 
 
 def main() -> int:
@@ -653,6 +663,8 @@ def main() -> int:
     ap.add_argument("--worktree", action="append", default=[])
     # A path (relative to each of those folders) Haskap covers there: not checked out.
     ap.add_argument("--covered", action="append", default=[])
+    # The jail's writable places under --work, each brought back from a machine on its own.
+    ap.add_argument("--place", action="append", default=[])
     # Haskap's copy of the working copy's files its jail covers in it (snapshot's ``files``).
     ap.add_argument("--rig-files", default="")
     ap.add_argument("--per-bead", type=int, default=25)
@@ -723,7 +735,7 @@ def main() -> int:
     except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
         record["why"] = str(exc)[:1000]
     finally:
-        teardown(city, sup)
+        teardown(city, sup, a.place)
     if a.codex_home:
         meter_codex(Path(a.codex_home), meter)
     used, usage, sessions = metered(meter)
