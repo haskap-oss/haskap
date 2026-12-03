@@ -41,6 +41,28 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       tests writing optional data into the person's store once its entry is installed:
       1ac5c70e), and one comment of this branch's own naming Claude's OAuth address (3e8dea82).
 
+- [ ] **rea's isomorphic-git** (S): rea's own direct dependency (adapters/rea_adapter
+      package.json and package-lock.json) has a high-severity advisory: arbitrary file write
+      via a symlink when cloning a crafted repository, fixed in 1.38.8 (Dependabot, 2026-12-02).
+      Under Haskap the write can land only in rea's jail's writable places (its workspace and
+      scratch), not elsewhere on the computer, but it can still damage the workspace. Move the
+      pin to 1.38.8 or later as rea's upstream takes it (check its own lockfile first), reinstall
+      and run rea's tests.
+- [ ] **Dependabot alerts in pinned lockfiles** (M), low priority: 122 open on 2026-12-02 (48
+      high), nearly all transitive npm packages in catalog entries' adapters' package-lock.json
+      files (AI-Scientist-v3's inspector 15, Scientific Skills' node packages 13, pi 10, Motion
+      Canvas 9, promptfoo, promptfoo MCP and Marp 6 each, others fewer), which run inside each
+      entry's jail without the grant. One is in the desktop app's own lockfile
+      (desktop/electron: tar, a hang on a failing extraction, in its build tooling). Vite's in
+      Motion Canvas and AI-Scientist-v3's inspector (their live previews) are mostly Windows-only
+      (launch-editor, server.fs.deny bypasses): raise them when Windows work starts (section 8).
+      Pinning keeps installs identical, not safe: move each pin deliberately, faithful to
+      upstream (where a lockfile mirrors upstream's own, upstream's bump first), reinstall and
+      test each entry it touches.
+- [ ] **GitHub Actions pinned by tag** (S), low priority: the workflows in .github/workflows
+      name actions by major tag (actions/checkout@v4 and @v5, setup-node, setup-python,
+      upload-artifact), which can be moved; pin each by its full commit SHA (the tag in a
+      comment) so CI is pinned as installs are. CI only; nothing a person installs.
 - [ ] **Haskap's mirror is not set up** (S), the owner's decision: installs fall back to a mirror
       of the pinned files only when one is set (`config/mirror.yaml` or `HASKAP_MIRROR`), and
       none is. On 2026-12-02 Scientific Skills could not be installed because paperclip's
