@@ -82,6 +82,13 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       configuration path or can turn the project's `.github/lsp.json` off (docs: add-lsp-servers, lsp-servers). Language
       servers given in a plugin by `--plugin-dir` are read (1.0.115's `copilot help lsp`), but
       the project file wins a name clash. Revisit on each Copilot CLI release.
+- [ ] **Copilot CLI extensions are off** (M), an upstream feature Haskap withholds: its
+      extensions (in-process code a repository, a plugin or the user adds: .github/extensions)
+      are turned off by Haskap's settings (`extensions.enabled` false, the legacy `mode`
+      "disabled"), because nothing checks that code. Not yet listed in docs/entries.md or
+      audit.md. Way to give them: check each extension file as it loads, as Haskap already
+      does for pi's extensions and Roo Code's custom tools (a preload in its Node process,
+      the bytes checked being the bytes run), then turn them on.
 - [ ] **Copilot CLI plugin copies read-only** (S), kept on purpose: upstream still re-reads
       plugins during a session (`/lsp reload`; reload on trust, `/cd`, `/restart`, resume, and
       since 1.0.69 without a restart), with no load-once option. Revisit when one exists.
