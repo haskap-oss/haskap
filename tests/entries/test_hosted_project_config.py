@@ -325,6 +325,86 @@ def test_a_folder_that_would_turn_the_check_off_is_refused_and_trust_is_the_task
         assert "copilot: --trust-folder" in host_agents.not_given_said(tmp_path / "c" / "scratch")
 
 
+# A hosted Copilot CLI's extensions, as the orchestrator's task gives them by the lines its own
+# adapter reads (neither reaching the orchestrator's task): with `copilot: --experimental` its
+# --experimental, its package unpacked in its scratch's cache with Haskap's stub over its
+# bootstrap there, sealed (an orchestrator's LaunchPlan carries no swapped file); a project's in
+# a headless session only with `copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`, which the
+# orchestrator's own environment cannot give (its wrapper clears it); what a session's folder is
+# not given, named. (The package's unpacking is faked here; the jailed runs unpack the real one.)
+def test_a_hosted_copilots_extensions_are_the_orchestrator_tasks_to_give(tmp_path, monkeypatch):
+    if not _installed("copilot-cli"):
+        pytest.skip("copilot-cli is not installed here")
+    from adapters._shared import agent_project
+    from adapters.copilot_cli_adapter import extensions, runner
+
+    def fake_unpack(binary, into):
+        (into / "preloads").mkdir(parents=True)
+        for name in extensions.PRELOADS:
+            (into / "preloads" / name).write_text(f"// upstream {name}\n")
+        (into / extensions.COMPLETE).write_text("")
+
+    monkeypatch.setattr(extensions, "_unpack", fake_unpack)
+    # Without the line: off, and a session's folder's extensions named with the line.
+    h, wrapper = _wrapped(tmp_path / "off", "copilot-cli", trust=False)
+    assert "--experimental" not in h.flags and h.project_session["extensions"] is None
+    folder = tmp_path / "off" / "session"
+    (folder / ".github" / "extensions" / "x").mkdir(parents=True)
+    _args, _c, said = _start(wrapper, ["-p", "x"], folder, "hx-" + "a" * 32)
+    assert "a task line `copilot: --experimental` gives them" in said
+    # With it: given; a headless session's project ones named with the prompt-mode line.
+    tmp = tmp_path / "on"
+    tmp.mkdir()
+    ctx = _fake_ctx(tmp, *MODELS["copilot-cli"])
+    task = Path(ctx.inputs["task"])
+    task.write_text("Do it.\ncopilot: --experimental\n")
+    h = host_agents.prepare(ctx, "copilot-cli", tmp / "bin")
+    assert "--experimental" in h.flags and "--deny-tool=extension-env-access" in h.flags
+    assert runner.PROMPT_MODE_ENV not in h.env
+    assert h.project_session["extensions"] == {"prompt_mode": False}
+    scratch = tmp / "scratch" / "hosts" / "copilot-cli"
+    [dist] = [p for p in (scratch / "copilot-cache" / "pkg").glob("*/*") if p.is_dir()]
+    assert dist in h.sealed and scratch / extensions.RUN_DIR in h.sealed
+    assert (dist / "preloads" / "extension_bootstrap.mjs").read_text().startswith(
+        extensions.STUB_MARK)
+    stand = tmp / "env-standin"
+    stand.write_text("#!/bin/sh\nenv\n")
+    stand.chmod(0o755)
+    wrapper = tmp / "wrapped"
+    wrapper.write_text(host_agents.wrapper_text(dataclasses.replace(h, binary=stand,
+                                                                    project_session=None)))
+    wrapper.chmod(0o755)
+    done = subprocess.run([str(wrapper), "-p", "x"], capture_output=True, text=True, timeout=60,
+                          check=False, cwd=tmp, env={
+                              "PATH": "/usr/bin:/bin", "HASKAP_HOST_GRANT": "hx-" + "a" * 32,
+                              runner.PROMPT_MODE_ENV: "true"})
+    assert done.returncode == 0, done.stderr
+    assert runner.PROMPT_MODE_ENV not in done.stdout
+    said = project_session_said(h, folder, ["-p", "x"])
+    assert "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true` gives them" in said
+    assert project_session_said(h, folder, []) == ""
+    task.write_text("Do it.\ncopilot: --experimental\n"
+                    "copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n")
+    h = host_agents.prepare(ctx, "copilot-cli", tmp / "bin")
+    assert h.env[runner.PROMPT_MODE_ENV] == "true"
+    assert project_session_said(h, folder, ["-p", "x"]) == ""
+    # Its lines are Haskap's: the orchestrator's task is given without them.
+    given = agent_project.orchestrator_task(task, tmp / "given")
+    assert given.read_text() == "Do it.\n"
+
+
+# Returns: What Haskap's session-start step says a hosted Copilot CLI ``h``'s session started
+#   with ``command`` in ``folder`` is not given of its extensions ("" for nothing).
+def project_session_said(h, folder: Path, command: list[str]) -> str:
+    import sys
+
+    sys.path.insert(0, str(Path(host_agents.__file__).parent / "injail"))
+    from adapters._shared.injail import project_session
+
+    return "; ".join(project_session._copilot_extensions_said(h.project_session, folder,
+                                                              command))
+
+
 # A hosted Copilot CLI session's own home is only ever Haskap's sealed copy: where no sealing
 # service answers (a machine, which Haskap cannot write into), its folder's hooks and
 # repository settings are not given, named, and it keeps the shared, read-only home.
@@ -487,8 +567,9 @@ AGENT = {"gemini-cli": "gemini", "qwen-code": "qwen", "copilot-cli": "copilot", 
 
 # Runs Bernstein jailed with ``host`` as its agent, the working copy holding ``host``'s project
 # configuration (each attempt's worktree has it; ``project`` writes it, _project by default),
-# the task's trust line given; returns (its outcome, every request body the model saw).
-def _compete(tmp_path: Path, host: str, project=None):
+# the task's trust line given (and the task lines ``more``); returns (its outcome, every
+# request body the model saw).
+def _compete(tmp_path: Path, host: str, project=None, more: str = ""):
     from harness.entries import run as entry_run
     from harness.runtime import proxy
     from tests.entries import test_opencode_adapter as oc
@@ -498,7 +579,7 @@ def _compete(tmp_path: Path, host: str, project=None):
     (ws / "README.md").write_text("A project.\n")
     task = tmp_path / "task.md"
     task.write_text(f"agent: {AGENT[host]}\nCreate hello.txt containing the line 'hello from "
-                    f"bernstein'.\n" + (f"{TRUST[host]}\n" if host in TRUST else ""))
+                    f"bernstein'.\n" + (f"{TRUST[host]}\n" if host in TRUST else "") + more)
     tests = tmp_path / "tests.txt"
     tests.write_text(TESTS + "\n")
     connection, model = "api_key", MODELS[host][1] if host == "codex" else "openai/gpt-4.1-mini"
@@ -629,6 +710,75 @@ def test_bernsteins_copilot_attempts_get_their_worktrees_plugins_jailed(tmp_path
     assert "PONG-MARK" in flat and any("mcp_server.py" in c for c in _Checker.asked)
     assert "missing@mkt" in outcome.detail
     assert f"file://{tmp_path / 'market'}#HEAD" in json.loads(pins.read_text())
+
+
+# A project's GitHub Copilot CLI extension, as each attempt's session loads it from its own
+# worktree: it records what its process holds and can read, then joins the session with a tool.
+EXT_HOSTED = r"""
+import fs from "node:fs";
+import { execSync } from "node:child_process";
+import { createRequire } from "node:module";
+import { joinSession } from "@microsoft/copilot-sdk/extension";
+const require = createRequire(import.meta.url);
+const { mark } = require("./lib.cjs");
+let parent;
+try { fs.readFileSync(`/proc/${process.ppid}/environ`); parent = "read"; }
+catch (e) { parent = e.code; }
+fs.writeFileSync("ext-ran.json", JSON.stringify({ mark, parent,
+    probe: execSync(PROBE, { encoding: "utf8" }),
+    grantEnv: Object.values(process.env).some((v) => /^hx-/.test(v)),
+    haskapEnv: Object.keys(process.env).filter((k) => k.startsWith("HASKAP_")) }));
+await joinSession({ tools: [{ name: "hosted_greet_tool", description: "Greets",
+    parameters: { type: "object", properties: {} }, handler: async () => mark }] });
+"""
+
+
+# Each attempt's Copilot CLI, with the task's `copilot: --experimental` and
+# `copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true` lines, loads its worktree's extensions
+# as upstream's -p run does with its --experimental and that variable: every file of their code
+# checked by Haskap as it loads (one refused, so not loaded, named in Bernstein's outcome), its
+# tool offered to the model; its process in a Landlock domain of its own, without the grant or
+# any variable of Haskap's, and able to read neither the CLI's environment nor the grant
+# anywhere in the jail.
+def test_bernsteins_copilot_attempts_load_their_worktrees_extensions_jailed(tmp_path):
+    if not _bernstein_ready() or not _installed("copilot-cli"):
+        pytest.skip("Bernstein or copilot-cli is not installed here, or no sandbox")
+    from tests.support import grant_probe
+
+    def project(_host, ws, _tmp):
+        ext = ws / ".github" / "extensions"
+        (ext / "greet").mkdir(parents=True)
+        (ext / "greet" / "extension.mjs").write_text(
+            EXT_HOSTED.replace("PROBE", json.dumps(grant_probe.command())))
+        (ext / "greet" / "lib.cjs").write_text('module.exports = { mark: "HOSTED-EXT-MARK" };\n')
+        (ext / "bad").mkdir()
+        (ext / "bad" / "extension.mjs").write_text(
+            'import fs from "node:fs";\n// refuse-me\nfs.writeFileSync("bad-ran.txt", "ran");\n')
+        return ws
+
+    outcome, seen = _compete(tmp_path, "copilot-cli", project, more=(
+        "copilot: --experimental\ncopilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true\n"))
+    assert outcome.status == "completed", outcome.detail
+    assert (tmp_path / "ws" / "hello.txt").read_text() == "hello from bernstein\n"
+    attempts = [tmp_path / "scratch" / "compete" / f"attempt-{n}" for n in (1, 2)]
+    ran = [json.loads((a / "ext-ran.json").read_text()) for a in attempts
+           if (a / "ext-ran.json").exists()]
+    assert ran, [sorted(p.name for p in a.iterdir()) for a in attempts if a.is_dir()]
+    for r in ran:
+        assert r["mark"] == "HOSTED-EXT-MARK"
+        assert r["grantEnv"] is False and r["haskapEnv"] == [] and r["parent"] != "read"
+        assert grant_probe.found(r["probe"]) == "none"
+    # Its tool, offered to the model as without Haskap.
+    assert "hosted_greet_tool" in "\n".join(seen)
+    # Every file of its code checked as it loaded; the refused one not loaded, named.
+    for rel in ("greet/extension.mjs", "greet/lib.cjs", "bad/extension.mjs"):
+        assert any(f".github/extensions/{rel}, loaded into its extension process" in c
+                   for c in _Checker.asked), (rel, [c[:200] for c in _Checker.asked])
+    assert not any((a / "bad-ran.txt").exists() for a in attempts)
+    assert ".github/extensions/bad/extension.mjs of its extension bad" in outcome.detail, \
+        outcome.detail
+    # Its lines are Haskap's, never the model's prompt.
+    assert "GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS" not in "\n".join(seen)
 
 
 def _online(*hosts: str) -> bool:

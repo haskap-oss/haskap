@@ -49,7 +49,12 @@
 #     the run's scratch; its bash (COPILOT_BASH_PATH) and SHELL are Haskap's checked shell,
 #     so every command line it runs (its tool's, a project's hooks', its "!" lines) is checked
 #     when it runs, but its own user hooks' (Haskap's check, an orchestrator's from its pinned
-#     source: copilot_terminal_shell), which run confined. For Kimi CLI, the terminal's shell
+#     source: copilot_terminal_shell), which run confined; its extensions, with the task's
+#     `copilot: --experimental` line, load in those trusted folders, each launch approved by
+#     the --allow-all every session has, as upstream's terminal loads them once the folder is
+#     trusted and the launch approved (`copilot help extensions`), every file of their code
+#     checked as it loads (its adapter's extensions.py; a headless session's as its -p run
+#     takes them: _copilot_extensions). For Kimi CLI, the terminal's shell
 #     mode (which has no hook) has each line sent through the checked shell by its grant guard
 #     (injail/grant_run.py --checked-shell), its hooks (Haskap's alone) left to /bin/sh. In
 #     every interactive session whose adapter sets its PATH, the orchestrator's own PATH (its
@@ -396,7 +401,8 @@ class Hosted:
     # install), Gas City's terminals' "copies" (a covered folder's configuration read from
     # Haskap's copy), GitHub Copilot CLI's "seal", "sealed_copies" and "plugins" (its sessions'
     # homes and plugin copies written by Haskap where the jail sees them read-only, from the
-    # marketplaces fetched before the run: _copilot_session_extra)}), or None.
+    # marketplaces fetched before the run: _copilot_session_extra) and "extensions" (what the
+    # task gives of its extensions: _copilot_extensions)}), or None.
     project_session: dict | None = None
     # What of an orchestrator's own settings (``settings``, ``permissions``) was not given, each
     # said, for the person.
@@ -587,10 +593,16 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                          "interactive Codex or GitHub Copilot CLI")
     session = host in SESSION_HOSTS and not own_jail \
         and (not (interactive and host in ("codex", "copilot-cli")) or bool(project_for))
+    # GitHub Copilot CLI's extensions, as the orchestrator's task gives them by the lines its
+    # own adapter reads (`copilot: --experimental`, and for a headless session's project ones
+    # `copilot: GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`): its adapter is told (its own task
+    # here is a placeholder), and checks every file of their code as it loads.
+    copilot_ext = _copilot_extensions(ctx) if host == "copilot-cli" else None
     host_ctx = dataclasses.replace(
         ctx, entry=entry, entry_point=point, install_dir=installed, scratch=scratch,
         inputs={"task": placeholder, "hosted": True,
                 **({"project_session": True} if session else {}),
+                **({"copilot_extensions": copilot_ext} if copilot_ext is not None else {}),
                 **({"library": library} if library is not None else {})},
         skills=(), pack="")
     plan = entry_run.load_runner(entry).prepare(host_ctx)
@@ -964,6 +976,18 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
     return hosted
 
 
+# Returns: What a hosted GitHub Copilot CLI is given of its extensions by the task of ``ctx``'s
+#   orchestrator ({"prompt_mode": whether a headless session loads a project's too}), or None
+#   (off: no `copilot: --experimental` line), as its own adapter reads its own task's lines.
+def _copilot_extensions(ctx) -> dict | None:
+    from adapters._shared import agent_project
+    from adapters.copilot_cli_adapter import runner as copilot
+
+    if not agent_project.task_flag(ctx, "copilot", copilot.EXPERIMENTAL):
+        return None
+    return {"prompt_mode": agent_project.task_flag(ctx, "copilot", copilot.PROMPT_MODE)}
+
+
 # The folder of an orchestrator's scratch Haskap writes its sealed copies into (the
 # orchestrator's LaunchPlan.offered_skills: each call's checked skills, harness.entries.
 # rendered_skills; a hosted Copilot CLI session's home and plugins, copilot_sessions).
@@ -1072,6 +1096,8 @@ def session_spec(ctx, host: str, flags: tuple[str, ...], env: dict, bin_dir: Pat
         trust = agent_project.task_flag(ctx, "copilot", copilot.TRUST)
         if trust:
             extra.update(_copilot_session_extra(ctx, scratch, sealed))
+        # (Its extensions as the task gives them, for what a session's folder is not given.)
+        extra["extensions"] = _copilot_extensions(ctx)
     elif host == "pi":
         from adapters.pi_adapter import runner as pi
 
@@ -1230,14 +1256,20 @@ def not_given(scratch: Path, hosts=None) -> list[str]:
                 if isinstance(r, dict) and r.get("allowed") is False:
                     said.append(f"its code {r.get('file')}"
                                 + (f" of its plugin {r['plugin']}" if r.get("plugin") else "")
+                                + (f" of its extension {r['extension']}"
+                                   if log == COPILOT_EXTENSIONS_LOG and r.get("extension")
+                                   else "")
                                 + f" (Haskap's safety check refused it: "
                                 f"{r.get('reason') or 'no reason given'})")
     return list(dict.fromkeys(said))
 
 
 # The lists of what Haskap's preloads checked as a hosted session's plugins or extensions loaded
-# (OpenCode's, pi's), in the host's folder of the run's scratch.
-CHECKED_LOGS = ("opencode-plugins-loaded.jsonl", "pi-extensions-checked.jsonl")
+# (OpenCode's, pi's, GitHub Copilot CLI's: copilot_cli_adapter extensions.RECORD), in the
+# host's folder of the run's scratch.
+COPILOT_EXTENSIONS_LOG = "copilot-extensions-checked.jsonl"
+CHECKED_LOGS = ("opencode-plugins-loaded.jsonl", "pi-extensions-checked.jsonl",
+                COPILOT_EXTENSIONS_LOG)
 
 
 # Returns: not_given(``scratch``, ``hosts``) as a sentence after an orchestrator's outcome, or
@@ -2262,9 +2294,12 @@ def wrapper_text(h: Hosted) -> str:
         # --model M`); its commands that sign in, change its own configuration, install
         # plugins, skills or servers, update it or start an app or workflow of its own refused.
         # Every COPILOT_* variable the orchestrator set is cleared first (COPILOT_ALLOW_ALL
-        # "true" would trust the folder, a provider variable would replace Haskap's proxy),
-        # then its adapter's own are set.
-        lines.insert(3, "unset $(env | sed -n 's/^\\(COPILOT_[A-Za-z0-9_]*\\)=.*/\\1/p')")
+        # "true" would trust the folder, a provider variable would replace Haskap's proxy), and
+        # GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS (a project's extensions in a headless session:
+        # the person's to give, by the task's line, as in its own run), then its adapter's own
+        # are set.
+        lines.insert(3, "unset GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS "
+                        "$(env | sed -n 's/^\\(COPILOT_[A-Za-z0-9_]*\\)=.*/\\1/p')")
         lines += [*_refuse_subcommands("copilot", _VALUED["copilot-cli"], (
                       "app", "login", "logout", "config", "update", "plugin", "plugins", "mcp",
                       "skill", "skills", "sandbox", "workflow", "completion", "lsp",

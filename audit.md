@@ -511,13 +511,39 @@ the first two for orchestrators). Upstreams support many more.
       launch approved by --allow-all as upstream's is. Tested jailed against a stand-in model: a
       project extension's tool runs, its .mjs, .cjs and worker files checked, one refused not
       loaded and named in the outcome, one asking for the grant denied, its process unable to
-      read the CLI's environment and the grant probe finding nothing. Still not given (S/M):
-      extensions in an orchestrator's sessions and Gas City's terminal (off there: no check is
-      set up in an orchestrator's jail, and its interactive approvals and trust are not
-      mapped); code an extension builds from a string (eval, new Function, vm) is not checked,
-      as for pi's and Roo Code's; the person's own ~/.copilot/extensions are not read (nothing
-      of the person's Copilot folder is), and a repository settings file's `extensions` or
-      `experimental` is named as not given.
+      read the CLI's environment and the grant probe finding nothing.
+      2026-12-02, later: given the same way in an orchestrator's sessions (Bernstein, Ralph,
+      Spec Kit) and Gas City's terminal. host_agents reads the orchestrator's task for the two
+      lines (each kept out of the orchestrator's task, as the trust lines are) and tells Copilot
+      CLI's adapter, whose own task there is a placeholder; the package is unpacked in the
+      hosted scratch's cache and Haskap's stub written over its bootstrap there, both sealed
+      (an orchestrator's LaunchPlan carries its agents' sealed folders but no swapped file);
+      every launch is started by the same stub, restart and checks, in the orchestrator's jail;
+      a refused file is named in the orchestrator's outcome (host_agents.not_given, the
+      extension's list in the hosted folder). The wrapper clears an orchestrator's own
+      GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS: the person's line gives it, as in its own run.
+      Upstream's gates per mode (`copilot help extensions`, the pinned 1.0.119): a headless
+      session's as its -p run's above (--allow-all approves each launch; a project's only with
+      the variable); an interactive one loads them "once you trust the folder and approve the
+      launch": Haskap already trusts each folder it offers Gas City's terminal in (config.json,
+      read-only, so it asks nothing), and every session has --allow-all (Gas City adds --yolo),
+      which upstream takes as approving every extension launch without saving an approval, so
+      none is asked; nothing stricter or looser than upstream with those flags. The prompt-mode
+      line does nothing there, as upstream's variable does nothing outside -p. Tested jailed
+      against stand-in models: Bernstein's two attempts each loading its worktree's extension
+      (its .mjs and .cjs checked, one refused not loaded and named in the outcome, its tool
+      offered to the model, its process without the grant or Haskap's variables, unable to read
+      the CLI's environment, the grant probe finding nothing:
+      tests/entries/test_hosted_project_config.py), and a real Gas City polecat's terminal
+      loading its worktree's extension, checked, with no trust or launch question
+      (tests/entries/test_gascity_adapter.py). Still not given (S): code an extension builds
+      from a string (eval, new Function, vm) is not checked, as for pi's and Roo Code's; the
+      person's own ~/.copilot/extensions are not read (nothing of the person's Copilot folder
+      is), and a repository settings file's `extensions` or `experimental` is named as not
+      given; in Gas City's terminal `/extensions manage` and `/extensions mode` cannot save a
+      choice (its settings are Haskap's, read-only: they hold its check; whether the choice
+      holds for the session was not checked), and without the task line it cannot turn
+      extensions on (`/settings experimental on` saves to that file too).
 - [~] pi: upstream's headless run ignores a project's resources without a saved trust decision
       ("ask" as "never"), and Haskap's matches; a task line `pi: --approve` (its own flag) gives
       its skills (.pi/skills, .agents/skills) by --skill, its prompt templates by

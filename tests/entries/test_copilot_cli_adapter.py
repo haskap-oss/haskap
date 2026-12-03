@@ -346,7 +346,8 @@ def test_its_extensions_are_given_with_the_tasks_lines(tmp_path, monkeypatch):
     prompt = plan.argv[plan.argv.index("-p") + 1]
     assert prompt.strip() == "Say hello."
     assert "its extensions (" not in runner.withheld_said(ctx.scratch)
-    # Hosted for an orchestrator, its extensions stay off, whatever the task says.
+    # Hosted for an orchestrator, its own task is a placeholder: its extensions are off unless
+    # host_agents tells it the orchestrator's task gives them (below).
     hosted = dataclasses.replace(ctx, inputs={**ctx.inputs, "hosted": True},
                                  scratch=tmp_path / "hosted")
     hosted.scratch.mkdir()
@@ -354,6 +355,28 @@ def test_its_extensions_are_given_with_the_tasks_lines(tmp_path, monkeypatch):
     s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text())
     assert s["extensions"] == {"enabled": False, "mode": "disabled"}
     assert "--experimental" not in plan.argv and not plan.swapped
+    # Told so: given the same way, but Haskap's stub written over its bootstrap in Haskap's own
+    # unpacked package (an orchestrator's LaunchPlan carries no swapped file), Copilot CLI's
+    # own kept unchanged in Haskap's folder, even when prepared again in the same scratch.
+    told = dataclasses.replace(hosted, scratch=tmp_path / "told", inputs={
+        **hosted.inputs, "copilot_extensions": {"prompt_mode": False}})
+    told.scratch.mkdir()
+    for _ in range(2):
+        plan = runner.RUNNER.prepare(told)
+        s = json.loads((Path(plan.env["COPILOT_HOME"]) / "settings.json").read_text())
+        assert s["experimental"] is True and "extensions" not in s
+        assert "--experimental" in plan.argv and not plan.swapped
+        assert runner.PROMPT_MODE_ENV not in plan.env
+        [dist] = [p for p in (told.scratch / "copilot-cache" / "pkg").glob("*/*") if p.is_dir()]
+        folder = told.scratch / extensions.RUN_DIR
+        assert dist in plan.sealed and folder in plan.sealed
+        boot = (dist / "preloads" / "extension_bootstrap.mjs").read_text()
+        assert boot.startswith(extensions.STUB_MARK) and str(folder / "spec.json") in boot
+        assert (folder / "upstream" / "extension_bootstrap.mjs").read_text() \
+            == "// upstream extension_bootstrap.mjs\n"
+    told = dataclasses.replace(told, inputs={**told.inputs,
+                                             "copilot_extensions": {"prompt_mode": True}})
+    assert runner.RUNNER.prepare(told).env[runner.PROMPT_MODE_ENV] == "true"
 
 
 # A project's extensions, as its jailed run loads them with the task's lines.

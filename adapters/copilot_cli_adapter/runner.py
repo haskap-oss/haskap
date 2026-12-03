@@ -80,8 +80,17 @@
 #     for a sensitive variable (joinSession's requestedEnvironmentVariables: the grant's is
 #     the only one in the run) is denied by its own rule (--deny-tool=extension-env-access,
 #     which wins over --allow-all), so no extension is given the grant; its provider-endpoint
-#     API stays off (COPILOT_ALLOW_GET_PROVIDER_ENDPOINT unset). Hosted for an orchestrator its
-#     extensions stay off (``settings``: no check is set up in an orchestrator's jail).
+#     API stays off (COPILOT_ALLOW_GET_PROVIDER_ENDPOINT unset). Hosted for an orchestrator
+#     (adapters/_shared/host_agents.py reads the orchestrator's task for these lines and tells
+#     this its "copilot_extensions" input) the same, its package unpacked in the hosted
+#     scratch's cache and Haskap's stub written over its bootstrap there (the orchestrator's
+#     LaunchPlan carries no swapped file), with upstream's gates for the session's mode: a
+#     headless session's as above; in Gas City's terminal (interactive), as `copilot help
+#     extensions` has it, once the folder is trusted (Haskap trusts each folder it offers the
+#     terminal in, so it asks nothing, as it did before) and the launch approved (by the
+#     --allow-all every session is given, which upstream's interactive session takes as
+#     approving every launch without saving an approval); the prompt-mode line has no effect
+#     there, as upstream's variable has none outside -p.
 #   For a skill pack the pack's skills are given as its personal skills, read-only. Project
 #   notes from Haskap's memory (the "notes" input) are its personal custom instructions.
 # Used by: harness.entries.run (loaded from this file as RUNNER), adapters/_shared/host_agents.py.
@@ -131,7 +140,9 @@ SEALED_FILES = {"mcp-config.json": {"mcpServers": {}}, "lsp-config.json": {"lspS
 # covered, empty and read-only (``covers``). Its project hooks (.github/hooks) are not among
 # them: they run through COPILOT_BASH_PATH, where an interactive one's every line but Haskap's
 # own hooks' is checked (adapters/_shared/host_agents.copilot_terminal_shell); its extensions
-# (.github/extensions) are off by its settings there (extensions.enabled false: ``settings``).
+# (.github/extensions) are off by its settings there (extensions.enabled false: ``settings``)
+# but with the orchestrator's task's --experimental line, when each file of their code is
+# checked as it loads (extensions.py), so they need no covering.
 REPO_CONFIG = (".mcp.json", ".github/mcp.json", ".github/lsp.json", ".github/copilot",
                ".claude/settings.json", ".claude/settings.local.json", ".vscode/mcp.json")
 
@@ -233,8 +244,8 @@ def settings(hook: str, checked: bool = False) -> dict:
         # file), and its extensions setting its own default (enabled).
         ext = {"experimental": True}
     else:
-        # Off where nothing checks their code (a run not given them, upstream's default too:
-        # experimental is off without --experimental; an orchestrator's jail). Its extensions
+        # Off in a run not given them (upstream's default too: experimental is off without
+        # --experimental), standalone or hosted. Its extensions
         # setting is "enabled" (`copilot help extensions`); the legacy "mode" it replaced is kept
         # beside it, as Copilot CLI itself writes the two, so it has nothing to migrate in
         # this read-only file.
@@ -382,10 +393,14 @@ class _Runner:
         shared = HERE.parent / "_shared" / "injail"
         hook = f"/usr/bin/python3 -I {shlex.quote(str(shared / 'pretooluse_hook.py'))} {shlex.quote(str(shared))}"
         # Its extensions, given with the task's --experimental line (they are experimental),
-        # each file of their code checked as it loads, where Haskap starts it itself (an
-        # orchestrator's jail sets up no such check: off there, ``settings``).
-        checked = not ctx.inputs.get("hosted") and agent_project.task_flag(ctx, "copilot",
-                                                                           EXPERIMENTAL)
+        # each file of their code checked as it loads; hosted, as the orchestrator's task gives
+        # them (host_agents reads its lines: this one's task is a placeholder).
+        hosted = bool(ctx.inputs.get("hosted"))
+        given_ext = ctx.inputs.get("copilot_extensions")
+        checked = given_ext is not None if hosted \
+            else agent_project.task_flag(ctx, "copilot", EXPERIMENTAL)
+        prompt_mode = bool((given_ext or {}).get("prompt_mode")) if hosted \
+            else agent_project.task_flag(ctx, "copilot", PROMPT_MODE)
         home, settings_file, mcp, sealed = write_home(ctx, ctx.scratch, hook, checked)
         given, more, swapped = self._project(ctx, mcp, shared, home, settings_file)
         ext_env: dict[str, str] = {}
@@ -393,14 +408,16 @@ class _Runner:
             from adapters.copilot_cli_adapter import extensions
 
             # Its package unpacked by Haskap in its cache folder, read-only to it, with
-            # Haskap's stub read in its extension bootstrap's place.
+            # Haskap's stub read in its extension bootstrap's place (hosted, written over it
+            # there: an orchestrator's LaunchPlan carries its agents' sealed folders, not their
+            # swapped files).
             package = extensions.unpack(program, ctx.scratch / CACHE_DIR)
             folder, swap = extensions.write_run(ctx.scratch, package, shared,
-                                                ctx.risk_socket or "")
+                                                ctx.risk_socket or "", in_place=hosted)
             given = (*given, package, folder)
-            swapped = (*swapped, swap)
+            swapped = (*swapped, *((swap,) if swap is not None else ()))
             more = (*more, EXPERIMENTAL)
-            if agent_project.task_flag(ctx, "copilot", PROMPT_MODE):
+            if prompt_mode:
                 ext_env[PROMPT_MODE_ENV] = "true"
         # (Its `copilot: ...` lines are Haskap's to read, not its prompt.)
         text = agent_project.without_flag(Path(task).read_text(encoding="utf-8"), "copilot",

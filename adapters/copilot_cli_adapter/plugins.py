@@ -34,9 +34,9 @@
 #     language servers (its manifest's, or .lsp.json, lsp.json) each started through Haskap's
 #     checked server (every program they start checked at exec); an agent's own MCP servers
 #     (its front matter's mcp-servers) through the checked server too. Its extensions load as
-#     every extension does in Haskap's standalone run (with the task's --experimental line,
-#     each file of their code checked by Haskap as it loads: extensions.py); for an
-#     orchestrator's sessions, where extensions stay off, they are named as not given. One
+#     every extension does in Haskap's run, standalone or an orchestrator's session (with the
+#     task's --experimental line, each file of their code checked by Haskap as it loads:
+#     extensions.py). One
 #     whose files cannot be read as Copilot CLI reads them is not given,
 #     nor one reached through a link (nothing outside its folder is read or written).
 #   For an orchestrator's sessions (adapters/_shared/host_agents.py), whose jail reaches no
@@ -208,15 +208,15 @@ def locate(root: Path, name: str, pins: Path, trees: Path) -> tuple[Path, dict]:
 
 # Rewrites the plugin copy ``copy`` so that what in it starts programs is given as Haskap gives a
 #   project's own (the header), ``shell`` Haskap's checked shell and ``server`` its checked
-#   server; ``entry`` its catalog entry (whose fields are its manifest where it has none);
-#   ``extensions_checked`` where its extensions' code is checked as it loads (extensions.py),
-#   else they are named as not given (off there).
+#   server; ``entry`` its catalog entry (whose fields are its manifest where it has none). Its
+#   extensions are left as they are: every extension's code is checked as it loads
+#   (extensions.py), in an orchestrator's sessions too.
 # Returns: What is not given of it, each said.
 # Errors: Withheld when a file of it that starts programs cannot be read as Copilot CLI reads it,
 #   or when the copy holds a link anywhere (its manifest folder .plugin a link to a folder of
 #   the person's would have Haskap, outside the jail, read and rewrite a plugin.json there).
 def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str,
-            grant: str, workspace: Path, extensions_checked: bool = False) -> list[str]:
+            grant: str, workspace: Path) -> list[str]:
     from adapters._shared.injail import project_config
 
     linked = _first_link(copy)
@@ -309,10 +309,6 @@ def rewrite(copy: Path, entry: dict, shell: Path, server: Path, risk_socket: str
         p = _inside(copy, rel)
         for f in ([p] if p.is_file() else sorted(p.rglob("*.md")) if p.is_dir() else []):
             said += _agent_servers(f, server, risk_socket, grant)
-    ext = manifest.get("extensions")
-    if (ext or (copy / "extensions").is_dir()) and not extensions_checked:
-        said.append("its extensions (off for an orchestrator's sessions, where Haskap does "
-                    "not check their code as it loads)")
     found.unlink()
     found.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return said
@@ -403,8 +399,7 @@ def give(workspace: Path, scratch: Path, shell: Path, server: Path, risk_socket:
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copytree(folder, copy, symlinks=True)
             said += [f"{what}: {s}" for s in rewrite(copy, entry, shell, server, risk_socket,
-                                                     grant, Path(workspace),
-                                                     extensions_checked=True)]
+                                                     grant, Path(workspace))]
             out.append(copy)
         except Withheld as exc:
             said.append(f"{what} ({exc})")

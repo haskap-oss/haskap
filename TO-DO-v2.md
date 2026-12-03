@@ -93,15 +93,34 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       upstream's; an extension's request for the grant's variable denied by
       `--deny-tool=extension-env-access` (upstream's --allow-all otherwise grants it). Listed
       in docs/entries.md and audit.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
-      Left: extensions in an orchestrator's sessions and Gas City's terminal (still off there:
-      the same stub, package and Landlock restart would have to be set up in the orchestrator's
-      jail, and interactive launch approvals and trust mapped) (M); code an extension builds
-      from a string (eval, new Function, vm) unchecked, as for pi and Roo Code (S); an
-      extension that asks for any sensitive variable (requestedEnvironmentVariables) is not
-      loaded at all, where upstream's --allow-all would load it and hand the value over (the
-      deny rule ignores its argument, so it cannot be narrowed to the grant's variable) (S);
-      the person's own ~/.copilot/extensions are not read, as nothing of their Copilot folder
-      is (S).
+      Also given 2026-12-02 in an orchestrator's sessions (Bernstein, Ralph, Spec Kit) and in
+      Gas City's terminal, the same way: host_agents reads the orchestrator's task for those
+      lines (kept out of the orchestrator's task, as the trust lines are) and tells Copilot
+      CLI's adapter, which unpacks the package in the hosted scratch's cache and writes the stub
+      over its bootstrap there (sealed; an orchestrator's LaunchPlan carries no swapped file);
+      the wrapper clears an orchestrator's own GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS (the
+      person's line gives it). Gates as upstream's per mode: a headless session's as its -p run
+      above; the terminal's as upstream's interactive session (`copilot help extensions`):
+      loaded once the folder is trusted (Haskap trusts each folder it offers the terminal in,
+      as before, so no trust question) and the launch approved (the --allow-all every session
+      has, Gas City's --yolo too, approves every launch without saving one, so no "Launch
+      extension?" question). What a session's folder is not given is named (no line; a headless
+      one without the prompt-mode line), and a refused file in the orchestrator's outcome.
+      Tested jailed: tests/entries/test_hosted_project_config.py (Bernstein's attempts, each
+      worktree's extension loaded, its files checked, one refused and named, its process without
+      the grant and unable to read the CLI's environment), tests/entries/test_gascity_adapter.py
+      (a real city's polecat terminal loading its worktree's extension, checked, no question).
+      Left: code an extension builds from a string (eval, new Function, vm) unchecked, as for
+      pi and Roo Code (S); an extension that asks for any sensitive variable
+      (requestedEnvironmentVariables) is not loaded at all, where upstream's --allow-all would
+      load it and hand the value over (the deny rule ignores its argument, so it cannot be
+      narrowed to the grant's variable) (S); the person's own ~/.copilot/extensions are not
+      read, as nothing of their Copilot folder is (S); in Gas City's terminal, `/extensions
+      manage` and `/extensions mode` save their choice in its user settings, which are
+      Haskap's and read-only (they hold its check), so the choice is not saved; whether it
+      still holds for the session was not checked (S); the task line stands for upstream's
+      `--experimental` and `/settings experimental on` alike: without it, the terminal cannot
+      turn extensions on (S, by design: the settings file is read-only).
 - [ ] **Copilot CLI plugin copies read-only** (S), kept on purpose: upstream still re-reads
       plugins during a session (`/lsp reload`; reload on trust, `/cd`, `/restart`, resume, and
       since 1.0.69 without a restart), with no load-once option. Revisit when one exists.

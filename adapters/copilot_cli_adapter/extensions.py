@@ -12,12 +12,15 @@
 #     same files, so it unpacks nothing, and the package is read-only to it (sealed; it writes
 #     there only an in-use lock, which it does without);
 #   * the run's folder of Haskap's own (``write_run``, read-only to the run): a stub read in
-#     the bootstrap's place (LaunchPlan.swapped), which starts Haskap's bootstrap (the process
-#     confined in a Landlock domain of its own, every file it loads from outside the pinned
-#     package checked, a refused one not loaded), and Haskap's copies of Copilot CLI's own
-#     bootstrap and SDK resolver, unchanged, which it then runs;
+#     the bootstrap's place (LaunchPlan.swapped; for an orchestrator's hosted Copilot CLI,
+#     whose orchestrator's LaunchPlan carries its agents' sealed folders but no swapped file,
+#     written over the bootstrap in Haskap's own unpacked package, sealed with it), which
+#     starts Haskap's bootstrap (the process confined in a Landlock domain of its own, every
+#     file it loads from outside the pinned package checked, a refused one not loaded), and
+#     Haskap's copies of Copilot CLI's own bootstrap and SDK resolver, unchanged, which it
+#     then runs;
 #   * what was checked and refused is kept in a list in the run's scratch (``said``, for the
-#     outcome).
+#     outcome; an orchestrator's, adapters/_shared/host_agents.not_given).
 # Used by: adapters/copilot_cli_adapter/runner.py.
 
 from __future__ import annotations
@@ -139,19 +142,39 @@ def unpack(binary: Path, cache_home: Path) -> Path:
     return final
 
 
+# The first line of Haskap's stub (how a package whose bootstrap is already the stub is known).
+STUB_MARK = "// Haskap's stub, read by GitHub Copilot CLI in its own extension bootstrap's place"
+
+
 # Returns: (the run's folder of Haskap's own, read-only to it; (the stub, the bootstrap it is
 #   read as), for LaunchPlan.swapped): written in ``scratch`` for the package ``package`` (its
 #   unpacked folder), ``shared`` Haskap's injail folder (its confining launcher and code
-#   check) and ``risk_socket`` the run's.
-def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str
-              ) -> tuple[Path, tuple[Path, Path]]:
+#   check) and ``risk_socket`` the run's. ``in_place`` (an orchestrator's hosted Copilot CLI,
+#   whose orchestrator's LaunchPlan takes its agents' sealed folders but no swapped file): the
+#   stub is written over the bootstrap in Haskap's own unpacked package instead (sealed with it:
+#   the same file read, by the same path), and the pair returned is None.
+# Errors: ValueError when the package's bootstrap is already Haskap's stub and Haskap's copy of
+#   Copilot CLI's own is not in the folder (it would import itself).
+def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str,
+              in_place: bool = False) -> tuple[Path, tuple[Path, Path] | None]:
     folder = Path(scratch) / RUN_DIR
+    boot = Path(package) / "preloads" / PRELOADS[0]
+    # Copilot CLI's own bootstrap and SDK resolver, unchanged, side by side as in its package
+    # (its bootstrap registers the resolver by its own folder): read from the package, or, where
+    # an earlier launch of this scratch wrote the stub over its bootstrap in place, from
+    # Haskap's copies of them then.
+    source = folder / "upstream" if _is_stub(boot) else Path(package) / "preloads"
+    try:
+        kept = {name: (source / name).read_bytes() for name in PRELOADS}
+    except OSError as exc:
+        raise ValueError(f"GitHub Copilot CLI's extension bootstrap could not be read ({exc})"
+                         ) from exc
+    if any(_is_stub_text(b) for b in kept.values()):
+        raise ValueError("GitHub Copilot CLI's own extension bootstrap is not in its package")
     shutil.rmtree(folder, ignore_errors=True)
     (folder / "upstream").mkdir(parents=True)
-    # Copilot CLI's own bootstrap and SDK resolver, unchanged, side by side as in its package
-    # (its bootstrap registers the resolver by its own folder).
-    for name in PRELOADS:
-        shutil.copyfile(Path(package) / "preloads" / name, folder / "upstream" / name)
+    for name, data in kept.items():
+        (folder / "upstream" / name).write_bytes(data)
     for name in (BOOTSTRAP, HOOKS):
         shutil.copyfile(SHIM / name, folder / name)
     spec = {"launcher": ["/usr/bin/python3", "-I", str(Path(shared) / "tool_shell.py")],
@@ -161,14 +184,35 @@ def write_run(scratch: Path, package: Path, shared: Path, risk_socket: str
             "trusted": [str(package), str(folder)],
             "record": str(Path(scratch) / RECORD)}
     (folder / "spec.json").write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
+    text = (f"{STUB_MARK} for\n"
+            "// this run (adapters/copilot_cli_adapter/extensions.py): Haskap's bootstrap, with the\n"
+            "// run's spec.\n"
+            f"import {{ start }} from {json.dumps((folder / BOOTSTRAP).as_uri())};\n"
+            f"await start({json.dumps(str(folder / 'spec.json'))});\n")
+    if in_place:
+        # (A file of Haskap's own unpacked package, which Copilot CLI unpacks nothing over: its
+        # marker is there. Its mode as its loader gives it.)
+        boot.unlink()
+        boot.write_text(text, encoding="utf-8")
+        os.chmod(boot, 0o644)
+        return folder, None
     stub = folder / "extension_bootstrap.mjs"
-    stub.write_text(
-        "// Haskap's stub, read by GitHub Copilot CLI in its own extension bootstrap's place for\n"
-        "// this run (adapters/copilot_cli_adapter/extensions.py): Haskap's bootstrap, with the\n"
-        "// run's spec.\n"
-        f"import {{ start }} from {json.dumps((folder / BOOTSTRAP).as_uri())};\n"
-        f"await start({json.dumps(str(folder / 'spec.json'))});\n", encoding="utf-8")
-    return folder, (stub, Path(package) / "preloads" / PRELOADS[0])
+    stub.write_text(text, encoding="utf-8")
+    return folder, (stub, boot)
+
+
+# Returns: Whether the file ``path`` is Haskap's stub (False when it cannot be read).
+def _is_stub(path: Path) -> bool:
+    try:
+        with open(path, "rb") as f:
+            return _is_stub_text(f.read(len(STUB_MARK.encode("utf-8"))))
+    except OSError:
+        return False
+
+
+# Returns: Whether ``data`` (a file's bytes, or its first) begins as Haskap's stub does.
+def _is_stub_text(data: bytes) -> bool:
+    return data.startswith(STUB_MARK.encode("utf-8"))
 
 
 # Returns: What Haskap's list in ``scratch`` says of its extensions' code (a sentence for the

@@ -1455,7 +1455,7 @@ finally:
 # the pane showed).
 def _terminal_run(tmp_path: Path, host: str, steps: list, *, model: str, provider: str,
                   plant=None, connection: str = "api_key", machine_root: Path | None = None,
-                  named: bool = True):
+                  named: bool = True, more_task: str = ""):
     real = entry_run.load_runner(registry.get("gascity"))
     driver = tmp_path / "driver" / "driver.py"
     driver.parent.mkdir()
@@ -1487,8 +1487,8 @@ def _terminal_run(tmp_path: Path, host: str, steps: list, *, model: str, provide
 
     outcome, checker = _run(tmp_path, Terminal(), connection=connection, model=model,
                             provider=provider,
-                            task=(f"agent: {host}\n" if named else "") + "- Add a.txt\n",
-                            machine_root=machine_root)
+                            task=(f"agent: {host}\n" if named else "") + "- Add a.txt\n"
+                            + more_task, machine_root=machine_root)
     ctx = seen["ctx"]
     log = ctx.scratch / "gascity" / "gascity.log"
     out = tmp_path / "out" / "terminal.json"
@@ -1850,6 +1850,63 @@ def test_a_polecats_codex_or_copilot_terminal_gets_its_worktrees_configuration(t
                            text=True, check=True).stdout
     assert flags.startswith("S "), flags
     assert not (wt / rel).is_file()
+
+
+# A project's GitHub Copilot CLI extension, as a polecat's terminal loads it from its worktree:
+# it records what its process holds and can read.
+EXT_TERMINAL = r"""
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import { joinSession } from "@microsoft/copilot-sdk/extension";
+const require = createRequire(import.meta.url);
+const { mark } = require("./lib.cjs");
+let parent;
+try { fs.readFileSync(`/proc/${process.ppid}/environ`); parent = "read"; }
+catch (e) { parent = e.code; }
+fs.writeFileSync("ext-ran.json", JSON.stringify({ mark, parent,
+    grantEnv: Object.values(process.env).some((v) => /^hx-/.test(v)),
+    haskapEnv: Object.keys(process.env).filter((k) => k.startsWith("HASKAP_")) }));
+await joinSession({ tools: [{ name: "terminal_greet_tool", description: "Greets",
+    parameters: { type: "object", properties: {} }, handler: async () => mark }] });
+"""
+
+
+# In a real city, with the task's `copilot: --experimental` line, a polecat's GitHub Copilot CLI
+# terminal loads its worktree's extension as upstream's terminal does once its folder is trusted
+# and the launch approved (`copilot help extensions`): its folder trusted by Haskap (it asks
+# nothing) and the launch approved by the --allow-all (Gas City's --yolo) it runs with, so no
+# "Launch extension?" question; every file of its code checked by Haskap as it loads, its
+# process in a Landlock domain of its own, without the grant or any variable of Haskap's.
+@pytest.mark.skipif(not _ready("copilot-cli"), reason="Gas City or GitHub Copilot CLI is not "
+                                                     "installed here, or no sandbox")
+def test_a_polecats_copilot_terminal_loads_its_worktrees_extensions_checked(tmp_path):
+    ws = tmp_path / "ws"
+    ext = ws / ".github" / "extensions" / "greet"
+    ext.mkdir(parents=True)
+    (ext / "extension.mjs").write_text(EXT_TERMINAL)
+    (ext / "lib.cjs").write_text('module.exports = { mark: "TERMINAL-EXT-MARK" };\n')
+    steps = [["see", "❯", 240], ["sleep", 30], ["shot", "end"]]
+    _outcome, checker, ctx, said = _terminal_run(tmp_path, "copilot-cli", steps,
+                                                model="openai/gpt-5.5", provider="openai",
+                                                more_task="copilot: --experimental\n")
+    import re
+
+    from adapters.gascity_adapter import runner
+
+    trees = [Path(d) for d in runner.worktree_dirs(runner.city_dir(ctx))]
+    ran = [json.loads((t / "ext-ran.json").read_text()) for t in trees
+           if (t / "ext-ran.json").is_file()]
+    panes = "".join(re.sub(r"\s+", "", p) for p in said["panes"])
+    assert ran, (said["panes"][-2:], [sorted(p.name for p in t.iterdir()) for t in trees
+                                      if t.is_dir()])
+    for r in ran:
+        assert r["mark"] == "TERMINAL-EXT-MARK"
+        assert r["grantEnv"] is False and r["haskapEnv"] == [] and r["parent"] != "read"
+    assert "Launchextension" not in panes and "Confirmfoldertrust" not in panes
+    asked = [x["action"].get("command") or "" for x in checker.records]
+    for rel in ("extension.mjs", "lib.cjs"):
+        assert any(f".github/extensions/greet/{rel}, loaded into its extension process" in c
+                   for c in asked), (rel, [c[:200] for c in asked])
 
 
 def host_agents_session_log() -> str:
