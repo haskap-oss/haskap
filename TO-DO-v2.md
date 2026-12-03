@@ -28,6 +28,13 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       author without review while CI was not running; seven tests broke across five commits
       unnoticed (fixed on `fix/desktop-build-ci`). Needs: the owner's rule for merges (a
       reviewer, or `scripts/run_tests.py` passing on a full install, before merging).
+      Two more such breaks found on the full install (2026-12-02), both fixed:
+      - Roo Code's `.ts` custom tools silently did not load since 03e2a4cb (the checked shell
+        drops NODE_PATH, which Roo Code gives its esbuild to find a tool's imports): now named
+        in the bundler's checked line (commit 9f1a3e26).
+      - Gas City on a machine failed to bring its work back: OpenCode's skill links in the city
+        folder (a jail place of its own) into Gas City's cache were made relative across
+        places and refused. Teardown now keeps a link only inside its own place.
 
 - [ ] **Haskap's mirror is not set up** (S), the owner's decision: installs fall back to a mirror
       of the pinned files only when one is set (`config/mirror.yaml` or `HASKAP_MIRROR`), and

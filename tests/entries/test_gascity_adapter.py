@@ -1953,3 +1953,31 @@ def test_its_absolute_links_are_made_relative_when_the_city_stops(tmp_path):
     assert inside.read_text() == "x"
     assert not os.path.lexists(outside)
     assert os.readlink(kept) == "../city/formulas/mol-x.toml"
+
+
+# A writable place of the jail under the work folder (a session's folder) is brought back on
+# its own: a link in it, absolute or relative, that leads out of it (OpenCode's skills linked
+# into Gas City's cache under GC_HOME) is taken out; one that stays in it is kept, relative.
+def test_a_link_out_of_its_own_place_is_taken_out_when_the_city_stops(tmp_path):
+    s = _shim()
+    work = tmp_path / "gascity"
+    place = work / "city" / ".gc" / "agents" / "mayor"
+    skills = place / ".opencode" / "skills"
+    skills.mkdir(parents=True)
+    cache = work / "gc-home" / "cache" / "core" / "skills" / "gc-rigs"
+    cache.mkdir(parents=True)
+    (place / "own.txt").write_text("own")
+    absolute = skills / "core.gc-rigs"
+    absolute.symlink_to(cache)
+    relative = skills / "core.gc-other"
+    relative.symlink_to(os.path.relpath(cache, skills))
+    inside = skills / "mine"
+    inside.symlink_to(place / "own.txt")
+    beside = work / "city" / "to-cache"
+    beside.symlink_to(cache)
+    s.relative_links(work, [place])
+    assert not os.path.lexists(absolute)
+    assert not os.path.lexists(relative)
+    assert os.readlink(inside) == "../../own.txt"
+    # Outside every place but the work folder's own: kept, relative.
+    assert os.readlink(beside) == "../gc-home/cache/core/skills/gc-rigs"
