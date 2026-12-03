@@ -13,18 +13,49 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
 
 ## 1. Keeping main healthy (new)
 
-- [~] **Desktop build CI** (S): it had not passed on main since late October. Fixed on branch
-      `fix/desktop-build-ci` (a .venv with the logo renderer; the startup check expects the berry
-      gradient). Verified locally on Linux x64 only. Needs: push it and see the Linux arm64 and
-      macOS jobs pass on GitHub.
-- [ ] **GitHub Actions billing** (S): from 2026-11-27 most desktop-build and idle-footprint jobs
-      were never started ("recent account payments have failed or your spending limit needs to
-      be increased"). Needs: the owner raises the spending limit, or CI checks nothing.
-- [ ] **macOS native tests workflow** (M): 80 failures in tests/entries on macos-latest and
-      macos-15-intel (PR runs of #50 to #52). Among them: tests that need restored upstream
-      sources (the job does not restore them), tests that read /proc, and installs refused
-      because the runner's Python lacks the tarfile CVE fixes (CVE-2025-4517 and others: use a
-      patched Python in the job). Linux is not affected by these.
+- [x] **Desktop build CI** (S): it had not passed on main since late October. Fixed on branch
+      `fix/desktop-build-ci` (PR #53); all six jobs pass on GitHub (2026-12-03, run 47069786878):
+      Linux x64 and arm64, macOS, Windows x64 and arm64, developer tools. The fixes:
+      - a .venv with the logo renderer, and the startup check expects the berry gradient;
+      - on Ubuntu 24.04 runners the Linux smoke step lifts
+        `kernel.apparmor_restrict_unprivileged_userns`, so Chromium's sandbox starts, and prints
+        the app's log when the app does not start;
+      - the native-runtime tests give their socket a short folder;
+      - Windows: the Mac-only old-bundle finder uses POSIX paths, and the launcher tests say
+        they are darwin's;
+      - Windows x64: the startup check takes the Start button's hover gradient (the runner's
+        pointer can rest on it), a failed check no longer leaves the smoke script waiting on
+        the app, and the install step stops after 15 minutes.
+      desktop-build runs on PRs into `ui/glass-desktop` only, so it was started by hand
+      (`gh workflow run desktop-build.yml --ref fix/desktop-build-ci`). Needs: merge PR #53.
+- [x] **GitHub Actions billing** (S): jobs that were never started from 2026-11-27 ("recent
+      account payments have failed") run again as of 2026-12-02.
+- [~] **macOS native tests workflow** (M): 93 failures on macos-latest and macos-15-intel.
+      Apple silicon now passes every step (2026-12-03). Fixed on `fix/desktop-build-ci`:
+      - the job restores the upstream sources the tests read, with three tries, since a
+        runner's git fetch fails now and then;
+      - it runs on the Mac app's pinned Python (python-build-standalone, hash-checked), installed
+        in /opt/haskap-python, outside the home as the app's is. setup-python's 3.12.10 lacks
+        the tarfile CVE fixes, and a worker slot's policy grants nothing under the owner's home;
+      - Mac product fixes:
+        - the hosts gate's socket fits macOS's 103-byte limit;
+        - the Claude sign-in hold works in a Mac jail (HASKAP_SIGNIN_SOCKET in place of /run,
+          LOCAL_PEERPID, the process table for ancestry);
+        - the checked-shell refusal applies only to runs on this computer;
+        - jail marks fall back to $HOME when there is no passwd entry;
+      - tests that check bubblewrap arguments, or entries a Mac refuses natively (they need a
+        virtual display or a Linux network namespace and run in the Mac's Linux VM), are
+        skipped on darwin or check the Seatbelt form instead.
+      Left: on macos-15-intel the real Google Chrome dies under the Chrome tool policy. Chrome's
+      Crashpad handler forks and calls setsid() (crashpad util/posix/spawn_subprocess.cc, with
+      no flag that avoids it). The policy denies setsid for every tool, so Chrome logs
+      "setsid: Operation not permitted" and ends with SIGSEGV. --disable-breakpad and
+      --disable-crash-reporter do not stop it. On Apple silicon the same tests pass. This
+      affects Mermaid, the CAD viewer and the browser relay on Intel Macs. Needs: the owner's
+      choice, either allowing setsid in the Chrome tool policy only (marks still find every
+      process) or keeping the deny and refusing Chrome tools on Intel Macs.
+      Also not yet verified on a real Mac: the sign-in service's LOCAL_PEERPID and ancestry
+      code.
 - [ ] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
       author without review while CI was not running; seven tests broke across five commits
       unnoticed (fixed on `fix/desktop-build-ci`). Needs: the owner's rule for merges (a
@@ -321,4 +352,4 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
 - [ ] Native Windows support (a sandbox for Windows, or WSL 2), Haskap's controls there, every
       entry's Windows parts; goose's data folder; syft's `attest` (cosign for windows-amd64, a
       launcher without /bin/sh).
-- [ ] The Windows desktop CI jobs (failing after 3 to 4 minutes; not looked at yet).
+- [x] The Windows desktop CI jobs pass (x64 and arm64, 2026-12-03; see section 1).
