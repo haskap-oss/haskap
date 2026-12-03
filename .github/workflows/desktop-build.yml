@@ -195,9 +195,18 @@ jobs:
           set -e
           # A runner may need a virtual display, but Chromium's sandbox stays on.
           which xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
+          # Chromium's sandbox needs unprivileged user namespaces, which Ubuntu 24.04's
+          # AppArmor restricts by default (an unpacked build has no setuid chrome-sandbox to
+          # fall back on): allowed here as on a desktop that permits them, as
+          # idle-footprint.yml and security-arm64.yml do; the sandbox itself stays on.
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
           executable=$(find desktop/electron/dist -maxdepth 2 -type f -name haskap-desktop -print -quit)
           test -n "$executable"
-          xvfb-run -a node desktop/electron/smoke_installed.cjs "$PWD/$executable" "$RUNNER_TEMP/linux-packaged-startup.json" 19491
+          # The app's own output, when it does not start, so a failure says why.
+          xvfb-run -a node desktop/electron/smoke_installed.cjs "$PWD/$executable" "$RUNNER_TEMP/linux-packaged-startup.json" 19491 \
+            || { cat "$RUNNER_TEMP/linux-packaged-startup.json.log" 2>/dev/null; exit 1; }
       - name: Verify the built Mac runtime manifest
         if: matrix.target == 'macos'
         working-directory: desktop/electron
