@@ -23,7 +23,6 @@ import socket
 import tempfile
 import threading
 import time
-import uuid
 from pathlib import Path
 
 CONNECT_TIMEOUT = 15.0
@@ -64,7 +63,8 @@ class Gate:
     #   the real host); ``admit``, when given, is called per connection and refuses it
     #   when it returns false; ``parent`` is where its folder is made (default /tmp: a
     #   catalog entry's gate goes in its run's private /tmp, where the broker finds it).
-    # Errors: OSError through ``bind``.
+    # Errors: OSError through ``bind``; ValueError (socket_path.check_mac) on macOS when
+    #   ``parent`` is too deep for its socket's path.
     def __init__(self, hosts: tuple[str, ...], *, resolve=None, admit=None,
                  parent: Path | None = None):
         self.hosts = frozenset(h.lower() for h in hosts)
@@ -72,10 +72,14 @@ class Gate:
         self.admit = admit
         self.resolve = resolve or (lambda host, port: (host, port))
         # A short path of its own, under /tmp and never under TMPDIR (any
-        # depth): a Unix socket's name is limited to 107 bytes.
-        self._dir = Path(tempfile.mkdtemp(prefix="haskap-gate-", dir=str(parent or "/tmp")))
+        # depth): a Unix socket's name is limited to 107 bytes (103 on macOS, whose /tmp is
+        # /private/tmp), so its folder and name add as little as they can to ``parent``'s.
+        from harness.runtime import socket_path
+
+        socket_path.check_mac_in(parent or "/tmp", "hx-gate-", "gate.sock")
+        self._dir = Path(tempfile.mkdtemp(prefix="hx-gate-", dir=str(parent or "/tmp")))
         os.chmod(self._dir, 0o700)
-        self.path = self._dir / f"{uuid.uuid4().hex[:12]}.sock"
+        self.path = self._dir / "gate.sock"
         self.seen: list[dict] = []
         # Recorded targets dropped from ``seen`` once it passed ``SEEN_MAX``.
         self.dropped = 0

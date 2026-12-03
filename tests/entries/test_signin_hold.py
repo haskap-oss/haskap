@@ -14,7 +14,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -190,7 +192,18 @@ def test_the_broker_holds_the_sign_in_for_a_jail_that_gets_it(tmp_path, monkeypa
         kind = {signin_hold.StartHold: "start", signin_hold.Service: "service"}.get(
             type(got.signin))
         assert kind == want
-        assert (signin_hold.SOCKET_INSIDE in cmd) is (want == "service")
+        if sys.platform == "darwin":
+            # A Mac jail has no /run: the socket is granted where it really is, and named to
+            # the jail by SOCKET_ENV (the wrapper and its hook read it).
+            env = got.program_env(got.env)
+            if want == "service":
+                real = os.path.realpath(got.signin.path)
+                assert env[signin_hold.SOCKET_ENV] == real
+                assert json.dumps(real) in cmd[2]
+            else:
+                assert signin_hold.SOCKET_ENV not in env
+        else:
+            assert (signin_hold.SOCKET_INSIDE in cmd) is (want == "service")
         assert not any(cc.SIGNIN_LOCK in a for a in cmd)
     finally:
         got.unmake()
@@ -215,6 +228,38 @@ def test_the_wrapper_asks_for_the_sign_in_on_the_plan(tmp_path):
         host="claude-code", command="claude", binary=Path("/bin/echo"), flags=("--x",), env={},
         bin_dir=tmp_path, ro=(), rw=()))
     assert "signin_hold.py" not in plain
+
+
+# Where the jail names the socket elsewhere (a Mac jail, which has no /run: SOCKET_ENV), the
+# wrapper asks there; the client names it on to the Claude Code it starts, whose hook tells it
+# that Claude Code was answered.
+def test_the_wrapper_and_client_find_the_socket_the_jail_names(tmp_path, monkeypatch):
+    from adapters._shared import host_agents
+
+    there = tmp_path / "s p" / "signin.sock"
+    assert host_agents.SIGNIN_SOCKET_ENV == signin_hold.SOCKET_ENV
+    # (Written before the jail's environment is made: the wrapper reads it as it runs.)
+    text = host_agents.wrapper_text(host_agents.Hosted(
+        host="claude-code", command="claude", binary=Path("/bin/echo"), flags=(), env={},
+        bin_dir=tmp_path, ro=(), rw=(), signin=True))
+    ask = next(ln for ln in text.splitlines() if "signin_hold.py" in ln)
+    sock = f'"${{{signin_hold.SOCKET_ENV}:-{signin_hold.SOCKET_INSIDE}}}"'
+    assert ask.count(sock) == 2
+    for named, want in ((str(there), str(there)), ("", signin_hold.SOCKET_INSIDE)):
+        said = subprocess.run(["/bin/sh", "-c", f"printf %s {sock}"], capture_output=True,
+                              text=True, timeout=30, check=True,
+                              env={**os.environ, signin_hold.SOCKET_ENV: named}).stdout
+        assert said == want
+    monkeypatch.setenv("HASKAP_CLAUDE_CODE_HOME", str(tmp_path / "claude-code"))
+    there.parent.mkdir()
+    service = signin_hold.Service(there.parent)
+    try:
+        done = subprocess.run(["/usr/bin/python3", "-I", str(CLIENT), str(service.path), "--",
+                               "/usr/bin/env"], capture_output=True, text=True, timeout=30,
+                              check=False)
+    finally:
+        service.close()
+    assert f"{signin_hold.SOCKET_ENV}={service.path}\n" in done.stdout
 
 
 # A Claude Code that writes no transcript (Bernstein's, --no-session-persistence) is known to be

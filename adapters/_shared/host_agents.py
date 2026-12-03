@@ -115,6 +115,8 @@ from pathlib import Path
 # Where Haskap's socket for the Claude plan's sign-in is in an orchestrator's jail
 # (harness.entries.signin_hold.SOCKET_INSIDE).
 SIGNIN_SOCKET = "/run/haskap-signin.sock"
+# The variable naming it where it is elsewhere (harness.entries.signin_hold.SOCKET_ENV).
+SIGNIN_SOCKET_ENV = "HASKAP_SIGNIN_SOCKET"
 # The command name each host agent is run by.
 COMMANDS = {"claude-code": "claude", "codex": "codex", "opencode": "opencode", "pi": "pi",
             "goose": "goose", "gemini-cli": "gemini", "qwen-code": "qwen", "aider": "aider",
@@ -2149,8 +2151,12 @@ def wrapper_text(h: Hosted) -> str:
     held = ""
     if h.signin:
         client = Path(__file__).resolve().parent / "injail" / "signin_hold.py"
-        held = (f"[ -S {SIGNIN_SOCKET} ] && [ -x /usr/bin/python3 ] && exec /usr/bin/python3 -I "
-                f"{shlex.quote(str(client))} {SIGNIN_SOCKET} -- ")
+        # Where the jail has it: SIGNIN_SOCKET, or (a Mac jail, which has no /run) where its
+        # environment says it really is (harness.entries.signin_hold.SOCKET_ENV). Read as the
+        # wrapper runs: it is written before the broker makes the jail's environment.
+        sock = f'"${{{SIGNIN_SOCKET_ENV}:-{SIGNIN_SOCKET}}}"'
+        held = (f"[ -S {sock} ] && [ -x /usr/bin/python3 ] && exec /usr/bin/python3 -I "
+                f"{shlex.quote(str(client))} {sock} -- ")
     # Claude Code with its sessions' project MCP servers (Hosted.project_mcp): Haskap's helper
     # first, which puts those it gives, through Haskap's controls, where its mark is.
     mark: tuple[str, ...] = ()

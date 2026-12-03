@@ -1019,12 +1019,13 @@ class Broker:
         if login:
             # Its login shell (LaunchPlan.login_shell): Haskap's checked shell, named in a
             # passwd of its own bound over the jail's /etc/passwd, so the interactive Codex it
-            # runs has every command line checked before it runs.
-            if sys.platform == "win32":
+            # runs has every command line checked before it runs. On a machine the passwd is
+            # the machine's own (a Linux one, written there), whatever this computer is.
+            if sys.platform == "win32" and not remote:
                 raise Refused(f"{entry.manifest.name} needs Haskap's checked shell as its login "
                               "shell, which Windows has no form for (a Windows program's shell "
                               "is not read from /etc/passwd)")
-            if sys.platform == "darwin":
+            if sys.platform == "darwin" and not remote:
                 # The shell comes from a passwd shown over the system's own. macOS reads this
                 # user's shell from Open Directory, not /etc/passwd, and a Seatbelt policy can
                 # show no file at another place, so the program would keep the owner's shell
@@ -1435,6 +1436,10 @@ class Broker:
                 # wrapper, which asks this service first.
                 signin = signin_hold.Service(self.private_tmp)
                 mounts.append(("--bind", str(signin.path), signin_hold.SOCKET_INSIDE))
+                if sys.platform == "darwin":
+                    # A Mac jail has no /run: the wrapper and its hook find the socket by
+                    # this name, which the jail's environment gives where it really is.
+                    env[signin_hold.SOCKET_ENV] = signin_hold.SOCKET_INSIDE
         engine = None
         daemon_req = machine_engine = machine_stack = None
         closers: list = []

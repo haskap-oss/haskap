@@ -168,6 +168,16 @@ def test_the_broker_names_only_haskaps_sealed_checked_shell_in_the_jails_passwd(
     run = tmp_path / "run"
     run.mkdir()
     shell = host_agents.write_checked_shell(run / "checked-shell")
+    if sys.platform == "darwin":
+        # macOS reads this user's shell from Open Directory, never /etc/passwd: refused here,
+        # and on a machine (a Linux one, whose passwd is its own) as on Linux.
+        for login, sealed in ((shell, [shell.parent]), (shell, [])):
+            with pytest.raises(broker.Refused, match="macOS cannot be shown"):
+                _broker_launch(tmp_path, monkeypatch, login=login, sealed=sealed)
+        with pytest.raises(broker.Refused, match="only on this computer"):
+            _broker_launch(tmp_path, monkeypatch, login=shell, sealed=[shell.parent],
+                           remote=True)
+        return
     got = _broker_launch(tmp_path, monkeypatch, login=shell, sealed=[shell.parent])
     try:
         cmd = got.cmd()
