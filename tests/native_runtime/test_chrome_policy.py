@@ -51,6 +51,12 @@ class RuleShape(unittest.TestCase):
     def test_only_the_chrome_rules_are_added(self):
         before = macos_seatbelt.profile([self.work], defaults=[]).splitlines()
         after = macos_seatbelt.profile([self.work], defaults=[], chrome=True).splitlines()
+        # The one rule taken away: setsid, for Crashpad (CHROME_SETSID); setpgid stays denied.
+        setsid = "(deny syscall-unix (syscall-number 147))"
+        self.assertIn(setsid, before)
+        self.assertNotIn(setsid, after)
+        self.assertIn("(deny syscall-unix (syscall-number 82))", after)
+        before.remove(setsid)
         self.assertEqual(after[: len(before)], before)
         self.assertEqual(after[len(before):], [
             '(allow mach-lookup (global-name "com.apple.coreservices.launchservicesd"))',
@@ -158,8 +164,7 @@ def drive(policy, exe, root, url, expression=None, args=(), timeout=40, screensh
         ["/bin/sh", "-c", 'exec "$0" "$@" 3<&40 4>&41 40<&- 41>&-', macos_seatbelt.SANDBOX_EXEC,
          "-p", policy, str(exe), "--headless", "--no-sandbox", "--remote-debugging-pipe",
          f"--user-data-dir={root}/profile", "--no-first-run", "--use-mock-keychain",
-         "--password-store=basic", *macos_seatbelt.CHROME_NO_CRASH_REPORTER, *args,
-         "about:blank"],
+         "--password-store=basic", *args, "about:blank"],
         env={"HOME": str(root), "TMPDIR": str(tmp), "MAC_CHROMIUM_TMPDIR": str(tmp),
              "PATH": "/usr/bin:/bin"},
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,

@@ -53,12 +53,16 @@ PROCESS_INFO_RULES = [
 # Operation not permitted", then the GPU process exits and the browser aborts); this policy is
 # the confinement for every Chrome process instead. The DevTools connection is a pipe (no TCP
 # listener) and MAC_CHROMIUM_TMPDIR must name a folder inside a writable grant.
-# Chrome's own options under this policy: no crash reporter. Its Crashpad handler leaves the
-# process group with setsid(), which this policy denies (as for every tool); where Chrome
-# calls it rather than posix_spawn's SETSID flag (Chrome on Intel, macos-15-intel: "setsid:
-# Operation not permitted", then SIGSEGV), the browser dies. Puppeteer and Playwright pass
-# --disable-breakpad by default; Haskap's own launches pass these (browser_relay.mac_flags).
-CHROME_NO_CRASH_REPORTER = ("--disable-breakpad", "--disable-crash-reporter")
+# setsid under the Chrome policy (and only there): Google Chrome's Crashpad handler is started by
+# a forked child that calls setsid() and aborts when it fails (crashpad
+# util/posix/spawn_subprocess.cc, with no option to skip it, and --disable-breakpad and
+# --disable-crash-reporter do not stop the branded Mac Chrome starting it). With setsid denied,
+# Chrome on Intel (macos-15-intel) logged "setsid: Operation not permitted" and died with
+# SIGSEGV. A process that leaves its group this way is still under the policy and its mark
+# (policy_mark), which is what finds and ends every process of a launch, as it does for one
+# posix_spawned with SETSID; setpgid stays denied. The Chrome probe expects it
+# (EXPECTED_CHROME_CONTROLS).
+CHROME_SETSID = True
 CHROME_MACH_SERVICES = (
     # LaunchServices check-in: HIServices' RegisterApplication (TransformProcessType at
     # browser start) aborts the browser with SIGABRT without it. Opening apps or URLs
@@ -458,9 +462,10 @@ def profile(
         '(allow file-write-data (literal "/dev/null" "/dev/tty"))',
     ]
     if not trusted_outer:
-        # Apple XNU syscall numbers; a live forked-child probe verifies both.
+        # Apple XNU syscall numbers; a live forked-child probe verifies both. Chrome's policy
+        # alone lets setsid through (CHROME_SETSID): its marks still find every process.
         lines += [
-            "(deny syscall-unix (syscall-number 147))",
+            *(() if chrome else ("(deny syscall-unix (syscall-number 147))",)),
             "(deny syscall-unix (syscall-number 82))",
         ]
         # Other processes stay invisible. "deny default" does not cover
@@ -1055,6 +1060,8 @@ print(json.dumps(r))"""
 EXPECTED_CHROME_CONTROLS = {
     "mach_launchservices": True,
     "bind_own": True,
+    # Crashpad's handler needs it (CHROME_SETSID); setpgid stays denied.
+    "setsid": CHROME_SETSID,
     **dict.fromkeys(
         ["mach_windowserver", "mach_windowserver_main", "mach_cfprefsd", "mach_fonts",
          "mach_coreservicesd", "mach_pasteboard", "bind_outside"],

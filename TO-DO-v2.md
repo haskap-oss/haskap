@@ -46,14 +46,12 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       - tests that check bubblewrap arguments, or entries a Mac refuses natively (they need a
         virtual display or a Linux network namespace and run in the Mac's Linux VM), are
         skipped on darwin or check the Seatbelt form instead.
-      Left: on macos-15-intel the real Google Chrome dies under the Chrome tool policy. Chrome's
-      Crashpad handler forks and calls setsid() (crashpad util/posix/spawn_subprocess.cc, with
-      no flag that avoids it). The policy denies setsid for every tool, so Chrome logs
-      "setsid: Operation not permitted" and ends with SIGSEGV. --disable-breakpad and
-      --disable-crash-reporter do not stop it. On Apple silicon the same tests pass. This
-      affects Mermaid, the CAD viewer and the browser relay on Intel Macs. Needs: the owner's
-      choice, either allowing setsid in the Chrome tool policy only (marks still find every
-      process) or keeping the deny and refusing Chrome tools on Intel Macs.
+      - on macos-15-intel the real Google Chrome died under the Chrome tool policy: Chrome's
+        Crashpad handler forks and calls setsid() (crashpad util/posix/spawn_subprocess.cc, with
+        no flag that avoids it), which every tool policy denied. The owner's choice
+        (2026-12-03): the Chrome policy alone allows setsid (macos_seatbelt.CHROME_SETSID); the
+        policy's mark still finds every process, and setpgid stays denied. This affects
+        Mermaid, the CAD viewer and the browser relay on Intel Macs. Needs: a green Intel run.
       Also not yet verified on a real Mac: the sign-in service's LOCAL_PEERPID and ancestry
       code.
 - [ ] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
