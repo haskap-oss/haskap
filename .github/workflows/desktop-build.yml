@@ -178,6 +178,8 @@ jobs:
           hdiutil detach /Volumes/HaskapDMG -quiet || true
       - name: Install and inspect Windows startup with a disposable profile
         if: matrix.target == 'windows'
+        # (About two minutes when it works: a hang ends here, not at the runner's six hours.)
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

@@ -9,7 +9,9 @@ function verify(value){
   assert.equal(value.disabled,false);
   // The Start button is filled with Haskap's berry gradient (startup.css .start-button), from
   // the berry of the light or the dark scheme toward its shade; no flat background colour.
-  assert.match(value.buttonFill,/^linear-gradient\(rgb\((94, 99, 174|140, 147, 224)\), /);
+  // Under the pointer (a runner's pointer can rest where the window opens) it is :hover's,
+  // the shade to itself.
+  assert.match(value.buttonFill,/^linear-gradient\((rgb\((94, 99, 174|140, 147, 224)\), |(color\(srgb [0-9. ]+\)), \3\)$)/);
   assert.equal(value.brand,'Haskap');
   assert.equal(value.subtitleAbsent,true);
   assert.equal(value.logo,true,'bundled logo must decode');
