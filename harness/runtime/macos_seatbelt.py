@@ -53,6 +53,12 @@ PROCESS_INFO_RULES = [
 # Operation not permitted", then the GPU process exits and the browser aborts); this policy is
 # the confinement for every Chrome process instead. The DevTools connection is a pipe (no TCP
 # listener) and MAC_CHROMIUM_TMPDIR must name a folder inside a writable grant.
+# Chrome's own options under this policy: no crash reporter. Its Crashpad handler leaves the
+# process group with setsid(), which this policy denies (as for every tool); where Chrome
+# calls it rather than posix_spawn's SETSID flag (Chrome on Intel, macos-15-intel: "setsid:
+# Operation not permitted", then SIGSEGV), the browser dies. Puppeteer and Playwright pass
+# --disable-breakpad by default; Haskap's own launches pass these (browser_relay.mac_flags).
+CHROME_NO_CRASH_REPORTER = ("--disable-breakpad", "--disable-crash-reporter")
 CHROME_MACH_SERVICES = (
     # LaunchServices check-in: HIServices' RegisterApplication (TransformProcessType at
     # browser start) aborts the browser with SIGABRT without it. Opening apps or URLs

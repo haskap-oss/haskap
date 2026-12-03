@@ -140,8 +140,11 @@ _MAC_DROP = ("--user-data-dir=", "--proxy-server=", "--disable-dev-shm-usage")
 
 # Returns: Chrome's options on a Mac, with its profile in ``profile`` and its proxy ``proxy``.
 def mac_flags(profile: Path, proxy: str) -> tuple[str, ...]:
+    from harness.runtime import macos_seatbelt
+
     keep = tuple(f for f in CHROME_FLAGS if not f.startswith(_MAC_DROP))
-    return (*keep, f"--user-data-dir={profile}", f"--proxy-server={proxy}")
+    return (*keep, *macos_seatbelt.CHROME_NO_CRASH_REPORTER, f"--user-data-dir={profile}",
+            f"--proxy-server={proxy}")
 
 
 # Returns: The browser the relay runs on a Mac: the executable of the Google Chrome that passes
