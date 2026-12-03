@@ -28,8 +28,6 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         the app, and the install step stops after 15 minutes.
       desktop-build runs on PRs into `ui/glass-desktop` only, so it was started by hand
       (`gh workflow run desktop-build.yml --ref fix/desktop-build-ci`). Needs: merge PR #53.
-- [x] **GitHub Actions billing** (S): jobs that were never started from 2026-11-27 ("recent
-      account payments have failed") run again as of 2026-12-02.
 - [~] **macOS native tests workflow** (M): 93 failures on macos-latest and macos-15-intel.
       Apple silicon now passes every step (2026-12-03). Fixed on `fix/desktop-build-ci`:
       - the job restores the upstream sources the tests read, with three tries, since a
