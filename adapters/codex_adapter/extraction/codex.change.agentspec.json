@@ -81,7 +81,7 @@
                 {
                   "type": "command",
                   "timeout": 120,
-                  "command": "/usr/bin/python3 -I {adapters}/_shared/injail/pretooluse_hook.py {adapters}/_shared/injail"
+                  "command": "/usr/bin/python3 -I '{adapters}/_shared/injail/pretooluse_hook.py' '{adapters}/_shared/injail'"
                 }
               ]
             }
