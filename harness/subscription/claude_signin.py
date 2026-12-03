@@ -327,8 +327,8 @@ def start() -> dict:
 
 
 # Returns: what asks Claude Code for its full sign-in link against the stand-in, {} elsewhere.
-#   Since 2.1.330 it prints a short one (https://claude.ai/oauth/authorize?<its scopes and
-#   client><code_challenge>, no state: the pinned 2.1.332's sign-in link code), unless
+#   Since 2.1.330 it prints a short one (claude.ai's authorize page, with its scopes and
+#   client and its code challenge, no state: the pinned 2.1.332's sign-in link code), unless
 #   CLAUDE_CODE_FULL_SIGN_IN_LINK is set ("to print the full sign-in link, if the short one
 #   shows an error or a script reads values from it", its 2.1.330 changelog). The stand-in's page
 #   reads the state and challenge from the link (tests.support.claude_standin); a person is
