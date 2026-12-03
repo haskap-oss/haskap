@@ -3189,7 +3189,21 @@ class AdapterControl(AuditEvent):
                      "memory_limit", "memory_used", "hosts_reached", "web_reached",
                      "web_limit", "browser_limit", "browser_approval", "browser_answer",
                      "step_boundary", "spending_cap", "hosts_allowed", "self_update",
-                     "grant_isolation", "model_cache"]
+                     "grant_isolation", "model_cache",
+                     # What the run notes of its accounts' keys and passwords (put in, or
+                     # withheld and why), its servers and ports (exposed, inbound, a local
+                     # server, a live preview that cannot be served), its containers, stacks,
+                     # agent jails and Linux VM, and its optional data and environments.
+                     "account_key", "account_keys", "wire_withheld", "presigned_left",
+                     "exposed_port", "exposed_connection", "inbound", "inbound_connection",
+                     "inbound_unavailable", "local_server", "preview_unavailable",
+                     "container_created", "container_started", "container_removed",
+                     "container_image", "container_oom", "container_exec_refused",
+                     "container_daemon_started", "container_daemon_stopped",
+                     "stack_started", "stack_step", "stack_stopped", "stack_egress",
+                     "stack_service_exited", "stack_code_refused", "stack_tool_refused",
+                     "agent_jail_started", "agent_jail_exited", "linux_vm", "vm_install",
+                     "optional_data", "environment"]
     reason: str = ""
     grant_id: str
 
