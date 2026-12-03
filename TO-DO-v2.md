@@ -1,0 +1,210 @@
+# TO-DO v2
+
+Everything still to do before every catalog entry works on Haskap exactly as it does without it,
+on every connection and every compute. It replaces TO-DO.md's open items (TO-DO.md stays as the
+record of what was done up to 2026-11-28) and adds what the 2026-12-02 audit found.
+
+Status: [ ] open, [~] in progress, [x] done. Size: (S) small, (M) medium, (L) large.
+"Needs" says what finishing an item takes when code alone cannot: hardware, an account, or the
+owner's decision. `audit.md` holds the full record behind each catalog item.
+
+Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, no arm64).
+
+## 1. Keeping main healthy (new)
+
+- [~] **Desktop build CI** (S): it had not passed on main since late October. Fixed on branch
+      `fix/desktop-build-ci` (a .venv with the logo renderer; the startup check expects the berry
+      gradient). Verified locally on Linux x64 only. Needs: push it and see the Linux arm64 and
+      macOS jobs pass on GitHub.
+- [ ] **GitHub Actions billing** (S): from 2026-11-27 most desktop-build and idle-footprint jobs
+      were never started ("recent account payments have failed or your spending limit needs to
+      be increased"). Needs: the owner raises the spending limit, or CI checks nothing.
+- [ ] **macOS native tests workflow** (M): 80 failures in tests/entries on macos-latest and
+      macos-15-intel (PR runs of #50 to #52). Among them: tests that need restored upstream
+      sources (the job does not restore them), tests that read /proc, and installs refused
+      because the runner's Python lacks the tarfile CVE fixes (CVE-2025-4517 and others: use a
+      patched Python in the job). Linux is not affected by these.
+- [ ] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
+      author without review while CI was not running; seven tests broke across five commits
+      unnoticed (fixed on `fix/desktop-build-ci`). Needs: the owner's rule for merges (a
+      reviewer, or `scripts/run_tests.py` passing on a full install, before merging).
+
+- [ ] **Haskap's mirror is not set up** (S), the owner's decision: installs fall back to a mirror
+      of the pinned files only when one is set (`config/mirror.yaml` or `HASKAP_MIRROR`), and
+      none is. On 2026-12-02 Scientific Skills could not be installed because paperclip's
+      vendor replaced its wheel at its one unversioned address (0.8.26 -> 0.8.27; the pin was
+      moved, commit d3a62a4b). Any pinned file whose upstream changes or vanishes breaks every
+      new install the same way. `scripts/build_mirror.py` builds one; it needs a host (a GitHub
+      release's assets, or any static host) and `config/mirror.yaml` pointing at it.
+
+## 2. Section 0 of TO-DO.md, on this computer
+
+- [~] **The whole suite on a full install** (S): run 2026-12-02 on a scratch environment
+      without entries: 16965 passed, 56 failed, all 56 for want of installed tools or entries
+      (each also fails at 5c42a10 there). Being run again on a full install (`./setup.sh` with
+      every entry).
+- [~] **Real installs of the Ubuntu-package entries** (S): godogen, gamedev-skills and
+      scientific-skills from their Launchpad and snapshot.ubuntu.com addresses, then the tests
+      that skip while they are not installed. This computer has open network: in progress.
+- [~] **Real installs of the non-free entries** (S): Unity CLI, Unreal Engine, MotherDuck,
+      opengrep-rules, Paper2All (and the Android SDK, deepspot-m, rowan, steamcmd,
+      what-if-oracle, codeql and the others whose manifest asks for an acceptance). The owner
+      accepted their terms for testing on 2026-12-02; install each and run its tests.
+
+## 3. Agents' own configuration (TO-DO.md section 1)
+
+- [x] **Claude Code's project commands without the `/project:` prefix** (M). Done
+      2026-12-02 (5dbdb68a): pin moved to 2.1.332 (stable channel, all four platforms checked);
+      on that pin, its sha256 checked, the commands and skills are given by Haskap's read-only
+      folder as `--project-config-root` with `--setting-sources project --strict-mcp-config`
+      and no `--add-dir` of the working copy, so they load as `/<name>`. The bind route was
+      rejected (a skill the agent writes mid-run under the working copy would be discovered and
+      its hooks run unchecked); the root route finds no such skill (tested jailed, with a
+      control run without the root). Any other binary keeps the plugin route. Left:
+  - [ ] the root route checked on linux-x64 alone; check it on darwin-arm64/x64 and
+        linux-arm64 (the flag's text is in all four builds).
+  - [ ] macOS native (the person's own CLI, `native_claude.py` SUPPORTED_VERSION 2.1.316)
+        keeps `/project:` names; check `--project-config-root` there before widening.
+  - [ ] the old 2.1.328 toolchain is still in haskap-data; older 2.1.328 comments remain in
+        `claude_runtime.py`, `models.yaml`, `plan_names.py` and some tests; Claude Code's
+        legal terms not re-read for 2.1.332.
+  - [ ] the short sign-in link (2.1.330+) is not tested offline (the stand-in is given the
+        full one); the live Claude plan check covers it.
+- [ ] **Copilot CLI in an orchestrator: project language servers** (M), still blocked upstream:
+      no release up to 1.0.119 (re-checked on its binary 2026-12-02) takes another LSP
+      configuration path or can turn the project's `.github/lsp.json` off (docs: add-lsp-servers, lsp-servers). Language
+      servers given in a plugin by `--plugin-dir` are read (1.0.115's `copilot help lsp`), but
+      the project file wins a name clash. Revisit on each Copilot CLI release.
+- [ ] **Copilot CLI plugin copies read-only** (S), kept on purpose: upstream still re-reads
+      plugins during a session (`/lsp reload`; reload on trust, `/cd`, `/restart`, resume, and
+      since 1.0.69 without a restart), with no load-once option. Revisit when one exists.
+- [x] **Copilot CLI pin 1.0.112 to 1.0.119** (S): done 2026-12-02 (commit 6ae4ad2e). Checked on
+      the pinned binary, offline: a repository's `env` is applied from user settings only and
+      Haskap never gives it; workspace MCP files read as JSONC as upstream does; a hooks file's
+      hooks get its folder as COPILOT_HOOK_DIR; extensions off by `extensions.enabled`;
+      `--plugin-dir` hooks in an untrusted folder only ever Haskap's own checked copies.
+      Left small: inline repository-settings hooks see Haskap's hooks folder as
+      COPILOT_HOOK_DIR (upstream leaves it unset for them); a plugin's own `.mcp.json` is still
+      read as strict JSON (not probed whether upstream takes JSONC there).
+- [ ] **OpenCode plugin packages** (S): packages by `http:`, or by ssh / `git://` on hosts other
+      than github.com, gitlab.com and bitbucket.org, are named, not given; installed package
+      folders stay the run's to write (each load checked again). Its preload still relies on
+      Bun's undocumented `BUN_INSPECT_PRELOAD` (no documented preload reaches the compiled
+      OpenCode: it turns bunfig autoload off; `BUN_OPTIONS` is Bun's documented route for
+      compiled executables). OpenCode's current `dev` installs plugins in-process with
+      @npmcli/arborist (`ignoreScripts: true`); check which way the pinned version does before
+      widening what is given.
+
+## 4. Machines (TO-DO.md section 2)
+
+- [x] **A machine reached by SSH alone, on a real machine** (S): done 2026-12-02 on a Debian 13
+      VM under KVM on this computer: `harness machines add --without-incus` (Ansible,
+      `machines check`: ready), then a host workflow's gitleaks `scan` step on it
+      (`harness host run --machine`): the step ran in the VM's step user's sandbox and found the
+      planted key, the same finding gitleaks gives run by hand here. After the nftables fix
+      (74f7954a), DuckDB's UI there as a live preview too: its page served here through the
+      preview bridge, the step stopped at its time limit, nothing left on the machine.
+- [ ] **A scanner step that scans an empty folder** (S), found doing the above: in a hand-written
+      workflow, an entry node whose entry point makes no code change (gitleaks `scan`) gets
+      `workspace: "auto"` -> its own empty folder, so it scans nothing and reports no findings
+      as a pass. Haskap's planner writes `shared` for such a step, so composed workflows are not
+      affected. Refuse (or say) at load time when a scanner's entry point would scan an empty
+      folder: no `inputs`, no `check`, no Library items, workspace not `shared`.
+- [x] **A real Incus server** (M): done 2026-12-02 inside a Debian 13 VM under KVM on this
+      computer (the owner chose a VM over installing Incus here; Haskap's pinned Incus client
+      installed here with their OK). Five bugs found on the way and fixed, each with a test:
+      - `prepare_incus.sh` failed on every Debian 13 / Ubuntu 24.04 machine (their Incus 6.0
+        LTS has no `image copy --reuse`), and could not be run again after a failure; a failed
+        setup said only Ansible's recap line (commit 0d10a0ff).
+      - Every step left its Incus instance behind, some still running: "exited" went out
+        before the delete, and the run's end cut the delete short (commit 5bc1c239).
+      - A host workflow's step ended on 32 of the 51 controls runs note (ZAP's exposed proxy
+        port, account keys, withheld passwords, containers, stacks, previews...): the strict
+        event took 19 and required a grant (commit 124d9fa6).
+      - A jail with its own network (DuckDB's UI) was refused on both machine kinds: neither
+        had nftables (commit 74f7954a; the image's pin changes, so machines rebuild it when
+        set up again).
+      - Setting a machine up again made a second record under the same name, and steps naming
+        it were refused (commit 2eee8382).
+      Then, for real on the VM: a gitleaks step in an instance (finds the planted key, nothing
+      left behind, twice in a row); OWASP ZAP's proxy through the tunnel (example.com and
+      ZAP's own API UI browsed through 127.0.0.1:8080 here; stopped at its time limit, its
+      instances deleted); DuckDB's UI as a live preview (its page served here through the
+      preview bridge from the jail in the instance).
+      Not settled: twice an `incus create` through Haskap's client hung for 120 s, both times
+      right after an instance was deleted mid-run; later creates took 4 s. Not reproduced
+      since the fixes above; watch for "Incus did not answer in 120 s (create)".
+- [ ] **Rented machines from third-party providers** (M). Needs: the owner rents one (Hetzner,
+      DigitalOcean, AWS, GCP, Azure, OVH or Lambda) and gives SSH. Then a guide per provider
+      kind (its image, its SSH user, its user-data field).
+- [ ] **GPU machines** (M): code done offline (NVIDIA container toolkit, `nvidia.runtime`).
+      Needs: a rented NVIDIA machine.
+- [ ] **Container-style GPU rentals** (L): RunPod, Vast.ai, Modal: refused, with reasons. Left:
+      a sandbox that works inside such a container, if one can (never by loosening it), and
+      the refusal seen on a real pod. Needs: a pod for the last part.
+- [ ] **A hosted Copilot CLI session's home and plugins on a machine** (S): its hooks,
+      repository settings and plugins are named, not given, on a machine. Needs the session
+      service to write a folder the step's container sees read-only, inside the machine.
+- [ ] **A local VM on a Linux PC** (M): the Mac has its own Linux VM; a Linux PC has none. The
+      real-VM tests already boot a pinned Debian 13 under KVM; make that a machine kind.
+
+- [x] **The real-VM tests** (`HASKAP_REAL_VM=1 tests/machines/test_real_vm.py`), run 2026-12-02:
+      10 passed, 2 skipped (the pinned Podman/Docker CLI and Gas City/OpenCode were not
+      installed yet). Two cases were stale: they expected PostgreSQL's MD5 and MySQL 8.4's
+      caching_sha2 full authentication to log in over a self-signed certificate, which Haskap
+      has refused since 2026-11-28; brought up to date (commit 6b3d6c60).
+- [ ] **Passwords over TLS that cannot be checked** (S), the owner's decision: since 2a98308a
+      and 55085642 (2026-11-28) Haskap gives a database password as MD5, in clear, or by MySQL
+      8's full authentication only over TLS checked for the server's name. Without Haskap,
+      `psql` and `mysql` (sslmode/ssl-mode prefer) log in to a server with a self-signed
+      certificate; under Haskap they are refused, with the reason. A deliberate trade of the
+      "works as without Haskap" promise for not handing a password to whoever answers; decide
+      whether to keep it, or offer a per-account "trust this server's certificate" setting
+      (pinning its fingerprint) so self-signed servers work again.
+
+## 5. Hardware this computer does not have (TO-DO.md section 3)
+
+Each needs the hardware; the owner chose to leave these open for now (2026-12-02).
+
+- [ ] NVIDIA GPU: godogen's local generators (TRELLIS.2, Kimodo, qwen-image, qwen-tts); DiffDock's
+      ESMFold; Paper2Video and its Hallo2 talking head (48 GB GPU); Kokoro TTS, Docling and AIDE
+      on CUDA.
+- [ ] arm64 Linux: VideoLingo, Penpot and Strix installs and runs; MLT's arm64 image; the Android
+      SDK through the pinned qemu-x86_64.
+
+## 6. Live checks on the owner's accounts (TO-DO.md section 4)
+
+- [~] **Claude Code on a remote machine on the Claude plan** (S): the owner allowed using the
+      plan (2026-12-02); run on the local Debian VM as the machine. The pinned Claude Code
+      2.1.332 is installed; Haskap's Claude connection is not signed in yet. Needs: the owner
+      runs the sign-in once in a terminal (an interactive browser sign-in; copying this
+      computer's own `~/.claude` sign-in would share one rotating refresh token between two
+      clients):
+      `CLAUDE_CONFIG_DIR=haskap-data/state/claude-code/config
+      haskap-data/toolchains/claude-code-2.1.332-linux-x64/package/claude auth login --claudeai`
+      (Settings, Models, Sign in with Claude shows the same command).
+- [ ] **Codex Security Cloud** (M). Needs: a ChatGPT sign-in, and the owner's go-ahead.
+- [ ] **Stable Audio 3 in godogen** (M). Needs: a Hugging Face token with the model's gate
+      accepted.
+- [ ] **Unity and Unreal** (S): a serial activation and a project build. Needs: the owner's
+      Unity serial or Epic account.
+
+## 7. macOS (TO-DO.md section 5)
+
+- [ ] Native macOS for every entry that can run natively, the Mac's Linux VM for the rest,
+      tested on a real Mac (L).
+- [ ] The Mac's Linux VM with the Claude plan and previews: built and tested with stand-ins; a
+      real run on a Mac.
+- [ ] Per entry on macOS (each needs a Mac): rea's `npm ci`/compile and a run; gpt-researcher
+      (three source-only packages, needs a build sandbox or wheels); zaproxy natively (Java on
+      a pinned JRE); pandoc's TinyTeX on a Mac and its other languages' hyphenation; Vale's Typst
+      files (typst2vast has no release build); lychee's mail checks through the VM; Hermes
+      Agent's webhooks (a parent that listens and hands the socket over); Codex Security's
+      Sonar import on Intel (no upstream build); Codex's Mac app.
+
+## 8. Windows (L), after Linux and macOS
+
+- [ ] Native Windows support (a sandbox for Windows, or WSL 2), Haskap's controls there, every
+      entry's Windows parts; goose's data folder; syft's `attest` (cosign for windows-amd64, a
+      launcher without /bin/sh).
+- [ ] The Windows desktop CI jobs (failing after 3 to 4 minutes; not looked at yet).
