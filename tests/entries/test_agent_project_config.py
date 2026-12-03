@@ -607,6 +607,17 @@ def test_a_swapped_file_is_bound_over_by_haskaps_copy(tmp_path):
         broker._covers([], [scratch / "copy"], [], rw, [(copy, ws / "link.json")])
     with pytest.raises(broker.Refused, match="hidden folder"):
         broker._covers([ws / ".github"], [scratch / "copy"], [], rw, [(copy, dest)])
+    # A file swapped inside a sealed folder: the folder stays read-only, none in it bound
+    # again writable (Copilot CLI's unpacked package, its extension bootstrap swapped).
+    pkg = scratch / "cache" / "pkg"
+    (pkg / "preloads").mkdir(parents=True)
+    (pkg / "preloads" / "boot.mjs").write_text("// upstream")
+    mounts, _make = broker._covers([], [scratch / "copy", pkg], [], rw,
+                                   [(copy, pkg / "preloads" / "boot.mjs")])
+    assert ("--ro-bind", str(pkg), str(pkg)) in mounts
+    assert not any(m[0] == "--bind" and Path(m[2]) in (pkg, pkg / "preloads") for m in mounts)
+    assert mounts.index(("--ro-bind", str(pkg), str(pkg))) < mounts.index(
+        ("--ro-bind", str(copy), str(pkg / "preloads" / "boot.mjs")))
 
 
 def test_copilots_project_language_servers_are_given_through_the_checked_server(tmp_path):

@@ -144,7 +144,9 @@ def _real(raw: str) -> Path:
 #   ``swapped`` files ((Haskap's copy, the file it is seen as): a project's file Haskap gives
 #   rewritten, LaunchPlan.swapped) has the copy bound read-only over the file, both regular
 #   files reached through no link, the copy inside one of its sealed paths, the folders on the
-#   way to the file bound again as for a cover, so neither can be moved aside.
+#   way to the file bound again as for a cover, so neither can be moved aside; inside a sealed
+#   folder (already read-only, where nothing can be moved) none is bound again, so it stays
+#   read-only (GitHub Copilot CLI's unpacked package, its extension bootstrap swapped).
 # Errors: Refused for a folder outside its binds, not absolute or normal, or reached
 #   through a link or a file; or a sealed folder that is not there; or a swapped file or copy
 #   that is not as above.
@@ -199,6 +201,9 @@ def _covers(hidden: list[Path], sealed: list[Path], ro_named, rw_named,
                         or (last and kind == "swapped" and not file_ok):
                     raise Refused(f"{inside} is a link or not a folder, so Haskap cannot keep "
                                   f"{named} as it must be")
+            if kind == "swapped" and inside in done and inside not in hid:
+                # (A sealed folder: read-only already, nothing in it bound again writable.)
+                writable = False
             if not last and writable and inside not in rebound:
                 rebound.add(inside)
                 out.append(("--bind", str(host), str(inside)))

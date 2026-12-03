@@ -473,7 +473,8 @@ the first two for orchestrators). Upstreams support many more.
       `env` is not applied, even in a folder it trusts), Haskap's sets none, and Haskap gives a
       repository's settings only by name (not `env`: named as not given); its extensions
       setting is now extensions.enabled (Haskap's settings set it false beside the legacy mode,
-      an extension in its user folder not started with either, the file read-only); a
+      an extension in its user folder not started with either, the file read-only; since
+      given, checked: below); a
       --plugin-dir plugin's hooks run in a folder it does not trust (1.0.119; they did in
       1.0.112 too), which in Haskap are only the copies it rewrote (checked shell and server);
       a workspace's .mcp.json and .github/mcp.json are read as JSONC (1.0.115) and still only
@@ -483,6 +484,40 @@ the first two for orchestrators). Upstreams support many more.
       JSON, read at that path alone, with no option, setting or variable to point it elsewhere
       or turn it off (`copilot help lsp`, its settings catalog), so the hosted session's lsp
       item above stands.
+      2026-12-02: its extensions, which Haskap had turned off (extensions.enabled false), are
+      given in its standalone run, each file of their code checked by Haskap as it loads
+      (adapters/copilot_cli_adapter/extensions.py, shim/). Checked against the pinned 1.0.119
+      offline: it runs each extension in a process of its own, itself started again from its
+      native runtime as `copilot <package>/preloads/extension_bootstrap.mjs` (its index.js
+      imports that file of its own package, which imports the extension with its bundled SDK
+      resolved); it reads no NODE_OPTIONS (a single-executable build), so no preload can be
+      given; it leaves its provider's variables (the grant's) out of an extension's
+      environment, but an extension's joinSession({requestedEnvironmentVariables}) is approved
+      by --allow-all in a -p run and was given the grant's value, and its rule
+      `--deny-tool=extension-env-access` denies that (the extension then does not load, as on a
+      person's No); its session.provider.getEndpoint is off unless
+      COPILOT_ALLOW_GET_PROVIDER_ENDPOINT is set, and it refuses an extension's update of the
+      environment-configured provider. Haskap unpacks its package (its copilot.tgz asset) in
+      the run's cache folder itself, read-only (sealed; the broker no longer binds a sealed
+      folder writable again for a file swapped inside it), and reads a stub of Haskap's in its
+      bootstrap's place: the process restarts itself in a Landlock domain of its own
+      (process.execve through injail/tool_shell.py, the same pid, so its parent check holds),
+      Node's module hooks then check every file it loads from outside the pinned package (the
+      extension's, every import and require, every worker thread's), the bytes checked the
+      bytes run, and Copilot CLI's own bootstrap runs unchanged. Its gates as upstream's -p run
+      has them: experimental (a task line `copilot: --experimental`, kept in Haskap's settings
+      as its flag would save it), a project's only with GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true
+      (a task line of that text; no folder trust needed, as upstream's -p run needs none), each
+      launch approved by --allow-all as upstream's is. Tested jailed against a stand-in model: a
+      project extension's tool runs, its .mjs, .cjs and worker files checked, one refused not
+      loaded and named in the outcome, one asking for the grant denied, its process unable to
+      read the CLI's environment and the grant probe finding nothing. Still not given (S/M):
+      extensions in an orchestrator's sessions and Gas City's terminal (off there: no check is
+      set up in an orchestrator's jail, and its interactive approvals and trust are not
+      mapped); code an extension builds from a string (eval, new Function, vm) is not checked,
+      as for pi's and Roo Code's; the person's own ~/.copilot/extensions are not read (nothing
+      of the person's Copilot folder is), and a repository settings file's `extensions` or
+      `experimental` is named as not given.
 - [~] pi: upstream's headless run ignores a project's resources without a saved trust decision
       ("ask" as "never"), and Haskap's matches; a task line `pi: --approve` (its own flag) gives
       its skills (.pi/skills, .agents/skills) by --skill, its prompt templates by

@@ -82,20 +82,34 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       configuration path or can turn the project's `.github/lsp.json` off (docs: add-lsp-servers, lsp-servers). Language
       servers given in a plugin by `--plugin-dir` are read (1.0.115's `copilot help lsp`), but
       the project file wins a name clash. Revisit on each Copilot CLI release.
-- [ ] **Copilot CLI extensions are off** (M), an upstream feature Haskap withholds: its
-      extensions (in-process code a repository, a plugin or the user adds: .github/extensions)
-      are turned off by Haskap's settings (`extensions.enabled` false, the legacy `mode`
-      "disabled"), because nothing checks that code. Not yet listed in docs/entries.md or
-      audit.md. Way to give them: check each extension file as it loads, as Haskap already
-      does for pi's extensions and Roo Code's custom tools (a preload in its Node process,
-      the bytes checked being the bytes run), then turn them on.
+- [~] **Copilot CLI extensions are off** (M): given in its standalone run 2026-12-02, each file of their code checked by Haskap as it loads: a stub of Haskap's
+      read in the place of its package's preloads/extension_bootstrap.mjs (it reads no
+      NODE_OPTIONS), which restarts the extension's process in a Landlock domain of its own,
+      checks every file it loads (import, require, worker threads; the bytes checked the bytes
+      run) and runs Copilot CLI's own bootstrap unchanged; its package unpacked by Haskap in
+      the run's cache, read-only. Its gates as upstream's -p run: task lines
+      `copilot: --experimental` and, for a project's, `copilot:
+      GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`; launches approved by --allow-all as
+      upstream's; an extension's request for the grant's variable denied by
+      `--deny-tool=extension-env-access` (upstream's --allow-all otherwise grants it). Listed
+      in docs/entries.md and audit.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
+      Left: extensions in an orchestrator's sessions and Gas City's terminal (still off there:
+      the same stub, package and Landlock restart would have to be set up in the orchestrator's
+      jail, and interactive launch approvals and trust mapped) (M); code an extension builds
+      from a string (eval, new Function, vm) unchecked, as for pi and Roo Code (S); an
+      extension that asks for any sensitive variable (requestedEnvironmentVariables) is not
+      loaded at all, where upstream's --allow-all would load it and hand the value over (the
+      deny rule ignores its argument, so it cannot be narrowed to the grant's variable) (S);
+      the person's own ~/.copilot/extensions are not read, as nothing of their Copilot folder
+      is (S).
 - [ ] **Copilot CLI plugin copies read-only** (S), kept on purpose: upstream still re-reads
       plugins during a session (`/lsp reload`; reload on trust, `/cd`, `/restart`, resume, and
       since 1.0.69 without a restart), with no load-once option. Revisit when one exists.
 - [x] **Copilot CLI pin 1.0.112 to 1.0.119** (S): done 2026-12-02 (commit 6ae4ad2e). Checked on
       the pinned binary, offline: a repository's `env` is applied from user settings only and
       Haskap never gives it; workspace MCP files read as JSONC as upstream does; a hooks file's
-      hooks get its folder as COPILOT_HOOK_DIR; extensions off by `extensions.enabled`;
+      hooks get its folder as COPILOT_HOOK_DIR; extensions off by `extensions.enabled` (since
+      given, checked: above);
       `--plugin-dir` hooks in an untrusted folder only ever Haskap's own checked copies.
       Left small: inline repository-settings hooks see Haskap's hooks folder as
       COPILOT_HOOK_DIR (upstream leaves it unset for them); a plugin's own `.mcp.json` is still
