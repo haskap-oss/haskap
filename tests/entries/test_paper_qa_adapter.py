@@ -1098,10 +1098,16 @@ def test_its_metadata_lookups_send_the_persons_semantic_scholar_key(tmp_path, mo
         "open(os.path.join(sys.argv[1], 'report.md'), 'w').write('# probe\\n\\n## References\\n')\n")
     plans = []
 
+    written = []
+
     class Probe:
         def prepare(self, ctx):
             plan = r.prepare(ctx)
             plans.append(plan)
+            # The run's key file, as the shim will find it (it deletes it once read).
+            if "HASKAP_PQA_ACCOUNTS" in plan.env:
+                keys = Path(plan.env["HASKAP_PQA_ACCOUNTS"])
+                written.append((json.loads(keys.read_text()), keys.stat().st_mode & 0o777))
             out = plan.argv[plan.argv.index("--out") + 1]
             return replace(plan, argv=(plan.argv[0], "-c", probe, out,
                                        "online" if online else "offline"))
@@ -1112,9 +1118,9 @@ def test_its_metadata_lookups_send_the_persons_semantic_scholar_key(tmp_path, mo
     (tmp_path / "ws").mkdir()
     outcome, _ = scenario(tmp_path, head="details: on\n", runner=Probe())
     plan = plans[0]
-    keys = Path(plan.env["HASKAP_PQA_ACCOUNTS"])
-    assert json.loads(keys.read_text()) == {"SEMANTIC_SCHOLAR_API_KEY": "s2-not-a-key"}
-    assert keys.stat().st_mode & 0o777 == 0o600
+    assert written == [({"SEMANTIC_SCHOLAR_API_KEY": "s2-not-a-key"}, 0o600)]
+    # Gone once the shim has read it, before any of PaperQA's own code ran.
+    assert not Path(plan.env["HASKAP_PQA_ACCOUNTS"]).exists()
     assert "s2-not-a-key" not in json.dumps([plan.env, plan.argv])
     got = json.loads((tmp_path / "out" / "answer.json").read_text())
     assert got["headers"] == {"x-api-key": "s2-not-a-key"}, (outcome, got)

@@ -58,12 +58,14 @@ def test_its_manifest_and_pins():
             "eng", "osd", "deu", "fra", "spa", "ita", "por", "nld", "pol", "rus", "ukr", "tur",
             "jpn", "chi_sim", "chi_tra", "kor", "ara", "hin")}
     assert support.refusal(m, "api_key") == "" and m.compute.machine is True
-    # Its helper programs: Ubuntu 26.04's own packages, from its archive, into tools/.
+    # Its helper programs: Ubuntu 26.04's own packages, into tools/, at permanent addresses
+    # (Launchpad's librarian or the snapshot service: the archive drops superseded versions).
     tools = {Path(d.url).name.split("_")[0]: d for d in m.install.extra["linux-x64"]
              if d.to == "tools"}
     assert {"unpaper", "jbig2", "pngquant", "ghostscript", "libgs10", "libgs10-common",
             "fonts-urw-base35"} <= set(tools)
-    assert all(d.url.startswith("https://archive.ubuntu.com/ubuntu/pool/")
+    hosts = ("https://launchpadlibrarian.net/", "https://snapshot.ubuntu.com/ubuntu/")
+    assert all(d.url.startswith(hosts) and len(d.sha256) == 64
                and d.unpack == "deb" and d.size and d.only for d in tools.values())
     assert "10.06.0~dfsg-3ubuntu1.2" in tools["ghostscript"].url
     # No Resource/CMap: Ubuntu's is a link out of the package, to /var/lib/ghostscript.
