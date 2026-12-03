@@ -14,6 +14,7 @@ toolchains folder with Node and the writing tools' Mermaid installed (HASKAP_MER
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import os
 import select
@@ -150,6 +151,9 @@ def drive(policy, exe, root, url, expression=None, args=(), timeout=40, screensh
     os.close(w_out)
     tmp = root / "tmp"
     tmp.mkdir(exist_ok=True)
+    # Chrome's own words, shown when it ends before it answers.
+    log = root / "chrome-stderr.log"
+    err = open(log, "wb")  # noqa: SIM115 - closed with the run below
     proc = subprocess.Popen(
         ["/bin/sh", "-c", 'exec "$0" "$@" 3<&40 4>&41 40<&- 41>&-', macos_seatbelt.SANDBOX_EXEC,
          "-p", policy, str(exe), "--headless", "--no-sandbox", "--remote-debugging-pipe",
@@ -157,7 +161,7 @@ def drive(policy, exe, root, url, expression=None, args=(), timeout=40, screensh
          "--password-store=basic", *args, "about:blank"],
         env={"HOME": str(root), "TMPDIR": str(tmp), "MAC_CHROMIUM_TMPDIR": str(tmp),
              "PATH": "/usr/bin:/bin"},
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err,
         pass_fds=(40, 41))
     os.close(40)
     os.close(41)
@@ -187,7 +191,10 @@ def drive(policy, exe, root, url, expression=None, args=(), timeout=40, screensh
                 continue
             chunk = os.read(r_out, 1 << 20)
             if not chunk:
-                raise RuntimeError(f"Chrome ended (exit {proc.poll()})")
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    proc.wait(timeout=5)
+                tail = log.read_bytes()[-3000:].decode(errors="replace")
+                raise RuntimeError(f"Chrome ended (exit {proc.poll()}); its stderr ends:\n{tail}")
             buf += chunk
         raise RuntimeError("Chrome did not answer")
 
@@ -221,6 +228,7 @@ def drive(policy, exe, root, url, expression=None, args=(), timeout=40, screensh
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+        err.close()
 
 
 PAGE = ("<html><body style='font:20px Helvetica'><h1 id=x>static</h1><p>Ünïcödé 中文</p>"

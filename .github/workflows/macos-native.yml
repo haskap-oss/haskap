@@ -115,6 +115,14 @@ jobs:
         run: python3 -m pytest -q tests/entries -k "macos or darwin or jail or broker or support or needs"
       - name: Native runtime tests
         run: python3 -m unittest discover -s tests/native_runtime -q
+      # When a step fails: what the Seatbelt sandbox denied in the last half hour, so a grant a
+      # policy lacks (on one architecture only, say) shows by name.
+      - name: Sandbox denials (on failure)
+        if: failure()
+        run: |
+          log show --last 30m --style compact --predicate 'sender == "Sandbox"' 2>/dev/null \
+            | grep -i "deny" | sed -E 's/^[^ ]+ [^ ]+ //; s/\([0-9:]+\)/(N)/g; s/\[[0-9:]+\]/[N]/g' \
+            | sort | uniq -c | sort -rn | head -80 || true
       # launcher.py --doctor inserts the checkout into sys.path itself, so it runs
       # from this checkout. It is read-only: it reports READY or NOT READY and
       # exits 0 when the report ran (2 only when the probes could not run).
