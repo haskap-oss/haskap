@@ -1859,8 +1859,12 @@ def test_an_entrys_own_account_key_is_put_in_its_requests_here(tmp_path, monkeyp
     # Its .env there held the placeholder in the key's place, and the other key not at all.
     (dotenv,) = [v for p, v in said["files"].items() if p.endswith("/.svc/.env")]
     assert f"ROWAN_API_KEY={said['key']}\n" in dotenv and "DEFINITE_API_KEY=\n" in dotenv
-    # What came back here is what was there: the placeholder, never put back as the key.
-    assert (w["run"] / "scratch" / ".svc" / ".env").read_text() == dotenv
+    # The machine did not change it, so its copy is not brought back over the one here, which
+    # keeps the keys the adapter wrote (test_a_scrubbed_place_does_not_rewrite_the_persons_files
+    # _on_return): the keys never went there, and the placeholder never came back over them.
+    here = (w["run"] / "scratch" / ".svc" / ".env").read_text()
+    assert f"ROWAN_API_KEY={KEY}\n" in here and f"DEFINITE_API_KEY={OTHER_KEY}\n" in here
+    assert said["key"] not in here and KEY not in dotenv and OTHER_KEY not in dotenv
 
 
 # The host's runner for the pack: its program's environment as the broker gives it (the pack's

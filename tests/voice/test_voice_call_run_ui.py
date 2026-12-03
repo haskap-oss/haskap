@@ -308,7 +308,7 @@ def test_a_call_with_a_run_on_the_stage(auth, world, tmp_path):
         _watch(world["c"], "failed", 3, failed=[{"name": "tests", "url": "https://github.com/o/r/runs/7",
                                                  "summary": "2 tests failed"}])
         _until(page, "!!document.querySelector('[data-part=vc-pr][data-stage=failed] [data-part=rc-fix]')", 20000)
-        page.js("window.__opened = []; window.open = (u) => { window.__opened.push(u); return null; }; return 1")
+        page.js("window.__opened = []; window.nativeOpen = (u) => { window.__opened.push(u); return null; }; return 1")
         page.click("[data-part=vc-pr] [data-part=rc-show-me]")
         assert page.js("return window.__opened") == ["https://github.com/o/r/runs/7"]
         assert not page.js("return document.querySelector('.vcall').hidden")

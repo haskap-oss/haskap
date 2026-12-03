@@ -136,8 +136,11 @@ def test_the_setup_routes_serve_the_licence_before_it_is_installed(monkeypatch):
     assert entries_routes._licence_accept_of(e) == {
         "title": "Android Software Development Kit License Agreement", "accepted": False,
         "name": "Android SDK"}
-    # Another entry that asks none still has no Setup before it is installed.
-    assert r.get(h, "/api/entries/codeql/setup", {}) and h.out[0] == 404
+    # Another entry that asks none has its Setup before it is installed too (every entry's is
+    # read, installed or not), but no licence of it can be accepted there.
+    assert r.get(h, "/api/entries/codeql/setup", {}) and h.out[0] == 200
+    assert r.post(h, "/api/entries/codeql/licence/accept", {"sha256": "0" * 64})
+    assert h.out[0] == 404
     assert r.post(h, "/api/entries/android-sdk/licence/accept", {"sha256": "0" * 64})
     assert h.out[0] == 400 and "not the licence text" in h.out[1]["error"]
     assert r.post(h, "/api/entries/android-skills/licence/accept", {"sha256": lic["sha256"]})
