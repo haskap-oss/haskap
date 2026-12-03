@@ -135,10 +135,22 @@ def inherited_listener_rules(port):
 # answers "denied" for a path that does not exist (measured on macOS 27), so both are real,
 # empty files of this user's own (MARK_DIR, 0700, made by new_mark), named by their resolved
 # path; each grant opens one empty file and nothing else.
+# The home is the account's from the password database. Inside a jail that database cannot be
+# asked (the outer and tool policies do not grant com.apple.system.opendirectoryd.libinfo, and
+# a Mac's own accounts are only in Open Directory: getpwuid raises KeyError, "uid not found:
+# 501"; measured on GitHub's macos-latest runner, 2026-12-02), so this module, which
+# a jailed program imports (confine.command, run through macos_exec's bridge), then takes
+# $HOME, and "/var/empty" without one (new_mark then fails with OSError, never a relative path).
+# Processes outside a jail, which make and look for the marks, always get the database's.
 def _mark_dir():
     import pwd
 
-    home = pwd.getpwuid(os.getuid()).pw_dir
+    try:
+        home = pwd.getpwuid(os.getuid()).pw_dir
+    except KeyError:
+        home = os.environ.get("HOME") or ""
+        if not os.path.isabs(home):
+            home = "/var/empty"
     return os.path.realpath(os.path.join(home, "Library", "Caches", "org.haskap.jail-marks"))
 
 

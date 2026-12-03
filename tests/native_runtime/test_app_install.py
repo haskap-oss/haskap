@@ -34,6 +34,8 @@ from harness.subscription import native_claude, native_codex
 MAC = sys.platform == "darwin"
 FAKE_CLAUDE = b"#!/bin/sh\necho '" + native_claude.SUPPORTED_VERSION.encode() + b" (Claude Code)'\n"
 FAKE_CODEX = b"#!/bin/sh\necho codex\n"
+# What stands in for each of Codex's pinned companions (native_codex.COMPANIONS).
+FAKE_COMPANION = b"#!/bin/sh\necho code-mode-host\n"
 
 
 class _Response(io.BytesIO):
@@ -139,7 +141,12 @@ class NativeClaudeInstall(_Env):
         self.assertFalse(native_claude.app_binary().exists())
 
 
-def _codex_tarball(member=FAKE_CODEX, *, name=None, symlink=False):
+# Returns: A package laid out as the real darwin-arm64 one is (checked 2026-12-02 against
+#   codex-0.160.1-darwin-arm64.tgz, PACKAGE_INTEGRITY): the codex, each COMPANIONS program
+#   beside it (``companion`` bytes; left out with companions=False) and one file installed
+#   from nothing (codex-path/rg).
+def _codex_tarball(member=FAKE_CODEX, *, name=None, symlink=False, companions=True,
+                   companion=FAKE_COMPANION):
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w:gz") as tar:
         info = tarfile.TarInfo(name or native_codex.PACKAGE_MEMBER)
@@ -149,6 +156,10 @@ def _codex_tarball(member=FAKE_CODEX, *, name=None, symlink=False):
         else:
             info.size, info.mode = len(member), 0o755
             tar.addfile(info, io.BytesIO(member))
+        for member_name, _sha in native_codex.COMPANIONS.values() if companions else ():
+            host = tarfile.TarInfo(member_name)
+            host.size, host.mode = len(companion), 0o755
+            tar.addfile(host, io.BytesIO(companion))
         extra = tarfile.TarInfo("package/vendor/aarch64-apple-darwin/codex-path/rg")
         extra.size = 3
         tar.addfile(extra, io.BytesIO(b"rg\n"))
@@ -162,6 +173,9 @@ class NativeCodexInstall(_Env):
         integrity = "sha512-" + base64.b64encode(hashlib.sha512(integrity_of or tarball).digest()).decode()
         with patch.object(native_codex, "PACKAGE_INTEGRITY", integrity), \
                 patch.object(native_codex, "BINARY_SHA256", hashlib.sha256(member).hexdigest()), \
+                patch.dict(native_codex.COMPANIONS, {
+                    n: (m, hashlib.sha256(FAKE_COMPANION).hexdigest())
+                    for n, (m, _sha) in native_codex.COMPANIONS.items()}), \
                 patch.object(native_codex.platform, "machine", lambda: machine), \
                 patch("urllib.request.urlopen", _urlopen({native_codex.PACKAGE_URL: tarball}, seen)):
             try:
@@ -175,7 +189,10 @@ class NativeCodexInstall(_Env):
         self.assertEqual(seen, [native_codex.PACKAGE_URL])
         self.assertIn("installed at", line)
         self.assertEqual(dest.read_bytes(), FAKE_CODEX)
-        self.assertEqual(sorted(p.name for p in dest.parent.iterdir()), ["codex"])
+        self.assertEqual(sorted(p.name for p in dest.parent.iterdir()),
+                         sorted(["codex", *native_codex.COMPANIONS]))
+        for name in native_codex.COMPANIONS:
+            self.assertEqual((dest.parent / name).read_bytes(), FAKE_COMPANION)
         self.assertEqual(Path(self.found_after["binary"]), dest.resolve())
 
     def test_package_integrity_member_digest_and_kind_are_enforced(self):
@@ -185,6 +202,8 @@ class NativeCodexInstall(_Env):
             {"tarball": _codex_tarball(b"#!/bin/sh\necho other\n")},            # executable digest differs
             {"tarball": _codex_tarball(name="package/other")},                  # member missing
             {"tarball": _codex_tarball(symlink=True)},                          # member not a regular file
+            {"tarball": _codex_tarball(companions=False)},                      # companion missing
+            {"tarball": _codex_tarball(companion=b"#!/bin/sh\necho other\n")},  # companion digest differs
         ]
         for case in cases:
             with self.subTest(case=list(case)), \

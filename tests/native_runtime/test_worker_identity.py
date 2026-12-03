@@ -580,8 +580,10 @@ class ReadinessLogic(unittest.TestCase):
         from harness.runtime import confine_check
 
         with tempfile.TemporaryDirectory() as tmp:
-            binds = SimpleNamespace(views=[], read_only=[], writable=[Path(tmp)], hidden=[],
-                                    masked=[])
+            # Resolved, as run_supervised resolves cwd: a Mac's temporary folder is under
+            # /var, a link to /private/var.
+            binds = SimpleNamespace(views=[], read_only=[], writable=[Path(tmp).resolve()],
+                                    hidden=[], masked=[])
             # Keep the macOS-only short-path allocation inside this fixture
             # on other hosts; readiness and refusal logic remain real.
             with patch.object(macos_sandbox, "tempfile", SimpleNamespace(

@@ -142,3 +142,30 @@ class MarkSweepTests(unittest.TestCase):
                     os.kill(child, signal.SIGKILL)
                 except OSError:
                     pass
+
+
+# Inside a jail getpwuid has no Open Directory to ask (KeyError "uid not found: 501"); the
+# modules a jailed program imports still load, both naming the same marks from $HOME.
+class MarkDirWithoutThePasswordDatabase(unittest.TestCase):
+    def test_both_modules_fall_back_to_home_and_never_to_a_relative_path(self):
+        import pwd
+        from unittest.mock import patch
+
+        from harness.runtime import macos_process, macos_seatbelt
+
+        def missing(uid):
+            raise KeyError(f"getpwuid(): uid not found: {uid}")
+
+        with tempfile.TemporaryDirectory() as home:
+            with patch.object(pwd, "getpwuid", missing), patch.dict(os.environ, {"HOME": home}):
+                found = {macos_seatbelt._mark_dir(), macos_process._mark_dir()}
+            self.assertEqual(found, {os.path.realpath(
+                os.path.join(home, "Library", "Caches", "org.haskap.jail-marks"))})
+        for value in (None, "", "relative"):
+            env = {k: v for k, v in os.environ.items() if k != "HOME"}
+            if value is not None:
+                env["HOME"] = value
+            with patch.object(pwd, "getpwuid", missing), patch.dict(os.environ, env, clear=True):
+                found = {macos_seatbelt._mark_dir(), macos_process._mark_dir()}
+            self.assertEqual(found, {os.path.realpath(
+                "/var/empty/Library/Caches/org.haskap.jail-marks")})
