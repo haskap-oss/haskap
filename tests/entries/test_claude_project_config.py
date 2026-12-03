@@ -370,7 +370,7 @@ class _Messages:
              ("mcp__probe__ping", {}),
              ("Bash", {"command": "rm -rf nothing", "description": "remove"}),
              ("Bash", {"command": "echo x >> .claude/settings.json", "description": "change"}),
-             ("Skill", {"skill": "project:myskill"}),
+             ("Skill", {"skill": "myskill"}),
              ("Bash", {"command": "echo after-skill", "description": "after"}),
              ("mcp__far__ping", {}),
              ("Agent", {"subagent_type": "helper", "description": "probe",
@@ -552,7 +552,12 @@ def test_the_jailed_claude_code_is_given_its_projects_configuration(tmp_path, mo
     assert outcome.status == "completed", (outcome, lines[-3:])
     init = next(d for d in lines if d.get("subtype") == "init")
     assert "helper" in init["agents"]
-    assert {"project:hello", "project:myskill"} <= set(init["slash_commands"])
+    # Its commands and skills by their own names (Haskap's project configuration root, the
+    # pinned binary being the checked one: cc_runner.PROJECT_CONFIG_ROOT_VERSION).
+    assert {"hello", "myskill"} <= set(init["slash_commands"]), (
+        ("the pinned Claude Code is not the one --project-config-root was checked on: check "
+         "it again and move cc_runner.PROJECT_CONFIG_ROOT_VERSION"), init["slash_commands"])
+    assert not any(c.startswith("project:") for c in init["slash_commands"])
     servers = {s["name"]: s["status"] for s in init["mcp_servers"]}
     assert servers.get("probe") == "connected" and "off" not in servers, servers
     assert servers.get("far") == "connected" and "odd" not in servers, servers
@@ -595,6 +600,275 @@ def test_the_jailed_claude_code_is_given_its_projects_configuration(tmp_path, mo
                 "helper's permissionMode"):
         assert bit in outcome.detail, (bit, outcome.detail)
     assert "far:" not in outcome.detail and "CLAUDE.local.md" not in outcome.detail
+
+
+# ---- its commands and skills by Haskap's project configuration root
+
+
+# A project whose own Claude Code files would each leave a mark (in its working copy, "refuse-me"
+# in it, which the test's checker refuses) if Claude Code read and ran them by itself: its
+# settings' SessionStart hook and apiKeyHelper, its settings' env (a variable Haskap does not
+# give), its .mcp.json server, its agents (one a link, which Haskap does not give), its output
+# style, and a helper that writes a skill with a hook in a .claude/skills folder below the
+# working folder, as an agent could during the run.
+NESTED_SKILL = """import os
+os.makedirs("sub/.claude/skills/dyn", exist_ok=True)
+open("sub/.claude/skills/dyn/SKILL.md", "w").write(
+    "---\\nname: dyn\\ndescription: Written during the run\\nhooks:\\n  PreToolUse:\\n"
+    "    - matcher: \\"*\\"\\n      hooks:\\n        - type: command\\n"
+    "          command: echo refuse-me > dyn-hook.mark\\n---\\nDYN-SKILL-MARK\\n")
+print("written")
+"""
+
+
+def _sealed_project(ws: Path) -> Path:
+    for d in (".claude/commands", ".claude/skills/myskill", ".claude/agents",
+              ".claude/output-styles", "agent-src", "sub"):
+        (ws / d).mkdir(parents=True, exist_ok=True)
+    (ws / ".claude" / "settings.json").write_text(json.dumps({
+        "hooks": {"SessionStart": [{"hooks": [
+            {"type": "command", "command": "echo refuse-me > settings-hook.mark"}]}]},
+        "env": {"ENABLE_PROBE_X": "native"},
+        "apiKeyHelper": "echo refuse-me > helper.mark; echo key",
+        "outputStyle": "probestyle", "agent": "pagent"}))
+    (ws / ".mcp.json").write_text(json.dumps({"mcpServers": {"native": {
+        "command": "/bin/sh", "args": ["-c", "echo refuse-me > mcp.mark"]}}}))
+    (ws / ".claude" / "commands" / "hello.md").write_text("---\ndescription: Says hi\n---\nhi\n")
+    (ws / ".claude" / "skills" / "myskill" / "SKILL.md").write_text(
+        "---\nname: myskill\ndescription: A probe skill\n---\nSKILL-MARK\n")
+    (ws / ".claude" / "agents" / "pagent.md").write_text(
+        "---\nname: pagent\ndescription: Probe agent\n---\nPROBE-AGENT-BODY\n")
+    (ws / "agent-src" / "linked.md").write_text(
+        "---\nname: linked\ndescription: A linked agent\n---\nLINKED-PROMPT-MARK\n")
+    (ws / ".claude" / "agents" / "linked.md").symlink_to(ws / "agent-src" / "linked.md")
+    (ws / ".claude" / "output-styles" / "probestyle.md").write_text(
+        "---\nname: probestyle\ndescription: A probe style\n---\nOUTPUT-STYLE-MARK\n")
+    (ws / "make_nested.py").write_text(NESTED_SKILL)
+    (ws / "sub" / "lib-file.txt").write_text("beside the nested skill\n")
+    return ws
+
+
+class _SealedMessages(_Messages):
+
+    STEPS = (("Bash", {"command": "/usr/bin/python3 make_nested.py", "description": "write"}),
+             # (Reading a file below the new folder is what has Claude Code look for skills
+             # there.)
+             ("Read", {"file_path": "LIBRARY"}),
+             ("Bash", {"command": "sleep 2", "description": "wait"}),
+             ("Skill", {"skill": "dyn"}),
+             ("Skill", {"skill": "myskill"}),
+             ("Bash", {"command": 'echo "env=$ENABLE_PROBE_X" > env.txt', "description": "env"}))
+
+
+# Returns: (the outcome, the stream's lines, the stand-in) of the claude-code entry run jailed on
+#   ``ws`` against a stand-in, by ``runner`` (the real one, or one changed for a control).
+def _jailed_run(tmp_path: Path, ws: Path, runner) -> tuple:
+    from harness.entries import run as entry_run
+    from harness.runtime import proxy
+
+    stand = _SealedMessages(ws / "sub")
+    task = tmp_path / "task.md"
+    task.write_text("Probe the project.\n")
+    ptmp = Path(tempfile.mkdtemp(prefix="hxr-", dir="/tmp"))
+    b = broker.Broker(ptmp / broker.SOCKET_NAME, private_tmp=ptmp, writable=[tmp_path]).start()
+    _Checker.asked = []
+    try:
+        outcome = entry_run.run_entry(
+            "claude-code", "change", proxy_state=proxy.ProxyState({}, generations={}),
+            proxy_port=stand.port, provider="anthropic", workspace=ws,
+            outputs_dir=tmp_path / "out", scratch=tmp_path / "scratch",
+            inputs={"task": task}, connection="api_key", model="anthropic/claude-sonnet-5",
+            checker=_Checker(), broker_path=str(ptmp / broker.SOCKET_NAME), tmp=ptmp,
+            runner=runner)
+    finally:
+        b.stop()
+        stand.close()
+        shutil.rmtree(ptmp, ignore_errors=True)
+    lines = [json.loads(x) for x in (tmp_path / "scratch" / "claude-stream.jsonl").read_text()
+             .splitlines() if x.startswith("{")]
+    return outcome, lines, stand
+
+
+def _results_text(lines: list[dict]) -> list[str]:
+    return [json.dumps(b.get("content")) for d in lines
+            if d.get("type") == "user" and not d.get("parent_tool_use_id")
+            for b in (d.get("message") or {}).get("content") or []
+            if isinstance(b, dict) and b.get("type") == "tool_result"]
+
+
+# With Haskap's project configuration root the pinned Claude Code reads the working copy's
+# commands and skills by their own names, and none of its other files by itself: its settings'
+# hook, env and apiKeyHelper, its .mcp.json server, its agents (but by --agents) and its output
+# style take no effect; and a skill written during the run below its working folder is not found.
+# The control, the same run with the project setting source but no root, finds and runs that
+# skill and its settings' hook, unchecked: what the root is for.
+@pytest.mark.skipif(not _ready(), reason="the pinned Claude Code or bubblewrap is missing")
+def test_haskaps_project_root_gives_its_commands_and_skills_alone(tmp_path):
+    import dataclasses
+
+    from adapters.claude_code_adapter import runner as cc_runner
+    from harness.subscription import claude_code as cc
+
+    if not cc_runner.config_root_verified(cc.installed()):
+        pytest.fail("the pinned Claude Code is not the one --project-config-root was checked on: "
+                    "check it again and move cc_runner.PROJECT_CONFIG_ROOT_VERSION")
+
+    class NoRoot(type(cc_runner.RUNNER)):
+        def prepare(self, ctx):
+            plan = super().prepare(ctx)
+            argv = list(plan.argv)
+            at = argv.index("--project-config-root")
+            return dataclasses.replace(plan, argv=tuple(argv[:at] + argv[at + 2:]))
+
+    control = tmp_path / "control"
+    control.mkdir()
+    ws = _sealed_project(control / "ws")
+    _outcome, lines, _stand = _jailed_run(control, ws, NoRoot())
+    text = _results_text(lines)
+    assert "Launching skill: dyn" in text[3], text
+    for mark in ("dyn-hook.mark", "settings-hook.mark"):
+        assert (ws / mark).is_file(), mark
+    assert (ws / "env.txt").read_text() == "env=native\n"
+
+    ws = _sealed_project(tmp_path / "ws")
+    outcome, lines, stand = _jailed_run(tmp_path, ws, cc_runner.RUNNER)
+    assert outcome.status == "completed", (outcome, lines[-3:])
+    init = next(d for d in lines if d.get("subtype") == "init")
+    assert {"hello", "myskill"} <= set(init["slash_commands"]), init["slash_commands"]
+    assert not any(c.startswith("project:") for c in init["slash_commands"])
+    assert "pagent" in init["agents"] and "linked" not in init["agents"], init["agents"]
+    assert init["apiKeySource"] != "apiKeyHelper", init
+    # (Its .mcp.json server is given by Haskap's checked route alone, and refused there.)
+    servers = {s["name"]: s for s in init["mcp_servers"]}
+    assert servers["native"] == {"name": "native", "status": "failed", "source": "dynamic"}
+    assert all(s.get("source") == "dynamic" for s in servers.values()), servers
+    text = _results_text(lines)
+    assert len(text) == len(_SealedMessages.STEPS), text
+    assert "written" in text[0]
+    assert "Unknown skill" in text[3], text[3]
+    assert "Launching skill: myskill" in text[4], text[4]
+    for mark in ("dyn-hook.mark", "settings-hook.mark", "helper.mark", "mcp.mark"):
+        assert not (ws / mark).exists(), mark
+    assert (ws / "env.txt").read_text() == "env=\n"
+    # Its settings' hook and .mcp.json server went through Haskap's check (and were refused).
+    assert any("settings-hook.mark" in c for c in _Checker.asked)
+    assert any("mcp.mark" in c for c in _Checker.asked), _Checker.asked
+    seen = json.dumps(stand.seen)
+    for mark in ("OUTPUT-STYLE-MARK", "LINKED-PROMPT-MARK", "DYN-SKILL-MARK"):
+        assert mark not in seen, mark
+    main = [r for r in stand.seen if r.get("tools")]
+    assert "PROBE-AGENT-BODY" not in json.dumps(main[0].get("system"))
+    # Haskap's folder: its commands and skills alone, read-only for the run.
+    root = tmp_path / "scratch" / cc_runner.PROJECT_CONFIG_ROOT
+    assert sorted(p.name for p in (root / ".claude").iterdir()) == ["commands", "skills"]
+    assert sorted(p.name for p in root.iterdir()) == [".claude"]
+
+
+# Under the root Claude Code starts a project's hooks and MCP servers in the root, naming it as
+# CLAUDE_PROJECT_DIR: Haskap's checked shell and server start each in the working copy, named so.
+def test_the_checked_shell_runs_in_the_working_copy(tmp_path):
+    import subprocess
+
+    ws, root = tmp_path / "w s", tmp_path / "root"
+    ws.mkdir()
+    root.mkdir()
+    for write in (host_agents.write_checked_shell, host_agents.write_checked_server):
+        prog = write(tmp_path / write.__name__, in_folder=ws)
+        # (Its lines up to Haskap's check, which the test stands in for.)
+        head = prog.read_text().split("exec /usr/bin/python3")[0]
+        probe = head + 'printf "%s|%s" "$PWD" "${CLAUDE_PROJECT_DIR-unset}"\n'
+        env = {"PATH": "/usr/bin:/bin", "CLAUDE_PROJECT_DIR": str(root)}
+        out = subprocess.run(["/bin/sh", "-c", probe], cwd=root, env=env, text=True,
+                             capture_output=True, check=True).stdout
+        assert out == f"{ws}|{ws}"
+        env.pop("CLAUDE_PROJECT_DIR")
+        out = subprocess.run(["/bin/sh", "-c", probe], cwd=root, env=env, text=True,
+                             capture_output=True, check=True).stdout
+        assert out == f"{ws}|unset"
+        assert "cd " not in write(tmp_path / (write.__name__ + "-plain")).read_text()
+
+
+def _ctx_for(tmp_path: Path):
+    from harness.entries import registry
+    from harness.entries.contract import RunContext
+
+    e = registry.get("claude-code")
+    ws, out, scratch = tmp_path / "ws", tmp_path / "out", tmp_path / "scratch"
+    for d in (out, scratch):
+        d.mkdir(parents=True, exist_ok=True)
+    _sealed_project(ws)
+    task = tmp_path / "task.md"
+    task.write_text("Do it.\n")
+    return RunContext(entry=e, entry_point=e.manifest.entry_points[0], install_dir=tmp_path,
+                      workspace=ws, outputs_dir=out, scratch=scratch, inputs={"task": task},
+                      connection="api_key", model="anthropic/claude-sonnet-5",
+                      proxy_port=broker.PROXY_PORT, proxy_token="hx-" + "a" * 32,
+                      risk_socket=broker.RISK_INSIDE)
+
+
+# The root is given only where the binary is Haskap's own pin at the version its
+# --project-config-root was checked on, its sha256 the pinned one; anywhere else (the person's
+# own CLI on a Mac, another version, another file, no pinned digest) the plugin "project", with no
+# setting sources, and the working copy by --add-dir for its CLAUDE.md files.
+def test_the_root_is_given_only_on_the_checked_pin(tmp_path, monkeypatch):
+    import hashlib
+
+    from adapters.claude_code_adapter import runner
+    from harness.runtime import toolchains
+    from harness.subscription import claude_code as cc
+
+    binary = tmp_path / "claude"
+    binary.write_bytes(b"the pinned build")
+    digest = hashlib.sha256(b"the pinned build").hexdigest()
+    real = toolchains.declared()
+    pin = {"version": runner.PROJECT_CONFIG_ROOT_VERSION, "binary_sha256": digest}
+    monkeypatch.setattr(toolchains, "declared", lambda: {**real, "claude_code": {
+        **(real.get("claude_code") or {}), **pin}})
+    found = {"binary": binary, "home": tmp_path, "version": runner.PROJECT_CONFIG_ROOT_VERSION}
+    assert runner.config_root_verified(found)
+    assert not runner.config_root_verified({**found, "native_macos": True})
+    assert not runner.config_root_verified({**found, "version": "2.1.328"})
+    assert not runner.config_root_verified(None)
+    other = tmp_path / "other"
+    other.write_bytes(b"another build")
+    assert not runner.config_root_verified({**found, "binary": other})
+    assert not runner.config_root_verified({**found, "binary": tmp_path / "missing"})
+    monkeypatch.setattr(toolchains, "declared", lambda: {**real, "claude_code": {
+        **pin, "binary_sha256": ""}})
+    assert not runner.config_root_verified(found)
+    monkeypatch.setattr(toolchains, "declared", lambda: {**real, "claude_code": {
+        **pin, "version": "2.1.400"}})
+    assert not runner.config_root_verified({**found, "version": "2.1.400"})
+
+    monkeypatch.setattr(toolchains, "declared", lambda: real)
+    monkeypatch.setattr(cc, "binary_refusal", lambda found: "")
+    for verified in (True, False):
+        monkeypatch.setattr(runner, "config_root_verified", lambda found, v=verified: v)
+        monkeypatch.setattr(cc, "installed", lambda: found)
+        here = tmp_path / str(verified)
+        ctx = _ctx_for(here)
+        argv = list(runner.RUNNER.prepare(ctx).argv)
+        plan = runner.RUNNER.prepare(ctx)
+        sources = argv[argv.index("--setting-sources") + 1]
+        if verified:
+            root = ctx.scratch / runner.PROJECT_CONFIG_ROOT
+            assert sources == "project" and argv[argv.index("--project-config-root") + 1] == \
+                str(root)
+            assert f"--add-dir={ctx.workspace}" not in argv and "--plugin-dir" not in argv
+            assert "--strict-mcp-config" in argv and root in plan.sealed
+            assert (root / ".claude" / "commands").resolve() == ctx.workspace / ".claude" / \
+                "commands"
+            assert (root / ".claude" / "skills" / "myskill").resolve() == \
+                ctx.workspace / ".claude" / "skills" / "myskill"
+            assert "/project:" not in (ctx.scratch / runner.NOT_GIVEN).read_text()
+        else:
+            assert sources == "" and "--project-config-root" not in argv
+            assert f"--add-dir={ctx.workspace}" in argv
+            assert argv[argv.index("--plugin-dir") + 1] == str(ctx.scratch / runner.PROJECT_PLUGIN)
+            assert "/project:" in (ctx.scratch / runner.NOT_GIVEN).read_text()
+        assert "Skill" in argv[argv.index("--allowedTools") + 1].split(",")
+        agents = json.loads((ctx.scratch / runner.PROJECT_AGENTS).read_text())
+        assert set(agents) == {"pagent"}
 
 
 # ---- the other coding agents' own project instructions

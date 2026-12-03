@@ -123,7 +123,7 @@ def claude_allow_rules(flags, rules) -> tuple[list[str], list[str]]:
 # The Claude Code settings an orchestrator's own Claude settings (Gas City's city-wide
 # .claude/settings.json) give its sessions as they are: how it looks, talks, compacts and
 # keeps its files, none of which starts a program, reaches out, signs in, picks a model or
-# changes Haskap's controls (code.claude.com/docs/en/settings; the pinned 2.1.328's schema).
+# changes Haskap's controls (code.claude.com/docs/en/settings; the pinned 2.1.332's schema).
 CLAUDE_GIVEN_SETTINGS = frozenset({
     "alwaysThinkingEnabled", "attribution", "autoCompactEnabled", "autoCompactWindow",
     "autoScrollEnabled", "awaySummaryEnabled", "bashOutputMaxChars", "cleanupPeriodDays",

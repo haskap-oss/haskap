@@ -20,7 +20,7 @@
 #   Claude     https://claude.com/pricing, https://support.claude.com/en/articles/15424964 (Fable
 #              included on Max, Ultra and premium seats, "paid with usage credits" on Pro and
 #              standard seats), /17728952 ("The Max 20x plan is now called the Ultra plan"). The
-#              pinned Claude Code 2.1.328 itself, signed in to the stand-in Anthropic whose
+#              pinned Claude Code (2.1.332) itself, signed in to the stand-in Anthropic whose
 #              profile names the organization's type and rate-limit tier, reports
 #              subscriptionType and planTier.
 #   ChatGPT    The pinned Codex 0.160.0's PlanType (app-server generate-json-schema), each as

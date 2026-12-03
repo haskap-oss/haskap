@@ -249,8 +249,13 @@ the first two for orchestrators). Upstreams support many more.
       headless Claude Code approves them (every one not disabled), each by Haskap's checked
       server, its programs checked at exec; CLAUDE.md, rules and imports read by Claude Code
       itself (--add-dir, CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD); agents by --agents
-      (never their model, permissionMode, mcpServers, hooks); commands and skills as the
-      plugin "project"; the files read-only; what is not given named in the outcome. Hosted Claude Code too (Bernstein, Ralph, Spec Kit, Gas City), each session given its own
+      (never their model, permissionMode, mcpServers, hooks); commands and skills by their own
+      names, by a read-only folder of Haskap's holding them alone given as its project
+      configuration root (--project-config-root with the project setting source, on Haskap's
+      pinned 2.1.332 whose sha256 is checked: the working copy's settings, .mcp.json, agents and
+      output styles take no effect natively and a skill written mid-run below the working folder
+      is not found; its hooks and servers run in the working copy), else as the plugin
+      "project"; the files read-only; what is not given named in the outcome. Hosted Claude Code too (Bernstein, Ralph, Spec Kit, Gas City), each session given its own
       folder's settings as it starts. Also its CLAUDE.local.md (which Claude Code reads only from
       a local setting source, whose settings.local.json hooks it would run unchecked), by a
       folder of Haskap's given by --add-dir whose CLAUDE.md imports it
@@ -270,8 +275,10 @@ the first two for orchestrators). Upstreams support many more.
       Tested jailed (its CLAUDE.local.md and import in the prompt, a Library folder's CLAUDE.md
       not and its file read; its skill's and its agent's hooks run by the checked shell; its
       https server reached through the way out at mcp.example.com:443 alone, its headersHelper's
-      header sent). Left: commands and skills named "project:<name>" (no flag gives them
-      un-prefixed) (S).
+      header sent; tested jailed on 2.1.332 with and without its configuration root). Left: the
+      person's own Claude Code on a Mac (native, SUPPORTED_VERSION) and any pin not checked
+      again keep "project:<name>"; the root's behaviour checked on linux-x64 alone (the flag's
+      text is in all four pinned builds) (S).
 - [~] Codex: the working copy's AGENTS.md read as its project instructions (it was off,
       project_doc_max_bytes=0; the pinned 0.171.0 reads it unless the project is marked
       untrusted). Its .codex/config.toml, which upstream loads only in a project the person has

@@ -117,7 +117,7 @@ def test_a_steps_live_details(journey, tmp_path, monkeypatch):
         assert f["Runs on"] == "This computer" and f["Agent"] == "Claude Code"
         assert f["Model"].endswith(" on ChatGPT plan · " + SPREAD_WHY), f
         assert f["Spent"] == "$0.00 billed · 3 requests on your plan · plan at 62% of its 5-hour limit", f
-        assert f["Using"].startswith("Claude Code 2.1.328 (pinned)"), f
+        assert f["Using"].startswith("Claude Code 2.1.332 (pinned)"), f
         assert f["Takes"] == "Your request" and f["Makes"] == "Code change (not made yet)", f
         assert got["buttons"] == ["Watch its output", "Ask Haskap about it"]
         if SHOTS.name:

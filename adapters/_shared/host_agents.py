@@ -2867,14 +2867,30 @@ PROJECT_MCP_MARK = "--haskap-project-mcp"
 # Returns: The text of Haskap's checked shell program: it runs injail/checked_shell.py (in
 #   ``shared``, Haskap's in-jail helpers; this checkout's by default), which checks the
 #   command line it is given and runs it only when allowed. The broker binds a passwd naming
-#   it only when a launch's login shell is exactly this text (harness.entries.broker).
-def checked_shell_text(shared: Path | None = None) -> str:
+#   it only when a launch's login shell is exactly this text (harness.entries.broker). With
+#   ``in_folder``, it runs each line in that folder (_in_folder_lines): never a login shell.
+def checked_shell_text(shared: Path | None = None, in_folder: Path | None = None) -> str:
     shared = Path(shared) if shared is not None else Path(__file__).resolve().parent / "injail"
     return "\n".join([
         "#!/bin/sh",
         f"{CHECKED_SHELL_MARK} (adapters/_shared/host_agents.py): each command line is",
         "# checked by Haskap's safety check before it runs (injail/checked_shell.py).",
+        *_in_folder_lines(in_folder),
         f'exec /usr/bin/python3 -I {shlex.quote(str(shared / "checked_shell.py"))} "$@"']) + "\n"
+
+
+# Returns: The lines that start a program of Haskap's in ``folder`` (none for None), with
+#   CLAUDE_PROJECT_DIR naming it where it is set: a Claude Code project's hooks and MCP servers
+#   where Claude Code starts them elsewhere (in its --project-config-root, which it also names as
+#   CLAUDE_PROJECT_DIR: adapters/claude_code_adapter/runner.py), so they run in the working copy
+#   as they would without Haskap.
+def _in_folder_lines(folder: Path | None) -> list[str]:
+    if folder is None:
+        return []
+    where = shlex.quote(str(folder))
+    return [f"cd {where} || exit 126",
+            (f'if [ -n "${{CLAUDE_PROJECT_DIR+x}}" ]; then CLAUDE_PROJECT_DIR={where}; '
+             "export CLAUDE_PROJECT_DIR; fi")]
 
 
 # Returns: The "bash" an interactive Gemini CLI runs every command and hook through, written as
@@ -2896,21 +2912,23 @@ def gemini_terminal_shell(folder: Path, confined: Path) -> Path:
 # Returns: Haskap's checked shell written as ``folder``/bash (named so the pinned Codex takes
 #   it for bash: codex-rs/shell-command/src/shell_detect.rs), as safe_write_program. The
 #   orchestrator's adapter seals ``folder`` and names the program as its LaunchPlan's
-#   ``login_shell``.
-def write_checked_shell(folder: Path) -> Path:
-    return safe_write_program(Path(folder) / "bash", checked_shell_text())
+#   ``login_shell``. With ``in_folder``, each line runs in that folder (checked_shell_text).
+def write_checked_shell(folder: Path, in_folder: Path | None = None) -> Path:
+    return safe_write_program(Path(folder) / "bash", checked_shell_text(in_folder=in_folder))
 
 
 # Returns: Haskap's checked server (injail/checked_server.py, this checkout's) written as
 #   ``folder``/checked-server, as safe_write_program: what a hosted Claude Code's project MCP
 #   servers are started by (`checked-server -c '<command> <args>'`); the folder is sealed.
-def write_checked_server(folder: Path) -> Path:
+#   With ``in_folder``, each server starts in that folder (_in_folder_lines).
+def write_checked_server(folder: Path, in_folder: Path | None = None) -> Path:
     server = Path(__file__).resolve().parent / "injail" / "checked_server.py"
     return safe_write_program(Path(folder) / "checked-server", "\n".join([
         "#!/bin/sh",
         "# Written by Haskap (adapters/_shared/host_agents.py): a project MCP server's command",
         "# line, checked first, run confined and without the grant, its programs checked at",
         "# exec (injail/checked_server.py).",
+        *_in_folder_lines(in_folder),
         f'exec /usr/bin/python3 -I {shlex.quote(str(server))} "$@"']) + "\n")
 
 

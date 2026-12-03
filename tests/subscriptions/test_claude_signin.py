@@ -276,7 +276,7 @@ def test_a_code_anthropic_refuses_signs_nothing_in(claude):
 
 
 # Checks that Claude Code's words for a refused code and for a paste that is not a code
-# are read in both the pinned version's wording (2.1.328) and the earlier one (2.1.296),
+# are read in both the pinned version's wording (2.1.328's, still 2.1.332's) and the earlier one (2.1.296),
 # with either apostrophe; any other failure keeps Claude Code's own words.
 @pytest.mark.parametrize("said", [
     ("Opening browser to sign in\u2026 Couldn't log in: That code wasn't accepted. It may be "

@@ -1945,7 +1945,7 @@ in Haskap requires it. The Android SDK is what Android Skills (below) needs.
   The Ratatui Developers) in `catalog_upstream/codex/NOTICE`. Run unmodified as OpenAI's own
   npm build (`@openai/codex`, as `config/toolchains.yaml` codex pins it; see "Installed, not
   included").
-* **Claude Code** 2.1.328 (claude-code): Anthropic's own licence, not open source; see
+* **Claude Code** 2.1.332 (claude-code): Anthropic's own licence, not open source; see
   "Installed, not included". **Non-free, not part of Haskap**; downloaded from its publisher
   and never carried. It has no source record.
 * **OpenCode** v2.2.7 (https://github.com/anomalyco/opencode, commit

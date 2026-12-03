@@ -158,11 +158,11 @@
   },
   "claude-code": {
    "basis": "measured",
-   "bytes": 373055488,
+   "bytes": 402358272,
    "images": 0,
-   "install": 373055488,
-   "measured": "2026-11-27",
-   "pin": "claude-code-2.1.328-linux-x64",
+   "install": 402358272,
+   "measured": "2026-12-03",
+   "pin": "claude-code-2.1.332-linux-x64",
    "source": 0
   },
   "claude-code-game-studios": {
@@ -1070,5 +1070,5 @@
  "format": 1,
  "measured": "2026-11-27",
  "note": "Each catalog entry's disk space once installed (its installation, its pinned source and its pinned container images, a shared file counted once), measured from the copies installed on the computer this was made on, on the day it says. Written by scripts/entry_sizes.py; read by harness.entries.sizes.",
- "total_bytes": 167771303936
+ "total_bytes": 167800606720
 }
