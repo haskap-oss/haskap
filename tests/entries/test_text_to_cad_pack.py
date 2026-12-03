@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from typing import ClassVar
@@ -186,6 +187,9 @@ def test_the_brief_says_how_to_build_and_deliver_offline(tmp_path, monkeypatch):
     assert "curl" in text and "refused" in text
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
+                           "VM, and natively is refused (test_sandbox_needs)")
 def test_the_broker_gives_the_host_cad_and_its_switches_never_over_the_hosts(
         tmp_path, monkeypatch):
     inst = _installed(tmp_path, monkeypatch)

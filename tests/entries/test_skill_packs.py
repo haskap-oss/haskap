@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -355,6 +356,12 @@ def test_the_broker_lets_a_host_read_only_a_pack_it_hosts(tmp_path, monkeypatch,
                     "ro": [str(skill)], "rw": [str(ws)]}}
     if ok:
         cmd, _env, _tok = b.command(req)
+        if sys.platform == "darwin":
+            # A Mac's Seatbelt policy: read, never written.
+            real = os.path.realpath(skill)
+            assert f'(allow file-read* (subpath "{real}"))' in cmd[2]
+            assert f'(allow file-write* (subpath "{real}"))' not in cmd[2]
+            return
         i = cmd.index(str(skill.resolve()))
         assert cmd[i - 1] == "--ro-bind"
     else:

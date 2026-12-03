@@ -495,8 +495,10 @@ class SameUserVenvEndToEnd(VenvFixture):
         threading.Thread(target=server.handle, args=(launcher_side,), daemon=True).start()
         self.lease = macos_worker.Lease(self.slot, owner_side, self.config, self.layout).begin()
         self.addCleanup(self.lease.release)
-        private = self.case / "owner-private"
-        private.mkdir()
+        # Short, as a run's own is (/private/tmp/haskap-mac-...): a Unix socket's path on
+        # macOS is at most 103 bytes, and this case's folder is under the deep TMPDIR.
+        private = Path(tempfile.mkdtemp(prefix="hx-", dir="/tmp")).resolve()
+        self.addCleanup(shutil.rmtree, private, True)
         self.service = macos_exec.Service(private, readable=[self.proj], writable=[self.proj],
                                           worker=self.lease)
         self.addCleanup(self.service.close)

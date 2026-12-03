@@ -24,6 +24,7 @@ import io
 import shutil
 import socket
 import subprocess
+import sys
 import tarfile
 from pathlib import Path
 
@@ -255,6 +256,9 @@ class _Screen:
         return {"DISPLAY": ":99"}
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
+                           "VM, and natively is refused (test_sandbox_needs)")
 def test_the_broker_gives_the_host_godot_godogens_source_and_a_display(tmp_path,
                                                                        monkeypatch):
     b, req, inst = _broker_req(tmp_path, monkeypatch)
@@ -419,6 +423,9 @@ def test_each_targets_brief_publishes_its_engine_and_is_filled_in(tmp_path, monk
     assert "--engine godot-gdscript" in gd
 
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="needs a virtual X display: on a Mac it runs in this Mac's Linux "
+                           "VM, and natively is refused (test_sandbox_needs)")
 def test_the_broker_names_its_libraries_to_the_hosts_builds(tmp_path, monkeypatch):
     b, req, inst = _broker_req(tmp_path, monkeypatch)
     lib = (inst / "sysroot" / "usr" / "lib" / "x86_64-linux-gnu").resolve()

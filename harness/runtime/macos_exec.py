@@ -179,6 +179,8 @@ class Service:
         self.key = secrets.token_urlsafe(32)
         self.path = self.private / "native-exec.sock"
         self.auth = self.private / "native-exec.json"
+        # A plain refusal where ``private`` is too deep for the socket's path on macOS.
+        sibling("socket_path").check_mac(self.path)
         self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.sock.bind(str(self.path))
         os.chmod(self.path, 0o600)
