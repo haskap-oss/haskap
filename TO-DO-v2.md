@@ -1,8 +1,9 @@
 # TO-DO v2
 
 Everything still to do before every catalog entry works on Haskap exactly as it does without it,
-on every connection and every compute. It replaces TO-DO.md's open items (TO-DO.md stays as the
-record of what was done up to 2026-11-28) and adds what the 2026-12-02 audit found.
+on every connection and every compute. It holds every open item of the first TO-DO (removed
+2026-12-02; its record of what was done up to then is in git history) and what the 2026-12-02
+audit found. Linux first (sections 1 to 6), then macOS and Windows (sections 7 and 8).
 
 Status: [ ] open, [~] in progress, [x] done. Size: (S) small, (M) medium, (L) large.
 "Needs" says what finishing an item takes when code alone cannot: hardware, an account, or the
@@ -48,7 +49,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       new install the same way. `scripts/build_mirror.py` builds one; it needs a host (a GitHub
       release's assets, or any static host) and `config/mirror.yaml` pointing at it.
 
-## 2. Section 0 of TO-DO.md, on this computer
+## 2. On this computer
 
 - [x] **The whole suite on a full install** (S): done 2026-12-02 with all 116 entries
       installed (`scripts/run_tests.py -n 4`, 66 min): 19802 passed, 27 failed, 248 skipped. All
@@ -70,7 +71,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       included (116 of 116 installed); their tests ran in the whole suite above. Unity's and
       Unreal's activation and a build are a live check (section 6).
 
-## 3. Agents' own configuration (TO-DO.md section 1)
+## 3. Agents' own configuration
 
 - [x] **Claude Code's project commands without the `/project:` prefix** (M). Done
       2026-12-02 (5dbdb68a): pin moved to 2.1.332 (stable channel, all four platforms checked);
@@ -133,6 +134,14 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       still holds for the session was not checked (S); the task line stands for upstream's
       `--experimental` and `/settings experimental on` alike: without it, the terminal cannot
       turn extensions on (S, by design: the settings file is read-only).
+- [ ] **pi in an orchestrator: filters still named** (S): a package entry's filters are given
+      file by file (injail/pi_filter.py, pi's own matching rules), but a filter with brace,
+      bracket or extglob patterns, a manifest glob entry, or an ignore file in a folder pi would
+      read it from is still named, not given.
+- [ ] **OpenCode in an orchestrator on a machine, for real** (S): a hosted session's plugins and
+      plugin packages are given on a machine (what comes back leaves out the places bound
+      read-only over a written one: `remote._map_mounts` "covered"), tested in pieces (the
+      mounts, the fetch, the mirror) but never in one real run on a machine.
 - [ ] **Copilot CLI plugin copies read-only** (S), kept on purpose: upstream still re-reads
       plugins during a session (`/lsp reload`; reload on trust, `/cd`, `/restart`, resume, and
       since 1.0.69 without a restart), with no load-once option. Revisit when one exists.
@@ -154,7 +163,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       @npmcli/arborist (`ignoreScripts: true`); check which way the pinned version does before
       widening what is given.
 
-## 4. Machines (TO-DO.md section 2)
+## 4. Machines
 
 - [x] **A machine reached by SSH alone, on a real machine** (S): done 2026-12-02 on a Debian 13
       VM under KVM on this computer: `harness machines add --without-incus` (Ansible,
@@ -163,6 +172,9 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       planted key, the same finding gitleaks gives run by hand here. After the nftables fix
       (74f7954a), DuckDB's UI there as a live preview too: its page served here through the
       preview bridge, the step stopped at its time limit, nothing left on the machine.
+- [ ] **What a machine without Incus does not give** (M): a step's measurement (it runs in an
+      Incus instance) and a paused step's snapshot are not given on a machine reached by SSH
+      alone, and a new machine's cloud-init snippet is for Incus machines only.
 - [ ] **A scanner step that scans an empty folder** (S), found doing the above: in a hand-written
       workflow, an entry node whose entry point makes no code change (gitleaks `scan`) gets
       `workspace: "auto"` -> its own empty folder, so it scans nothing and reports no findings
@@ -190,14 +202,20 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       ZAP's own API UI browsed through 127.0.0.1:8080 here; stopped at its time limit, its
       instances deleted); DuckDB's UI as a live preview (its page served here through the
       preview bridge from the jail in the instance).
+      Not run there yet: Gas City in an instance on the real Incus machine; ZAP's proxy driven
+      by a real browser (it was checked with HTTP requests through the tunnel).
       Not settled: twice an `incus create` through Haskap's client hung for 120 s, both times
       right after an instance was deleted mid-run; later creates took 4 s. Not reproduced
       since the fixes above; watch for "Incus did not answer in 120 s (create)".
 - [ ] **Rented machines from third-party providers** (M). Needs: the owner rents one (Hetzner,
       DigitalOcean, AWS, GCP, Azure, OVH or Lambda) and gives SSH. Then a guide per provider
       kind (its image, its SSH user, its user-data field).
-- [ ] **GPU machines** (M): code done offline (NVIDIA container toolkit, `nvidia.runtime`).
-      Needs: a rented NVIDIA machine.
+- [ ] **GPU machines** (M): code done offline: `prepare_incus.sh` installs NVIDIA's container
+      toolkit (pinned version and signing-key fingerprint, `config/toolchains.yaml` `incus:
+      nvidia_toolkit:`) only on a host with an NVIDIA GPU and driver; an instance that asks for
+      a GPU gets `nvidia.runtime=true` and the card. Left: see on a real machine that the
+      restricted project accepts `nvidia.runtime` and a CUDA program runs in the container.
+      Needs: a rented NVIDIA machine (it also opens section 5's GPU checks).
 - [ ] **Container-style GPU rentals** (L): RunPod, Vast.ai, Modal: refused, with reasons. Left:
       a sandbox that works inside such a container, if one can (never by loosening it), and
       the refusal seen on a real pod. Needs: a pod for the last part.
@@ -221,17 +239,26 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       whether to keep it, or offer a per-account "trust this server's certificate" setting
       (pinning its fingerprint) so self-signed servers work again.
 
-## 5. Hardware this computer does not have (TO-DO.md section 3)
+## 5. Hardware this computer does not have
 
 Each needs the hardware; the owner chose to leave these open for now (2026-12-02).
 
-- [ ] NVIDIA GPU: godogen's local generators (TRELLIS.2, Kimodo, qwen-image, qwen-tts); DiffDock's
-      ESMFold; Paper2Video and its Hallo2 talking head (48 GB GPU); Kokoro TTS, Docling and AIDE
-      on CUDA.
-- [ ] arm64 Linux: VideoLingo, Penpot and Strix installs and runs; MLT's arm64 image; the Android
-      SDK through the pinned qemu-x86_64.
+- [ ] NVIDIA GPU, each never run for real (their CUDA environments build and import here):
+  - godogen's local generators (L): `gen3d` (TRELLIS.2), `gen-moves` (Kimodo), `qwen-image`,
+    `qwen-tts`, Kimodo's basic move-set bake and its text encoder setup. Blackwell (sm_120) is
+    not built for, as upstream's README says.
+  - DiffDock's ESMFold path in Scientific Skills (L): a real fold (OpenFold's CUDA extension
+    compiles on the pinned CUDA 11.7 toolchain).
+  - Paper2Video in Paper2All (L): untested end to end (its cursor step hard-codes
+    `device="cuda"`); its Hallo2 talking head is not wired yet: it needs an environment of its
+    own (PyTorch 2.2.2 for CUDA 11.8), its weights and a 48 GB GPU.
+  - Kokoro TTS, Docling and AIDE on CUDA (L each): their CUDA layers install only with an
+    NVIDIA GPU and fall back to the CPU here.
+- [ ] arm64 Linux, each built from pinned parts and checked under emulation only (S each):
+      VideoLingo (its sphn built from source), Penpot and Strix installs and runs; MLT's arm64
+      image; the Android SDK and Android Skills through the pinned qemu-x86_64.
 
-## 6. Live checks on the owner's accounts (TO-DO.md section 4)
+## 6. Live checks on the owner's accounts
 
 - [~] **Claude Code on a remote machine on the Claude plan** (S): the owner allowed using the
       plan (2026-12-02); run on a local Debian VM as the machine (the test VMs of section 4 were
@@ -244,18 +271,22 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
       `CLAUDE_CONFIG_DIR=haskap-data/state/claude-code/config
       haskap-data/toolchains/claude-code-2.1.332-linux-x64/package/claude auth login --claudeai`
       (Settings, Models, Sign in with Claude shows the same command).
-- [ ] **Codex Security Cloud** (M). Needs: a ChatGPT sign-in, and the owner's go-ahead.
+- [ ] **Codex Security Cloud** (M): whether chatgpt.com accepts Haskap's ChatGPT sign-in token
+      for its Cloud API and its findings connector, and the real connector's tool list. Needs: a
+      ChatGPT sign-in, and the owner's go-ahead.
 - [ ] **Stable Audio 3 in godogen** (M). Needs: a Hugging Face token with the model's gate
       accepted.
-- [ ] **Unity and Unreal** (S): a serial activation and a project build. Needs: the owner's
-      Unity serial or Epic account.
+- [ ] **Unity and Unreal** (S): a real serial activation (to confirm where Unity's licence file
+      is written) and a real Unity or Unreal project build. Needs: the owner's Unity serial or
+      Epic account.
 
-## 7. macOS (TO-DO.md section 5)
+## 7. macOS
 
 - [ ] Native macOS for every entry that can run natively, the Mac's Linux VM for the rest,
       tested on a real Mac (L).
 - [ ] The Mac's Linux VM with the Claude plan and previews: built and tested with stand-ins; a
-      real run on a Mac.
+      real run on a Mac. Still refused there: other plans' sign-ins in a sandbox, and agents in
+      jails of their own.
 - [ ] Per entry on macOS (each needs a Mac): rea's `npm ci`/compile and a run; gpt-researcher
       (three source-only packages, needs a build sandbox or wheels); zaproxy natively (Java on
       a pinned JRE); pandoc's TinyTeX on a Mac and its other languages' hyphenation; Vale's Typst
