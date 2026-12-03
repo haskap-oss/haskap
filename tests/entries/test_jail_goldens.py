@@ -1,7 +1,9 @@
 # tests/entries/test_jail_goldens.py
 # Purpose: Pins the exact bubblewrap command each existing runtime jail builds (Codex,
 #   Kimi Code, Claude Code), so moving them onto the shared builder
-#   (harness.runtime.jail) cannot change a single argument unnoticed.
+#   (harness.runtime.jail) cannot change a single argument unnoticed. On a Mac the shared
+#   builder gives the Seatbelt command instead (harness.runtime.macos_jail): Codex's is
+#   checked for the same grants there.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Every host-dependent piece is replaced: bwrap's location, the host's system places
@@ -10,13 +12,14 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 from pathlib import Path
 
 import pytest
 
-from harness.runtime import confine_check, host_view
+from harness.runtime import confine_check, host_view, macos_jail
 
 BWRAP = "/usr/bin/bwrap"
 HOST = ["--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin"]
@@ -36,6 +39,29 @@ def host(monkeypatch, tmp_path):
     return home
 
 
+# On a Mac: the Seatbelt command harness.runtime.macos_jail builds for the same JailSpec,
+# reading exactly ``ro`` and writing exactly ``rw`` of the caller's places, ``not_rw`` never
+# written, and ``inner`` started in ``chdir`` behind its sh.
+def _assert_seatbelt(got, inner, *, chdir, ro, rw, not_rw=()):
+    def grant(kind, p):
+        return f'(allow {kind} (subpath "{os.path.realpath(p)}"))'
+
+    try:
+        assert got[:2] == [macos_jail.SANDBOX_EXEC, "-p"]
+        policy = got[2]
+        assert "(deny default)" in policy
+        for p in [*ro, *rw]:
+            assert grant("file-read*", p) in policy, p
+        for p in rw:
+            assert grant("file-write*", p) in policy, p
+        for p in [*ro, *not_rw]:
+            assert grant("file-write*", p) not in policy, p
+        assert got[3:] == ["/bin/sh", "-c", 'cd -- "$1" || exit 125; shift; exec "$@"',
+                           "haskap-jail", str(chdir), *inner]
+    finally:
+        macos_jail._close_kept()
+
+
 # Codex: empty home, binary directory read-only, its home writable, the work directory
 # writable only when outside the home, then the sockets.
 def test_codex_jail_argv_golden(host, tmp_path):
@@ -45,6 +71,10 @@ def test_codex_jail_argv_golden(host, tmp_path):
     work, sock = tmp_path / "work", tmp_path / "tools.sock"
     got = codex_runtime.jail_argv(["codex", "app-server"], home=home, workdir=work,
                                   binary_dir=binary_dir, sockets=[sock])
+    if sys.platform == "darwin":
+        _assert_seatbelt(got, ["codex", "app-server"], chdir=work, ro=[binary_dir],
+                         rw=[home, work, sock])
+        return
     assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(binary_dir), str(binary_dir),
                    "--bind", str(home), str(home), "--bind", str(work), str(work),
                    "--bind", str(sock), str(sock), "--chdir", str(work), "--",
@@ -58,6 +88,10 @@ def test_codex_jail_argv_golden_workdir_inside_home(host, tmp_path):
     home, binary_dir = tmp_path / "codex-home", tmp_path / "codex-bin"
     work = home / "work"
     got = codex_runtime.jail_argv(["codex"], home=home, workdir=work, binary_dir=binary_dir)
+    if sys.platform == "darwin":
+        # Its home's grant covers it: no grant of its own.
+        _assert_seatbelt(got, ["codex"], chdir=work, ro=[binary_dir], rw=[home], not_rw=[work])
+        return
     assert got == [*BASE, "--tmpfs", str(host), "--ro-bind", str(binary_dir), str(binary_dir),
                    "--bind", str(home), str(home), "--chdir", str(work), "--", "codex"]
 
@@ -84,6 +118,9 @@ def test_kimi_jail_argv_golden(host, tmp_path, monkeypatch):
 
 # Claude Code, plain profile: empty home, the installed package read-only, its profile
 # home writable, then the sockets; no network forwarder.
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="a bubblewrap golden; on a Mac Claude Code's jail is a Seatbelt "
+                           "policy (test_claude_code_adapter)")
 def test_claude_jail_argv_golden(host, tmp_path, monkeypatch):
     from harness.subscription import claude_code
 
@@ -104,6 +141,9 @@ def test_claude_jail_argv_golden(host, tmp_path, monkeypatch):
 
 # Claude Code with a network way out: no network of its own, the way-out socket bound at
 # a fixed path, the forwarder read-only, and the CLI started behind the forwarder.
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="a bubblewrap golden; on a Mac Claude Code's jail is a Seatbelt "
+                           "policy (test_claude_code_adapter)")
 def test_claude_jail_argv_golden_with_forwarder(host, tmp_path, monkeypatch):
     from harness.subscription import claude_code
 
@@ -129,11 +169,17 @@ def test_claude_jail_argv_golden_with_forwarder(host, tmp_path, monkeypatch):
                    "/run/haskap-standin.sock", "--", str(pkg / "claude"), "-p", "hi"]
 
 
-# Without bwrap every jail refuses to start rather than run unconfined.
+# Without bwrap (on a Mac, without a sandbox it can start: no sandbox-exec, or Kimi Code's
+# checked sandbox not ready) every jail refuses to start rather than run unconfined.
 def test_jails_refuse_without_bwrap(monkeypatch, tmp_path):
     from harness.subscription import codex_runtime, kimi_server
 
     monkeypatch.setattr(shutil, "which", lambda name, *a, **k: None)
+    if sys.platform == "darwin":
+        from harness.subscription import kimi_macos
+
+        monkeypatch.setattr(macos_jail, "problem", lambda: "no sandbox-exec on this Mac")
+        monkeypatch.setattr(kimi_macos, "readiness", lambda: (False, "NOT READY: no sandbox"))
     with pytest.raises(codex_runtime.RuntimeUnavailable):
         codex_runtime.jail_argv(["codex"], home=tmp_path, workdir=tmp_path,
                                 binary_dir=Path("/opt/codex"))
@@ -144,6 +190,9 @@ def test_jails_refuse_without_bwrap(monkeypatch, tmp_path):
 # A jail with no network of its own gets no name lookups through the host's resolver
 # (systemd-resolved's socket is reached through the filesystem, not the network): its
 # folder is covered with an empty one. A jail sharing the network keeps it.
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="systemd-resolved's socket and --unshare-net are Linux's; a Mac "
+                           "jail's network is its Seatbelt policy")
 def test_no_network_hides_the_host_resolver(host, tmp_path, monkeypatch):
     from harness.runtime import jail
 

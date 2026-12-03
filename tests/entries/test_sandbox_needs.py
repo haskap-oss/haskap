@@ -19,6 +19,7 @@ import json
 import os
 import shutil
 import socket
+import sys
 import tarfile
 import threading
 from pathlib import Path
@@ -28,7 +29,16 @@ import pytest
 
 from harness.entries import broker, install, manifest, needs, registry, support, way_out
 from harness.entries import run as entry_run
-from harness.runtime import confine_check, container, display, gpu, host_view, jail
+from harness.machines import local_vm
+from harness.runtime import (
+    confine_check,
+    container,
+    display,
+    gpu,
+    host_view,
+    jail,
+    macos_jail,
+)
 from tests.entries.test_manifest_and_registry import _m
 
 BWRAP = "/usr/bin/bwrap"
@@ -113,9 +123,22 @@ def probes(monkeypatch):
 
 
 @pytest.mark.parametrize("need", ["display", "container", "gpu"])
-def test_a_need_is_supported_exactly_where_this_computer_can_give_it(probes, need):
+def test_a_need_is_supported_exactly_where_this_computer_can_give_it(probes, need,
+                                                                    monkeypatch):
     extra = {"image": IMAGE} if need == "container" else {}
     m = _manifest(sandbox={"needs": [need], **extra})
+    if sys.platform == "darwin" and need != "gpu":
+        # On a Mac a display and a container are given by this Mac's Linux VM
+        # (harness.machines.local_vm.reason): supported exactly when it is set up, else
+        # refused saying so and how.
+        monkeypatch.setattr(local_vm, "state", lambda: {"ready": True})
+        assert support.refusal(m, "api_key") == ""
+        monkeypatch.setattr(local_vm, "state", dict)
+        why = support.refusal(m, "api_key")
+        assert why.startswith(f"Echo agent {local_vm.reason(m)}, which on a Mac runs in this "
+                              "Mac's Linux VM"), why
+        assert all(why for row in [support.matrix(m)["api_key"]] for why in row.values())
+        return
     assert support.refusal(m, "api_key") == ""
     probes[need] = f"needs {need}, and this computer lacks the piece"
     assert support.refusal(m, "api_key") == f"Echo agent needs {need}, and this computer lacks the piece"
@@ -211,6 +234,12 @@ def test_a_container_jail_has_the_image_as_root_and_the_same_controls(host, tmp_
                        inside="/run/haskap-proxy.sock")
     layout = jail.JailSpec(chdir=tmp_path, mounts=(jail.rw(tmp_path / "ws"),), forward=fwd,
                            root=root)
+    if sys.platform == "darwin":
+        # A container entry runs in this Mac's Linux VM, whose Haskap builds this jail; the
+        # Mac's own sandbox refuses an image as its root rather than run without it.
+        with pytest.raises(macos_jail.Unsupported, match="container's image as the jail's root"):
+            jail.argv(layout, ["/bin/sh", "-c", "true"], missing=RuntimeError("no sandbox"))
+        return
     argv = jail.argv(layout, ["/bin/sh", "-c", "true"], missing=RuntimeError("no bwrap"))
     assert argv == [
         BWRAP, "--unshare-user", "--uid", "0", "--gid", "0", "--overlay-src", str(rootfs),
@@ -455,6 +484,9 @@ def test_only_https_is_fetched():
 # The display's own jail, and finding its server
 # ---------------------------------------------------------------------------------------
 
+@pytest.mark.skipif(sys.platform == "darwin",
+                    reason="a Mac refuses a display natively (display.problem): it runs in "
+                           "this Mac's Linux VM")
 def test_the_display_server_runs_in_a_jail_of_its_own_on_a_private_socket(host, tmp_path):
     pinned = tmp_path / "xvfb"
     d = display.Display(display.Server(binary=pinned / "usr/bin/Xvfb", binds=(pinned,)),
@@ -478,6 +510,12 @@ def test_the_display_server_runs_in_a_jail_of_its_own_on_a_private_socket(host, 
 
 
 def test_without_an_x_server_the_display_is_refused_naming_how_to_get_one(monkeypatch):
+    if sys.platform == "darwin":
+        # macOS has no Xvfb to install as an ordinary user: a display entry runs in this Mac's
+        # Linux VM (harness.machines.local_vm), and natively the need is refused saying why.
+        assert display.problem() == needs.MAC_REFUSALS["display"]
+        assert "XQuartz" in display.problem()
+        return
     monkeypatch.setattr(display, "server", lambda: None)
     monkeypatch.setattr(display.shutil, "which",
                         lambda n, *a, **k: BWRAP if n in ("bwrap", "dpkg-deb") else None)
@@ -678,6 +716,18 @@ def test_the_gpu_is_bound_when_asked_for_and_refused_when_required_and_absent(br
                                                                               monkeypatch):
     fake = gpu.Devices(nodes=(Path("/dev/dri"),), sys=(Path("/sys/class/drm"),))
     monkeypatch.setattr(gpu, "devices", lambda: fake)
+    if sys.platform == "darwin":
+        # A Mac's sandbox has no device form: a GPU found is never bound (refused, not left
+        # out unseen); with none (as on every Mac) an optional GPU is left out, and a required
+        # one refused in the catalog's words (needs.MAC_REFUSALS).
+        with pytest.raises(broker.Refused, match="--dev-bind, which has no macOS sandbox form"):
+            brokered(_manifest(compute={"gpu": "optional"}))
+        monkeypatch.setattr(gpu, "devices", lambda: gpu.Devices())
+        cmd, _env, _ = brokered(_manifest(compute={"gpu": "optional"}))
+        assert cmd[0] == macos_jail.SANDBOX_EXEC and "--dev-bind" not in cmd
+        with pytest.raises(broker.Refused, match="needs a GPU passed into its sandbox"):
+            brokered(_manifest(sandbox={"needs": ["gpu"]}))
+        return
     cmd, _env, _ = brokered(_manifest(compute={"gpu": "optional"}))
     i = cmd.index("--dev-bind")
     assert cmd[i:i + 3] == ["--dev-bind", "/dev/dri", "/dev/dri"]
@@ -690,10 +740,17 @@ def test_the_gpu_is_bound_when_asked_for_and_refused_when_required_and_absent(br
 
 def test_a_display_is_bound_in_and_refused_when_none_was_started(brokered):
     m = _manifest(sandbox={"needs": ["display"]})
-    with pytest.raises(broker.Refused, match="needs a virtual display"):
-        brokered(m)
     screen = SimpleNamespace(mounts=lambda: (("--bind", "/tmp/hx", "/tmp/.X11-unix"),),
                              env=lambda: {"DISPLAY": ":99"})
+    if sys.platform == "darwin":
+        # macOS has no X display to give: on a Mac a display entry runs in its Linux VM, and
+        # the Mac's own broker refuses it, a screen or not.
+        for given in (None, screen):
+            with pytest.raises(broker.Refused, match="virtual X display, which macOS does not"):
+                brokered(m, display=given)
+        return
+    with pytest.raises(broker.Refused, match="needs a virtual display"):
+        brokered(m)
     cmd, env, _ = brokered(m, display=screen)
     assert env["DISPLAY"] == ":99"
     i = cmd.index("/tmp/hx")
@@ -705,11 +762,19 @@ def test_a_container_runs_on_its_pulled_image_with_the_images_environment(broker
     m = _manifest(sandbox={"needs": ["container"], "image": IMAGE})
     monkeypatch.setattr(container, "problem", lambda: "")
     monkeypatch.setattr(container, "installed", lambda pin: None)
+    rootfs = tmp_path / "rootfs"
+    pulled = (rootfs, {"config": {"Env": ["PATH=/opt/conda/bin:/usr/bin", "LANG=C.UTF-8"]}})
+    if sys.platform == "darwin":
+        # macOS runs no Linux container natively: on a Mac a container entry runs in its Linux
+        # VM, and the Mac's own broker refuses it, pulled or not.
+        for got in (None, pulled):
+            monkeypatch.setattr(container, "installed", lambda pin, got=got: got)
+            with pytest.raises(broker.Refused, match="macOS cannot run a Linux container"):
+                brokered(m)
+        return
     with pytest.raises(broker.Refused, match="not pulled as pinned"):
         brokered(m)
-    rootfs = tmp_path / "rootfs"
-    monkeypatch.setattr(container, "installed", lambda pin: (
-        rootfs, {"config": {"Env": ["PATH=/opt/conda/bin:/usr/bin", "LANG=C.UTF-8"]}}))
+    monkeypatch.setattr(container, "installed", lambda pin: pulled)
     monkeypatch.setattr(container, "root_for", lambda r, python: jail.Root(
         rootfs=r, loader="/usr/lib/ld.so", libdirs=("/usr/lib",)))
     cmd, env, _ = brokered(m)
@@ -723,8 +788,15 @@ def test_a_container_runs_on_its_pulled_image_with_the_images_environment(broker
 
 
 def test_hosts_of_its_own_get_the_proxy_variables_of_the_one_way_out(brokered):
-    _cmd, env, _ = brokered(_manifest(network={"hosts": ["api.osv.dev"]}))
-    assert env["HTTPS_PROXY"] == env["https_proxy"] == f"http://127.0.0.1:{broker.PROXY_PORT}"
+    cmd, env, _ = brokered(_manifest(network={"hosts": ["api.osv.dev"]}))
+    port = broker.PROXY_PORT
+    if sys.platform == "darwin":
+        # Two jails on a Mac share its loopback: the way out is a port of this launch's own
+        # (macos_jail's relay), the one address its policy lets it reach.
+        port = int(env["HTTPS_PROXY"].rsplit(":", 1)[1])
+        assert port != broker.PROXY_PORT
+        assert f'(allow network-outbound (remote tcp "localhost:{port}"))' in cmd[2]
+    assert env["HTTPS_PROXY"] == env["https_proxy"] == f"http://127.0.0.1:{port}"
     assert env["NO_PROXY"] == "127.0.0.1,localhost"
 
 
@@ -748,6 +820,15 @@ def test_an_entry_that_calls_no_model_works_on_every_connection_but_keeps_its_ne
 
 def test_an_entry_that_calls_no_model_has_no_network_unless_it_has_hosts(brokered, tmp_path):
     cmd, env, tokens = brokered(_manifest(**NO_MODEL))
+    if sys.platform == "darwin":
+        # The same on a Mac, as a Seatbelt policy: no network at all, then with hosts of its
+        # own only its way out's loopback port (a port of this launch's own).
+        assert cmd[0] == macos_jail.SANDBOX_EXEC and "network-outbound (remote" not in cmd[2]
+        assert cmd[-1] == "/bin/true" and "HTTPS_PROXY" not in env and tokens == {}
+        cmd, env, _ = brokered(_manifest(**NO_MODEL, network={"hosts": ["api.osv.dev"]}))
+        port = int(env["HTTPS_PROXY"].rsplit(":", 1)[1])
+        assert f'(allow network-outbound (remote tcp "localhost:{port}"))' in cmd[2]
+        return
     opts = cmd[:cmd.index("--")]
     assert "--unshare-net" in opts and "/run/haskap-forward.py" not in cmd
     assert cmd[cmd.index("--") + 1:] == ["/bin/true"] and tokens == {}
