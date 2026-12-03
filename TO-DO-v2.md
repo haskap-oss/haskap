@@ -34,7 +34,11 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         in the bundler's checked line (commit 9f1a3e26).
       - Gas City on a machine failed to bring its work back: OpenCode's skill links in the city
         folder (a jail place of its own) into Gas City's cache were made relative across
-        places and refused. Teardown now keeps a link only inside its own place.
+        places and refused. Teardown now keeps a link only inside its own place (badd7a56).
+      And the whole suite on the full install found three more stale tests, left behind by
+      deliberate earlier changes (OCRmyPDF's package hosts, paper-qa's account file: 0687b1ae;
+      tests writing optional data into the person's store once its entry is installed:
+      1ac5c70e), and one comment of this branch's own naming Claude's OAuth address (3e8dea82).
 
 - [ ] **Haskap's mirror is not set up** (S), the owner's decision: installs fall back to a mirror
       of the pinned files only when one is set (`config/mirror.yaml` or `HASKAP_MIRROR`), and
@@ -46,17 +50,25 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
 
 ## 2. Section 0 of TO-DO.md, on this computer
 
-- [~] **The whole suite on a full install** (S): run 2026-12-02 on a scratch environment
-      without entries: 16965 passed, 56 failed, all 56 for want of installed tools or entries
-      (each also fails at 5c42a10 there). Being run again on a full install (`./setup.sh` with
-      every entry).
-- [~] **Real installs of the Ubuntu-package entries** (S): godogen, gamedev-skills and
-      scientific-skills from their Launchpad and snapshot.ubuntu.com addresses, then the tests
-      that skip while they are not installed. This computer has open network: in progress.
-- [~] **Real installs of the non-free entries** (S): Unity CLI, Unreal Engine, MotherDuck,
-      opengrep-rules, Paper2All (and the Android SDK, deepspot-m, rowan, steamcmd,
-      what-if-oracle, codeql and the others whose manifest asks for an acceptance). The owner
-      accepted their terms for testing on 2026-12-02; install each and run its tests.
+- [x] **The whole suite on a full install** (S): done 2026-12-02 with all 116 entries
+      installed (`scripts/run_tests.py -n 4`, 66 min): 19802 passed, 27 failed, 248 skipped. All
+      27 settled: 21 fixed (above, section 1), 3 Copilot CLI tests caught mid-change by the
+      extensions work (pass), and 3 that failed once under load and passed on three reruns each
+      (test_bambooai_adapter's jailed run, review_gate's cancelled comparison, host_boundary's
+      flag-like objective: watch them). The commits made after the suite started (Copilot
+      CLI's extensions in hosted sessions, the test fixes) rechecked by every test module
+      that touches the code they changed (71 modules): 1183 passed, 11 skipped. Left: Kokoro's Hebrew and fp32 fetch test runs only
+      with its download hosts (huggingface.co, github.com) in HASKAP_NETWORK_ALLOW, about
+      670 MB into the test's own store: not run (S); most of the 248 skips are network checks
+      and optional data not fetched, not looked through one by one (S).
+- [x] **Real installs of the Ubuntu-package entries** (S): godogen, gamedev-skills and
+      scientific-skills installed 2026-12-02 from their Launchpad and snapshot.ubuntu.com
+      addresses (Scientific Skills after its paperclip pin moved, d3a62a4b); their tests ran in
+      the whole suite above.
+- [x] **Real installs of the non-free entries** (S): with the owner's acceptance for testing
+      (2026-12-02), `./setup.sh install entries:all` installed every entry, the non-free ones
+      included (116 of 116 installed); their tests ran in the whole suite above. Unity's and
+      Unreal's activation and a build are a live check (section 6).
 
 ## 3. Agents' own configuration (TO-DO.md section 1)
 
@@ -222,7 +234,9 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
 ## 6. Live checks on the owner's accounts (TO-DO.md section 4)
 
 - [~] **Claude Code on a remote machine on the Claude plan** (S): the owner allowed using the
-      plan (2026-12-02); run on the local Debian VM as the machine. The pinned Claude Code
+      plan (2026-12-02); run on a local Debian VM as the machine (the test VMs of section 4 were
+      shut down and removed after the session ran out of memory: boot one again from the
+      real-VM tests' cached image and add it, `harness machines add`). The pinned Claude Code
       2.1.332 is installed; Haskap's Claude connection is not signed in yet. Needs: the owner
       runs the sign-in once in a terminal (an interactive browser sign-in; copying this
       computer's own `~/.claude` sign-in would share one rotating refresh token between two
