@@ -51,9 +51,15 @@ jobs:
       # pinned in config/toolchains.yaml (python_runtime) for this runner's architecture,
       # fetched and checked against its pinned sha256 by desktop/electron/stage_runtime.py (as
       # the packaged app's runtime is), and first on PATH for every later step.
+      # Kept outside this user's home and readable by other users, as the app's own is (inside
+      # /Applications): a worker slot's policy grants no place under the owner's home
+      # (macos_staging.split_defaults), so an interpreter there could not start a slot's tool.
       - name: The Mac app's pinned Python
         run: |
-          python3 -I - "$RUNNER_TEMP/haskap-python" <<'EOF'
+          sudo mkdir -p /opt/haskap-python
+          sudo chown "$(id -u):$(id -g)" /opt/haskap-python
+          chmod 755 /opt/haskap-python
+          python3 -I - /opt/haskap-python <<'EOF'
           import os, sys, tarfile, tempfile
           from pathlib import Path
           sys.path.insert(0, 'desktop/electron')
@@ -88,12 +94,20 @@ jobs:
       # terms URL) and kept only when its tree hash is the record's (scripts/upstream_restore.py).
       # Under the suite the network reaches only loopback stand-ins, so a source a test needs
       # that is not restored here fails as "its source is not fetched yet": add it here.
+      # (Up to three tries: a runner's git fetch from GitHub fails now and then.)
       - name: Restore the pinned upstream sources these tests read
         run: |
-          python3 -I scripts/upstream_restore.py ai-scientist-v3 blender-mcp browser-use \
-            claude-seo gamedev-skills godogen godot-ai impeccable mlt ppt-master premortem \
-            text-to-cad videolingo
-          python3 -I scripts/upstream_restore.py --non-free android-sdk unity-cli unreal-engine
+          restore() {
+            for try in 1 2 3; do
+              python3 -I scripts/upstream_restore.py "$@" && return 0
+              echo "upstream_restore failed (try $try of 3)"
+              sleep 20
+            done
+            return 1
+          }
+          restore ai-scientist-v3 blender-mcp browser-use claude-seo gamedev-skills godogen \
+            godot-ai impeccable mlt ppt-master premortem text-to-cad videolingo
+          restore --non-free android-sdk unity-cli unreal-engine
       # Plain pytest, not scripts/run_tests.py: its workers' read guard and pidfd-checked
       # cleanup are Linux-only. tests/conftest.py still gives this run its own root, scratch
       # data and config places and the loopback-only network.
