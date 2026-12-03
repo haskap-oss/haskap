@@ -497,6 +497,13 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
 
     monkeypatch.setattr(paths, "state_dir", lambda: tmp_path / "state")
     monkeypatch.setattr(ask_person, "question_max_s", lambda: 0)
+    # A computer with none of its optional data yet: a data store of the test's own, empty
+    # (the person's, in the pinned installation, may hold godogen_assets and read only), and
+    # the sets its first use would download recorded, not fetched.
+    fetched: list[str] = []
+    monkeypatch.setattr(install, "data_store", lambda: tmp_path / "store")
+    monkeypatch.setattr(install, "fetch_optional",
+                        lambda entry, name, data_url="": fetched.append(name))
     task = tmp_path / "task.md"
     task.write_text("Make a tiny game.\n")
     with pytest.raises(Stop):
@@ -510,6 +517,8 @@ def test_a_targets_run_reaches_the_registries_with_its_own_brief(tmp_path, monke
     from harness.entries import optional_terms
 
     assert optional_terms.answer(registry.load_one("godogen"), "godogen-assets") == "asked"
+    # Neither it nor a set laid out in its checkout is fetched while it is not here.
+    assert not {"godogen-assets", "soma-x"} & set(fetched), fetched
     assert f"--engine {TARGETS[point_id][1]} " in seen["task"]
     assert seen["task"].rstrip().endswith("Make a tiny game.")
 
