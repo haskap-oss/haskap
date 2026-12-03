@@ -164,7 +164,7 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
     if scenario == "error" and path in {"/api/providers", "/api/library"}:
         return 503, {"error": "Preview: the service is temporarily unavailable. Try again.", "preview": True}
     if path == "/api/meta":
-        return 200, {"version": "0.6.0-alpha.1", "demo": PREVIEW_NOTE, "repo_chosen": scenario != "empty",
+        return 200, {"version": "0.7.0-alpha.1", "demo": PREVIEW_NOTE, "repo_chosen": scenario != "empty",
                      "repo_path": "/projects/website" if scenario != "empty" else "", "repo_github": "andrew/website",
                      "repo_name": "website", "host_name": "Your computer", "modes": [], "preview": True}
     if path == "/api/github":

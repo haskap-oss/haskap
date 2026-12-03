@@ -73,7 +73,7 @@ def review_runs() -> dict:
 def review_fixture(path: str) -> tuple[int, dict] | None:
     """Only GET dispatch should call this; the preview's POST403 guard wins."""
     if path == "/api/meta":
-        return 200, {"version": "0.6.0-alpha.1", "preview": True,
+        return 200, {"version": "0.7.0-alpha.1", "preview": True,
                      "demo": "UI preview · fictional data · no models, email or repository changes",
                      "repo_chosen": True, "repo_path": "/projects/search-app", "repo_github": "example/search-app",
                      "repo_name": "search-app", "host_name": "Your computer", "modes": [],

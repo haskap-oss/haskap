@@ -33,7 +33,7 @@ class AuthorizationTests(unittest.TestCase):
         inventory.write_inventory(self.root)
         (self.root / inventory.UNINSTALLER).write_bytes(b'MZ fixed uninstaller')
         command = '"' + str(self.root / inventory.UNINSTALLER) + '" /currentuser'
-        self.values = {'DisplayName': 'Haskap 0.6.0-alpha.1', 'DisplayVersion': '0.6.0-alpha.1',
+        self.values = {'DisplayName': 'Haskap 0.7.0-alpha.1', 'DisplayVersion': '0.7.0-alpha.1',
                        'Publisher': 'Haskap contributors', 'DisplayIcon': str(self.root / 'Haskap.exe') + ',0',
                        'UninstallString': command, 'QuietUninstallString': command + ' /S'}
 

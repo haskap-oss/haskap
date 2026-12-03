@@ -10,7 +10,7 @@ installs from source. On Linux it runs x86-64 (built and tested) and ARM64
 Download the `.deb` package (or the AppImage) and install it:
 
 ```sh
-sudo apt install ./Haskap-0.6.0-alpha.1-linux-amd64.deb
+sudo apt install ./Haskap-0.7.0-alpha.1-linux-amd64.deb
 ```
 
 The package is `haskap-desktop`. It installs the app to `/opt/Haskap OSS`, adds

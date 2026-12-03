@@ -1,6 +1,6 @@
 # Beta testing
 
-This guide is for outside testers of Haskap 0.6.0-alpha.1. Haskap is alpha
+This guide is for outside testers of Haskap 0.7.0-alpha.1. Haskap is alpha
 software. Expect bugs and changes. Your reports are what the next release is
 built on.
 
