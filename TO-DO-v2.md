@@ -311,9 +311,43 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       Not settled: twice an `incus create` through Haskap's client hung for 120 s, both times
       right after an instance was deleted mid-run; later creates took 4 s. Not reproduced
       since the fixes above; watch for "Incus did not answer in 120 s (create)".
-- [ ] **Rented machines from third-party providers** (M). Needs: the owner rents one (Hetzner,
-      DigitalOcean, AWS, GCP, Azure, OVH or Lambda) and gives SSH. Then a guide per provider
-      kind (its image, its SSH user, its user-data field).
+- [ ] **Rented machines from third-party providers** (M): a rented VM or bare-metal machine
+      (Lambda, Hetzner, DigitalOcean, AWS, Google Cloud, Azure, OVH) with root, systemd and
+      Debian 13 or Ubuntu 24.04 or later should already work as "a machine you can log in to",
+      with Incus (unprivileged containers need no nested virtualization) or without it (the
+      cloud-init snippet). Never run on one yet. To do, per provider:
+      - add one and run steps on it, both kinds (with Incus, and without);
+      - a short guide on docs/machines.md: which image to pick, its SSH user, where its
+        user-data (cloud-init) field is and whether its images read it, the firewall or
+        security group to open (SSH only), and what it costs while stopped;
+      - say plainly which offers cannot work and why (no root or systemd, a container rather
+        than a VM: see "Container-style GPU rentals" below).
+      Facts to check on each provider, not from memory: its default SSH user per image, whether
+      its Debian and Ubuntu images run cloud-init from user-data (Google Cloud's Debian images
+      may not), and whether a stopped machine keeps its disk and address.
+      Needs: the owner rents one of each kind to test, or picks which ones matter.
+- [ ] **Rented machines made from Haskap** (L), the owner's decision: today a rented machine is
+      made by hand in the provider's console, then added by its address. Haskap could instead
+      make, start, stop and delete one with the person's provider account (AWS EC2, Google
+      Compute Engine, Azure VMs, Hetzner Cloud, DigitalOcean, Lambda Cloud: each has an API for
+      it), with the cloud-init snippet as its user-data, its address added and its host key
+      pinned from the provider's console output, and stopped when idle so it costs only its
+      disk. Questions for the owner: which providers first; whether Haskap may spend on the
+      person's account (a monthly limit, a confirmation per machine); GPU types offered. Each
+      provider's account would be a connection of its own, its key kept as the others are.
+- [ ] **Real runs still to do on this PC** (M), each on a local VM, one VM at a time (not
+      while the suite runs), in this order:
+      1. A step's measurement on a machine without Incus (`harness/compute/ssh_remote.py`), on
+         This PC's Linux VM: the scope's memory peak and OOM kill read for real, and the CPU and
+         wall limits (exit 152 and 124).
+      2. A first boot from the "without Incus" cloud-init snippet (`harness machines new
+         --without-incus`) in a local VM, then `harness machines add ... --without-incus
+         --prepared` and a step on it.
+      3. On the real Incus machine (a Debian 13 VM with Incus, 8 GB): Gas City in an instance;
+         ZAP's proxy driven by a real browser through the tunnel; OpenCode in an orchestrator
+         on a machine (section 3).
+      Then the hosted Copilot CLI session's home and plugins on a machine (below), which is
+      code first.
 - [ ] **GPU machines** (M): code done offline: `prepare_incus.sh` installs NVIDIA's container
       toolkit (pinned version and signing-key fingerprint, `config/toolchains.yaml` `incus:
       nvidia_toolkit:`) only on a host with an NVIDIA GPU and driver; an instance that asks for
