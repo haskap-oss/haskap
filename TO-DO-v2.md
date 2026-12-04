@@ -271,8 +271,22 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
 - [ ] **A hosted Copilot CLI session's home and plugins on a machine** (S): its hooks,
       repository settings and plugins are named, not given, on a machine. Needs the session
       service to write a folder the step's container sees read-only, inside the machine.
-- [ ] **A local VM on a Linux PC** (M): the Mac has its own Linux VM; a Linux PC has none. The
-      real-VM tests already boot a pinned Debian 13 under KVM; make that a machine kind.
+- [ ] **A local VM on a Linux PC** (M): code done offline 2026-12-04
+      (`harness/machines/kvm_vm.py`, docs/machines.md "This PC's Linux VM"): on a Linux PC with
+      a /dev/kvm the user can open (refused plainly otherwise, never sudo), the distribution's
+      QEMU (>= 6.2, seccomp sandbox on, no default devices) boots the pinned Debian 13 amd64
+      qcow2 (`linux_vm_image:`, the real-VM tests' image, size, sha256 and sha512 checked before
+      each start) on a per-VM overlay; cloud-init seed (0600, deleted after the first boot)
+      gives one unprivileged user whose only key is Haskap's own (root's, /etc/ssh/haskap) and
+      the host key made here, pinned under an alias before the first boot; SSH on a loopback
+      port forwarded by QEMU, the guest's network restricted after its first boot. Once set up
+      it is a machine reached by SSH alone (kind "ssh", "vm": "kvm"), started for a step placed
+      on it or a check and stopped when idle or on quit; memory and cores scaled to the PC,
+      settable; `harness machines vm ...` on Linux and the Machines page's card (same card as
+      the Mac's). Unit tests: tests/machines/test_kvm_vm.py (34). Left: a real boot
+      (`HASKAP_REAL_VM=1 tests/machines/test_real_kvm_vm.py`) on a PC with KVM: the cloud
+      container has no /dev/kvm (no vmx/svm) and its proxy refuses cloud.debian.org, so it was
+      not run. Not done: Incus inside the VM (steps use its bubblewrap sandbox), an arm64 pin.
 
 - [x] **The real-VM tests** (`HASKAP_REAL_VM=1 tests/machines/test_real_vm.py`), run 2026-12-02:
       10 passed, 2 skipped (the pinned Podman/Docker CLI and Gas City/OpenCode were not
