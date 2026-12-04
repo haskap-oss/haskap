@@ -13,7 +13,17 @@ from harness.crews import chat, wire
 from harness.crews import crew as crew_mod
 from harness.crews import node as node_mod
 from harness.crews import runs as runs_mod
-from tests.crews.conftest import befriend, settled, until
+from tests.crews.conftest import (
+    befriend,
+    can,
+    host_round,
+    later,
+    notices,
+    reachable_again,
+    settled,
+    until,
+)
+from tests.crews.step_world import Step, crew_with_steps
 
 
 def _crew_of_two(haskaps):
@@ -94,8 +104,7 @@ def test_many_large_events_go_in_batches(haskaps):
         chat.edit(ray.conversations, cid, lambda c, i=i: c["messages"].append(
             {"who": "planner", "text": f"update {i} " + "u" * 19_000, "at": float(i)}))
     sam.node.start()
-    ray.node.unreachable.clear()
-    ray.node._misses.clear()
+    reachable_again(ray)
     before = len(ray.node.transport.sent)
     ray.node.deliver()
     settled(ray, [sam], crew_id)
@@ -230,8 +239,7 @@ def test_someone_taken_out_while_away_is_told_when_they_are_back(haskaps):
     ray.node.remove_from_crew(crew_id, sam.id)
     assert ray.crew(crew_id)["tell_removed"] == [sam.id]
     sam.node.start()
-    ray.node.unreachable.clear()
-    ray.node._misses.clear()
+    reachable_again(ray)
     ray.node.deliver()
     until(lambda: sam.crew(crew_id)["state"] == "left")
     assert ray.crew(crew_id)["tell_removed"] == []
@@ -249,8 +257,7 @@ def test_leaving_while_the_host_is_away_sticks_and_the_host_hears_later(haskaps)
     ray.node._crew_line(ray.crew(crew_id), "news")
     ray.node.deliver()
     assert sam.crew(crew_id)["state"] == "left"
-    sam.node.unreachable.clear()
-    sam.node._misses.clear()
+    reachable_again(sam)
     sam.node.deliver()
     until(lambda: sam.id not in {m["id"] for m in ray.crew(crew_id)["members"]})
     assert ray.crew(crew_id)["lead"] == ray.id     # the lead went back to the host
@@ -280,8 +287,7 @@ def test_ending_a_crew_reaches_everyone_even_after_a_long_absence(haskaps):
     # Alex was away, and the host no longer keeps the events: a snapshot says it ended.
     ray.node.recent[crew_id].clear()
     alex.node.start()
-    ray.node.unreachable.clear()
-    ray.node._misses.clear()
+    reachable_again(ray)
     ray.node.deliver()
     until(lambda: alex.crew(crew_id)["state"] == "ended")
     assert _mirror(alex, crew_id)["state"] == "ended"
@@ -294,27 +300,19 @@ def _offered(run, ray, member, crew_id):
     until(lambda: (ray.node.deliver(), member.node.runs.offers(crew_id))[-1])
 
 
-# One round of the host's steps now (waiting for one the worker may be doing).
-def _round(ray, crew_id):
-    with ray.node.runs._round_mu:
-        ray.node.runs._host_round_now(ray.crew(crew_id))
-
-
 def test_a_step_of_someone_taken_out_moves_at_once(haskaps, monkeypatch, tmp_path):
     import json
 
-    from tests.crews.test_crews_installs import _can, _lines
-    from tests.crews.test_crews_steps import _crew, _Step
 
-    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    _can(ray)
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    can(ray)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     ray.node.remove_from_crew(crew_id, sam.id)
     sent = json.loads((run.folder / "sent.json").read_text())
     assert sent["to"] == ana.id and sent["tried"] == [sam.id]
     assert ("Sam is no longer in the crew, so the step “Fix greet” can't be theirs: it moves "
-            "to Ana's Haskap." in _lines(ray, cid))
+            "to Ana's Haskap." in notices(ray, cid))
     # On Sam's Haskap, the step stopped being theirs.
     until(lambda: sam.node.runs.offers(crew_id)[0]["state"] == "cancelled")
 
@@ -324,31 +322,28 @@ def test_a_started_step_goes_on_when_its_owner_cannot_be_reached(haskaps, monkey
     import json
 
     from harness.host import crew_step
-    from tests.crews.test_crews_installs import _can, _later, _lines
-    from tests.crews.test_crews_steps import _crew, _Step
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    _can(ray, "coder")
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    can(ray, "coder")
     ray.node.peers[_ana.id]["can"] = []
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     (run.folder / "status.json").write_text(json.dumps({"state": "running", "owner": sam.id}))
     # Reachable and still running it: nothing happens.
-    _round(ray, crew_id)
+    host_round(ray, crew_id)
     assert json.loads((run.folder / "check.json").read_text()).get("down_since") is None
     assert not (run.folder / crew_step.LOCAL).exists()
     sam.node.stop()
-    _later(ray, runs_mod.CHECK_SECONDS + 1)
-    _round(ray, crew_id)
+    later(ray, runs_mod.CHECK_SECONDS + 1)
+    host_round(ray, crew_id)
     assert json.loads((run.folder / "check.json").read_text())["down_since"]
     assert not (run.folder / crew_step.LOCAL).exists()
-    _later(ray, 3600 + 2 * runs_mod.CHECK_SECONDS)
-    ray.node.unreachable.clear()
-    ray.node._misses.clear()
-    _round(ray, crew_id)
+    later(ray, 3600 + 2 * runs_mod.CHECK_SECONDS)
+    reachable_again(ray)
+    host_round(ray, crew_id)
     assert (run.folder / crew_step.LOCAL).exists()
     assert ("Sam's Haskap could not be reached for 1 hour while it ran the step “Fix greet”: "
-            "it runs on Ray's Haskap instead." in _lines(ray, cid))
+            "it runs on Ray's Haskap instead." in notices(ray, cid))
 
 
 def test_a_started_step_its_owners_haskap_no_longer_has_goes_on(haskaps, monkeypatch,
@@ -357,30 +352,26 @@ def test_a_started_step_its_owners_haskap_no_longer_has_goes_on(haskaps, monkeyp
     import shutil
 
     from harness.host import crew_step
-    from tests.crews.test_crews_installs import _can, _lines
-    from tests.crews.test_crews_steps import _crew, _Step
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    _can(ray, "coder")
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    can(ray, "coder")
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     (run.folder / "status.json").write_text(json.dumps({"state": "running", "owner": sam.id}))
     shutil.rmtree(sam.place.root / "offers")          # Sam's Haskap lost it
-    _round(ray, crew_id)
+    host_round(ray, crew_id)
     assert (run.folder / crew_step.LOCAL).exists()
     assert ("Sam's Haskap no longer has the step “Fix greet”: it runs on Ray's Haskap instead."
-            in _lines(ray, cid))
+            in notices(ray, cid))
 
 
 def test_ending_the_crew_takes_its_steps_back(haskaps, monkeypatch, tmp_path):
     import json
 
-    from tests.crews.test_crews_installs import _can
-    from tests.crews.test_crews_steps import _crew, _Step
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    _can(ray)
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    can(ray)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     ray.node.end_crew(crew_id)
     got = json.loads((run.folder / "result" / "result.json").read_text())
@@ -552,12 +543,10 @@ def test_a_vote_can_go_ahead_without_someone_away(haskaps):
 
 def test_a_result_the_host_cannot_keep_now_is_sent_again(haskaps, monkeypatch, tmp_path):
     from harness.crews import copies
-    from tests.crews.test_crews_installs import _can
-    from tests.crews.test_crews_steps import _crew, _Step
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    _can(ray)
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    can(ray)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     tar = tmp_path / "result.tar"
     copies.pack_result(tar, {"status": "completed"}, b"", [])
@@ -582,15 +571,13 @@ def test_a_change_that_cannot_be_read_is_never_sent_as_no_change(tmp_path):
 def test_a_damaged_wait_starts_again_rather_than_never_ending(haskaps, monkeypatch, tmp_path):
     import json
 
-    from tests.crews.test_crews_installs import _can
-    from tests.crews.test_crews_steps import _crew, _Step
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    _can(ray)
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    can(ray)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     (run.folder / "wait.json").write_text("{damaged")
-    _round(ray, crew_id)
+    host_round(ray, crew_id)
     wait = json.loads((run.folder / "wait.json").read_text())
     assert wait["owner"] == sam.id and wait["since"] > 0
 
@@ -711,14 +698,12 @@ def test_a_finished_offers_copies_are_removed_then_its_record(haskaps):
 
 
 def test_the_same_word_from_a_teammate_adds_one_line(haskaps, monkeypatch, tmp_path):
-    from tests.crews.test_crews_installs import _can, _lines
-    from tests.crews.test_crews_steps import _crew, _Step
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    _can(ray)
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    can(ray)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     _offered(run, ray, sam, crew_id)
     for _ in range(3):
         sam.node.send(ray.id, {"t": "step.status", "crew": crew_id, "step": run.step,
                                "state": "accepted", "words": ""})
-    assert sum(line.startswith("Sam accepted") for line in _lines(ray, cid)) == 1
+    assert sum(line.startswith("Sam accepted") for line in notices(ray, cid)) == 1

@@ -2,7 +2,9 @@
 # Purpose: Several Haskaps in one test process for the Crews tests: each a Place of its own
 #   (key, people, crews), a conversation store of its own and a Node on a shared in-memory
 #   network (harness.crews.transport.MemoryTransport), or on real Iroh bound to 127.0.0.1 with
-#   no relay and no discovery (``iroh_haskaps``).
+#   no relay and no discovery (``iroh_haskaps``); and the small helpers the tests share
+#   (until, settled, notices, can, later, reachable_again, host_round). A crew whose steps
+#   run between Haskaps: tests/crews/step_world.py.
 # Used by: tests/crews/*.
 
 from __future__ import annotations
@@ -72,6 +74,36 @@ def until(check, seconds=10.0):
         if time.monotonic() > end:
             raise AssertionError("timed out waiting")
         time.sleep(0.02)
+
+
+# Returns: The crew lines (who joined, a step that moved...) in conversation ``cid`` of ``h``.
+def notices(h, cid) -> list[str]:
+    return [m["text"] for m in h.conv(cid)["messages"] if m.get("crew_notice")]
+
+
+# Makes ``h``'s Haskap say it has the catalog entries ``entries`` installed (and codex).
+def can(h, *entries):
+    h.node.capabilities = lambda: {"can": list(entries), "connections": ["codex"]}
+
+
+# Moves ``h``'s Haskap's clock ``seconds`` ahead of the real one.
+def later(h, seconds):
+    real = time.time
+    h.node.clock = lambda: real() + seconds
+
+
+# Forgets that ``h`` could not reach ``others`` (all, when none named): each is tried again at
+#   once, as when they reach ``h`` again.
+def reachable_again(h, *others):
+    for pid in ([o.id for o in others] or list(h.node.unreachable)):
+        h.node._reached(pid)
+
+
+# Runs one round of the steps of crew ``crew_id`` on its host ``h`` now (waiting for one its
+#   worker may be doing, which a deliver() would skip).
+def host_round(h, crew_id):
+    with h.node.runs._round_mu:
+        h.node.runs._host_round_now(h.crew(crew_id))
 
 
 # Waits until every member of crew ``crew_id`` has everything its host sent.
