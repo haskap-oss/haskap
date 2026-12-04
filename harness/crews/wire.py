@@ -19,6 +19,8 @@ import struct
 MAX_FRAME = 2 * 1024 * 1024
 # The largest body (a working copy, a change).
 MAX_BODY = 512 * 1024 * 1024
+# The only messages that come with a file (a step's copy, and what it made).
+BODY_KINDS = ("step.offer", "step.result")
 # The protocol each Haskap speaks (Iroh's ALPN).
 ALPN = b"haskap/crews/1"
 _KIND = re.compile(r"^[a-z][a-z0-9_.]{0,39}$")
@@ -70,11 +72,13 @@ def _no_constant(name):
 
 # Returns: The body length and SHA-256 a request announces, or (0, "") for none.
 # Errors: BadMessage for a length that is not a whole number up to MAX_BODY, or a SHA-256
-#   that is not 64 hex.
+#   that is not 64 hex, or a body on a message that takes none (BODY_KINDS).
 def body_of(msg: dict) -> tuple[int, str]:
     n = msg.get("body")
     if n is None:
         return 0, ""
+    if msg.get("t") not in BODY_KINDS:
+        raise BadMessage(f"{str(msg.get('t'))[:40]} comes with no file")
     if not isinstance(n, int) or isinstance(n, bool) or not 0 <= n <= MAX_BODY:
         raise BadMessage("the body's length is not one Haskap accepts")
     sha = msg.get("sha256")

@@ -44,6 +44,10 @@ CONNECT_SECONDS = 20.0
 # Requests handled at once.
 WORKERS = 8
 CHUNK = 256 * 1024
+# Files arriving at once: from one Haskap, and in all; and the room a file must leave on disk.
+BODIES_PER_PEER = 2
+BODIES_MOST = 8
+KEEP_FREE = 1024 * 1024 * 1024
 
 # authorize(crew_id) -> "trusted" | "crew" | "adding" | "" ; handler(crew_id, how, msg, body)
 Authorize = Callable[[str], str]
@@ -85,6 +89,33 @@ class _Base:
         self.authorize = authorize
         self.handler = handler
         self.pool = ThreadPoolExecutor(max_workers=WORKERS, thread_name_prefix="crews")
+        self._bodies: dict[str, int] = {}
+        self._bodies_mu = threading.Lock()
+
+    # Takes a place for a file of ``size`` bytes from ``peer`` (released by _body_done).
+    # Errors: BadMessage when too many are arriving, or the disk has too little room.
+    def _body_start(self, peer: str, size: int) -> None:
+        with self._bodies_mu:
+            if self._bodies.get(peer, 0) >= BODIES_PER_PEER or \
+                    sum(self._bodies.values()) >= BODIES_MOST:
+                raise wire.BadMessage("too many files are arriving at once: send it again "
+                                      "shortly")
+            try:
+                self.incoming.mkdir(parents=True, exist_ok=True)
+                free = shutil.disk_usage(self.incoming).free
+            except OSError:
+                free = None
+            if free is not None and free - size < KEEP_FREE:
+                raise wire.BadMessage("their Haskap's disk has too little room for it")
+            self._bodies[peer] = self._bodies.get(peer, 0) + 1
+
+    def _body_done(self, peer: str) -> None:
+        with self._bodies_mu:
+            n = self._bodies.get(peer, 0) - 1
+            if n > 0:
+                self._bodies[peer] = n
+            else:
+                self._bodies.pop(peer, None)
 
     def _new_body_path(self) -> Path:
         self.incoming.mkdir(parents=True, exist_ok=True)
@@ -245,19 +276,23 @@ class IrohTransport(_Base):
             if size and how == "adding":
                 raise wire.BadMessage("a body is only taken from your people and your crews")
             if size:
-                body = self._new_body_path()
-                h, got = hashlib.sha256(), 0
-                fh = await asyncio.to_thread(open, body, "wb")
+                self._body_start(peer, size)
                 try:
-                    while got < size:
-                        chunk = await recv.read(min(CHUNK, size - got))
-                        if not chunk:
-                            break
-                        await asyncio.to_thread(fh.write, chunk)
-                        h.update(chunk)
-                        got += len(chunk)
+                    body = self._new_body_path()
+                    h, got = hashlib.sha256(), 0
+                    fh = await asyncio.to_thread(open, body, "wb")
+                    try:
+                        while got < size:
+                            chunk = await recv.read(min(CHUNK, size - got))
+                            if not chunk:
+                                break
+                            await asyncio.to_thread(fh.write, chunk)
+                            h.update(chunk)
+                            got += len(chunk)
+                    finally:
+                        await asyncio.to_thread(fh.close)
                 finally:
-                    await asyncio.to_thread(fh.close)
+                    self._body_done(peer)
                 if got != size or h.hexdigest() != sha:
                     raise wire.BadMessage("the body did not arrive whole")
             out = await self.loop.run_in_executor(self.pool, self._handle, peer, how, msg, body)
@@ -293,17 +328,24 @@ class IrohTransport(_Base):
                 conn = await self._conn(peer)
                 bi = await conn.open_bi()
                 send, recv = bi.send(), bi.recv()
-                await send.write_all(wire.frame(msg))
-                if body is not None:
-                    fh = await asyncio.to_thread(open, body, "rb")
-                    try:
-                        while chunk := await asyncio.to_thread(fh.read, CHUNK):
-                            await send.write_all(chunk)
-                    finally:
-                        await asyncio.to_thread(fh.close)
-                await send.finish()
-                n = wire.frame_length(await recv.read_exact(4))
-                return wire.parse(await recv.read_exact(n))
+                # (The answer is read while the file is still being written: a refusal can
+                # come before the file is taken, and then the rest is not sent.)
+                reader = asyncio.ensure_future(self._answer(recv))
+                try:
+                    await send.write_all(wire.frame(msg))
+                    writer = asyncio.ensure_future(self._write_rest(send, body))
+                    done, _ = await asyncio.wait({reader, writer},
+                                                 return_when=asyncio.FIRST_COMPLETED)
+                    if reader in done and not writer.done():
+                        writer.cancel()
+                        with contextlib.suppress(BaseException):
+                            await writer
+                        with contextlib.suppress(Exception):
+                            await send.reset(0)
+                    return await reader
+                finally:
+                    if not reader.done():
+                        reader.cancel()
             except wire.BadMessage:
                 raise
             except Exception as exc:  # noqa: BLE001 - one new connection, then unreachable
@@ -313,6 +355,22 @@ class IrohTransport(_Base):
                     break
         raise Unreachable(f"Their Haskap could not be reached ({type(last).__name__}). It may "
                           "be off, or Crews may be off there.")
+
+    @staticmethod
+    async def _answer(recv) -> dict:
+        n = wire.frame_length(await recv.read_exact(4))
+        return wire.parse(await recv.read_exact(n))
+
+    @staticmethod
+    async def _write_rest(send, body: Path | None) -> None:
+        if body is not None:
+            fh = await asyncio.to_thread(open, body, "rb")
+            try:
+                while chunk := await asyncio.to_thread(fh.read, CHUNK):
+                    await send.write_all(chunk)
+            finally:
+                await asyncio.to_thread(fh.close)
+        await send.finish()
 
     def _call(self, coro, seconds: float):
         if self.loop is None or not self.loop.is_running():
@@ -387,8 +445,16 @@ class MemoryTransport(_Base):
             if how == "adding":
                 return _refusal(wire.BadMessage("a body is only taken from your people and "
                                                 "your crews"))
-            copy = other._new_body_path()
-            shutil.copyfile(body, copy)
+            try:
+                wire.body_of(msg)
+                other._body_start(self.me, msg["body"])
+            except wire.BadMessage as exc:
+                return _refusal(exc)
+            try:
+                copy = other._new_body_path()
+                shutil.copyfile(body, copy)
+            finally:
+                other._body_done(self.me)
             if _sha256(copy) != msg["sha256"]:
                 copy.unlink(missing_ok=True)
                 return _refusal(wire.BadMessage("the body did not arrive whole"))

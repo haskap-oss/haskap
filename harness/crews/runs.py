@@ -62,6 +62,12 @@ OFFER_SECONDS = 300.0
 SLOW_BYTES_PER_SECOND = 100_000
 # How often the host asks the Haskap running a started step whether it still runs it.
 CHECK_SECONDS = 60.0
+# The most of one crew's steps waiting for a decision on a member's Haskap at once; and how
+# long the copies of a finished offer (declined, taken back, failed, sent) are kept, then its
+# record.
+WAITING_MOST = 20
+KEEP_COPIES = 3600.0
+KEEP_RECORD = 7 * 86400.0
 STATUS_WORDS = {"accepted": "accepted", "declined": "declined", "running": "is running",
                 "waiting_you": "waits for its person's decision",
                 "out_of_usage": "ran out of usage on", "resumed": "goes on",
@@ -121,7 +127,13 @@ class Runs:
     def deliver(self) -> None:
         for cid in self.place.crew_ids():
             doc = self.place.crew_doc(cid)
-            if not doc or doc.get("state") != "open":
+            if not doc:
+                continue
+            if doc.get("state") != "open":
+                if doc.get("role") == "member":
+                    for off in self.offers(cid):
+                        with contextlib.suppress(Exception):
+                            self._tidy(off)
                 continue
             try:
                 if doc.get("role") == "host":
@@ -362,7 +374,8 @@ class Runs:
         elif state == "out_of_usage":
             threading.Thread(target=self._out_of_usage, args=(cid, step, peer, words),
                              daemon=True, name="crews-move").start()
-        elif state in ("accepted", "waiting_you"):
+        elif state in ("accepted", "waiting_you") and state != was:
+            # (Said once: the same word told again adds no line.)
             self._line(doc, f"{name}'s Haskap {STATUS_WORDS[state]} {_label(req, lower=True)}"
                        if state == "waiting_you" else
                        f"{name} accepted {_label(req, lower=True)}.")
@@ -893,6 +906,9 @@ class Runs:
             have = self._read_offer(step)
             if have is not None and have.get("state") not in ("cancelled",):
                 return {"t": "ok", "ok": True, "repeated": True}
+            if sum(o.get("state") in UNDECIDED for o in self.offers(cid)) >= WAITING_MOST:
+                raise ValueError(f"{WAITING_MOST} of this crew's steps already wait for a "
+                                 "decision on this Haskap")
             d = self._offer_dir(step)
             shutil.rmtree(d, ignore_errors=True)
             d.mkdir(parents=True, exist_ok=True)
@@ -1088,6 +1104,8 @@ class Runs:
             self._save_offer(off)
         self._tell(off, "status", state="declined", words=off["why"])
         shutil.rmtree(self._offer_dir(step) / "work", ignore_errors=True)
+        with contextlib.suppress(OSError):
+            (self._offer_dir(step) / "base.tar").unlink()
         return off
 
     # Tells the crew's host about offer ``off`` (a step.status or a step.result without a
@@ -1236,12 +1254,39 @@ class Runs:
             self._stop_run(off["run_id"])
         return {"t": "ok", "ok": True}
 
+    # The copies of each finished offer (declined, taken back, failed, sent) are removed after
+    #   KEEP_COPIES, and its record after KEEP_RECORD.
+    def _tidy(self, off: dict) -> None:
+        if off.get("state") not in ("declined", "cancelled", "failed", "sent"):
+            return
+        d = self._offer_dir(off["step"])
+        try:
+            age = time.time() - (d / "offer.json").stat().st_mtime
+        except OSError:
+            return
+        if off.get("state") in ("cancelled", "failed") and off.get("run_id") and \
+                self.node.state is not None:
+            from harness.ui import host_runs
+
+            with contextlib.suppress(Exception):
+                if host_runs.working(off["run_id"]):
+                    return                      # (its run is still stopping: its copy in use)
+        if age > KEEP_RECORD:
+            with self.mu:
+                shutil.rmtree(d, ignore_errors=True)
+        elif age > KEEP_COPIES:
+            for name in ("base.tar", "result.tar"):
+                with contextlib.suppress(OSError):
+                    (d / name).unlink()
+            shutil.rmtree(d / "work", ignore_errors=True)
+
     # Follows this Haskap's runs of crew ``doc``'s steps: says to the host when one waits for
     #   you or ran out of usage, and sends back what each made once it ends.
     def _member_round(self, doc: dict) -> None:
         state = self.node.state
         for off in self.offers(doc["id"]):
             st = off.get("state")
+            self._tidy(off)
             if st == "starting":
                 with self.mu:
                     fresh = self._read_offer(off["step"])
@@ -1438,7 +1483,12 @@ class Runs:
     #   latest few decided).
     def offers_view(self, cid: str) -> list[dict]:
         out = []
-        for o in self.offers(cid)[:12]:
+        offers = self.offers(cid)
+        # (Every open one, and the latest few decided.)
+        shown = [o for o in offers if o.get("state") in OPEN]
+        shown += [o for o in offers if o.get("state") not in OPEN][:6]
+        shown.sort(key=lambda o: o.get("at") or 0, reverse=True)
+        for o in shown:
             out.append({k: o.get(k) for k in ("step", "label", "entry", "state", "run_id",
                                               "why", "at")} | {
                 "entry_name": _entry_name(str(o.get("entry") or "")),

@@ -257,12 +257,14 @@ def test_frames_round_trip_and_bad_ones_are_refused():
 
 def test_body_announcements_are_checked():
     assert wire.body_of({"t": "x"}) == (0, "")
-    assert wire.body_of({"t": "x", "body": 3, "sha256": "0" * 64}) == (3, "0" * 64)
+    assert wire.body_of({"t": "step.offer", "body": 3, "sha256": "0" * 64}) == (3, "0" * 64)
     for bad in ({"body": -1, "sha256": "0" * 64}, {"body": True, "sha256": "0" * 64},
                 {"body": wire.MAX_BODY + 1, "sha256": "0" * 64}, {"body": 3},
                 {"body": 3, "sha256": "zz"}):
         with pytest.raises(wire.BadMessage):
-            wire.body_of({"t": "x", **bad})
+            wire.body_of({"t": "step.offer", **bad})
+    with pytest.raises(wire.BadMessage, match="no file"):
+        wire.body_of({"t": "x", "body": 3, "sha256": "0" * 64})
 
 
 def test_text_fields_lose_control_characters_and_keep_their_bounds():

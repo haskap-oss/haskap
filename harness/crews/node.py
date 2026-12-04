@@ -57,6 +57,8 @@ ENTRY_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,99}")
 CONNECTION = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 # How long a Haskap that left a crew keeps trying to tell its host.
 LEAVING_SECONDS = 7 * 86400
+# The most introductions to crews waiting at once.
+MAX_INTROS = 50
 # How long someone's introduction to a crew waits for its host's invite.
 INTRO_SECONDS = 3600
 # The most message ids remembered per crew, so a message sent twice is taken once.
@@ -78,6 +80,10 @@ def refused(error) -> str:
 
 
 class Node:
+    # The most Haskap turns a teammate's messages start in TURN_WINDOW seconds, on the host.
+    TURNS_MOST = 20
+    TURN_WINDOW = 600.0
+
     # place: where this Haskap's Crews state is; conversations: its conversation store
     #   (harness.haskap_agents.conversation.store); make_transport(node) -> a transport (tests:
     #   MemoryTransport); capabilities() -> what this Haskap can run, sent in hello.
@@ -103,6 +109,9 @@ class Node:
         self._greeted: dict[str, float] = {}   # when each was last said hello to
         self.unreachable: dict[str, float] = {}
         self._misses: dict[str, int] = {}      # misses in a row, counted once per RETRY
+        # Haskap turns each teammate's messages started lately, per crew (turn_allowed).
+        self._turns: dict[tuple[str, str], collections.deque] = {}
+        self._turns_refused: dict[tuple[str, str], float] = {}
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._worker: threading.Thread | None = None
@@ -250,6 +259,23 @@ class Node:
         if doc.get("role") == "host":
             return crew_mod.member(doc, peer) is not None
         return doc.get("host") == peer
+
+    # Returns: (whether teammate ``peer``'s message in crew ``cid`` may start a Haskap turn now,
+    #   counting it when it may; whether this is the first refusal of this window, to be said).
+    def turn_allowed(self, cid: str, peer: str) -> tuple[bool, bool]:
+        now = self.clock()
+        key = (cid, peer)
+        with self.mu:
+            q = self._turns.setdefault(key, collections.deque())
+            while q and now - q[0] > self.TURN_WINDOW:
+                q.popleft()
+            if len(q) < self.TURNS_MOST:
+                q.append(now)
+                return True, False
+            first = now - self._turns_refused.get(key, -self.TURN_WINDOW) >= self.TURN_WINDOW
+            if first:
+                self._turns_refused[key] = now
+            return False, first
 
     # Returns: The answer to ``msg`` from ``peer``.
     def handle(self, peer: str, how: str, msg: dict, body: Path | None) -> dict:
@@ -661,6 +687,11 @@ class Node:
         cid = wire.token(raw, "id", r"crew-[0-9a-f]{16}")
         host = msg.get("host") if isinstance(msg.get("host"), dict) else {}
         hid = wire.token(host, "id", store.ID.pattern)
+        now = self.clock()
+        for k in [k for k, i in self.intros.items() if now >= i["until"]]:
+            del self.intros[k]
+        if cid not in self.intros and len(self.intros) >= MAX_INTROS:
+            raise ValueError("too many introductions are waiting on this Haskap")
         self.intros[cid] = {"crew": cid, "name": crew_mod.clean_name(wire.text(raw, "name", 200)),
                             "lead": hid, "via": peer, "until": self.clock() + INTRO_SECONDS}
         return {"t": "ok", "ok": True}

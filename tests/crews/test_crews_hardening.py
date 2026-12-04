@@ -593,3 +593,132 @@ def test_a_damaged_wait_starts_again_rather_than_never_ending(haskaps, monkeypat
     _round(ray, crew_id)
     wait = json.loads((run.folder / "wait.json").read_text())
     assert wait["owner"] == sam.id and wait["since"] > 0
+
+
+# ------------------------------------------------------------------ limits
+
+def test_a_teammate_starts_only_so_many_haskap_turns(haskaps, monkeypatch):
+    from harness.crews import hooks
+    from harness.haskap_agents.planner import Planner
+
+    ray, sam, cid, crew_id = _crew_of_two(haskaps)
+    turns = []
+
+    def fake_run(self, text, opener=None, images=None):
+        turns.append(text)
+        return self.view()
+    monkeypatch.setattr(Planner, "run", fake_run)
+    monkeypatch.setattr(node_mod.Node, "TURNS_MOST", 2)
+    for i in range(4):
+        hooks.teammate_says(ray.node, ray.crew(crew_id), sam.id, "Sam", f"question {i}?",
+                            f"{i:016x}")
+    assert turns == ["question 0?", "question 1?"]
+    texts = [m["text"] for m in ray.conv(cid)["messages"]]
+    assert all(f"question {i}?" in texts for i in range(4))     # every message is said
+    assert sum("has asked Haskap 2 times in 10 minutes" in t for t in texts) == 1
+
+
+def test_introductions_waiting_are_capped_and_expire(haskaps):
+    import pytest
+
+    ray, sam = haskaps("Ray"), haskaps("Sam")
+    befriend(ray, sam)
+    now = ray.node.clock()
+    for i in range(node_mod.MAX_INTROS):
+        ray.node.intros[f"crew-{i:016x}"] = {"crew": "x", "name": "x", "lead": sam.id,
+                                             "via": sam.id, "until": now + 999}
+    msg = {"t": "crew.introduce", "crew": {"id": "crew-" + "f" * 16, "name": "One more"},
+           "host": {"id": sam.id}}
+    with pytest.raises(ValueError, match="too many"):
+        ray.node._h_introduce(sam.id, "trusted", msg, None)
+    for k in list(ray.node.intros)[:5]:
+        ray.node.intros[k]["until"] = now - 1               # expired: taken away
+    assert ray.node._h_introduce(sam.id, "trusted", msg, None)["ok"] is True
+
+
+def test_files_come_only_with_the_messages_that_take_one(haskaps, tmp_path, monkeypatch):
+    import pytest
+
+    from harness.crews import transport
+
+    with pytest.raises(wire.BadMessage, match="comes with no file"):
+        wire.body_of({"t": "crew.say", "body": 1, "sha256": "0" * 64})
+    assert wire.body_of({"t": "step.offer", "body": 1, "sha256": "0" * 64}) == (1, "0" * 64)
+    ray, sam, _cid, crew_id = _crew_of_two(haskaps)
+    f = tmp_path / "f"
+    f.write_bytes(b"x")
+    out = sam.node.send(ray.id, {"t": "crew.say", "crew": crew_id, "mid": "0" * 16,
+                                 "text": "hi"}, f)
+    assert out["ok"] is False and "no file" in out["error"]
+    # Only so many at once from one Haskap, and never past the room the disk keeps.
+    t = ray.node.transport
+    for _ in range(transport.BODIES_PER_PEER):
+        t._body_start(sam.id, 1)
+    with pytest.raises(wire.BadMessage, match="too many"):
+        t._body_start(sam.id, 1)
+    for _ in range(transport.BODIES_PER_PEER):
+        t._body_done(sam.id)
+    monkeypatch.setattr(transport.shutil, "disk_usage",
+                        lambda p: type("U", (), {"free": transport.KEEP_FREE + 10})())
+    with pytest.raises(wire.BadMessage, match="too little room"):
+        t._body_start(sam.id, 100)
+    assert t._bodies == {}
+
+
+def test_only_so_many_steps_wait_on_a_members_haskap(haskaps, tmp_path):
+    import pytest
+
+    ray, sam, _cid, crew_id = _crew_of_two(haskaps)
+    for _ in range(runs_mod.WAITING_MOST):
+        _an_offer(sam, crew_id, ray)
+    body = tmp_path / "b.tar"
+    body.write_bytes(b"x")
+    msg = {"t": "step.offer", "crew": crew_id, "step": "f" * 16, "node": "fix", "label": "L",
+           "entry": "coder"}
+    with pytest.raises(ValueError, match="already wait"):
+        sam.node.runs._h_offer(ray.id, "trusted", msg, body)
+    # Every open one shows, past the latest few decided.
+    assert len(sam.node.runs.offers_view(crew_id)) == runs_mod.WAITING_MOST
+
+
+def test_a_finished_offers_copies_are_removed_then_its_record(haskaps):
+    import os
+    import time
+
+    ray, sam, _cid, crew_id = _crew_of_two(haskaps)
+    step = _an_offer(sam, crew_id, ray, state="sent")
+    d = sam.node.runs._offer_dir(step)
+    (d / "base.tar").write_bytes(b"x")
+    (d / "work").mkdir()
+    off = sam.node.runs._read_offer(step)
+    sam.node.runs._tidy(off)
+    assert (d / "base.tar").exists()                       # not yet
+    old = time.time() - runs_mod.KEEP_COPIES - 5
+    os.utime(d / "offer.json", (old, old))
+    sam.node.runs._tidy(off)
+    assert not (d / "base.tar").exists() and not (d / "work").exists()
+    assert (d / "offer.json").exists()
+    older = time.time() - runs_mod.KEEP_RECORD - 5
+    os.utime(d / "offer.json", (older, older))
+    sam.node.runs._tidy(off)
+    assert not d.exists()
+    # An open one is never touched.
+    step2 = _an_offer(sam, crew_id, ray)
+    d2 = sam.node.runs._offer_dir(step2)
+    os.utime(d2 / "offer.json", (older, older))
+    sam.node.runs._tidy(sam.node.runs._read_offer(step2))
+    assert d2.exists()
+
+
+def test_the_same_word_from_a_teammate_adds_one_line(haskaps, monkeypatch, tmp_path):
+    from tests.crews.test_crews_installs import _can, _lines
+    from tests.crews.test_crews_steps import _crew, _Step
+
+    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    _can(ray)
+    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    _offered(run, ray, sam, crew_id)
+    for _ in range(3):
+        sam.node.send(ray.id, {"t": "step.status", "crew": crew_id, "step": run.step,
+                               "state": "accepted", "words": ""})
+    assert sum(line.startswith("Sam accepted") for line in _lines(ray, cid)) == 1

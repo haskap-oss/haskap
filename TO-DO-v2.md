@@ -483,12 +483,21 @@ Can break a crew:
 
 Abuse and limits:
 
-- [ ] **Disk use from a teammate** (M): message bodies are written before the handler decides,
+- [x] **Disk use from a teammate** (M): message bodies are written before the handler decides,
       on unlimited parallel streams of up to 512 MiB; no limit on pending offers; the copies of
       declined, cancelled and failed offers are never cleaned up; only the 12 newest offers show.
-- [ ] **Rate limits** (M): each teammate message starts a paid Haskap turn on the host; each
+      Done: only `step.offer` and `step.result` may carry a file (refused before it is kept); at
+      most 2 arriving at once per Haskap, 8 in all, and only with 1 GiB left free; the sender
+      reads a refusal while writing and stops; at most 20 of a crew's steps wait for a decision
+      on a member's Haskap; a finished offer's copies go after an hour and its record after a
+      week; every open offer shows.
+- [x] **Rate limits** (M): each teammate message starts a paid Haskap turn on the host; each
       repeated "accepted" status, pause or vote adds a chat line for everyone; each hello rewrites
       `people.json`; the intros list and failed-adding records grow without limit.
+      Done: a teammate's messages start at most 20 Haskap turns in 10 minutes (then said
+      unanswered, noted once); a repeated "accepted" adds no line (pause and vote already only
+      on a change); a hello writes `people.json` only on a change (already so); waiting
+      introductions expire and are capped at 50; failed adding records already go after an hour.
 - [x] **One unreachable member slows everyone** (S): offers are sent one by one (up to 300 s
       each, 30 s per unreachable member) with no backoff; a large copy over a relay can time out
       and be sent again every round. Done: a Haskap that can't be reached is tried again after

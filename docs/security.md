@@ -707,7 +707,11 @@ folder, mode 600, which every sandbox hides). Nothing a run starts can reach it.
   both keys and the secret (36 bits) before either adds the other, so someone who changed the
   link on its way is seen.
 * **What crosses.** Messages are length-prefixed JSON of at most 2 MiB with checked fields; a
-  file sent along is at most 512 MiB and checked against its SHA-256. Only the host's Haskap
+  file sent along is at most 512 MiB and checked against its SHA-256; only a step's copy and
+  its result may carry one, at most two at a time from one Haskap (eight in all), and only
+  when 1 GiB stays free on the disk. A member's Haskap keeps at most 20 of a crew's steps
+  waiting for a decision, and removes a finished step's copies after an hour and its record
+  after a week. Only the host's Haskap
   sends a crew's conversation, and a member's Haskap takes it only from that host. A member's
   message is said on the host's Haskap as theirs (marked with their key and name), and Haskap
   is told who said it. No key, sign-in, subscription or file of the owner's goes to a

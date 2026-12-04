@@ -79,6 +79,18 @@ def teammate_says(node, doc: dict, peer: str, name: str, text: str, mid: str) ->
     agents = chat.edit(root, cid, record)
     if chat.only_for_people(text, people, [a for a in agents if isinstance(a, str)]):
         return
+    # Each turn is paid on the host's connections: a teammate gets at most TURNS_MOST of them
+    # in TURN_WINDOW; past that their messages are said, unanswered, and the chat says so once.
+    allowed, first_refusal = node.turn_allowed(doc["id"], peer)
+    if not allowed:
+        if first_refusal:
+            chat.edit(root, cid, lambda c: c["messages"].append(
+                {"who": "system", "text": f"{name} has asked Haskap {node.TURNS_MOST} times in "
+                                          f"{int(node.TURN_WINDOW // 60)} minutes, so Haskap "
+                                          "doesn't answer their messages for a few minutes. "
+                                          "Their messages still reach everyone.",
+                 "at": time.time(), "crew_notice": True}))
+        return
     deadline = time.monotonic() + WAIT_SECONDS
     while True:
         try:
