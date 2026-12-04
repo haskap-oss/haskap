@@ -60,7 +60,6 @@ button.set-sw[aria-checked=true]::after{content:"On"}
   font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:none}
 .set-seg button:not([aria-pressed=true]):hover:not(:disabled){color:var(--ink);background:color-mix(in srgb,var(--ink) 6%,transparent)}
 .set-seg button[aria-pressed=true],.set-seg button[aria-pressed=true]:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 18%,var(--raised));color:var(--ink);font-weight:600;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 70%,transparent);cursor:default}
-.set-seg button[data-value=on][aria-pressed=true]::before{content:"✓ ";font-weight:700}
 .set-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .set-seg[data-busy="1"]{opacity:.7}
 @media(forced-colors:active){.set-seg button[aria-pressed=true]{outline:2px solid Highlight}}
