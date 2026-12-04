@@ -3,12 +3,12 @@
 #   Haskap: the crew note given with each turn (who is in the crew, what each person's Haskap can
 #   run, the crew's rules), and each plan step's owner (the person whose Haskap runs it): a
 #   person in the crew, or nobody (the step runs on the host's Haskap). By the crew's "When
-#   someone's Haskap doesn't have a step's entry" rule, a step given to someone whose Haskap
+#   someone doesn't have the agent a step needs" rule, a step given to someone whose Haskap
 #   doesn't have its entry uses one like it that theirs has (stand_in: a coding agent for a
 #   coding agent), or runs where its entry is installed, and nobody waits (the default); or it
 #   stays theirs, they are asked to install it, and the step waits for them as the crew's rule
 #   says. The yes a new plan version needs before it starts is
-#   here too (needed_yes), by the crew's "Changing the plan" rule, and what the plan card says of
+#   here too (needed_yes), by the crew's "Approving a new plan" rule, and what the plan card says of
 #   the steps waiting for an install (install_waits on the host, mine_to_install on a member's).
 # Used by: harness.haskap_agents.conversation (the note), harness.haskap_agents.planner
 #   (propose_task: owners), harness.ui.plan_runs (Start waits for the yes), tests/crews.
@@ -114,7 +114,7 @@ def _here(node) -> set[str]:
 #   not have the step's entry, as the plan card says it: [{"n", "entry", "owner": {"id",
 #   "name"}, "others": [{"id", "name"}] (members whose Haskap has it, neither its owner nor the
 #   host), "here" (this Haskap has it), "stuck" (no one can run it if its owner does not
-#   install it), "wait" and "after" (the crew's rule, in words)}].
+#   install it), "wait" (the crew's rule, in words) and "after" (what it then does, as a sentence)}].
 def install_waits(rec: dict, node, plan: list[dict]) -> list[dict]:
     me = node.place.my_id()
     here = _here(node)
@@ -138,7 +138,7 @@ def install_waits(rec: dict, node, plan: list[dict]) -> list[dict]:
                     "others": others, "here": s.get("entry") in here,
                     "stuck": not others and s.get("entry") not in here,
                     "wait": crew_rules.words("wait_start", rules.get("wait_start", "1h")),
-                    "after": crew_rules.words("after_wait", rules.get("after_wait", "here"))})
+                    "after": crew_rules.says("after_wait", rules.get("after_wait", "here"))})
     return out
 
 
@@ -357,7 +357,7 @@ def _without_install(rec: dict, node, step: dict, m: dict, can: set) -> None:
 
 
 # Returns: The people of crew ``rec`` whose yes version ``version`` of the plan (its steps
-#   ``plan``) needs before it starts, by the crew's "Changing the plan" rule, given the plan run
+#   ``plan``) needs before it starts, by the crew's "Approving a new plan" rule, given the plan run
 #   before (``before``: its steps, [] when none ran): everyone; only the lead; or the people it
 #   affects (whose steps it adds, changes or takes away, and the lead for a plan where nobody
 #   but the host has a step). The person starting it counts as a yes.

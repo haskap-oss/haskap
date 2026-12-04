@@ -878,7 +878,7 @@ function hostPlanCrewWait(v, w, refill){
   const box = el('div', 'plan-crew-wait'); box.dataset.part = 'plan-step-crew-wait';
   const who = w.owner.name || 'Their';
   box.append(el('div', 'warn-note', who + '’s Haskap doesn’t have ' + (w.entry_name || w.entry) + ' yet: ' + who + ' is asked to install it. The step waits up to '
-    + w.wait.toLowerCase() + ' for them, then: ' + w.after.charAt(0).toLowerCase() + w.after.slice(1) + '.'));
+    + w.wait.toLowerCase() + ' for them. Then ' + w.after.charAt(0).toLowerCase() + w.after.slice(1)));
   if (w.stuck) {
     const st = el('div', 'warn-note', 'No one else in the crew has it, nor your Haskap: if ' + who + ' doesn’t install it, the step ends. Run it here instead installs it on yours.');
     st.dataset.part = 'plan-step-crew-stuck'; box.append(st);

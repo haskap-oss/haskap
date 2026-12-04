@@ -35,7 +35,12 @@ def test_the_wait_rules_and_their_words():
     assert crew_rules.wait_seconds({"wait_start": "nonsense"}) == 3600.0
     view = {r["key"]: r for r in crew_rules.view(crew_rules.factory())}
     assert [c["words"] for c in view["after_wait"]["choices"]] == [
-        "Run it on the host's Haskap", "Give it to someone who can run it", "End it"]
+        "Host runs it", "Give it to a teammate", "End it"]
+    # The line under each rule says what its chosen choice does.
+    assert view["after_wait"]["choices"][2]["says"] == "The step ends without running."
+    assert view["wait_start"]["choices"][0]["says"].startswith("Someone has 15 minutes")
+    assert view["max_auto"]["note"].startswith("The most anyone can choose")
+    assert all(c["says"] for r in view.values() for c in r["choices"])
     with pytest.raises(ValueError):
         crew_rules.changed(crew_rules.factory(), {"wait_start": "1y"})
 
@@ -326,7 +331,8 @@ def test_the_plan_card_says_who_needs_to_install_what(haskaps, monkeypatch):
     assert waits == [{"n": 1, "entry": "codex", "entry_name": "Codex CLI",
                       "owner": {"id": sam.id, "name": "Sam"},
                       "others": [{"id": ana.id, "name": "Ana"}], "here": False, "stuck": False,
-                      "wait": "1 hour", "after": "Run it on the host's Haskap"}]
+                      "wait": "1 hour",
+                      "after": "It runs on the host's Haskap instead, or a teammate's if the host can't."}]
     # No one else has it, nor the host: stuck if Sam does not install it.
     ray.node.peers[ana.id]["can"] = []
     assert planning.install_waits(rec, ray.node, plan)[0]["stuck"] is True

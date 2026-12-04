@@ -126,7 +126,7 @@ def crew_yes_blocker(v: dict, version: int) -> str:
 
     rule = crew_rules.words("plan_change", (rec.get("rules") or {}).get("plan_change",
                                                                          "affected"))
-    return (f"Waiting for a yes from {_and(waiting)} (this crew's rule for changing the plan: "
+    return (f"Waiting for a yes from {_and(waiting)} (this crew's rule for approving a new plan: "
             f"{rule}).")
 
 

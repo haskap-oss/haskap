@@ -83,10 +83,10 @@ A step's owner needs its entry installed on their Haskap, not on the host's, so 
 **Start** does not wait for that step's install, sign-in, connection or accounts. Nobody else
 in the crew needs it either.
 
-## When someone's Haskap doesn't have a step's entry
+## When someone doesn't have the agent a step needs
 
-Nobody waits for an install, unless the crew asks for it. By the crew's **When someone's Haskap
-doesn't have a step's entry** rule:
+Nobody waits for an install, unless the crew asks for it. By the crew's **When someone doesn't
+have the agent a step needs** rule:
 
 **Use what's installed** (the default). Haskap gives a step only to someone whose Haskap has its
 entry. When the people ask for someone whose Haskap doesn't have it:
@@ -135,14 +135,14 @@ the Catalog; a licence, a sign-in or a confirmation still asks them.
 ### How long a step waits
 
 A step waits for its owner to start it (to accept it, sign in, come back from pausing their
-steps, or install what it needs when the crew asks them to) as long as the crew's **How long a step waits for its owner** rule
-says: 15 minutes, 1 hour (the default), 4 hours or 1 day. Then **When a step has waited that
-long** decides:
+steps, or install what it needs when the crew asks them to) as long as the crew's **Time to start a step** rule
+says: 15 minutes, 1 hour (the default), 4 hours or 1 day. Then **If they don't start it in
+time** decides:
 
 | Rule | Then |
 |---|---|
-| Run it on the host's Haskap (default) | the host's run takes it back and runs it as any of its steps |
-| Give it to someone who can run it | it is offered to a member whose Haskap has its entry (their wait starts anew) |
+| Host runs it (default) | the host's run takes it back and runs it as any of its steps |
+| Give it to a teammate | it is offered to a member whose Haskap has its entry (their wait starts anew) |
 | End it | the step ends, saying why |
 
 When the choice cannot be done (the host's Haskap doesn't have the entry, or no one else has
@@ -150,7 +150,7 @@ it), the next is tried, ending last. While everything is paused, the clock stops
 run has started has no deadline while its owner's Haskap still runs it (running out of usage
 has its own rule): the host's Haskap asks it every minute, and when that Haskap no longer has
 the step, or can't be reached for as long as the rule above lets a step wait, the step goes on as
-**When a step has waited that long** says. So do the steps of someone who leaves the crew or is
+**If they don't start it in time** says. So do the steps of someone who leaves the crew or is
 taken out, at once. Each of these is a line in the crew's chat.
 
 The host's strip lists each step waiting for its owner, with until when and what then happens,
@@ -184,13 +184,13 @@ in that crew. You change it in **Crew settings**.
 | Checks pass | starts for you | kept for you when its checks pass; otherwise you are asked |
 | Full auto | starts for you | kept for you |
 
-It never goes past the crew's **Most automatic Crew work** rule. An entry that asks you to confirm
+It never goes past the crew's **How much runs without asking** rule. An entry that asks you to confirm
 before it runs is never started for you: **Accept** asks for that confirmation first. While you
 pause your steps, a step offered to you waits; your running steps of that crew pause.
 
 ## A yes before a new plan starts
 
-Each new version of the plan waits for the yes the crew's **Changing the plan** rule asks:
+Each new version of the plan waits for the yes the crew's **Approving a new plan** rule asks:
 
 - **People it affects**: those whose steps it adds, changes or takes away since the plan that
   last ran (the lead when it affects no one but the host);
@@ -206,9 +206,9 @@ no longer waited for.
 ## When someone runs out of usage
 
 When a step's owner runs out of usage (their run pauses for its allowance), and the crew's
-**Move a step when someone runs out** rule is on, the host's Haskap takes the step back and offers
+**When someone runs out of usage** rule is **Move their step**, the host's Haskap takes the step back and offers
 it to another member whose Haskap has its entry installed, who has not paused, and can be reached.
-The chat says who it moved to. With the rule off, or with no one able to run it, it waits for its
+The chat says who it moved to. With **Wait for them**, or with no one able to run it, it waits for its
 owner and the chat says so.
 
 ## Teammates' agents
@@ -221,18 +221,19 @@ authorization.
 
 ## Rules
 
-Each crew has rules:
+Each crew has rules. Under each rule, Settings says what the chosen button does, and the line
+changes when you pick another.
 
 | Rule | Choices | A new crew's default |
 |---|---|---|
-| Changing the plan: who must say yes to a new version | People it affects, Everyone, Only the lead | People it affects |
-| Pause or stop everything | Only the lead, Anyone | Only the lead |
-| Bring in more people | Only the lead, Anyone | Anyone |
-| Move a step when someone runs out (to a teammate whose Haskap can run it) | On, Off | On |
-| Most automatic Crew work anyone may choose | Ask, Checks pass, Full auto | Checks pass |
-| When someone's Haskap doesn't have a step's entry | Use what's installed (one like it, or where it's installed), Ask them to install it | Use what's installed |
-| How long a step waits for its owner (to accept it, sign in, or install when asked) | 15 minutes, 1 hour, 4 hours, 1 day | 1 hour |
-| When a step has waited that long | Run it on the host's Haskap, Give it to someone who can run it, End it | Run it on the host's Haskap |
+| Approving a new plan: whose yes a new version needs | People it affects, Everyone, Only the lead | People it affects |
+| Pausing the whole crew (anyone can always pause their own steps) | Only the lead, Anyone | Only the lead |
+| Adding people | Only the lead, Anyone | Anyone |
+| When someone runs out of usage | Move their step (to a teammate whose Haskap can run it), Wait for them | Move their step |
+| How much runs without asking: the most automatic Crew work anyone may choose | Ask, Checks pass, Full auto | Checks pass |
+| When someone doesn't have the agent a step needs | Use what's installed (one like it, or where it's installed), Ask them to install it | Use what's installed |
+| Time to start a step (to accept it, sign in, or install when asked) | 15 minutes, 1 hour, 4 hours, 1 day | 1 hour |
+| If they don't start it in time | Host runs it, Give it to a teammate, End it | Host runs it |
 
 **New crews start with** in Settings, Crews holds your defaults: a crew you start copies them.
 In a crew someone else starts, theirs apply. The crew's **lead** (at first the person who
