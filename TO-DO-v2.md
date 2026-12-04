@@ -68,6 +68,27 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       tests writing optional data into the person's store once its entry is installed:
       1ac5c70e), and one comment of this branch's own naming Claude's OAuth address (3e8dea82).
 
+- [ ] **A stale arch-pins test on main** (S): since 8c18698a (Claude Machines, kvm_vm),
+      `tests/installation/test_arch_pins.py::test_aarch64_blocks_override_only_declared_keys
+      [linux_vm_image]` fails. `linux_vm_image`'s aarch64 block sets only `unavailable` (its own
+      reason, which config/toolchains.yaml's header allows), and the test allows only the keys
+      the Linux block declares. The test should accept an `unavailable` block, as the darwin
+      check already does. Found by the full suite on 2026-12-04.
+- [ ] **The full suite and /tmp** (S): a run's roots (`<temp>/haskap-tests-*`) go in /tmp, which
+      is a 31 GB tmpfs here and is shared with other tools; on 2026-12-04 a run died at
+      62 minutes with ENOSPC, and every worker stopped. Moving the roots elsewhere
+      (`HASKAP_TEST_TMP=/var/tmp/...`) lengthens every path, so about 160 jail, way-out and
+      browser tests fail with "AF_UNIX path too long". Either the runner gives sockets a short
+      folder of their own, or it checks the free space again during the run (it checks only at
+      start, 6 GB).
+- [ ] **Two Crews tests depend on the checkout's own Haskap data** (S):
+      `test_crews_routes.py::test_a_step_offered_to_this_haskap` and
+      `test_crews_ui.py::test_a_member_sees_their_step_their_yes_and_their_crew_work` use the
+      UI server's Node, whose capabilities are the real ones (`crews.capabilities.mine`: the
+      entries installed in this checkout's `haskap-data/`). With Codex CLI installed they pass;
+      in a fresh worktree the offer is "needs_install", not "asked", and both fail. Give them
+      fixed capabilities.
+
 - [x] **rea's isomorphic-git** (S): done 2026-12-04. rea's own direct dependency
       (adapters/rea_adapter package.json and package-lock.json) had a high-severity advisory:
       arbitrary file write via a symlink when cloning a crafted repository, fixed in 1.38.8.
@@ -440,6 +461,10 @@ Working together on one conversation across people's own Haskaps ([docs/crews.md
 
 A read-only audit of `harness/crews/` and its routes. Items 1 and 4 were confirmed in the code;
 the others are from the audit, to confirm when they are fixed.
+
+Items 1 to 19 are fixed on branch `feature/crews-hardening` (PR #60, with tests in
+`tests/crews/test_crews_hardening.py`). The Crews tests' shared helpers moved to `conftest.py` and
+`tests/crews/step_world.py` on `feature/crews-test-helpers` (PR #61, on top of #60).
 
 Can break a crew:
 
