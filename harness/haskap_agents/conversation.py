@@ -287,6 +287,14 @@ class Conversation:
             self.doc["updated"] = _now()
             private_json.write_json(self.root / f"{self.id}.json", self.doc)
         self._sync_ledger()
+        if self.doc.get("crew"):
+            # A crew's conversation hosted here: what changed goes to its members
+            # (harness.crews.hooks; never fails the save).
+            from harness.crews import hooks
+
+            with self.mu:
+                doc = copy.deepcopy(self.doc)
+            hooks.saved(doc, self.root)
 
     # Brings the conversation's ledger up to its record (harness.haskap_agents.ledger.sync);
     #   a ledger that cannot be written never fails the conversation.
@@ -429,6 +437,9 @@ class Conversation:
             else:
                 label = {"person": "Person", "haskap": "Haskap", "system": "System"}.get(
                     who, "You")
+                if who == "person" and m.get("from") and m.get("name"):
+                    # A teammate's message in a crew's conversation (harness.crews).
+                    label = f"{m['name']} (teammate)"
                 lines.append(f"[{label}] {m['text']}")
         text = "\n\n".join(lines)[-HANDOFF_CHARS:]
         hold = self.holding()
@@ -702,9 +713,18 @@ class Conversation:
             cards = self.unseen_cards()
             if first:
                 cards = ""          # the transcript already holds every card, in order
+            from harness.crews import chat as crew_chat
+            from harness.crews import planning as crew_planning
+
+            # (A teammate's message in a crew's conversation is given as theirs; in a crew this
+            # Haskap hosts, the crew note says who is in it and what each Haskap can run.)
+            try:
+                crew_note = crew_planning.note(self.doc)
+            except Exception:  # noqa: BLE001 - a note that cannot be made is left out
+                crew_note = ""
             prompt = (self.memory_head(first, opener) + (self.transcript() if first else "")
                       + (cards + "\n\n" if cards else "") + self.turn_note()
-                      + self.memory_note() + text)
+                      + self.memory_note() + crew_note + crew_chat.prompt_text(text))
             self._this_turn = {"asked": False}
             left = None if self.on_plan() else max(self.request_allowance() - self.requests_used(), 1)
             if stop_ev.is_set():

@@ -482,6 +482,9 @@ class UIState:
         reaper = getattr(self, "idle_sessions", None)
         if reaper is not None:
             reaper.stop()
+        from harness.crews import node as crews_node
+
+        crews_node.stop_current()
         indexer = getattr(self, "context_indexer", None)
         if indexer is not None:
             indexer.stop(wait=10.0)
@@ -3964,6 +3967,11 @@ class Handler(BaseHTTPRequestHandler):
         if entries_routes.get(self, path, query) or workspace_routes.get(self, path, query) \
                 or agents_routes.get(self, path, query) or notifications_routes.get(self, path, query):
             return None
+        # Crews (harness.ui.crews_routes): Settings, Crews and each crew.
+        from harness.ui import crews_routes
+
+        if crews_routes.get(self, path, query):
+            return None
 
         if path == "/api/voice/status":
             # Whether voice input is ready here (harness.voice.route.status): a read, so a page
@@ -4443,6 +4451,10 @@ class Handler(BaseHTTPRequestHandler):
 
         if entries_routes.post(self, path, body) or workspace_routes.post(self, path, body) \
                 or agents_routes.post(self, path, body) or notifications_routes.post(self, path, body):
+            return None
+        from harness.ui import crews_routes
+
+        if crews_routes.post(self, path, body):
             return None
 
         if path.startswith("/api/attachments/") and path.endswith("/remove"):
@@ -5030,6 +5042,13 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
 
     state.idle_sessions = haskap_conversation.Reaper()
     state.idle_sessions.start()
+    # Crews (harness.crews): its connection, only when the person turned Crews on.
+    try:
+        from harness.crews import node as crews_node
+
+        crews_node.start_current(state=state)
+    except Exception as exc:  # noqa: BLE001 - Settings, Crews says why it is not running
+        print(f"starting Crews failed: {type(exc).__name__}: {exc}", file=sys.stderr)
     # The pull requests runs opened that are still open, a pull request still to open after an
     # Approve and a scheduled resume: watched again from now (harness.ui.run_finish), with no
     # page open needed.

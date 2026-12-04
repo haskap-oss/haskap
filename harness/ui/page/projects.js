@@ -387,6 +387,8 @@ function projMenuItems(cid){
     {id: 'menu-move', label: p ? 'Move to another project' : 'Move to project', run: () => moveToProject(cid)}];
   if (p) items.push({id: 'menu-unproject', label: 'Remove from ' + projShort(p.name), title: 'Remove from ' + p.name,
     aria: 'Remove from ' + p.name, run: () => removeFromProject(cid)});
+  // Crews (page/crews.js): Make it a crew, or a crew's Bring people in and Crew settings.
+  if (typeof crewMenuItems === 'function') items.push(...crewMenuItems(cid));
   return items;
 }
 // A link that opens conversation or run (kind, id) and reads as text.

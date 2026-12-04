@@ -102,11 +102,13 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import secrets
 import threading
 import time
 
+_log = logging.getLogger(__name__)
 _ID = re.compile(r"^planner-[0-9a-f]{16}$")
 _JOB = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
 # Jobs that start a conversation: job -> {"state", "id", "error", "at"}; the last error of a
@@ -246,7 +248,31 @@ def view(cid: str) -> tuple[int, dict]:
         out["error"] = _ERRORS.get(cid, "")
         if cid in _STARTING:
             out["speaking"] = True
+    out["crew_info"] = crew_info(cid, out)
     return 200, out
+
+
+# Returns: The crew of conversation ``cid`` as the page draws it (harness.crews.node
+#   crew_view: who is in it, who you are, the rules, the lead), or None when it is no crew's
+#   or Crews is off. A mirror whose crew record is gone still names its crew (doc["crew"]).
+def crew_info(cid: str, doc: dict) -> dict | None:
+    if not doc.get("crew"):
+        return None
+    from harness.crews import node as node_mod
+    from harness.crews import store
+
+    node = node_mod.current()
+    if node is None:
+        return {"id": doc["crew"].get("id"), "name": doc["crew"].get("name", ""),
+                "role": doc["crew"].get("role"), "off": True}
+    found = node.crew_of_conversation(cid)
+    if found is None:
+        return {"id": doc["crew"].get("id"), "name": doc["crew"].get("name", ""),
+                "role": doc["crew"].get("role"), "gone": True}
+    try:
+        return node.crew_view(found["id"])
+    except store.CrewsError:
+        return None
 
 
 # Returns: Where project memory stands in planner conversation view ``v``: {"available" (it
@@ -638,6 +664,62 @@ def call_conversation(state, body: dict) -> tuple[int, dict]:
 
 
 # Answers the POSTs this module owns (body already parsed). Returns: True when it answered.
+# A crew's conversation on a member's Haskap is a mirror of the host's (harness.crews.chat):
+#   its chat box sends to the host (harness.ui.crews_routes.say_in_mirror); everything that
+#   would plan, ask, run or bring an agent in here is refused, said in words (only the host's
+#   Haskap does those).
+# Returns: Whether ``path`` was a mirror's and is answered.
+# A message of yours in your own conversation ``cid``, for Crews (harness.ui.crews_routes
+#   host_say): people of yours it @mentions are brought in (the conversation becomes a crew
+#   first). A message only for people is said at once, even while Haskap speaks, and Haskap
+#   takes no turn; answered here then.
+# Returns: Whether it was answered.
+def _crew_say(handler, cid: str, said: str, body: dict) -> bool:
+    if not said or body.get("attachments") or not _ID.match(cid):
+        return False
+    from harness.crews import store
+    from harness.ui import crews_routes
+
+    try:
+        got = crews_routes.host_say(cid, said)
+    except store.CrewsError as exc:
+        handler._json(400, {"error": str(exc), "kind": "crew"})
+        return True
+    if got is None or not got["only_people"]:
+        return False
+    crews_routes.say_to_people(cid, said, spoken=body.get("spoken") is True)
+    handler._json(202, {"accepted": True, "crew": got})
+    return True
+
+
+def _mirror_post(handler, path: str, body: dict) -> bool:
+    m = re.match(r"^/api/agents/c/(planner-[0-9a-f]{16})/([a-z-]+)$", path)
+    if not m:
+        return False
+    from harness.ui import crews_routes
+
+    crew = crews_routes.mirror_of(m.group(1))
+    if crew is None:
+        return False
+    if m.group(2) == "say":
+        text = body.get("text") if isinstance(body.get("text"), str) else ""
+        if not text.strip():
+            handler._json(400, {"error": "Say something."})
+            return True
+        if body.get("attachments"):
+            handler._json(409, {"error": "Files go to Haskap on the crew host's computer: send "
+                                         "them from there, or describe them here.",
+                                "kind": "crew"})
+            return True
+        handler._json(*crews_routes.say_in_mirror(crew, text.strip()))
+        return True
+    host = next((x["name"] for x in crew.get("members") or [] if x["id"] == crew.get("host")),
+                "the host")
+    handler._json(409, {"error": crews_routes.MIRROR_REFUSAL.format(name=crew["name"], host=host),
+                        "kind": "crew"})
+    return True
+
+
 def post(handler, path: str, body: dict) -> bool:
     from harness.haskap_agents import groupchat, planner
     from harness.ui import (
@@ -649,6 +731,8 @@ def post(handler, path: str, body: dict) -> bool:
     )
 
     body = body if isinstance(body, dict) else {}
+    if _mirror_post(handler, path, body):
+        return True
     if agent_mention_post(handler, path, body):
         return True
     if plan_runs.post(handler, path, body) or memory_routes.post(handler, path, body) \
@@ -744,6 +828,15 @@ def post(handler, path: str, body: dict) -> bool:
         if library:
             # Items from the person's Library: held for the conversation's next run.
             conv.attach_library(library, by="person")
+        # People of yours the request @mentions (Crews): brought in, the conversation a crew.
+        if not text("edit_of"):
+            from harness.crews import store as crews_store
+            from harness.ui import crews_routes
+
+            try:
+                crews_routes.host_say(conv.id, req)
+            except crews_store.CrewsError:
+                _log.exception("crews: the people a new conversation mentions were not brought in")
         with _MU:
             _STARTING.add(conv.id)
         # Its first turn, then the guests it invited (they speak, leave, and it replies), then
@@ -856,6 +949,8 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(*_error(exc))
             return True
         handler._json(*view(cid))
+        return True
+    if action == "say" and _crew_say(handler, cid, text("text"), body):
         return True
     busy = _busy(cid)
     if busy is not None and action == "say" and _agents_speaking(cid):

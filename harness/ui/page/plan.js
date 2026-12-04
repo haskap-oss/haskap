@@ -661,6 +661,16 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       // What runs what, and the vendor's program it needs.
       if (st.run_by) { const rb = el('div', 'plan-credit', st.run_by); rb.dataset.part = 'plan-step-run-by'; li.append(rb); }
     }
+    // A crew's step its owner's Haskap runs (harness.crews.planning): their mark and name, or
+    // "your Haskap" on theirs. It installs, connects and asks there, so nothing waits here.
+    if (st.owner) {
+      li.dataset.owner = st.owner.id || '';
+      const ow = el('div', 'plan-credit plan-owner'); ow.dataset.part = 'plan-step-owner';
+      const yours = typeof crewYou !== 'undefined' && crewYou && crewYou === st.owner.id;
+      if (typeof crewFace === 'function') ow.append(crewFace({id: st.owner.id, name: st.owner.name}, true));
+      ow.append(yours ? 'Runs on your Haskap' : 'Runs on ' + st.owner.name + '’s Haskap');
+      li.append(ow);
+    }
     // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
     // which the person changes by asking Haskap in the conversation.
     // A standing request it follows, quietly: "· you asked on Tuesday" (page/graph.js askedWords).
@@ -690,7 +700,7 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       md.append(r);
       li.append(md);
     }
-    if (!earlier && !st.installed && !installsShown.has(st.entry)) {
+    if (!earlier && !st.installed && !st.owner && !installsShown.has(st.entry)) {
       installsShown.add(st.entry);
       li.append(hostPlanInstall(st, job => hostPlanInstallSaid(f, st, job, why), () => hostPlanRefill(v, node, {say, scope, picture})));
     }

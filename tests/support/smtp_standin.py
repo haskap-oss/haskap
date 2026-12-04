@@ -115,7 +115,7 @@ class SMTPStandin:
     def code_for(self, address: str) -> str:
         found = self.to(address)
         assert found, f"no message to {address}"
-        m = re.search(r"Your Haskap OSS [a-z -]+ is (\d{6})\.", found[-1]["body"])
+        m = re.search(r"Your Haskap OSS [A-Za-z -]+ is (\d{6})\.", found[-1]["body"])
         assert m, found[-1]["body"]
         return m.group(1)
 

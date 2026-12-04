@@ -31,6 +31,8 @@ defined in the [glossary](glossary.md).
 - [Conversations, workflows and runs](workflows.md): Haskap and the proposed
   plan, saved workflows, projects and the conversation list, execution,
   stopping and resuming, review and approval, and publishing to GitHub.
+- [Crews](crews.md): working with people you trust, each on their own Haskap:
+  adding a person, a crew's conversation and its rules.
 - [Machines](machines.md) and [Compute resources](compute.md): other computers
   a step can run on.
 

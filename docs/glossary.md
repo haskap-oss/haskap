@@ -41,6 +41,10 @@ connection is a route. See [Model providers](providers.md).
 task, its plan and the workflow that runs it. A run of the plan lives in the
 same conversation.
 
+**Crew.** A conversation with Haskap that people the owner added share, each on their own
+Haskap: its **host** holds the conversation, its **lead** sets its rules. See
+[Crews](crews.md).
+
 **Data folder.** `haskap-data/` in a source checkout,
 `~/.config/Haskap/backend-data/` in the desktop app, or the folder that
 `HASKAP_HOME` names. It holds settings, credentials, conversations, runs and
@@ -58,6 +62,10 @@ key. See [Network permissions](security.md#network-permissions).
 model requests, tools, the sandbox and the records) happens there, or on a
 machine added in Settings, Machines. Another device needs only a browser.
 
+**Host (of a crew).** The person whose Haskap holds a crew's conversation, its plan and its
+runs: the person who started it. Members' Haskaps keep copies that follow it. See
+[Starting a crew](crews.md#starting-a-crew).
+
 **Haskap.** Besides the product, Haskap's own agent: it talks with the owner in
 a conversation, writes the task and proposes its plan of catalog entries, with
 the workflow that runs it. See [Haskap's own agents](entries.md#haskaps-own-agents).
@@ -65,6 +73,9 @@ the workflow that runs it. See [Haskap's own agents](entries.md#haskaps-own-agen
 **Haskap's checks.** The checks of a step's result that Haskap runs itself, such
 as tests in the sandbox, fail-to-pass, protected paths, a review by another
 model family and the quote check for a report.
+
+**Lead (of a crew).** The person who changes a crew's rules, at first its host; the lead
+can hand the lead to anyone in the crew. See [Rules](crews.md#rules).
 
 **Model registry.** `harness/catalog/models.yaml`: what each model can do on
 each connection. See [Model registry](providers.md#model-registry).
@@ -125,3 +136,7 @@ Plan. Haskap never bills it per token.
 
 **Workflow.** Connected steps, with Haskap's checks, the owner's decision, and
 the rules for review, conditions and repeats. See [Workflows](workflows.md).
+
+**Your people.** The people the owner added in Settings, Crews, by a one-time link and six
+emoji checked together: the only people who can reach the owner's Haskap. See
+[Your people](crews.md#your-people).

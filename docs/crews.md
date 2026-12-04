@@ -1,0 +1,169 @@
+# Crews
+
+A **crew** is a conversation with Haskap that several people share, each on their own Haskap.
+The person who starts it hosts it: the conversation, its plan and its runs stay on their
+Haskap. Each member's Haskap keeps a copy that follows it, and what a member says there goes
+to the host's Haskap. Crews is off unless you turn it on.
+
+Crews runs on Linux x86-64 and ARM64 (glibc 2.28 or later), macOS on Apple silicon and Windows
+x64. Elsewhere Settings, Crews says it cannot run on this computer yet.
+
+## Turning Crews on
+
+In **Settings, Crews**, turn the **Crews** switch on. Haskap asks for:
+
+1. the name your teammates see, and
+2. your Haskap password,
+
+then emails you a code, as it does when you change your password. Once the code is right,
+Haskap makes a key for this computer (an Ed25519 key in Haskap's settings folder, readable by
+you only) and starts listening for the people you add. Turning Crews off stops it: no one can
+reach this Haskap until you turn it on again. Your people, your crews and their
+conversations stay.
+
+## Your people
+
+Only people you add can reach your Haskap, and only people you added can be brought into your
+crews.
+
+1. Choose **Add a person**. Haskap makes a link (`haskap://add#…`). Send it to them in any chat
+   you already use. It works once and stops working after 10 minutes.
+2. They choose **Open a link** in their Settings, Crews and paste it.
+3. You both see six emoji. Check together, in person or on a call, that they are the same six
+   in the same order. Not by text message: someone who could change the link on its way could
+   change the message too.
+4. Each of you chooses **They match**. You are now in each other's **Your people**. If the
+   emoji differ, choose **They're different**: nobody is added.
+
+The six emoji are derived from both Haskaps' keys and the link's secret (36 bits), so a link
+copied by someone else cannot be completed without both of you seeing different emoji. The
+link's secret is 128 bits, and a Haskap that sends five wrong secrets within an hour is refused
+for the rest of it. **Remove** takes someone out of
+your people; they can no longer reach your Haskap.
+
+## Starting a crew
+
+In a conversation of yours with Haskap, @mention one of your people (the **@** list shows
+**Your people** first). The conversation becomes a crew named after it, and they are brought
+in. **Make it a crew** in the conversation's **⋯** menu does the same and lets you choose
+its name and several people at once.
+
+A crew's conversation has a strip at its top: its name, everyone in it (a person shown faded
+cannot be reached now), who hosts it, **Bring people in** and **Crew settings**.
+
+- A teammate's message shows on the left with their name and initials.
+- A message that @mentions only people goes to them without Haskap answering it, even while
+  Haskap is working. Any other message is for Haskap too: Haskap answers it as soon as no one
+  else is speaking, knowing who said it.
+- On a member's Haskap, a message waits as **Sending…** until the host's Haskap has it.
+  Files are sent from the host's Haskap only. Planning, answering Haskap's questions and
+  starting the plan happen on the host's Haskap; a member's copy says so. The steps a member
+  owns run on the member's Haskap (below).
+- A member who @mentions one of their own people brings them in too (when the crew lets them):
+  the member's Haskap introduces that person to the host's.
+
+A crew has at most 12 people.
+
+## Steps on each person's Haskap
+
+When Haskap plans in a crew's conversation, it knows who is in the crew and what each person's
+Haskap can run: the catalog entries installed there and the connections it can use (their names
+only, such as `codex`; never a key or an account). Each Haskap says so when it says hello, about
+every ten minutes. Haskap gives each step an **owner**, sharing the work out as the people ask;
+the plan card shows it on the step ("Runs on Sam's Haskap", or "Runs on your Haskap" on Sam's
+copy). A step with no owner runs on the host's Haskap, as any plan's step does. A step done by
+one of your saved agents, a step on a machine, and a check run on the host's Haskap.
+
+A step's owner needs its entry installed on their Haskap, not on the host's, so the host's
+**Start** does not wait for that step's install, sign-in, connection or accounts.
+
+When the plan runs, the host's run reaches the step and offers it to its owner's Haskap with:
+
+- what the step does (its entry and entry point, or its extracted agent),
+- its task, with what earlier steps handed it, and
+- a copy of the run's working copy (its files only: never `.git`, a link or anything else).
+
+The owner's Haskap runs it as a run of their own, on their connections and with their approval
+mode for it (their **Crew work**, below), from that copy. When it ends, their Haskap sends back
+the change it made (as a Git patch) and the files of its outputs. The host's Haskap checks the
+patch before Git applies it (no path outside the working copy, none in `.git`, no link made),
+puts the outputs with the run's, and Haskap's checks then check the change and the outputs as
+they check any step's. A step that failed, was stopped, or that its owner declined ends failed
+in the host's run, saying who and why. If the host's run is stopped while a teammate's step runs,
+the step is taken back on their Haskap; resuming the run offers it again.
+
+Each offer, acceptance and result is a line in the crew's chat.
+
+## Your Crew work
+
+On a member's Haskap, the strip shows **Crew work**: how your Haskap takes the steps offered to it
+in that crew. You change it in **Crew settings**.
+
+| Crew work | A step offered to you | What it made |
+|---|---|---|
+| Ask | waits for your **Accept** or **Decline** in the strip | you approve it on your run's page |
+| Checks pass | starts for you | kept for you when its checks pass; otherwise you are asked |
+| Full auto | starts for you | kept for you |
+
+It never goes past the crew's **Most automatic Crew work** rule. An entry that asks you to confirm
+before it runs is never started for you: **Accept** asks for that confirmation first. While you
+pause your steps, a step offered to you waits; your running steps of that crew pause.
+
+## A yes before a new plan starts
+
+Each new version of the plan waits for the yes the crew's **Changing the plan** rule asks:
+
+- **People it affects**: those whose steps it adds, changes or takes away since the plan that
+  last ran (the lead when it affects no one but the host);
+- **Everyone**; or
+- **Only the lead**.
+
+The person starting it counts as a yes. The strip shows **Yes** to each person it waits for, and
+the host's **Start** says whose yes it still waits for. A yes can be taken back until it starts.
+
+## When someone runs out of usage
+
+When a step's owner runs out of usage (their run pauses for its allowance), and the crew's
+**Move a step when someone runs out** rule is on, the host's Haskap takes the step back and offers
+it to another member whose Haskap has its entry installed, who has not paused, and can be reached.
+The chat says who it moved to. With the rule off, or with no one able to run it, it waits for its
+owner and the chat says so.
+
+## Teammates' agents
+
+When the host brings one of their saved agents into the crew's conversation, the others see it as
+theirs ("Ray's Reviewer"). Its definition goes with the conversation, so **Save a copy** under its
+message makes a copy of it one of your agents ("Reviewer from Ray"). The copy is checked as any
+agent file you import: it gains no project context, no Web access, no model chain and no
+authorization.
+
+## Rules
+
+Each crew has rules:
+
+| Rule | Choices | A new crew's default |
+|---|---|---|
+| Changing the plan: who must say yes to a new version | People it affects, Everyone, Only the lead | People it affects |
+| Pause or stop everything | Only the lead, Anyone | Only the lead |
+| Bring in more people | Only the lead, Anyone | Anyone |
+| Move a step when someone runs out (to a teammate whose Haskap can run it) | On, Off | On |
+| Most automatic Crew work anyone may choose | Ask, Checks pass, Full auto | Checks pass |
+
+**New crews start with** in Settings, Crews holds your defaults: a crew you start copies them.
+In a crew someone else starts, theirs apply. The crew's **lead** (at first the person who
+started it) changes the rules for that crew alone in **Crew settings**, and everyone sees a
+line in the chat for each change. The lead can **Hand over** the lead to anyone in the crew.
+Anyone can pause their own steps; a member can leave. The host cannot leave their own crew.
+
+## How Haskaps reach each other
+
+Haskaps talk over [Iroh](https://www.iroh.computer/) (QUIC, end to end encrypted with each
+Haskap's key), directly when they can and otherwise through a public relay that n0 runs, which
+sees only ciphertext. Every connection is checked on each request: someone you added; for a
+crew, its host (on a member's Haskap) or its members (on the host's); or, while you are adding
+someone, only the adding messages. Anyone else's connection is closed before anything is read.
+See [Security](security.md#crews).
+
+The host numbers every change to the conversation and keeps the last 400 for members who were
+away; a member that missed more gets a fresh copy of the conversation (its last 400 messages).
+A member's message carries an id, so one sent twice is said once.

@@ -92,7 +92,14 @@ def _signed_out() -> Result:
 
 
 SIGN_IN = ("sign_in",)
-CHANGES = ("password", "email")
+# What a signed-in owner confirms with their current password and an emailed code: a new
+# password, a new address, or turning on Crews (harness.ui.crews_routes, which turns it on only
+# once the code is right; nothing of the owner record changes for it).
+CHANGES = ("password", "email", "crews")
+# What each route confirms: the account routes a new password or address, Crews' route turning
+# it on. A change started for one is never verified, resent or applied through the other.
+ACCOUNT = ("password", "email")
+CREWS = ("crews",)
 
 
 # One server's sign-in state: the codes in progress (login.Logins, memory only)
@@ -221,23 +228,24 @@ class Access:
 
     # Starts a change of the owner's password or address: {what: "password",
     # current_password, new_password, confirm_password} or {what: "email",
-    # current_password, new_email}. Nothing changes yet.
+    # current_password, new_email}; or the check before Crews is turned on: {what:
+    # "crews", current_password, name}. Nothing changes yet.
     # Returns: 200 with the challenge view (codes sent to the stored address, and
     #   for an address change also to the new one); 401 without a valid session or
     #   when current_password does not verify against the stored hash (an owner
     #   record without a hash always fails here); 400 for a weak or mismatched new
     #   password, an invalid or unchanged address, or an unknown what; the
-    #   LoginError's Result.
+    #   LoginError's Result. ``purposes``: what this route may start (ACCOUNT, or CREWS).
     # Side effects: The challenge is bound to this session id and carries the new
     #   password hash or address to apply.
     def change_start(self, session_id: str | None, body: dict, *, client: str,
-                     origin: str) -> Result:
+                     origin: str, purposes: tuple[str, ...] = ACCOUNT) -> Result:
         me = self.authorize(session_id, client=client)
         current = owner.load()
         if me is None or current is None:
             return _signed_out()
         what = _one(body, "what")
-        if what not in CHANGES:
+        if what not in CHANGES or what not in purposes:
             return Result(400, {"error": "Choose what to change.", "reason": "input"})
         try:
             right = self.logins.check_current_password(
@@ -250,7 +258,14 @@ class Access:
                                 "reason": "wrong"})
         to = [("owner", current.email)]
         data: dict = {}
-        if what == "password":
+        if what == "crews":
+            from harness.crews import store as crews_store
+
+            try:
+                data["name"] = crews_store.clean_name(_one(body, "name"))
+            except crews_store.CrewsError as exc:
+                return Result(400, {"error": str(exc), "reason": "input"})
+        elif what == "password":
             new = _one(body, "new_password")
             found = passwords.problems(new, email=current.email)
             if not found and new != _one(body, "confirm_password"):
@@ -277,16 +292,20 @@ class Access:
 
     # Applies a change once every code it sent is right.
     # Returns: 200 with what changed: a new password (every other session of this
-    #   owner ends) or a new address; 401 without a valid session; 409 when the
-    #   owner changed meanwhile (nothing changed); the LoginError's Result.
+    #   owner ends), a new address, or {"changed": "crews", "name"} (nothing changes
+    #   here: the caller turns Crews on); 401 without a valid session; 409 when the
+    #   owner changed meanwhile (nothing changed); the LoginError's Result. ``purposes``:
+    #   what this route confirms (ACCOUNT, or CREWS): a change started for another is not
+    #   found here.
     # Side effects: Rewrites the owner record; for a password, the sessions file.
-    def change_verify(self, session_id: str | None, body: dict, *, client: str) -> Result:
+    def change_verify(self, session_id: str | None, body: dict, *, client: str,
+                      purposes: tuple[str, ...] = ACCOUNT) -> Result:
         if self.authorize(session_id, client=client) is None:
             return _signed_out()
         try:
             c = self.logins.verify(_one(body, "pending"), session_id or "",
                                    {"owner": _one(body, "code"), "new": _one(body, "new_code")},
-                                   CHANGES)
+                                   tuple(x for x in purposes if x in CHANGES))
         except LoginError as exc:
             return _error(exc)
         current = owner.load()
@@ -294,6 +313,9 @@ class Access:
             return Result(409, {"error": "The owner changed meanwhile; nothing was changed.",
                                 "reason": "ended"})
         try:
+            if c.purpose == "crews":
+                # Confirmed: the caller turns Crews on with this name (harness.ui.crews_routes).
+                return Result(200, {"changed": "crews", "name": c.data["name"]})
             if c.purpose == "password":
                 owner.update(current, password_hash=c.data["password_hash"])
                 # Every other browser signs in again with the new password.
@@ -308,12 +330,13 @@ class Access:
 
     # Returns: 200 with new codes for a pending change of this session; 401 without
     #   a valid session; the LoginError's Result.
-    def change_resend(self, session_id: str | None, body: dict, *, client: str) -> Result:
+    def change_resend(self, session_id: str | None, body: dict, *, client: str,
+                      purposes: tuple[str, ...] = ACCOUNT) -> Result:
         if self.authorize(session_id, client=client) is None:
             return _signed_out()
         try:
             return Result(200, self.logins.resend(_one(body, "pending"), session_id or "",
-                                                  CHANGES))
+                                                  tuple(x for x in purposes if x in CHANGES)))
         except LoginError as exc:
             return _error(exc)
 

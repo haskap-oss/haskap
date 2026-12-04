@@ -685,6 +685,47 @@ terminals and checks:
 * Looking up an interface by name (`if_nametoindex`, a scoped IPv6 literal)
   needs a datagram socket and fails in registry-only and no-network processes.
 
+### Crews
+
+Crews ([crews.md](crews.md), `harness/crews/`) is off unless the owner turns it on, which
+takes the owner's password and a code emailed to the owner's address (the same check as a
+password change; a code started for one is never accepted for the other). Haskap then listens
+with Iroh (QUIC with TLS 1.3, each Haskap identified by an Ed25519 key kept in the settings
+folder, mode 600, which every sandbox hides). Nothing a run starts can reach it.
+
+* **Who may connect.** Every request on a connection is checked against the key that made it
+  (`node.authorize`): a person the owner added ("trusted"); for a crew, its host on a member's
+  Haskap and its members on the host's ("crew"), or someone a trusted person introduced to a
+  crew; or, only while a link is open or an adding is under way, the adding messages and
+  nothing else. Any other key's connection is closed before a message is read.
+* **Adding a person.** A link carries a one-time 128-bit secret and stops working after 10
+  minutes or one use; the secret is compared in constant time, and a key that sends five wrong
+  ones within an hour is refused for the rest of it. Both people compare six emoji derived from
+  both keys and the secret (36 bits) before either adds the other, so someone who changed the
+  link on its way is seen.
+* **What crosses.** Messages are length-prefixed JSON of at most 2 MiB with checked fields; a
+  file sent along is at most 512 MiB and checked against its SHA-256. Only the host's Haskap
+  sends a crew's conversation, and a member's Haskap takes it only from that host. A member's
+  message is said on the host's Haskap as theirs (marked with their key and name), and Haskap
+  is told who said it. No key, sign-in, subscription or file of the owner's goes to a
+  teammate.
+* **A teammate's step.** A step offered to a member's Haskap comes only from that crew's host,
+  with checked fields and a copy of the run's working copy as a tar of regular files and folders
+  (never `.git`, a link or a special file; each path checked before it is written, at most
+  50,000 files). It runs there as any run does, in that Haskap's sandbox, on that person's own
+  connections. An entry that asks to be confirmed before it runs is never started without the
+  person's confirmation, whatever their Crew work. On the host's Haskap a result is taken only
+  from the Haskap the step was offered to, and only the first one. Its change is a Git patch
+  checked before `git apply` runs (confined, as every Git call of a run): no absolute path, no
+  `..`, nothing in `.git`, no link made. Its outputs are regular files at checked names, and
+  Haskap's checks then check the step as they check any step.
+* **A teammate's agent.** A saved agent's definition goes with the crew's conversation so its
+  members can **Save a copy**; the copy is imported as any agent file is
+  (`custom.import_agent`), so it gains no project context, Web access, model chain or
+  authorization.
+* **Relays.** When two Haskaps cannot reach each other directly, n0's public relays carry the
+  encrypted traffic; they see the two keys and the traffic's size and timing, not its content.
+
 ## Credentials
 
 **Provider keys.** Paid API requests go through the egress proxy

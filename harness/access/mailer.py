@@ -52,6 +52,7 @@ PURPOSES = {
     "recover": "recovery code",
     "password": "code to change your password",
     "email": "code to change your email address",
+    "crews": "code to turn on Crews",
 }
 
 

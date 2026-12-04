@@ -5,7 +5,8 @@
 #
 # The sidebar keeps to the history, the Catalog, Agents and workflows, Library and Help pages,
 # a compact repository switcher and one Settings entry.
-# Settings has seven sections (Models, Machines, Memory, Voice and look, Notifications, Access & devices, System), each
+# Settings has eight sections (Models, Machines, Memory, Voice and look, Notifications, Access & devices, Crews,
+# System), each
 # a few cards of rows, long parts under a chevron.
 # Agents and workflows is a page of its own, never inside the Settings layout,
 # and the bare #settings address opens Models.
@@ -95,7 +96,7 @@ def test_the_sidebar_is_history_a_repository_switcher_and_settings(journey, tmp_
 
 # Settings opens on Models: what is connected (one row each, opening to its details) and what
 # can be connected (one line each, Connect opening a pop-up), each section with its own lead, in
-# the order Models, Machines, Memory, Voice and look, Notifications, Access & devices, System; keyboard opening
+# the order Models, Machines, Memory, Voice and look, Notifications, Access & devices, Crews, System; keyboard opening
 # moves focus to the heading, a theme tile applies a theme kept in this browser; there is no
 # back button, and the bar shows no second page name.
 def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journey, tmp_path):
@@ -190,7 +191,7 @@ def test_settings_has_a_section_per_purpose_and_returns_to_where_you_were(journe
     assert ai["text"].count("Model requests per run") == 1
     # Settings holds settings only: no Library in its section list.
     assert ai["nav"] == ai["titles"] == ["Models", "Machines", "Memory", "Voice and look", "Notifications",
-                                         "Access & devices", "System"]
+                                         "Access & devices", "Crews", "System"]
     assert "Approval" not in ai["nav"] and "Appearance" not in ai["nav"]
     assert ai["current"] == "Models"
     # The Gemini API is a key connection (202d71e1): offered once, among the others to connect.
