@@ -161,6 +161,14 @@ async function drawCrewsSettings(page, mine){
   const redraw = () => { if (view.kind === 'settings' && view.id === 'crews') render(); };
   page.append(crewSwitchCard(d, redraw));
   if (!d.available || !d.me.on) return;
+  // A crew whose record on this Haskap could not be read: said, never left out quietly.
+  const damaged = (d.crews || []).filter(c => c.damaged);
+  if (damaged.length) {
+    const n = el('div', 'problem', (damaged.length === 1 ? 'One crew’s record' : damaged.length + ' crews’ records')
+      + ' on this Haskap could not be read, so ' + (damaged.length === 1 ? 'it isn’t' : 'they aren’t') + ' shown: '
+      + damaged.map(c => c.id).join(', ') + '. Each is a file in Haskap’s crews folder.');
+    n.id = 'crews-damaged'; page.append(n);
+  }
   page.append(crewPeopleCard(d, redraw), crewDefaultsCard(d));
 }
 
@@ -482,11 +490,34 @@ function crewStrip(cid, v, refresh){
     strip.append(acts);
     const rows = el('div', 'crew-rows');
     const v1 = crewVoteRow(c, refresh); if (v1) rows.append(v1);
+    const v2 = crewGoAheadRow(c, refresh); if (v2) rows.append(v2);
     for (const o of c.offers || []) { const r = crewOfferRow(c, o, refresh); if (r) rows.append(r); }
     for (const w0 of c.waiting || []) rows.append(crewWaitRow(c, w0, refresh));
     if (rows.childNodes.length) strip.append(rows);
   }
   return strip;
+}
+
+// The host's or lead's: the plan's version waits for a yes from someone (away, say): Don't wait
+// starts it with the yes it has. Null when it waits for no one.
+function crewGoAheadRow(c, refresh){
+  const v = c.vote || {};
+  if (!v.version || !(c.host_is_you || c.lead_is_you)) return null;
+  const waiting = (v.waiting || []).filter(n => !(c.members || []).some(m => m.you && m.name === n));
+  if (!waiting.length) return null;
+  const row = el('div', 'crew-row'); row.id = 'crew-go-ahead'; row.dataset.part = 'crew-go-ahead';
+  const w = el('div', 'set-grow');
+  w.append(el('p', null, 'Plan version ' + v.version + ' waits for a yes from ' + crewAnd(waiting) + '.'),
+    el('p', 's', 'Don’t wait starts it with the yes it has. Everyone sees that you chose it.'));
+  const b = el('button', 'ghost small', 'Don’t wait'); b.type = 'button'; b.id = 'crew-go-ahead-go';
+  b.onclick = async () => {
+    b.disabled = true;
+    const r = await post('/api/crews/c/' + c.id + '/go-ahead', {version: v.version}).catch(err => reachError(err));
+    b.disabled = false;
+    if (!r.ok) { announce(r.error || 'Not done.'); return; }
+    announce('Plan version ' + v.version + ' no longer waits.'); if (refresh) refresh();
+  };
+  row.append(w, b); return row;
 }
 
 // "A, B and C".

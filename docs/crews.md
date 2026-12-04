@@ -63,7 +63,9 @@ cannot be reached now), who hosts it, **Bring people in** and **Crew settings**.
 - A member who @mentions one of their own people brings them in too (when the crew lets them):
   the member's Haskap introduces that person to the host's.
 
-A crew has at most 12 people.
+A crew has at most 12 people. Two people with the same name are told apart by a number ("Sam",
+"Sam 2"), so a name or an @mention names one person; names never carry invisible characters
+(text-direction overrides, zero-width spaces).
 
 ## Steps on each person's Haskap
 
@@ -195,6 +197,9 @@ Each new version of the plan waits for the yes the crew's **Changing the plan** 
 
 The person starting it counts as a yes. The strip shows **Yes** to each person it waits for, and
 the host's **Start** says whose yes it still waits for. A yes can be taken back until it starts.
+When someone is away, the host or the lead can choose **Don't wait**: the version starts with the
+yes it has, and everyone sees a line saying who chose it. Someone who leaves or is taken out is
+no longer waited for.
 
 ## When someone runs out of usage
 

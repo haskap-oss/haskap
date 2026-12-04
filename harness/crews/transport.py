@@ -63,9 +63,19 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-# Returns: The answer a handler error gives: {"ok": False, "error": ...}.
+# Returns: The answer a handler error gives: {"ok": False, "error": ...}: a refusal's own words
+#   (a message that is not well formed, not allowed, or not right), else only that it failed
+#   there (an error's text can name this computer's files: it never leaves it).
 def _refusal(exc: BaseException) -> dict:
-    return {"t": "error", "ok": False, "error": str(exc)[:500] or type(exc).__name__}
+    from harness.crews import store
+
+    # (A PermissionError a handler raised has no errno; one from the disk has, and a path.)
+    said = isinstance(exc, PermissionError) and exc.errno is None and exc.filename is None
+    if said or (isinstance(exc, wire.BadMessage | ValueError | LookupError | store.CrewsError)
+                and not isinstance(exc, OSError | UnicodeError)):
+        return {"t": "error", "ok": False, "error": str(exc)[:500] or type(exc).__name__}
+    return {"t": "error", "ok": False,
+            "error": "it could not be done on their Haskap (an error there)"}
 
 
 # The shared part: a handler run off the network thread, with a body's file.

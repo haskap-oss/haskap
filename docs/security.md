@@ -711,7 +711,10 @@ folder, mode 600, which every sandbox hides). Nothing a run starts can reach it.
   sends a crew's conversation, and a member's Haskap takes it only from that host. A member's
   message is said on the host's Haskap as theirs (marked with their key and name), and Haskap
   is told who said it. No key, sign-in, subscription or file of the owner's goes to a
-  teammate.
+  teammate. What a teammate's Haskap says it can run reaches the planner only as names of the
+  shapes a catalog entry and a connection have; a refusal sent back carries its words only for
+  a refusal (not allowed, not well formed), never an error's text, which can name this
+  computer's files; and another Haskap's refusal is shown marked as theirs, on one line.
 * **A teammate's step.** A step offered to a member's Haskap comes only from that crew's host,
   with checked fields and a copy of the run's working copy as a tar of regular files and folders
   (never `.git`, a link or a special file; each path checked before it is written, at most

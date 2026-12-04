@@ -315,7 +315,10 @@ def test_a_crew_someone_else_hosts_on_this_haskap(auth, sam):
     assert _get(w, sid, f"/api/crews/c/{crew_id}")[1]["state"] == "left"
     # Unknown crews and paths.
     assert _get(w, sid, "/api/crews/c/crew-0000000000000000")[0] == 404
-    assert _post(w, sid, "/api/crews/c/crew-0000000000000000/bring", {"person": "x"})[0] == 400
+    assert _post(w, sid, "/api/crews/c/crew-0000000000000000/bring", {"person": "x"})[0] == 404
+    # A yes, or a pause, that doesn't say which is not taken as one.
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/vote", {"version": 1})[0] == 400
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/pause", {"scope": "mine"})[0] == 400
     assert _post(w, sid, "/api/crews/nope")[0] == 404
 
 

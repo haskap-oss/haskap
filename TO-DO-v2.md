@@ -494,34 +494,57 @@ Abuse and limits:
       and be sent again every round. Done: a Haskap that can't be reached is tried again after
       15 s, doubling to 10 minutes, and at once when it reaches the host; an offer or result's
       timeout grows with its size (`runs.send_seconds`).
-- [ ] **A teammate's message answered twice** (S): the ids already said are kept in memory only
+- [x] **A teammate's message answered twice** (S): the ids already said are kept in memory only
       (and unlocked), so a message retried after the host restarts gets a second turn, contrary
       to docs/crews.md.
-- [ ] **Check what a teammate's Haskap says it has** (S): the `can` and `connections` of a hello
+      Done: the ids taken are kept in the crew record, under its lock (`said_mids`), so a retry
+      after a restart is said once.
+- [x] **Check what a teammate's Haskap says it has** (S): the `can` and `connections` of a hello
       go into the planner's crew note unchecked: match them against the entry-id and connection
       patterns (a prompt-injection path otherwise).
-- [ ] **Names** (S): not unique, and bidi and zero-width characters pass `clean_name`; with two
+      Done: a hello's `can` and `limits` keep only entry-id shapes, `connections` only
+      connection-name shapes, and its name is plain text.
+- [x] **Names** (S): not unique, and bidi and zero-width characters pass `clean_name`; with two
       "Sam"s, `member_named` and @mentions pick the first.
+      Done: `plain_text` leaves out control, line-break and invisible formatting characters
+      (bidi overrides, zero-width), keeping an emoji's joiner; a crew numbers a second "Sam"
+      ("Sam 2"), so names and @mentions name one person.
 
 Errors people see:
 
-- [ ] **A vote that can never finish** (S): someone who left or is offline stays in the votes
+- [x] **A vote that can never finish** (S): someone who left or is offline stays in the votes
       Start waits for (`update_votes` only reruns on a new version); no override for the host or
       lead.
-- [ ] **A failed write on the host loses the member's work** (S): an `OSError` in `_put_result`
+      Done: the host or the lead can choose **Don't wait** (`go-ahead`), said in the chat;
+      someone who leaves or is taken out leaves the votes.
+- [x] **A failed write on the host loses the member's work** (S): an `OSError` in `_put_result`
       is sent back as a refusal, and the member then fails the step and deletes its copy. A
       failed `git diff` is sent as "completed, no change".
-- [ ] **Route errors** (S): any error but `CrewsError`/`PermissionError` gets no answer; an
+      Done: the host answers a disk error with `retry` and the member keeps its copy and sends
+      it again; a change that can't be read is sent as failed, saying so (`DiffError`), never as
+      no change.
+- [x] **Route errors** (S): any error but `CrewsError`/`PermissionError` gets no answer; an
       unknown crew answers 400, not 404; a peer's raw refusal is shown as it is, and
       `_refusal` sends local paths to the peer; a missing `yes` counts as a yes vote, a missing
       `on` as pause on.
-- [ ] **Mirrored conversation fields unchecked** (S): a `plan` that is not a list makes
+      Done: any other error answers 500 in words (logged); a crew this Haskap isn't in answers
+      404; a refusal carries its words only for refusals (never an error's text or paths), and
+      another Haskap's is shown as "Their Haskap refused it: …"; `yes` and `on` must be true or
+      false.
+- [x] **Mirrored conversation fields unchecked** (S): a `plan` that is not a list makes
       `_to_install` raise, so `GET /api/crews` fails as a whole.
-- [ ] **Damaged records fail quietly** (S): a damaged crew record drops the crew from the list (and
+      Done: each mirrored field must have its type (a list of objects keeps only objects), and
+      `_to_install` reads only a list of steps; one crew's trouble no longer fails `GET
+      /api/crews`.
+- [x] **Damaged records fail quietly** (S): a damaged crew record drops the crew from the list (and
       the host could start a new crew on the same conversation); a damaged `wait.json` means no
       deadline.
-- [ ] **Clocks that differ between computers** (S): a link's expiry is the inviter's time,
+      Done: a damaged crew record is listed as damaged (Settings, Crews says so) and its
+      conversation isn't made a new crew; a damaged `wait.json` starts its wait again.
+- [x] **Clocks that differ between computers** (S): a link's expiry is the inviter's time,
       checked on the joiner's clock; a message's `at` has no range check.
+      Done: the joiner refuses a link only an hour past its time (the inviter keeps its own time
+      exactly); a message's `at` is kept between 0 and a day ahead.
 - [x] **A cancel racing an accept** (S): a cancel arriving while the step starts is overwritten by
       "running" and the run isn't stopped.
       Done: a cancel that lands while the step starts wins: its run is stopped at once.

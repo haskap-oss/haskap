@@ -95,7 +95,8 @@ class Runs:
         self._round_mu = threading.Lock()
         node.handlers.update({"step.offer": self._h_offer, "step.status": self._h_status,
                               "step.result": self._h_result, "step.cancel": self._h_cancel,
-                              "step.check": self._h_check, "crew.vote": self._h_vote})
+                              "step.check": self._h_check, "crew.vote": self._h_vote,
+                              "crew.go_ahead": self._h_go_ahead})
         # The offers being started now (a "starting" one not here was cut off by a stop).
         self._starting: set[str] = set()
         node.extensions.append(self)
@@ -488,6 +489,11 @@ class Runs:
     #   rule allows, it goes on as the rule says (after_wait).
     def _deadline(self, doc: dict, folder: Path, req: dict) -> None:
         wait = _read(folder / "wait.json")
+        if not isinstance(wait, dict) and (folder / "wait.json").exists():
+            # (Damaged: its wait starts again now, rather than never ending.)
+            owner = str((_read(folder / "sent.json") or {}).get("to") or req.get("owner") or "")
+            _write(folder / "wait.json", {"owner": owner, "since": self.node.clock()})
+            return
         if not isinstance(wait, dict) or (doc.get("pause") or {}).get("all"):
             return
         if (_read(folder / "status.json") or {}).get("state") in STARTED:
@@ -662,6 +668,12 @@ class Runs:
                 _put_result(folder, {**meta, "status": "failed",
                                      "detail": f"what came back could not be used: {exc}"},
                             None)
+            except OSError:
+                # This Haskap could not keep it now (its disk): their Haskap sends it again
+                # later and keeps its copy meanwhile.
+                _log.exception("crews: keeping the result of step %s", step)
+                return {"t": "ok", "ok": False, "retry": True,
+                        "error": "the host's Haskap could not keep it just now"}
         self._line(doc, f"{name}'s Haskap finished {_label(req, lower=True)}." if
                    status == "completed" else
                    f"{_label(req)} did not finish on {name}'s Haskap: {detail[:300]}")
@@ -721,6 +733,46 @@ class Runs:
         cid = wire.token(msg, "crew", _CREW)
         version = wire.whole(msg, "version", 1, 10**6)
         self.host_vote(cid, peer, version, msg.get("yes") is True)
+        return {"t": "ok", "ok": True}
+
+    # The host or the lead chose not to wait for the yes still missing for version ``version``
+    #   of crew ``cid``'s plan (someone away or gone): it starts with the yes it has.
+    def go_ahead(self, cid: str, version: int) -> dict:
+        doc = self.node._crew(cid)
+        me = self.place.my_id()
+        if me not in (doc.get("host"), doc.get("lead")):
+            raise store.CrewsError("Only the crew's host or lead chooses not to wait.")
+        if doc.get("role") == "host":
+            self.host_go_ahead(cid, me, version)
+        else:
+            self.node.ask(doc["host"], {"t": "crew.go_ahead", "crew": cid, "version": version})
+        return self.node.crew_view(cid)
+
+    def host_go_ahead(self, cid: str, by: str, version: int) -> None:
+        with self.node.mu:
+            doc = self._hosted(cid)
+            if by not in (doc.get("host"), doc.get("lead")):
+                raise PermissionError("only the crew's host or lead chooses not to wait")
+            votes = doc.get("votes") or dict(crew_mod.NO_VOTES)
+            if votes.get("version") != version or not version:
+                raise store.CrewsError("That version of the plan is no longer the one waiting.")
+            yes = set(votes.get("yes") or [])
+            missing = [p for p in votes.get("needed") or [] if p not in yes and p != doc["host"]]
+            if not missing:
+                return
+            votes["needed"] = [p for p in votes.get("needed") or [] if p not in missing]
+            doc["votes"] = votes
+            self.node._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
+            self.place.write_crew(doc)
+        names = [self.node._name_in(doc, p) for p in missing]
+        who = ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
+        self._line(doc, f"{self.node._name_in(doc, by)} chose not to wait for {who}'s yes to "
+                        f"plan version {version}.")
+
+    def _h_go_ahead(self, peer, how, msg, body):
+        cid = wire.token(msg, "crew", _CREW)
+        version = wire.whole(msg, "version", 1, 10**6)
+        self.host_go_ahead(cid, peer, version)
         return {"t": "ok", "ok": True}
 
     # Says yes (or takes it back) to the plan's version ``version`` in crew ``cid`` from this
@@ -1343,7 +1395,16 @@ class Runs:
         work = self._offer_dir(off["step"]) / "work"
         patch = b""
         if off.get("shared") and applied and applied.get("commit"):
-            patch = _diff(work, str(applied["commit"]))
+            try:
+                patch = _diff(work, str(applied["commit"]))
+            except (DiffError, OSError) as exc:
+                # (Never sent as "completed, no change": it says it could not be read.)
+                detail = f"it finished, but its change could not be read here: {exc}"[:3000]
+                if self._tell(off, "result", status="failed", detail=detail):
+                    off.update(state="failed", why=detail)
+                    off["said"] = [*off.get("said", []), "failed"]
+                    self._save_offer(off)
+                return
         elif off.get("shared"):
             # Completed with no change kept (it made none): nothing to apply.
             patch = b""
@@ -1360,6 +1421,9 @@ class Runs:
             out = self.node.send(off["from"], msg, tar, seconds=send_seconds(tar))
         except (transport.Unreachable, store.CrewsError):
             self.node._unreached(off["from"])
+            return
+        if out.get("ok") is False and out.get("retry") is True:
+            # (The host's Haskap could not keep it now: sent again later, nothing lost.)
             return
         if out.get("ok") is False:
             off.update(state="failed", why=str(out.get("error") or "")[:500])
@@ -1480,6 +1544,11 @@ def _put_result(folder: Path, meta: dict, body: Path | None) -> None:
         shutil.rmtree(part, ignore_errors=True)
 
 
+# The change a run made could not be read on this Haskap (its Git failed).
+class DiffError(Exception):
+    pass
+
+
 # Makes folder ``work`` a Git repository whose one commit is the copy as it came.
 def _git_base(work: Path) -> None:
     from harness.runtime import host_git
@@ -1498,13 +1567,15 @@ def _diff(work: Path, commit: str) -> bytes:
     from harness.runtime import host_git
 
     if not re.fullmatch(r"[0-9a-f]{40,64}", commit):
-        return b""
+        raise DiffError("its change's commit is not one")
     base = host_git.run_confined(work, "rev-list", "--max-parents=0", "HEAD").stdout.split()
     if not base:
-        return b""
+        raise DiffError("the copy it started from is not in its Git history")
     proc = host_git.run_confined_bytes(work, "diff", "--binary", "--no-color", "--no-ext-diff",
                                        "--no-renames", base[-1], commit)
-    return proc.stdout if proc.returncode == 0 else b""
+    if proc.returncode != 0:
+        raise DiffError("Git could not make its change into a patch")
+    return proc.stdout
 
 
 # Returns: The outputs the run in ``run_dir`` made in its last finished step ("run"):

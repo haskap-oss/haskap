@@ -61,8 +61,7 @@ NO_VOTES = {"version": 0, "needed": [], "yes": []}
 # Returns: ``name`` tidied (at most MAX_NAME characters).
 # Errors: store.CrewsError when nothing is left.
 def clean_name(name) -> str:
-    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(name or ""))
-    text = " ".join(text.split())[:MAX_NAME].strip()
+    text = store.plain_text(name)[:MAX_NAME].strip()
     if not text:
         raise store.CrewsError("Give the crew a name.")
     return text
@@ -108,9 +107,21 @@ def add_member(doc: dict, person: dict) -> dict:
         return found
     if len(doc.get("members") or []) >= MAX_MEMBERS:
         raise store.CrewsError(f"A crew has at most {MAX_MEMBERS} people.")
-    row = {"id": person["id"], "name": person["name"], "joined": time.time()}
+    row = {"id": person["id"], "name": unique_name(doc, person["name"]), "joined": time.time()}
     doc.setdefault("members", []).append(row)
     return row
+
+
+# Returns: ``name`` as it is shown in crew ``doc``: itself, or with the next free number when
+#   someone in it has that name already ("Sam 2"), so a name and an @mention name one person.
+def unique_name(doc: dict, name: str) -> str:
+    taken = {str(m.get("name") or "").casefold() for m in doc.get("members") or []}
+    if name.casefold() not in taken:
+        return name
+    n = 2
+    while f"{name} {n}".casefold() in taken:
+        n += 1
+    return f"{name} {n}"
 
 
 # Removes member ``pid`` (never the host; the lead hands over the lead first).
@@ -361,8 +372,10 @@ def read_message(raw) -> dict:
     if not isinstance(raw, dict):
         raise wire.BadMessage("a message must be an object")
     who = wire.token(raw, "who", r"[a-z_]{1,20}")
+    # (A time from another computer's clock: kept within a day of this one's.)
+    at = wire.number(raw, "at", 0.0)
     out = {"who": who, "text": wire.text(raw, "text", MESSAGE_CHARS + 10, ""),
-           "at": wire.number(raw, "at", 0.0)}
+           "at": min(max(at, 0.0), time.time() + 86400.0)}
     for key in ("from",):
         if key in raw:
             out[key] = wire.token(raw, key, store.ID.pattern)
@@ -388,9 +401,30 @@ def _agent_def(raw: dict) -> dict:
     return json.loads(text)
 
 
+# The type each conversation field must have on a member's mirror (a field of another type is
+#   left out, so the page and the code reading it never meet one); "rows": a list of objects.
+_FIELD_TYPES = {"task": dict, "plan": "rows", "plan_at": (int, float),
+                "plan_history": "rows", "alternatives": list, "workflow": dict,
+                "guests": "rows", "cards": "rows", "questions": list, "surveys": "rows",
+                "state": str, "request": str, "runs": "rows", "setup": dict}
+
+
 # Returns: The conversation fields of a "conv" event or snapshot, only CONV_FIELDS, each
-#   a JSON value no larger than the frame allows (they are shown, never run).
+#   a JSON value no larger than the frame allows (they are shown, never run), of its type
+#   (_FIELD_TYPES; a list of objects keeps only its objects).
 def read_fields(raw) -> dict:
     if not isinstance(raw, dict):
         raise wire.BadMessage("fields must be an object")
-    return {k: raw[k] for k in CONV_FIELDS if k in raw}
+    out = {}
+    for k in CONV_FIELDS:
+        if k not in raw:
+            continue
+        want, value = _FIELD_TYPES.get(k), raw[k]
+        if want == "rows":
+            if not isinstance(value, list):
+                continue
+            value = [x for x in value if isinstance(x, dict)]
+        elif want is not None and (not isinstance(value, want) or isinstance(value, bool)):
+            continue
+        out[k] = value
+    return out

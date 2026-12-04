@@ -29,6 +29,7 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 from harness.runtime import private_json
@@ -64,9 +65,24 @@ def available() -> tuple[bool, str]:
 
 # Returns: ``name`` tidied (spaces joined, control characters out, at most MAX_NAME).
 # Errors: CrewsError when nothing is left.
+# Returns: ``value`` as plain text on one line: control characters, line breaks and invisible
+#   formatting (text-direction overrides, zero-width spaces) left out or made spaces, spaces
+#   run together. (A joiner inside an emoji stays.)
+def plain_text(value) -> str:
+    out = []
+    for ch in str(value or ""):
+        cat = unicodedata.category(ch)
+        if cat in ("Cc", "Zl", "Zp"):
+            out.append(" ")
+        elif cat in ("Cf", "Co", "Cs", "Cn") and ch != "\u200d":
+            continue
+        else:
+            out.append(ch)
+    return " ".join("".join(out).split())
+
+
 def clean_name(name) -> str:
-    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(name or ""))
-    text = " ".join(text.split())[:MAX_NAME].strip()
+    text = plain_text(name)[:MAX_NAME].strip()
     if not text:
         raise CrewsError("Enter the name your teammates will see.")
     return text

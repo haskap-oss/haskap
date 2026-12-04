@@ -152,7 +152,10 @@ def test_a_link_stops_working_after_its_time():
     text = invite.link_text(inviter=A, relay="", addrs=[], secret=b"s" * 16, expires=100,
                             name="x")
     with pytest.raises(store.CrewsError, match="stopped working"):
-        invite.read_link(text, now=100)
+        invite.read_link(text, now=100 + invite.CLOCK_SLACK)
+    # Within the slack (the two computers' clocks may differ), it goes to the inviter, whose
+    # own time decides.
+    assert invite.read_link(text, now=100).id == A
 
 
 def test_the_emoji_differ_for_anyone_else_and_agree_for_the_two():

@@ -35,6 +35,7 @@ import collections
 import contextlib
 import copy
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -51,6 +52,9 @@ RECENT = 400
 # doubles, up to RETRY_MOST (until it is reached, or it reaches this Haskap).
 RETRY = 15.0
 RETRY_MOST = 600.0
+# The shapes of a catalog entry's id and a connection's name (a teammate's hello).
+ENTRY_ID = re.compile(r"[a-z0-9][a-z0-9._-]{0,99}")
+CONNECTION = re.compile(r"[a-z0-9][a-z0-9._-]{0,63}")
 # How long a Haskap that left a crew keeps trying to tell its host.
 LEAVING_SECONDS = 7 * 86400
 # How long someone's introduction to a crew waits for its host's invite.
@@ -64,6 +68,13 @@ HELLO_RETRY = 120.0
 
 _CURRENT: Node | None = None
 _CURRENT_MU = threading.Lock()
+
+
+# Returns: Another Haskap's refusal ``error`` as this page shows it: "Their Haskap refused it:
+#   <their words>." (their words cut, with no control or direction characters).
+def refused(error) -> str:
+    words = store.plain_text(error)[:300].rstrip(". ").strip()
+    return f"Their Haskap refused it: {words}." if words else "Their Haskap refused it."
 
 
 class Node:
@@ -208,7 +219,7 @@ class Node:
         except transport.Unreachable as exc:
             raise store.CrewsError(str(exc)) from None
         if out.get("ok") is False:
-            raise store.CrewsError(str(out.get("error") or "Their Haskap refused it."))
+            raise store.CrewsError(refused(out.get("error")))
         return out
 
     # ------------------------------------------------------------------ who may ask
@@ -380,14 +391,18 @@ class Node:
         return {"t": "hello", "ok": True, **self.hello_body()}
 
     def _note_peer(self, peer: str, msg: dict) -> None:
+        # (What they say they have reaches the planner's crew note: only names of the shapes
+        # an entry id and a connection have, nothing else.)
         can = [c for c in wire.items(msg, "can", 2000, []) if isinstance(c, str)
-               and len(c) <= 80]
+               and ENTRY_ID.fullmatch(c)]
         conns = [c for c in wire.items(msg, "connections", 50, []) if isinstance(c, str)
-                 and len(c) <= 80]
+                 and CONNECTION.fullmatch(c)]
         limits = msg.get("limits") if isinstance(msg.get("limits"), dict) else {}
-        info = {"name": wire.text(msg, "name", 200, ""), "can": can, "connections": conns,
+        info = {"name": store.plain_text(wire.text(msg, "name", 200, ""))[:200],
+                "can": can, "connections": conns,
                 "limits": {k: v for k, v in list(limits.items())[:100]
-                           if isinstance(k, str) and isinstance(v, dict)},
+                           if isinstance(k, str) and ENTRY_ID.fullmatch(k)
+                           and isinstance(v, dict)},
                 "at": self.clock()}
         relay, addrs = msg.get("relay"), msg.get("addrs")
         if isinstance(relay, str) and isinstance(addrs, list):
@@ -474,7 +489,8 @@ class Node:
             conv = chat._read(self.conversations, doc["conversation"])
         except (OSError, ValueError):
             return []
-        plan = conv.get("plan") or []
+        plan = conv.get("plan") if isinstance(conv.get("plan"), list) else []
+        plan = [x for x in plan if isinstance(x, dict)]
         out, seen = [], set()
         for n in planning.mine_to_install(doc, self, plan):
             s = next((x for x in plan if x.get("n") == n), {})
@@ -487,8 +503,17 @@ class Node:
     def crews(self) -> list[dict]:
         out = []
         for cid in self.place.crew_ids():
-            with contextlib.suppress(store.CrewsError):
+            try:
                 out.append(self.crew_view(cid))
+            except store.CrewsError:
+                # (Its record could not be read: listed as damaged, never left out quietly.)
+                if self.place.crew_path(cid).exists():
+                    out.append({"id": cid, "damaged": True, "name": "", "members": [],
+                                "state": "damaged"})
+            except Exception:  # noqa: BLE001 - one crew's trouble never hides the others
+                _log.exception("crews: showing %s", cid)
+                out.append({"id": cid, "damaged": True, "name": "", "members": [],
+                            "state": "damaged"})
         return out
 
     # Returns: The crew whose conversation on this Haskap is ``conv_id``, or None.
@@ -512,6 +537,13 @@ class Node:
             raise store.CrewsError("This is a crew someone else hosts.")
         if self.crew_of_conversation(conv_id) is not None:
             raise store.CrewsError("This conversation is already a crew's.")
+        mark = conv.get("crew") if isinstance(conv.get("crew"), dict) else {}
+        mark_id = str(mark.get("id") or "")
+        if crew_mod._CREW_ID.match(mark_id) and self.place.crew_path(mark_id).exists() \
+                and self.place.crew_doc(mark_id) is None:
+            raise store.CrewsError("This conversation's crew record could not be read, so it "
+                                   "is not made a new crew. Its file is in Haskap's crews "
+                                   "folder.")
         defaults = crew_rules.defaults(self.place.root)["rules"]
         doc = crew_mod.new(self.me, name, defaults, conv_id)
         with self.mu:
@@ -692,13 +724,19 @@ class Node:
         text = wire.text(msg, "text", 20_000).strip()
         if not text:
             raise ValueError("say something")
-        doc = self._crew(cid)
-        if doc.get("role") != "host" or crew_mod.member(doc, peer) is None:
-            raise PermissionError("you are not in that crew")
-        seen = self.seen_mids.setdefault(cid, collections.deque(maxlen=SEEN_MIDS))
-        if mid in seen:
-            return {"t": "ok", "ok": True, "repeated": True}
-        seen.append(mid)
+        # (The ids taken are kept with the crew, under its lock: a message sent again, even
+        # after this Haskap restarted, is said once.)
+        with self.mu:
+            doc = self._crew(cid)
+            if doc.get("role") != "host" or crew_mod.member(doc, peer) is None \
+                    or doc.get("state") != "open":
+                raise PermissionError("you are not in that crew")
+            seen = list(doc.get("said_mids") or [])
+            if mid in seen or mid in self.seen_mids.get(cid, ()):
+                return {"t": "ok", "ok": True, "repeated": True}
+            doc["said_mids"] = [*seen, mid][-SEEN_MIDS:]
+            self.place.write_crew(doc)
+            self.seen_mids.setdefault(cid, collections.deque(maxlen=SEEN_MIDS)).append(mid)
         name = self._name_in(doc, peer)
         threading.Thread(target=self._teammate_says, args=(doc, peer, name, text, mid),
                          daemon=True, name="crews-say").start()
