@@ -326,15 +326,19 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       its Debian and Ubuntu images run cloud-init from user-data (Google Cloud's Debian images
       may not), and whether a stopped machine keeps its disk and address.
       Needs: the owner rents one of each kind to test, or picks which ones matter.
-- [ ] **Rented machines made from Haskap** (L), the owner's decision: today a rented machine is
+- [ ] **Rented machines made from Haskap** (L), wanted by the owner (2026-12-04: it saves the
+      person money, as a machine runs only while their steps need it): today a rented machine is
       made by hand in the provider's console, then added by its address. Haskap could instead
       make, start, stop and delete one with the person's provider account (AWS EC2, Google
       Compute Engine, Azure VMs, Hetzner Cloud, DigitalOcean, Lambda Cloud: each has an API for
       it), with the cloud-init snippet as its user-data, its address added and its host key
       pinned from the provider's console output, and stopped when idle so it costs only its
-      disk. Questions for the owner: which providers first; whether Haskap may spend on the
-      person's account (a monthly limit, a confirmation per machine); GPU types offered. Each
-      provider's account would be a connection of its own, its key kept as the others are.
+      disk. Each provider's account would be a connection of its own, its key kept as the
+      others are. Still for the owner (proposed, to confirm): which providers first (Hetzner
+      Cloud and AWS EC2: one simple and cheap, one the most used); spending (a monthly limit the
+      person sets, a confirmation before each new machine, and the estimated price per hour
+      shown); GPU types (none at first; then the providers' NVIDIA ones, with GPU machines
+      above).
 - [ ] **Real runs still to do on this PC** (M), each on a local VM, one VM at a time (not
       while the suite runs), in this order:
       1. A step's measurement on a machine without Incus (`harness/compute/ssh_remote.py`), on
