@@ -559,6 +559,9 @@ Errors people see:
       Done: a cancel that lands while the step starts wins: its run is stopped at once.
 - [ ] **Consent to join a crew** (S): anyone you added can put you in any number of crews without
       asking.
+      Open: needs the owner's call between (a) an invite waits for **Join** on your Haskap,
+      (b) a setting "Ask before joining a crew" (off keeps today's), or (c) as now, since you
+      already trust everyone you added (you can leave, and the host can take you out).
 
 ## 10. Languages (new)
 
