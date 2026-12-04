@@ -179,12 +179,16 @@ def test_platform_neutral_sections_are_identical(monkeypatch):
         assert all(d[section] == RAW[section] for d in seen), section
 
 
-# Checks that every aarch64 block names only keys its base declaration has (a typo would add a
+# Checks every aarch64 block: either a refusal with its reason (as linux_vm_image's, pinned for
+#   x86_64 PCs only), or one that names only keys its base declaration has (a typo would add a
 #   key nothing reads and leave the x86_64 value in place) and carries the keys that must differ.
 @pytest.mark.parametrize("section", ARM_SECTIONS)
 def test_aarch64_blocks_override_only_declared_keys(section):
     base, arm = RAW[section], RAW[section]["aarch64"]
     assert isinstance(arm, dict) and arm
+    if "unavailable" in arm:
+        assert set(arm) == {"unavailable"} and len(arm["unavailable"]) > 40
+        return
     assert set(arm) <= set(base), sorted(set(arm) - set(base))
     assert "url" in arm and arm["url"] != base["url"]
     digests = {"sha256", "sha512", "binary_sha256"} & set(base)
