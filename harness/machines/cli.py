@@ -3,7 +3,9 @@
 #   added, add an existing machine (set up by Ansible; --ask-sudo-password when its sudo wants
 #   one, asked by Ansible in this terminal and never kept; --without-incus for one reached by
 #   SSH alone, harness.machines.ssh_machine), make a new machine's cloud-init
-#   snippet and finish adding it, check one now, remove one.
+#   snippet and finish adding it, check one now, remove one; and the Linux VM on this computer
+#   (`vm`): this Mac's (harness.machines.local_vm), or on a Linux PC with KVM this PC's
+#   (harness.machines.kvm_vm, a machine steps can be placed on).
 # Used by: harness.cli (add_parser), tests/machines.
 
 from __future__ import annotations
@@ -23,6 +25,10 @@ def add_parser(sub) -> None:
     add.add_argument("--name", default="", help="the name shown for it")
     add.add_argument("--ask-sudo-password", action="store_true",
                      help="its sudo asks for a password: Ansible asks you for it here")
+    add.add_argument("--prepared", action="store_true",
+                     help="with --without-incus: the machine was made from the snippet `new "
+                          "--without-incus` printed, so nothing is installed from here (give "
+                          "haskap-steps@ADDRESS)")
     add.add_argument("--without-incus", action="store_true",
                      help="no Incus there: each step runs in its bubblewrap sandbox as a user of "
                           "its own (it needs systemd; containers such as RunPod pods, Vast.ai "
@@ -30,6 +36,10 @@ def add_parser(sub) -> None:
     new = a.add_parser("new", help="print the cloud-init snippet for a machine you are about to "
                                    "create")
     new.add_argument("--name", default="")
+    new.add_argument("--without-incus", action="store_true",
+                     help="the snippet sets the machine up for bubblewrap steps (no Incus); "
+                          "then: harness machines add haskap-steps@ADDRESS --without-incus "
+                          "--prepared")
     fin = a.add_parser("finish", help="finish adding a new machine once it is up")
     fin.add_argument("join", help="the join id `new` printed")
     fin.add_argument("address", help="user@host (the user is haskap)")
@@ -38,14 +48,15 @@ def add_parser(sub) -> None:
     for name in ("check", "remove"):
         x = a.add_parser(name, help=f"{name} a machine")
         x.add_argument("machine", help="its id or name")
-    vm = a.add_parser("vm", help="this Mac's Linux VM (the Mac app): status, set-up, start, stop, "
-                                 "remove, settings")
+    vm = a.add_parser("vm", help="the Linux VM on this computer (a Mac's, or a Linux PC's with "
+                                 "KVM): status, set-up, start, stop, remove, settings")
     vm.add_argument("vm_action", choices=("status", "set-up", "start", "stop", "remove",
                                           "settings"))
     vm.add_argument("--memory-mb", type=int, help="with settings: its memory in MB")
     vm.add_argument("--cpus", type=int, help="with settings: its CPU cores")
     vm.add_argument("--yes", action="store_true",
-                    help="with set-up: download Debian and Haskap's Linux tools without asking")
+                    help="with set-up: download Debian (and on a Mac Haskap's Linux tools) "
+                         "without asking")
     p.set_defaults(func=run)
 
 
@@ -71,6 +82,8 @@ def run(args: argparse.Namespace) -> int:
                 f = m.get("facts") or {}
                 gpu = (f.get("gpu") or {}).get("name") or "none"
                 how = ", without Incus" if m.get("kind") == "ssh" else ""
+                if m.get("vm") == "kvm":
+                    how = ", a VM on this PC, without Incus"
                 print(f"{m['id']}: {m.get('label')} ({m['ssh']['user']}@{m['ssh']['host']}{how}) -- "
                       f"{m.get('state')}; {f.get('cpus')} CPUs, {f.get('memory_mb')} MB, "
                       f"GPU {gpu}")
@@ -83,13 +96,21 @@ def run(args: argparse.Namespace) -> int:
                 from harness.machines import ssh_machine
 
                 m = ssh_machine.add(args.name, user, host, args.port,
-                                    ask_sudo=args.ask_sudo_password)
+                                    ask_sudo=args.ask_sudo_password, prepared=args.prepared)
             else:
                 m = join.add_existing(args.name, user, host, args.port,
                                       ask_sudo=args.ask_sudo_password)
             print(f"{m['id']}: {m['label']} added")
             return 0
         if act == "new":
+            if args.without_incus:
+                from harness.machines import ssh_machine
+
+                started = ssh_machine.start_new(args.name)
+                print(started["user-data"])
+                print(f"# Once it is up: harness machines add {started['user']}@ADDRESS "
+                      "--without-incus --prepared", file=sys.stderr)
+                return 0
             started = join.start_new(args.name)
             print(started["user-data"])
             print(f"# Join id: {started['join']} (then: harness machines finish "
@@ -113,9 +134,13 @@ def run(args: argparse.Namespace) -> int:
     return 2
 
 
-# `harness machines vm ...`: this Mac's Linux VM (harness.machines.local_vm).
+# `harness machines vm ...`: this Mac's Linux VM (harness.machines.local_vm), or on Linux this
+# PC's (harness.machines.kvm_vm: the same actions; it is set up as a machine of its own).
 def _vm(args: argparse.Namespace) -> int:
-    from harness.machines import local_vm
+    if sys.platform == "darwin":
+        from harness.machines import local_vm
+    else:
+        from harness.machines import kvm_vm as local_vm
 
     act = args.vm_action
     if act == "set-up":
@@ -125,7 +150,8 @@ def _vm(args: argparse.Namespace) -> int:
             return 1
         if not args.yes:
             mb = local_vm.download_bytes() // (1024 * 1024)
-            if input(f"Download Debian 13 and the VM's runner (about {mb} MB) and set the "
+            what = "Debian 13" if sys.platform != "darwin" else "Debian 13 and the VM's runner"
+            if input(f"Download {what} (about {mb} MB) and set the "
                      "Linux VM up? [y/N] ").strip().lower() not in ("y", "yes"):
                 return 1
         local_vm.set_up(lambda phase, done=0, total=0: print(

@@ -7,7 +7,8 @@
 #   person's own SSH agent (Haskap never holds a private key), with the machine's host keys
 #   pinned in Haskap's own known-hosts file when it was added (StrictHostKeyChecking, no other
 #   known-hosts file, never updated), no ssh configuration file, no agent or X forwarding, and
-#   killed when the thread that started it ends.
+#   killed when the thread that started it ends. This PC's Linux VM (harness.machines.kvm_vm)
+#   is the one exception to the agent: it is logged in to by its own key alone.
 # Used by: harness.machines.{join,placement,setup}, tests/machines.
 
 from __future__ import annotations
@@ -122,7 +123,14 @@ def options() -> list[str]:
 def argv(m: dict, *, local: tuple[tuple[int, str], ...] = (),
          reverse: tuple[tuple[str, str], ...] = (), command: str | None = None) -> list[str]:
     ssh = m.get("ssh") or {}
-    out = ["ssh", *options(), "-p", str(int(ssh["port"])), "-l", str(ssh["user"])]
+    out = ["ssh", *options()]
+    if m.get("vm") == "kvm":
+        # This PC's Linux VM (harness.machines.kvm_vm): its own login key alone, never the
+        # person's agent, and its host key pinned under its alias, whatever loopback port.
+        from harness.machines import kvm_vm
+
+        out += kvm_vm.ssh_options()
+    out += ["-p", str(int(ssh["port"])), "-l", str(ssh["user"])]
     for port, there in local:
         out += ["-L", f"127.0.0.1:{int(port)}:{there}"]
     for there, here in reverse:

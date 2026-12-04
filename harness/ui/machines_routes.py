@@ -7,8 +7,10 @@
 #   finish adding it, check a machine now, remove it, cancel a join, and save this PC's per-run
 #   limits for measurements; on a Mac also this Mac's Linux VM (harness.machines.local_vm:
 #   its state, set it up after the person's yes, stop it, remove it, and its memory and CPU
-#   cores, checked against the Mac's limits). Every change is refused from a browser that is not on this PC,
-#   connected directly (the server checks that before calling here).
+#   cores, checked against the Mac's limits); on a Linux PC the same for this PC's Linux VM
+#   (harness.machines.kvm_vm, under its own id; once set up it is also one of the machines,
+#   checked and removed as they are). Every change is refused from a browser that is not on
+#   this PC, connected directly (the server checks that before calling here).
 # Used by: harness.ui.server.
 
 from __future__ import annotations
@@ -19,6 +21,8 @@ from harness.machines.registry import MachineError
 
 # The id of this Mac's Linux VM in /api/machines/<id>/<action> (harness.machines.local_vm.ID).
 LINUX_VM = "mac-linux-vm"
+# The id of this PC's Linux VM (harness.machines.kvm_vm.ID).
+PC_VM = "pc-linux-vm"
 
 
 # Returns: The Machines page's data.
@@ -48,6 +52,11 @@ def answer(state, needs: list[str] = ()) -> dict:
         from harness.machines import local_vm
 
         out["linux_vm"] = local_vm.status()
+    elif sys.platform.startswith("linux"):
+        # This PC's Linux VM (harness.machines.kvm_vm): the same card, its own id.
+        from harness.machines import kvm_vm
+
+        out["linux_vm"] = kvm_vm.status()
     return out
 
 
@@ -81,6 +90,8 @@ def action(state, mid: str, act: str, body: dict) -> dict:
     try:
         if mid == LINUX_VM:
             return _linux_vm(act, body)
+        if mid == PC_VM and act in ("set-up", "settings", "stop", "remove"):
+            return _pc_vm(act, body)
         if act == "add-existing":
             m = join.add_existing(str(body.get("label") or ""), str(body.get("user") or ""),
                                   str(body.get("host") or ""), _port(body))
@@ -91,6 +102,18 @@ def action(state, mid: str, act: str, body: dict) -> dict:
 
             m = ssh_machine.add(str(body.get("label") or ""), str(body.get("user") or ""),
                                 str(body.get("host") or ""), _port(body))
+            return {"ok": True, "machine": _public(m)}
+        if act == "new-ssh":
+            # The snippet for a new machine reached by SSH alone (no join: it is added by its
+            # address once it is up).
+            from harness.machines import ssh_machine
+
+            return {"ok": True, **ssh_machine.start_new(str(body.get("label") or ""))}
+        if act == "add-prepared":
+            from harness.machines import ssh_machine
+
+            m = ssh_machine.add(str(body.get("label") or ""), "", str(body.get("host") or ""),
+                                _port(body), prepared=True)
             return {"ok": True, "machine": _public(m)}
         if act == "new":
             started = join.start_new(str(body.get("label") or ""))
@@ -148,6 +171,33 @@ def _linux_vm(act: str, body: dict) -> dict:
     else:
         return {"ok": False, "error": "Choose set-up, settings, stop or remove."}
     return {"ok": True, "linux_vm": local_vm.status()}
+
+
+# This PC's Linux VM (Linux with KVM): the same actions as the Mac's, by
+# harness.machines.kvm_vm.
+def _pc_vm(act: str, body: dict) -> dict:
+    from harness.machines import kvm_vm
+
+    if not sys.platform.startswith("linux"):
+        return {"ok": False, "error": "This PC's Linux VM is for a Linux PC."}
+    if act == "set-up":
+        why = kvm_vm.unavailable()
+        if why:
+            return {"ok": False, "error": f"This PC's Linux VM cannot be set up: {why}."}
+        if body.get("confirm") is not True:
+            return {"ok": False, "error": "Setting up this PC's Linux VM downloads Debian; "
+                                          "confirm it first."}
+        kvm_vm.set_up_in_background()
+    elif act == "settings":
+        kvm_vm.save_settings({k: body[k] for k in ("memory_mb", "cpus") if k in body})
+    elif act == "stop":
+        kvm_vm.stop()
+    elif act == "remove":
+        # The VM's removal and every write it makes are harness.machines.kvm_vm's.
+        from harness.machines.kvm_vm import remove as remove_vm
+
+        remove_vm()
+    return {"ok": True, "linux_vm": kvm_vm.status()}
 
 
 def _port(body: dict) -> int:

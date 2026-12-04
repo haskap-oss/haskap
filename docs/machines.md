@@ -175,6 +175,42 @@ status|set-up|start|stop|remove|settings` does the same in a terminal, and
 `scripts/macos_vm_smoke.py` checks it on a real Mac and prints its timings and the VM
 process's CPU and memory.
 
+## This PC's Linux VM
+
+On a Linux PC with KVM, **Settings → Machines** offers a small Debian VM on this PC as a
+machine of its own (`harness/machines/kvm_vm.py`): set it up once, and steps placed on it run
+there as on a machine reached by SSH alone (no Incus): each in Haskap's bubblewrap sandbox, as
+the VM's one unprivileged user, held to its limits by a systemd user scope there.
+
+| Project | Pin | Licence | How Haskap uses it |
+| --- | --- | --- | --- |
+| QEMU | your distribution's `qemu-system-x86_64` and `qemu-img` (from `/usr/bin`), at least 6.2 | GPL-2.0 | Run as you, with KVM, its seccomp sandbox on and no default devices or configuration file |
+| Debian 13 | the same dated `genericcloud` build as the Mac's, amd64 qcow2, by size, sha256 and sha512 (`config/toolchains.yaml` `linux_vm_image:`), checked again before each start | Debian's | The guest; each VM's disk is a qcow2 overlay on it; its first boot is set up by cloud-init |
+
+* **No sudo, no root.** QEMU runs as you; it needs only `/dev/kvm`, which your user must be able
+  to open. Without KVM (virtualization off in the firmware, no KVM module, or Haskap itself in a
+  VM or container without it), or without QEMU and an ISO tool (`genisoimage`, `mkisofs` or
+  `xorriso`), the VM is refused and the page says why; Haskap never changes either.
+* **Light**, as the Mac's: started only when a step placed on it runs (or it is checked),
+  stopped five minutes after its last step and when you quit Haskap, the guest powering itself
+  off after 15 minutes with no connection. Memory and cores are yours to set: by default a
+  quarter of the PC's memory (2 to 8 GB) and half its cores but one (1 to 4), at most half the
+  memory and all the cores but one.
+* **Reached only over SSH, its host key pinned first.** QEMU forwards one port of this PC's
+  loopback to the guest's SSH server, and nothing else. The login key and the guest's host key
+  are made for this VM and kept in Haskap's settings (never `~/.ssh`, never your SSH agent); the
+  host key is given to the guest in its first-boot seed (0600, deleted once it booted) and
+  pinned in Haskap's known-hosts file before the VM first runs, so whatever answers on that port
+  must hold it. The login key is root's in the guest (`/etc/ssh/haskap`), outside its user's
+  home.
+* **No network after its first boot.** The first boot installs bubblewrap and what a step's
+  sandbox needs from Debian's archive; afterwards the guest's network is QEMU's restricted one,
+  reaching neither this PC nor beyond. A step's way out is the sockets its sandbox is given,
+  forwarded home over SSH.
+
+`harness machines vm status|set-up|start|stop|remove|settings` does the same in a terminal on
+Linux. `HASKAP_REAL_VM=1 tests/machines/test_real_kvm_vm.py` sets one up for real.
+
 ## Removing a machine
 
 Remove forgets its Incus remote, its pinned keys and its record. Its Incus still trusts Haskap's

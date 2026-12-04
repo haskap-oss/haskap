@@ -190,11 +190,12 @@ def _settings_path() -> Path:
 
 
 # Returns: The VM's memory (MB) and cores: what the person saved, held to this Mac's limits,
-#   else the defaults for this Mac; "custom" says which were saved.
-def settings(facts: dict | None = None) -> dict:
+#   else the defaults for this Mac; "custom" says which were saved. ``path`` is another VM's
+#   settings file (harness.machines.kvm_vm's, with its own computer's ``facts``).
+def settings(facts: dict | None = None, *, path: Path | None = None) -> dict:
     lim = limits(facts)
     try:
-        saved = json.loads(_settings_path().read_text(encoding="utf-8"))
+        saved = json.loads((path or _settings_path()).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         saved = {}
     out, custom = {}, []
@@ -212,10 +213,13 @@ def settings(facts: dict | None = None) -> dict:
 # (or "default") goes back to this Mac's default. They apply the next time the VM starts.
 # Returns: The settings as saved.
 # Errors: MachineError naming the value that is not a whole number within this Mac's limits.
-def save_settings(values: dict, facts: dict | None = None) -> dict:
+#   ``path`` and ``where`` are another VM's settings file and computer (harness.machines.kvm_vm).
+def save_settings(values: dict, facts: dict | None = None, *, path: Path | None = None,
+                  where: str = "this Mac") -> dict:
     lim = limits(facts)
+    path = path or _settings_path()
     try:
-        saved = json.loads(_settings_path().read_text(encoding="utf-8"))
+        saved = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         saved = {}
     saved = saved if isinstance(saved, dict) else {}
@@ -233,14 +237,14 @@ def save_settings(values: dict, facts: dict | None = None) -> dict:
         lo, hi = lim[key]["min"], lim[key]["max"]
         if not lo <= v <= hi:
             raise MachineError(f"{name} for the Linux VM must be from {say(lo)} to {say(hi)} "
-                               "on this Mac.")
+                               f"on {where}.")
         saved[key] = v
-    tmp = _settings_path().with_name("settings.json.new")
+    tmp = path.with_name("settings.json.new")
     tmp.write_text(json.dumps({k: saved[k] for k in ("memory_mb", "cpus") if k in saved}),
                    encoding="utf-8")
     os.chmod(tmp, 0o600)
-    os.replace(tmp, _settings_path())
-    return settings(facts)
+    os.replace(tmp, path)
+    return settings(facts, path=path)
 
 
 # ---------------------------------------------------------------- pins

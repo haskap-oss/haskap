@@ -26,7 +26,8 @@
 #   * before anything is made there, the step's instance must fit what the machine and
 #     Haskap's share of it have now (fit: harness.machines.fit), or it stops with why.
 #   A machine reached by SSH alone (kind "ssh") has no Incus: there the step runs in the
-#   machine's own bubblewrap sandbox as Haskap's user, by harness.machines.ssh_machine.
+#   machine's own bubblewrap sandbox as Haskap's user, by harness.machines.ssh_machine; this
+#   PC's Linux VM (harness.machines.kvm_vm) is one, started for the step.
 # Used by: harness.entries.broker (a launch placed on a machine), harness.compute.remote
 #   (a measurement on a machine), tests/machines.
 
@@ -511,10 +512,23 @@ def run(name: str, launch, send, ops, on_start=None, *, resumable: bool = False,
         raise remote.RemoteRefused(why)
     if t.ssh_only:
         # No instance there: the step runs in the machine's own bubblewrap sandbox, held to its
-        # limits by a systemd user scope (harness.machines.ssh_machine); nothing to snapshot.
+        # limits by a systemd user scope (harness.machines.ssh_machine); no instance to snapshot (a
+        # paused step's outcome says so: ssh_machine.SNAPSHOT_NOTE).
         from harness.machines import ssh_machine
 
-        ssh_machine.run(t.machine, launch, send, ops, on_start)
+        if (t.machine or {}).get("vm") == "kvm":
+            # This PC's Linux VM: started for the step (and stopped a while after the last).
+            from harness.machines import kvm_vm
+
+            with contextlib.ExitStack() as held:
+                try:
+                    m = held.enter_context(kvm_vm.use())
+                except registry.MachineError as exc:
+                    raise remote.RemoteRefused(str(exc)) from None
+                ssh_machine.run(m, launch, send, ops, on_start, resumable=resumable)
+            return Placement(target=t, instance=None)
+        ssh_machine.run(t.machine, launch, send, ops, on_start,
+                        resumable=resumable)
         return Placement(target=t, instance=None)
     inst = Instance(t)
     try:

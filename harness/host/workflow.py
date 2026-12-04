@@ -338,10 +338,48 @@ def parse(data: Any) -> HostWorkflow:
         wf = HostWorkflow.model_validate(registry.renamed_workflow(data))
     except ValueError as exc:
         raise HostWorkflowError([f"not a host workflow: {exc}"]) from exc
-    found = problems(wf)
+    found = problems(wf) or empty_folder_problems(wf)
     if found:
         raise HostWorkflowError(found)
     return wf
+
+
+# Returns: One sentence for each entry node that would scan an empty folder: its entry point
+#   only reads the working copy and reports findings (a scanner: working-copy mode "ro",
+#   scan-findings output or a declared check, no files or candidate output), the node's
+#   workspace is not "shared" (so an empty folder of its own), and nothing is given to it (no
+#   inputs, no check, no Library items): it would find nothing and pass.
+#   Entries the catalog does not list are left to the run's own refusal.
+def empty_folder_problems(wf: HostWorkflow) -> list[str]:
+    from harness.entries import registry
+    from harness.entries.manifest import workspace_of
+
+    out = []
+    for n in wf.nodes:
+        if n.type != "entry" or n.workspace == "shared" or n.inputs or n.check is not None \
+                or n.library:
+            continue
+        try:
+            e = registry.get(n.entry)
+        except ValueError:
+            continue
+        if e is None:
+            continue
+        m = e.manifest
+        point = next((p for p in m.entry_points
+                      if p.id == (n.entry_point or (m.entry_points[0].id))), None) \
+            if m.entry_points else None
+        if point is None or not hasattr(getattr(m, "sandbox", None), "workspace") \
+                or workspace_of(m, point) != "ro" \
+                or any(o.kind in ("files", "candidate") for o in point.outputs) \
+                or not (point.check is not None
+                        or any(o.kind == "scan-findings" for o in point.outputs)):
+            continue
+        out.append(f"node {n.id}: {m.name}'s {point.id} only reads a working copy, and this node "
+                   "would give it an empty folder, so it would scan nothing and report a pass; "
+                   'set the node\'s workspace to "shared" to scan the run\'s working copy, or '
+                   "give it inputs or Library items")
+    return out
 
 
 # Returns: The workflow in the file at path (JSON), parsed and checked.

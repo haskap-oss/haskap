@@ -148,7 +148,8 @@ def test_where_deliverables_go(tmp_path, monkeypatch):
 
 def _check(given, nodes=None):
     wf = hw.parse(_wf(*(nodes or [
-        {"id": "scan", "type": "entry", "entry": "gitleaks", "entry_point": "scan"},
+        {"id": "scan", "type": "entry", "entry": "gitleaks", "entry_point": "scan",
+         "workspace": "shared"},
         {"id": "fix", "type": "entry", "entry": "mini-swe-agent", "entry_point": "solve"}])))
     return modifiers.check(given, wf, "chatgpt/gpt-6-luna")
 
@@ -196,7 +197,7 @@ def test_they_are_recorded_with_the_run_never_in_its_workflow(tmp_path, monkeypa
 
     wf = tmp_path / "wf.json"
     wf.write_text(json.dumps(_wf({"id": "scan", "type": "entry", "entry": "gitleaks",
-                                  "entry_point": "scan"})))
+                                  "entry_point": "scan", "workspace": "shared"})))
     started: list = []
 
     class FakeHost:
