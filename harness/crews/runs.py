@@ -259,6 +259,12 @@ class Runs:
         was = (_read(folder / "status.json") or {}).get("state")
         _write(folder / "status.json", {"state": state, "words": words, "owner": peer,
                                        "name": name, "at": time.time()})
+        if (state == "needs_install" and state != was
+                and (doc.get("rules") or {}).get("missing_entry", "use") == "use"):
+            # Nobody waits for an install in this crew: it runs where its entry is installed.
+            threading.Thread(target=self._elsewhere, args=(cid, step, peer), daemon=True,
+                             name="crews-elsewhere").start()
+            return {"t": "ok", "ok": True}
         if state in ("needs_install", "installing", "blocked"):
             if state != was:
                 self._line(doc, _wait_line(state, name, req, words, doc))
@@ -275,6 +281,36 @@ class Runs:
                        if state == "waiting_you" else
                        f"{name} accepted {_label(req, lower=True)}.")
         return {"t": "ok", "ok": True}
+
+    # The owner ``peer`` of step ``step`` of crew ``cid`` said their Haskap doesn't have its
+    #   entry, in a crew whose rule says nobody waits for an install: it runs on this Haskap
+    #   when its entry is installed here, else on a member's whose Haskap has it; only when
+    #   neither can does it wait for its owner to install it (said, as the crew's rule says).
+    def _elsewhere(self, cid: str, step: str, peer: str) -> None:
+        with self._round_mu:
+            doc = self.place.crew_doc(cid)
+            if not doc:
+                return
+            folder, req, sent = self._find(doc, step)
+            if folder is None or not sent or sent.get("to") != peer:
+                return
+            status = _read(folder / "status.json") or {}
+            if status.get("state") != "needs_install":
+                return
+            name = self.node._name_in(doc, peer) or "Its owner"
+            said = (f"{name}'s Haskap doesn't have {_entry_name(str(req.get('entry') or ''))} "
+                    f"for {_label(req, lower=True)}")
+            if self.can_here(req):
+                self._run_here(doc, folder, req, sent, said)
+                self._line(doc, f"{said}: it runs on {self.node.me['name']}'s Haskap instead.")
+                return
+            to = self.mover(doc, req, exclude={peer, *(sent.get("tried") or [])})
+            if to:
+                self._line(doc, f"{said}: it moves to {self.node._name_in(doc, to)}'s Haskap.")
+                self._reoffer(doc, folder, req, sent, to, "your Haskap doesn't have its entry")
+                return
+            self._line(doc, _wait_line("needs_install", name, req, status.get("words") or "",
+                                       doc))
 
     # The owner of a step ran out of usage: it moves to a teammate whose Haskap can run it,
     #   when the crew's rule says so; else it waits for its owner, said in the chat.

@@ -420,8 +420,171 @@ Working together on one conversation across people's own Haskaps ([docs/crews.md
       says (15 minutes to 1 day), then runs on the host's Haskap, moves, or ends. The host's plan
       card says who needs what (Run it here instead, Give it to), and its strip shows each waiting
       step (Run it here, Give it to).
+- [x] **Nobody waits for an install** (M), for hackathons: the crew rule "When someone's Haskap
+      doesn't have a step's entry", by default **Use what's installed**: a coding agent their
+      Haskap has stands in for the one planned (same group and entry point, same required inputs
+      and outputs), else the step runs where its entry is installed (the host's Haskap first,
+      else a member's), and the plan card says so, with the install offered for next time; at run
+      time, an offer that reaches a Haskap without its entry goes on the same way at once. **Ask
+      them to install it** keeps the behaviour above. (Branch `feature/crews-no-wait`.)
 - [x] **Teammates' agents** (S): shown as "Person's Agent", with **Save a copy**.
 - [ ] **Two computers on different networks** (S): every check so far runs Haskaps on one computer
       (and the transport tests through Iroh on loopback). Needs: a second computer, to see a
       relayed connection and a step's offer, run and result across it.
 - [ ] **Phone pairing** (L): a separate feature, later.
+- [ ] **Copy an entry from a teammate's Haskap** (L): on the same network, install a catalog entry
+      from a teammate's Haskap instead of downloading it, checked against the catalog's pinned
+      hashes. Faster installs at hackathons.
+
+### Crews: errors and validation (audit, 2026-12-04)
+
+A read-only audit of `harness/crews/` and its routes. Items 1 and 4 were confirmed in the code;
+the others are from the audit, to confirm when they are fixed.
+
+Can break a crew:
+
+- [ ] **A big catch-up message stops syncing for every crew** (M): catching up a member
+      (`node._deliver_to`: up to 400 events, or a snapshot of 400 messages) can pass the 2 MiB
+      frame limit (`wire.MAX_FRAME`); `BadMessage` isn't caught, so the round halts every time.
+      The same for `_h_sync`'s answer. Needs: sending in batches under a size budget.
+- [ ] **Remove a member, end a crew** (M): neither exists, though messages tell people to "end
+      the crew" (`node.py` 869, `crew.py` 120) and `crew.removed` is handled but never sent. A host
+      can't remove someone who floods the crew; a crew whose host is gone for good can't be
+      cleaned up, and a member who is lead can't leave then.
+- [ ] **A started step can wait forever** (M): `STARTED` steps have no deadline and
+      `crew_step._wait` has no limit, so an owner who goes offline after accepting holds the
+      host's run with no Run it here or Give it to. Leaving (`_h_leave`) doesn't move or fail the
+      leaver's steps; a member who leaves doesn't stop their own runs.
+- [ ] **Removing a person doesn't cut them off** (S): `authorize` still answers "crew" for anyone
+      who shares a crew with you, contrary to docs/crews.md ("they can no longer reach your
+      Haskap").
+- [ ] **Leaving can undo itself** (S): with the host unreachable, `leave()` marks the crew left
+      only here, and the host's next members event (or an invite) reopens it.
+- [ ] **An offer stuck in "starting"** (S): `accept` catches only `CrewsError`; a disk error or a
+      crash while unpacking leaves it neither acceptable nor declinable, the host never told, and
+      the route answering nothing.
+
+Abuse and limits:
+
+- [ ] **Disk use from a teammate** (M): message bodies are written before the handler decides,
+      on unlimited parallel streams of up to 512 MiB; no limit on pending offers; the copies of
+      declined, cancelled and failed offers are never cleaned up; only the 12 newest offers show.
+- [ ] **Rate limits** (M): each teammate message starts a paid Haskap turn on the host; each
+      repeated "accepted" status, pause or vote adds a chat line for everyone; each hello rewrites
+      `people.json`; the intros list and failed-adding records grow without limit.
+- [ ] **One unreachable member slows everyone** (S): offers are sent one by one (up to 300 s
+      each, 30 s per unreachable member) with no backoff; a large copy over a relay can time out
+      and be sent again every round.
+- [ ] **A teammate's message answered twice** (S): the ids already said are kept in memory only
+      (and unlocked), so a message retried after the host restarts gets a second turn, contrary
+      to docs/crews.md.
+- [ ] **Check what a teammate's Haskap says it has** (S): the `can` and `connections` of a hello
+      go into the planner's crew note unchecked: match them against the entry-id and connection
+      patterns (a prompt-injection path otherwise).
+- [ ] **Names** (S): not unique, and bidi and zero-width characters pass `clean_name`; with two
+      "Sam"s, `member_named` and @mentions pick the first.
+
+Errors people see:
+
+- [ ] **A vote that can never finish** (S): someone who left or is offline stays in the votes
+      Start waits for (`update_votes` only reruns on a new version); no override for the host or
+      lead.
+- [ ] **A failed write on the host loses the member's work** (S): an `OSError` in `_put_result`
+      is sent back as a refusal, and the member then fails the step and deletes its copy. A
+      failed `git diff` is sent as "completed, no change".
+- [ ] **Route errors** (S): any error but `CrewsError`/`PermissionError` gets no answer; an
+      unknown crew answers 400, not 404; a peer's raw refusal is shown as it is, and
+      `_refusal` sends local paths to the peer; a missing `yes` counts as a yes vote, a missing
+      `on` as pause on.
+- [ ] **Mirrored conversation fields unchecked** (S): a `plan` that is not a list makes
+      `_to_install` raise, so `GET /api/crews` fails as a whole.
+- [ ] **Damaged records fail quietly** (S): a damaged crew record drops the crew from the list (and
+      the host could start a new crew on the same conversation); a damaged `wait.json` means no
+      deadline.
+- [ ] **Clocks that differ between computers** (S): a link's expiry is the inviter's time,
+      checked on the joiner's clock; a message's `at` has no range check.
+- [ ] **A cancel racing an accept** (S): a cancel arriving while the step starts is overwritten by
+      "running" and the run isn't stopped.
+- [ ] **Consent to join a crew** (S): anyone you added can put you in any number of crews without
+      asking.
+
+## 10. Languages (new)
+
+Haskap is English-only today: no translation layer, about 2,600 English phrases in the page and
+thousands of sentences in `harness/`, and several features decide things by English words. Each
+item below is needed for a language to be supported end to end. Needs: the owner's list of
+languages to support first.
+
+Settings and the page:
+
+- [ ] **A Language setting** (S): in Settings (beside the time zone's header, a request header
+      for the language), with the list of supported languages and what each covers (the page,
+      voice, the model's answers). Today the only signal is the browser's `navigator.language`,
+      for voice alone.
+- [ ] **A translation layer** (L): message catalogues for the page (`index.html`, `page/*.js`,
+      about 2,600 phrases; `greetings.js` alone about 350) and for the Python text people see
+      (word tables in `host_runs.py`, `entries_routes.py`, `model_picker.py`, notifications, fix
+      hints, run help, crew chat lines, voice errors). `<html lang>` follows the setting.
+- [ ] **Dates, numbers and plurals** (M): month and day names are hand-written English
+      (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
+      some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.
+      Use `Intl` (`DateTimeFormat`, `NumberFormat`, `PluralRules`) and sort with the locale.
+- [ ] **Right-to-left languages** (M): about 389 physical CSS properties (left/right) to make
+      logical, `dir` handling, about 45 arrows to mirror; the bundled fonts are Latin-only.
+- [ ] **Text matched by its English wording** (M): `platform_text.py` and the page's
+      `platformText` rewrite exact English for the Mac, and the page matches backend sentences
+      (`index.html` 6237, 7140, `voice_call.js`, `ambient_background.js`). Use codes instead.
+- [ ] **Stored text** (M): transcripts and records keep finished English sentences, so earlier
+      items can't be shown in another language; keep a code and its values beside the text.
+
+Voice:
+
+- [ ] **Speech-to-text's language** (S): from the setting, not `navigator.language`; and a bug:
+      `slice(0, 2)` cuts three-letter codes ("fil", Filipino, becomes "fi", Finnish) in
+      `voice.js`, `voice_settings.js`, `voice_call.js`. Whisper covers about 100 languages,
+      Parakeet English and 24 European ones; the Parakeet driver ignores the language.
+- [ ] **Text-to-speech in more languages** (M): Kokoro is pinned with the US English lexicon only
+      and 12 American or British voices; upstream Kokoro v1 also has Japanese, Chinese, Spanish,
+      French, Hindi, Italian and Brazilian Portuguese voices. Pin their lexicons and voices.
+- [ ] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
+      English number words, sentence splitting after a capital), so other scripts come out
+      silent.
+- [ ] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
+      (`call_actions.py`, `call.py`).
+- [ ] **Turn-taking** (S): Smart Turn v3 covers about 23 languages; say which on the voice card.
+
+The model:
+
+- [ ] **Answer in the person's language** (S): nothing tells the model to; add it to the prompts,
+      with the setting.
+- [ ] **Decisions made by English keywords** (M): check kinds (`decide/criterion_kind.py`,
+      `ticket_gate.py`), done detection (`loop/detectors.py`), remember-this
+      (`memory/__init__.py`), standing requests and stop words (`haskap_agents/standing.py`,
+      `floor.py`), openings, GitHub drafts, and English stemmers in tool and project search.
+- [ ] **Search and names beyond ASCII** (S): project and tool search drop non-ASCII text
+      (`[a-z0-9]+`), so Chinese, Japanese or Korean search finds nothing; project and branch
+      slugs fall back to "project" or "change".
+
+Typing:
+
+- [ ] **Input-method composition** (S): eight Enter handlers send without checking
+      `isComposing` (`composer.js` 347, `theme_wizard.js`, `crews.js` 261, `myagents.js`,
+      `projects.js`, `new_planner.js`, `index.html` 1667 and 3101).
+- [ ] **@mentions beyond ASCII** (S): the page's `/@([\w-]*)$/` has no `u` flag, so "@José"
+      doesn't complete (the Python side is Unicode-aware); `floor.py` uses `@[A-Za-z]`.
+
+Everything else:
+
+- [ ] **The sign-in code email** (S): subject and body in the person's language, with
+      `Content-Language`.
+- [ ] **The desktop app** (M): Electron menus, dialogs, tray, notifications and window titles;
+      installer text (`package.json`, the Windows installer, macOS `CFBundleLocalizations`); the
+      spellcheck language (`setSpellCheckerLanguages`); the startup and removal pages, including
+      the typed "REMOVE HASKAP DATA".
+- [ ] **Docs, Help and the catalog** (L): 27 docs (about 91k words), the Help page, catalog and
+      model descriptions (`library.yaml`, `models.yaml`, profiles, `toolchains.yaml`). Licences
+      stay in English.
+- [ ] **Crews across languages** (S): two Haskaps set to different languages each show the
+      crew's chat lines in their own.
+- [ ] **Tests** (M): about 1,380 assertions check exact English text, and about 102 Playwright
+      text selectors; test against message codes or the English catalogue.

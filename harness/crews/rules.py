@@ -2,8 +2,11 @@
 # Purpose: A crew's group rules: who must say yes to a new plan version, who may pause or stop
 #   everything, who may bring in more people, whether a step moves to a teammate when its
 #   owner runs out of usage, the most automatic Crew work anyone's chip can go to in the
-#   crew, and how long a step waits for its owner to start it (to install its entry, sign in
-#   or accept it) before it runs on the host's Haskap, moves, or ends. Your defaults (Settings, Crews: "New crews start with") are kept here; a crew you
+#   crew, what happens to a step given to someone whose Haskap doesn't have its entry (an
+#   entry like it, or where it's installed; or they are asked to install it), and how long a
+#   step waits for its owner to start it (to accept it, sign in, or install its entry) before
+#   it runs on the host's Haskap, moves, or ends.
+#   Your defaults (Settings, Crews: "New crews start with") are kept here; a crew you
 #   start copies them when it starts, and its lead changes them for that crew alone.
 # Used by: harness.crews.crew (a crew's rules), harness.ui.crews_routes (Settings, Crews and
 #   a crew's Crew settings), tests/crews.
@@ -43,8 +46,12 @@ RULES: tuple[dict, ...] = (
      "line": "The furthest anyone's chip can go in the crew.",
      "choices": (("ask", "Ask"), ("auto_checks", "Checks pass"), ("full_auto", "Full auto")),
      "default": "auto_checks"},
+    {"key": "missing_entry", "name": "When someone's Haskap doesn't have a step's entry",
+     "line": "Use one like it that theirs has, or run it where it's installed: nobody waits.",
+     "choices": (("use", "Use what's installed"), ("install", "Ask them to install it")),
+     "default": "use"},
     {"key": "wait_start", "name": "How long a step waits for its owner",
-     "line": "To install what it needs, sign in, or accept it.",
+     "line": "To accept it or sign in (or install what it needs, when the crew asks).",
      "choices": (("15m", "15 minutes"), ("1h", "1 hour"), ("4h", "4 hours"), ("1d", "1 day")),
      "default": "1h"},
     {"key": "after_wait", "name": "When a step has waited that long", "line": "",

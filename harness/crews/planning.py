@@ -2,9 +2,12 @@
 # Purpose: What Haskap knows and checks when it plans in a crew's conversation on its host's
 #   Haskap: the crew note given with each turn (who is in the crew, what each person's Haskap can
 #   run, the crew's rules), and each plan step's owner (the person whose Haskap runs it): a
-#   person in the crew, preferably one whose Haskap has the step's entry installed (one without
-#   it is asked to install it, and the step waits for them as the crew's rule says), or nobody
-#   (the step runs on the host's Haskap). The yes a new plan version needs before it starts is
+#   person in the crew, or nobody (the step runs on the host's Haskap). By the crew's "When
+#   someone's Haskap doesn't have a step's entry" rule, a step given to someone whose Haskap
+#   doesn't have its entry uses one like it that theirs has (stand_in: a coding agent for a
+#   coding agent), or runs where its entry is installed, and nobody waits (the default); or it
+#   stays theirs, they are asked to install it, and the step waits for them as the crew's rule
+#   says. The yes a new plan version needs before it starts is
 #   here too (needed_yes), by the crew's "Changing the plan" rule, and what the plan card says of
 #   the steps waiting for an install (install_waits on the host, mine_to_install on a member's).
 # Used by: harness.haskap_agents.conversation (the note), harness.haskap_agents.planner
@@ -19,6 +22,43 @@ from harness.crews import rules as crew_rules
 
 # The most entry ids of one person's Haskap the note names.
 NOTE_ENTRIES = 80
+# The catalog groups whose entries stand in for each other, by entry point: any coding agent's
+# "change" makes the change its task asks for in the working copy, whichever agent it is. (Other
+# groups' entries share entry point names without doing the same thing: ruff's and
+# shellcheck's "check" read different languages.)
+INTERCHANGEABLE = {"coding-agents": ("change",)}
+
+
+# Returns: The id of an entry of ``have`` (entry ids) that can do the step that entry ``entry``'s
+#   entry point ``point`` does, in its place: an entry of the same INTERCHANGEABLE group with an
+#   entry point of the same name, taking the same required inputs and making what that one
+#   must make, which Haskap can plan; the first in the catalog's order. "" when none.
+def stand_in(entry: str, point: str, have) -> str:
+    from harness.entries import registry
+    from harness.haskap_agents import catalog_view
+
+    have = set(have or ())
+    e = registry.get(entry)
+    if e is None or entry in have:
+        return ""
+    group = e.manifest.group
+    if point not in INTERCHANGEABLE.get(group, ()):
+        return ""
+    ep = next((p for p in e.manifest.entry_points if p.id == point), None)
+    if ep is None:
+        return ""
+    need_in = sorted(i.kind for i in ep.inputs if i.required)
+    need_out = {o.kind for o in ep.outputs if o.required}
+    for eid, other in registry.entries().items():
+        if eid not in have or other.manifest.group != group:
+            continue
+        op = next((p for p in other.manifest.entry_points if p.id == point), None)
+        if (op is None or sorted(i.kind for i in op.inputs if i.required) != need_in
+                or not need_out <= {o.kind for o in op.outputs}
+                or catalog_view.step_refusal(eid, point)):
+            continue
+        return eid
+    return ""
 
 
 # Returns: (crew record, node) of conversation ``doc`` when it is a crew this Haskap hosts,
@@ -187,14 +227,27 @@ def note(doc: dict) -> str:
     return ("[This conversation is a crew, " + rec["name"] + ", that people share, each on "
             "their own Haskap. Who is in it, and what each Haskap can run:\n" + "\n".join(lines)
             + "\nWhen you propose a plan, give each step an owner (a plan step's owner: their "
-            "name), sharing the work out as the people ask, preferring someone whose Haskap "
-            "has its entry installed. When the people ask for someone whose Haskap does not "
-            "have it, give it to them anyway and tell them: their Haskap asks them to install "
-            "it, and the step waits for them as the crew's rules say. A step with no owner "
+            "name), sharing the work out as the people ask, " + _missing_words(rec)
+            + " A step with no owner "
             "runs on this Haskap. A step done by a saved agent of "
             "yours, a step on a machine, and a check run here. Each person's "
             "Haskap runs their steps on their own connections and asks them first as they "
             "choose. The crew's rules: " + words + "." + pause + "]\n\n")
+
+
+# Returns: What the crew note tells Haskap of a step for someone whose Haskap doesn't have its
+#   entry, by crew ``rec``'s rule.
+def _missing_words(rec: dict) -> str:
+    if (rec.get("rules") or {}).get("missing_entry", "use") == "install":
+        return ("preferring someone whose Haskap has its entry installed. When the people ask "
+                "for someone whose Haskap does not have it, give it to them anyway and tell "
+                "them: their Haskap asks them to install it, and the step waits for them as "
+                "the crew's rules say.")
+    return ("giving a step only to someone whose Haskap has its entry installed: nobody in this "
+            "crew is asked to install anything. When the people ask for someone whose Haskap "
+            "does not have it, give it to them with an entry like it that their Haskap has (a "
+            "coding agent for a coding agent), or else to someone whose Haskap has it, or no "
+            "owner, and tell them why. (Haskap does that itself when you don't.)")
 
 
 # Returns: The member of ``rec`` that ``said`` names (their id, or their whole name, or a first
@@ -257,13 +310,50 @@ def owners(doc: dict, raw_plan, steps: list[dict]) -> list[str]:
                             "leave its model out")
             continue
         step["owner"] = {"id": m["id"], "name": m["name"], "crew": rec["id"]}
-        # Their Haskap without its entry: still theirs. Their Haskap asks them to install it
-        # (their yes, their copy of the plan, or the offer itself), and the step waits for
-        # them as long as the crew's rule says.
         info = node.peers.get(m["id"])
-        if info is not None and step.get("entry") not in set(info.get("can") or []):
+        if info is None or step.get("entry") in set(info.get("can") or []):
+            continue
+        if (rec.get("rules") or {}).get("missing_entry", "use") == "install":
+            # Their Haskap without its entry: still theirs. Their Haskap asks them to install
+            # it (their yes, their copy of the plan, or the offer itself), and the step waits
+            # for them as long as the crew's rule says.
             step["owner"]["needs_install"] = True
+            continue
+        _without_install(rec, node, step, m, set(info.get("can") or []))
     return problems
+
+
+# Step ``step``, given to member ``m`` whose Haskap (its entries ``can``) doesn't have its entry,
+#   changed so nobody installs anything or waits: an entry like it that their Haskap has does it
+#   (owner["instead_of"]: what it was); else it goes to the host's Haskap when that has the
+#   entry, else to another member whose Haskap has it, else to the host's Haskap (whose Start
+#   then offers its install, as for any plan). A step that moved says whom it was asked for
+#   and where it runs ("asked_for": {"id", "name", "entry_name", "on": {"id", "name"}}).
+def _without_install(rec: dict, node, step: dict, m: dict, can: set) -> None:
+    from harness.crews import runs
+    from harness.entries import registry
+    from harness.haskap_agents import catalog_view
+
+    entry = str(step.get("entry") or "")
+    sub = "" if step.get("agent") else stand_in(entry, str(step.get("entry_point") or ""), can)
+    if sub:
+        step["owner"]["instead_of"] = {"entry": entry, "name": runs._entry_name(entry)}
+        step["entry"] = sub
+        step["credit"] = catalog_view.credit(registry.get(sub))
+        # (Whether it works on the host's connection says nothing of theirs.)
+        step.pop("works_here", None)
+        return
+    me = node.place.my_id()
+    step.pop("owner", None)
+    step["asked_for"] = {"id": m["id"], "name": m["name"], "entry_name": runs._entry_name(entry),
+                         "on": {"id": me, "name": node.me["name"]}}
+    if entry in _here(node):
+        return
+    other = next((x for x in rec["members"] if x["id"] not in (me, m["id"])
+                  and entry in set((node.peers.get(x["id"]) or {}).get("can") or [])), None)
+    if other is not None:
+        step["owner"] = {"id": other["id"], "name": other["name"], "crew": rec["id"]}
+        step["asked_for"]["on"] = {"id": other["id"], "name": other["name"]}
 
 
 # Returns: The people of crew ``rec`` whose yes version ``version`` of the plan (its steps

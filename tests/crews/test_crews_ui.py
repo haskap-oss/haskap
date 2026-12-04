@@ -160,6 +160,7 @@ def test_settings_crews_turns_on_adds_a_person_and_keeps_your_defaults(journey, 
     assert on["rules"] == [["Changing the plan", "People it affects"], ["Pause or stop everything", "Only the lead"],
                            ["Bring in more people", "Anyone"], ["Move a step when someone runs out", "On"],
                            ["Most automatic Crew work", "Checks pass"],
+                           ["When someone's Haskap doesn't have a step's entry", "Use what's installed"],
                            ["How long a step waits for its owner", "1 hour"],
                            ["When a step has waited that long", "Run it on the host's Haskap"]]
     assert emoji["e"] == [x["emoji"] for x in joined["emoji"]] and "Sam Rivera" in emoji["text"]
@@ -435,6 +436,61 @@ def test_a_member_is_asked_to_install_what_their_step_needs(journey, tmp_path, s
     assert seen["yes"] == "Yes, and install Codex CLI"
     assert "Install Codex CLI" in seen["card"]
     assert asked == ["codex"] and "Installing Codex CLI for “Write the API”" in installing
+
+
+# On a member's copy, in a crew where nobody waits for an install: their step that uses a coding
+# agent their Haskap has in place of the one planned says so, and a step asked for them that runs
+# on the host's Haskap (theirs doesn't have its entry) says so with its install offered for next
+# time, while their yes stays a plain Yes; it fits a phone.
+def test_a_member_sees_what_ran_instead_and_can_install_for_next_time(journey, tmp_path, sam,
+                                                                     monkeypatch):
+    from harness.crews import chat
+    from tests.support import phone_layout
+
+    node = _crews_on()
+    _added(node, sam)
+    me = node.place.my_id()
+    monkeypatch.setattr(node, "capabilities", lambda: {"can": ["claude-code"], "connections": []})
+    host_cid = sam.conversation()
+    crew_id = sam.node.start_crew(host_cid, "Sam's crew")["id"]
+    sam.node.bring(crew_id, me)
+    until(lambda: node.place.crew_doc(crew_id))
+    mine = {"id": me, "name": node.place.me()["name"], "crew": crew_id,
+            "instead_of": {"entry": "codex", "name": "Codex CLI"}}
+    chat.edit(sam.conversations, host_cid, lambda c: c.update(
+        task={"version": 1, "title": "Pantry Pal", "goal": "An app", "kill_criteria": ["x"]},
+        plan=[{"n": 1, "entry": "claude-code", "entry_point": "change", "does": "Write the API",
+               "uses": [], "credit": {}, "owner": mine},
+              {"n": 2, "entry": "codex", "entry_point": "change", "does": "Test it",
+               "uses": [1], "credit": {},
+               "asked_for": {"id": me, "name": mine["name"], "entry_name": "Codex CLI",
+                             "on": {"id": sam.id, "name": "Sam"}}}], state="proposed"))
+    until(lambda: (node.place.crew_doc(crew_id).get("votes") or {}).get("version") == 1)
+    mirror = node.place.crew_doc(crew_id)["conversation"]
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#planner/{mirror}';"
+                " await until(() => document.querySelector('[data-part=plan-step-asked-for]'), 15000);"
+                " await until(() => document.getElementById('crew-vote-yes'), 15000); return 1")
+        seen = page.js("""const st = [...document.querySelectorAll('[data-part=plan-step-owner]')].map(e => e.innerText);
+            const note = document.querySelector('[data-part=plan-step-asked-for]');
+            const li = note.closest('li');
+            return {owner: st, note: note.innerText,
+                    install: li.querySelector('[data-part=plan-step-install]') ? li.querySelector('[data-part=plan-step-install]').innerText : '',
+                    yes: document.getElementById('crew-vote-yes').innerText}""")
+        _shot(page, "crew-member-instead.png")
+        phone_layout.at_phone(page, "a member's step run instead",
+                              ("[data-part=plan-step-asked-for]", "#crew-vote-yes"),
+                              restore=(1280, 900))
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert any("Runs on your Haskap · in place of Codex CLI, which yours doesn’t have"
+               in " ".join(o.split()) for o in seen["owner"]), seen
+    assert seen["note"] == ("Your Haskap doesn’t have Codex CLI, so it runs on Sam’s Haskap. "
+                            "Install it to take steps like this.")
+    assert "Install Codex CLI" in seen["install"]
+    assert seen["yes"] == "Yes"
 
 
 # On the host: a teammate's step whose entry their Haskap does not have says so on the plan card,

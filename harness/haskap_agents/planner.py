@@ -1967,6 +1967,8 @@ def reown_step(cid: str, version: int, n: int, owner: dict | None, *,
         step = next((s for s in steps if s.get("n") == n), None)
         if step is None:
             raise AgentError(f"The plan has no step {n}.")
+        # (Whom it was asked for before is no longer the story: the host chose.)
+        step.pop("asked_for", None)
         if owner:
             # (A teammate's Haskap runs it on their own connection: no model of this one's.)
             step["owner"] = dict(owner)
