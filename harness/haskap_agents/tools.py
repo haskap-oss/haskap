@@ -266,8 +266,9 @@ PLAN_STEP = _obj({"entry": {**_STR, "description": "The catalog entry (a skill p
                           "your inference; the person can ask you to change it")},
                   "owner": {**_STR, "description": (
                       "Only in a crew's conversation: the person in the crew whose Haskap runs "
-                      "this step (their name, as the crew note gives it), one whose Haskap has "
-                      "its entry installed; left out for a step this Haskap runs")},
+                      "this step (their name, as the crew note gives it), preferably one whose "
+                      "Haskap has its entry installed (one without it is asked to install it); "
+                      "left out for a step this Haskap runs")},
                   "check": _obj({"fail_at": {"type": "string",
                                              "enum": ["error", "warning", "note"]}}) | {
                                 "description": (

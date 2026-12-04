@@ -75,7 +75,53 @@ copy). A step with no owner runs on the host's Haskap, as any plan's step does. 
 one of your saved agents, a step on a machine, and a check run on the host's Haskap.
 
 A step's owner needs its entry installed on their Haskap, not on the host's, so the host's
-**Start** does not wait for that step's install, sign-in, connection or accounts.
+**Start** does not wait for that step's install, sign-in, connection or accounts. Nobody else
+in the crew needs it either.
+
+## When someone's Haskap doesn't have a step's entry
+
+Haskap prefers to give a step to someone whose Haskap has its entry, but it never refuses one
+because of it: when the people ask for someone whose Haskap doesn't have it, the step is theirs,
+and their Haskap asks them to install it.
+
+- **On the host's plan card**, the step says so: "Sam's Haskap doesn't have Codex CLI yet: Sam is
+  asked to install it. The step waits up to 1 hour for them, then: run it on the host's
+  Haskap." When no one else in the crew has it, nor the host's Haskap, the card says the step
+  would end if Sam doesn't install it. **Run it here instead** and **Give it to Ana** (someone
+  whose Haskap has it) change who runs it; each makes a new version of the plan, so the yes the
+  crew's rule asks for is asked again. Start does not wait for the install.
+- **On Sam's copy**, their step offers **Install Codex CLI** on the plan card, and their yes reads
+  **Yes, and install Codex CLI**. It uses the Catalog's install, as installing anything else does.
+- **When the step is offered** and its entry still isn't installed there, the offer reads
+  "needs Codex CLI installed on your Haskap" with **Install and run** (it starts once installed,
+  as Accept would) and **Decline**. A step that cannot start for another reason there (a
+  sign-in, a connection) waits too, saying what to do, with **Try again**. Neither fails the
+  step.
+
+Installing is never automatic unless the person turns on **Install what this crew's steps need**
+in their Crew settings for that crew (off by default). It installs catalog entries only, from
+the Catalog; a licence, a sign-in or a confirmation still asks them.
+
+### How long a step waits
+
+A step waits for its owner to start it (to install what it needs, sign in, accept it, or come
+back from pausing their steps) as long as the crew's **How long a step waits for its owner** rule
+says: 15 minutes, 1 hour (the default), 4 hours or 1 day. Then **When a step has waited that
+long** decides:
+
+| Rule | Then |
+|---|---|
+| Run it on the host's Haskap (default) | the host's run takes it back and runs it as any of its steps |
+| Give it to someone who can run it | it is offered to a member whose Haskap has its entry (their wait starts anew) |
+| End it | the step ends, saying why |
+
+When the choice cannot be done (the host's Haskap doesn't have the entry, or no one else has
+it), the next is tried, ending last. While everything is paused, the clock stops. A step whose
+run has started has no deadline (running out of usage has its own rule). Each of these is a line
+in the crew's chat.
+
+The host's strip lists each step waiting for its owner, with until when and what then happens,
+and **Run it here** (when the host's Haskap has its entry) and **Give it to …** to decide now.
 
 When the plan runs, the host's run reaches the step and offers it to its owner's Haskap with:
 
@@ -148,6 +194,8 @@ Each crew has rules:
 | Bring in more people | Only the lead, Anyone | Anyone |
 | Move a step when someone runs out (to a teammate whose Haskap can run it) | On, Off | On |
 | Most automatic Crew work anyone may choose | Ask, Checks pass, Full auto | Checks pass |
+| How long a step waits for its owner (to install, sign in or accept it) | 15 minutes, 1 hour, 4 hours, 1 day | 1 hour |
+| When a step has waited that long | Run it on the host's Haskap, Give it to someone who can run it, End it | Run it on the host's Haskap |
 
 **New crews start with** in Settings, Crews holds your defaults: a crew you start copies them.
 In a crew someone else starts, theirs apply. The crew's **lead** (at first the person who

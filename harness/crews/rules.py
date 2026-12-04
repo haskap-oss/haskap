@@ -1,8 +1,9 @@
 # harness/crews/rules.py
 # Purpose: A crew's group rules: who must say yes to a new plan version, who may pause or stop
 #   everything, who may bring in more people, whether a step moves to a teammate when its
-#   owner runs out of usage, and the most automatic Crew work anyone's chip can go to in the
-#   crew. Your defaults (Settings, Crews: "New crews start with") are kept here; a crew you
+#   owner runs out of usage, the most automatic Crew work anyone's chip can go to in the
+#   crew, and how long a step waits for its owner to start it (to install its entry, sign in
+#   or accept it) before it runs on the host's Haskap, moves, or ends. Your defaults (Settings, Crews: "New crews start with") are kept here; a crew you
 #   start copies them when it starts, and its lead changes them for that crew alone.
 # Used by: harness.crews.crew (a crew's rules), harness.ui.crews_routes (Settings, Crews and
 #   a crew's Crew settings), tests/crews.
@@ -42,7 +43,17 @@ RULES: tuple[dict, ...] = (
      "line": "The furthest anyone's chip can go in the crew.",
      "choices": (("ask", "Ask"), ("auto_checks", "Checks pass"), ("full_auto", "Full auto")),
      "default": "auto_checks"},
+    {"key": "wait_start", "name": "How long a step waits for its owner",
+     "line": "To install what it needs, sign in, or accept it.",
+     "choices": (("15m", "15 minutes"), ("1h", "1 hour"), ("4h", "4 hours"), ("1d", "1 day")),
+     "default": "1h"},
+    {"key": "after_wait", "name": "When a step has waited that long", "line": "",
+     "choices": (("here", "Run it on the host's Haskap"),
+                 ("move", "Give it to someone who can run it"), ("end", "End it")),
+     "default": "here"},
 )
+# How long each "How long a step waits for its owner" choice is, in seconds.
+WAIT_SECONDS = {"15m": 900.0, "1h": 3600.0, "4h": 14400.0, "1d": 86400.0}
 BY_KEY = {r["key"]: r for r in RULES}
 # Crew work modes, least automatic first (the same three as the approval modes:
 # harness.runtime.approval_settings.MODES).
@@ -100,6 +111,11 @@ def changed(rules: dict[str, str], changes) -> dict[str, str]:
 def change_lines(old: dict[str, str], new: dict[str, str]) -> list[str]:
     return [f"{r['name']} is now {words(r['key'], new[r['key']])}."
             for r in RULES if old.get(r["key"]) != new.get(r["key"])]
+
+
+# Returns: How long a step of a crew with ``rules`` waits for its owner to start it, in seconds.
+def wait_seconds(rules: dict[str, str]) -> float:
+    return WAIT_SECONDS.get(rules.get("wait_start", "1h"), WAIT_SECONDS["1h"])
 
 
 # Returns: Crew work ``mode`` held to the crew's most automatic (``rules["max_auto"]``): the

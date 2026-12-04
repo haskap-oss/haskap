@@ -414,6 +414,12 @@ Working together on one conversation across people's own Haskaps ([docs/crews.md
       entries that ask for confirmation are never started for you.
 - [x] **A yes before a new plan starts** (S): from the people the crew's rule names.
 - [x] **Out of usage** (M): a step moves to a teammate whose Haskap can run it (crew rule).
+- [x] **A teammate without a step's entry** (M): the step is still theirs; their Haskap asks them
+      to install it (plan card, Yes and install, Install and run; or installs it when they let the
+      crew's plans), a sign-in to do first waits too; the step waits as long as the crew's rule
+      says (15 minutes to 1 day), then runs on the host's Haskap, moves, or ends. The host's plan
+      card says who needs what (Run it here instead, Give it to), and its strip shows each waiting
+      step (Run it here, Give it to).
 - [x] **Teammates' agents** (S): shown as "Person's Agent", with **Save a copy**.
 - [ ] **Two computers on different networks** (S): every check so far runs Haskaps on one computer
       (and the transport tests through Iroh on loopback). Needs: a second computer, to see a

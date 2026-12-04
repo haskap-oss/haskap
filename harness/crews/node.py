@@ -407,7 +407,13 @@ class Node:
                                 "allowed": crew_rules.capped(k, doc.get("rules") or {}) == k}
                                for k in crew_rules.MODES],
                    offers=self.runs.offers_view(doc["id"]) if doc.get("role") == "member"
-                   else [])
+                   else [],
+                   # A member's: whether this crew's plans install what their steps need here
+                   # without asking. The host's: the steps waiting for their owner to start
+                   # them (to install, sign in or accept), with Run it here and Give it to.
+                   auto_install=bool(doc.get("auto_install")),
+                   waiting=self.runs.waiting_view(doc) if doc.get("role") == "host" else [],
+                   to_install=self._to_install(doc) if doc.get("role") == "member" else [])
         votes = doc.get("votes") or crew_mod.NO_VOTES
         names = {m["id"]: m["name"] for m in doc.get("members") or []}
         out["vote"] = {"version": votes.get("version") or 0,
@@ -427,6 +433,25 @@ class Node:
         return out
 
     # Returns: Every crew this Haskap is in, newest first.
+    # Returns: The entries this Haskap's steps in crew ``doc``'s current plan need and that are
+    #   not installed here: [{"n" (the first step), "entry", "name"}], each entry once.
+    def _to_install(self, doc: dict) -> list[dict]:
+        from harness.crews import planning, runs
+
+        try:
+            conv = chat._read(self.conversations, doc["conversation"])
+        except (OSError, ValueError):
+            return []
+        plan = conv.get("plan") or []
+        out, seen = [], set()
+        for n in planning.mine_to_install(doc, self, plan):
+            s = next((x for x in plan if x.get("n") == n), {})
+            eid = str(s.get("entry") or "")
+            if eid and eid not in seen:
+                seen.add(eid)
+                out.append({"n": n, "entry": eid, "name": runs._entry_name(eid)})
+        return out
+
     def crews(self) -> list[dict]:
         out = []
         for cid in self.place.crew_ids():

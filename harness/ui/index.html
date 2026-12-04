@@ -537,7 +537,6 @@ summary:hover{color:var(--ink)}
 /* Nothing of the app shows behind the sign-in screen: it cannot be used yet. */
 .modal.locked{background:var(--bg)}
 .modal.signin .sheet{width:min(520px,100%);max-height:none}
-.modal.signin .body .mark{margin:4px 0 2px}
 .modal.signin .body p{margin:0}
 .modal.signin .foot2{flex-wrap:wrap} .modal.signin .foot2 button{white-space:nowrap}
 @media (max-width:620px){.modal.signin{padding:0;place-items:stretch}
@@ -1187,7 +1186,6 @@ body:has(.modal) .skip-link{display:none}
 .modal.signin .sheet > .body{padding:10px 32px 24px;gap:16px}
 .modal.signin .sheet > .foot2{padding:18px 32px 28px;border:0;justify-content:flex-start}
 .modal.signin .sheet > .foot2 button.primary{min-height:44px;padding:0 22px;border-radius:min(999px,var(--r-cap))}
-.modal.signin .body > .mark{width:38px;height:34px;margin:0 0 4px}
 .modal.signin .field input,.modal.signin .pw-row input{height:46px}
 .modal.signin .field label{font-size:12px;font-weight:650}
 @supports not (backdrop-filter:blur(1px)){.side,.hdr{background:var(--side);border-color:var(--line)}}
@@ -1282,7 +1280,7 @@ textarea,input{caret-color:var(--accent)}
 .settings-nav a{font-size:12px;border-radius:min(8px,var(--r-cap))}.settings-body .pcard{border-radius:min(12px,var(--r-cap))}.settings-body > .lead{font-size:13px}.settings-body label.check{font-size:13px}
 .modal:not(.locked){background:rgba(24,38,29,.24)}.modal.locked{background:var(--bg);background-image:radial-gradient(ellipse at 70% 80%,var(--pearl-atmosphere),transparent 60%)}
 .modal.signin .sheet{border:0;border-radius:min(20px,var(--r-cap));background:var(--raised);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);box-shadow:inset 0 1px 0 var(--pearl-glint),var(--shadow-lg)}
-.modal.signin .sheet > h3{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:39px;letter-spacing:-.025em}.modal.signin .sheet > .foot2 button.primary{border-radius:min(10px,var(--r-cap));font-size:13px}
+.modal.signin .sheet > h3{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:39px;letter-spacing:-.025em}.modal.signin .sheet > h3 > .mark{width:52px;height:52px;margin:0 0 0 1px;vertical-align:-11px}.modal.signin .sheet > .foot2 button.primary{border-radius:min(10px,var(--r-cap));font-size:13px}
 :focus-visible{outline-color:var(--link)!important;outline-offset:3px}a{text-underline-offset:3px}::selection{background:var(--accent-soft);color:var(--ink)}
 @media(max-width:1100px){.app{grid-template-columns:224px minmax(0,1fr);gap:16px;padding:14px}.thread{padding:0 30px}.composer{padding:10px 30px 18px}.empty h2{font-size:56px}.empty .step{min-width:130px}.empty .step .what .dim{font-size:10px}}
 @media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:min(9px,var(--r-cap))}body .side{inset:10px auto 10px 10px;width:min(284px,86vw);border-radius:min(18px,var(--r-cap));background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
@@ -1569,7 +1567,10 @@ async function drawLocked(st){
 // starts with the product's mark. Returns {wrap, body, foot, close} (from sheet()).
 function signinSheet(title, id){
   const s = sheet(title, 'locked signin'); s.wrap.id = id;
-  const mark = el('span', 'mark lg'); mark.setAttribute('aria-hidden', 'true'); s.body.append(mark);
+  // The logo goes right after the word Haskap in the heading (at its end when the heading has no Haskap).
+  const h = s.wrap.querySelector('h3'), mark = el('span', 'mark lg'); mark.setAttribute('aria-hidden', 'true');
+  const at = title.indexOf('Haskap'), cut = at < 0 ? title.length : at + 'Haskap'.length;
+  h.replaceChildren(title.slice(0, cut), mark, title.slice(cut));
   return s;
 }
 // The screen shown when Haskap does not answer.
@@ -5093,7 +5094,8 @@ const HELP = [
     'A **crew** is a conversation with Haskap that people you trust share, each person on their own Haskap. Crews is off unless you turn it on in **Settings, Crews**: turning it on asks for your Haskap password and a code Haskap emails you, and the name your teammates see. Haskap then makes a key that stays on this computer.',
     '**Your people.** Only people you add can reach your Haskap. **Add a person** makes a link: send it in any chat you already use. It works once and stops working in 10 minutes. They choose **Open a link** in their Settings, Crews and paste it. You both then see six emoji: check together, in person or on a call, that they are the same six in the same order, and choose **They match**. Not by text message: someone in between could change both.',
     '**Starting a crew.** In a conversation of yours, @mention one of your people (or choose **Make it a crew** from its ⋯ menu): it becomes a crew and they are brought in. The conversation stays on your Haskap, the crew’s host; each member’s Haskap keeps a copy that follows it, and what they say there comes to yours. A message that @mentions only people goes to them without Haskap answering it.',
-    '**Rules.** **New crews start with** in Settings, Crews holds the rules a crew you start begins with: who must say yes to a new version of the plan, who may pause everything, who may bring people in, whether a step moves to a teammate when its owner runs out of usage, and the most automatic Crew work anyone may choose. The crew’s lead changes them for that crew alone in **Crew settings** (the strip at the top of the conversation, or its ⋯ menu), and can hand the lead to someone else. Anyone can pause their own steps; a member can leave.',
+    '**Rules.** **New crews start with** in Settings, Crews holds the rules a crew you start begins with: who must say yes to a new version of the plan, who may pause everything, who may bring people in, whether a step moves to a teammate when its owner runs out of usage, the most automatic Crew work anyone may choose, and how long a step waits for its owner to start it (to install what it needs, sign in or accept it) before it runs on the host’s Haskap, moves to someone who can run it, or ends. The crew’s lead changes them for that crew alone in **Crew settings** (the strip at the top of the conversation, or its ⋯ menu), and can hand the lead to someone else. Anyone can pause their own steps; a member can leave.',
+    '**A step someone’s Haskap can’t run yet.** Haskap may give a step to someone whose Haskap doesn’t have its catalog entry: their plan card offers the install, their yes says **Yes, and install**, and the step offered to them says **Install and run**. Nothing installs without their click, unless they turn on **Install what this crew’s steps need** in Crew settings. The host’s plan card says who still needs what, with **Run it here instead** and **Give it to** someone who has it.',
     'Haskaps reach each other end to end encrypted (Iroh), directly or through a public relay that sees only ciphertext.'],
    links: [['Crews', 'settings', 'crews']]},
   {id: 'notifications', sub: true, q: 'Notifications', a: [

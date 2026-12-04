@@ -1947,6 +1947,53 @@ def forget_licence(cid: str, entry: str, *, root: Path | None = None) -> dict:
     return conv.view()
 
 
+# Gives step ``n`` of version ``version`` of crew conversation ``cid``'s plan to ``owner`` (a
+#   step owner, harness.crews.planning: {"id", "name", "crew"[, "needs_install"]}) or to no one
+#   (None: it runs on the host's Haskap), as a new version of the plan, so the yes the crew's
+#   rule asks for is asked again and its workflow is the one that runs.
+# Returns: The view.  Errors: AgentError when that version is not the current one, or the plan
+#   has no step ``n``, or its workflow cannot be made.
+def reown_step(cid: str, version: int, n: int, owner: dict | None, *,
+               root: Path | None = None) -> dict:
+    import copy
+
+    conv = _load(Planner, cid, root)
+    with conv.mu:
+        doc = conv.doc
+        task = doc.get("task") or {}
+        if not doc.get("plan") or int(task.get("version") or 0) != int(version):
+            raise AgentError("That version of the plan is no longer the current one.")
+        steps = copy.deepcopy(doc["plan"])
+        step = next((s for s in steps if s.get("n") == n), None)
+        if step is None:
+            raise AgentError(f"The plan has no step {n}.")
+        if owner:
+            # (A teammate's Haskap runs it on their own connection: no model of this one's.)
+            step["owner"] = dict(owner)
+            step.pop("model", None)
+        else:
+            step.pop("owner", None)
+        brief = {k: copy.deepcopy(task[k]) for k in ("title", "goal", "done_when",
+                                                     "kill_criteria", "inputs",
+                                                     "documentation_only") if k in task}
+        try:
+            wf, sha, why = checked(plan_to_workflow(brief, steps))
+        except AgentError as exc:
+            wf, sha, why = None, "", [str(exc)]
+        if wf is None:
+            raise AgentError("The plan does not make a workflow that way: " + "; ".join(why))
+        now = _now()
+        plan_versions.keep(doc, now, lambda: activity.view(conv.id, conv.root)["turns"])
+        doc["plan_at"] = now
+        doc["task"] = {**copy.deepcopy(task), "version": int(version) + 1}
+        doc["plan"] = steps
+        doc.update(workflow=wf, workflow_sha256=sha, workflow_from="plan",
+                   workflow_task_version=int(version) + 1, workflow_notes="")
+        doc["state"] = "proposed"
+    conv.save()
+    return conv.view()
+
+
 # Answers the open survey of ``cid``: one answer per question, each {"choice": i} (an option)
 #   or {"other": text} (the person's own words). Each answer sets what its question says of
 #   the run's setup (setup_of); the answers are posted as the person's message (each

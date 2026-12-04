@@ -101,6 +101,9 @@ const PLAN_CSS = `
 .plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-right:2px}
 .plan-card .plan-tag{border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:2px 10px;font-size:12.5px;background:var(--panel)}
 .plan-card .plan-install{display:grid;gap:5px;margin-top:4px;max-width:440px}
+.plan-card .plan-crew-wait{display:grid;gap:5px;margin-top:4px;max-width:560px}
+.plan-card .plan-crew-wait .warn-note{margin:0}
+.plan-card .plan-crew-wait-acts{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px}
 .plan-card .plan-install-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:12.5px}
 .plan-card .plan-install-row .warn-note{margin:0}
 .plan-card .plan-signin{display:grid;gap:6px;padding:10px 12px;border:1px solid color-mix(in srgb,var(--st-warning) 40%,var(--line));border-radius:var(--r-box);
@@ -670,6 +673,14 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       if (typeof crewFace === 'function') ow.append(crewFace({id: st.owner.id, name: st.owner.name}, true));
       ow.append(yours ? 'Runs on your Haskap' : 'Runs on ' + st.owner.name + '’s Haskap');
       li.append(ow);
+      const wait = earlier ? null : (f.crew_waits || []).find(x => x.n === st.n);
+      if (wait) li.append(hostPlanCrewWait(v, wait, () => hostPlanRefill(v, node, {say, scope, picture})));
+      // Your step, on your copy of a crew's plan, whose entry is not installed here: its
+      // install offered now (never a reason anything waits: the step waits for it when it comes).
+      if (!earlier && ((f.crew_mine || []).includes(st.n) || (st.owner.you && !st.installed)) && !installsShown.has(st.entry)) {
+        installsShown.add(st.entry);
+        li.append(hostPlanInstall(st, () => {}, () => hostPlanRefill(v, node, {say, scope, picture})));
+      }
     }
     // Where the plan places it, and what Haskap inferred it needs: said as Haskap's inference,
     // which the person changes by asking Haskap in the conversation.
@@ -839,6 +850,40 @@ function hostPlanEnd(v, f, node, say, earlier){
     for (const r of runs) box.append(hostPlanStarted(r));
     node.append(box);
   }
+}
+
+// On a crew's host, a teammate's step whose entry their Haskap does not have (harness.crews.
+// planning.install_waits): they are asked to install it, and how long the step waits for them
+// then what the crew's rule does; when no one else could run it, said; Run it here instead and
+// Give it to someone whose Haskap has it (each a new version of the plan).
+function hostPlanCrewWait(v, w, refill){
+  const box = el('div', 'plan-crew-wait'); box.dataset.part = 'plan-step-crew-wait';
+  const who = w.owner.name || 'Their';
+  box.append(el('div', 'warn-note', who + '’s Haskap doesn’t have ' + (w.entry_name || w.entry) + ' yet: ' + who + ' is asked to install it. The step waits up to '
+    + w.wait.toLowerCase() + ' for them, then: ' + w.after.charAt(0).toLowerCase() + w.after.slice(1) + '.'));
+  if (w.stuck) {
+    const st = el('div', 'warn-note', 'No one else in the crew has it, nor your Haskap: if ' + who + ' doesn’t install it, the step ends. Run it here instead installs it on yours.');
+    st.dataset.part = 'plan-step-crew-stuck'; box.append(st);
+  }
+  const row = el('div', 'plan-crew-wait-acts'), cid = (v.crew_info || {}).id, version = (v.task || {}).version;
+  const say = el('span', 'dim'); say.setAttribute('role', 'status');
+  const reown = async (to, done) => {
+    row.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const r = await post('/api/crews/c/' + cid + '/plan/reown', {version, n: w.n, to}).catch(e => reachError(e));
+    row.querySelectorAll('button').forEach(b => { b.disabled = false; });
+    if (!r.ok) { say.textContent = r.error || 'Not changed.'; return; }
+    announce(done); refill();
+  };
+  const here = el('button', 'ghost small', 'Run it here instead'); here.type = 'button'; here.dataset.part = 'plan-step-crew-here';
+  here.onclick = () => reown('', 'Step ' + w.n + ' runs on your Haskap: a new version of the plan.');
+  row.append(here);
+  for (const o of (w.others || []).slice(0, 3)) {
+    const g = el('button', 'ghost small', 'Give it to ' + o.name); g.type = 'button'; g.dataset.part = 'plan-step-crew-give'; g.dataset.to = o.id;
+    g.onclick = () => reown(o.id, 'Step ' + w.n + ' is ' + o.name + '’s now: a new version of the plan.');
+    row.append(g);
+  }
+  row.append(say); box.append(row);
+  return box;
 }
 
 // A step's install, for step st whose entry is not installed: "Not installed yet · about 2.1 GB"

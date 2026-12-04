@@ -19,6 +19,9 @@
 #   sent.json      who it was offered to, and when (harness.crews.runs)
 #   status.json    the owner's Haskap's latest word on it (harness.crews.runs)
 #   cancelled.json the offer was taken back (the run had stopped): a resume offers it anew
+#   wait.json      whose start it waits for, since when (harness.crews.runs: the crew's rule)
+#   local.json     it runs on this Haskap instead (harness.crews.runs): run() says so, and
+#                  graph._run_entry runs the node as any step of this Haskap's
 #   result/        what came back, unpacked; result.json written last (harness.crews.runs)
 #
 # Nothing here sends anything: the run's process has no Crews connection of its own.
@@ -37,6 +40,9 @@ REQUEST = "request.json"
 BASE = "base.tar"
 RESULT = "result.json"
 CANCELLED = "cancelled.json"
+# Written by the UI server when the step runs on this Haskap after all (the crew's rule once it
+#   waited too long for its owner, or the host's Run it here): {"why", "at"}.
+LOCAL = "local.json"
 FOLDER = "crew"
 
 
@@ -46,7 +52,8 @@ def folder_of(host_dir: Path, nid: str, visit: int) -> Path:
 
 
 # Runs crew node ``node`` (visit ``visit``) of run ``run``: offers it (once) and waits for its
-#   result. Returns: the node's result, as graph._run_entry's.
+#   result. Returns: the node's result, as graph._run_entry's; or {"crew_local": True, "why"}
+#   when it is to run on this Haskap after all (graph._run_entry runs it so, then).
 def run(run, journal, node, visit: int, results: dict) -> dict:
     from harness.entries import registry
     from harness.host import graph
@@ -87,7 +94,7 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
                                     "owner": crew.owner})
     done = journal.take_up(oid)
     if isinstance(done, dict):
-        return {**done, "taken_up": True}
+        return done if done.get("crew_local") else {**done, "taken_up": True}
     task = "\n\n".join(t for t in (node.task.strip(), graph._handoff(run, node, results)) if t)
     req = graph.read_json(folder / REQUEST)
     if isinstance(req, dict) and (folder / CANCELLED).exists() \
@@ -116,12 +123,19 @@ def run(run, journal, node, visit: int, results: dict) -> dict:
         graph.write_json(folder / REQUEST, req)
         journal.start(oid, "crew", node=node.id, entry=entry_id, owner=crew.owner)
     got = _wait(folder)
+    if got.get("crew_local"):
+        # (Journaled: a resumed run runs it here too, never offering it again.)
+        result = {"crew_local": True, "why": str(got.get("why") or "")[:500],
+                  "status": "moved", "outputs": []}
+        journal.finish(oid, result)
+        return result
     result = _result(run, node, folder, got, workspace, shared, declared, entry_id, point.id)
     journal.finish(oid, result)
     return result
 
 
-# Returns: The result.json the UI server wrote for the step in ``folder``, once it is there.
+# Returns: The result.json the UI server wrote for the step in ``folder``, once it is there; or
+#   {"crew_local": True, "why"} once it is to run here instead (local.json).
 def _wait(folder: Path) -> dict:
     from harness.host import graph
 
@@ -130,6 +144,9 @@ def _wait(folder: Path) -> dict:
         got = graph.read_json(path)
         if isinstance(got, dict):
             return got
+        here = graph.read_json(folder / LOCAL)
+        if isinstance(here, dict):
+            return {"crew_local": True, "why": str(here.get("why") or "")}
         time.sleep(POLL_SECONDS)
 
 
@@ -195,7 +212,7 @@ def _apply(workspace: Path, folder: Path, patch: Path):
 
 
 # Returns: Every step of the run in folder ``run_dir`` waiting on a crew (request.json with no
-#   result yet), each as (its folder, its request).
+#   result yet, nor run here instead), each as (its folder, its request).
 def waiting(run_dir: Path) -> list[tuple[Path, dict]]:
     out = []
     try:
@@ -209,6 +226,7 @@ def waiting(run_dir: Path) -> list[tuple[Path, dict]]:
             req = json.loads((f / REQUEST).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(req, dict) and not (f / "result" / RESULT).exists():
+        if isinstance(req, dict) and not (f / "result" / RESULT).exists() \
+                and not (f / LOCAL).exists():
             out.append((f, req))
     return out

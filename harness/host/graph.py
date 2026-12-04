@@ -412,7 +412,11 @@ def _run_entry(run: HostRun, journal, node, visit: int, results: dict,
         # A crew's step: its owner's Haskap runs it (harness.host.crew_step).
         from harness.host import crew_step
 
-        return crew_step.run(run, journal, node, visit, results)
+        got = crew_step.run(run, journal, node, visit, results)
+        if not got.get("crew_local"):
+            return got
+        # Run on this Haskap after all (the crew's rule, or the host's choice): as any step.
+        node = node.model_copy(update={"crew": None})
     entry_id = node.entry if node.type in ("entry", "extracted") else node.agent
     try:
         e = registry.get(entry_id)

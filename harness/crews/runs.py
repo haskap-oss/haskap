@@ -17,15 +17,23 @@
 #   step.offer   host -> owner: {"crew", "step", "node", "label", "entry", "entry_point",
 #                "agent", "type", "task", "goal", "plan", "shared"} + body (the copy, a tar)
 #   step.status  owner -> host: {"crew", "step", "state": accepted | declined | running |
-#                waiting_you | out_of_usage | resumed, "words"}
+#                waiting_you | out_of_usage | resumed | needs_install | installing | blocked,
+#                "words"}
 #   step.result  owner -> host: {"crew", "step", "status": completed | failed, "detail",
 #                "model"} + body for completed (harness.crews.copies.pack_result)
 #   step.cancel  host -> owner: {"crew", "step", "why"}
 #   crew.vote    member -> host: {"crew", "version", "yes"}
 #
 # A member's offers are kept in <crews>/offers/<step>/: offer.json ({...the offer, "from",
-# "at", "state": asked | held | starting | running | sending | sent | declined | cancelled |
-# failed, "run_id", "why", "said": [states told to the host]}) and base.tar, until it is sent.
+# "at", "state": asked | held | needs_install | installing | blocked | starting | running |
+# sending | sent | declined | cancelled | failed, "run_id", "why", "said": [states told to the
+# host], "accept_after": whether it starts once installed}) and base.tar, until it is sent.
+#
+# A step waits for its owner to start it (to install its entry, sign in, accept it, or come
+# back from a pause) as long as the crew's "How long a step waits for its owner" rule says;
+# then, by its "When a step has waited that long" rule, it runs on the host's Haskap, moves to
+# someone whose Haskap can run it, or ends, in that order of fallback when one cannot be done.
+# Never silently: each is a line in the crew's chat.
 
 from __future__ import annotations
 
@@ -51,9 +59,17 @@ RECENT_RUNS = 6
 OFFER_SECONDS = 300.0
 STATUS_WORDS = {"accepted": "accepted", "declined": "declined", "running": "is running",
                 "waiting_you": "waits for its person's decision",
-                "out_of_usage": "ran out of usage on", "resumed": "goes on"}
+                "out_of_usage": "ran out of usage on", "resumed": "goes on",
+                "needs_install": "needs its entry installed for",
+                "installing": "is installing what it needs for",
+                "blocked": "cannot start yet"}
+# The owner's word that their run of the step started (the wait for its owner is over).
+STARTED = ("accepted", "running", "waiting_you", "out_of_usage", "resumed")
 # Offer states in which the step is still the member's to do.
-OPEN = ("asked", "held", "starting", "running", "sending")
+OPEN = ("asked", "held", "needs_install", "installing", "blocked", "starting", "running",
+        "sending")
+# Offer states a person can still accept or decline.
+UNDECIDED = ("asked", "held", "needs_install", "installing", "blocked")
 
 
 class Runs:
@@ -153,6 +169,7 @@ class Runs:
                     continue
                 if not sent:
                     self._offer(doc, folder, req, str(req.get("owner") or ""))
+                self._deadline(doc, folder, req)
 
     @staticmethod
     def _run_alive(run_dir: Path) -> bool:
@@ -169,6 +186,10 @@ class Runs:
         if crew_mod.member(doc, to) is None:
             self._fail(folder, req, f"{name or 'its owner'} is no longer in the crew")
             return
+        wait = _read(folder / "wait.json")
+        if not isinstance(wait, dict) or wait.get("owner") != to:
+            # (Its wait for this owner starts now: the crew's rule counts from here.)
+            _write(folder / "wait.json", {"owner": to, "since": self.node.clock()})
         if pause.get("all") or to in (pause.get("people") or []):
             _write(folder / "status.json", {"state": "paused", "owner": to, "name": name,
                                            "at": time.time()})
@@ -181,18 +202,22 @@ class Runs:
                "task": str(req.get("task") or "")[:60_000],
                "goal": str(req.get("goal") or "")[:500],
                "shared": req.get("shared") is True}
+        # (Written before it is sent: their Haskap may answer for it before send returns.)
+        _write(folder / "sent.json", {"to": to, "name": name, "at": time.time()})
         try:
             out = self.node.send(to, msg, folder / crew_step_base(), seconds=OFFER_SECONDS)
         except transport.Unreachable:
+            (folder / "sent.json").unlink(missing_ok=True)
             self.node.unreachable[to] = self.node.clock()
             return
         except store.CrewsError:
+            (folder / "sent.json").unlink(missing_ok=True)
             return
         if out.get("ok") is False:
+            (folder / "sent.json").unlink(missing_ok=True)
             self._fail(folder, req, f"{name}'s Haskap did not take it: "
                                     f"{str(out.get('error') or '')[:300]}")
             return
-        _write(folder / "sent.json", {"to": to, "name": name, "at": time.time()})
         self._line(doc, f"{_label(req)} went to {name}'s Haskap.")
 
     def _cancel(self, doc: dict, folder: Path, req: dict, sent: dict, why: str) -> None:
@@ -231,8 +256,13 @@ class Runs:
         if folder is None or not sent or sent.get("to") != peer:
             raise PermissionError("that step is not yours")
         name = self.node._name_in(doc, peer)
+        was = (_read(folder / "status.json") or {}).get("state")
         _write(folder / "status.json", {"state": state, "words": words, "owner": peer,
                                        "name": name, "at": time.time()})
+        if state in ("needs_install", "installing", "blocked"):
+            if state != was:
+                self._line(doc, _wait_line(state, name, req, words, doc))
+            return {"t": "ok", "ok": True}
         if state == "declined":
             self._fail(folder, req, f"{name} declined it" + (f": {words}" if words else ""),
                        peer, name)
@@ -271,17 +301,163 @@ class Runs:
             self._line(doc, f"{name} ran out of usage on {label}, and no one else's Haskap "
                             "can run it now: it waits for them.")
             return
-        with contextlib.suppress(transport.Unreachable, store.CrewsError):
-            self.node.send(peer, {"t": "step.cancel", "crew": cid, "step": step,
-                                  "why": "it moved to a teammate"}, seconds=20)
-        tried = [*(sent.get("tried") or []), peer]
-        (folder / "sent.json").unlink(missing_ok=True)
         new_name = self.node._name_in(doc, to)
         self._line(doc, f"{name} ran out of usage on {label}: it moves to {new_name}'s Haskap.")
+        self._reoffer(doc, folder, req, sent, to, "it moved to a teammate")
+
+    # Takes the step in ``folder`` back from whoever has it (``sent``) and offers it to ``to``.
+    def _reoffer(self, doc: dict, folder: Path, req: dict, sent: dict | None, to: str,
+                 why: str) -> None:
+        peer = str((sent or {}).get("to") or "")
+        if peer:
+            with contextlib.suppress(transport.Unreachable, store.CrewsError):
+                self.node.send(peer, {"t": "step.cancel", "crew": doc["id"], "step": req["step"],
+                                      "why": why}, seconds=20)
+        tried = [*((sent or {}).get("tried") or []), *([peer] if peer else [])]
+        (folder / "sent.json").unlink(missing_ok=True)
+        (folder / "status.json").unlink(missing_ok=True)
         self._offer(doc, folder, req, to)
         got = _read(folder / "sent.json")
         if got:
-            _write(folder / "sent.json", {**got, "tried": tried, "moved_from": peer})
+            _write(folder / "sent.json", {**got, "tried": tried,
+                                          **({"moved_from": peer} if peer else {})})
+
+    # ---- the wait for a step's owner
+
+    # When the step in ``folder`` has waited for its owner to start it longer than the crew's
+    #   rule allows, it goes on as the rule says (after_wait).
+    def _deadline(self, doc: dict, folder: Path, req: dict) -> None:
+        wait = _read(folder / "wait.json")
+        if not isinstance(wait, dict) or (doc.get("pause") or {}).get("all"):
+            return
+        if (_read(folder / "status.json") or {}).get("state") in STARTED:
+            return
+        rules = doc.get("rules") or {}
+        if self.node.clock() - float(wait.get("since") or 0) < crew_rules.wait_seconds(rules):
+            return
+        self.after_wait(doc, folder, req, str(wait.get("owner") or ""))
+
+    # Goes on with the step in ``folder`` that waited too long for its owner ``owner``: by the
+    #   crew's rule (or ``rule``), on this Haskap, moved to someone whose Haskap can run it, or
+    #   ended; when the one chosen cannot be done, the next.
+    def after_wait(self, doc: dict, folder: Path, req: dict, owner: str,
+                   rule: str = "") -> None:
+        rules = doc.get("rules") or {}
+        rule = rule or rules.get("after_wait", "here")
+        order = {"here": ("here", "move", "end"), "move": ("move", "here", "end")}.get(
+            rule, ("end",))
+        name = self.node._name_in(doc, owner) or "its owner"
+        waited = crew_rules.words("wait_start", rules.get("wait_start", "1h"))
+        label = _label(req, lower=True)
+        sent = _read(folder / "sent.json")
+        said = f"{name}'s Haskap did not start {label} within {waited}"
+        for what in order:
+            if what == "here" and self.can_here(req):
+                self._run_here(doc, folder, req, sent, f"{said} (this crew's rule)")
+                self._line(doc, f"{said}: it runs on {self.node.me['name']}'s Haskap instead.")
+                return
+            if what == "move":
+                to = self.mover(doc, req, exclude={owner, *((sent or {}).get("tried") or [])})
+                if to:
+                    self._line(doc, f"{said}: it moves to {self.node._name_in(doc, to)}'s "
+                                    "Haskap.")
+                    self._reoffer(doc, folder, req, sent, to, "it waited too long for you")
+                    return
+            if what == "end":
+                with contextlib.suppress(transport.Unreachable, store.CrewsError):
+                    if sent:
+                        self.node.send(str(sent.get("to") or ""),
+                                       {"t": "step.cancel", "crew": doc["id"],
+                                        "step": req["step"], "why": "it waited too long"},
+                                       seconds=20)
+                self._fail(folder, req, f"{said} (this crew's rule), and no one else could run "
+                                        "it")
+                self._line(doc, f"{said}: no one else could run it, so it ended.")
+                return
+
+    # Returns: Whether this Haskap can run the step of ``req`` itself (its entry installed).
+    def can_here(self, req: dict) -> bool:
+        from harness.crews import planning
+
+        return str(req.get("entry") or "") in planning._here(self.node)
+
+    def _run_here(self, doc: dict, folder: Path, req: dict, sent: dict | None, why: str) -> None:
+        from harness.host import crew_step
+
+        if sent:
+            with contextlib.suppress(transport.Unreachable, store.CrewsError):
+                self.node.send(str(sent.get("to") or ""),
+                               {"t": "step.cancel", "crew": doc["id"], "step": req["step"],
+                                "why": "it runs on the host's Haskap instead"}, seconds=20)
+        _write(folder / crew_step.LOCAL, {"why": why[:500], "at": time.time()})
+
+    # The host chose: the step ``step`` of crew ``cid`` runs on this Haskap now.
+    # Errors: store.CrewsError when it cannot (its entry not installed here, or it is no longer
+    #   waiting).
+    def run_here(self, cid: str, step: str) -> dict:
+        with self._round_mu:
+            doc = self._hosted(cid)
+            folder, req, sent = self._find(doc, step)
+            if folder is None:
+                raise store.CrewsError("That step is no longer waiting.")
+            if not self.can_here(req):
+                raise store.CrewsError(f"{req.get('entry')} isn't installed on this Haskap: "
+                                       "install it from the Catalog first, or give the step to "
+                                       "someone whose Haskap has it.")
+            self._run_here(doc, folder, req, sent, "the host chose to run it here")
+        self._line(doc, f"{_label(req)} runs on {self.node.me['name']}'s Haskap instead.")
+        return self.node.crew_view(cid)
+
+    # The host chose: the step ``step`` of crew ``cid`` goes to ``to`` (a member) now.
+    def give(self, cid: str, step: str, to: str) -> dict:
+        with self._round_mu:
+            doc = self._hosted(cid)
+            folder, req, sent = self._find(doc, step)
+            if folder is None:
+                raise store.CrewsError("That step is no longer waiting.")
+            if crew_mod.member(doc, to) is None or to == doc["host"]:
+                raise store.CrewsError("Choose someone in the crew (Run it here runs it on yours).")
+            if sent and sent.get("to") == to:
+                raise store.CrewsError("It is theirs already.")
+            self._line(doc, f"{self.node.me['name']} gave {_label(req, lower=True)} to "
+                            f"{self.node._name_in(doc, to)}'s Haskap.")
+            self._reoffer(doc, folder, req, sent, to, "the host gave it to someone else")
+        return self.node.crew_view(cid)
+
+    # Returns: The steps of crew ``doc`` (this Haskap hosts it) waiting for their owner to
+    #   start them, as its strip shows them: [{"step", "label", "entry", "owner": {"id",
+    #   "name"}, "state" (the owner's latest word, or "offered" / "not_sent"), "words",
+    #   "since", "until", "here", "others": [{"id", "name", "can"}]}].
+    def waiting_view(self, doc: dict) -> list[dict]:
+        from harness.host import crew_step
+
+        out = []
+        wait_s = crew_rules.wait_seconds(doc.get("rules") or {})
+        for run_dir in self._run_folders(doc):
+            for folder, req in crew_step.waiting(run_dir):
+                if req.get("crew") != doc["id"] or (folder / crew_step.CANCELLED).exists():
+                    continue
+                status = _read(folder / "status.json") or {}
+                if status.get("state") in STARTED:
+                    continue
+                wait = _read(folder / "wait.json") or {}
+                owner = str(wait.get("owner") or req.get("owner") or "")
+                sent = _read(folder / "sent.json")
+                since = float(wait.get("since") or 0)
+                out.append({
+                    "step": req["step"], "label": str(req.get("label") or ""),
+                    "entry": str(req.get("entry") or ""),
+                    "owner": {"id": owner, "name": self.node._name_in(doc, owner)},
+                    "state": str(status.get("state") or ("offered" if sent else "not_sent")),
+                    "words": str(status.get("words") or "")[:300],
+                    "since": since, "until": since + wait_s if since else 0,
+                    "here": self.can_here(req),
+                    "others": [{"id": m["id"], "name": m["name"],
+                                "can": req.get("entry") in set(
+                                    (self.node.peers.get(m["id"]) or {}).get("can") or [])}
+                               for m in doc.get("members") or []
+                               if m["id"] not in (owner, doc["host"])]})
+        return out
 
     # Returns: The member of crew ``doc`` (not the host, nor anyone in ``exclude``) whose
     #   Haskap said it has the step's entry installed, who has not paused and can be reached,
@@ -525,9 +701,102 @@ class Runs:
             off["state"] = "held"
             self._save_offer(off)
             return
+        if not self._installed(off["entry"]):
+            # Its entry is not installed here: you are asked to install it (or it installs
+            # for you, when you let this crew's plans install what they need), and the host's
+            # Haskap is told, so the crew sees what the step waits for.
+            self._needs_install(off, doc)
+            return
         if self.mode_of(doc) != "ask" and not _confirm_of(off["entry"]):
             with contextlib.suppress(store.CrewsError):
                 self.accept(step, auto=True)
+
+    # Returns: Whether catalog entry ``eid`` is installed on this Haskap (True when this
+    #   Haskap cannot say: its start then says what is missing).
+    def _installed(self, eid: str) -> bool:
+        try:
+            can = (self.node.capabilities() or {}).get("can")
+        except Exception:  # noqa: BLE001 - what cannot be read is found out at its start
+            return True
+        return can is None or eid in set(can)
+
+    # Offer ``off``'s entry is not installed here: asked for, or installed at once when this
+    #   crew's plans may install what they need (crew ``doc``'s auto_install, yours).
+    def _needs_install(self, off: dict, doc: dict, why: str = "") -> None:
+        with self.mu:
+            off = self._read_offer(off["step"]) or off
+            if off.get("state") not in UNDECIDED and off.get("state") != "starting":
+                return
+            off.update(state="needs_install", why=why)
+            self._save_offer(off)
+        name = _entry_name(off["entry"])
+        self._tell(off, "status", state="needs_install",
+                   words=why or f"{name} isn't installed on their Haskap yet")
+        if doc.get("auto_install"):
+            with contextlib.suppress(store.CrewsError):
+                self.install(off["step"], start=False)
+
+    # Installs the entry of step ``step`` offered to you (Install and run, or this crew's plans
+    #   may install what they need: ``start`` False, when it then goes as your Crew work mode
+    #   says). Returns: the offer.
+    # Errors: store.CrewsError when it cannot be installed here, said.
+    def install(self, step: str, start: bool = True) -> dict:
+        with self.mu:
+            off = self._read_offer(step)
+            if off is None:
+                raise store.CrewsError("There is no such step offered to you.")
+            if off.get("state") not in ("needs_install", "installing"):
+                raise store.CrewsError("That step does not wait for an install.")
+            if off.get("state") == "needs_install":
+                code, job = self._install_request(off["entry"])
+                if code >= 300:
+                    why = str(job.get("error") or "It could not be installed here.")
+                    off["why"] = why
+                    self._save_offer(off)
+                    raise store.CrewsError(why)
+            off.update(state="installing", why="", accept_after=bool(start))
+            self._save_offer(off)
+        self._tell(off, "status", state="installing",
+                   words=f"installing {_entry_name(off['entry'])}")
+        self.node.kick()
+        return off
+
+    # Asks this Haskap's installer for catalog entry ``eid`` (the Catalog's install).
+    # Returns: (status, its job or {"error"}).
+    def _install_request(self, eid: str) -> tuple[int, dict]:
+        from harness.entries import install_queue, registry
+        from harness.ui.entries_routes import install_block
+
+        try:
+            e = registry.get(eid)
+        except ValueError:
+            e = None
+        if e is None:
+            return 404, {"error": f"{eid} is not in this Haskap's catalog."}
+        blocked = install_block(e.manifest)
+        if blocked.get("install_block"):
+            return 409, {"error": blocked["install_block_why"]}
+        return install_queue.request(eid)
+
+    # Returns: The state of catalog entry ``eid``'s install here: installing, installed or
+    #   failed (with its error).
+    def _install_state(self, eid: str) -> tuple[str, str]:
+        from harness.entries import install_queue
+
+        if self._installed_now(eid):
+            return "installed", ""
+        job = install_queue.view(eid) or {}
+        if job.get("state") == "failed":
+            return "failed", str(job.get("error") or "It could not be installed.")
+        if job.get("state") == "installed":
+            return "installed", ""
+        return "installing", ""
+
+    def _installed_now(self, eid: str) -> bool:
+        from harness.crews import capabilities
+
+        capabilities.forget()
+        return self._installed(eid) and (self.node.capabilities() or {}).get("can") is not None
 
     # Starts step ``step`` offered to you (Accept, or your Crew work mode): a run of your own
     #   from a copy of the work. Returns: the offer as it is now.
@@ -537,13 +806,25 @@ class Runs:
             off = self._read_offer(step)
             if off is None:
                 raise store.CrewsError("There is no such step offered to you.")
-            if off.get("state") not in ("asked", "held"):
-                raise store.CrewsError("That step is already decided.")
+            if off.get("state") not in ("asked", "held", "blocked"):
+                raise store.CrewsError("That step is already decided." if off.get("state")
+                                       not in UNDECIDED else
+                                       "Install what it needs first.")
             off["state"] = "starting"
             self._save_offer(off)
         doc = self.place.crew_doc(off["crew"]) or {}
         try:
             run_id = self._start(off, doc)
+        except NeedsInstall as exc:
+            self._needs_install(off, doc, str(exc))
+            raise
+        except Blocked as exc:
+            # Something to do on this Haskap first (a sign-in, a connection): the step waits
+            # for it, as the crew's rule says, and Try again starts it.
+            off.update(state="blocked", why=str(exc))
+            self._save_offer(off)
+            self._tell(off, "status", state="blocked", words=str(exc)[:500])
+            raise
         except store.CrewsError as exc:
             off.update(state="failed", why=str(exc))
             self._save_offer(off)
@@ -561,7 +842,7 @@ class Runs:
             off = self._read_offer(step)
             if off is None:
                 raise store.CrewsError("There is no such step offered to you.")
-            if off.get("state") not in ("asked", "held"):
+            if off.get("state") not in UNDECIDED:
                 raise store.CrewsError("That step is already decided.")
             off.update(state="declined", why=str(why or "")[:500])
             self._save_offer(off)
@@ -591,8 +872,11 @@ class Runs:
         status, form = host_runs.start_form(state, off["entry"])
         if status != 200:
             raise store.CrewsError(str(form.get("error") or "Its entry cannot run here."))
+        if not form.get("installed", True):
+            raise NeedsInstall(f"{form.get('name') or off['entry']} isn't installed on this "
+                               "Haskap yet")
         if form["blockers"]:
-            raise store.CrewsError(form["blockers"][0])
+            raise Blocked(form["blockers"][0])
         e, _err = host_runs._entry(off["entry"])
         m = e.manifest
         p = next((x for x in m.entry_points if x.id == (off["entry_point"] or (
@@ -694,6 +978,23 @@ class Runs:
                     threading.Thread(target=self._decide, args=(off["step"],), daemon=True,
                                      name="crews-offer").start()
                 continue
+            if st == "installing":
+                self._follow_install(off, doc)
+                continue
+            if st == "needs_install" and self._installed(off["entry"]) \
+                    and (self.node.capabilities() or {}).get("can") is not None:
+                # Installed meanwhile (from the Catalog, say): it goes on as your Crew work
+                # mode says.
+                with self.mu:
+                    fresh = self._read_offer(off["step"])
+                    if fresh and fresh.get("state") == "needs_install":
+                        fresh["state"] = "asked"
+                        self._save_offer(fresh)
+                threading.Thread(target=self.node.hello, args=(off["from"],), daemon=True,
+                                 name="crews-hello").start()
+                threading.Thread(target=self._decide, args=(off["step"],), daemon=True,
+                                 name="crews-offer").start()
+                continue
             if st == "failed" and "failed" not in off.get("said", []):
                 if self._tell(off, "result", status="failed", detail=off.get("why") or ""):
                     off["said"] = [*off.get("said", []), "failed"]
@@ -712,6 +1013,57 @@ class Runs:
             finally:
                 with self.mu:
                     self._following.discard(off["step"])
+
+    # Follows the install of offer ``off``'s entry: once installed, the host hears (a hello
+    #   with what this Haskap can run now) and the step goes on (started, when Install and run
+    #   asked so, or as your Crew work mode says); a failed install asks again, saying why.
+    def _follow_install(self, off: dict, doc: dict) -> None:
+        got, why = self._install_state(off["entry"])
+        if got == "installing":
+            return
+        if got == "failed":
+            with self.mu:
+                fresh = self._read_offer(off["step"])
+                if not fresh or fresh.get("state") != "installing":
+                    return
+                fresh.update(state="needs_install", why=why)
+                self._save_offer(fresh)
+            self._tell(fresh, "status", state="needs_install", words=why[:500])
+            return
+        with self.mu:
+            fresh = self._read_offer(off["step"])
+            if not fresh or fresh.get("state") != "installing":
+                return
+            fresh["state"] = "asked"
+            self._save_offer(fresh)
+        threading.Thread(target=self.node.hello, args=(fresh["from"],), daemon=True,
+                         name="crews-hello").start()
+        if fresh.get("accept_after") and not _confirm_of(fresh["entry"]):
+            with contextlib.suppress(store.CrewsError):
+                self.accept(fresh["step"])
+        elif not fresh.get("accept_after"):
+            self._decide(fresh["step"])
+        else:
+            # (Confirm first: Accept asks for it.)
+            self._tell(fresh, "status", state="blocked",
+                       words=f"{_entry_name(fresh['entry'])} is installed; it starts once "
+                             "they confirm it")
+
+    # Lets crew ``cid``'s plans install the catalog entries their steps need on this Haskap
+    #   without asking (``on``), or not. Returns: the crew's view.
+    def set_auto_install(self, cid: str, on: bool) -> dict:
+        with self.node.mu:
+            doc = self.node._crew(cid)
+            if doc.get("role") != "member":
+                raise store.CrewsError("Only a member's Haskap installs a crew's steps.")
+            doc["auto_install"] = bool(on)
+            self.place.write_crew(doc)
+        if on:
+            for off in self.offers(cid):
+                if off.get("state") == "needs_install":
+                    with contextlib.suppress(store.CrewsError):
+                        self.install(off["step"], start=False)
+        return self.node.crew_view(cid)
 
     def _follow(self, off: dict, doc: dict, state) -> None:
         from harness.ui import host_runs
@@ -795,12 +1147,50 @@ class Runs:
         for o in self.offers(cid)[:12]:
             out.append({k: o.get(k) for k in ("step", "label", "entry", "state", "run_id",
                                               "why", "at")} | {
+                "entry_name": _entry_name(str(o.get("entry") or "")),
                 "open": o.get("state") in OPEN,
                 "confirm": _confirm_of(str(o.get("entry") or ""))})
         return out
 
 
 # ------------------------------------------------------------------ helpers
+
+# The step cannot start on this Haskap until its entry is installed here.
+class NeedsInstall(store.CrewsError):
+    pass
+
+
+# The step cannot start on this Haskap until its person does something here first (a sign-in,
+#   a connection): said in their words.
+class Blocked(store.CrewsError):
+    pass
+
+
+# Returns: Catalog entry ``eid``'s name (its id when the catalog does not have it).
+def _entry_name(eid: str) -> str:
+    try:
+        from harness.entries import registry
+
+        e = registry.get(eid)
+        return e.manifest.name if e is not None else eid
+    except Exception:  # noqa: BLE001 - its id says it then
+        return eid
+
+
+# Returns: The crew chat's line for a step's owner's word ``state`` (needs_install,
+#   installing, blocked) about the step of ``req``, from ``name``, with ``words``.
+def _wait_line(state: str, name: str, req: dict, words: str, doc: dict) -> str:
+    rules = doc.get("rules") or {}
+    waited = crew_rules.words("wait_start", rules.get("wait_start", "1h")).lower()
+    entry = _entry_name(str(req.get("entry") or ""))
+    if state == "needs_install":
+        return (f"{name}'s Haskap needs {entry} installed to run {_label(req, lower=True)}: "
+                f"it waits up to {waited} for them.")
+    if state == "installing":
+        return f"{name} is installing {entry} for {_label(req, lower=True)}."
+    return (f"{_label(req)} waits for {name}" + (f": {words.rstrip('.')}" if words else "")
+            + f" (up to {waited}).")
+
 
 def crew_step_base() -> str:
     from harness.host import crew_step

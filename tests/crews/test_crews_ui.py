@@ -159,7 +159,9 @@ def test_settings_crews_turns_on_adds_a_person_and_keeps_your_defaults(journey, 
     assert "No one yet" in on["people"]
     assert on["rules"] == [["Changing the plan", "People it affects"], ["Pause or stop everything", "Only the lead"],
                            ["Bring in more people", "Anyone"], ["Move a step when someone runs out", "On"],
-                           ["Most automatic Crew work", "Checks pass"]]
+                           ["Most automatic Crew work", "Checks pass"],
+                           ["How long a step waits for its owner", "1 hour"],
+                           ["When a step has waited that long", "Run it on the host's Haskap"]]
     assert emoji["e"] == [x["emoji"] for x in joined["emoji"]] and "Sam Rivera" in emoji["text"]
     assert "Not by text message" in emoji["text"] and "[object" not in emoji["text"]
     assert "Sam Rivera is one of your people now" in added["t"] and added["people"] == ["Sam Rivera"]
@@ -364,3 +366,139 @@ def _conv(cid):
     from harness.haskap_agents import conversation
 
     return json.loads((conversation.store() / f"{cid}.json").read_text())
+
+
+# A member whose Haskap does not have their step's entry: the offer asks to Install and run, the
+# yes says it installs it too, their plan card offers the install, and Crew settings lets the
+# crew's plans install what its steps need; it all fits a phone.
+def test_a_member_is_asked_to_install_what_their_step_needs(journey, tmp_path, sam, monkeypatch):
+    from harness.crews import chat, copies
+    from tests.support import phone_layout
+
+    node = _crews_on()
+    _added(node, sam)
+    me = node.place.my_id()
+    monkeypatch.setattr(node, "capabilities", lambda: {"can": [], "connections": []})
+    asked = []
+    monkeypatch.setattr(node.runs, "_install_request",
+                        lambda eid: asked.append(eid) or (202, {"state": "queued"}))
+    monkeypatch.setattr(node.runs, "_install_state", lambda eid: ("installing", ""))
+    host_cid = sam.conversation()
+    crew_id = sam.node.start_crew(host_cid, "Sam's crew")["id"]
+    sam.node.bring(crew_id, me)
+    until(lambda: node.place.crew_doc(crew_id))
+    owner = {"id": me, "name": node.place.me()["name"], "crew": crew_id, "needs_install": True}
+    chat.edit(sam.conversations, host_cid, lambda c: c.update(
+        task={"version": 1, "title": "Pantry Pal", "goal": "An app", "kill_criteria": ["x"]},
+        plan=[{"n": 1, "entry": "codex", "entry_point": "change", "does": "Write the API",
+               "uses": [], "credit": {}, "owner": owner}], state="proposed"))
+    until(lambda: (node.place.crew_doc(crew_id).get("votes") or {}).get("version") == 1)
+    sam.node.handlers["step.status"] = lambda peer, how, msg, body: {"t": "ok", "ok": True}
+    src = tmp_path / "copy"
+    src.mkdir()
+    (src / "api.py").write_text("pass\n")
+    copies.pack(src, tmp_path / "copy.tar")
+    step = "cd" * 8
+    assert sam.node.send(me, {"t": "step.offer", "crew": crew_id, "step": step, "node": "api",
+                              "label": "Write the API", "entry": "codex", "entry_point": "change",
+                              "task": "Write the API.", "shared": True},
+                         tmp_path / "copy.tar", seconds=60)["ok"]
+    until(lambda: node.runs.offers(crew_id)[0]["state"] == "needs_install")
+    mirror = node.place.crew_doc(crew_id)["conversation"]
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#planner/{mirror}';"
+                " await until(() => document.getElementById('crew-offer-install'), 15000);"
+                " await until(() => document.querySelector('[data-part=plan-step-install]'), 15000); return 1")
+        seen = page.js("""return {row: document.getElementById('crew-offer-""" + step + """').innerText,
+                    yes: document.getElementById('crew-vote-yes').innerText,
+                    card: document.querySelector('[data-part=plan-step-install]').innerText}""")
+        _shot(page, "crew-member-install.png")
+        phone_layout.at_phone(page, "a member's step that needs an install",
+                              ("#crew-offer-install", "#crew-vote-yes"), restore=(1280, 900))
+        page.js("document.getElementById('crew-offer-install').click();"
+                " await until(() => /Installing/.test(document.getElementById('crew-offer-" + step + "').innerText), 15000); return 1")
+        installing = page.js("return document.getElementById('crew-offer-" + step + "').innerText")
+        page.js("document.getElementById('crew-settings').click();"
+                " await until(() => document.getElementById('crew-auto-install')); return 1")
+        _shot(page, "crew-member-auto-install.png")
+        page.js("document.getElementById('crew-auto-install').click();"
+                " await new Promise(r => setTimeout(r, 400)); return 1")
+        until(lambda: node.place.crew_doc(crew_id).get("auto_install") is True)
+        phone_layout.at_phone(page, "a member's Crew settings", ("#crew-auto-install",),
+                              restore=(1280, 900))
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "“Write the API” needs Codex CLI installed on your Haskap." in seen["row"]
+    assert "Install and run" in seen["row"] and "Decline" in seen["row"]
+    assert seen["yes"] == "Yes, and install Codex CLI"
+    assert "Install Codex CLI" in seen["card"]
+    assert asked == ["codex"] and "Installing Codex CLI for “Write the API”" in installing
+
+
+# On the host: a teammate's step whose entry their Haskap does not have says so on the plan card,
+# with how long it would wait and that no one else could run it, and Run it here instead makes a
+# new version; a step of a running plan that waits for its owner shows in the strip, with Run it
+# here; it all fits a phone.
+def test_the_host_sees_who_needs_an_install_and_who_runs_it_instead(journey, tmp_path, sam,
+                                                                    monkeypatch):
+    from harness.crews import chat
+    from harness.crews import runs as runs_mod
+    from harness.haskap_agents import conversation
+    from tests.support import phone_layout
+
+    node = _crews_on()
+    _added(node, sam)
+    cid = _conversation()
+    crew_id = node.start_crew(cid, "Pantry")["id"]
+    node.bring(crew_id, sam.id)
+    until(lambda: sam.crew(crew_id))
+    node.peers[sam.id] = {"name": "Sam Rivera", "can": [], "connections": [], "at": time.time()}
+    monkeypatch.setattr(node, "capabilities", lambda: {"can": [], "connections": []})
+    owner = {"id": sam.id, "name": "Sam Rivera", "crew": crew_id, "needs_install": True}
+    chat.edit(conversation.store(), cid, lambda c: c.update(
+        task={"version": 1, "title": "Pantry Pal", "goal": "An app", "kill_criteria": ["x"]},
+        plan=[{"n": 1, "entry": "codex", "entry_point": "change", "does": "Write the API",
+               "uses": [], "credit": {}, "owner": owner}], state="proposed"))
+    # A run of an earlier version, whose step waits for Sam to install it.
+    run_dir = tmp_path / "runs" / "host-20261203-120000-aaaaaa"
+    folder = run_dir / "host" / "crew" / "api-1"
+    folder.mkdir(parents=True)
+    step = "ef" * 8
+    (folder / "request.json").write_text(json.dumps({
+        "step": step, "crew": crew_id, "owner": sam.id, "name": "Sam Rivera", "node": "api",
+        "visit": 1, "type": "entry", "entry": "codex", "entry_point": "change",
+        "label": "Write the API", "task": "Write the API.", "shared": True}))
+    (folder / "sent.json").write_text(json.dumps({"to": sam.id, "name": "Sam Rivera",
+                                                  "at": time.time()}))
+    (folder / "wait.json").write_text(json.dumps({"owner": sam.id, "since": time.time()}))
+    (folder / "status.json").write_text(json.dumps({"state": "needs_install", "owner": sam.id,
+                                                    "words": "Codex CLI isn't installed on their Haskap yet"}))
+    monkeypatch.setattr(runs_mod.Runs, "_run_alive", staticmethod(lambda d: True))
+    chat.edit(conversation.store(), cid, lambda c: c.setdefault("runs", []).append(
+        {"run_id": run_dir.name, "folder": str(run_dir), "task_version": 1}))
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#planner/{cid}';"
+                " await until(() => document.querySelector('[data-part=plan-step-crew-wait]'), 15000);"
+                " await until(() => document.getElementById('crew-wait-" + step + "'), 15000); return 1")
+        seen = page.js("""const w = document.querySelector('[data-part=plan-step-crew-wait]');
+            const r = document.getElementById('crew-wait-""" + step + """');
+            return {card: w.innerText, stuck: !!w.querySelector('[data-part=plan-step-crew-stuck]'),
+                    row: r.innerText, here: r.querySelector('[data-part=crew-wait-here]').disabled}""")
+        _shot(page, "crew-host-waits.png")
+        phone_layout.at_phone(page, "the host's plan card and strip with a step waiting",
+                              ("[data-part=plan-step-crew-here]", "[data-part=crew-wait-here]"),
+                              restore=(1280, 900))
+        page.js("document.querySelector('[data-part=plan-step-crew-here]').click();"
+                " await until(() => !document.querySelector('[data-part=plan-step-crew-wait]'), 15000); return 1")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert ("Sam Rivera’s Haskap doesn’t have Codex CLI yet: Sam Rivera is asked to install it. "
+            "The step waits up to 1 hour for them, then: run it on the host's Haskap.") in seen["card"]
+    assert seen["stuck"] and "Run it here instead" in seen["card"]
+    assert "“Write the API” on Sam Rivera’s Haskap needs its entry installed there." in seen["row"]
+    assert "then: run it on the host's Haskap." in seen["row"] and seen["here"] is True
+    assert _conv(cid)["task"]["version"] == 2 and "owner" not in _conv(cid)["plan"][0]
