@@ -17,22 +17,16 @@ import io
 import json
 import subprocess
 import tarfile
-import threading
-import time
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
 from harness.crews import chat, copies, planning, store
-from harness.crews import node as node_mod
 from harness.crews import runs as runs_mod
 from harness.host import crew_step
 from harness.host import workflow as hw
-from tests.crews.conftest import befriend, settled, until
-
-GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-
+from tests.crews.conftest import befriend, until
+from tests.crews.step_world import GIT, Step, crew_with_steps, member_runs, workflow
 
 # ------------------------------------------------------------------ the files a step takes
 
@@ -143,45 +137,20 @@ def _crew_node(**kw):
             "crew": {"crew": "crew-" + "a" * 16, "owner": "b" * 64, "name": "Sam"}, **kw}
 
 
-def _wf(nodes, edges=None):
-    return {"format": hw.FORMAT, "name": "t", "start": nodes[0]["id"], "nodes": nodes,
-            "edges": edges if edges is not None else [{"from": nodes[0]["id"], "to": "end"}]}
-
-
 def test_the_workflow_format_names_a_crew_steps_owner():
-    wf = hw.parse(_wf([_crew_node()]))
+    wf = hw.parse(workflow([_crew_node()]))
     assert wf.nodes[0].crew.owner == "b" * 64 and wf.nodes[0].crew.name == "Sam"
     for bad in ({"machine": "local"}, {"check": {"of": []}}):
         with pytest.raises(hw.HostWorkflowError, match="crew|check"):
-            hw.parse(_wf([_crew_node(**bad)]))
+            hw.parse(workflow([_crew_node(**bad)]))
     with pytest.raises(hw.HostWorkflowError):
-        hw.parse(_wf([_crew_node(crew={"crew": "crew-x", "owner": "b" * 64})]))
+        hw.parse(workflow([_crew_node(crew={"crew": "crew-x", "owner": "b" * 64})]))
 
 
 # ------------------------------------------------------------------ a crew
 
-def _crew(haskaps, monkeypatch, *, rules=None):
-    ray, sam, ana = haskaps("Ray"), haskaps("Sam"), haskaps("Ana")
-    befriend(ray, sam)
-    befriend(ray, ana)
-    cid = ray.conversation()
-    crew_id = ray.node.start_crew(cid, "Hack-26")["id"]
-    if rules:
-        ray.node.set_rules(crew_id, rules)
-    ray.node.bring(crew_id, sam.id)
-    ray.node.bring(crew_id, ana.id)
-    until(lambda: sam.crew(crew_id) and ana.crew(crew_id))
-    settled(ray, [sam, ana], crew_id)
-    # (planning reads the UI server's Node: Ray's here.)
-    monkeypatch.setattr(node_mod, "_CURRENT", ray.node)
-    for h, can in ((sam, ["coder", "researcher"]), (ana, ["coder"])):
-        ray.node.peers[h.id] = {"name": h.name, "can": can, "connections": ["codex"],
-                                "at": time.time()}
-    return ray, sam, ana, cid, crew_id
-
-
 def test_the_crew_note_says_who_can_run_what(haskaps, monkeypatch):
-    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
     del ray.node.peers[ana.id]
     note = planning.note(ray.conv(cid))
     assert "Hack-26" in note and "Ray (you, host, lead): this Haskap" in note
@@ -194,7 +163,7 @@ def test_the_crew_note_says_who_can_run_what(haskaps, monkeypatch):
 
 
 def test_step_owners_are_checked_against_the_crew(haskaps, monkeypatch):
-    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
     doc = ray.conv(cid)
     raw = [{"entry": "coder", "does": "a", "owner": "sam"},
            {"entry": "researcher", "does": "b", "owner": "Ana"},
@@ -251,111 +220,13 @@ def test_a_plan_step_with_an_owner_becomes_a_crew_node():
 # A stand-in of the member's run: what a finished run of the step leaves in its folder (its
 # status, the branch its approved change went on, its journal with the outputs it made), with
 # ``change`` made in the step's copy of the work.
-def _finished_run(runs, root: Path, off: dict, change: dict, *, outcome="completed",
-                  budget=False) -> str:
-    work = runs._offer_dir(off["step"]) / "work"
-    if off["shared"]:
-        copies.unpack(runs._offer_dir(off["step"]) / "base.tar", work)
-        runs_mod._git_base(work)
-        for rel, text in change.items():
-            (work / rel).parent.mkdir(parents=True, exist_ok=True)
-            (work / rel).write_text(text)
-        subprocess.run([*GIT, "-C", str(work), "add", "-A"], check=True)
-        subprocess.run([*GIT, "-C", str(work), "commit", "-qm", "step"], check=True)
-    commit = subprocess.run(["git", "-C", str(work), "rev-parse", "HEAD"], check=True,
-                            capture_output=True, text=True).stdout.strip() if off["shared"] else ""
-    run_id = "host-20261203-120000-" + off["step"][:6]
-    run_dir = root / run_id
-    (run_dir / "host").mkdir(parents=True)
-    (run_dir / "host" / "workflow.json").write_text("{}")
-    # (The member's run's model: another family than the host run's, as a teammate's own
-    # connection often is; the host's reviewers are then of a family other than this one.)
-    from tests.host.host_world import REVIEWER
-
-    (run_dir / "host" / "run.json").write_text(json.dumps({"model": REVIEWER}))
-    status = ({"status": "paused", "reason": "budget", "detail": "the allowance is used up"}
-              if budget else {"status": "ended", "outcome": outcome, "detail": "done there"})
-    (run_dir / "host" / "status.json").write_text(json.dumps(status))
-    if commit:
-        (run_dir / "host" / "applied.json").write_text(json.dumps({"ok": True,
-                                                                   "commit": commit}))
-    notes = run_dir / "host" / "nodes" / "run-1" / "outputs" / "notes.md"
-    notes.parent.mkdir(parents=True)
-    notes.write_text("# What I did\nFixed greet.\n")
-    (run_dir / "host" / "loop").mkdir()
-    with open(run_dir / "host" / "loop" / "journal.jsonl", "w") as f:
-        f.write(json.dumps({"event": "started", "op_id": "o1", "node": "run"}) + "\n")
-        f.write(json.dumps({"event": "finished", "op_id": "o1", "result": {"outputs": [
-            {"name": "notes", "kind": "document",
-             "path": notes.relative_to(run_dir).as_posix()}]}}) + "\n")
-    return run_id
-
-
-class _Step:
-    # A host run of one crew step owned by ``owner`` (an offline World: tests/host), started
-    # in a thread; the host's Haskap (``ray``) finds it through its conversation's runs.
-    def __init__(self, tmp_path, monkeypatch, ray, cid, crew_id, owner, *, check=True):
-        from tests.host.host_world import REVIEWER, TEST_COMMAND, TEST_ID, World
-
-        monkeypatch.setattr(crew_step, "POLL_SECONDS", 0.05)
-        self.world = World(tmp_path / "host", monkeypatch, git=True)
-        node = {"id": "fix", "type": "entry", "entry": "coder", "entry_point": "solve",
-                "label": "Fix greet", "task": "Make greet say hello, world.",
-                "crew": {"crew": crew_id, "owner": owner.id, "name": owner.name}}
-        nodes = [node, {"id": "stuck", "type": "end", "outcome": "external_blocker"}]
-        edges = [{"from": "fix", "to": "check" if check else "end", "when": ["completed"]},
-                 {"from": "fix", "to": "stuck"}]
-        if check:
-            nodes.append({"id": "check", "type": "check", "of": ["fix"], "kinds": ["files"]})
-            edges += [{"from": "check", "to": "end", "when": ["passed"]},
-                      {"from": "check", "to": "stuck"}]
-        self.data = _wf(nodes, edges)
-        self.status: dict = {}
-        chat.edit(ray.conversations, cid, lambda c: c.setdefault("runs", []).append(
-            {"run_id": self.world.run_id, "folder": str(self.world.run_dir),
-             "task_version": 1}))
-        monkeypatch.setattr(runs_mod.Runs, "_run_alive", staticmethod(lambda d: True))
-        host = self.world.host(self.data, tests=TEST_COMMAND, reviewers=(REVIEWER,),
-                               fail_to_pass=(TEST_ID,))
-        self.thread = threading.Thread(target=lambda: self.status.update(host.start()),
-                                       daemon=True)
-        self.thread.start()
-        self.folder = crew_step.folder_of(self.world.run_dir / "host", "fix", 1)
-        until(lambda: (self.folder / crew_step.REQUEST).is_file())
-
-    @property
-    def step(self) -> str:
-        return json.loads((self.folder / crew_step.REQUEST).read_text())["step"]
-
-    def done(self, *nodes, seconds=60.0) -> dict:
-        def go():
-            for n in nodes:
-                n.deliver()
-            return not self.thread.is_alive()
-        until(go, seconds)
-        return self.status
-
-
-def _member_runs(h, tmp_path, monkeypatch, change, **kw):
-    root = tmp_path / f"{h.name}-runs"
-    root.mkdir()
-    h.node.state = SimpleNamespace(host_runs_root=str(root))
-    started = []
-
-    def start(off, doc):
-        started.append(off)
-        return _finished_run(h.node.runs, root, off, change, **kw)
-    monkeypatch.setattr(h.node.runs, "_start", start)
-    return started
-
-
 def test_a_crew_step_runs_on_its_owners_haskap_and_its_change_comes_back(
         haskaps, monkeypatch, tmp_path):
     from tests.host.host_world import APP, FIXED
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    started = _member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED})
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam)
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    started = member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED})
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam)
     req = json.loads((run.folder / crew_step.REQUEST).read_text())
     assert req["owner"] == sam.id and req["shared"] is True and req["base_files"] == 2
     assert "Make greet say hello, world." in req["task"]
@@ -398,17 +269,17 @@ def test_checks_pass_mode_starts_a_step_for_you_and_a_decline_ends_it(
         haskaps, monkeypatch, tmp_path):
     from tests.host.host_world import FIXED
 
-    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    started = _member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED})
+    ray, sam, ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    started = member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED})
     sam.node.runs.set_mode(crew_id, "auto_checks")
     with pytest.raises(store.CrewsError, match="at most"):
         sam.node.runs.set_mode(crew_id, "full_auto")      # the crew's most: Checks pass
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     status = run.done(ray.node, sam.node)
     assert started and status["outcome"] == "completed"
     assert sam.node.runs.offers(crew_id)[0]["auto"] is True
     # Ana declines hers: the run's step fails, saying who.
-    run2 = _Step(tmp_path / "2", monkeypatch, ray, cid, crew_id, ana, check=False)
+    run2 = Step(tmp_path / "2", monkeypatch, ray, cid, crew_id, ana, check=False)
     until(lambda: (ray.node.deliver(), ana.node.runs.offers(crew_id))[-1])
     ana.node.runs.decline(ana.node.runs.offers(crew_id)[0]["step"], "busy today")
     status = run2.done(ray.node, ana.node)
@@ -419,8 +290,8 @@ def test_checks_pass_mode_starts_a_step_for_you_and_a_decline_ends_it(
 
 def test_only_the_owner_answers_for_a_step_and_a_change_to_git_is_refused(
         haskaps, monkeypatch, tmp_path):
-    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     until(lambda: (ray.node.deliver(), sam.node.runs.offers(crew_id))[-1])
     step = run.step
     # Ana is in the crew but the step is Sam's.
@@ -460,10 +331,10 @@ def test_a_step_moves_to_a_teammate_when_its_owner_runs_out_of_usage(
         haskaps, monkeypatch, tmp_path):
     from tests.host.host_world import FIXED
 
-    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    _member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED}, budget=True)
-    _member_runs(ana, tmp_path, monkeypatch, {"app.py": FIXED})
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam)
+    ray, sam, ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED}, budget=True)
+    member_runs(ana, tmp_path, monkeypatch, {"app.py": FIXED})
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam)
     until(lambda: (ray.node.deliver(), sam.node.runs.offers(crew_id))[-1])
     sam.node.runs.accept(sam.node.runs.offers(crew_id)[0]["step"])
     # Sam's run pauses out of usage: Ray's Haskap moves the step to Ana's.
@@ -481,9 +352,9 @@ def test_a_step_moves_to_a_teammate_when_its_owner_runs_out_of_usage(
 
 
 def test_with_moving_off_a_step_waits_for_its_owner(haskaps, monkeypatch, tmp_path):
-    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch, rules={"move_steps": "off"})
-    _member_runs(sam, tmp_path, monkeypatch, {"app.py": "x"}, budget=True)
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch, rules={"move_steps": "off"})
+    member_runs(sam, tmp_path, monkeypatch, {"app.py": "x"}, budget=True)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     until(lambda: (ray.node.deliver(), sam.node.runs.offers(crew_id))[-1])
     sam.node.runs.accept(sam.node.runs.offers(crew_id)[0]["step"])
 
@@ -499,10 +370,10 @@ def test_with_moving_off_a_step_waits_for_its_owner(haskaps, monkeypatch, tmp_pa
 
 
 def test_a_paused_owner_is_not_offered_a_step_until_they_go_on(haskaps, monkeypatch, tmp_path):
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
     sam.node.pause(crew_id, "mine", True)
     until(lambda: sam.id in ray.crew(crew_id)["pause"]["people"])
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     ray.node.deliver()
     assert json.loads((run.folder / "status.json").read_text())["state"] == "paused"
     assert not sam.node.runs.offers(crew_id)
@@ -515,8 +386,8 @@ def test_a_paused_owner_is_not_offered_a_step_until_they_go_on(haskaps, monkeypa
 
 
 def test_a_stopped_run_takes_its_offer_back(haskaps, monkeypatch, tmp_path):
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
-    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    ray, sam, _ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
+    run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     until(lambda: (ray.node.deliver(), sam.node.runs.offers(crew_id))[-1])
     monkeypatch.setattr(runs_mod.Runs, "_run_alive", staticmethod(lambda d: False))
     # (A round already under way skips this one; the next takes it.)
@@ -532,7 +403,7 @@ def test_a_stopped_run_takes_its_offer_back(haskaps, monkeypatch, tmp_path):
 def test_a_new_plan_version_waits_for_the_yes_its_rule_asks(haskaps, monkeypatch):
     from harness.ui import plan_runs
 
-    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, ana, cid, crew_id = crew_with_steps(haskaps, monkeypatch)
     plan = [{"n": 1, "entry": "coder", "does": "fix",
              "owner": {"id": sam.id, "name": "Sam", "crew": crew_id}},
             {"n": 2, "entry": "coder", "does": "test"}]
