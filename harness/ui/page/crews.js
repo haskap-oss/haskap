@@ -45,6 +45,10 @@ const CREWS_CSS = `
 .crew-rule{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line-soft)}
 .crew-rule:first-of-type{border-top:0}
 .crew-rule .set-grow p{margin:0}
+/* A rule with long choices ("Give it to someone who can run it") wraps its buttons on a narrow
+   screen, never scrolling sideways. */
+.crew-rule .set-seg,#crews-defaults .set-seg{flex:0 1 auto;flex-wrap:wrap;max-width:100%}
+.crew-rule .set-seg button,#crews-defaults .set-seg button{flex:0 1 auto;white-space:normal;text-align:center;min-height:30px}
 .crew-strip{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line-soft);
   border-radius:min(14px,var(--r-cap));background:var(--raised)}
 .crew-strip .crew-what{display:flex;align-items:center;gap:8px;flex:1 1 240px;min-width:0;flex-wrap:wrap}
@@ -479,6 +483,7 @@ function crewStrip(cid, v, refresh){
     const rows = el('div', 'crew-rows');
     const v1 = crewVoteRow(c, refresh); if (v1) rows.append(v1);
     for (const o of c.offers || []) { const r = crewOfferRow(c, o, refresh); if (r) rows.append(r); }
+    for (const w0 of c.waiting || []) rows.append(crewWaitRow(c, w0, refresh));
     if (rows.childNodes.length) strip.append(rows);
   }
   return strip;
@@ -497,49 +502,76 @@ function crewVoteRow(c, refresh){
   w.append(el('p', null, v.said ? 'You said yes to plan version ' + v.version + '.' : 'Plan version ' + v.version + ' waits for your yes before it starts.'));
   const others = (v.waiting || []).filter(n => !(c.members || []).some(m => m.you && m.name === n));
   if (others.length) w.append(el('p', 's', 'Still waiting for ' + crewAnd(others) + '.'));
-  const b = el('button', v.said ? 'ghost small' : 'primary small', v.said ? 'Take back' : 'Yes'); b.type = 'button';
+  // Your steps in it need entries this Haskap does not have: your yes installs them too (your
+  // choice, said on the button; the plan card offers each install on its own as well).
+  const need = v.said ? [] : (c.to_install || []);
+  const b = el('button', v.said ? 'ghost small' : 'primary small', v.said ? 'Take back'
+    : need.length ? 'Yes, and install ' + crewAnd(need.map(x => x.name)) : 'Yes'); b.type = 'button';
   b.id = v.said ? 'crew-vote-back' : 'crew-vote-yes';
+  if (need.length) w.append(el('p', 's', 'Your steps need ' + crewAnd(need.map(x => x.name)) + ' on your Haskap.'));
   b.onclick = async () => {
     b.disabled = true;
     const r = await post('/api/crews/c/' + c.id + '/vote', {version: v.version, yes: !v.said}).catch(err => reachError(err));
+    if (r.ok && need.length && typeof entryInstallStart === 'function') {
+      for (const x of need) { const j = await entryInstallStart(x.entry); if (j && j.error) announce(sentence(j.error)); }
+    }
     b.disabled = false;
     if (!r.ok) { announce(r.error || 'Not said.'); return; }
-    announce(v.said ? 'Your yes was taken back.' : 'You said yes.'); if (refresh) refresh();
+    announce(v.said ? 'Your yes was taken back.' : need.length ? 'You said yes. Installing ' + crewAnd(need.map(x => x.name)) + '.' : 'You said yes.'); if (refresh) refresh();
   };
   row.append(w, b); return row;
 }
 
-// A step the crew's host offered your Haskap: Accept or Decline while it waits for you; then
-// what became of it (running, with its run; sent back; declined; why it failed).
+// A step the crew's host offered your Haskap: Accept or Decline while it waits for you (or
+// Install and run, when its entry is not installed here; Try again, when something here must be
+// done first: a sign-in, a connection); then what became of it (running, with its run; sent
+// back; declined; why it failed).
 const CREW_OFFER_WORDS = {held: 'waits: your steps are paused', starting: 'is starting on your Haskap', running: 'is running on your Haskap',
   sending: 'is being sent back', sent: 'was sent back', declined: 'you declined', cancelled: 'was taken back', failed: 'did not finish'};
 function crewOfferRow(c, o, refresh){
   if (!o.open && Date.now() / 1000 - (o.at || 0) > 86400) return null;
   const host = (c.members || []).find(m => m.host) || {};
   const row = el('div', 'crew-row'); row.dataset.state = o.state; row.dataset.part = 'crew-offer'; row.id = 'crew-offer-' + o.step;
-  const w = el('div', 'set-grow'), label = o.label || o.entry;
+  const w = el('div', 'set-grow'), label = o.label || o.entry, name = o.entry_name || o.entry;
+  const btns = [];
+  const act = async (what, body, done) => {
+    btns.forEach(b => { b.disabled = true; });
+    const r = await post('/api/crews/c/' + c.id + '/offers/' + o.step + '/' + what, body).catch(err => reachError(err));
+    btns.forEach(b => { b.disabled = false; });
+    if (!r.ok) { announce(r.error || 'Not done.'); w.append(el('p', 's', r.error || '')); return; }
+    announce(r.said ? sentence(r.said) : done); if (refresh) refresh();
+  };
+  const button = (text, id, cls, onclick) => { const b = el('button', cls, text); b.type = 'button'; b.id = id; b.onclick = onclick; btns.push(b); return b; };
+  const decline = button('Decline', 'crew-offer-decline', 'ghost small', () => act('decline', {}, 'Declined.'));
+  const accept = text => button(text, 'crew-offer-accept', 'primary small', () => {
+    if (!o.confirm) { act('accept', {}, 'Started on your Haskap.'); return; }
+    // A dual-use entry starts only on your own confirmation, never by your Crew work mode.
+    const s = setPop('Run “' + label + '”?', {cls: 'crew-pop', part: 'crew-offer-confirm'});
+    s.body.append(el('p', null, o.confirm));
+    const [, ok] = crewFoot(s, 'Confirm and run'); ok.id = 'crew-offer-confirmed';
+    ok.onclick = () => { s.close(); act('accept', {confirmed: true}, 'Started on your Haskap.'); };
+  });
   if (o.state === 'asked') {
     w.append(el('p', null, (host.name || 'The host') + '’s Haskap asks yours to run “' + label + '”.'),
-      el('p', 's', o.entry + ' · on your connections, from a copy of the work. What it makes goes back to ' + (host.name || 'the host') + '.'));
-    const no = el('button', 'ghost small', 'Decline'); no.type = 'button'; no.id = 'crew-offer-decline';
-    const go = el('button', 'primary small', 'Accept'); go.type = 'button'; go.id = 'crew-offer-accept';
-    const act = async (what, body) => {
-      go.disabled = no.disabled = true;
-      const r = await post('/api/crews/c/' + c.id + '/offers/' + o.step + '/' + what, body).catch(err => reachError(err));
-      go.disabled = no.disabled = false;
-      if (!r.ok) { announce(r.error || 'Not done.'); w.append(el('p', 's', r.error || '')); return; }
-      announce(what === 'accept' ? 'Started on your Haskap.' : 'Declined.'); if (refresh) refresh();
-    };
-    no.onclick = () => act('decline', {});
-    go.onclick = () => {
-      if (!o.confirm) { act('accept', {}); return; }
-      // A dual-use entry starts only on your own confirmation, never by your Crew work mode.
-      const s = setPop('Run “' + label + '”?', {cls: 'crew-pop', part: 'crew-offer-confirm'});
-      s.body.append(el('p', null, o.confirm));
-      const [, ok] = crewFoot(s, 'Confirm and run'); ok.id = 'crew-offer-confirmed';
-      ok.onclick = () => { s.close(); act('accept', {confirmed: true}); };
-    };
-    row.append(w, no, go); return row;
+      el('p', 's', name + ' · on your connections, from a copy of the work. What it makes goes back to ' + (host.name || 'the host') + '.'));
+    row.append(w, decline, accept('Accept')); return row;
+  }
+  if (o.state === 'needs_install') {
+    // Its entry is not installed here: installing it is always your choice (or this crew's
+    // plans install what they need, when you let them in Crew settings).
+    w.append(el('p', null, '“' + label + '” needs ' + name + ' installed on your Haskap.'),
+      el('p', 's', o.why && !/isn.t installed/.test(o.why) ? sentence(o.why) : 'Install it to run the step here, or decline and the crew’s rule decides who runs it.'));
+    row.append(w, decline, button('Install and run', 'crew-offer-install', 'primary small', () => act('install', {}, 'Installing ' + name + '.')));
+    return row;
+  }
+  if (o.state === 'installing') {
+    w.append(el('p', null, 'Installing ' + name + ' for “' + label + '”…'), el('p', 's', 'It starts once ' + name + ' is installed.'));
+    row.append(w, decline); return row;
+  }
+  if (o.state === 'blocked') {
+    w.append(el('p', null, '“' + label + '” cannot start on your Haskap yet.'));
+    if (o.why) w.append(el('p', 's', sentence(o.why)));
+    row.append(w, decline, accept('Try again')); return row;
   }
   w.append(el('p', null, '“' + label + '” ' + (CREW_OFFER_WORDS[o.state] || o.state) + '.'));
   if (o.why) w.append(el('p', 's', o.why));
@@ -548,6 +580,39 @@ function crewOfferRow(c, o, refresh){
     // (Your run of it, on its page as any run of an entry: page/plan.js, "Open the run".)
     const a = el('a', 'small', 'Open its run'); a.href = '#entryrun/' + o.run_id;
     a.onclick = e => { e.preventDefault(); open('entryrun', o.run_id); }; row.append(a);
+  }
+  return row;
+}
+
+// On the host: a step of the plan's run that waits for its owner to start it (to install what
+// it needs, sign in or accept it): until when, what the crew's rule then does, and Run it here
+// or Give it to someone now.
+const CREW_WAIT_WORDS = {not_sent: 'not offered yet (they cannot be reached, or paused)', offered: 'waits for them to accept it',
+  needs_install: 'needs its entry installed there', installing: 'is installing what it needs', blocked: 'cannot start there yet', paused: 'waits: their steps are paused'};
+function crewWaitRow(c, w0, refresh){
+  const row = el('div', 'crew-row'); row.dataset.part = 'crew-wait'; row.id = 'crew-wait-' + w0.step; row.dataset.state = w0.state;
+  const w = el('div', 'set-grow'), label = w0.label || w0.entry;
+  const after = (c.rules_view || []).find(r => r.key === 'after_wait') || {};
+  const afterWords = ((after.choices || []).find(x => x.key === after.value) || {}).words || '';
+  w.append(el('p', null, '“' + label + '” on ' + (w0.owner.name || 'its owner') + '’s Haskap ' + (CREW_WAIT_WORDS[w0.state] || 'waits for them') + '.'));
+  const until = w0.until ? new Date(w0.until * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
+  w.append(el('p', 's', (w0.words ? sentence(w0.words) + ' ' : '') + (until ? 'It waits until ' + until + ', then: ' + afterWords.charAt(0).toLowerCase() + afterWords.slice(1) + '.' : '')));
+  row.append(w);
+  const act = async (path, body, done) => {
+    row.querySelectorAll('button').forEach(b => { b.disabled = true; });
+    const r = await post('/api/crews/c/' + c.id + '/steps/' + w0.step + '/' + path, body).catch(err => reachError(err));
+    row.querySelectorAll('button').forEach(b => { b.disabled = false; });
+    if (!r.ok) { announce(r.error || 'Not done.'); w.append(el('p', 's', r.error || '')); return; }
+    announce(done); if (refresh) refresh();
+  };
+  const here = el('button', 'ghost small', 'Run it here'); here.type = 'button'; here.dataset.part = 'crew-wait-here';
+  here.disabled = !w0.here; here.title = w0.here ? 'Run it on your Haskap now.' : (w0.entry + ' isn’t installed on your Haskap.');
+  here.onclick = () => act('here', {}, 'It runs on your Haskap.');
+  row.append(here);
+  for (const o of (w0.others || []).filter(x => x.can).slice(0, 3)) {
+    const g = el('button', 'ghost small', 'Give it to ' + o.name); g.type = 'button'; g.dataset.part = 'crew-wait-give'; g.dataset.to = o.id;
+    g.onclick = () => act('give', {to: o.id}, 'Given to ' + o.name + '.');
+    row.append(g);
   }
   return row;
 }
@@ -702,6 +767,15 @@ function crewSettings(c, refresh){
     for (const b of seg.children) { const m = (c.work_modes || []).find(x => x.key === b.dataset.value); if (m && !m.allowed) { b.disabled = true; b.title = 'Past this crew’s most automatic Crew work'; } }
     seg.id = 'crew-mode';
     mr.append(mw, seg); s.body.append(mr);
+    // Whether this crew's plans install the catalog entries your steps need without asking.
+    const ir = el('div', 'crew-rule'); const iw = el('div', 'set-grow');
+    iw.append(el('p', 'set-t', 'Install what this crew’s steps need'), el('p', 'set-d', 'Off: you are asked each time. On: catalog entries your steps need install without asking, from the Catalog. A licence, a sign-in or a confirmation still asks you.'));
+    const isw = setSwitch(!!c.auto_install, 'Install what this crew’s steps need without asking', async on => {
+      const r = await post('/api/crews/c/' + c.id + '/auto-install', {on}).catch(err => reachError(err));
+      if (!r.ok) { status.textContent = r.error || 'Not changed.'; return false; }
+      after(r); return true;
+    }, 'crew-auto-install');
+    ir.append(iw, isw); s.body.append(ir);
   }
   // Pausing.
   const pause = c.pause || {all: false, people: []};

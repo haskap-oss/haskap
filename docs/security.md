@@ -719,6 +719,13 @@ folder, mode 600, which every sandbox hides). Nothing a run starts can reach it.
   checked before `git apply` runs (confined, as every Git call of a run): no absolute path, no
   `..`, nothing in `.git`, no link made. Its outputs are regular files at checked names, and
   Haskap's checks then check the step as they check any step.
+* **Installing for a teammate's step.** A step offered to a member's Haskap whose entry is not
+  installed there never installs anything by itself: the person chooses **Install and run** (or
+  **Yes, and install**), unless they turned on **Install what this crew's steps need** for that
+  crew, off by default. Either way it is the Catalog's own install of a catalog entry (the same
+  checks, the same installer), never anything the host sends; a licence, a sign-in or an entry's
+  confirmation still asks the person. A step that waits too long for its owner runs on the host's
+  Haskap only through the host's own run, as any of its steps (its own sandbox and connections).
 * **A teammate's agent.** A saved agent's definition goes with the crew's conversation so its
   members can **Save a copy**; the copy is imported as any agent file is
   (`custom.import_agent`), so it gains no project context, Web access, model chain or

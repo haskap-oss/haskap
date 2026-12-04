@@ -130,6 +130,34 @@ def crew_yes_blocker(v: dict, version: int) -> str:
             f"{rule}).")
 
 
+# Returns: This Haskap's person's id when conversation view ``v`` is a crew open here, else "".
+def _crew_me(v: dict) -> str:
+    from harness.crews import planning
+
+    try:
+        rec, node = planning.crew_of(v)
+    except Exception:  # noqa: BLE001 - Crews that cannot be read: no crew
+        return ""
+    return node.place.my_id() if rec is not None else ""
+
+
+# Returns: In a crew, what the plan card says of the steps waiting for an install
+#   (harness.crews.planning): {"crew_waits": [...]} on the host, {"crew_mine": [step numbers]}
+#   on a member's copy; {} otherwise.
+def crew_installs(v: dict, plan: list[dict]) -> dict:
+    from harness.crews import planning
+
+    try:
+        rec, node = planning.crew_of(v)
+        if rec is None:
+            return {}
+        if rec.get("role") == "host":
+            return {"crew_waits": planning.install_waits(rec, node, plan)}
+        return {"crew_mine": planning.mine_to_install(rec, node, plan)}
+    except Exception:  # noqa: BLE001 - Crews that cannot be read says nothing
+        return {}
+
+
 def _and(names: list[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
@@ -238,6 +266,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     signing: dict[str, int] = {}        # entry -> its sign-in's place among the blockers
     signins: list[dict] = []            # the required sign-ins not done, with Sign in
     confirms: list[dict] = []           # what the person confirms for this run
+    crew_me = _crew_me(v)               # in a crew: this Haskap's person's id
     for s in plan:
         e = good.get(s["entry"])
         if e is None:
@@ -305,6 +334,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                       **({"owner": {"id": str(owned.get("id") or ""),
                                     "name": str(owned.get("name") or "")}} if owned else {})})
         if owned:
+            if owned.get("id") and owned.get("id") == crew_me:
+                steps[-1]["owner"]["you"] = True
             continue
         if not card["installed"] and m.id not in installing:
             # Never a silent failure: Start waits, and the step offers its install (the
@@ -508,6 +539,10 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             # ([{"entry", "name", "project", "path", "label", "answer"}]), each with Forget.
             "licence_remembered": remembered,
             "install_blockers": installing, "runs": v.get("runs") or [],
+            # In a crew: on the host, the teammates' steps that wait for an install on their
+            # Haskap, with who else could run each; on a member's copy, which of their steps
+            # need an install here (harness.crews.planning). Never a reason Start waits.
+            **({} if earlier else crew_installs(v, plan)),
             "memory": memory_of_plan(v),
             # The Library items it is given ({..., "steps": the steps that take each,
             # "taken"}), as harness.record.library_inputs.brief keeps them.

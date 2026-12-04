@@ -461,3 +461,95 @@ def test_a_teammates_agent_shows_as_theirs_and_can_be_saved(auth, sam):
     st, out = _post(w, sid, f"/api/crews/c/{crew_id}/save-agent", {"guest": theirs.id})
     assert st == 200 and out["agent"]["name"] == "Secret Spotter from Sam Rivera 2"
     assert _post(w, sid, f"/api/crews/c/{crew_id}/save-agent", {"guest": "ca-0000000000"})[0] == 404
+
+
+def test_a_teammate_without_a_steps_entry_and_who_runs_it_instead(auth, sam, monkeypatch):
+    from harness.crews import chat
+    from harness.haskap_agents import conversation
+
+    w = auth
+    sid = w.enroll()
+    _turn_on(w, sid, "Ray Lee")
+    _add(w, sid, sam)
+    cid = _conversation()
+    crew_id = _post(w, sid, "/api/crews/start", {"conversation": cid, "name": "Pantry"})[1]["crew"]["id"]
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/bring", {"person": sam.id})[0] == 200
+    until(lambda: sam.crew(crew_id))
+    server = node_mod.current()
+    # Sam's Haskap said it has nothing installed; nor has this one.
+    server.peers[sam.id] = {"name": "Sam Rivera", "can": [], "connections": [], "at": time.time()}
+    monkeypatch.setattr(server, "capabilities", lambda: {"can": [], "connections": []})
+    owner = {"id": sam.id, "name": "Sam Rivera", "crew": crew_id, "needs_install": True}
+    plan = [{"n": 1, "entry": "codex", "entry_point": "change", "does": "Write the API",
+             "uses": [], "credit": {}, "owner": owner}]
+    chat.edit(conversation.store(), cid, lambda c: c.update(
+        task={"version": 1, "title": "Pantry Pal", "goal": "An app", "kill_criteria": ["x"]},
+        plan=plan, state="proposed"))
+    st, form = _get(w, sid, f"/api/agents/c/{cid}/plan")
+    assert st == 200, form
+    # The card says Sam's Haskap needs Codex, how long the step would wait, and that no one
+    # else could run it; Start does not wait for it (only for Sam's yes).
+    assert form["crew_waits"] == [{"n": 1, "entry": "codex", "entry_name": "Codex CLI",
+                                   "owner": {"id": sam.id, "name": "Sam Rivera"}, "others": [],
+                                   "here": False, "stuck": True, "wait": "1 hour",
+                                   "after": "Run it on the host's Haskap"}]
+    assert "you" not in form["steps"][0]["owner"]
+    assert [b for b in form["blockers"] if "Codex" in b] == []
+    # Run it here instead: a new version, the step this Haskap's.
+    for bad in ({}, {"version": 1}, {"version": True, "n": 1}, {"version": 1, "n": 0}):
+        assert _post(w, sid, f"/api/crews/c/{crew_id}/plan/reown", bad)[0] == 400
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/plan/reown", {"version": 1, "n": 1, "to": ""})
+    assert st == 200, out
+    st, form = _get(w, sid, f"/api/agents/c/{cid}/plan")
+    v = _get(w, sid, f"/api/agents/c/{cid}")[1]
+    assert v["task"]["version"] == 2 and "owner" not in v["plan"][0]
+    assert form["crew_waits"] == []
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/plan/reown", {"version": 1, "n": 1, "to": sam.id})
+    assert st == 400 and "no longer the current one" in out["error"]
+    # Steps not waiting cannot be run here or given.
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/steps/{'1' * 16}/here")[0] == 400
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/steps/{'1' * 16}/give", {"to": sam.id})[0] == 400
+    # On Sam's copy (a member's), the host's actions are refused.
+    assert sam.node.crew_view(crew_id)["waiting"] == []
+
+
+def test_a_step_offered_here_whose_entry_is_not_installed(auth, sam, tmp_path, monkeypatch):
+    w = auth
+    sid = w.enroll()
+    _turn_on(w, sid, "Ray Lee")
+    _add(w, sid, sam)
+    me = node_mod.current().place.my_id()
+    crew_id = sam.node.start_crew(sam.conversation(), "Sam's crew")["id"]
+    sam.node.bring(crew_id, me)
+    server = node_mod.current()
+    until(lambda: server.place.crew_doc(crew_id))
+    told = []
+    sam.node.handlers["step.status"] = lambda peer, how, msg, body: told.append(msg) or {"t": "ok", "ok": True}
+    monkeypatch.setattr(server, "capabilities", lambda: {"can": [], "connections": []})
+    asked = []
+    monkeypatch.setattr(server.runs, "_install_request",
+                        lambda eid: asked.append(eid) or (202, {"state": "queued"}))
+    monkeypatch.setattr(server.runs, "_install_state", lambda eid: ("installing", ""))
+    step = _offer(tmp_path, sam, me, crew_id)
+    until(lambda: _get(w, sid, f"/api/crews/c/{crew_id}")[1]["offers"][0]["state"] == "needs_install")
+    o = _get(w, sid, f"/api/crews/c/{crew_id}")[1]["offers"][0]
+    assert o["open"] and o["entry"] == "codex" and o["entry_name"] == "Codex CLI"
+    until(lambda: any(m.get("state") == "needs_install" for m in told))
+    # Accept says it waits for the install (no failure, nothing told as failed).
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/offers/{step}/accept")
+    assert st == 400 and "Install what it needs first" in out["error"]
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/offers/{step}/install")
+    assert st == 200 and asked == ["codex"]
+    assert out["crew"]["offers"][0]["state"] == "installing"
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/offers/{step}/install")[1]["crew"]["offers"][0]["state"] == "installing"
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/offers/{'0' * 16}/install")[0] == 404
+    # Let this crew's plans install what they need.
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/auto-install", {"on": True})
+    assert st == 200 and out["crew"]["auto_install"] is True
+    assert _get(w, sid, f"/api/crews/c/{crew_id}")[1]["auto_install"] is True
+    # A host's action on a member's copy is refused, plainly.
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/steps/{step}/here")
+    assert st == 400 and "does not host" in out["error"]
+    # Declined while installing: the host hears.
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/offers/{step}/decline", {"why": "later"})[0] == 200
+    until(lambda: any(m.get("state") == "declined" for m in told))

@@ -2,13 +2,17 @@
 # Purpose: What Haskap knows and checks when it plans in a crew's conversation on its host's
 #   Haskap: the crew note given with each turn (who is in the crew, what each person's Haskap can
 #   run, the crew's rules), and each plan step's owner (the person whose Haskap runs it): a
-#   person in the crew whose Haskap has the step's entry installed, or nobody (the step runs on
-#   the host's Haskap). The yes a new plan version needs before it starts is here too
-#   (needed_yes), by the crew's "Changing the plan" rule.
+#   person in the crew, preferably one whose Haskap has the step's entry installed (one without
+#   it is asked to install it, and the step waits for them as the crew's rule says), or nobody
+#   (the step runs on the host's Haskap). The yes a new plan version needs before it starts is
+#   here too (needed_yes), by the crew's "Changing the plan" rule, and what the plan card says of
+#   the steps waiting for an install (install_waits on the host, mine_to_install on a member's).
 # Used by: harness.haskap_agents.conversation (the note), harness.haskap_agents.planner
 #   (propose_task: owners), harness.ui.plan_runs (Start waits for the yes), tests/crews.
 
 from __future__ import annotations
+
+import contextlib
 
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
@@ -32,6 +36,124 @@ def hosted(doc: dict):
     if not rec or rec.get("role") != "host" or rec.get("state") != "open":
         return None, None
     return rec, node
+
+
+# Returns: (crew record, node) of conversation ``doc`` when it is a crew open on this Haskap
+#   (its host's or a member's copy), else (None, None).
+def crew_of(doc: dict):
+    crew = doc.get("crew") if isinstance(doc.get("crew"), dict) else None
+    if not crew:
+        return None, None
+    from harness.crews import node as node_mod
+
+    node = node_mod.current()
+    if node is None:
+        return None, None
+    rec = node.place.crew_doc(str(crew.get("id") or ""))
+    if not rec or rec.get("state") != "open":
+        return None, None
+    return rec, node
+
+
+# Returns: The entry ids installed on this Haskap (as its hello says them); None when it cannot
+#   say.
+def _can(node) -> set[str] | None:
+    try:
+        can = (node.capabilities() or {}).get("can")
+    except Exception:  # noqa: BLE001 - what cannot be read is not known
+        return None
+    return None if can is None else set(can)
+
+
+# Returns: The entry ids installed on this Haskap (none when it cannot say).
+def _here(node) -> set[str]:
+    return _can(node) or set()
+
+
+# Returns: On the host (crew ``rec``), each step of ``plan`` whose owner's Haskap said it does
+#   not have the step's entry, as the plan card says it: [{"n", "entry", "owner": {"id",
+#   "name"}, "others": [{"id", "name"}] (members whose Haskap has it, neither its owner nor the
+#   host), "here" (this Haskap has it), "stuck" (no one can run it if its owner does not
+#   install it), "wait" and "after" (the crew's rule, in words)}].
+def install_waits(rec: dict, node, plan: list[dict]) -> list[dict]:
+    me = node.place.my_id()
+    here = _here(node)
+    rules = rec.get("rules") or {}
+    out = []
+    for s in plan or []:
+        owner = s.get("owner") if isinstance(s.get("owner"), dict) else None
+        if not owner or owner.get("id") == me or crew_mod.member(rec, owner.get("id")) is None:
+            continue
+        info = node.peers.get(owner["id"])
+        if info is None or s.get("entry") in set(info.get("can") or []):
+            continue
+        others = [{"id": m["id"], "name": m["name"]} for m in rec["members"]
+                  if m["id"] not in (owner["id"], me)
+                  and s.get("entry") in set((node.peers.get(m["id"]) or {}).get("can") or [])]
+        from harness.crews import runs
+
+        out.append({"n": s.get("n"), "entry": s.get("entry"),
+                    "entry_name": runs._entry_name(str(s.get("entry") or "")),
+                    "owner": {"id": owner["id"], "name": str(owner.get("name") or "")},
+                    "others": others, "here": s.get("entry") in here,
+                    "stuck": not others and s.get("entry") not in here,
+                    "wait": crew_rules.words("wait_start", rules.get("wait_start", "1h")),
+                    "after": crew_rules.words("after_wait", rules.get("after_wait", "here"))})
+    return out
+
+
+# Returns: On a member's Haskap (crew ``rec``), the numbers of the steps of ``plan`` that are
+#   this Haskap's and whose entry is not installed here.
+def mine_to_install(rec: dict, node, plan: list[dict]) -> list[int]:
+    me = node.place.my_id()
+    here = _can(node)
+    if here is None:
+        return []
+    return [s.get("n") for s in plan or []
+            if isinstance(s.get("owner"), dict) and s["owner"].get("id") == me
+            and s.get("entry") not in here]
+
+
+# The host gives step ``n`` of version ``version`` of crew ``cid``'s plan to the person ``to``
+#   (a member's id; "" or the host's own id runs it on the host's Haskap), as a new version of
+#   the plan, said in the crew's chat. Returns: the crew's view.
+# Errors: store.CrewsError, said (not the host, no such person, the version not current).
+def reown(node, cid: str, version: int, n: int, to: str) -> dict:
+    from harness.crews import store
+    from harness.haskap_agents import planner
+    from harness.haskap_agents.conversation import AgentError
+
+    rec = node.place.crew_doc(cid)
+    if not rec or rec.get("role") != "host" or rec.get("state") != "open":
+        raise store.CrewsError("Only the crew's host changes who runs a step.")
+    owner = None
+    if to and to != rec["host"]:
+        m = crew_mod.member(rec, to)
+        if m is None:
+            raise store.CrewsError("Choose someone in the crew.")
+        owner = {"id": m["id"], "name": m["name"], "crew": rec["id"]}
+        info = node.peers.get(m["id"])
+        if info is not None and _entry_of(node, rec, n) not in set(info.get("can") or []):
+            owner["needs_install"] = True
+    try:
+        planner.reown_step(rec["conversation"], version, n, owner, root=node.conversations)
+    except AgentError as exc:
+        raise store.CrewsError(str(exc)) from None
+    who = f"{owner['name']}'s Haskap" if owner else f"{node.me['name']}'s Haskap"
+    with contextlib.suppress(Exception):
+        node._crew_line(rec, f"{node.me['name']} gave step {n} to {who}: plan version "
+                             f"{version + 1}.")
+    return node.crew_view(cid)
+
+
+def _entry_of(node, rec: dict, n: int) -> str:
+    from harness.crews import chat
+
+    try:
+        conv = chat._read(node.conversations, rec["conversation"])
+    except (OSError, ValueError):
+        return ""
+    return str(next((s.get("entry") for s in conv.get("plan") or [] if s.get("n") == n), ""))
 
 
 # Returns: The crew note for conversation ``doc`` (a crew this Haskap hosts), "" otherwise.
@@ -65,8 +187,11 @@ def note(doc: dict) -> str:
     return ("[This conversation is a crew, " + rec["name"] + ", that people share, each on "
             "their own Haskap. Who is in it, and what each Haskap can run:\n" + "\n".join(lines)
             + "\nWhen you propose a plan, give each step an owner (a plan step's owner: their "
-            "name) whose Haskap has its entry installed, sharing the work out as the people "
-            "ask; a step with no owner runs on this Haskap. A step done by a saved agent of "
+            "name), sharing the work out as the people ask, preferring someone whose Haskap "
+            "has its entry installed. When the people ask for someone whose Haskap does not "
+            "have it, give it to them anyway and tell them: their Haskap asks them to install "
+            "it, and the step waits for them as the crew's rules say. A step with no owner "
+            "runs on this Haskap. A step done by a saved agent of "
             "yours, a step on a machine, and a check run here. Each person's "
             "Haskap runs their steps on their own connections and asks them first as they "
             "choose. The crew's rules: " + words + "." + pause + "]\n\n")
@@ -131,13 +256,13 @@ def owners(doc: dict, raw_plan, steps: list[dict]) -> list[str]:
             problems.append(f"step {n}: {m['name']}'s Haskap runs it on their own connection: "
                             "leave its model out")
             continue
+        step["owner"] = {"id": m["id"], "name": m["name"], "crew": rec["id"]}
+        # Their Haskap without its entry: still theirs. Their Haskap asks them to install it
+        # (their yes, their copy of the plan, or the offer itself), and the step waits for
+        # them as long as the crew's rule says.
         info = node.peers.get(m["id"])
         if info is not None and step.get("entry") not in set(info.get("can") or []):
-            problems.append(f"step {n}: {m['name']}'s Haskap does not have {step.get('entry')} "
-                            "installed; give it to someone whose Haskap has it, or leave its "
-                            "owner out to run it here")
-            continue
-        step["owner"] = {"id": m["id"], "name": m["name"], "crew": rec["id"]}
+            step["owner"]["needs_install"] = True
     return problems
 
 

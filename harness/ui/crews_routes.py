@@ -33,6 +33,12 @@
 # POST /api/crews/c/<crew id>/mode {mode}               your Crew work mode in the crew
 # POST /api/crews/c/<crew id>/offers/<step>/accept {confirmed}   run a step offered to you
 # POST /api/crews/c/<crew id>/offers/<step>/decline {why}
+# POST /api/crews/c/<crew id>/offers/<step>/install     Install and run (its entry, here)
+# POST /api/crews/c/<crew id>/auto-install {on}         this crew's plans install what they need
+# POST /api/crews/c/<crew id>/steps/<step>/here         the host: run a waiting step here now
+# POST /api/crews/c/<crew id>/steps/<step>/give {to}    the host: give a waiting step to someone
+# POST /api/crews/c/<crew id>/plan/reown {version, n, to}   the host: give plan step n to
+#                                       person ``to`` ("" runs it here), as a new plan version
 # POST /api/crews/c/<crew id>/save-agent {guest}       Save a copy of a teammate's agent
 # POST /api/crews/c/<crew id>/leave
 # Every answer is JSON; a refusal is {"error"} in the person's words with 400 (or 409 when
@@ -116,6 +122,10 @@ def post(handler, path: str, body: dict) -> bool:
         status = 409 if "Turn Crews on" in str(exc) or "Crews is off" in str(exc) else 400
         handler._json(status, {"error": str(exc)})
         return True
+    except PermissionError as exc:
+        # (A host's action asked of a member's copy, say.)
+        handler._json(400, {"error": str(exc)[:1:].upper() + str(exc)[1:] + "."})
+        return True
     if out is not None:
         handler._json(*out)
     return True
@@ -179,6 +189,31 @@ def _post(handler, node, action: str, body: dict):
         if not _CONV.match(conv):
             return 400, {"error": "Choose a conversation with Haskap."}
         return 200, {"ok": True, "crew": node.start_crew(conv, _text(body, "name", 200))}
+    m = re.match(r"^c/(crew-[0-9a-f]{16})/offers/([0-9a-f]{16})/install$", action)
+    if m:
+        cid, step = m.groups()
+        node._crew(cid)
+        off = node.runs._read_offer(step)
+        if off is None or off.get("crew") != cid:
+            return 404, {"error": "There is no such step offered to you."}
+        node.runs.install(step)
+        return 200, {"ok": True, "crew": node.crew_view(cid)}
+    m = re.match(r"^c/(crew-[0-9a-f]{16})/steps/([0-9a-f]{16})/(here|give)$", action)
+    if m:
+        cid, step, what = m.groups()
+        if what == "here":
+            return 200, {"ok": True, "crew": node.runs.run_here(cid, step)}
+        return 200, {"ok": True, "crew": node.runs.give(cid, step, _text(body, "to", 64))}
+    m = re.match(r"^c/(crew-[0-9a-f]{16})/plan/reown$", action)
+    if m:
+        from harness.crews import planning
+
+        version, n = body.get("version"), body.get("n")
+        if not all(isinstance(x, int) and not isinstance(x, bool) and x >= 1
+                   for x in (version, n)):
+            return 400, {"error": "Say which version of the plan, and which step."}
+        return 200, {"ok": True, "crew": planning.reown(node, m.group(1), version, n,
+                                                       _text(body, "to", 64))}
     m = re.match(r"^c/(crew-[0-9a-f]{16})/offers/([0-9a-f]{16})/(accept|decline)$", action)
     if m:
         cid, step, what = m.groups()
@@ -191,14 +226,21 @@ def _post(handler, node, action: str, body: dict):
             need = next((o["confirm"] for o in entry_confirm if o["step"] == step), "")
             if need and body.get("confirmed") is not True:
                 return 409, {"error": f"It starts only once you confirm: {need}"}
-            node.runs.accept(step)
+            from harness.crews import runs as runs_mod
+
+            try:
+                node.runs.accept(step)
+            except (runs_mod.NeedsInstall, runs_mod.Blocked) as exc:
+                # (It waits for an install, or for something to do here first: its row says.)
+                return 200, {"ok": True, "said": str(exc), "crew": node.crew_view(cid)}
         else:
             node.runs.decline(step, _text(body, "why", 500))
         return 200, {"ok": True, "crew": node.crew_view(cid)}
     m = re.match(r"^c/(crew-[0-9a-f]{16})/save-agent$", action)
     if m:
         return save_agent(node, m.group(1), _text(body, "guest", 40))
-    m = re.match(r"^c/(crew-[0-9a-f]{16})/(bring|rules|lead|pause|leave|vote|mode)$", action)
+    m = re.match(r"^c/(crew-[0-9a-f]{16})/(bring|rules|lead|pause|leave|vote|mode|auto-install)$",
+                 action)
     if not m:
         return 404, {"error": "no such crews path"}
     cid, what = m.groups()
@@ -209,6 +251,8 @@ def _post(handler, node, action: str, body: dict):
         return 200, {"ok": True, "crew": node.runs.vote(cid, version, body.get("yes") is not False)}
     if what == "mode":
         return 200, {"ok": True, "crew": node.runs.set_mode(cid, _text(body, "mode", 20))}
+    if what == "auto-install":
+        return 200, {"ok": True, "crew": node.runs.set_auto_install(cid, body.get("on") is True)}
     if what == "bring":
         crew = node.bring(cid, _text(body, "person", 64))
     elif what == "rules":

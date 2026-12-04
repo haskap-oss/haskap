@@ -194,7 +194,7 @@ def test_the_crew_note_says_who_can_run_what(haskaps, monkeypatch):
 
 
 def test_step_owners_are_checked_against_the_crew(haskaps, monkeypatch):
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
     doc = ray.conv(cid)
     raw = [{"entry": "coder", "does": "a", "owner": "sam"},
            {"entry": "researcher", "does": "b", "owner": "Ana"},
@@ -209,12 +209,15 @@ def test_step_owners_are_checked_against_the_crew(haskaps, monkeypatch):
     problems = planning.owners(doc, raw, steps)
     assert steps[0]["owner"] == {"id": sam.id, "name": "Sam", "crew": crew_id}
     assert "owner" not in steps[3] and "owner" not in steps[7]
+    # Ana's Haskap does not have researcher: the step is still hers, marked as needing it
+    # installed there (her Haskap asks her; the step waits for her as the crew's rule says).
+    assert steps[1]["owner"] == {"id": ana.id, "name": "Ana", "crew": crew_id,
+                                 "needs_install": True}
     said = " | ".join(problems)
-    assert "step 2: Ana's Haskap does not have researcher installed" in said
     assert "step 3: 'Eve' is not in the crew" in said
     assert "step 5: a step on a machine" in said and "step 6:" in said
     assert "step 7: a check runs on this Haskap" in said
-    assert len(problems) == 5
+    assert len(problems) == 4
     # Outside a crew, an owner is refused.
     other = ray.conv(ray.conversation())
     assert planning.owners(other, raw[:1], steps[:1])[0].startswith("only a crew's")
