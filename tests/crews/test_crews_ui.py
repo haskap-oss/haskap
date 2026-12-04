@@ -1,0 +1,366 @@
+# tests/crews/test_crews_ui.py
+# Purpose: Checks Crews in a real Chrome (harness/ui/page/crews.js) on the stand-ins, with a
+#   second Haskap in this process on real Iroh (127.0.0.1, no relay, no discovery): Settings,
+#   Crews off (its switch opens Turn on Crews, which asks for a name and the password and keeps
+#   Crews off when cancelled), then on (your name, Your people, the rules new crews start with,
+#   a default changed and kept), adding a person through the link and the six emoji; a
+#   conversation where @mentioning that person makes it a crew (the @ list offers them), its
+#   strip, a teammate's message on the left with their name and initials, and Crew settings for
+#   the lead (a rule changed says so in the chat); on a member's Haskap the strip names the host,
+#   Crew settings' rules are the lead's and Leave is offered. The emailed-code part of turning on
+#   is checked over HTTP in test_crews_routes.py.
+# Used by: pytest (scripts/run_tests.py collects it).
+
+from __future__ import annotations
+
+import json
+import secrets
+import time
+
+import pytest
+
+from harness.crews import node as node_mod
+from harness.crews import rules
+from harness.runtime import confine
+from tests.crews.conftest import Haskap, until
+from tests.journeys.test_ui_journey import CAN, CHROME, WHY
+from tests.support.shots import shots_folder
+
+pytest.importorskip("iroh")
+
+SHOTS = shots_folder("crews-ui")
+
+pytestmark = [pytest.mark.browser,
+              pytest.mark.skipif(CHROME is None, reason="no headless Chrome here"),
+              pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}"),
+              pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
+
+
+def _page(journey, tmp_path):
+    from tests.support.browser import Page
+    from tests.ui.test_ui_conversation import _signed_in
+
+    page = Page(tmp_path / "chrome")
+    _signed_in(page, journey)
+    return page
+
+
+def _shot(page, name, width=1280, height=900):
+    if SHOTS.name:
+        page.size(width, height)
+        page.shot(SHOTS / name)
+
+
+# Turns the UI server's Crews on as Ray Lee (the emailed code is test_crews_routes.py's).
+# Returns: its node.
+def _crews_on():
+    node = node_mod.current() or node_mod.start_current()
+    node.local = True
+    node.place.turn_on("Ray Lee")
+    node.start()
+    return node
+
+
+# Adds the UI server's Haskap and ``other`` to each other (the link and the emoji, in Python).
+def _added(node, other):
+    made = node.make_link()
+    joined = other.node.open_link(made["link"])
+    node.match(made["adding"]["id"])
+    other.node.match(joined["id"])
+    until(lambda: node.place.person(other.id) and node.place.person(other.id)["addrs"])
+
+
+def _conversation(request="Build Pantry Pal"):
+    from harness.haskap_agents import conversation
+
+    cid = f"planner-{secrets.token_hex(8)}"
+    doc = {"version": 1, "id": cid, "kind": "planner", "created": time.time(),
+           "updated": time.time(), "connection": "claude-code/x", "host": "claude-code",
+           "state": "open", "messages": [{"who": "person", "text": request, "at": time.time()},
+                                         {"who": "planner", "text": "Who is in it?",
+                                          "at": time.time()}],
+           "guests": [], "cards": [], "suggestions": [], "request": request,
+           "usage": {"turns": 0, "input_tokens": 0, "output_tokens": 0}}
+    root = conversation.store()
+    root.mkdir(parents=True, exist_ok=True)
+    (root / f"{cid}.json").write_text(json.dumps(doc))
+    return cid
+
+
+@pytest.fixture
+def sam(tmp_path):
+    h = Haskap(tmp_path / "others", "Sam Rivera", local_iroh=True)
+    yield h
+    h.node.stop()
+
+
+def test_settings_crews_turns_on_adds_a_person_and_keeps_your_defaults(journey, tmp_path, sam):
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#settings/crews';"
+                " await until(() => document.getElementById('crews-switch-row'), 15000); return 1")
+        off = page.js("""return {row: document.getElementById('crews-switch-row').innerText,
+            lead: document.querySelector('[data-part=settings-lead]').innerText,
+            nav: [...document.querySelectorAll('[data-part=settings-nav] a')].map(a => a.innerText),
+            people: !!document.getElementById('crews-people')}""")
+        _shot(page, "settings-off.png")
+        # The switch asks first: a name and the password; Cancel keeps Crews off.
+        page.js("document.getElementById('crews-switch-button').click();"
+                " await until(() => document.getElementById('crews-turn-on-form')); return 1")
+        dialog = page.js("""const f = document.getElementById('crews-turn-on-form');
+            document.getElementById('crews-turn-on-name').value = '';
+            document.getElementById('crews-turn-on-send').click();
+            await until(() => f.querySelector('.wz-note'));
+            return {labels: [...f.querySelectorAll('label')].map(l => l.innerText),
+                    note: f.querySelector('.wz-note').innerText,
+                    sw: document.getElementById('crews-switch-button').getAttribute('aria-checked')}""")
+        _shot(page, "turn-on.png")
+        page.js("document.querySelector('[data-part=crews-turn-on]').closest('.modal')"
+                ".querySelector('[data-part=pop-close]').click(); return 1")
+        assert page.js("return !document.getElementById('crews-turn-on-form')"
+                       " && document.getElementById('crews-switch-button').getAttribute('aria-checked')") == "false"
+        # On: your name, your people (none yet) and the rules new crews start with.
+        node = _crews_on()
+        page.js("render(); await until(() => document.getElementById('crews-people'), 15000); return 1")
+        on = page.js("""return {row: document.getElementById('crews-switch-row').innerText,
+            name: document.getElementById('crews-name-row').innerText,
+            people: document.getElementById('crews-people').innerText,
+            rules: [...document.querySelectorAll('#crews-defaults .set-row')].map(r => [r.querySelector('.set-t').innerText,
+                     r.querySelector('[aria-pressed=true]').innerText])}""")
+        _shot(page, "settings-on.png")
+        page.js("document.querySelector('#crews-default-max_auto button[data-value=full_auto]').click();"
+                " await until(() => !document.querySelector('#crews-default-max_auto[data-busy]')); return 1")
+        assert rules.defaults(node.place.root)["rules"]["max_auto"] == "full_auto"
+        # Add a person: the link, then the six emoji once they open it, then They match.
+        link = page.js("document.getElementById('crews-add').click();"
+                       " return (await until(() => document.getElementById('crews-link'), 15000)).textContent")
+        _shot(page, "add-link.png")
+        joined = sam.node.open_link(link)
+        emoji = page.js("await until(() => document.getElementById('crews-emoji'), 15000);"
+                        " return {e: [...document.querySelectorAll('#crews-emoji .e')].map(x => x.textContent),"
+                        " text: document.querySelector('[data-part=crews-add] .body').innerText}")
+        _shot(page, "add-emoji.png")
+        page.js("document.getElementById('crews-match').click(); return 1")
+        sam.node.match(joined["id"])
+        added = page.js("await until(() => document.getElementById('crews-add-done'), 15000);"
+                        " const t = document.querySelector('[data-part=crews-add] .body').innerText;"
+                        " document.getElementById('crews-add-done').click();"
+                        " await until(() => document.querySelector('[data-part=crews-person]'), 15000);"
+                        " return {t, people: [...document.querySelectorAll('[data-part=crews-person] .n')].map(n => n.innerText)}")
+        _shot(page, "settings-person.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "Off. No one can find or reach this Haskap." in off["row"] and not off["people"]
+    assert "Crews" in off["nav"] and "trust" in off["lead"]
+    assert dialog["labels"][:2] == ["Your name", "Haskap password"] and dialog["sw"] == "false"
+    assert "name" in dialog["note"]
+    assert "On. Only people you add can reach you." in on["row"] and "Ray Lee" in on["name"]
+    assert "No one yet" in on["people"]
+    assert on["rules"] == [["Changing the plan", "People it affects"], ["Pause or stop everything", "Only the lead"],
+                           ["Bring in more people", "Anyone"], ["Move a step when someone runs out", "On"],
+                           ["Most automatic Crew work", "Checks pass"]]
+    assert emoji["e"] == [x["emoji"] for x in joined["emoji"]] and "Sam Rivera" in emoji["text"]
+    assert "Not by text message" in emoji["text"] and "[object" not in emoji["text"]
+    assert "Sam Rivera is one of your people now" in added["t"] and added["people"] == ["Sam Rivera"]
+
+
+def test_a_crew_conversation_for_its_host(journey, tmp_path, sam, monkeypatch):
+    from harness.haskap_agents.planner import Planner
+
+    turns = []
+    monkeypatch.setattr(Planner, "run", lambda self, text, *a, **k: turns.append(text) or {})
+    node = _crews_on()
+    _added(node, sam)
+    cid = _conversation()
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#planner/{cid}';"
+                " await until(() => document.querySelector('[data-part=np-messages] .np-msg'), 15000); return 1")
+        # The @ list offers your people first.
+        offered = page.js("""const i = document.getElementById('input'); i.focus(); i.value = '@';
+            i.selectionStart = i.selectionEnd = 1; i.dispatchEvent(new Event('input', {bubbles: true}));
+            await until(() => document.querySelector('[data-part=composer-mentions] .cmp-mention-opt'), 15000);
+            return [...document.querySelectorAll('[data-part=composer-mentions] .cmp-mention-opt')].slice(0, 1)
+              .map(o => o.innerText.replace(/\\s+/g, ' ').trim())""")
+        _shot(page, "mention.png")
+        page.js("""const i = document.getElementById('input'); i.value = '@Sam can you take the API?';
+            i.dispatchEvent(new Event('input', {bubbles: true})); document.body.click();
+            await until(() => !document.getElementById('send').disabled, 15000);
+            document.getElementById('send').click();
+            await until(() => document.getElementById('crew-strip'), 15000); return 1""")
+        crew_id = node.crew_of_conversation(cid)["id"]
+        until(lambda: sam.crew(crew_id))
+        row = sam.node.say(crew_id, "On it. Starting with the contract.")
+        until(lambda: any(m.get("mid") == row["mid"] for m in _conv(cid)["messages"]))
+        seen = page.js("""await until(() => document.querySelector('.np-msg[data-who=teammate]'), 15000);
+            const m = document.querySelector('.np-msg[data-who=teammate]');
+            const mine = [...document.querySelectorAll('.np-msg[data-who=person]')].pop();
+            return {strip: document.getElementById('crew-strip').innerText,
+                    faces: document.querySelectorAll('#crew-strip .crew-av').length,
+                    who: m.querySelector('.np-who').innerText, mark: m.dataset.mark,
+                    left: m.getBoundingClientRect().left < mine.getBoundingClientRect().left,
+                    placeholder: document.getElementById('input').placeholder}""")
+        _shot(page, "crew-host.png")
+        # Crew settings, as the lead: a rule changed for this crew alone says so in the chat.
+        page.js("document.getElementById('crew-settings').click();"
+                " await until(() => document.getElementById('crew-rule-max_auto')); return 1")
+        settings = page.js("""const p = document.querySelector('[data-part=crew-settings]');
+            return {text: p.innerText, disabled: p.querySelectorAll('.set-seg button:disabled').length,
+                    leave: !!document.getElementById('crew-leave'), hand: !!document.getElementById('crew-lead-go')}""")
+        _shot(page, "crew-settings-lead.png")
+        page.js("document.querySelector('#crew-rule-max_auto button[data-value=ask]').click();"
+                " await until(() => !document.querySelector('#crew-rule-max_auto[data-busy]')); return 1")
+        assert node.place.crew_doc(crew_id)["rules"]["max_auto"] == "ask"
+        until(lambda: sam.crew(crew_id)["rules"]["max_auto"] == "ask")
+        page.js("document.getElementById('crew-settings-done').click(); return 1")
+        note = page.js("await until(() => [...document.querySelectorAll('[data-part=np-notice]')]"
+                       ".some(n => /Most automatic Crew work is now Ask/.test(n.innerText)), 15000); return 1")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert offered and "Sam Rivera" in offered[0] and "Your people" in offered[0]
+    assert "Build Pantry Pal" in seen["strip"] and seen["faces"] == 2
+    assert "Crew settings" in seen["strip"] and "Bring people in" in seen["strip"]
+    assert seen["who"] == "Sam Rivera" and seen["mark"] == "SR" and seen["left"]
+    assert seen["placeholder"].startswith("Message Build Pantry Pal")
+    assert turns == ["On it. Starting with the contract."], "Haskap answered Sam, not the @Sam message"
+    assert settings["disabled"] == 0 and not settings["leave"] and settings["hand"]
+    assert "Ray Lee" in settings["text"] and "Sam Rivera" in settings["text"] and note == 1
+
+
+def test_a_crew_conversation_for_a_member(journey, tmp_path, sam):
+    node = _crews_on()
+    _added(node, sam)
+    host_cid = sam.conversation()
+    crew_id = sam.node.start_crew(host_cid, "Sam's crew")["id"]
+    sam.node.bring(crew_id, node.place.my_id())
+    until(lambda: node.place.crew_doc(crew_id))
+    from harness.crews import chat
+
+    chat.edit(sam.conversations, host_cid, lambda c: c["messages"].append(
+        {"who": "person", "text": "Welcome, Ray.", "at": time.time()}))
+    mirror = node.place.crew_doc(crew_id)["conversation"]
+    until(lambda: any(m.get("text") == "Welcome, Ray." for m in _conv(mirror)["messages"]))
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#planner/{mirror}';"
+                " await until(() => document.getElementById('crew-strip'), 15000); return 1")
+        page.js("""const i = document.getElementById('input'); i.value = 'Thanks, Sam!';
+            i.dispatchEvent(new Event('input', {bubbles: true}));
+            await until(() => !document.getElementById('send').disabled, 15000);
+            document.getElementById('send').click(); return 1""")
+        until(lambda: any(m.get("text") == "Thanks, Sam!" for m in sam.conv(host_cid)["messages"]))
+        seen = page.js("""await until(() => [...document.querySelectorAll('.np-msg[data-who=person]')]
+              .some(m => /Thanks, Sam!/.test(m.innerText) && !m.dataset.sending), 15000);
+            const t = document.querySelector('.np-msg[data-who=teammate]');
+            return {strip: document.getElementById('crew-strip').innerText, who: t.querySelector('.np-who').innerText,
+                    mark: t.dataset.mark}""")
+        _shot(page, "crew-member.png")
+        page.js("document.getElementById('crew-settings').click();"
+                " await until(() => document.getElementById('crew-rule-max_auto')); return 1")
+        settings = page.js("""const p = document.querySelector('[data-part=crew-settings]');
+            return {text: p.innerText, all: p.querySelectorAll('[id^=crew-rule-] button').length,
+                    disabled: p.querySelectorAll('[id^=crew-rule-] button:disabled').length,
+                    mode: [...p.querySelectorAll('#crew-mode button')].map(b => b.innerText + (b.disabled ? ' (off)' : '')),
+                    leave: !!document.getElementById('crew-leave'), pauseAll: !!document.getElementById('crew-pause-all')}""")
+        _shot(page, "crew-settings-member.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "Sam's crew" in seen["strip"] and "hosted on Sam Rivera’s Haskap" in seen["strip"]
+    assert seen["who"] == "Sam Rivera" and seen["mark"] == "SR"
+    assert settings["all"] and settings["disabled"] == settings["all"]
+    assert "Only the lead, Sam Rivera" in settings["text"]
+    assert settings["leave"] and not settings["pauseAll"]
+    # Your own Crew work: up to the crew's most automatic (Checks pass by default).
+    assert settings["mode"] == ["Ask", "Checks pass", "Full auto (off)"]
+
+
+def test_a_member_sees_their_step_their_yes_and_their_crew_work(journey, tmp_path, sam):
+    from harness.crews import chat, copies
+
+    node = _crews_on()
+    _added(node, sam)
+    me = node.place.my_id()
+    host_cid = sam.conversation()
+    crew_id = sam.node.start_crew(host_cid, "Sam's crew")["id"]
+    sam.node.bring(crew_id, me)
+    until(lambda: node.place.crew_doc(crew_id))
+    owner = {"id": me, "name": node.place.me()["name"], "crew": crew_id}
+    chat.edit(sam.conversations, host_cid, lambda c: c.update(
+        task={"version": 1, "title": "Pantry Pal", "goal": "An app", "kill_criteria": ["x"]},
+        plan=[{"n": 1, "entry": "codex", "entry_point": "change", "does": "Write the API",
+               "uses": [], "credit": {}, "owner": owner}], state="proposed"))
+    until(lambda: (node.place.crew_doc(crew_id).get("votes") or {}).get("version") == 1)
+    # One of Sam's saved agents speaks in Sam's conversation.
+    from harness.catalog import custom
+
+    theirs = custom.create({"name": "Secret Spotter", "description": "Finds secrets.",
+                            "purpose": "Reports every hard-coded secret in a change.",
+                            "instructions": "Never print a secret's value.",
+                            "capabilities": ["read_files"],
+                            "limits": {"requests_per_call": 12, "timeout_minutes": 5}})
+
+    def speak(c):
+        c["guests"].append({"id": theirs.id, "name": theirs.name, "kind": "agent"})
+        c["messages"].append({"who": "guest", "guest": theirs.id, "name": theirs.name,
+                              "text": "No secrets in this change.", "at": time.time()})
+    chat.edit(sam.conversations, host_cid, speak)
+    told = []
+    sam.node.handlers["step.status"] = lambda peer, how, msg, body: told.append(msg) or {"t": "ok", "ok": True}
+    src = tmp_path / "copy"
+    src.mkdir()
+    (src / "api.py").write_text("pass\n")
+    copies.pack(src, tmp_path / "copy.tar")
+    step = "ab" * 8
+    assert sam.node.send(me, {"t": "step.offer", "crew": crew_id, "step": step, "node": "api",
+                              "label": "Write the API", "entry": "codex", "entry_point": "change",
+                              "task": "Write the API.", "shared": True},
+                         tmp_path / "copy.tar", seconds=60)["ok"]
+    mirror = node.place.crew_doc(crew_id)["conversation"]
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#planner/{mirror}';"
+                " await until(() => document.getElementById('crew-offer-accept'), 15000);"
+                " await until(() => document.querySelector('[data-part=plan-step-owner]'), 15000); return 1")
+        seen = page.js("""const s = document.getElementById('crew-strip');
+            return {strip: s.innerText, owner: document.querySelector('[data-part=plan-step-owner]').innerText,
+                    yes: !!document.getElementById('crew-vote-yes'),
+                    chip: document.getElementById('crew-mode-chip').innerText}""")
+        _shot(page, "crew-member-offer.png")
+        agent = page.js("""await until(() => document.querySelector('[data-part=crew-save-agent]'), 15000);
+            const m = document.querySelector('[data-part=crew-save-agent]').closest('.np-msg');
+            const who = m.querySelector('.np-who').innerText;
+            m.querySelector('[data-part=crew-save-agent]').click();
+            await until(() => /Saved as/.test(m.innerText), 15000);
+            return {who, after: m.querySelector('[data-part=crew-save-agent]').innerText}""")
+        page.js("document.getElementById('crew-vote-yes').click();"
+                " await until(() => document.getElementById('crew-vote-back'), 15000); return 1")
+        until(lambda: me in sam.crew(crew_id)["votes"]["yes"])
+        page.js("document.getElementById('crew-offer-decline').click();"
+                " await until(() => !document.getElementById('crew-offer-accept'), 15000); return 1")
+        until(lambda: any(m.get("state") == "declined" for m in told))
+        after = page.js("return document.getElementById('crew-offer-" + step + "').innerText")
+        page.js("document.getElementById('crew-settings').click();"
+                " await until(() => document.getElementById('crew-mode')); "
+                "[...document.querySelectorAll('#crew-mode button')].find(b => b.innerText === 'Checks pass').click();"
+                " await until(() => document.querySelector('#crew-mode button[aria-pressed=true]').innerText === 'Checks pass'"
+                " && !document.getElementById('crew-mode').dataset.busy); return 1")
+        _shot(page, "crew-member-work.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "Sam Rivera’s Haskap asks yours to run “Write the API”" in seen["strip"]
+    assert "Plan version 1 waits for your yes" in seen["strip"] and seen["yes"]
+    assert seen["owner"].endswith("Runs on your Haskap") and seen["chip"] == "Crew work: Ask"
+    assert "you declined" in after
+    assert agent == {"who": "Sam Rivera's Secret Spotter",
+                     "after": "Saved as Secret Spotter from Sam Rivera"}
+    assert node.place.crew_doc(crew_id)["work_mode"] == "auto_checks"
+
+
+def _conv(cid):
+    from harness.haskap_agents import conversation
+
+    return json.loads((conversation.store() / f"{cid}.json").read_text())

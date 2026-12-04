@@ -319,6 +319,18 @@ def _own_request_limit():
 #   sessions), so a session a prior test left open never makes a later test’s close_idle()
 #   reap it and fail an assertion like `close_idle() == []`. Some conversation tests already do
 #   this clear by hand in their own fixtures; this makes every test order-independent.
+# Autouse, per test: no Crews node (harness.crews.node.current) outlives the test, so the next
+#   one's UI server starts its own, in its own configuration directory.
+@pytest.fixture(autouse=True)
+def _own_crews_node():
+    import sys
+
+    yield
+    mod = sys.modules.get("harness.crews.node")
+    if mod is not None:
+        mod.stop_current()
+
+
 @pytest.fixture(autouse=True)
 def _own_live_sessions():
     from harness.haskap_agents import conversation

@@ -394,3 +394,28 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
       entry's Windows parts; goose's data folder; syft's `attest` (cosign for windows-amd64, a
       launcher without /bin/sh).
 - [x] The Windows desktop CI jobs pass (x64 and arm64, 2026-12-03; see section 1).
+
+## 9. Crews (new)
+
+Working together on one conversation across people's own Haskaps ([docs/crews.md](docs/crews.md),
+`harness/crews/`). Built on branch `feature/crews` (2026-12-03).
+
+- [x] **Turning it on** (S): off by default; on with the owner's password and an emailed code.
+- [x] **Your people** (M): added with a one-time link (10 minutes, one use) and six emoji both
+      people compare; Iroh (QUIC, Ed25519 keys) between Haskaps, n0's relays when no direct path.
+- [x] **Crews and their rules** (M): "New crews start with" defaults, each crew's rules set by its
+      lead; @mention a person to bring them in; hand over the lead; pause your steps or all.
+- [x] **One conversation, many copies** (M): the host's Haskap holds it, members keep a copy kept
+      in step (events, then a snapshot when a copy falls behind); members' messages said as theirs.
+- [x] **Steps on each person's Haskap** (L): plan steps with an owner, offered to that Haskap with
+      the working copy, run there on their own connections, the change sent back as a checked Git
+      patch and applied, Haskap's checks after; a stopped run takes the offer back.
+- [x] **Crew work** (S): Ask / Checks pass / Full auto per member, capped by the crew's rule;
+      entries that ask for confirmation are never started for you.
+- [x] **A yes before a new plan starts** (S): from the people the crew's rule names.
+- [x] **Out of usage** (M): a step moves to a teammate whose Haskap can run it (crew rule).
+- [x] **Teammates' agents** (S): shown as "Person's Agent", with **Save a copy**.
+- [ ] **Two computers on different networks** (S): every check so far runs Haskaps on one computer
+      (and the transport tests through Iroh on loopback). Needs: a second computer, to see a
+      relayed connection and a step's offer, run and result across it.
+- [ ] **Phone pairing** (L): a separate feature, later.

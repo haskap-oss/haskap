@@ -150,6 +150,10 @@ def plan_to_workflow(task: dict, plan: list[dict], *, shared: bool = True, code:
                              "fail_at": str((s["check"] or {}).get("fail_at") or "warning")}
             node["inputs"] = uses
             node["workspace"] = "auto" if uses else "shared"
+        if s.get("owner"):
+            # A crew's step its owner's Haskap runs (harness.host.crew_step).
+            node["crew"] = {"crew": str(s["owner"]["crew"]), "owner": str(s["owner"]["id"]),
+                            "name": str(s["owner"]["name"])}
         nodes.append(node)
         nxt = ids[plan[k + 1]["n"]] if k + 1 < len(plan) else "check"
         edges += [{"from": nid, "to": nxt,
@@ -833,9 +837,14 @@ class Planner(Conversation):
         problems += standing.on_steps(self, a.get("plan"), steps)
         problems += step_machines(a.get("plan"), steps)
         problems += step_models(a.get("plan"), steps)
+        # In a crew's conversation: each step's owner (harness.crews.planning), whose own
+        # Haskap runs it, so only the steps this Haskap runs need their entry installed here.
+        from harness.crews import planning as crew_planning
+
         with self.mu:
+            problems += crew_planning.owners(self.doc, a.get("plan"), steps)
             problems += licence_problems(self.doc, steps)
-            problems += install_problems(self.doc, steps)
+            problems += install_problems(self.doc, [s for s in steps if not s.get("owner")])
         alternatives = []
         for k, alt in enumerate(a.get("alternatives") or [], 1):
             if not isinstance(alt, dict) or not str(alt.get("summary") or "").strip():

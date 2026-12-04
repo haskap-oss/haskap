@@ -107,6 +107,33 @@ def library_of(v: dict) -> list[dict]:
             if isinstance(x, dict) and library_inputs.ITEM_ID.match(str(x.get("id") or ""))]
 
 
+# Returns: Why version ``version`` of the plan of conversation view ``v`` (a crew this Haskap
+#   hosts) cannot start yet: the people whose yes it waits for, by the crew's "Changing the
+#   plan" rule (harness.crews.runs.Runs.waiting_for); "" when it waits for no one.
+def crew_yes_blocker(v: dict, version: int) -> str:
+    from harness.crews import planning
+
+    try:
+        rec, node = planning.hosted(v)
+    except Exception:  # noqa: BLE001 - Crews that cannot be read waits for no one
+        return ""
+    if rec is None:
+        return ""
+    waiting = node.runs.waiting_for(rec, version, node.place.my_id())
+    if not waiting:
+        return ""
+    from harness.crews import rules as crew_rules
+
+    rule = crew_rules.words("plan_change", (rec.get("rules") or {}).get("plan_change",
+                                                                         "affected"))
+    return (f"Waiting for a yes from {_and(waiting)} (this crew's rule for changing the plan: "
+            f"{rule}).")
+
+
+def _and(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
 # Returns: Why a plan cannot start while step entry ``name`` is not installed, in the person's
 #   words: its install under way ("Installing Godogen… 40%. Start run waits for it."), waiting,
 #   failed (its error), or not asked for (its size, and that its step offers Install).
@@ -228,7 +255,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                               "workspace": "none", "asked": [], "spread": False})
             continue
         m = e.manifest
-        manifests.append(m)
+        # A crew's step its owner's Haskap runs (harness.crews.planning): their Haskap installs,
+        # signs in, connects and confirms it, so none of that waits here.
+        owned = s.get("owner") if isinstance(s.get("owner"), dict) else None
+        if not owned:
+            manifests.append(m)
         p = next((x for x in m.entry_points if x.id == s["entry_point"]), None)
         card = entries_routes.card(e)
         mine = s.get("saved_agent") if isinstance(s.get("saved_agent"), dict) else None
@@ -270,7 +301,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                       # model Spread models chose for it, with why (said quietly).
                       "asked": [{"text": str(a.get("text") or ""), "said": str(a.get("said") or "")}
                                 for a in s.get("asked") or [] if isinstance(a, dict)],
-                      **_spread_of(s, str(v.get("connection") or ""))})
+                      **_spread_of(s, str(v.get("connection") or "")),
+                      **({"owner": {"id": str(owned.get("id") or ""),
+                                    "name": str(owned.get("name") or "")}} if owned else {})})
+        if owned:
+            continue
         if not card["installed"] and m.id not in installing:
             # Never a silent failure: Start waits, and the step offers its install (the
             # Catalog's: harness.entries.install_queue), with its progress or its error.
@@ -317,6 +352,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     # An entry whose licence limits its use (free for non-commercial use only) starts only
     # once the person said the work is within it (harness.haskap_agents.planner).
     blockers += planner.licence_blockers(v)
+    # In a crew this Haskap hosts: the yes this version needs by the crew's rule
+    # (harness.crews.runs), before it starts.
+    said = crew_yes_blocker(v, int(task.get("version") or 0))
+    if said and not earlier:
+        blockers.append(said)
     # The entries whose licence check an answer remembered for the project satisfies: one quiet
     # line each, with Forget (licence_forget).
     remembered = v.get("licence_remembered")
@@ -407,12 +447,13 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     # The accounts its steps need that are not connected: an entry's required ones, and those
     # a step's own task needs (GPT Researcher's "images: modelslab"): Start waits, each with
     # Connect in place. The optional ones are listed on one quiet line.
-    needed = accounts_missing(s["entry"] for s in steps)
+    needed = accounts_missing(s["entry"] for s in steps if not s.get("owner"))
     for n in needed:
         blockers.append(f"Connect {', '.join(a['name'] for a in n['accounts'])} first: "
                         f"{n['name']} needs it.")
     for node in workflows[-1]["workflow"].get("nodes") or []:
-        e = good.get(str(node.get("entry") or "")) if node.get("type") == "entry" else None
+        e = good.get(str(node.get("entry") or "")) if node.get("type") == "entry" \
+            and not node.get("crew") else None
         if e is None:
             continue
         for x in task_accounts_missing(e, str(node.get("entry_point") or ""),
@@ -424,7 +465,8 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                            "for": x["for"]})
     taken = {a["id"] for n in needed for a in n["accounts"]}
     optional = [{**o, "accounts": [a for a in o["accounts"] if a["id"] not in taken]}
-                for o in accounts_missing((s["entry"] for s in steps), required=False)]
+                for o in accounts_missing((s["entry"] for s in steps if not s.get("owner")),
+                                          required=False)]
     optional = [o for o in optional if o["accounts"]]
     # Each workflow as its graph: every entry one card that opens into its own steps
     # (harness.ui.plan_graph).

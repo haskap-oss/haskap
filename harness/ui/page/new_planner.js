@@ -204,6 +204,8 @@ button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
 // while nothing runs.
 const NP_POLL_MS = 2000;
 const NP_IDLE_POLL_MS = 30000;
+// A crew's conversation, read again this often (teammates' messages, page/crews.js).
+const NP_CREW_POLL_MS = 2500;
 // What each open conversation with Haskap last read (GET /api/agents/c/<id>), by id: the composer
 // is its chat box (index.html updateComposer: Send, or Stop while it speaks).
 const agentViews = new Map();
@@ -398,9 +400,13 @@ function npMessage(m){
   if (m.who === 'system') { const n = el('div', 'np-notice'); n.setAttribute('role', 'status'); n.dataset.part = 'np-notice';
     n.append(el('span', null, m.text || '')); return n; }
   const d = el('div', 'np-msg'); d.dataset.who = m.who;
+  // A teammate's message in a crew (page/crews.js): on the left, by their name and initials.
+  const mate = typeof crewMate === 'function' ? crewMate(m) : null;
+  if (mate) { d.dataset.who = 'teammate'; d.dataset.mark = mate.mark; d.dataset.tone = mate.tone; }
   // A guest speaks by its name, as anyone in the conversation does: no tag, no verdict badge.
   // A guest's verdict card names its guest on the card (card.name), not on the message.
-  const who = {person: 'You', planner: 'Haskap', guest: m.name || '', card: m.name || (m.card || {}).name || '',
+  // (A teammate's own agent, on your copy of their crew's conversation: "Ray's Reviewer".)
+  const who = mate ? mate.name : {person: 'You', planner: 'Haskap', guest: m.agent_name || m.name || '', card: m.name || (m.card || {}).name || '',
     haskap: 'Haskap'}[m.who] || m.who;
   // Its round mark beside the words (drawn by the CSS): Haskap's logo for Haskap, a guest's
   // first letter.
@@ -413,6 +419,10 @@ function npMessage(m){
   // Said on a voice call: marked spoken, with the voice that said it.
   d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · spoken' + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
   if ((m.files || []).length) { const f = el('div', 'dim', 'Attached: ' + m.files.join(', ')); f.dataset.part = 'np-files'; d.append(f); }
+  const copy = typeof crewAgentCopy === 'function' ? crewAgentCopy(m) : null;
+  if (copy) d.append(copy);
+  // A message of yours in a crew someone else hosts, not taken by their Haskap yet.
+  if (m.sending) { d.dataset.sending = '1'; const s = el('div', 'crew-sending', 'Sending…'); s.setAttribute('role', 'status'); d.append(s); }
   return d;
 }
 
@@ -1135,7 +1145,8 @@ function npIdleLines(cid, v, refresh){
 document.addEventListener('input', e => {
   if (!e.target || e.target.id !== 'input' || typeof plannerHere !== 'function' || !plannerHere()) return;
   const v = agentViews.get(view.id) || {};
-  if (v.speaking && v.floor && v.floor.busy && typeof updateComposer === 'function') updateComposer();
+  // (In a crew too: people talk while Haskap works, page/crews.js.)
+  if (v.speaking && ((v.floor && v.floor.busy) || v.crew_info) && typeof updateComposer === 'function') updateComposer();
 });
 
 // #planner/<id>: one conversation, drawn from GET /api/agents/c/<id>, read again while a turn runs.
@@ -1165,6 +1176,9 @@ async function renderAgentConversation(cid){
     // report is in (the server takes it from its run when it ends).
     else if (!following && (v.answers || []).some(a => a.status === 'researching')) {
       following = true; setTimeout(() => { following = false; refresh(); }, NP_POLL_MS * 5); }
+    // A crew: teammates speak, and Haskap answers them: read again every few seconds.
+    else if (!following && typeof crewPolls === 'function' && crewPolls(v)) {
+      following = true; setTimeout(() => { following = false; refresh(); }, NP_CREW_POLL_MS); }
     // Agents in the chat: read again now and then, for an agent joining in on a step that
     // finished and for one not used in a while (its quiet line, npIdleLines).
     else if (!following && ((v.here || {}).agents || []).length) {
@@ -1207,6 +1221,10 @@ async function renderAgentConversation(cid){
       const a = el('a', null, v.continues.title || 'the earlier conversation'); a.href = '#session/' + v.continues.session;
       a.onclick = e => { e.preventDefault(); open('session', v.continues.session); };
       p.append('Continues ', a, ', which Haskap read.'); body.append(p); }
+    // A crew's strip (page/crews.js): who is in it, who hosts it, Bring people in, Crew settings.
+    // A member's copy says so on the page: its plan is started on the host's Haskap.
+    const crew = typeof crewStrip === 'function' ? crewStrip(cid, v, refresh) : null; if (crew) body.append(crew);
+    page.dataset.crewRole = (v.crew_info && v.crew_info.role) || '';
     // Who's here: the chips strip and who's on what, at the top (npHere).
     const here = npHere(cid, v, refresh); if (here) body.append(here);
     const msgs = el('div', 'np-msgs'); msgs.dataset.part = 'np-messages';

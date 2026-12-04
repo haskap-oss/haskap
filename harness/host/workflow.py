@@ -12,7 +12,8 @@
 #    "nodes": [{"id", "type": entry|agent|extracted|person|check|end, ...}],
 #    (an entry, agent or extracted node may name its "machine": a machine, or "local"; an
 #    agent node done by a person's saved agent names it: "saved_agent": {"id", "version",
-#    "name"}, the version pinned when the workflow was made)
+#    "name"}, the version pinned when the workflow was made; a crew's step its owner's Haskap
+#    runs names them: "crew": {"crew", "owner", "name"})
 #    "edges": [{"from", "to": <node id or "end">, "when": [<outcome>...], "max": <n>}]}
 # A node's outcome is one word of OUTCOMES: an entry, agent turn or extracted agent ends
 # completed, failed
@@ -92,6 +93,15 @@ class LibraryInput(_Strict):
                                      r"[^/\\\x00-\x1f]*$")]
 
 
+# A crew's step that its owner's Haskap runs (harness.host.crew_step): the crew, the owner
+# (their Crew ID, 64 hex) and their name then. Their Haskap runs the step on a copy of the run's working
+# copy, on its own connections, and sends back the change it made, applied here.
+class CrewOwner(_Strict):
+    crew: Annotated[StrictStr, Field(pattern=r"^crew-[0-9a-f]{16}$")]
+    owner: Annotated[StrictStr, Field(pattern=r"^[0-9a-f]{64}$")]
+    name: Annotated[StrictStr, Field(max_length=80)] = ""
+
+
 # A catalog entry's entry point, run in its own jail (harness.entries.step.run_in); with
 # ``check``, run as a check, its outcome passed or failed by its findings.
 class EntryNode(_Strict):
@@ -111,6 +121,8 @@ class EntryNode(_Strict):
     # The machine (Settings, Machines) this step runs on, "local" for this computer; None for
     # the run's own (`harness host run --machine`, or this computer).
     machine: StrictStr | None = None
+    # A crew's step its owner's Haskap runs (CrewOwner); None: this Haskap runs it.
+    crew: CrewOwner | None = None
     check: EntryCheck | None = None
     # Project notes from Haskap's memory (harness.memory.notes_for), given to the entry in the
     # form it reads (harness.entries.step: a host agent's own notes file, outside the working
@@ -155,6 +167,8 @@ class AgentNode(_Strict):
     # The machine (Settings, Machines) this step runs on, "local" for this computer; None for
     # the run's own (`harness host run --machine`, or this computer).
     machine: StrictStr | None = None
+    # A crew's step its owner's Haskap runs (CrewOwner); None: this Haskap runs it.
+    crew: CrewOwner | None = None
     # Skills an earlier step wrote into the run's working copy that this turn is offered,
     # by name or a name's beginning and "*" ("speckit-*"): copied read-only by Haskap and
     # offered as a skill pack's are, only skill text (harness.host.workspace_skills). None:
@@ -188,6 +202,8 @@ class ExtractedNode(_Strict):
     # The machine (Settings, Machines) this step runs on, "local" for this computer; None for
     # the run's own (`harness host run --machine`, or this computer).
     machine: StrictStr | None = None
+    # A crew's step its owner's Haskap runs (CrewOwner); None: this Haskap runs it.
+    crew: CrewOwner | None = None
 
 
 # A person's decision (approve, revise or reject) on the outputs of the nodes it names.
@@ -449,6 +465,14 @@ def problems(wf: HostWorkflow) -> list[str]:
             if n.skills_from_workspace is not None or n.entry_point:
                 out.append(f"node {n.id}: a saved agent carries its own skills and runs as "
                            "itself: no skills_from_workspace or entry_point")
+        if getattr(n, "crew", None) is not None:
+            if n.machine is not None:
+                out.append(f"node {n.id}: a crew's step runs on its owner's Haskap, not on a "
+                           "machine")
+            if n.type == "agent" and n.saved_agent is not None:
+                out.append(f"node {n.id}: a saved agent runs on this Haskap, not a teammate's")
+            if n.type == "entry" and n.check is not None:
+                out.append(f"node {n.id}: a check runs on this Haskap, not a teammate's")
         if n.type == "check" and not n.of:
             out.append(f"node {n.id}: a check names the nodes whose outputs it checks")
         if n.type == "check":

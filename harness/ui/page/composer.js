@@ -153,13 +153,17 @@
       // saved=1 the person's own saved agents that may be @mentioned follow the built-in guests.
       const got = typeof api === 'function' ? api('/api/agents/joiners?saved=1')
         : fetch('/api/agents/joiners?saved=1', {credentials: 'same-origin'}).then(r => (r.ok ? r.json() : {agents: []}));
-      joinersCache = got.then(d => (d && d.agents) || []).catch(() => []);
+      // Your people first while Crews is on (page/crews.js): @mentioning one brings them in.
+      const people = typeof crewMentionPeople === 'function' ? crewMentionPeople().catch(() => []) : Promise.resolve([]);
+      joinersCache = Promise.all([people, got.then(d => (d && d.agents) || []).catch(() => [])]).then(([p, a]) => [...p, ...a]);
       setTimeout(() => { joinersCache = null; }, 60000);
     }
     return joinersCache;
   }
   // An agent deleted or restored (page/myagents.js, page/trash.js): the @ list is read again.
   addEventListener('haskap-agents-changed', () => { joinersCache = null; });
+  // Someone added to or removed from your people, or Crews turned on or off (page/crews.js).
+  addEventListener('haskap-people-changed', () => { joinersCache = null; });
   // Paid web search turned on or off (page/paid_search.js): what an agent's search needs changed.
   addEventListener('haskap-search-changed', () => { joinersCache = null; });
 
@@ -310,7 +314,7 @@
       }
       mention.hits = hits; mention.i = Math.min(mention.i, Math.max(0, hits.length - 1));
       const lb = mention.bar; lb.textContent = '';
-      if (!hits.length) { lb.append(make('div', 'cmp-mention-none', 'No agent by that name joins conversations')); return; }
+      if (!hits.length) { lb.append(make('div', 'cmp-mention-none', all.some(j => j.person) ? 'No one by that name' : 'No agent by that name joins conversations')); return; }
       hits.forEach((h, i) => {
         const o = make('button', 'cmp-mention-opt'); o.type = 'button'; o.setAttribute('role', 'option'); o.tabIndex = -1;
         o.setAttribute('aria-selected', String(i === mention.i)); o.dataset.mention = String(i); o.title = h.does || '';

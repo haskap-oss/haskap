@@ -168,7 +168,7 @@ package declares.
 
 | Component | Version | Source | Licence |
 |---|---|---|---|
-| Python packages in `requirements.lock` (220) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
+| Python packages in `requirements.lock` (221) | pinned there | PyPI | each package's own, in `.venv/lib/python3.12/site-packages/*.dist-info/` |
 | uv | `config/toolchains.yaml` | github.com/astral-sh/uv releases | Apache-2.0 or MIT |
 | Python 3.12 (when the computer has none) | chosen by uv | python-build-standalone, through uv | Python Software Foundation License, with the licences of its bundled components (`lib/python3.12/LICENSE.txt`) |
 | Node.js | `config/toolchains.yaml` | nodejs.org | MIT, with the licences of its bundled components (`LICENSE` in its folder) |
@@ -194,6 +194,20 @@ that needs no system library, not redistributed. The Rust crates compiled into i
 with their licences in the wheel's `sboms/resvg_py.cyclonedx.json`: MIT, Apache-2.0, Zlib,
 BSD-2-Clause, BSD-3-Clause, Unlicense, 0BSD and Unicode-3.0 (or a choice among them), all
 permissive.
+
+Crews (`harness/crews/`, off unless the owner turns it on) connects trusted people's Haskaps
+with **iroh** 1.2.0, the Python binding of Iroh (https://github.com/n0-computer/iroh-ffi and
+https://github.com/n0-computer/iroh; Copyright 2025 N0, INC.; MIT OR Apache-2.0, the texts in
+its `iroh-1.2.0.dist-info/licenses/`). It is pinned in `requirements.lock` by hash and installed
+from PyPI as a wheel for Linux x86-64 and ARM64 (glibc 2.28 or later), macOS on Apple silicon and
+Windows x64, not redistributed; elsewhere it is not installed and Crews says it cannot run. The
+453 Rust crates compiled into it are listed with their licences in the wheel's
+`sboms/iroh-ffi.cyclonedx.json`: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib,
+Unlicense, CC0-1.0, BSL-1.0 and Unicode-3.0 (or a choice among them), CDLA-Permissive-2.0 (the
+root certificates of webpki-roots and webpki-root-certs) and MPL-2.0 (attohttpc and Mozilla's
+uniffi crates, whose source is at https://github.com/algesten/attohttpc and
+https://github.com/mozilla/uniffi-rs). When Crews is on, Iroh may reach n0's public relays and
+address lookup (relay and DNS servers n0 runs); they carry only end-to-end encrypted traffic.
 
 A run of Codex CLI's extracted agent copies three pure-Python packages from
 `requirements.lock` into that run's folder, unchanged: Jinja2 and MarkupSafe

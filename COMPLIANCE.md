@@ -91,6 +91,10 @@ See [Security](docs/security.md).
 - Provider keys and sign-ins are stored privately in Haskap's data folder. Keys are held by Haskap's
   model proxy and are never given to an agent or a catalog entry.
 - Haskap itself sends no analytics or telemetry.
+- Crews is off unless you turn it on ([Crews](docs/crews.md)). A crew's conversation is copied,
+  end to end encrypted, to the Haskaps of the people in it, people you each added yourselves.
+  Each person's Haskap runs on that person's own connections: no key, sign-in or subscription
+  is ever shared with a teammate.
 
 ## Unresolved questions
 
