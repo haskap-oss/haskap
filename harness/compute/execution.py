@@ -13,7 +13,7 @@ from typing import Any
 
 from harness.loop.measure import parse_metrics
 
-from . import journal, local, remote, resources, settings
+from . import journal, local, remote, resources, settings, ssh_remote
 from .models import Limits, Measurement
 
 RESULTS = Path("compute") / "executions"
@@ -69,6 +69,11 @@ def execute(run_dir: Path, declaration: Measurement | Mapping[str, Any], *, run_
                 outcome = remote.run(measurement, effective, host=dict(host),
                                      transport=transport, output_dir=output_dir,
                                      run_id=run_id, execution_id=execution_id)
+            elif ssh_remote.is_ssh_only(name):
+                # Reached by SSH alone: in its bubblewrap sandbox there, in place of an
+                # instance (harness.compute.ssh_remote).
+                outcome = ssh_remote.run(name, measurement, effective, output_dir=output_dir,
+                                         run_id=run_id, execution_id=execution_id)
             else:
                 with remote.on_machine(name, effective) as shell:
                     outcome = remote.run(measurement, effective, host={"id": name},
@@ -88,7 +93,10 @@ def execute(run_dir: Path, declaration: Measurement | Mapping[str, Any], *, run_
     record = {**public, "exit_code": int(outcome["exit_code"]), "seconds": outcome["seconds"],
               "timed_out": bool(outcome["timed_out"]),
               "cpu_limit_exceeded": bool(outcome["cpu_limit_exceeded"]),
-              "outputs": list(outcome["outputs"]), "metrics": parse_metrics(metrics_path),
+              "outputs": list(outcome["outputs"]),
+              # What the machine's memory scope read (a machine reached by SSH alone).
+              **({"memory": outcome["memory"]} if outcome.get("memory") else {}),
+              "metrics": parse_metrics(metrics_path),
               "stdout_ref": stdout_ref.as_posix(), "stderr_ref": stderr_ref.as_posix(),
               "result_ref": result_ref.as_posix(),
               "raw_ref": (RESULTS / execution_id).as_posix() + "/"}
