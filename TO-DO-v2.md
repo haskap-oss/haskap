@@ -68,13 +68,15 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       tests writing optional data into the person's store once its entry is installed:
       1ac5c70e), and one comment of this branch's own naming Claude's OAuth address (3e8dea82).
 
-- [ ] **rea's isomorphic-git** (S): rea's own direct dependency (adapters/rea_adapter
-      package.json and package-lock.json) has a high-severity advisory: arbitrary file write
-      via a symlink when cloning a crafted repository, fixed in 1.38.8 (Dependabot, 2026-12-02).
-      Under Haskap the write can land only in rea's jail's writable places (its workspace and
-      scratch), not elsewhere on the computer, but it can still damage the workspace. Move the
-      pin to 1.38.8 or later as rea's upstream takes it (check its own lockfile first), reinstall
-      and run rea's tests.
+- [x] **rea's isomorphic-git** (S): done 2026-12-04. rea's own direct dependency
+      (adapters/rea_adapter package.json and package-lock.json) had a high-severity advisory:
+      arbitrary file write via a symlink when cloning a crafted repository, fixed in 1.38.8.
+      Upstream's newest release (rea-agents 7.0.0, isomorphic-git 1.44.19) is a major bump of
+      the whole project, so the pin stays at 6.9.0 and the adapter's lockfile (which overrides
+      the source's at install) takes the smallest fixed version: isomorphic-git 1.38.7 ->
+      1.38.8, its dependency list unchanged (only its version, resolved URL and integrity
+      differ). Edited by hand rather than regenerated, as the pinned npm 10.9.9 would also
+      have dropped the lock's `libc` fields. rea reinstalled and its tests run.
 - [ ] **Dependabot alerts in pinned lockfiles** (M), low priority: 122 open on 2026-12-02 (48
       high), nearly all transitive npm packages in catalog entries' adapters' package-lock.json
       files (AI-Scientist-v3's inspector 15, Scientific Skills' node packages 13, pi 10, Motion
