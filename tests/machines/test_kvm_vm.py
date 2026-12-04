@@ -341,6 +341,8 @@ def test_qemu_runs_with_kvm_its_sandbox_and_ssh_on_the_loopback_alone():
                                               "spawn=deny,resourcecontrol=deny")
         assert "-nodefaults" in a and "-no-user-config" in a
         assert a[a.index("-display") + 1] == "none"
+        # The pinned image resets without a display adapter: one, the plainest.
+        assert "bochs-display" in a and "-vga" not in a
         assert not any(x in a for x in ("-virtfs", "-fsdev", "-chardev", "-vnc", "-spice"))
         net = a[a.index("-netdev") + 1]
         # One way in: SSH on this PC's loopback.

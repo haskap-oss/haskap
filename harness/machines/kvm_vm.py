@@ -512,7 +512,9 @@ SECCOMP = "on,obsolete=deny,elevateprivileges=deny,spawn=deny,resourcecontrol=de
 #   QEMU's seccomp sandbox on, its one disk (and the seed on the first boot, read-only), a
 #   user-mode network card whose only way in is SSH on the loopback port (restricted after the
 #   first boot: the guest reaches nothing), entropy, the console to a log file, its control
-#   socket in the VM's folder. Nothing of this PC's is shared with it.
+#   socket in the VM's folder. Nothing of this PC's is shared with it. One display adapter
+#   (bochs-display, no legacy VGA), shown nowhere (-display none): with none the pinned
+#   Debian image resets as GRUB hands over to its kernel, and -no-reboot ends QEMU.
 # Errors: MachineError for a path QEMU's option syntax would read otherwise (a comma).
 def argv(qemu: str, conf: dict, *, port: int, first_boot: bool = False) -> list[str]:
     p = _paths()
@@ -527,6 +529,7 @@ def argv(qemu: str, conf: dict, *, port: int, first_boot: bool = False) -> list[
             "-machine", "q35,accel=kvm", "-cpu", "host",
             "-m", str(int(conf["memory_mb"])), "-smp", str(int(conf["cpus"])),
             "-sandbox", SECCOMP,
+            "-device", "bochs-display",
             "-display", "none", "-serial", f"file:{p['console']}", "-no-reboot",
             "-drive", f"file={p['disk']},if=virtio,format=qcow2,discard=unmap",
             *(["-drive", f"file={p['seed']},if=virtio,format=raw,readonly=on"]

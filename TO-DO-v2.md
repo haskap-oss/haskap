@@ -326,7 +326,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
 - [ ] **A hosted Copilot CLI session's home and plugins on a machine** (S): its hooks,
       repository settings and plugins are named, not given, on a machine. Needs the session
       service to write a folder the step's container sees read-only, inside the machine.
-- [ ] **A local VM on a Linux PC** (M): code done offline 2026-12-04
+- [x] **A local VM on a Linux PC** (M): code done offline 2026-12-04
       (`harness/machines/kvm_vm.py`, docs/machines.md "This PC's Linux VM"): on a Linux PC with
       a /dev/kvm the user can open (refused plainly otherwise, never sudo), the distribution's
       QEMU (>= 6.2, seccomp sandbox on, no default devices) boots the pinned Debian 13 amd64
@@ -342,6 +342,12 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       (`HASKAP_REAL_VM=1 tests/machines/test_real_kvm_vm.py`) on a PC with KVM: the cloud
       container has no /dev/kvm (no vmx/svm) and its proxy refuses cloud.debian.org, so it was
       not run. Not done: Incus inside the VM (steps use its bubblewrap sandbox), an arm64 pin.
+      Real boot done 2026-12-04 on this PC (Ubuntu 26.04, QEMU 10.2.1): it first failed, as
+      QEMU ended right after GRUB. With `-nodefaults` the guest had no display adapter, and the
+      pinned Debian image resets without one (`-no-reboot` then ends QEMU). It now gets one
+      plain `bochs-display` (no legacy VGA, `-display none`), and the real test passes: set up,
+      booted, SSH with its pinned host key, checked as a machine, network restricted, stopped
+      and started, removed (1 min 41 s).
 
 - [x] **The real-VM tests** (`HASKAP_REAL_VM=1 tests/machines/test_real_vm.py`), run 2026-12-02:
       10 passed, 2 skipped (the pinned Podman/Docker CLI and Gas City/OpenCode were not
