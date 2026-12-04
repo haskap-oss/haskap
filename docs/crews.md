@@ -240,4 +240,10 @@ See [Security](security.md#crews).
 
 The host numbers every change to the conversation and keeps the last 400 for members who were
 away; a member that missed more gets a fresh copy of the conversation (its last 400 messages).
-A member's message carries an id, so one sent twice is said once.
+A long catch-up goes in several messages, each under the 2 MiB a message may be; a copy too
+large for one keeps its latest messages and leaves out what a member's page needs least (older
+plan versions, past runs). A member's message carries an id, so one sent twice is said once.
+
+A Haskap that can't be reached is tried again after 15 seconds, then after twice as long each
+time, up to 10 minutes, and at once when it reaches the host again; a step's copy is given
+longer to send the larger it is, so a slow relay doesn't send it again and again.

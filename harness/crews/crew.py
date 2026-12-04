@@ -207,6 +207,107 @@ def snapshot(doc: dict, conv: dict, host: dict) -> dict:
             "fields": conv_fields(conv), "run": copy.deepcopy(doc.get("run"))}
 
 
+# ------------------------------------------------------------------ fitting a message
+
+# The most bytes of events one crew.events message carries: under the frame's limit
+# (wire.MAX_FRAME), with room for the rest of the message.
+BATCH_BYTES = 1_500_000
+# What a conversation's fields give up first when a snapshot or a "conv" event is too large for
+# one message: the least needed first (the plan, its task and its workflow last).
+SHED_FIELDS = ("plan_history", "runs", "workflow_notes", "surveys", "questions", "cards",
+               "alternatives", "setup", "guests", "workflow")
+# The fields of a message a member's mirror reads (read_message), kept when one is too large.
+_MESSAGE_KEYS = ("who", "text", "at", "from", "name", "guest", "stop", "floor", "turn", "card",
+                 "mid", "agent_name", "kind", "spoken", "opening", "crew_notice", "agent_def")
+
+
+# Returns: How many bytes ``value`` takes as JSON on the wire.
+def size_of(value) -> int:
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False,
+                          default=str).encode())
+
+
+# Returns: Event ``ev`` made to fit ``budget`` bytes (``ev`` itself when it does): a snapshot
+#   or a "conv" event gives up fields (SHED_FIELDS, then the run) until they take at most half
+#   of it, and a snapshot then keeps as many of its latest messages as fit (the others counted
+#   in "skipped"); a "msg" event keeps only what a mirror reads, then leaves out an agent's
+#   definition and cuts its text. What was given up is named in "trimmed". The smallest form
+#   of each fits.
+def fit(ev: dict, budget: int = BATCH_BYTES) -> dict:
+    if size_of(ev) <= budget:
+        return ev
+    out = copy.deepcopy(ev)
+    trimmed = list(out.get("trimmed") or [])
+    k = out.get("k")
+    if k in ("snapshot", "conv"):
+        msgs = list(out.get("messages") or []) if k == "snapshot" else []
+        if k == "snapshot":
+            out["messages"] = []
+        fields = out.get("fields") if isinstance(out.get("fields"), dict) else {}
+        half = budget // 2 if k == "snapshot" else budget
+        for key in SHED_FIELDS:
+            if size_of(out) <= half:
+                break
+            if key in fields:
+                fields.pop(key)
+                trimmed.append(key)
+        if k == "snapshot" and size_of(out) > half and out.get("run") is not None:
+            out["run"] = None
+            trimmed.append("run")
+        if size_of(out) > half:
+            # (Still too large: the plan's own fields, cut to what a card needs least.)
+            for key in [x for x in fields if x not in ("task", "plan", "state", "request")]:
+                fields.pop(key)
+                trimmed.append(key)
+        if size_of(out) > half:
+            fields.pop("plan", None)
+            trimmed.append("plan")
+        if k == "snapshot":
+            room = budget - size_of(out) - 64
+            kept: list = []
+            for m in reversed(msgs):
+                n = size_of(m) + 1
+                if n > room:
+                    break
+                kept.append(m)
+                room -= n
+            kept.reverse()
+            if len(kept) < len(msgs):
+                out["skipped"] = int(out.get("skipped") or 0) + len(msgs) - len(kept)
+                trimmed.append("messages")
+            out["messages"] = kept
+    elif k == "msg" and isinstance(out.get("msg"), dict):
+        m = {key: out["msg"][key] for key in _MESSAGE_KEYS if key in out["msg"]}
+        out["msg"] = m
+        if size_of(out) > budget:
+            m.pop("agent_def", None)
+            trimmed.append("agent_def")
+        if size_of(out) > budget and isinstance(m.get("text"), str):
+            m["text"] = m["text"][:4000] + " …"
+            trimmed.append("text")
+    if trimmed:
+        out["trimmed"] = sorted(set(trimmed))
+    return out
+
+
+# Returns: ``events`` (each fitted) in batches of at most ``budget`` bytes each, in order.
+def batches(events: list[dict], budget: int = BATCH_BYTES) -> list[list[dict]]:
+    out: list[list[dict]] = []
+    cur: list[dict] = []
+    used = 0
+    for ev in events:
+        ev = fit(ev, budget)
+        n = size_of(ev) + 1
+        if cur and used + n > budget:
+            out.append(cur)
+            cur, used = [], 0
+        cur.append(ev)
+        used += n
+    if cur:
+        out.append(cur)
+    return out
+
+
 # ------------------------------------------------------------------ what is received
 
 # Returns: The crew part of a message (``crew.invite``, a snapshot) checked: {"id", "name",

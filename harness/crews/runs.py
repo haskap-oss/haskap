@@ -55,8 +55,19 @@ _STEP = r"[0-9a-f]{16}"
 _CREW = r"crew-[0-9a-f]{16}"
 # The most of a host's conversation's runs looked at for steps waiting on a teammate.
 RECENT_RUNS = 6
-# How long an offer is sent for (its copy may be large).
+# How long an offer or a result is sent for at least; a larger copy gets longer (at
+# SLOW_BYTES_PER_SECOND, a relay's slow pace).
 OFFER_SECONDS = 300.0
+SLOW_BYTES_PER_SECOND = 100_000
+
+
+# Returns: How long sending the file ``path`` may take, in seconds.
+def send_seconds(path: Path) -> float:
+    try:
+        size = Path(path).stat().st_size
+    except OSError:
+        size = 0
+    return max(OFFER_SECONDS, 30.0 + size / SLOW_BYTES_PER_SECOND)
 STATUS_WORDS = {"accepted": "accepted", "declined": "declined", "running": "is running",
                 "waiting_you": "waits for its person's decision",
                 "out_of_usage": "ran out of usage on", "resumed": "goes on",
@@ -194,6 +205,9 @@ class Runs:
             _write(folder / "status.json", {"state": "paused", "owner": to, "name": name,
                                            "at": time.time()})
             return
+        if not self.node._due(to):
+            # (Not reached lately: tried again once its wait is over.)
+            return
         msg = {"t": "step.offer", "crew": doc["id"], "step": req["step"],
                "node": str(req.get("node") or ""), "label": str(req.get("label") or "")[:300],
                "entry": str(req.get("entry") or ""),
@@ -204,11 +218,12 @@ class Runs:
                "shared": req.get("shared") is True}
         # (Written before it is sent: their Haskap may answer for it before send returns.)
         _write(folder / "sent.json", {"to": to, "name": name, "at": time.time()})
+        base = folder / crew_step_base()
         try:
-            out = self.node.send(to, msg, folder / crew_step_base(), seconds=OFFER_SECONDS)
+            out = self.node.send(to, msg, base, seconds=send_seconds(base))
         except transport.Unreachable:
             (folder / "sent.json").unlink(missing_ok=True)
-            self.node.unreachable[to] = self.node.clock()
+            self.node._unreached(to)
             return
         except store.CrewsError:
             (folder / "sent.json").unlink(missing_ok=True)
@@ -893,7 +908,7 @@ class Runs:
         try:
             out = self.node.send(off["from"], msg, seconds=30)
         except (transport.Unreachable, store.CrewsError):
-            self.node.unreachable[off["from"]] = self.node.clock()
+            self.node._unreached(off["from"])
             return False
         return out.get("ok") is not False
 
@@ -1163,9 +1178,9 @@ class Runs:
         off["state"] = "sending"
         self._save_offer(off)
         try:
-            out = self.node.send(off["from"], msg, tar, seconds=OFFER_SECONDS)
+            out = self.node.send(off["from"], msg, tar, seconds=send_seconds(tar))
         except (transport.Unreachable, store.CrewsError):
-            self.node.unreachable[off["from"]] = self.node.clock()
+            self.node._unreached(off["from"])
             return
         if out.get("ok") is False:
             off.update(state="failed", why=str(out.get("error") or "")[:500])

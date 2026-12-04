@@ -46,8 +46,10 @@ from harness.crews import rules as crew_rules
 _log = logging.getLogger(__name__)
 # Events the host keeps in memory per crew, for members who missed some.
 RECENT = 400
-# How often a member who could not be reached is tried again.
+# How often a member who could not be reached is tried again; after more misses, the wait
+# doubles, up to RETRY_MOST (until it is reached, or it reaches this Haskap).
 RETRY = 15.0
+RETRY_MOST = 600.0
 # How long someone's introduction to a crew waits for its host's invite.
 INTRO_SECONDS = 3600
 # The most message ids remembered per crew, so a message sent twice is taken once.
@@ -86,6 +88,7 @@ class Node:
         self.peers: dict[str, dict] = {}       # what each Haskap said of itself in hello
         self._greeted: dict[str, float] = {}   # when each was last said hello to
         self.unreachable: dict[str, float] = {}
+        self._misses: dict[str, int] = {}      # misses in a row, counted once per RETRY
         self._wake = threading.Event()
         self._stop = threading.Event()
         self._worker: threading.Thread | None = None
@@ -169,8 +172,29 @@ class Node:
         if self.transport is None:
             raise store.CrewsError("Crews is off on this Haskap.")
         out = self.transport.send(peer, msg, body, seconds)
-        self.unreachable.pop(peer, None)
+        self._reached(peer)
         return out
+
+    # ``peer`` could not be reached now: tried again later, the wait growing with each miss.
+    def _unreached(self, peer: str) -> None:
+        now = self.clock()
+        last = self.unreachable.get(peer)
+        if last is None or now - last >= RETRY:
+            self._misses[peer] = self._misses.get(peer, 0) + 1
+        self.unreachable[peer] = now
+
+    def _reached(self, peer: str) -> None:
+        self.unreachable.pop(peer, None)
+        self._misses.pop(peer, None)
+
+    # Returns: Whether ``peer`` is due to be tried (never missed, or its wait is over: none
+    #   after one miss, then RETRY doubling up to RETRY_MOST).
+    def _due(self, peer: str) -> bool:
+        since = self.unreachable.get(peer)
+        n = self._misses.get(peer, 0)
+        if since is None or n <= 1:
+            return True
+        return self.clock() - since >= min(RETRY * 2 ** (n - 2), RETRY_MOST)
 
     # Returns: ``peer``'s answer, or raises store.CrewsError with their refusal.
     def ask(self, peer: str, msg: dict, body: Path | None = None,
@@ -214,6 +238,9 @@ class Node:
 
     # Returns: The answer to ``msg`` from ``peer``.
     def handle(self, peer: str, how: str, msg: dict, body: Path | None) -> dict:
+        # (They reached this Haskap: they are up, so whatever waits for them is due again.)
+        if peer in self.unreachable:
+            self._reached(peer)
         fn = self.handlers.get(msg["t"])
         if fn is None:
             raise wire.BadMessage(f"{msg['t']} is not something this Haskap does")
@@ -570,7 +597,7 @@ class Node:
                                      "via": via})
         except transport.Unreachable:
             # They get it with the crew's next delivery (the worker sends a snapshot).
-            self.unreachable[person["id"]] = self.clock()
+            self._unreached(person["id"])
 
     def _h_bring(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -640,6 +667,7 @@ class Node:
             conv = chat._read(self.conversations, doc["conversation"])
             ev = crew_mod.snapshot(doc, conv, self.me)
             ev["seq"] = int(doc.get("seq") or 0)
+            ev = crew_mod.fit(ev)
             # The snapshot holds the conversation as it is now: what was sent is in it.
             _events, prints, cfp = crew_mod.changes(doc, conv, self.me)
             if not doc.get("fingerprints"):
@@ -941,7 +969,7 @@ class Node:
         try:
             out = self.send(doc["host"], {"t": "crew.sync", "crew": cid}, seconds=60)
         except (transport.Unreachable, store.CrewsError):
-            self.unreachable[doc["host"]] = self.clock()
+            self._unreached(doc["host"])
             return
         if out.get("ok") is False:
             return
@@ -973,8 +1001,13 @@ class Node:
                 continue
             if doc.get("role") == "host":
                 for pid in crew_mod.others(doc, self.place.my_id()):
-                    self._deliver_to(cid, pid)
-            elif doc.get("outbox"):
+                    if not self._due(pid):
+                        continue
+                    try:
+                        self._deliver_to(cid, pid)
+                    except Exception:  # noqa: BLE001 - one member's trouble never stops the rest
+                        _log.exception("crews: delivering %s to %s", cid, pid[:8])
+            elif doc.get("outbox") and self._due(doc["host"]):
                 self._send_outbox(cid)
         self._greet()
         for ext in self.extensions:
@@ -1014,24 +1047,31 @@ class Node:
                 missing = [snap]
             first_time = sent == 0
             pub = crew_mod.public(doc)
-        try:
-            if first_time:
-                # Someone who never acknowledged anything may not have the crew yet.
-                self.send(pid, {"t": "crew.invite", "crew": pub, "via": ""})
-            out = self.send(pid, {"t": "crew.events", "crew": cid, "events": missing})
-        except transport.Unreachable:
-            self.unreachable[pid] = self.clock()
-            return
-        if out.get("ok") is False:
-            self.unreachable[pid] = self.clock()
-            return
-        have = out.get("have")
-        if isinstance(have, int) and not isinstance(have, bool):
+        # (In batches each under the frame's limit; a snapshot or an event too large for one
+        # message is cut to fit: crew_mod.fit.)
+        for batch in crew_mod.batches(missing):
+            try:
+                if first_time:
+                    # Someone who never acknowledged anything may not have the crew yet.
+                    self.send(pid, {"t": "crew.invite", "crew": pub, "via": ""})
+                    first_time = False
+                out = self.send(pid, {"t": "crew.events", "crew": cid, "events": batch})
+            except transport.Unreachable:
+                self._unreached(pid)
+                return
+            if out.get("ok") is False:
+                self._unreached(pid)
+                return
+            have = out.get("have")
+            if not isinstance(have, int) or isinstance(have, bool):
+                return
             with self.mu:
                 doc = self.place.crew_doc(cid)
                 if doc:
                     doc.setdefault("sent", {})[pid] = min(max(have, 0), int(doc.get("seq") or 0))
                     self.place.write_crew(doc)
+            if have < int(batch[-1].get("seq") or 0):
+                return
 
     def _send_outbox(self, cid: str) -> None:
         doc = self.place.crew_doc(cid)
@@ -1042,7 +1082,7 @@ class Node:
                 out = self.send(doc["host"], {"t": "crew.say", "crew": cid, "mid": row["mid"],
                                               "text": row["text"]})
             except transport.Unreachable:
-                self.unreachable[doc["host"]] = self.clock()
+                self._unreached(doc["host"])
                 return
             if out.get("ok") is False:
                 return

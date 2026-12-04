@@ -443,10 +443,12 @@ the others are from the audit, to confirm when they are fixed.
 
 Can break a crew:
 
-- [ ] **A big catch-up message stops syncing for every crew** (M): catching up a member
+- [x] **A big catch-up message stops syncing for every crew** (M): catching up a member
       (`node._deliver_to`: up to 400 events, or a snapshot of 400 messages) can pass the 2 MiB
       frame limit (`wire.MAX_FRAME`); `BadMessage` isn't caught, so the round halts every time.
-      The same for `_h_sync`'s answer. Needs: sending in batches under a size budget.
+      The same for `_h_sync`'s answer. Done: events go in batches under 1.5 MB
+      (`crew.batches`); a snapshot or event too large for one is cut to fit (`crew.fit`: older
+      messages, then the least-needed fields); one member's trouble no longer stops the round.
 - [ ] **Remove a member, end a crew** (M): neither exists, though messages tell people to "end
       the crew" (`node.py` 869, `crew.py` 120) and `crew.removed` is handled but never sent. A host
       can't remove someone who floods the crew; a crew whose host is gone for good can't be
@@ -472,9 +474,11 @@ Abuse and limits:
 - [ ] **Rate limits** (M): each teammate message starts a paid Haskap turn on the host; each
       repeated "accepted" status, pause or vote adds a chat line for everyone; each hello rewrites
       `people.json`; the intros list and failed-adding records grow without limit.
-- [ ] **One unreachable member slows everyone** (S): offers are sent one by one (up to 300 s
+- [x] **One unreachable member slows everyone** (S): offers are sent one by one (up to 300 s
       each, 30 s per unreachable member) with no backoff; a large copy over a relay can time out
-      and be sent again every round.
+      and be sent again every round. Done: a Haskap that can't be reached is tried again after
+      15 s, doubling to 10 minutes, and at once when it reaches the host; an offer or result's
+      timeout grows with its size (`runs.send_seconds`).
 - [ ] **A teammate's message answered twice** (S): the ids already said are kept in memory only
       (and unlocked), so a message retried after the host restarts gets a second turn, contrary
       to docs/crews.md.
