@@ -1212,6 +1212,23 @@ mac_vm_image:
   darwin-x64:
     unavailable: "this Mac's Linux VM is not pinned for this Mac yet (scripts/macos_vm_pin.py)"
 # <<< mac-vm pins
+# This PC's Linux VM (harness/machines/kvm_vm.py): on a Linux PC with KVM, a machine of its own
+# that steps run on as on a machine reached by SSH alone (harness/machines/ssh_machine.py).
+# Started as the person by the distribution's own QEMU (qemu-system-x86_64 and qemu-img, at
+# least kvm_vm.QEMU_MIN; never sudo), only when a step placed on it runs.
+# * the guest: the same dated Debian 13 build as the Mac's, its amd64 "genericcloud" qcow2,
+#   pinned by sha256 and size and checked by the sha512 Debian's SHA512SUMS gives (the image
+#   tests/machines/test_real_vm.py boots); each VM's disk is a qcow2 overlay on it.
+linux_vm_image:
+  version: "20261123-2671"
+  licence: "Debian 13 (its packages' own licences; cloud-init Apache-2.0 / GPL-3.0)"
+  url: https://cloud.debian.org/images/cloud/trixie/20261123-2671/debian-13-genericcloud-amd64-20261123-2671.qcow2
+  sha256: 6b220af8e98d6f8c47fe64f4a13291cedc8ebd675a6c893797ef2d546c83dfbb
+  sha512: 76488ba3bea2349cc595fedad7748b8ba98d6b36da398eaf2bbbae3db896ba1017d4ff41cd277926784cef2c1c11145a0d600f9b4afde9b8f174d698db0cda03
+  size: 342622208
+  checked: "2026-12-02"          # sha512 against https://cloud.debian.org/images/cloud/trixie/20261123-2671/SHA512SUMS
+  aarch64:
+    unavailable: "this PC's Linux VM is pinned for x86_64 PCs only"
 # Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls
 # as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in

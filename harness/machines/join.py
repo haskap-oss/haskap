@@ -198,6 +198,11 @@ FACTS = ("nr=false; command -v nvidia-ctk >/dev/null 2>&1 && nr=true; "
 # Returns: Its record as saved after the check (state "ready" or "unreachable", with why).
 def check(mid: str, *, call=None, ssh_run=tunnel.run, opener=None) -> dict:
     m = registry.get(mid)
+    if m.get("vm") == "kvm":
+        # This PC's Linux VM: started for the check, then read as one reached by SSH alone.
+        from harness.machines import kvm_vm
+
+        return kvm_vm.check(ssh_run=ssh_run)
     if m.get("kind") == "ssh":
         # Reached by SSH alone: its facts and its sandbox's probe, no Incus.
         from harness.machines import ssh_machine
@@ -232,6 +237,10 @@ def check(mid: str, *, call=None, ssh_run=tunnel.run, opener=None) -> dict:
 # Returns: A line for the person.
 def remove(mid: str, *, call=None) -> str:
     m = registry.get(mid)
+    if m.get("vm") == "kvm":
+        from harness.machines import kvm_vm
+
+        return kvm_vm.remove()
     if m.get("kind") == "ssh":
         from harness.machines import ssh_machine
 

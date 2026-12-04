@@ -4970,6 +4970,11 @@ class _UIServer(ThreadingHTTPServer):
             from harness.machines import local_vm
 
             local_vm.stop_on_quit()
+        elif sys.platform.startswith("linux"):
+            # So does this PC's (harness.machines.kvm_vm), when it was set up.
+            from harness.machines import kvm_vm
+
+            kvm_vm.stop_on_quit()
 
     # Stops serving, then releases the runs.
     def shutdown(self) -> None:

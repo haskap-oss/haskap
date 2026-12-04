@@ -298,23 +298,25 @@ function measureLimitsRow(m){
   return row;
 }
 
-// This Mac's Linux VM (the Mac app only; harness.machines.local_vm): one card with its state,
+// This Mac's Linux VM (the Mac app; harness.machines.local_vm), or on a Linux PC with KVM this
+// PC's (harness.machines.kvm_vm, its own id and words from the server): one card with its state,
 // Set up (after a confirmation that says what is downloaded), Stop and Remove, and its memory
-// and CPU cores: two fields that show this Mac's default and range, saved when one changes
-// (POST /api/machines/mac-linux-vm/settings) and applied the next time the VM starts.
+// and CPU cores: two fields that show this computer's default and range, saved when one changes
+// (POST /api/machines/<its id>/settings) and applied the next time the VM starts.
 function linuxVmBytes(n){ const mb = Number(n) / 1048576; return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'; }
 function linuxVmCard(vm, redraw){
-  const card = setCard("This Mac's Linux VM", 'Entries that need Linux (a virtual display, containers, commands checked one by one, the public web) run in a small Linux VM on this Mac. It starts only when such a step runs, stops by itself a few minutes later and when you quit Haskap, and never asks for your password.', 'linux-vm');
+  const id = vm.id || 'mac-linux-vm', where = vm.where || 'this Mac';
+  const card = setCard(vm.label || "This Mac's Linux VM", vm.about || 'Entries that need Linux (a virtual display, containers, commands checked one by one, the public web) run in a small Linux VM on this Mac. It starts only when such a step runs, stops by itself a few minutes later and when you quit Haskap, and never asks for your password.', 'linux-vm');
   const tones = {running: ['on', 'Running', 'ok'], stopped: ['on', 'Ready', 'ok'], 'setting-up': ['', 'Setting up', ''], failed: ['bad', 'Stopped', 'warn'], absent: ['', 'Not set up', ''], unavailable: ['', 'Not available', '']};
   const tone = tones[vm.state] || ['', vm.state, ''];
   const status = setStatus('linux-vm-status');
-  const act = async (action, body) => { status.textContent = 'Working…'; const r = await machinePost('mac-linux-vm', action, body);
+  const act = async (action, body) => { status.textContent = 'Working…'; const r = await machinePost(id, action, body);
     if (!r.ok) { status.textContent = r.error || 'That did not work.'; return; } redraw(); };
   const buttons = [];
   if (vm.state === 'absent' || vm.state === 'failed') {
     const b = el('button', null, vm.state === 'failed' ? 'Continue the setup…' : 'Set up the Linux VM…'); b.type = 'button'; b.id = 'linux-vm-setup'; b.setAttribute('aria-haspopup', 'dialog');
     b.onclick = () => { const s = setPop('Set up the Linux VM', {part: 'linux-vm-setup', cls: 'mach-dialog'});
-      s.body.append(el('p', null, 'Haskap downloads Debian 13 and the program that runs it (about ' + linuxVmBytes(vm.download_bytes) + ', each checked against its pinned fingerprint), then installs its Linux tools inside the VM. This takes several minutes and a few GB of disk. Nothing is installed on the Mac itself, and it does not ask for your password.'));
+      s.body.append(el('p', null, vm.setup_about || 'Haskap downloads Debian 13 and the program that runs it (about ' + linuxVmBytes(vm.download_bytes) + ', each checked against its pinned fingerprint), then installs its Linux tools inside the VM. This takes several minutes and a few GB of disk. Nothing is installed on the Mac itself, and it does not ask for your password.'));
       const cancel = el('button', 'ghost', 'Cancel'); cancel.type = 'button'; cancel.onclick = s.close;
       const go = el('button', 'primary', 'Download and set up'); go.type = 'button'; go.id = 'linux-vm-setup-go';
       go.onclick = () => { s.close(); act('set-up', {confirm: true}); };
@@ -323,7 +325,7 @@ function linuxVmCard(vm, redraw){
   }
   if (vm.state === 'running') { const b = setLink('Stop now'); b.id = 'linux-vm-stop'; b.onclick = () => act('stop'); buttons.push(b); }
   if (vm.state === 'running' || vm.state === 'stopped' || vm.state === 'failed') { const b = setLink('Remove'); b.id = 'linux-vm-remove';
-    b.onclick = () => { if (confirm('Remove the Linux VM and everything installed in it? Your runs and their results on this Mac are kept.')) act('remove'); }; buttons.push(b); }
+    b.onclick = () => { if (confirm('Remove the Linux VM and everything installed in it? Your runs and their results on ' + where + ' are kept.')) act('remove'); }; buttons.push(b); }
   const detail = vm.detail + (vm.disk_bytes ? ' It takes ' + linuxVmBytes(vm.disk_bytes) + ' of disk.' : '');
   const row = setRow('Linux VM', detail, setTag(tone[1], tone[2]), ...buttons); row.prepend(setDot(tone[0])); row.id = 'linux-vm-row';
   card.append(row);
@@ -337,14 +339,14 @@ function linuxVmCard(vm, redraw){
     const c = input('linux-vm-cpus', 'CPU cores for the Linux VM', cur.cpus, 'cores', cpu.min, cpu.max, 1);
     const said = setStatus('linux-vm-settings-status');
     const save = async () => {
-      if (!m.checkValidity() || !c.checkValidity()) { said.textContent = `Memory is from ${gb(mem.min)} to ${gb(mem.max)} GB and cores from ${cpu.min} to ${cpu.max} on this Mac.`; return; }
+      if (!m.checkValidity() || !c.checkValidity()) { said.textContent = `Memory is from ${gb(mem.min)} to ${gb(mem.max)} GB and cores from ${cpu.min} to ${cpu.max} on ${where}.`; return; }
       said.textContent = 'Saving…';
-      const r = await machinePost('mac-linux-vm', 'settings', {memory_mb: Math.round(Number(m.value) * 1024), cpus: Number(c.value)});
+      const r = await machinePost(id, 'settings', {memory_mb: Math.round(Number(m.value) * 1024), cpus: Number(c.value)});
       said.textContent = r.ok ? (vm.running ? 'Saved. The VM is running: this applies the next time it starts.' : 'Saved. It applies the next time the VM starts.') : (r.error || 'Not saved.'); };
     m.onchange = save; c.onchange = save;
     const reset = setLink('Use the defaults'); reset.id = 'linux-vm-defaults';
-    reset.onclick = async () => { const r = await machinePost('mac-linux-vm', 'settings', {memory_mb: null, cpus: null}); if (r.ok) redraw(); else said.textContent = r.error || 'Not saved.'; };
-    const desc = `For this Mac the default is ${gb(mem.default)} GB and ${cpu.default} ${cpu.default === 1 ? 'core' : 'cores'}; you can give it ${gb(mem.min)} to ${gb(mem.max)} GB (at most half the Mac's memory) and ${cpu.min} to ${cpu.max} cores (its performance cores).`
+    reset.onclick = async () => { const r = await machinePost(id, 'settings', {memory_mb: null, cpus: null}); if (r.ok) redraw(); else said.textContent = r.error || 'Not saved.'; };
+    const desc = `For ${where} the default is ${gb(mem.default)} GB and ${cpu.default} ${cpu.default === 1 ? 'core' : 'cores'}; you can give it ${gb(mem.min)} to ${gb(mem.max)} GB (at most half of ${where}'s memory) and ${cpu.min} to ${cpu.max} cores (${vm.cores_word || 'its performance cores'}).`
       + (vm.running ? ' The VM is running: a change applies the next time it starts.' : ' A change applies the next time the VM starts.');
     const set = setRow('Memory and CPU cores', desc, field, reset, said); set.id = 'linux-vm-limits';
     card.append(set);
