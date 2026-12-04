@@ -16,6 +16,10 @@
 #     probe (bubblewrap starts a sandbox there, a memory scope can be set): a machine where
 #     bubblewrap cannot start one (user namespaces refused, as in most containers) or no scope
 #     can be set is refused with why, and nothing is kept but what the setup made there.
+#   A new machine can also be made from a cloud-init snippet (cloud_init: the same script, run
+#   on first boot) and then added by its address (add(..., prepared=True)). A measurement runs
+#   there too, in the same sandbox (harness.compute.ssh_remote). A paused step is held where it
+#   is, not snapshotted (SNAPSHOT_NOTE says why).
 #   Container-style rentals (RunPod pods, Vast.ai, Modal and the like) are not supported: they
 #   give a Docker container, with no systemd and usually no user namespaces, and Haskap never
 #   loosens the sandbox to run a step without one.
@@ -154,6 +158,53 @@ class SSHTransport:
                                 preexec_fn=no_core.off)  # noqa: PLW1509 - see no_core
 
 
+# Where a new machine's snippet puts the script (cloud-init's write_files, root's alone).
+SCRIPT_THERE = "/usr/local/lib/haskap/prepare_ssh.sh"
+
+
+# Returns: The cloud-init user-data for a new machine reached by SSH alone, made as the setup
+#   the playbook does: the same prepare_ssh.sh, written to SCRIPT_THERE (0700, root) and run as
+#   root on first boot with STEPS_USER and the person's public ``keys`` (what the script keeps
+#   in KEYS_DIR, root's, never in the user's home). The keys are public; the snippet holds no
+#   secret and no join code (the machine is added by its address once it is up, its host keys
+#   pinned from the person's own login: add(..., prepared=True)), so it can be used again.
+#   Nothing else is changed there.
+# Errors: MachineError when no key is given (the person would have no way in).
+def cloud_init(label: str, keys: list[str]) -> str:
+    import yaml
+
+    from harness.paths import harness_root
+
+    if not keys:
+        raise MachineError("Your SSH agent holds no key, so the new machine would let no one in. "
+                           "Add your key to it (ssh-add), then make the snippet again.")
+    script = (harness_root() / SCRIPT).read_bytes()
+    keys_b64 = base64.b64encode("".join(f"{k}\n" for k in keys).encode()).decode()
+    doc = {
+        "write_files": [{"path": SCRIPT_THERE, "permissions": "0700", "owner": "root:root",
+                         "encoding": "b64",
+                         "content": base64.b64encode(script).decode("ascii")}],
+        "runcmd": [["/bin/sh", SCRIPT_THERE, STEPS_USER, keys_b64]],
+    }
+    head = ("#cloud-config\n"
+            f"# Made by Haskap for a new machine{' (' + label + ')' if label else ''}, "
+            "without Incus.\n"
+            "# Paste it into your cloud's user-data field when you create the machine (Debian or\n"
+            "# Ubuntu, booted by systemd: a VM or a bare-metal machine, not a container). On its\n"
+            "# first boot it installs bubblewrap and what a step's sandbox needs, makes the\n"
+            f"# unprivileged user {STEPS_USER}, and lets your SSH keys log in as it. Nothing\n"
+            "# else is changed. It holds only your public keys.\n")
+    return head + yaml.safe_dump(doc, sort_keys=False, width=100000)
+
+
+# Starts adding a machine the person is about to create.
+# Returns: {"user-data": the snippet, "user": STEPS_USER}.
+# Errors: MachineError when their SSH agent holds no key.
+def start_new(label: str = "", *, keys: list[str] | None = None) -> dict:
+    keys = setup.agent_keys() if keys is None else keys
+    return {"user-data": cloud_init((label or "").strip()[:60], keys), "user": STEPS_USER}
+
+
 # Returns: The playbook's variables for STEPS_USER and the person's public ``keys``.
 def playbook_vars(keys: list[str]) -> dict:
     from harness.paths import harness_root
@@ -196,7 +247,9 @@ def read(m: dict, *, ssh_run=tunnel.run, prober=None) -> tuple[str, str, dict]:
     why = problem(look, probe)
     if why:
         return "unreachable", why, facts
-    return "ready", "Ready. Steps run here in Haskap's bubblewrap sandbox, without Incus.", facts
+    return "ready", ("Ready. Steps and measurements run here in Haskap's bubblewrap sandbox, "
+                     "without Incus. A paused step is held where it is, not snapshotted (there is no "
+                     "instance to snapshot)."), facts
 
 
 def _drop_keys(host: str, port: int) -> None:
@@ -211,27 +264,37 @@ def _drop_keys(host: str, port: int) -> None:
 # it.
 # Returns: The machine's record.
 # Errors: MachineError with the reason in plain words (the pinned keys are removed again then).
+#
+# ``prepared``: a machine made from cloud_init's snippet, already set up by its first boot: no
+# ``owner`` and no sudo (give ""), nothing is installed from here; its host keys are pinned the
+# same way and it is probed as STEPS_USER.
 def add(label: str, owner: str, host: str, port: int = 22, *, ask_sudo: bool = False,
         theirs=None, keys: list[str] | None = None, playbook=run_setup, ssh_run=tunnel.run,
-        prober=None) -> dict:
-    owner, host, port = registry.check_address(owner, host, port)
+        prober=None, prepared: bool = False) -> dict:
+    owner, host, port = registry.check_address(STEPS_USER if prepared else owner, host, port)
     admin = {"ssh": {"user": owner, "host": host, "port": port}}
     tunnel.pin(host, port, tunnel.their_keys(host, port, theirs))
     try:
-        why = container_refusal(read_look(ssh_run(admin, LOOK).stdout))
-        if why:
-            raise MachineError(why)
-        keys = setup.agent_keys() if keys is None else keys
-        if not keys:
-            raise MachineError("Your SSH agent holds no key, so Haskap's user on that machine "
-                               "would let no one in. Add your key to it (ssh-add), then add "
-                               "the machine again.")
-        playbook(admin, keys, ask_sudo=ask_sudo)
+        if prepared:
+            owner = ""
+        else:
+            why = container_refusal(read_look(ssh_run(admin, LOOK).stdout))
+            if why:
+                raise MachineError(why)
+            keys = setup.agent_keys() if keys is None else keys
+            if not keys:
+                raise MachineError("Your SSH agent holds no key, so Haskap's user on that "
+                                   "machine would let no one in. Add your key to it "
+                                   "(ssh-add), then add the machine again.")
+            playbook(admin, keys, ask_sudo=ask_sudo)
         record = {"id": "m-" + uuid.uuid4().hex[:10], "kind": KIND,
                   "label": (label or host).strip()[:60],
                   "ssh": {"user": STEPS_USER, "host": host, "port": port}, "owner": owner}
         state, detail, facts = read(record, ssh_run=ssh_run, prober=prober)
         if state != "ready":
+            if prepared:
+                detail += (" (A new machine takes a few minutes to finish its first boot: "
+                           "try again soon.)")
             raise MachineError(detail)
         return registry.add({**record, "state": state, "detail": detail, "facts": facts,
                              "checked": time.time()})
@@ -263,8 +326,37 @@ def remove(m: dict) -> str:
             f"{STEPS_USER}, then sudo rm {KEYS_DIR}/{STEPS_USER} {SSHD_DROP_IN}.")
 
 
+# What a paused step there is given instead of the instance snapshot Incus keeps. Incus
+# snapshots an instance's disk, and a machine reached by SSH alone has no instance: a step's
+# sandbox there keeps nothing between runs but the places the run is given, and those come back
+# to this PC whenever it ends (stopped included), which is what a resume starts from. A snapshot
+# of the step's processes would need CRIU (checkpoint/restore), which needs broad privileges
+# (CAP_SYS_ADMIN, ptrace and /proc writes) that the sandbox never gives, so Haskap does not
+# run it there; copying the step's places is not a process snapshot and is not offered as one.
+SNAPSHOT_NOTE = ("This machine has no Incus instance to snapshot, so a paused step is held "
+                 "where it is (its processes stopped) and not snapshotted. What it wrote comes "
+                 "back to this PC when it ends, stopped included; its processes' memory is not "
+                 "saved (that would need CRIU, which Haskap does not run in the sandbox).")
+
+
 # Runs ``launch`` on machine ``m`` in its bubblewrap sandbox there (harness.entries.remote.run:
 # the same jail, the same way out, the same checks; its limits a systemd user scope there).
-# ``transport`` stands in for SSH in tests.
-def run(m: dict, launch, send, ops, on_start=None, *, transport=None) -> None:
-    remote.run(remote.Machine(transport or SSHTransport(m)), launch, send, ops, on_start)
+# ``transport`` stands in for SSH in tests. A ``resumable`` step that was paused has SNAPSHOT_NOTE
+# as the "snapshot" of its "exited" event, so its outcome says why no snapshot was kept.
+def run(m: dict, launch, send, ops, on_start=None, *, transport=None,
+        resumable: bool = False) -> None:
+    paused: list[str] = []
+
+    def controls():
+        for op in ops:
+            if op == "pause":
+                paused.append(op)
+            yield op
+
+    def tell(event: dict) -> None:
+        if resumable and paused and event.get("event") == "exited":
+            event = {**event, "snapshot": SNAPSHOT_NOTE}
+        send(event)
+
+    remote.run(remote.Machine(transport or SSHTransport(m)), launch, tell, controls(),
+               on_start)

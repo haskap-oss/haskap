@@ -11,9 +11,11 @@
 # certificate is what that machine trusts, only for the "haskap" project), the local port its
 # tunnel listens on, and the facts last read from it (CPUs, memory, GPU). A machine reached by
 # SSH alone (kind "ssh", harness.machines.ssh_machine) has no Incus remote or tunnel port: its
-# SSH user is Haskap's unprivileged user there, and "owner" the person's own. A join code is kept
-# only as its sha256; the code itself is shown once (in the cloud-init snippet or given to the
-# playbook) and is spent when the machine joins.
+# SSH user is Haskap's unprivileged user there, and "owner" the person's own. This PC's Linux VM
+# (harness.machines.kvm_vm) is one of those with "vm": "kvm": on this PC's loopback, logged in
+# to by its own key (kept by kvm_vm in Haskap's settings folder, not in its record). A join
+# code is kept only as its sha256; the code itself is shown once (in the cloud-init snippet or
+# given to the playbook) and is spent when the machine joins.
 
 from __future__ import annotations
 

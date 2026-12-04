@@ -68,13 +68,15 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       tests writing optional data into the person's store once its entry is installed:
       1ac5c70e), and one comment of this branch's own naming Claude's OAuth address (3e8dea82).
 
-- [ ] **rea's isomorphic-git** (S): rea's own direct dependency (adapters/rea_adapter
-      package.json and package-lock.json) has a high-severity advisory: arbitrary file write
-      via a symlink when cloning a crafted repository, fixed in 1.38.8 (Dependabot, 2026-12-02).
-      Under Haskap the write can land only in rea's jail's writable places (its workspace and
-      scratch), not elsewhere on the computer, but it can still damage the workspace. Move the
-      pin to 1.38.8 or later as rea's upstream takes it (check its own lockfile first), reinstall
-      and run rea's tests.
+- [x] **rea's isomorphic-git** (S): done 2026-12-04. rea's own direct dependency
+      (adapters/rea_adapter package.json and package-lock.json) had a high-severity advisory:
+      arbitrary file write via a symlink when cloning a crafted repository, fixed in 1.38.8.
+      Upstream's newest release (rea-agents 7.0.0, isomorphic-git 1.44.19) is a major bump of
+      the whole project, so the pin stays at 6.9.0 and the adapter's lockfile (which overrides
+      the source's at install) takes the smallest fixed version: isomorphic-git 1.38.7 ->
+      1.38.8, its dependency list unchanged (only its version, resolved URL and integrity
+      differ). Edited by hand rather than regenerated, as the pinned npm 10.9.9 would also
+      have dropped the lock's `libc` fields. rea reinstalled and its tests run.
 - [ ] **Dependabot alerts in pinned lockfiles** (M), low priority: 122 open on 2026-12-02 (48
       high), nearly all transitive npm packages in catalog entries' adapters' package-lock.json
       files (AI-Scientist-v3's inspector 15, Scientific Skills' node packages 13, pi 10, Motion
@@ -86,10 +88,12 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       Pinning keeps installs identical, not safe: move each pin deliberately, faithful to
       upstream (where a lockfile mirrors upstream's own, upstream's bump first), reinstall and
       test each entry it touches.
-- [ ] **GitHub Actions pinned by tag** (S), low priority: the workflows in .github/workflows
-      name actions by major tag (actions/checkout@v4 and @v5, setup-node, setup-python,
-      upload-artifact), which can be moved; pin each by its full commit SHA (the tag in a
-      comment) so CI is pinned as installs are. CI only; nothing a person installs.
+- [x] **GitHub Actions pinned by tag** (S), low priority: done 2026-12-04. Every `uses:` in
+      .github/workflows/*.yml is now the full commit SHA of the current release of the major the
+      file used, with the tag in a trailing comment (checkout v4.4.0 and v5.1.0, setup-node
+      v4.4.0 and v5.0.0, setup-python v5.6.0 and v6.3.0, upload-artifact v4.6.2 and v5.0.0,
+      astral-sh/setup-uv v6.8.0), resolved from each repository's tags (the peeled commit for
+      annotated ones). CI only; no test reads these files.
 - [ ] **Haskap's mirror is not set up** (S), the owner's decision: installs fall back to a mirror
       of the pinned files only when one is set (`config/mirror.yaml` or `HASKAP_MIRROR`), and
       none is. On 2026-12-02 Scientific Skills could not be installed because paperclip's
@@ -221,15 +225,42 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       planted key, the same finding gitleaks gives run by hand here. After the nftables fix
       (74f7954a), DuckDB's UI there as a live preview too: its page served here through the
       preview bridge, the step stopped at its time limit, nothing left on the machine.
-- [ ] **What a machine without Incus does not give** (M): a step's measurement (it runs in an
-      Incus instance) and a paused step's snapshot are not given on a machine reached by SSH
-      alone, and a new machine's cloud-init snippet is for Incus machines only.
-- [ ] **A scanner step that scans an empty folder** (S), found doing the above: in a hand-written
-      workflow, an entry node whose entry point makes no code change (gitleaks `scan`) gets
-      `workspace: "auto"` -> its own empty folder, so it scans nothing and reports no findings
-      as a pass. Haskap's planner writes `shared` for such a step, so composed workflows are not
-      affected. Refuse (or say) at load time when a scanner's entry point would scan an empty
-      folder: no `inputs`, no `check`, no Library items, workspace not `shared`.
+- [x] **What a machine without Incus does not give** (M): done 2026-12-04 for what can be done
+      faithfully; one part stays not given, by decision.
+      - The cloud-init snippet (`harness machines new --without-incus`, Machines page "New VM or
+        server, without Incus"): it writes the same `prepare_ssh.sh` the playbook runs (0700,
+        root's) and runs it on first boot with `haskap-steps` and your public keys, which the
+        script keeps root-owned under `/etc/ssh/haskap`. No join code and no expiry (it holds
+        only public keys); the machine is added by its address once it is up
+        (`harness machines add haskap-steps@ADDRESS --without-incus --prepared`), its host keys
+        pinned from your own login, nothing installed from here.
+      - A step's measurement (`harness/compute/ssh_remote.py`): it runs as a launch through the
+        same code as a step (`harness.entries.remote`): the step user's bubblewrap jail, no
+        network (`--unshare-net`), only its workspace, outputs and logs writable, held to the
+        measurement's memory by a systemd user scope (MemoryMax, no swap) and to its CPU and
+        wall seconds by the same `ulimit -t` and `timeout -k 5` as in an instance (exit 152 and
+        124 mean the same). The scope's cgroup gives the peak memory and an OOM kill, saved as
+        `memory` in the result. A machine without a working sandbox or scope is refused with why;
+        nothing runs outside it. Differences, said: stdout and stderr are files of the run's
+        logs (read up to 4 MiB), the workspace is shipped and dropped after.
+      - Not given, by decision: a paused step's snapshot. Incus snapshots an instance's disk and
+        there is no instance; a sandbox there keeps nothing between runs but its places, which
+        come back to this PC whenever it ends, stopped included, so no state is lost for a
+        resume. A snapshot of the processes would be CRIU, which needs CAP_SYS_ADMIN, ptrace and
+        /proc writes that the sandbox never gives, and copying the places is not a process
+        snapshot. The paused step's outcome says so (`snapshot` in its "exited" event) and the
+        machine's detail says it.
+      - Not run yet on a real machine: the measurement's scope readings (the tests run the real
+        jail and the real agent here with the scope's limit stood in for, and the readings
+        through fakes) and a first boot from the snippet.
+- [x] **A scanner step that scans an empty folder** (S): done 2026-12-04. A host workflow is
+      now refused at load (`harness.host.workflow.parse`) when an entry node runs a scanner's
+      entry point (working-copy mode ro, scan-findings output or a declared check, no files
+      output) with workspace not `shared` and no inputs, check or Library items; the sentence
+      names the node and says to set workspace `shared` or give it inputs or Library items.
+      Planner-written workflows always have inputs, so they load as before (test:
+      tests/host/test_empty_scan_folder.py; two gitleaks nodes in test_host_modifiers.py now
+      say `shared`).
 - [x] **A real Incus server** (M): done 2026-12-02 inside a Debian 13 VM under KVM on this
       computer (the owner chose a VM over installing Incus here; Haskap's pinned Incus client
       installed here with their OK). Five bugs found on the way and fixed, each with a test:
@@ -271,8 +302,22 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
 - [ ] **A hosted Copilot CLI session's home and plugins on a machine** (S): its hooks,
       repository settings and plugins are named, not given, on a machine. Needs the session
       service to write a folder the step's container sees read-only, inside the machine.
-- [ ] **A local VM on a Linux PC** (M): the Mac has its own Linux VM; a Linux PC has none. The
-      real-VM tests already boot a pinned Debian 13 under KVM; make that a machine kind.
+- [ ] **A local VM on a Linux PC** (M): code done offline 2026-12-04
+      (`harness/machines/kvm_vm.py`, docs/machines.md "This PC's Linux VM"): on a Linux PC with
+      a /dev/kvm the user can open (refused plainly otherwise, never sudo), the distribution's
+      QEMU (>= 6.2, seccomp sandbox on, no default devices) boots the pinned Debian 13 amd64
+      qcow2 (`linux_vm_image:`, the real-VM tests' image, size, sha256 and sha512 checked before
+      each start) on a per-VM overlay; cloud-init seed (0600, deleted after the first boot)
+      gives one unprivileged user whose only key is Haskap's own (root's, /etc/ssh/haskap) and
+      the host key made here, pinned under an alias before the first boot; SSH on a loopback
+      port forwarded by QEMU, the guest's network restricted after its first boot. Once set up
+      it is a machine reached by SSH alone (kind "ssh", "vm": "kvm"), started for a step placed
+      on it or a check and stopped when idle or on quit; memory and cores scaled to the PC,
+      settable; `harness machines vm ...` on Linux and the Machines page's card (same card as
+      the Mac's). Unit tests: tests/machines/test_kvm_vm.py (34). Left: a real boot
+      (`HASKAP_REAL_VM=1 tests/machines/test_real_kvm_vm.py`) on a PC with KVM: the cloud
+      container has no /dev/kvm (no vmx/svm) and its proxy refuses cloud.debian.org, so it was
+      not run. Not done: Incus inside the VM (steps use its bubblewrap sandbox), an arm64 pin.
 
 - [x] **The real-VM tests** (`HASKAP_REAL_VM=1 tests/machines/test_real_vm.py`), run 2026-12-02:
       10 passed, 2 skipped (the pinned Podman/Docker CLI and Gas City/OpenCode were not

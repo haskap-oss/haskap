@@ -39,12 +39,12 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # setup-python's Python only runs the step below: its macOS 3.12 stops at 3.12.10 (python.org
       # makes no Mac installer of a security-only release), whose tarfile data filter has the
       # bypasses (CVE-2025-4517, CVE-2025-4138, CVE-2025-4330) Haskap refuses to unpack with
       # (harness/entries/install.py _tar_filter).
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: '3.12'
       # The tests run on the Mac app's own Python instead: python-build-standalone's CPython

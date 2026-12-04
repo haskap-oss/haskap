@@ -55,8 +55,9 @@ def on_machine(name: str, limits: Limits, *, call=None):
         t = placement.target(name)
         if t.ssh_only:
             raise registry.MachineError(
-                "A measurement runs in an Incus instance of its own, and that machine is reached "
-                "by SSH alone, without Incus; run it on this PC or on a machine with Incus.")
+                "A measurement here runs in an Incus instance of its own, and that machine is "
+                "reached by SSH alone, without Incus (harness.compute.ssh_remote runs it in "
+                "that machine's bubblewrap sandbox instead).")
         api = placement.open_api(t)
     except registry.MachineError as exc:
         raise RemoteExecutionError(str(exc)) from None
