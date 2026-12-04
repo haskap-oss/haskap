@@ -251,12 +251,14 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       - Not run yet on a real machine: the measurement's scope readings (the tests run the real
         jail and the real agent here with the scope's limit stood in for, and the readings
         through fakes) and a first boot from the snippet.
-- [ ] **A scanner step that scans an empty folder** (S), found doing the above: in a hand-written
-      workflow, an entry node whose entry point makes no code change (gitleaks `scan`) gets
-      `workspace: "auto"` -> its own empty folder, so it scans nothing and reports no findings
-      as a pass. Haskap's planner writes `shared` for such a step, so composed workflows are not
-      affected. Refuse (or say) at load time when a scanner's entry point would scan an empty
-      folder: no `inputs`, no `check`, no Library items, workspace not `shared`.
+- [x] **A scanner step that scans an empty folder** (S): done 2026-12-04. A host workflow is
+      now refused at load (`harness.host.workflow.parse`) when an entry node runs a scanner's
+      entry point (working-copy mode ro, scan-findings output or a declared check, no files
+      output) with workspace not `shared` and no inputs, check or Library items; the sentence
+      names the node and says to set workspace `shared` or give it inputs or Library items.
+      Planner-written workflows always have inputs, so they load as before (test:
+      tests/host/test_empty_scan_folder.py; two gitleaks nodes in test_host_modifiers.py now
+      say `shared`).
 - [x] **A real Incus server** (M): done 2026-12-02 inside a Debian 13 VM under KVM on this
       computer (the owner chose a VM over installing Incus here; Haskap's pinned Incus client
       installed here with their OK). Five bugs found on the way and fixed, each with a test:
