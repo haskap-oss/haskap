@@ -152,7 +152,10 @@ def test_a_link_stops_working_after_its_time():
     text = invite.link_text(inviter=A, relay="", addrs=[], secret=b"s" * 16, expires=100,
                             name="x")
     with pytest.raises(store.CrewsError, match="stopped working"):
-        invite.read_link(text, now=100)
+        invite.read_link(text, now=100 + invite.CLOCK_SLACK)
+    # Within the slack (the two computers' clocks may differ), it goes to the inviter, whose
+    # own time decides.
+    assert invite.read_link(text, now=100).id == A
 
 
 def test_the_emoji_differ_for_anyone_else_and_agree_for_the_two():
@@ -254,12 +257,14 @@ def test_frames_round_trip_and_bad_ones_are_refused():
 
 def test_body_announcements_are_checked():
     assert wire.body_of({"t": "x"}) == (0, "")
-    assert wire.body_of({"t": "x", "body": 3, "sha256": "0" * 64}) == (3, "0" * 64)
+    assert wire.body_of({"t": "step.offer", "body": 3, "sha256": "0" * 64}) == (3, "0" * 64)
     for bad in ({"body": -1, "sha256": "0" * 64}, {"body": True, "sha256": "0" * 64},
                 {"body": wire.MAX_BODY + 1, "sha256": "0" * 64}, {"body": 3},
                 {"body": 3, "sha256": "zz"}):
         with pytest.raises(wire.BadMessage):
-            wire.body_of({"t": "x", **bad})
+            wire.body_of({"t": "step.offer", **bad})
+    with pytest.raises(wire.BadMessage, match="no file"):
+        wire.body_of({"t": "x", "body": 3, "sha256": "0" * 64})
 
 
 def test_text_fields_lose_control_characters_and_keep_their_bounds():

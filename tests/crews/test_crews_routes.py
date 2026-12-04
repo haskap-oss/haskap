@@ -258,6 +258,14 @@ def test_adding_a_person_and_mentioning_them_makes_a_crew(auth, sam, monkeypatch
     # A message of Ray's that names Haskap too gets a turn (as before, through the group chat).
     st, out = _post(w, sid, f"/api/agents/c/{cid}/say", {"text": "@Sam and @Haskap: ship it"})
     assert st == 202 and "crew" not in out
+    # Taking Sam out of the crew (its lead's), then ending it (its host's).
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/remove", {"person": "nobody"})
+    assert st == 400
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/remove", {"person": sam.id})
+    assert st == 200 and [m["name"] for m in out["crew"]["members"]] == ["Ray Lee"]
+    until(lambda: sam.crew(crew_id)["state"] == "left")
+    st, out = _post(w, sid, f"/api/crews/c/{crew_id}/end")
+    assert st == 200 and out["crew"]["state"] == "ended"
     # Removing Sam from your people.
     st, out = _post(w, sid, "/api/crews/remove", {"person": sam.id})
     assert st == 200 and out["people"] == []
@@ -307,7 +315,10 @@ def test_a_crew_someone_else_hosts_on_this_haskap(auth, sam):
     assert _get(w, sid, f"/api/crews/c/{crew_id}")[1]["state"] == "left"
     # Unknown crews and paths.
     assert _get(w, sid, "/api/crews/c/crew-0000000000000000")[0] == 404
-    assert _post(w, sid, "/api/crews/c/crew-0000000000000000/bring", {"person": "x"})[0] == 400
+    assert _post(w, sid, "/api/crews/c/crew-0000000000000000/bring", {"person": "x"})[0] == 404
+    # A yes, or a pause, that doesn't say which is not taken as one.
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/vote", {"version": 1})[0] == 400
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/pause", {"scope": "mine"})[0] == 400
     assert _post(w, sid, "/api/crews/nope")[0] == 404
 
 

@@ -37,6 +37,8 @@ from harness.crews import store
 
 # How long a link works.
 LINK_SECONDS = 600
+# How far another computer's clock may differ before its link is refused here unopened.
+CLOCK_SLACK = 3600
 # How long both of you have to check the emoji once the link was opened.
 CHECK_SECONDS = 600
 # Wrong secrets one Crew ID may send in BAD_WINDOW before it is refused.
@@ -131,7 +133,9 @@ def read_link(text, now: float | None = None) -> Link:
     expires = doc.get("x")
     if not isinstance(expires, int) or isinstance(expires, bool):
         raise store.CrewsError("That link is damaged. Ask for a new one.")
-    if (now if now is not None else time.time()) >= expires:
+    # (Its time is the inviter's clock, which may differ from this one: here it is refused only
+    # well past it; the inviter's Haskap keeps its own time exactly.)
+    if (now if now is not None else time.time()) >= expires + CLOCK_SLACK:
         raise store.CrewsError("That link has stopped working (links work for 10 minutes). "
                                "Ask for a new one.")
     relay = doc.get("r") if isinstance(doc.get("r"), str) else ""

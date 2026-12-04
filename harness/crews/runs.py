@@ -22,6 +22,7 @@
 #   step.result  owner -> host: {"crew", "step", "status": completed | failed, "detail",
 #                "model"} + body for completed (harness.crews.copies.pack_result)
 #   step.cancel  host -> owner: {"crew", "step", "why"}
+#   step.check   host -> owner: {"crew", "step"}: answered {"state": the offer's, or "unknown"}
 #   crew.vote    member -> host: {"crew", "version", "yes"}
 #
 # A member's offers are kept in <crews>/offers/<step>/: offer.json ({...the offer, "from",
@@ -55,8 +56,18 @@ _STEP = r"[0-9a-f]{16}"
 _CREW = r"crew-[0-9a-f]{16}"
 # The most of a host's conversation's runs looked at for steps waiting on a teammate.
 RECENT_RUNS = 6
-# How long an offer is sent for (its copy may be large).
+# How long an offer or a result is sent for at least; a larger copy gets longer (at
+# SLOW_BYTES_PER_SECOND, a relay's slow pace).
 OFFER_SECONDS = 300.0
+SLOW_BYTES_PER_SECOND = 100_000
+# How often the host asks the Haskap running a started step whether it still runs it.
+CHECK_SECONDS = 60.0
+# The most of one crew's steps waiting for a decision on a member's Haskap at once; and how
+# long the copies of a finished offer (declined, taken back, failed, sent) are kept, then its
+# record.
+WAITING_MOST = 20
+KEEP_COPIES = 3600.0
+KEEP_RECORD = 7 * 86400.0
 STATUS_WORDS = {"accepted": "accepted", "declined": "declined", "running": "is running",
                 "waiting_you": "waits for its person's decision",
                 "out_of_usage": "ran out of usage on", "resumed": "goes on",
@@ -72,6 +83,15 @@ OPEN = ("asked", "held", "needs_install", "installing", "blocked", "starting", "
 UNDECIDED = ("asked", "held", "needs_install", "installing", "blocked")
 
 
+# Returns: How long sending the file ``path`` may take, in seconds.
+def send_seconds(path: Path) -> float:
+    try:
+        size = Path(path).stat().st_size
+    except OSError:
+        size = 0
+    return max(OFFER_SECONDS, 30.0 + size / SLOW_BYTES_PER_SECOND)
+
+
 class Runs:
     def __init__(self, node):
         self.node = node
@@ -81,7 +101,10 @@ class Runs:
         self._round_mu = threading.Lock()
         node.handlers.update({"step.offer": self._h_offer, "step.status": self._h_status,
                               "step.result": self._h_result, "step.cancel": self._h_cancel,
-                              "crew.vote": self._h_vote})
+                              "step.check": self._h_check, "crew.vote": self._h_vote,
+                              "crew.go_ahead": self._h_go_ahead})
+        # The offers being started now (a "starting" one not here was cut off by a stop).
+        self._starting: set[str] = set()
         node.extensions.append(self)
 
     # ------------------------------------------------------------------ shared
@@ -104,7 +127,13 @@ class Runs:
     def deliver(self) -> None:
         for cid in self.place.crew_ids():
             doc = self.place.crew_doc(cid)
-            if not doc or doc.get("state") != "open":
+            if not doc:
+                continue
+            if doc.get("state") != "open":
+                if doc.get("role") == "member":
+                    for off in self.offers(cid):
+                        with contextlib.suppress(Exception):
+                            self._tidy(off)
                 continue
             try:
                 if doc.get("role") == "host":
@@ -120,9 +149,58 @@ class Runs:
             self._pause_runs(doc, self.place.my_id())
 
     def member_events(self, doc: dict, events: list) -> None:
+        if doc.get("state") == "ended":
+            self.stop_mine(doc["id"], "the crew ended")
+        elif doc.get("state") == "left":
+            self.stop_mine(doc["id"], "you are no longer in the crew")
         if any(isinstance(e, dict) and e.get("k") in ("members", "snapshot") for e in events):
             self._pause_runs(doc, self.place.my_id())
         self.node.kick()
+
+    # On the host: ``pid`` (``name``) left crew ``cid`` or was taken out: each step that was
+    #   theirs goes on as the crew's rule for a step that waited too long says, at once.
+    def member_gone(self, cid: str, pid: str, name: str) -> None:
+        with self._round_mu:
+            doc = self.place.crew_doc(cid)
+            if not doc or doc.get("role") != "host" or doc.get("state") != "open":
+                return
+            for folder, req, sent in self._steps_of(doc):
+                owner = str((sent or {}).get("to") or req.get("owner") or "")
+                if owner == pid:
+                    self.after_wait(doc, folder, req, pid,
+                                    said=f"{name} is no longer in the crew, so "
+                                         f"{_label(req, lower=True)} can't be theirs")
+
+    # On the host: crew ``cid`` ended: each step offered to a teammate is taken back, and runs
+    #   on this Haskap when its entry is installed here, else ends.
+    def crew_ended(self, cid: str) -> None:
+        with self._round_mu:
+            doc = self.place.crew_doc(cid)
+            if not doc or doc.get("role") != "host":
+                return
+            for folder, req, sent in self._steps_of(doc):
+                if self.can_here(req):
+                    self._run_here(doc, folder, req, sent, "the crew ended")
+                    continue
+                if sent:
+                    with contextlib.suppress(transport.Unreachable, store.CrewsError):
+                        self.node.send(str(sent.get("to") or ""),
+                                       {"t": "step.cancel", "crew": cid, "step": req["step"],
+                                        "why": "the crew ended"}, seconds=20)
+                self._fail(folder, req, "the crew ended before it ran, and its entry isn't "
+                                        "installed on the host's Haskap")
+
+    # Returns: [(folder, request, sent)] of every step of crew ``doc``'s runs still waiting on
+    #   a teammate (not taken back).
+    def _steps_of(self, doc: dict) -> list:
+        from harness.host import crew_step
+
+        out = []
+        for run_dir in self._run_folders(doc):
+            for folder, req in crew_step.waiting(run_dir):
+                if req.get("crew") == doc["id"] and not (folder / crew_step.CANCELLED).exists():
+                    out.append((folder, req, _read(folder / "sent.json")))
+        return out
 
     # ================================================================== the host
 
@@ -169,6 +247,14 @@ class Runs:
                     continue
                 if not sent:
                     self._offer(doc, folder, req, str(req.get("owner") or ""))
+                elif crew_mod.member(doc, str(sent.get("to") or "")) is None:
+                    self.after_wait(doc, folder, req, str(sent.get("to") or ""),
+                                    said=f"{sent.get('name') or 'Its owner'} is no longer in "
+                                         f"the crew, so {_label(req, lower=True)} can't be "
+                                         "theirs")
+                    continue
+                else:
+                    self._check_started(doc, folder, req, sent)
                 self._deadline(doc, folder, req)
 
     @staticmethod
@@ -180,11 +266,18 @@ class Runs:
 
     # Offers the step in ``folder`` to ``to`` (a member of crew ``doc``), unless they or
     #   everyone paused, or they cannot be reached now (tried again next round).
-    def _offer(self, doc: dict, folder: Path, req: dict, to: str) -> None:
+    def _offer(self, doc: dict, folder: Path, req: dict, to: str,
+               moved: dict | None = None) -> None:
         name = self.node._name_in(doc, to)
         pause = doc.get("pause") or {}
         if crew_mod.member(doc, to) is None:
-            self._fail(folder, req, f"{name or 'its owner'} is no longer in the crew")
+            if to and to != doc.get("host"):
+                # (Not theirs now: it goes on as the crew's rule says, never to them.)
+                self.after_wait(doc, folder, req, to,
+                                said=f"{to[:8]} is not in the crew, so "
+                                     f"{_label(req, lower=True)} can't be theirs")
+            else:
+                self._fail(folder, req, "its owner is not in the crew")
             return
         wait = _read(folder / "wait.json")
         if not isinstance(wait, dict) or wait.get("owner") != to:
@@ -193,6 +286,9 @@ class Runs:
         if pause.get("all") or to in (pause.get("people") or []):
             _write(folder / "status.json", {"state": "paused", "owner": to, "name": name,
                                            "at": time.time()})
+            return
+        if not self.node._due(to):
+            # (Not reached lately: tried again once its wait is over.)
             return
         msg = {"t": "step.offer", "crew": doc["id"], "step": req["step"],
                "node": str(req.get("node") or ""), "label": str(req.get("label") or "")[:300],
@@ -203,12 +299,14 @@ class Runs:
                "goal": str(req.get("goal") or "")[:500],
                "shared": req.get("shared") is True}
         # (Written before it is sent: their Haskap may answer for it before send returns.)
-        _write(folder / "sent.json", {"to": to, "name": name, "at": time.time()})
+        _write(folder / "sent.json", {"to": to, "name": name, "at": time.time(),
+                                      **(moved or {})})
+        base = folder / crew_step_base()
         try:
-            out = self.node.send(to, msg, folder / crew_step_base(), seconds=OFFER_SECONDS)
+            out = self.node.send(to, msg, base, seconds=send_seconds(base))
         except transport.Unreachable:
             (folder / "sent.json").unlink(missing_ok=True)
-            self.node.unreachable[to] = self.node.clock()
+            self.node._unreached(to)
             return
         except store.CrewsError:
             (folder / "sent.json").unlink(missing_ok=True)
@@ -276,7 +374,8 @@ class Runs:
         elif state == "out_of_usage":
             threading.Thread(target=self._out_of_usage, args=(cid, step, peer, words),
                              daemon=True, name="crews-move").start()
-        elif state in ("accepted", "waiting_you"):
+        elif state in ("accepted", "waiting_you") and state != was:
+            # (Said once: the same word told again adds no line.)
             self._line(doc, f"{name}'s Haskap {STATUS_WORDS[state]} {_label(req, lower=True)}"
                        if state == "waiting_you" else
                        f"{name} accepted {_label(req, lower=True)}.")
@@ -352,18 +451,62 @@ class Runs:
         tried = [*((sent or {}).get("tried") or []), *([peer] if peer else [])]
         (folder / "sent.json").unlink(missing_ok=True)
         (folder / "status.json").unlink(missing_ok=True)
-        self._offer(doc, folder, req, to)
-        got = _read(folder / "sent.json")
-        if got:
-            _write(folder / "sent.json", {**got, "tried": tried,
-                                          **({"moved_from": peer} if peer else {})})
+        (folder / "check.json").unlink(missing_ok=True)
+        # (Who had it is written with the offer: never a moment without it.)
+        self._offer(doc, folder, req, to,
+                    moved={"tried": tried, **({"moved_from": peer} if peer else {})})
 
     # ---- the wait for a step's owner
+
+    # A step its owner started (``sent``): every CHECK_SECONDS the host asks their Haskap
+    #   whether it still runs it. One that no longer has it, or that could not be reached for
+    #   as long as the crew's rule lets a step wait, goes on as the rule says (after_wait).
+    def _check_started(self, doc: dict, folder: Path, req: dict, sent: dict) -> None:
+        status = _read(folder / "status.json") or {}
+        if status.get("state") not in STARTED or (doc.get("pause") or {}).get("all"):
+            return
+        owner = str(sent.get("to") or "")
+        check = _read(folder / "check.json")
+        check = check if isinstance(check, dict) else {}
+        now = self.node.clock()
+        if now - float(check.get("at") or 0) < CHECK_SECONDS:
+            return
+        name = self.node._name_in(doc, owner)
+        label = _label(req, lower=True)
+        rules = doc.get("rules") or {}
+        out = None
+        if self.node._due(owner):
+            try:
+                out = self.node.send(owner, {"t": "step.check", "crew": doc["id"],
+                                             "step": req["step"]}, seconds=20)
+            except transport.Unreachable:
+                self.node._unreached(owner)
+            except store.CrewsError:
+                out = {}
+        if out is None:
+            since = float(check.get("down_since") or now)
+            _write(folder / "check.json", {"at": now, "down_since": since})
+            if now - since >= crew_rules.wait_seconds(rules):
+                waited = crew_rules.words("wait_start", rules.get("wait_start", "1h"))
+                self.after_wait(doc, folder, req, owner,
+                                said=f"{name}'s Haskap could not be reached for {waited} "
+                                     f"while it ran {label}")
+            return
+        _write(folder / "check.json", {"at": now})
+        # (A Haskap that does not know step.check answers with a refusal: it is up.)
+        if out.get("ok") is not False and out.get("state") in ("unknown", "cancelled"):
+            self.after_wait(doc, folder, req, owner,
+                            said=f"{name}'s Haskap no longer has {label}")
 
     # When the step in ``folder`` has waited for its owner to start it longer than the crew's
     #   rule allows, it goes on as the rule says (after_wait).
     def _deadline(self, doc: dict, folder: Path, req: dict) -> None:
         wait = _read(folder / "wait.json")
+        if not isinstance(wait, dict) and (folder / "wait.json").exists():
+            # (Damaged: its wait starts again now, rather than never ending.)
+            owner = str((_read(folder / "sent.json") or {}).get("to") or req.get("owner") or "")
+            _write(folder / "wait.json", {"owner": owner, "since": self.node.clock()})
+            return
         if not isinstance(wait, dict) or (doc.get("pause") or {}).get("all"):
             return
         if (_read(folder / "status.json") or {}).get("state") in STARTED:
@@ -377,7 +520,7 @@ class Runs:
     #   crew's rule (or ``rule``), on this Haskap, moved to someone whose Haskap can run it, or
     #   ended; when the one chosen cannot be done, the next.
     def after_wait(self, doc: dict, folder: Path, req: dict, owner: str,
-                   rule: str = "") -> None:
+                   rule: str = "", said: str = "") -> None:
         rules = doc.get("rules") or {}
         rule = rule or rules.get("after_wait", "here")
         order = {"here": ("here", "move", "end"), "move": ("move", "here", "end")}.get(
@@ -386,7 +529,7 @@ class Runs:
         waited = crew_rules.words("wait_start", rules.get("wait_start", "1h"))
         label = _label(req, lower=True)
         sent = _read(folder / "sent.json")
-        said = f"{name}'s Haskap did not start {label} within {waited}"
+        said = said or f"{name}'s Haskap did not start {label} within {waited}"
         for what in order:
             if what == "here" and self.can_here(req):
                 self._run_here(doc, folder, req, sent, f"{said} (this crew's rule)")
@@ -538,6 +681,12 @@ class Runs:
                 _put_result(folder, {**meta, "status": "failed",
                                      "detail": f"what came back could not be used: {exc}"},
                             None)
+            except OSError:
+                # This Haskap could not keep it now (its disk): their Haskap sends it again
+                # later and keeps its copy meanwhile.
+                _log.exception("crews: keeping the result of step %s", step)
+                return {"t": "ok", "ok": False, "retry": True,
+                        "error": "the host's Haskap could not keep it just now"}
         self._line(doc, f"{name}'s Haskap finished {_label(req, lower=True)}." if
                    status == "completed" else
                    f"{_label(req)} did not finish on {name}'s Haskap: {detail[:300]}")
@@ -597,6 +746,46 @@ class Runs:
         cid = wire.token(msg, "crew", _CREW)
         version = wire.whole(msg, "version", 1, 10**6)
         self.host_vote(cid, peer, version, msg.get("yes") is True)
+        return {"t": "ok", "ok": True}
+
+    # The host or the lead chose not to wait for the yes still missing for version ``version``
+    #   of crew ``cid``'s plan (someone away or gone): it starts with the yes it has.
+    def go_ahead(self, cid: str, version: int) -> dict:
+        doc = self.node._crew(cid)
+        me = self.place.my_id()
+        if me not in (doc.get("host"), doc.get("lead")):
+            raise store.CrewsError("Only the crew's host or lead chooses not to wait.")
+        if doc.get("role") == "host":
+            self.host_go_ahead(cid, me, version)
+        else:
+            self.node.ask(doc["host"], {"t": "crew.go_ahead", "crew": cid, "version": version})
+        return self.node.crew_view(cid)
+
+    def host_go_ahead(self, cid: str, by: str, version: int) -> None:
+        with self.node.mu:
+            doc = self._hosted(cid)
+            if by not in (doc.get("host"), doc.get("lead")):
+                raise PermissionError("only the crew's host or lead chooses not to wait")
+            votes = doc.get("votes") or dict(crew_mod.NO_VOTES)
+            if votes.get("version") != version or not version:
+                raise store.CrewsError("That version of the plan is no longer the one waiting.")
+            yes = set(votes.get("yes") or [])
+            missing = [p for p in votes.get("needed") or [] if p not in yes and p != doc["host"]]
+            if not missing:
+                return
+            votes["needed"] = [p for p in votes.get("needed") or [] if p not in missing]
+            doc["votes"] = votes
+            self.node._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
+            self.place.write_crew(doc)
+        names = [self.node._name_in(doc, p) for p in missing]
+        who = ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
+        self._line(doc, f"{self.node._name_in(doc, by)} chose not to wait for {who}'s yes to "
+                        f"plan version {version}.")
+
+    def _h_go_ahead(self, peer, how, msg, body):
+        cid = wire.token(msg, "crew", _CREW)
+        version = wire.whole(msg, "version", 1, 10**6)
+        self.host_go_ahead(cid, peer, version)
         return {"t": "ok", "ok": True}
 
     # Says yes (or takes it back) to the plan's version ``version`` in crew ``cid`` from this
@@ -717,6 +906,9 @@ class Runs:
             have = self._read_offer(step)
             if have is not None and have.get("state") not in ("cancelled",):
                 return {"t": "ok", "ok": True, "repeated": True}
+            if sum(o.get("state") in UNDECIDED for o in self.offers(cid)) >= WAITING_MOST:
+                raise ValueError(f"{WAITING_MOST} of this crew's steps already wait for a "
+                                 "decision on this Haskap")
             d = self._offer_dir(step)
             shutil.rmtree(d, ignore_errors=True)
             d.mkdir(parents=True, exist_ok=True)
@@ -848,6 +1040,15 @@ class Runs:
                                        "Install what it needs first.")
             off["state"] = "starting"
             self._save_offer(off)
+            self._starting.add(step)
+        try:
+            return self._accept(off, auto)
+        finally:
+            with self.mu:
+                self._starting.discard(step)
+
+    def _accept(self, off: dict, auto: bool) -> dict:
+        step = off["step"]
         doc = self.place.crew_doc(off["crew"]) or {}
         try:
             run_id = self._start(off, doc)
@@ -866,8 +1067,27 @@ class Runs:
             self._save_offer(off)
             self._tell(off, "result", status="failed", detail=str(exc))
             raise
-        off.update(state="running", run_id=run_id, auto=auto)
-        self._save_offer(off)
+        except Exception as exc:  # noqa: BLE001 - a disk error, say: never stuck "starting"
+            _log.exception("crews: starting step %s", step)
+            why = f"It could not start on this Haskap: {exc}"[:500]
+            off.update(state="failed", why=why)
+            self._save_offer(off)
+            self._tell(off, "result", status="failed", detail=why)
+            raise store.CrewsError(why) from None
+        with self.mu:
+            fresh = self._read_offer(step) or off
+            if fresh.get("state") == "cancelled":
+                # Taken back while it started: its run stops at once.
+                fresh["run_id"] = run_id
+                self._save_offer(fresh)
+                cancelled = True
+            else:
+                cancelled = False
+                off.update(state="running", run_id=run_id, auto=auto)
+                self._save_offer(off)
+        if cancelled:
+            self._stop_run(run_id)
+            return fresh
         self._tell(off, "status", state="accepted",
                    words="started by their Crew work mode" if auto else "")
         return off
@@ -884,6 +1104,8 @@ class Runs:
             self._save_offer(off)
         self._tell(off, "status", state="declined", words=off["why"])
         shutil.rmtree(self._offer_dir(step) / "work", ignore_errors=True)
+        with contextlib.suppress(OSError):
+            (self._offer_dir(step) / "base.tar").unlink()
         return off
 
     # Tells the crew's host about offer ``off`` (a step.status or a step.result without a
@@ -893,7 +1115,7 @@ class Runs:
         try:
             out = self.node.send(off["from"], msg, seconds=30)
         except (transport.Unreachable, store.CrewsError):
-            self.node.unreachable[off["from"]] = self.node.clock()
+            self.node._unreached(off["from"])
             return False
         return out.get("ok") is not False
 
@@ -979,6 +1201,41 @@ class Runs:
             raise store.CrewsError(str(out.get("error") or "The step could not start."))
         return str(out.get("run_id") or run_id)
 
+    # Stops this Haskap's run ``run_id`` (a step's), when it runs.
+    def _stop_run(self, run_id: str) -> None:
+        if not run_id or self.node.state is None:
+            return
+        from harness.ui import host_runs
+
+        with contextlib.suppress(Exception):
+            host_runs.stop(self.node.state, run_id)
+
+    # This Haskap's steps of crew ``cid`` that are still its to do stop (``why``): it left the
+    #   crew, was taken out, or the crew ended. The host is not told: it knows.
+    def stop_mine(self, cid: str, why: str) -> None:
+        for off in self.offers(cid):
+            with self.mu:
+                fresh = self._read_offer(off["step"])
+                if not fresh or fresh.get("state") not in OPEN:
+                    continue
+                was = fresh.get("state")
+                fresh.update(state="cancelled", why=why)
+                self._save_offer(fresh)
+            if was in ("running", "sending"):
+                self._stop_run(str(fresh.get("run_id") or ""))
+
+    # The host asks whether this Haskap still has its step: {"state": the offer's state, or
+    #   "unknown"}.
+    def _h_check(self, peer, how, msg, body):
+        cid = wire.token(msg, "crew", _CREW)
+        step = wire.token(msg, "step", _STEP)
+        doc = self.node._crew(cid)
+        if doc.get("role") != "member" or doc.get("host") != peer:
+            raise PermissionError("only the crew's host asks about its steps")
+        off = self._read_offer(step)
+        state = off.get("state") if off and off.get("crew") == cid else "unknown"
+        return {"t": "ok", "ok": True, "state": str(state or "unknown")}
+
     def _h_cancel(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", _CREW)
         step = wire.token(msg, "step", _STEP)
@@ -993,12 +1250,35 @@ class Runs:
             was = off.get("state")
             off.update(state="cancelled", why=why)
             self._save_offer(off)
-        if was == "running" and off.get("run_id") and self.node.state is not None:
+        if was in ("running", "sending") and off.get("run_id"):
+            self._stop_run(off["run_id"])
+        return {"t": "ok", "ok": True}
+
+    # The copies of each finished offer (declined, taken back, failed, sent) are removed after
+    #   KEEP_COPIES, and its record after KEEP_RECORD.
+    def _tidy(self, off: dict) -> None:
+        if off.get("state") not in ("declined", "cancelled", "failed", "sent"):
+            return
+        d = self._offer_dir(off["step"])
+        try:
+            age = time.time() - (d / "offer.json").stat().st_mtime
+        except OSError:
+            return
+        if off.get("state") in ("cancelled", "failed") and off.get("run_id") and \
+                self.node.state is not None:
             from harness.ui import host_runs
 
             with contextlib.suppress(Exception):
-                host_runs.stop(self.node.state, off["run_id"])
-        return {"t": "ok", "ok": True}
+                if host_runs.working(off["run_id"]):
+                    return                      # (its run is still stopping: its copy in use)
+        if age > KEEP_RECORD:
+            with self.mu:
+                shutil.rmtree(d, ignore_errors=True)
+        elif age > KEEP_COPIES:
+            for name in ("base.tar", "result.tar"):
+                with contextlib.suppress(OSError):
+                    (d / name).unlink()
+            shutil.rmtree(d / "work", ignore_errors=True)
 
     # Follows this Haskap's runs of crew ``doc``'s steps: says to the host when one waits for
     #   you or ran out of usage, and sends back what each made once it ends.
@@ -1006,6 +1286,17 @@ class Runs:
         state = self.node.state
         for off in self.offers(doc["id"]):
             st = off.get("state")
+            self._tidy(off)
+            if st == "starting":
+                with self.mu:
+                    fresh = self._read_offer(off["step"])
+                    if not fresh or fresh.get("state") != "starting" \
+                            or off["step"] in self._starting:
+                        continue
+                    why = "Haskap stopped on this computer while the step was starting"
+                    fresh.update(state="failed", why=why)
+                    self._save_offer(fresh)
+                continue
             if st == "held":
                 pause = doc.get("pause") or {}
                 if not pause.get("all") and self.place.my_id() not in (pause.get("people") or []):
@@ -1149,7 +1440,16 @@ class Runs:
         work = self._offer_dir(off["step"]) / "work"
         patch = b""
         if off.get("shared") and applied and applied.get("commit"):
-            patch = _diff(work, str(applied["commit"]))
+            try:
+                patch = _diff(work, str(applied["commit"]))
+            except (DiffError, OSError) as exc:
+                # (Never sent as "completed, no change": it says it could not be read.)
+                detail = f"it finished, but its change could not be read here: {exc}"[:3000]
+                if self._tell(off, "result", status="failed", detail=detail):
+                    off.update(state="failed", why=detail)
+                    off["said"] = [*off.get("said", []), "failed"]
+                    self._save_offer(off)
+                return
         elif off.get("shared"):
             # Completed with no change kept (it made none): nothing to apply.
             patch = b""
@@ -1163,9 +1463,12 @@ class Runs:
         off["state"] = "sending"
         self._save_offer(off)
         try:
-            out = self.node.send(off["from"], msg, tar, seconds=OFFER_SECONDS)
+            out = self.node.send(off["from"], msg, tar, seconds=send_seconds(tar))
         except (transport.Unreachable, store.CrewsError):
-            self.node.unreachable[off["from"]] = self.node.clock()
+            self.node._unreached(off["from"])
+            return
+        if out.get("ok") is False and out.get("retry") is True:
+            # (The host's Haskap could not keep it now: sent again later, nothing lost.)
             return
         if out.get("ok") is False:
             off.update(state="failed", why=str(out.get("error") or "")[:500])
@@ -1180,7 +1483,12 @@ class Runs:
     #   latest few decided).
     def offers_view(self, cid: str) -> list[dict]:
         out = []
-        for o in self.offers(cid)[:12]:
+        offers = self.offers(cid)
+        # (Every open one, and the latest few decided.)
+        shown = [o for o in offers if o.get("state") in OPEN]
+        shown += [o for o in offers if o.get("state") not in OPEN][:6]
+        shown.sort(key=lambda o: o.get("at") or 0, reverse=True)
+        for o in shown:
             out.append({k: o.get(k) for k in ("step", "label", "entry", "state", "run_id",
                                               "why", "at")} | {
                 "entry_name": _entry_name(str(o.get("entry") or "")),
@@ -1286,6 +1594,11 @@ def _put_result(folder: Path, meta: dict, body: Path | None) -> None:
         shutil.rmtree(part, ignore_errors=True)
 
 
+# The change a run made could not be read on this Haskap (its Git failed).
+class DiffError(Exception):
+    pass
+
+
 # Makes folder ``work`` a Git repository whose one commit is the copy as it came.
 def _git_base(work: Path) -> None:
     from harness.runtime import host_git
@@ -1304,13 +1617,15 @@ def _diff(work: Path, commit: str) -> bytes:
     from harness.runtime import host_git
 
     if not re.fullmatch(r"[0-9a-f]{40,64}", commit):
-        return b""
+        raise DiffError("its change's commit is not one")
     base = host_git.run_confined(work, "rev-list", "--max-parents=0", "HEAD").stdout.split()
     if not base:
-        return b""
+        raise DiffError("the copy it started from is not in its Git history")
     proc = host_git.run_confined_bytes(work, "diff", "--binary", "--no-color", "--no-ext-diff",
                                        "--no-renames", base[-1], commit)
-    return proc.stdout if proc.returncode == 0 else b""
+    if proc.returncode != 0:
+        raise DiffError("Git could not make its change into a patch")
+    return proc.stdout
 
 
 # Returns: The outputs the run in ``run_dir`` made in its last finished step ("run"):

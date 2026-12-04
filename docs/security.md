@@ -697,18 +697,28 @@ folder, mode 600, which every sandbox hides). Nothing a run starts can reach it.
   (`node.authorize`): a person the owner added ("trusted"); for a crew, its host on a member's
   Haskap and its members on the host's ("crew"), or someone a trusted person introduced to a
   crew; or, only while a link is open or an adding is under way, the adding messages and
-  nothing else. Any other key's connection is closed before a message is read.
+  nothing else. Any other key's connection is closed before a message is read. Removing a
+  person from your people leaves only the crews you share; someone taken out of a crew, or who
+  left it, or whose crew ended, is no longer let in for it, and a member's Haskap that left
+  takes nothing more of the crew even before its host hears.
 * **Adding a person.** A link carries a one-time 128-bit secret and stops working after 10
   minutes or one use; the secret is compared in constant time, and a key that sends five wrong
   ones within an hour is refused for the rest of it. Both people compare six emoji derived from
   both keys and the secret (36 bits) before either adds the other, so someone who changed the
   link on its way is seen.
 * **What crosses.** Messages are length-prefixed JSON of at most 2 MiB with checked fields; a
-  file sent along is at most 512 MiB and checked against its SHA-256. Only the host's Haskap
+  file sent along is at most 512 MiB and checked against its SHA-256; only a step's copy and
+  its result may carry one, at most two at a time from one Haskap (eight in all), and only
+  when 1 GiB stays free on the disk. A member's Haskap keeps at most 20 of a crew's steps
+  waiting for a decision, and removes a finished step's copies after an hour and its record
+  after a week. Only the host's Haskap
   sends a crew's conversation, and a member's Haskap takes it only from that host. A member's
   message is said on the host's Haskap as theirs (marked with their key and name), and Haskap
   is told who said it. No key, sign-in, subscription or file of the owner's goes to a
-  teammate.
+  teammate. What a teammate's Haskap says it can run reaches the planner only as names of the
+  shapes a catalog entry and a connection have; a refusal sent back carries its words only for
+  a refusal (not allowed, not well formed), never an error's text, which can name this
+  computer's files; and another Haskap's refusal is shown marked as theirs, on one line.
 * **A teammate's step.** A step offered to a member's Haskap comes only from that crew's host,
   with checked fields and a copy of the run's working copy as a tar of regular files and folders
   (never `.git`, a link or a special file; each path checked before it is written, at most

@@ -52,16 +52,22 @@ def test_a_body_arrives_whole_and_strangers_are_refused(iroh_haskaps, tmp_path):
         got["how"] = how
         return {"t": "ok", "ok": True}
 
-    ray.node.handlers["test.blob"] = blob
+    # (A message that may come with a file: wire.BODY_KINDS.)
+    ray.node.handlers["step.offer"] = blob
     here = ray.node.addr()
     sam.node.transport.hint(ray.id, "", here["addrs"])
     eve.node.transport.hint(ray.id, "", here["addrs"])
     f = tmp_path / "blob"
     f.write_bytes(secrets.token_bytes(3_000_000))
-    assert sam.node.send(ray.id, {"t": "test.blob"}, body=f)["ok"] is True
+    assert sam.node.send(ray.id, {"t": "step.offer"}, body=f)["ok"] is True
     assert got == {"size": 3_000_000, "how": "trusted"}
     assert list((ray.place.root / "incoming").iterdir()) == []
     with pytest.raises(transport.Unreachable):
-        eve.node.send(ray.id, {"t": "test.blob"}, body=f, seconds=8)
+        eve.node.send(ray.id, {"t": "step.offer"}, body=f, seconds=8)
     with pytest.raises(store.CrewsError):
         eve.node.ask(ray.id, {"t": "hello", "name": "Eve"}, seconds=8)
+    # Any other message that comes with a file is refused before the file is kept.
+    ray.node.handlers["test.blob"] = blob
+    out = sam.node.send(ray.id, {"t": "test.blob"}, body=f)
+    assert out["ok"] is False and "no file" in out["error"]
+    assert list((ray.place.root / "incoming").iterdir()) == []

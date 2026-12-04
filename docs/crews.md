@@ -39,7 +39,8 @@ The six emoji are derived from both Haskaps' keys and the link's secret (36 bits
 copied by someone else cannot be completed without both of you seeing different emoji. The
 link's secret is 128 bits, and a Haskap that sends five wrong secrets within an hour is refused
 for the rest of it. **Remove** takes someone out of
-your people; they can no longer reach your Haskap.
+your people: they can no longer reach your Haskap except for the crews you are both in, which
+keep going (its lead can **Take out** someone in a crew's Crew settings).
 
 ## Starting a crew
 
@@ -54,7 +55,9 @@ cannot be reached now), who hosts it, **Bring people in** and **Crew settings**.
 - A teammate's message shows on the left with their name and initials.
 - A message that @mentions only people goes to them without Haskap answering it, even while
   Haskap is working. Any other message is for Haskap too: Haskap answers it as soon as no one
-  else is speaking, knowing who said it.
+  else is speaking, knowing who said it. Each answer is paid on the host's connections, so a
+  teammate's messages start at most 20 of Haskap's turns in 10 minutes; past that they still
+  reach everyone, unanswered, and the chat says so once.
 - On a member's Haskap, a message waits as **Sending…** until the host's Haskap has it.
   Files are sent from the host's Haskap only. Planning, answering Haskap's questions and
   starting the plan happen on the host's Haskap; a member's copy says so. The steps a member
@@ -62,7 +65,9 @@ cannot be reached now), who hosts it, **Bring people in** and **Crew settings**.
 - A member who @mentions one of their own people brings them in too (when the crew lets them):
   the member's Haskap introduces that person to the host's.
 
-A crew has at most 12 people.
+A crew has at most 12 people. Two people with the same name are told apart by a number ("Sam",
+"Sam 2"), so a name or an @mention names one person; names never carry invisible characters
+(text-direction overrides, zero-width spaces).
 
 ## Steps on each person's Haskap
 
@@ -142,8 +147,11 @@ long** decides:
 
 When the choice cannot be done (the host's Haskap doesn't have the entry, or no one else has
 it), the next is tried, ending last. While everything is paused, the clock stops. A step whose
-run has started has no deadline (running out of usage has its own rule). Each of these is a line
-in the crew's chat.
+run has started has no deadline while its owner's Haskap still runs it (running out of usage
+has its own rule): the host's Haskap asks it every minute, and when that Haskap no longer has
+the step, or can't be reached for as long as the rule above lets a step wait, the step goes on as
+**When a step has waited that long** says. So do the steps of someone who leaves the crew or is
+taken out, at once. Each of these is a line in the crew's chat.
 
 The host's strip lists each step waiting for its owner, with until when and what then happens,
 and **Run it here** (when the host's Haskap has its entry) and **Give it to …** to decide now.
@@ -191,6 +199,9 @@ Each new version of the plan waits for the yes the crew's **Changing the plan** 
 
 The person starting it counts as a yes. The strip shows **Yes** to each person it waits for, and
 the host's **Start** says whose yes it still waits for. A yes can be taken back until it starts.
+When someone is away, the host or the lead can choose **Don't wait**: the version starts with the
+yes it has, and everyone sees a line saying who chose it. Someone who leaves or is taken out is
+no longer waited for.
 
 ## When someone runs out of usage
 
@@ -226,8 +237,16 @@ Each crew has rules:
 **New crews start with** in Settings, Crews holds your defaults: a crew you start copies them.
 In a crew someone else starts, theirs apply. The crew's **lead** (at first the person who
 started it) changes the rules for that crew alone in **Crew settings**, and everyone sees a
-line in the chat for each change. The lead can **Hand over** the lead to anyone in the crew.
-Anyone can pause their own steps; a member can leave. The host cannot leave their own crew.
+line in the chat for each change. The lead can **Hand over** the lead to anyone in the crew,
+and **Take out** anyone but the host: their Haskap is told (once it can be reached), gets
+nothing more of the crew, and their steps go on as the rules above say.
+
+Anyone can pause their own steps. A member can **Leave** (the lead too: the lead goes back to
+the host): their steps of the crew stop on their Haskap, nothing more of it is taken, and the
+host's Haskap is told now or, when it can't be reached, later (for up to a week). The host
+cannot leave their own crew: **End** it instead. Everyone's copy then says it ended, and each
+step given to a teammate comes back: it runs on the host's Haskap when its entry is installed
+there, or ends. The conversation stays, the host's alone again.
 
 ## How Haskaps reach each other
 
@@ -240,4 +259,10 @@ See [Security](security.md#crews).
 
 The host numbers every change to the conversation and keeps the last 400 for members who were
 away; a member that missed more gets a fresh copy of the conversation (its last 400 messages).
-A member's message carries an id, so one sent twice is said once.
+A long catch-up goes in several messages, each under the 2 MiB a message may be; a copy too
+large for one keeps its latest messages and leaves out what a member's page needs least (older
+plan versions, past runs). A member's message carries an id, so one sent twice is said once.
+
+A Haskap that can't be reached is tried again after 15 seconds, then after twice as long each
+time, up to 10 minutes, and at once when it reaches the host again; a step's copy is given
+longer to send the larger it is, so a slow relay doesn't send it again and again.

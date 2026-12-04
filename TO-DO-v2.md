@@ -68,6 +68,27 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       tests writing optional data into the person's store once its entry is installed:
       1ac5c70e), and one comment of this branch's own naming Claude's OAuth address (3e8dea82).
 
+- [ ] **A stale arch-pins test on main** (S): since 8c18698a (Claude Machines, kvm_vm),
+      `tests/installation/test_arch_pins.py::test_aarch64_blocks_override_only_declared_keys
+      [linux_vm_image]` fails. `linux_vm_image`'s aarch64 block sets only `unavailable` (its own
+      reason, which config/toolchains.yaml's header allows), and the test allows only the keys
+      the Linux block declares. The test should accept an `unavailable` block, as the darwin
+      check already does. Found by the full suite on 2026-12-04.
+- [ ] **The full suite and /tmp** (S): a run's roots (`<temp>/haskap-tests-*`) go in /tmp, which
+      is a 31 GB tmpfs here and is shared with other tools; on 2026-12-04 a run died at
+      62 minutes with ENOSPC, and every worker stopped. Moving the roots elsewhere
+      (`HASKAP_TEST_TMP=/var/tmp/...`) lengthens every path, so about 160 jail, way-out and
+      browser tests fail with "AF_UNIX path too long". Either the runner gives sockets a short
+      folder of their own, or it checks the free space again during the run (it checks only at
+      start, 6 GB).
+- [ ] **Two Crews tests depend on the checkout's own Haskap data** (S):
+      `test_crews_routes.py::test_a_step_offered_to_this_haskap` and
+      `test_crews_ui.py::test_a_member_sees_their_step_their_yes_and_their_crew_work` use the
+      UI server's Node, whose capabilities are the real ones (`crews.capabilities.mine`: the
+      entries installed in this checkout's `haskap-data/`). With Codex CLI installed they pass;
+      in a fresh worktree the offer is "needs_install", not "asked", and both fail. Give them
+      fixed capabilities.
+
 - [x] **rea's isomorphic-git** (S): done 2026-12-04. rea's own direct dependency
       (adapters/rea_adapter package.json and package-lock.json) had a high-severity advisory:
       arbitrary file write via a symlink when cloning a crafted repository, fixed in 1.38.8.
@@ -441,72 +462,131 @@ Working together on one conversation across people's own Haskaps ([docs/crews.md
 A read-only audit of `harness/crews/` and its routes. Items 1 and 4 were confirmed in the code;
 the others are from the audit, to confirm when they are fixed.
 
+Items 1 to 19 are fixed on branch `feature/crews-hardening` (PR #60, with tests in
+`tests/crews/test_crews_hardening.py`). The Crews tests' shared helpers moved to `conftest.py` and
+`tests/crews/step_world.py` on `feature/crews-test-helpers` (PR #61, on top of #60).
+
 Can break a crew:
 
-- [ ] **A big catch-up message stops syncing for every crew** (M): catching up a member
+- [x] **A big catch-up message stops syncing for every crew** (M): catching up a member
       (`node._deliver_to`: up to 400 events, or a snapshot of 400 messages) can pass the 2 MiB
       frame limit (`wire.MAX_FRAME`); `BadMessage` isn't caught, so the round halts every time.
-      The same for `_h_sync`'s answer. Needs: sending in batches under a size budget.
-- [ ] **Remove a member, end a crew** (M): neither exists, though messages tell people to "end
+      The same for `_h_sync`'s answer. Done: events go in batches under 1.5 MB
+      (`crew.batches`); a snapshot or event too large for one is cut to fit (`crew.fit`: older
+      messages, then the least-needed fields); one member's trouble no longer stops the round.
+- [x] **Remove a member, end a crew** (M): neither exists, though messages tell people to "end
       the crew" (`node.py` 869, `crew.py` 120) and `crew.removed` is handled but never sent. A host
       can't remove someone who floods the crew; a crew whose host is gone for good can't be
       cleaned up, and a member who is lead can't leave then.
-- [ ] **A started step can wait forever** (M): `STARTED` steps have no deadline and
+      Done: the lead's **Take out** (through the host: their Haskap is told, now or once
+      reached; their steps go on by the crew's after-wait rule) and the host's **End**
+      (everyone's copy says it ended, snapshots too; offered steps come back, run on the host
+      when installed there or end). A lead can leave (the lead goes back to the host).
+- [x] **A started step can wait forever** (M): `STARTED` steps have no deadline and
       `crew_step._wait` has no limit, so an owner who goes offline after accepting holds the
       host's run with no Run it here or Give it to. Leaving (`_h_leave`) doesn't move or fail the
       leaver's steps; a member who leaves doesn't stop their own runs.
-- [ ] **Removing a person doesn't cut them off** (S): `authorize` still answers "crew" for anyone
+      Done: the host asks the owner's Haskap about a started step every minute (`step.check`);
+      one that no longer has it, or can't be reached for the crew's wait, goes on by the after-
+      wait rule, as do the steps of someone who leaves or is taken out (at once). A member who
+      leaves, is taken out or whose crew ends stops their runs of it.
+- [x] **Removing a person doesn't cut them off** (S): `authorize` still answers "crew" for anyone
       who shares a crew with you, contrary to docs/crews.md ("they can no longer reach your
       Haskap").
-- [ ] **Leaving can undo itself** (S): with the host unreachable, `leave()` marks the crew left
+      Done: kept as the page already said (crews you share keep going) and docs/crews.md and
+      docs/security.md corrected to match; Take out cuts someone off from a crew.
+- [x] **Leaving can undo itself** (S): with the host unreachable, `leave()` marks the crew left
       only here, and the host's next members event (or an invite) reopens it.
-- [ ] **An offer stuck in "starting"** (S): `accept` catches only `CrewsError`; a disk error or a
+      Done: leaving is kept here at once (`leaving`), the host is told now or on later rounds
+      (for up to a week), and events or an invite from the host meanwhile are refused, not
+      applied.
+- [x] **An offer stuck in "starting"** (S): `accept` catches only `CrewsError`; a disk error or a
       crash while unpacking leaves it neither acceptable nor declinable, the host never told, and
       the route answering nothing.
+      Done: any error while starting ends it failed, said to the host and the route; one left
+      "starting" by a Haskap that stopped is ended failed on the next round.
 
 Abuse and limits:
 
-- [ ] **Disk use from a teammate** (M): message bodies are written before the handler decides,
+- [x] **Disk use from a teammate** (M): message bodies are written before the handler decides,
       on unlimited parallel streams of up to 512 MiB; no limit on pending offers; the copies of
       declined, cancelled and failed offers are never cleaned up; only the 12 newest offers show.
-- [ ] **Rate limits** (M): each teammate message starts a paid Haskap turn on the host; each
+      Done: only `step.offer` and `step.result` may carry a file (refused before it is kept); at
+      most 2 arriving at once per Haskap, 8 in all, and only with 1 GiB left free; the sender
+      reads a refusal while writing and stops; at most 20 of a crew's steps wait for a decision
+      on a member's Haskap; a finished offer's copies go after an hour and its record after a
+      week; every open offer shows.
+- [x] **Rate limits** (M): each teammate message starts a paid Haskap turn on the host; each
       repeated "accepted" status, pause or vote adds a chat line for everyone; each hello rewrites
       `people.json`; the intros list and failed-adding records grow without limit.
-- [ ] **One unreachable member slows everyone** (S): offers are sent one by one (up to 300 s
+      Done: a teammate's messages start at most 20 Haskap turns in 10 minutes (then said
+      unanswered, noted once); a repeated "accepted" adds no line (pause and vote already only
+      on a change); a hello writes `people.json` only on a change (already so); waiting
+      introductions expire and are capped at 50; failed adding records already go after an hour.
+- [x] **One unreachable member slows everyone** (S): offers are sent one by one (up to 300 s
       each, 30 s per unreachable member) with no backoff; a large copy over a relay can time out
-      and be sent again every round.
-- [ ] **A teammate's message answered twice** (S): the ids already said are kept in memory only
+      and be sent again every round. Done: a Haskap that can't be reached is tried again after
+      15 s, doubling to 10 minutes, and at once when it reaches the host; an offer or result's
+      timeout grows with its size (`runs.send_seconds`).
+- [x] **A teammate's message answered twice** (S): the ids already said are kept in memory only
       (and unlocked), so a message retried after the host restarts gets a second turn, contrary
       to docs/crews.md.
-- [ ] **Check what a teammate's Haskap says it has** (S): the `can` and `connections` of a hello
+      Done: the ids taken are kept in the crew record, under its lock (`said_mids`), so a retry
+      after a restart is said once.
+- [x] **Check what a teammate's Haskap says it has** (S): the `can` and `connections` of a hello
       go into the planner's crew note unchecked: match them against the entry-id and connection
       patterns (a prompt-injection path otherwise).
-- [ ] **Names** (S): not unique, and bidi and zero-width characters pass `clean_name`; with two
+      Done: a hello's `can` and `limits` keep only entry-id shapes, `connections` only
+      connection-name shapes, and its name is plain text.
+- [x] **Names** (S): not unique, and bidi and zero-width characters pass `clean_name`; with two
       "Sam"s, `member_named` and @mentions pick the first.
+      Done: `plain_text` leaves out control, line-break and invisible formatting characters
+      (bidi overrides, zero-width), keeping an emoji's joiner; a crew numbers a second "Sam"
+      ("Sam 2"), so names and @mentions name one person.
 
 Errors people see:
 
-- [ ] **A vote that can never finish** (S): someone who left or is offline stays in the votes
+- [x] **A vote that can never finish** (S): someone who left or is offline stays in the votes
       Start waits for (`update_votes` only reruns on a new version); no override for the host or
       lead.
-- [ ] **A failed write on the host loses the member's work** (S): an `OSError` in `_put_result`
+      Done: the host or the lead can choose **Don't wait** (`go-ahead`), said in the chat;
+      someone who leaves or is taken out leaves the votes.
+- [x] **A failed write on the host loses the member's work** (S): an `OSError` in `_put_result`
       is sent back as a refusal, and the member then fails the step and deletes its copy. A
       failed `git diff` is sent as "completed, no change".
-- [ ] **Route errors** (S): any error but `CrewsError`/`PermissionError` gets no answer; an
+      Done: the host answers a disk error with `retry` and the member keeps its copy and sends
+      it again; a change that can't be read is sent as failed, saying so (`DiffError`), never as
+      no change.
+- [x] **Route errors** (S): any error but `CrewsError`/`PermissionError` gets no answer; an
       unknown crew answers 400, not 404; a peer's raw refusal is shown as it is, and
       `_refusal` sends local paths to the peer; a missing `yes` counts as a yes vote, a missing
       `on` as pause on.
-- [ ] **Mirrored conversation fields unchecked** (S): a `plan` that is not a list makes
+      Done: any other error answers 500 in words (logged); a crew this Haskap isn't in answers
+      404; a refusal carries its words only for refusals (never an error's text or paths), and
+      another Haskap's is shown as "Their Haskap refused it: …"; `yes` and `on` must be true or
+      false.
+- [x] **Mirrored conversation fields unchecked** (S): a `plan` that is not a list makes
       `_to_install` raise, so `GET /api/crews` fails as a whole.
-- [ ] **Damaged records fail quietly** (S): a damaged crew record drops the crew from the list (and
+      Done: each mirrored field must have its type (a list of objects keeps only objects), and
+      `_to_install` reads only a list of steps; one crew's trouble no longer fails `GET
+      /api/crews`.
+- [x] **Damaged records fail quietly** (S): a damaged crew record drops the crew from the list (and
       the host could start a new crew on the same conversation); a damaged `wait.json` means no
       deadline.
-- [ ] **Clocks that differ between computers** (S): a link's expiry is the inviter's time,
+      Done: a damaged crew record is listed as damaged (Settings, Crews says so) and its
+      conversation isn't made a new crew; a damaged `wait.json` starts its wait again.
+- [x] **Clocks that differ between computers** (S): a link's expiry is the inviter's time,
       checked on the joiner's clock; a message's `at` has no range check.
-- [ ] **A cancel racing an accept** (S): a cancel arriving while the step starts is overwritten by
+      Done: the joiner refuses a link only an hour past its time (the inviter keeps its own time
+      exactly); a message's `at` is kept between 0 and a day ahead.
+- [x] **A cancel racing an accept** (S): a cancel arriving while the step starts is overwritten by
       "running" and the run isn't stopped.
+      Done: a cancel that lands while the step starts wins: its run is stopped at once.
 - [ ] **Consent to join a crew** (S): anyone you added can put you in any number of crews without
       asking.
+      Open: needs the owner's call between (a) an invite waits for **Join** on your Haskap,
+      (b) a setting "Ask before joining a crew" (off keeps today's), or (c) as now, since you
+      already trust everyone you added (you can leave, and the host can take you out).
 
 ## 10. Languages (new)
 

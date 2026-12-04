@@ -30,6 +30,8 @@
 # POST /api/crews/c/<crew id>/lead {to}
 # POST /api/crews/c/<crew id>/pause {scope: mine | all, on}
 # POST /api/crews/c/<crew id>/vote {version, yes}       yes to a plan version (harness.crews.runs)
+# POST /api/crews/c/<crew id>/go-ahead {version}        the host or lead: don't wait for the
+#                                       yes still missing
 # POST /api/crews/c/<crew id>/mode {mode}               your Crew work mode in the crew
 # POST /api/crews/c/<crew id>/offers/<step>/accept {confirmed}   run a step offered to you
 # POST /api/crews/c/<crew id>/offers/<step>/decline {why}
@@ -41,14 +43,20 @@
 #                                       person ``to`` ("" runs it here), as a new plan version
 # POST /api/crews/c/<crew id>/save-agent {guest}       Save a copy of a teammate's agent
 # POST /api/crews/c/<crew id>/leave
+# POST /api/crews/c/<crew id>/remove {person}   the lead: take someone out of the crew
+# POST /api/crews/c/<crew id>/end               the host: end the crew
 # Every answer is JSON; a refusal is {"error"} in the person's words with 400 (or 409 when
 # Crews is off, 404 for a crew this Haskap is not in).
 
 from __future__ import annotations
 
+import logging
 import re
 
+_log = logging.getLogger(__name__)
 _CREW = re.compile(r"^crew-[0-9a-f]{16}$")
+# What harness.crews.node says of a crew this Haskap is not in (answered 404).
+NOT_IN = "This Haskap is not in that crew."
 _CONV = re.compile(r"^planner-[0-9a-f]{16}$")
 
 
@@ -119,12 +127,19 @@ def post(handler, path: str, body: dict) -> bool:
     try:
         out = _post(handler, node, action, body if isinstance(body, dict) else {})
     except store.CrewsError as exc:
-        status = 409 if "Turn Crews on" in str(exc) or "Crews is off" in str(exc) else 400
+        status = 409 if "Turn Crews on" in str(exc) or "Crews is off" in str(exc) else (
+            404 if str(exc) == NOT_IN else 400)
         handler._json(status, {"error": str(exc)})
         return True
-    except PermissionError as exc:
+    except (PermissionError, ValueError) as exc:
         # (A host's action asked of a member's copy, say.)
-        handler._json(400, {"error": str(exc)[:1:].upper() + str(exc)[1:] + "."})
+        text = str(exc).rstrip(".")
+        handler._json(400, {"error": text[:1].upper() + text[1:] + "."})
+        return True
+    except Exception:  # noqa: BLE001 - every request is answered
+        _log.exception("crews: %s failed", action[:80])
+        handler._json(500, {"error": "That could not be done: something went wrong on this "
+                                     "Haskap. Its log says what."})
         return True
     if out is not None:
         handler._json(*out)
@@ -239,20 +254,31 @@ def _post(handler, node, action: str, body: dict):
     m = re.match(r"^c/(crew-[0-9a-f]{16})/save-agent$", action)
     if m:
         return save_agent(node, m.group(1), _text(body, "guest", 40))
-    m = re.match(r"^c/(crew-[0-9a-f]{16})/(bring|rules|lead|pause|leave|vote|mode|auto-install)$",
-                 action)
+    m = re.match(r"^c/(crew-[0-9a-f]{16})/(bring|rules|lead|pause|leave|vote|mode|auto-install"
+                 r"|remove|end|go-ahead)$", action)
     if not m:
         return 404, {"error": "no such crews path"}
     cid, what = m.groups()
+    if what == "go-ahead":
+        version = body.get("version")
+        if not isinstance(version, int) or isinstance(version, bool) or version < 1:
+            return 400, {"error": "Say which version of the plan."}
+        return 200, {"ok": True, "crew": node.runs.go_ahead(cid, version)}
     if what == "vote":
         version = body.get("version")
         if not isinstance(version, int) or isinstance(version, bool) or version < 1:
             return 400, {"error": "Say which version of the plan."}
-        return 200, {"ok": True, "crew": node.runs.vote(cid, version, body.get("yes") is not False)}
+        if not isinstance(body.get("yes"), bool):
+            return 400, {"error": "Say yes, or take your yes back."}
+        return 200, {"ok": True, "crew": node.runs.vote(cid, version, body["yes"])}
     if what == "mode":
         return 200, {"ok": True, "crew": node.runs.set_mode(cid, _text(body, "mode", 20))}
     if what == "auto-install":
         return 200, {"ok": True, "crew": node.runs.set_auto_install(cid, body.get("on") is True)}
+    if what == "remove":
+        return 200, {"ok": True, "crew": node.remove_from_crew(cid, _text(body, "person", 64))}
+    if what == "end":
+        return 200, {"ok": True, "crew": node.end_crew(cid)}
     if what == "bring":
         crew = node.bring(cid, _text(body, "person", 64))
     elif what == "rules":
@@ -263,7 +289,9 @@ def _post(handler, node, action: str, body: dict):
     elif what == "lead":
         crew = node.hand_over(cid, _text(body, "to", 64))
     elif what == "pause":
-        crew = node.pause(cid, _text(body, "scope", 10), body.get("on") is not False)
+        if not isinstance(body.get("on"), bool):
+            return 400, {"error": "Say whether to pause or to go on."}
+        crew = node.pause(cid, _text(body, "scope", 10), body["on"])
     else:
         crew = node.leave(cid)
     return 200, {"ok": True, "crew": crew}

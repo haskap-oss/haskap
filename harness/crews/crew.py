@@ -61,8 +61,7 @@ NO_VOTES = {"version": 0, "needed": [], "yes": []}
 # Returns: ``name`` tidied (at most MAX_NAME characters).
 # Errors: store.CrewsError when nothing is left.
 def clean_name(name) -> str:
-    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(name or ""))
-    text = " ".join(text.split())[:MAX_NAME].strip()
+    text = store.plain_text(name)[:MAX_NAME].strip()
     if not text:
         raise store.CrewsError("Give the crew a name.")
     return text
@@ -108,9 +107,21 @@ def add_member(doc: dict, person: dict) -> dict:
         return found
     if len(doc.get("members") or []) >= MAX_MEMBERS:
         raise store.CrewsError(f"A crew has at most {MAX_MEMBERS} people.")
-    row = {"id": person["id"], "name": person["name"], "joined": time.time()}
+    row = {"id": person["id"], "name": unique_name(doc, person["name"]), "joined": time.time()}
     doc.setdefault("members", []).append(row)
     return row
+
+
+# Returns: ``name`` as it is shown in crew ``doc``: itself, or with the next free number when
+#   someone in it has that name already ("Sam 2"), so a name and an @mention name one person.
+def unique_name(doc: dict, name: str) -> str:
+    taken = {str(m.get("name") or "").casefold() for m in doc.get("members") or []}
+    if name.casefold() not in taken:
+        return name
+    n = 2
+    while f"{name} {n}".casefold() in taken:
+        n += 1
+    return f"{name} {n}"
 
 
 # Removes member ``pid`` (never the host; the lead hands over the lead first).
@@ -202,9 +213,113 @@ def public(doc: dict) -> dict:
 def snapshot(doc: dict, conv: dict, host: dict) -> dict:
     msgs = (conv.get("messages") or [])[-SNAPSHOT_MESSAGES:]
     skipped = max(0, len(conv.get("messages") or []) - SNAPSHOT_MESSAGES)
-    return {"k": "snapshot", "crew": public(doc), "skipped": skipped,
-            "messages": [outgoing_message(m, host) for m in msgs],
-            "fields": conv_fields(conv), "run": copy.deepcopy(doc.get("run"))}
+    out = {"k": "snapshot", "crew": public(doc), "skipped": skipped,
+           "messages": [outgoing_message(m, host) for m in msgs],
+           "fields": conv_fields(conv), "run": copy.deepcopy(doc.get("run"))}
+    if doc.get("state") == "ended":
+        out["ended"] = True
+    return out
+
+
+# ------------------------------------------------------------------ fitting a message
+
+# The most bytes of events one crew.events message carries: under the frame's limit
+# (wire.MAX_FRAME), with room for the rest of the message.
+BATCH_BYTES = 1_500_000
+# What a conversation's fields give up first when a snapshot or a "conv" event is too large for
+# one message: the least needed first (the plan, its task and its workflow last).
+SHED_FIELDS = ("plan_history", "runs", "workflow_notes", "surveys", "questions", "cards",
+               "alternatives", "setup", "guests", "workflow")
+# The fields of a message a member's mirror reads (read_message), kept when one is too large.
+_MESSAGE_KEYS = ("who", "text", "at", "from", "name", "guest", "stop", "floor", "turn", "card",
+                 "mid", "agent_name", "kind", "spoken", "opening", "crew_notice", "agent_def")
+
+
+# Returns: How many bytes ``value`` takes as JSON on the wire.
+def size_of(value) -> int:
+    return len(json.dumps(value, separators=(",", ":"), ensure_ascii=False,
+                          default=str).encode())
+
+
+# Returns: Event ``ev`` made to fit ``budget`` bytes (``ev`` itself when it does): a snapshot
+#   or a "conv" event gives up fields (SHED_FIELDS, then the run) until they take at most half
+#   of it, and a snapshot then keeps as many of its latest messages as fit (the others counted
+#   in "skipped"); a "msg" event keeps only what a mirror reads, then leaves out an agent's
+#   definition and cuts its text. What was given up is named in "trimmed". The smallest form
+#   of each fits.
+def fit(ev: dict, budget: int = BATCH_BYTES) -> dict:
+    if size_of(ev) <= budget:
+        return ev
+    out = copy.deepcopy(ev)
+    trimmed = list(out.get("trimmed") or [])
+    k = out.get("k")
+    if k in ("snapshot", "conv"):
+        msgs = list(out.get("messages") or []) if k == "snapshot" else []
+        if k == "snapshot":
+            out["messages"] = []
+        fields = out.get("fields") if isinstance(out.get("fields"), dict) else {}
+        half = budget // 2 if k == "snapshot" else budget
+        for key in SHED_FIELDS:
+            if size_of(out) <= half:
+                break
+            if key in fields:
+                fields.pop(key)
+                trimmed.append(key)
+        if k == "snapshot" and size_of(out) > half and out.get("run") is not None:
+            out["run"] = None
+            trimmed.append("run")
+        if size_of(out) > half:
+            # (Still too large: the plan's own fields, cut to what a card needs least.)
+            for key in [x for x in fields if x not in ("task", "plan", "state", "request")]:
+                fields.pop(key)
+                trimmed.append(key)
+        if size_of(out) > half:
+            fields.pop("plan", None)
+            trimmed.append("plan")
+        if k == "snapshot":
+            room = budget - size_of(out) - 64
+            kept: list = []
+            for m in reversed(msgs):
+                n = size_of(m) + 1
+                if n > room:
+                    break
+                kept.append(m)
+                room -= n
+            kept.reverse()
+            if len(kept) < len(msgs):
+                out["skipped"] = int(out.get("skipped") or 0) + len(msgs) - len(kept)
+                trimmed.append("messages")
+            out["messages"] = kept
+    elif k == "msg" and isinstance(out.get("msg"), dict):
+        m = {key: out["msg"][key] for key in _MESSAGE_KEYS if key in out["msg"]}
+        out["msg"] = m
+        if size_of(out) > budget:
+            m.pop("agent_def", None)
+            trimmed.append("agent_def")
+        if size_of(out) > budget and isinstance(m.get("text"), str):
+            m["text"] = m["text"][:4000] + " …"
+            trimmed.append("text")
+    if trimmed:
+        out["trimmed"] = sorted(set(trimmed))
+    return out
+
+
+# Returns: ``events`` (each fitted) in batches of at most ``budget`` bytes each, in order.
+def batches(events: list[dict], budget: int = BATCH_BYTES) -> list[list[dict]]:
+    out: list[list[dict]] = []
+    cur: list[dict] = []
+    used = 0
+    for ev in events:
+        ev = fit(ev, budget)
+        n = size_of(ev) + 1
+        if cur and used + n > budget:
+            out.append(cur)
+            cur, used = [], 0
+        cur.append(ev)
+        used += n
+    if cur:
+        out.append(cur)
+    return out
 
 
 # ------------------------------------------------------------------ what is received
@@ -257,8 +372,10 @@ def read_message(raw) -> dict:
     if not isinstance(raw, dict):
         raise wire.BadMessage("a message must be an object")
     who = wire.token(raw, "who", r"[a-z_]{1,20}")
+    # (A time from another computer's clock: kept within a day of this one's.)
+    at = wire.number(raw, "at", 0.0)
     out = {"who": who, "text": wire.text(raw, "text", MESSAGE_CHARS + 10, ""),
-           "at": wire.number(raw, "at", 0.0)}
+           "at": min(max(at, 0.0), time.time() + 86400.0)}
     for key in ("from",):
         if key in raw:
             out[key] = wire.token(raw, key, store.ID.pattern)
@@ -284,9 +401,30 @@ def _agent_def(raw: dict) -> dict:
     return json.loads(text)
 
 
+# The type each conversation field must have on a member's mirror (a field of another type is
+#   left out, so the page and the code reading it never meet one); "rows": a list of objects.
+_FIELD_TYPES = {"task": dict, "plan": "rows", "plan_at": (int, float),
+                "plan_history": "rows", "alternatives": list, "workflow": dict,
+                "guests": "rows", "cards": "rows", "questions": list, "surveys": "rows",
+                "state": str, "request": str, "runs": "rows", "setup": dict}
+
+
 # Returns: The conversation fields of a "conv" event or snapshot, only CONV_FIELDS, each
-#   a JSON value no larger than the frame allows (they are shown, never run).
+#   a JSON value no larger than the frame allows (they are shown, never run), of its type
+#   (_FIELD_TYPES; a list of objects keeps only its objects).
 def read_fields(raw) -> dict:
     if not isinstance(raw, dict):
         raise wire.BadMessage("fields must be an object")
-    return {k: raw[k] for k in CONV_FIELDS if k in raw}
+    out = {}
+    for k in CONV_FIELDS:
+        if k not in raw:
+            continue
+        want, value = _FIELD_TYPES.get(k), raw[k]
+        if want == "rows":
+            if not isinstance(value, list):
+                continue
+            value = [x for x in value if isinstance(x, dict)]
+        elif want is not None and (not isinstance(value, want) or isinstance(value, bool)):
+            continue
+        out[k] = value
+    return out
