@@ -88,10 +88,12 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       Pinning keeps installs identical, not safe: move each pin deliberately, faithful to
       upstream (where a lockfile mirrors upstream's own, upstream's bump first), reinstall and
       test each entry it touches.
-- [ ] **GitHub Actions pinned by tag** (S), low priority: the workflows in .github/workflows
-      name actions by major tag (actions/checkout@v4 and @v5, setup-node, setup-python,
-      upload-artifact), which can be moved; pin each by its full commit SHA (the tag in a
-      comment) so CI is pinned as installs are. CI only; nothing a person installs.
+- [x] **GitHub Actions pinned by tag** (S), low priority: done 2026-12-04. Every `uses:` in
+      .github/workflows/*.yml is now the full commit SHA of the current release of the major the
+      file used, with the tag in a trailing comment (checkout v4.4.0 and v5.1.0, setup-node
+      v4.4.0 and v5.0.0, setup-python v5.6.0 and v6.3.0, upload-artifact v4.6.2 and v5.0.0,
+      astral-sh/setup-uv v6.8.0), resolved from each repository's tags (the peeled commit for
+      annotated ones). CI only; no test reads these files.
 - [ ] **Haskap's mirror is not set up** (S), the owner's decision: installs fall back to a mirror
       of the pinned files only when one is set (`config/mirror.yaml` or `HASKAP_MIRROR`), and
       none is. On 2026-12-02 Scientific Skills could not be installed because paperclip's
