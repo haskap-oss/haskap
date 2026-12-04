@@ -288,7 +288,7 @@ function crewPeopleCard(d, redraw){
 
 function crewRemovePerson(p, redraw){
   const s = setPop('Remove ' + p.name + '?', {cls: 'crew-pop', part: 'crews-remove'});
-  s.body.append(el('p', null, p.name + ' can no longer reach this Haskap, and you can’t bring them into crews. Crews you are both in keep going until one of you leaves. To add them again, send a new link.'));
+  s.body.append(el('p', null, p.name + ' can no longer reach this Haskap except for crews you are both in, and you can’t bring them into crews. Those crews keep going: to take them out of one, choose Take out in its Crew settings (as its lead). To add them again, send a new link.'));
   const note = el('div', 'wz-result'); note.setAttribute('role', 'alert'); s.body.append(note);
   const [, go] = crewFoot(s, 'Remove'); go.id = 'crews-remove-confirm';
   go.onclick = async () => {
@@ -457,7 +457,7 @@ function crewStrip(cid, v, refresh){
   const host = (c.members || []).find(m => m.host), facts = [];
   if (!c.host_is_you && host) facts.push('hosted on ' + host.name + '’s Haskap');
   if (c.state === 'ended') facts.push('ended');
-  else if (c.state === 'left') facts.push('you left');
+  else if (c.state === 'left') facts.push(c.removed ? 'you were taken out' : c.leaving ? 'you left (its host hears once it can be reached)' : 'you left');
   else if ((c.pause || {}).all) facts.push('everything is paused');
   else if (((c.pause || {}).people || []).includes(c.you)) facts.push('your steps are paused');
   if (c.outbox) facts.push(c.outbox === 1 ? '1 message sending' : c.outbox + ' messages sending');
@@ -733,6 +733,13 @@ function crewSettings(c, refresh){
     if (m.reachable === false) tags.push('not reachable now');
     li.append(crewFace(m, true), el('span', 'n', m.name));
     for (const t of tags) li.append(setTag(t));
+    // The lead takes someone out (never the host, whose Haskap keeps the conversation).
+    if (c.lead_is_you && c.state === 'open' && !m.you && !m.host) {
+      const out = el('button', 'ghost small', 'Take out'); out.type = 'button';
+      out.id = 'crew-remove-' + m.id.slice(0, 12); out.setAttribute('aria-label', 'Take ' + m.name + ' out of ' + c.name);
+      out.onclick = () => crewRemoveMember(c, m, s, refresh);
+      li.append(out);
+    }
     ul.append(li);
   }
   s.body.append(el('p', 'set-t', 'People'), ul);
@@ -798,19 +805,51 @@ function crewSettings(c, refresh){
     }, 'crew-pause-all');
     ar.append(aw, asw); s.body.append(ar);
   }
-  // Leaving (the host cannot: the conversation is theirs).
+  // Leaving, or ending it (the host: the conversation is theirs).
   const done = el('button', 'primary', 'Done'); done.type = 'button'; done.id = 'crew-settings-done'; done.onclick = s.close;
-  if (!c.host_is_you) {
+  if (c.state === 'open' && !c.host_is_you) {
     const leave = el('button', 'ghost', 'Leave ' + c.name); leave.type = 'button'; leave.id = 'crew-leave';
     leave.onclick = () => crewLeave(c, s, refresh);
     s.foot.append(leave);
+  } else if (c.state === 'open') {
+    const end = el('button', 'ghost', 'End ' + c.name); end.type = 'button'; end.id = 'crew-end';
+    end.onclick = () => crewEnd(c, s, refresh);
+    s.foot.append(end);
   }
   s.foot.append(done);
 }
 
+function crewRemoveMember(c, m, parent, refresh){
+  const s = setPop('Take ' + m.name + ' out of ' + c.name + '?', {cls: 'crew-pop', part: 'crew-remove'});
+  s.body.append(el('p', null, m.name + ' stops getting its messages, and their steps in it go on as the crew’s rule for a step that waited too long says. Their copy of the conversation stays on their Haskap. Bring them in again any time.'));
+  const note = el('div', 'wz-result'); note.setAttribute('role', 'alert'); s.body.append(note);
+  const [, go] = crewFoot(s, 'Take out'); go.id = 'crew-remove-confirm';
+  go.onclick = async () => {
+    go.disabled = true;
+    const r = await post('/api/crews/c/' + c.id + '/remove', {person: m.id}).catch(err => reachError(err));
+    go.disabled = false;
+    if (!r.ok) { note.replaceChildren(wzNote('err', m.name + ' is still in ' + c.name, r.error)); return; }
+    s.close(); parent.close(); announce(m.name + ' is no longer in ' + c.name + '.'); if (refresh) refresh();
+  };
+}
+
+function crewEnd(c, parent, refresh){
+  const s = setPop('End ' + c.name + '?', {cls: 'crew-pop', part: 'crew-end'});
+  s.body.append(el('p', null, 'Everyone’s copy says it ended, and the steps given to teammates come back: each runs on your Haskap when its entry is installed here, or ends. The conversation stays, yours alone again.'));
+  const note = el('div', 'wz-result'); note.setAttribute('role', 'alert'); s.body.append(note);
+  const [, go] = crewFoot(s, 'End it'); go.id = 'crew-end-confirm';
+  go.onclick = async () => {
+    go.disabled = true;
+    const r = await post('/api/crews/c/' + c.id + '/end', {}).catch(err => reachError(err));
+    go.disabled = false;
+    if (!r.ok) { note.replaceChildren(wzNote('err', c.name + ' did not end', r.error)); return; }
+    s.close(); parent.close(); announce(c.name + ' ended.'); if (refresh) refresh();
+  };
+}
+
 function crewLeave(c, parent, refresh){
   const s = setPop('Leave ' + c.name + '?', {cls: 'crew-pop', part: 'crew-leave'});
-  s.body.append(el('p', null, 'Your steps in it stop being yours, and you stop getting its messages. Your copy of the conversation stays here.'));
+  s.body.append(el('p', null, 'Your steps in it stop, and you stop getting its messages. Your copy of the conversation stays here.' + (c.lead_is_you ? ' The lead goes back to the host.' : '')));
   const note = el('div', 'wz-result'); note.setAttribute('role', 'alert'); s.body.append(note);
   const [, go] = crewFoot(s, 'Leave'); go.id = 'crew-leave-confirm';
   go.onclick = async () => {

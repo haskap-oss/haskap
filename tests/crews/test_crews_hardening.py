@@ -175,3 +175,270 @@ def test_a_large_copy_gets_longer_to_send(tmp_path):
     with big.open("wb") as f:
         f.truncate(100 * 1024 * 1024)
     assert runs_mod.send_seconds(big) > 1000
+
+
+# ------------------------------------------------------------------ taking out, leaving, ending
+
+def _crew_of_three(haskaps):
+    ray, sam, cid, crew_id = _crew_of_two(haskaps)
+    alex = haskaps("Alex")
+    befriend(ray, alex)
+    ray.node.bring(crew_id, alex.id)
+    until(lambda: alex.crew(crew_id))
+    settled(ray, [sam, alex], crew_id)
+    return ray, sam, alex, cid, crew_id
+
+
+def test_the_lead_takes_someone_out_and_their_haskap_is_told(haskaps):
+    import pytest
+
+    from harness.crews import store
+
+    ray, sam, alex, _cid, crew_id = _crew_of_three(haskaps)
+    with pytest.raises(store.CrewsError, match="Only the crew's lead"):
+        alex.node.remove_from_crew(crew_id, sam.id)
+    with pytest.raises(store.CrewsError, match="end"):
+        ray.node.remove_from_crew(crew_id, ray.id)
+    ray.node.hand_over(crew_id, alex.id)
+    until(lambda: alex.crew(crew_id)["lead"] == alex.id)
+    with pytest.raises(store.CrewsError, match="end the crew"):
+        alex.node.remove_from_crew(crew_id, ray.id)
+    with pytest.raises(store.CrewsError, match="leave the crew"):
+        alex.node.remove_from_crew(crew_id, alex.id)
+    # Alex leads now, from a member's Haskap: the host does it for them.
+    alex.node.remove_from_crew(crew_id, sam.id)
+    assert [m["name"] for m in ray.crew(crew_id)["members"]] == ["Ray", "Alex"]
+    until(lambda: (ray.node.deliver(), sam.crew(crew_id).get("removed"))[-1])
+    assert sam.crew(crew_id)["state"] == "left"
+    assert any(m["text"] == "You were taken out of Hack-26."
+               for m in _mirror(sam, crew_id)["messages"])
+    until(lambda: not ray.crew(crew_id).get("tell_removed"))
+    assert not ray.node._shares_crew(sam.id, crew_id)
+    ray.node.deliver()
+    until(lambda: any(m["text"] == "Alex took Sam out of Hack-26."
+                      for m in _mirror(alex, crew_id)["messages"]))
+    view = sam.node.crew_view(crew_id)
+    assert view["state"] == "left" and view["removed"] is True
+    # Taken out, Sam's Haskap takes nothing more of the crew.
+    out = ray.node.send(sam.id, {"t": "crew.events", "crew": crew_id, "events": []})
+    assert out["ok"] is False
+
+
+def test_someone_taken_out_while_away_is_told_when_they_are_back(haskaps):
+    ray, sam, _cid, crew_id = _crew_of_two(haskaps)
+    sam.node.stop()
+    ray.node.remove_from_crew(crew_id, sam.id)
+    assert ray.crew(crew_id)["tell_removed"] == [sam.id]
+    sam.node.start()
+    ray.node.unreachable.clear()
+    ray.node._misses.clear()
+    ray.node.deliver()
+    until(lambda: sam.crew(crew_id)["state"] == "left")
+    assert ray.crew(crew_id)["tell_removed"] == []
+
+
+def test_leaving_while_the_host_is_away_sticks_and_the_host_hears_later(haskaps):
+    ray, sam, _alex, cid, crew_id = _crew_of_three(haskaps)
+    ray.node.hand_over(crew_id, sam.id)
+    until(lambda: sam.crew(crew_id)["lead"] == sam.id)
+    ray.node.stop()
+    view = sam.node.leave(crew_id)                # the lead may leave too
+    assert view["state"] == "left" and view["leaving"] is True
+    ray.node.start()
+    # The host, not having heard, sends Sam the crew's news: it does not reopen it.
+    ray.node._crew_line(ray.crew(crew_id), "news")
+    ray.node.deliver()
+    assert sam.crew(crew_id)["state"] == "left"
+    sam.node.unreachable.clear()
+    sam.node._misses.clear()
+    sam.node.deliver()
+    until(lambda: sam.id not in {m["id"] for m in ray.crew(crew_id)["members"]})
+    assert ray.crew(crew_id)["lead"] == ray.id     # the lead went back to the host
+    assert "Sam left Hack-26." in [m["text"] for m in ray.conv(cid)["messages"]]
+    until(lambda: not sam.crew(crew_id).get("leaving"))
+    assert sam.crew(crew_id)["state"] == "left"
+    # An invite while it is leaving is refused; once the host heard, bringing them back works.
+    ray.node.bring(crew_id, sam.id)
+    until(lambda: sam.crew(crew_id)["state"] == "open")
+
+
+def test_ending_a_crew_reaches_everyone_even_after_a_long_absence(haskaps):
+    import pytest
+
+    from harness.crews import store
+
+    ray, sam, alex, _cid, crew_id = _crew_of_three(haskaps)
+    with pytest.raises(store.CrewsError, match="host"):
+        sam.node.end_crew(crew_id)
+    alex.node.stop()
+    view = ray.node.end_crew(crew_id)
+    assert view["state"] == "ended"
+    until(lambda: sam.crew(crew_id)["state"] == "ended")
+    assert _mirror(sam, crew_id)["state"] == "ended"
+    assert "Ray ended Hack-26." in _texts(sam, crew_id) or any(
+        m["text"] == "Ray ended Hack-26." for m in _mirror(sam, crew_id)["messages"])
+    # Alex was away, and the host no longer keeps the events: a snapshot says it ended.
+    ray.node.recent[crew_id].clear()
+    alex.node.start()
+    ray.node.unreachable.clear()
+    ray.node._misses.clear()
+    ray.node.deliver()
+    until(lambda: alex.crew(crew_id)["state"] == "ended")
+    assert _mirror(alex, crew_id)["state"] == "ended"
+    assert ray.node.end_crew(crew_id)["state"] == "ended"     # again: nothing more
+
+
+# ------------------------------------------------------------------ steps of someone gone
+
+def _offered(run, ray, member, crew_id):
+    until(lambda: (ray.node.deliver(), member.node.runs.offers(crew_id))[-1])
+
+
+# One round of the host's steps now (waiting for one the worker may be doing).
+def _round(ray, crew_id):
+    with ray.node.runs._round_mu:
+        ray.node.runs._host_round_now(ray.crew(crew_id))
+
+
+def test_a_step_of_someone_taken_out_moves_at_once(haskaps, monkeypatch, tmp_path):
+    import json
+
+    from tests.crews.test_crews_installs import _can, _lines
+    from tests.crews.test_crews_steps import _crew, _Step
+
+    ray, sam, ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    _can(ray)
+    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    _offered(run, ray, sam, crew_id)
+    ray.node.remove_from_crew(crew_id, sam.id)
+    sent = json.loads((run.folder / "sent.json").read_text())
+    assert sent["to"] == ana.id and sent["tried"] == [sam.id]
+    assert ("Sam is no longer in the crew, so the step “Fix greet” can't be theirs: it moves "
+            "to Ana's Haskap." in _lines(ray, cid))
+    # On Sam's Haskap, the step stopped being theirs.
+    until(lambda: sam.node.runs.offers(crew_id)[0]["state"] == "cancelled")
+
+
+def test_a_started_step_goes_on_when_its_owner_cannot_be_reached(haskaps, monkeypatch,
+                                                                 tmp_path):
+    import json
+
+    from harness.host import crew_step
+    from tests.crews.test_crews_installs import _can, _later, _lines
+    from tests.crews.test_crews_steps import _crew, _Step
+
+    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    _can(ray, "coder")
+    ray.node.peers[_ana.id]["can"] = []
+    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    _offered(run, ray, sam, crew_id)
+    (run.folder / "status.json").write_text(json.dumps({"state": "running", "owner": sam.id}))
+    # Reachable and still running it: nothing happens.
+    _round(ray, crew_id)
+    assert json.loads((run.folder / "check.json").read_text()).get("down_since") is None
+    assert not (run.folder / crew_step.LOCAL).exists()
+    sam.node.stop()
+    _later(ray, runs_mod.CHECK_SECONDS + 1)
+    _round(ray, crew_id)
+    assert json.loads((run.folder / "check.json").read_text())["down_since"]
+    assert not (run.folder / crew_step.LOCAL).exists()
+    _later(ray, 3600 + 2 * runs_mod.CHECK_SECONDS)
+    ray.node.unreachable.clear()
+    ray.node._misses.clear()
+    _round(ray, crew_id)
+    assert (run.folder / crew_step.LOCAL).exists()
+    assert ("Sam's Haskap could not be reached for 1 hour while it ran the step “Fix greet”: "
+            "it runs on Ray's Haskap instead." in _lines(ray, cid))
+
+
+def test_a_started_step_its_owners_haskap_no_longer_has_goes_on(haskaps, monkeypatch,
+                                                                tmp_path):
+    import json
+    import shutil
+
+    from harness.host import crew_step
+    from tests.crews.test_crews_installs import _can, _lines
+    from tests.crews.test_crews_steps import _crew, _Step
+
+    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    _can(ray, "coder")
+    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    _offered(run, ray, sam, crew_id)
+    (run.folder / "status.json").write_text(json.dumps({"state": "running", "owner": sam.id}))
+    shutil.rmtree(sam.place.root / "offers")          # Sam's Haskap lost it
+    _round(ray, crew_id)
+    assert (run.folder / crew_step.LOCAL).exists()
+    assert ("Sam's Haskap no longer has the step “Fix greet”: it runs on Ray's Haskap instead."
+            in _lines(ray, cid))
+
+
+def test_ending_the_crew_takes_its_steps_back(haskaps, monkeypatch, tmp_path):
+    import json
+
+    from tests.crews.test_crews_installs import _can
+    from tests.crews.test_crews_steps import _crew, _Step
+
+    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    _can(ray)
+    run = _Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
+    _offered(run, ray, sam, crew_id)
+    ray.node.end_crew(crew_id)
+    got = json.loads((run.folder / "result" / "result.json").read_text())
+    assert got["status"] == "failed" and "the crew ended" in got["detail"]
+    until(lambda: sam.node.runs.offers(crew_id)[0]["state"] == "cancelled")
+    status = run.done(ray.node)
+    assert status["outcome"] == "external_blocker"
+
+
+# ------------------------------------------------------------------ starting a step offered
+
+def _an_offer(sam, crew_id, ray, state="asked"):
+    import secrets
+
+    step = secrets.token_hex(8)
+    off = {"crew": crew_id, "step": step, "from": ray.id, "node": "fix", "label": "Fix",
+           "entry": "coder", "entry_point": "", "agent": "", "type": "entry", "task": "t",
+           "goal": "", "shared": False, "at": 1.0, "state": state, "run_id": "", "why": "",
+           "said": []}
+    sam.node.runs._save_offer(off)
+    return step
+
+
+def test_a_cancel_while_a_step_starts_stops_its_run(haskaps):
+    ray, sam, _cid, crew_id = _crew_of_two(haskaps)
+    step = _an_offer(sam, crew_id, ray)
+    stopped = []
+
+    def start(off, doc):
+        # The host takes it back while it starts.
+        sam.node.runs._h_cancel(ray.id, "trusted", {"t": "step.cancel", "crew": crew_id,
+                                                    "step": step, "why": "moved"}, None)
+        return "run-1"
+    sam.node.runs._start = start
+    sam.node.runs._stop_run = stopped.append
+    off = sam.node.runs.accept(step)
+    assert off["state"] == "cancelled" and off["run_id"] == "run-1"
+    assert stopped == ["run-1"]
+    assert sam.node.runs._read_offer(step)["state"] == "cancelled"
+
+
+def test_a_step_that_breaks_while_starting_is_never_stuck(haskaps):
+    import pytest
+
+    from harness.crews import store
+
+    ray, sam, _cid, crew_id = _crew_of_two(haskaps)
+    step = _an_offer(sam, crew_id, ray)
+
+    def start(off, doc):
+        raise OSError("No space left on device")
+    sam.node.runs._start = start
+    with pytest.raises(store.CrewsError, match="No space left"):
+        sam.node.runs.accept(step)
+    off = sam.node.runs._read_offer(step)
+    assert off["state"] == "failed" and "No space left" in off["why"]
+    assert step not in sam.node.runs._starting
+    # One left "starting" by a Haskap that stopped meanwhile ends failed, said.
+    step2 = _an_offer(sam, crew_id, ray, state="starting")
+    sam.node.runs._member_round(sam.crew(crew_id))
+    assert sam.node.runs._read_offer(step2)["state"] == "failed"

@@ -3,7 +3,8 @@
 #   on, adding a person (harness.crews.invite), and every crew this Haskap is in
 #   (harness.crews.crew): starting one on a conversation, bringing people in, sending the
 #   crew's conversation from its host to every member as events and keeping each member's
-#   mirror (harness.crews.chat), a member's messages to the host, rules, the lead, and leaving.
+#   mirror (harness.crews.chat), a member's messages to the host, rules, the lead, taking
+#   someone out, leaving (kept here at once, the host told once it can be reached), and ending.
 #   One Node runs in Haskap's UI server process (current(), started by start_current());
 #   tests make several in one process, each with its own Place and conversation store.
 # Used by: harness.ui.crews_routes, harness.ui.server (starts and stops it),
@@ -50,6 +51,8 @@ RECENT = 400
 # doubles, up to RETRY_MOST (until it is reached, or it reaches this Haskap).
 RETRY = 15.0
 RETRY_MOST = 600.0
+# How long a Haskap that left a crew keeps trying to tell its host.
+LEAVING_SECONDS = 7 * 86400
 # How long someone's introduction to a crew waits for its host's invite.
 INTRO_SECONDS = 3600
 # The most message ids remembered per crew, so a message sent twice is taken once.
@@ -99,7 +102,8 @@ class Node:
             "crew.bring": self._h_bring, "crew.events": self._h_events,
             "crew.sync": self._h_sync, "crew.say": self._h_say, "crew.leave": self._h_leave,
             "crew.removed": self._h_removed, "crew.rules": self._h_rules,
-            "crew.lead": self._h_lead, "crew.pause": self._h_pause}
+            "crew.lead": self._h_lead, "crew.pause": self._h_pause,
+            "crew.remove": self._h_remove}
         # Further handlers (steps: harness.crews.runs) are added by their modules.
         self.extensions: list = []
         # The UI server's state (its runs: harness.ui.host_runs), for the steps this Haskap
@@ -427,6 +431,7 @@ class Node:
                    may_add=crew_mod.may(doc, me, "add_people"),
                    may_pause_all=crew_mod.may(doc, me, "pause_all"),
                    outbox=len(doc.get("outbox") or []),
+                   removed=bool(doc.get("removed")), leaving=bool(doc.get("leaving")),
                    # Your Crew work mode here (held to the crew's most automatic), the steps
                    # offered to you, and the yes the plan's version waits for.
                    work_mode=self.runs.mode_of(doc),
@@ -649,9 +654,14 @@ class Node:
                        "outbox": [], "via": intro["via"] if intro else ""}
             elif doc.get("host") != peer:
                 raise PermissionError("that crew has another host")
+            elif doc.get("leaving"):
+                # (You left it, and the host has not heard yet: it is told again now.)
+                self.kick()
+                raise PermissionError("this Haskap left that crew")
             doc.update({k: pub[k] for k in ("name", "host", "lead", "members", "rules",
                                              "pause", "votes")})
             doc["state"] = "open"
+            doc.pop("removed", None)
             self.place.write_crew(doc)
         self.intros.pop(pub["id"], None)
         threading.Thread(target=self._sync_from_host, args=(pub["id"],), daemon=True,
@@ -710,24 +720,173 @@ class Node:
             if doc.get("role") != "host":
                 raise PermissionError("this Haskap does not host that crew")
             name = self._name_in(doc, peer)
-            if peer == doc.get("lead"):
-                doc["lead"] = doc["host"]
-            if not crew_mod.remove_member(doc, peer):
+            if not self._take_out(doc, peer):
                 return {"t": "ok", "ok": True}
-            self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
         self._crew_line(doc, f"{name} left {doc['name']}.")
+        self._gone(cid, peer, name)
         return {"t": "ok", "ok": True}
+
+    # On the host (its lock held): takes ``pid`` out of crew ``doc`` (the lead goes back to
+    #   the host when it was theirs; their yes no longer waited for), emitting the change.
+    # Returns: Whether they were in it.
+    def _take_out(self, doc: dict, pid: str) -> bool:
+        if crew_mod.member(doc, pid) is None or pid == doc.get("host"):
+            return False
+        if pid == doc.get("lead"):
+            doc["lead"] = doc["host"]
+        crew_mod.remove_member(doc, pid)
+        votes = doc.get("votes")
+        if isinstance(votes, dict):
+            for key in ("needed", "yes"):
+                votes[key] = [x for x in votes.get(key) or [] if x != pid]
+        self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
+        return True
+
+    # On the host: ``pid`` is no longer in crew ``cid``: their steps go on as the crew's rule
+    #   for a step that waited too long says (harness.crews.runs).
+    def _gone(self, cid: str, pid: str, name: str) -> None:
+        for ext in self.extensions:
+            fn = getattr(ext, "member_gone", None)
+            if fn is not None:
+                try:
+                    fn(cid, pid, name)
+                except Exception:  # noqa: BLE001 - the rest still goes on
+                    _log.exception("crews: %s's steps in %s", pid[:8], cid)
+        self.kick()
+
+    # Takes ``pid`` out of crew ``cid`` (its lead may; on a member's Haskap the host is asked).
+    #   Their Haskap is told, and gets nothing more of the crew.
+    # Returns: The crew's view.
+    def remove_from_crew(self, cid: str, pid: str) -> dict:
+        doc = self._crew(cid)
+        me = self.place.my_id()
+        if doc.get("state") != "open":
+            raise store.CrewsError("This crew is no longer open.")
+        if doc.get("lead") != me:
+            raise store.CrewsError("Only the crew's lead takes someone out of it.")
+        if pid == doc.get("host"):
+            raise store.CrewsError("The crew's conversation is on its host's Haskap: they end "
+                                   "the crew instead.")
+        if pid == me:
+            raise store.CrewsError("To go, leave the crew instead.")
+        if crew_mod.member(doc, pid) is None:
+            raise store.CrewsError("That person is not in the crew.")
+        if doc.get("role") == "host":
+            self._host_remove(cid, pid, me)
+        else:
+            self.ask(doc["host"], {"t": "crew.remove", "crew": cid, "who": pid})
+        return self.crew_view(cid)
+
+    def _host_remove(self, cid: str, pid: str, by: str, why: str = "") -> None:
+        with self.mu:
+            doc = self._crew(cid)
+            if doc.get("role") != "host" or doc.get("state") != "open":
+                raise PermissionError("this Haskap does not host that crew")
+            if by != doc["host"] and doc.get("lead") != by:
+                raise PermissionError("only the crew's lead takes someone out of it")
+            if pid == doc["host"]:
+                raise ValueError("the host cannot be taken out of their own crew")
+            name = self._name_in(doc, pid)
+            if not self._take_out(doc, pid):
+                return
+            tell = [x for x in doc.get("tell_removed") or [] if x != pid]
+            doc["tell_removed"] = [*tell, pid][-50:]
+            self.place.write_crew(doc)
+        self._crew_line(doc, why or f"{self._name_in(doc, by)} took {name} out of "
+                                     f"{doc['name']}.")
+        self._gone(cid, pid, name)
+
+    def _h_remove(self, peer, how, msg, body):
+        cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
+        who = wire.token(msg, "who", store.ID.pattern)
+        doc = self._crew(cid)
+        if crew_mod.member(doc, peer) is None:
+            raise PermissionError("you are not in that crew")
+        self._host_remove(cid, who, peer)
+        return {"t": "ok", "ok": True}
+
+    # On the host: tells each Haskap taken out of crew ``doc`` (and not told yet) that it is
+    #   out; one not reached is told on a later round.
+    def _tell_removed(self, doc: dict) -> None:
+        for pid in list(doc.get("tell_removed") or []):
+            if not self._due(pid):
+                continue
+            try:
+                self.send(pid, {"t": "crew.removed", "crew": doc["id"]}, seconds=20)
+            except transport.Unreachable:
+                self._unreached(pid)
+                continue
+            except store.CrewsError:
+                pass
+            with self.mu:
+                fresh = self.place.crew_doc(doc["id"])
+                if fresh:
+                    fresh["tell_removed"] = [x for x in fresh.get("tell_removed") or []
+                                             if x != pid]
+                    self.place.write_crew(fresh)
 
     def _h_removed(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
         with self.mu:
             doc = self._crew(cid)
-            if doc.get("host") != peer:
+            if doc.get("host") != peer or doc.get("role") != "member":
                 raise PermissionError("only the crew's host says that")
+            # (Out already, by the members event that left them out: still said, once. One
+            # that left on its own, or ended, stays as it is.)
+            if doc.get("removed") or doc.get("leaving") or doc.get("left_at") \
+                    or doc.get("state") == "ended":
+                return {"t": "ok", "ok": True}
             doc["state"] = "left"
+            doc["removed"] = True
             self.place.write_crew(doc)
+        self._mirror_line(doc, f"You were taken out of {doc.get('name') or 'this crew'}.")
+        self._stop_mine(cid, "you were taken out of the crew")
         return {"t": "ok", "ok": True}
+
+    # On a member's Haskap: says ``text`` in crew ``doc``'s mirror as a crew line (never sent).
+    def _mirror_line(self, doc: dict, text: str) -> None:
+        def fn(c):
+            c.setdefault("messages", []).append({"who": "system", "text": text,
+                                                 "at": self.clock(), "crew_notice": True})
+        with contextlib.suppress(Exception):
+            chat.edit(self.conversations, doc["conversation"], fn)
+
+    # On a member's Haskap: this Haskap's steps of crew ``cid`` stop (``why``).
+    def _stop_mine(self, cid: str, why: str) -> None:
+        for ext in self.extensions:
+            fn = getattr(ext, "stop_mine", None)
+            if fn is not None:
+                try:
+                    fn(cid, why)
+                except Exception:  # noqa: BLE001 - leaving still goes on
+                    _log.exception("crews: stopping this Haskap's steps of %s", cid)
+
+    # Ends crew ``cid`` (its host's Haskap): everyone's copy says it ended, the steps offered to
+    #   teammates are taken back, and nothing more is sent but that. The conversation stays,
+    #   yours alone again.
+    # Returns: The crew's view.
+    def end_crew(self, cid: str) -> dict:
+        doc = self._crew(cid)
+        if doc.get("role") != "host":
+            raise store.CrewsError("Only its host's Haskap ends a crew: leave it instead.")
+        if doc.get("state") == "ended":
+            return self.crew_view(cid)
+        self._crew_line(doc, f"{self.me['name']} ended {doc['name']}.")
+        with self.mu:
+            doc = self._crew(cid)
+            doc["state"] = "ended"
+            self._emit(doc, [{"k": "ended"}])
+            self.place.write_crew(doc)
+        for ext in self.extensions:
+            fn = getattr(ext, "crew_ended", None)
+            if fn is not None:
+                try:
+                    fn(cid)
+                except Exception:  # noqa: BLE001 - ending still goes on
+                    _log.exception("crews: taking back the steps of %s", cid)
+        self.kick()
+        return self.crew_view(cid)
 
     # ------------------------------------------------------------------ rules, lead, pause
 
@@ -889,21 +1048,44 @@ class Node:
         self.kick()
         return row
 
-    # Leaves crew ``cid`` (a member's Haskap): the host is told, and nothing more of it arrives.
+    # Leaves crew ``cid`` (a member's Haskap; its lead too: the lead goes back to the host).
+    #   This Haskap's steps of it stop, nothing more of it is taken, and the host is told (now,
+    #   or once it can be reached).
     def leave(self, cid: str) -> dict:
         with self.mu:
             doc = self._crew(cid)
             if doc.get("role") == "host":
                 raise store.CrewsError("Your Haskap hosts this crew: end it instead.")
-            if doc.get("lead") == self.place.my_id():
-                raise store.CrewsError("You lead this crew: hand over the lead first.")
-        with contextlib.suppress(store.CrewsError):
-            self.ask(doc["host"], {"t": "crew.leave", "crew": cid}, seconds=10)
-        with self.mu:
-            doc = self._crew(cid)
+            if doc.get("state") != "open":
+                return self.crew_view(cid)
             doc["state"] = "left"
+            doc["leaving"] = True
+            doc["left_at"] = self.clock()
             self.place.write_crew(doc)
+        self._stop_mine(cid, "you left the crew")
+        self._send_leave(cid)
         return self.crew_view(cid)
+
+    # Tells crew ``cid``'s host that this Haskap left it; tried again later when not reached.
+    def _send_leave(self, cid: str) -> None:
+        doc = self.place.crew_doc(cid)
+        if not doc or not doc.get("leaving"):
+            return
+        try:
+            out = self.send(doc["host"], {"t": "crew.leave", "crew": cid}, seconds=10)
+        except transport.Unreachable:
+            self._unreached(doc["host"])
+            return
+        except store.CrewsError:
+            out = {}
+        if out.get("ok") is False and "not in that crew" not in str(out.get("error") or "") \
+                and "does not host" not in str(out.get("error") or ""):
+            return
+        with self.mu:
+            doc = self.place.crew_doc(cid)
+            if doc:
+                doc.pop("leaving", None)
+                self.place.write_crew(doc)
 
     def _h_events(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -917,6 +1099,10 @@ class Node:
             doc = self._crew(cid)
             if doc.get("role") != "member" or doc.get("host") != peer:
                 raise PermissionError("only the crew's host sends its events")
+            if doc.get("state") == "left":
+                if doc.get("leaving"):
+                    self.kick()                 # (the host is up: it hears now)
+                raise PermissionError("this Haskap left that crew")
             have = int(doc.get("seq") or 0)
             # The mirror was deleted for good (Trash emptied): a new one, filled by a snapshot.
             if not chat._path(self.conversations, doc["conversation"]).exists():
@@ -945,6 +1131,8 @@ class Node:
                     if doc.get("state") != "ended":
                         doc["state"] = ("open" if self.place.my_id() in
                                         {m["id"] for m in pub["members"]} else "left")
+                    if ev.get("k") == "snapshot" and ev.get("ended") is True:
+                        doc["state"] = "ended"
                 elif ev.get("k") == "ended":
                     doc["state"] = "ended"
             # A message of yours the host took (its mid is in the conversation) leaves the outbox.
@@ -997,7 +1185,21 @@ class Node:
             return
         for cid in self.place.crew_ids():
             doc = self.place.crew_doc(cid)
-            if not doc or doc.get("state") != "open":
+            if not doc:
+                continue
+            if doc.get("role") == "host" and doc.get("tell_removed"):
+                self._tell_removed(doc)
+            if doc.get("role") == "member" and doc.get("leaving") and self._due(doc["host"]):
+                if self.clock() - float(doc.get("left_at") or self.clock()) > LEAVING_SECONDS:
+                    # (A host gone for good: it is not told, and nothing of it is taken.)
+                    with self.mu:
+                        doc.pop("leaving", None)
+                        self.place.write_crew(doc)
+                else:
+                    self._send_leave(cid)
+            # (An ended crew still sends each member its last events: that it ended.)
+            if doc.get("state") != "open" and not (doc.get("role") == "host"
+                                                   and doc.get("state") == "ended"):
                 continue
             if doc.get("role") == "host":
                 for pid in crew_mod.others(doc, self.place.my_id()):

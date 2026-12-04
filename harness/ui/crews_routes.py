@@ -41,6 +41,8 @@
 #                                       person ``to`` ("" runs it here), as a new plan version
 # POST /api/crews/c/<crew id>/save-agent {guest}       Save a copy of a teammate's agent
 # POST /api/crews/c/<crew id>/leave
+# POST /api/crews/c/<crew id>/remove {person}   the lead: take someone out of the crew
+# POST /api/crews/c/<crew id>/end               the host: end the crew
 # Every answer is JSON; a refusal is {"error"} in the person's words with 400 (or 409 when
 # Crews is off, 404 for a crew this Haskap is not in).
 
@@ -239,8 +241,8 @@ def _post(handler, node, action: str, body: dict):
     m = re.match(r"^c/(crew-[0-9a-f]{16})/save-agent$", action)
     if m:
         return save_agent(node, m.group(1), _text(body, "guest", 40))
-    m = re.match(r"^c/(crew-[0-9a-f]{16})/(bring|rules|lead|pause|leave|vote|mode|auto-install)$",
-                 action)
+    m = re.match(r"^c/(crew-[0-9a-f]{16})/(bring|rules|lead|pause|leave|vote|mode|auto-install"
+                 r"|remove|end)$", action)
     if not m:
         return 404, {"error": "no such crews path"}
     cid, what = m.groups()
@@ -253,6 +255,10 @@ def _post(handler, node, action: str, body: dict):
         return 200, {"ok": True, "crew": node.runs.set_mode(cid, _text(body, "mode", 20))}
     if what == "auto-install":
         return 200, {"ok": True, "crew": node.runs.set_auto_install(cid, body.get("on") is True)}
+    if what == "remove":
+        return 200, {"ok": True, "crew": node.remove_from_crew(cid, _text(body, "person", 64))}
+    if what == "end":
+        return 200, {"ok": True, "crew": node.end_crew(cid)}
     if what == "bring":
         crew = node.bring(cid, _text(body, "person", 64))
     elif what == "rules":

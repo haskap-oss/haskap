@@ -697,7 +697,10 @@ folder, mode 600, which every sandbox hides). Nothing a run starts can reach it.
   (`node.authorize`): a person the owner added ("trusted"); for a crew, its host on a member's
   Haskap and its members on the host's ("crew"), or someone a trusted person introduced to a
   crew; or, only while a link is open or an adding is under way, the adding messages and
-  nothing else. Any other key's connection is closed before a message is read.
+  nothing else. Any other key's connection is closed before a message is read. Removing a
+  person from your people leaves only the crews you share; someone taken out of a crew, or who
+  left it, or whose crew ended, is no longer let in for it, and a member's Haskap that left
+  takes nothing more of the crew even before its host hears.
 * **Adding a person.** A link carries a one-time 128-bit secret and stops working after 10
   minutes or one use; the secret is compared in constant time, and a key that sends five wrong
   ones within an hour is refused for the rest of it. Both people compare six emoji derived from

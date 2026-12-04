@@ -449,22 +449,37 @@ Can break a crew:
       The same for `_h_sync`'s answer. Done: events go in batches under 1.5 MB
       (`crew.batches`); a snapshot or event too large for one is cut to fit (`crew.fit`: older
       messages, then the least-needed fields); one member's trouble no longer stops the round.
-- [ ] **Remove a member, end a crew** (M): neither exists, though messages tell people to "end
+- [x] **Remove a member, end a crew** (M): neither exists, though messages tell people to "end
       the crew" (`node.py` 869, `crew.py` 120) and `crew.removed` is handled but never sent. A host
       can't remove someone who floods the crew; a crew whose host is gone for good can't be
       cleaned up, and a member who is lead can't leave then.
-- [ ] **A started step can wait forever** (M): `STARTED` steps have no deadline and
+      Done: the lead's **Take out** (through the host: their Haskap is told, now or once
+      reached; their steps go on by the crew's after-wait rule) and the host's **End**
+      (everyone's copy says it ended, snapshots too; offered steps come back, run on the host
+      when installed there or end). A lead can leave (the lead goes back to the host).
+- [x] **A started step can wait forever** (M): `STARTED` steps have no deadline and
       `crew_step._wait` has no limit, so an owner who goes offline after accepting holds the
       host's run with no Run it here or Give it to. Leaving (`_h_leave`) doesn't move or fail the
       leaver's steps; a member who leaves doesn't stop their own runs.
-- [ ] **Removing a person doesn't cut them off** (S): `authorize` still answers "crew" for anyone
+      Done: the host asks the owner's Haskap about a started step every minute (`step.check`);
+      one that no longer has it, or can't be reached for the crew's wait, goes on by the after-
+      wait rule, as do the steps of someone who leaves or is taken out (at once). A member who
+      leaves, is taken out or whose crew ends stops their runs of it.
+- [x] **Removing a person doesn't cut them off** (S): `authorize` still answers "crew" for anyone
       who shares a crew with you, contrary to docs/crews.md ("they can no longer reach your
       Haskap").
-- [ ] **Leaving can undo itself** (S): with the host unreachable, `leave()` marks the crew left
+      Done: kept as the page already said (crews you share keep going) and docs/crews.md and
+      docs/security.md corrected to match; Take out cuts someone off from a crew.
+- [x] **Leaving can undo itself** (S): with the host unreachable, `leave()` marks the crew left
       only here, and the host's next members event (or an invite) reopens it.
-- [ ] **An offer stuck in "starting"** (S): `accept` catches only `CrewsError`; a disk error or a
+      Done: leaving is kept here at once (`leaving`), the host is told now or on later rounds
+      (for up to a week), and events or an invite from the host meanwhile are refused, not
+      applied.
+- [x] **An offer stuck in "starting"** (S): `accept` catches only `CrewsError`; a disk error or a
       crash while unpacking leaves it neither acceptable nor declinable, the host never told, and
       the route answering nothing.
+      Done: any error while starting ends it failed, said to the host and the route; one left
+      "starting" by a Haskap that stopped is ended failed on the next round.
 
 Abuse and limits:
 
@@ -507,8 +522,9 @@ Errors people see:
       deadline.
 - [ ] **Clocks that differ between computers** (S): a link's expiry is the inviter's time,
       checked on the joiner's clock; a message's `at` has no range check.
-- [ ] **A cancel racing an accept** (S): a cancel arriving while the step starts is overwritten by
+- [x] **A cancel racing an accept** (S): a cancel arriving while the step starts is overwritten by
       "running" and the run isn't stopped.
+      Done: a cancel that lands while the step starts wins: its run is stopped at once.
 - [ ] **Consent to join a crew** (S): anyone you added can put you in any number of crews without
       asking.
 

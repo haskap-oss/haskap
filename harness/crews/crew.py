@@ -202,9 +202,12 @@ def public(doc: dict) -> dict:
 def snapshot(doc: dict, conv: dict, host: dict) -> dict:
     msgs = (conv.get("messages") or [])[-SNAPSHOT_MESSAGES:]
     skipped = max(0, len(conv.get("messages") or []) - SNAPSHOT_MESSAGES)
-    return {"k": "snapshot", "crew": public(doc), "skipped": skipped,
-            "messages": [outgoing_message(m, host) for m in msgs],
-            "fields": conv_fields(conv), "run": copy.deepcopy(doc.get("run"))}
+    out = {"k": "snapshot", "crew": public(doc), "skipped": skipped,
+           "messages": [outgoing_message(m, host) for m in msgs],
+           "fields": conv_fields(conv), "run": copy.deepcopy(doc.get("run"))}
+    if doc.get("state") == "ended":
+        out["ended"] = True
+    return out
 
 
 # ------------------------------------------------------------------ fitting a message

@@ -242,6 +242,8 @@ def _apply_one(doc: dict, k: str, ev: dict) -> None:
                 doc[key] = fields[key]
             else:
                 doc.pop(key, None)
+        if ev.get("ended") is True:
+            doc["state"] = "ended"
     elif k == "notice":
         msgs.append({"who": "system", "text": wire.text(ev, "text", 500), "at": time.time(),
                      "crew_notice": True})
