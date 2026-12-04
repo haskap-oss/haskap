@@ -153,12 +153,15 @@ function addMachineDialog(redraw){
   pick('ssh', 'Computer over SSH', true);
   pick('new', 'New VM or server', false);
   pick('bare', 'Computer over SSH, without Incus', false);
+  pick('newbare', 'New VM or server, without Incus', false);
   const intro = el('p');
   s.body.append(kinds, intro, pane);
   const draw = kind => {
     pane.replaceChildren(); s.foot.replaceChildren();
     intro.textContent = (kind === 'bare'
       ? 'Each step runs in Haskap’s bubblewrap sandbox on the machine, as a user of its own, with the same controls as here.'
+      : kind === 'newbare'
+      ? 'A new machine set up on its first boot for Haskap’s bubblewrap sandbox, without Incus: each step runs there as a user of its own, with the same controls as here.'
       : 'Each step runs in an Incus instance of its own on the machine, with the same controls as here.')
       + ' Results come back here and are checked. Haskap reaches it through SSH with your own SSH agent; it never stores a private key or a cloud sign-in.';
     const error = el('p', 'mach-error'); error.setAttribute('role', 'status');
@@ -180,6 +183,34 @@ function addMachineDialog(redraw){
         error.textContent = 'Setting it up. Installing bubblewrap can take a minute…';
         const r = await machinePost('', 'add-ssh', {label: label.value, host: host.value.trim(), port: Number(port.value), user: user.value.trim()});
         s.wrap.classList.remove('locked'); go.disabled = false;
+        if (!r.ok) { error.textContent = r.error; return; }
+        s.close(); redraw(); };
+      s.foot.append(cancel, go);
+      return;
+    }
+    if (kind === 'newbare') {
+      pane.append(setSteps(['Make the setup snippet here. It holds only your public keys, so it can be used again.',
+        'Create the machine (a VM or bare-metal machine with Debian 13 or Ubuntu 24.04 or later, booted by systemd), pasting the snippet into its user-data (cloud-init) field. On first boot it installs bubblewrap and makes the user steps run as (haskap-steps), which your SSH agent’s keys log in as.',
+        'When it is up, log in once yourself (ssh haskap-steps@its-address) to accept its key, then give its address below.']));
+      const [a, label] = machineField('machine-newbare-label', 'Name (shown here)', '');
+      pane.append(a, machineRentals(), error);
+      const snippet = el('div');
+      const make = el('button', 'primary', 'Make the setup snippet'); make.type = 'button'; make.id = 'machine-newbare-make';
+      make.onclick = async () => { make.disabled = true; error.textContent = '';
+        const r = await machinePost('', 'new-ssh', {label: label.value});
+        make.disabled = false;
+        if (!r.ok) { error.textContent = r.error; return; }
+        const pre = el('pre', 'mach-snippet', r['user-data']); pre.id = 'machine-snippet'; pre.tabIndex = 0;
+        snippet.replaceChildren(el('p', null, 'Paste this into your cloud’s user-data (cloud-init) field.'), pre, copyBtn(r['user-data'], 'Copy the snippet')); };
+      const grid = el('div', 'mach-fields');
+      const [b, host] = machineField('machine-newbare-host', 'Its address, once it is up', '');
+      const [c, port] = machineField('machine-newbare-port', 'SSH port', '22', 'number');
+      grid.append(b, c);
+      pane.append(make, snippet, grid);
+      const go = el('button', 'primary', 'Add it'); go.type = 'button'; go.id = 'machine-newbare-go';
+      go.onclick = async () => { go.disabled = true; error.textContent = 'Checking the machine…';
+        const r = await machinePost('', 'add-prepared', {label: label.value, host: host.value.trim(), port: Number(port.value)});
+        go.disabled = false;
         if (!r.ok) { error.textContent = r.error; return; }
         s.close(); redraw(); };
       s.foot.append(cancel, go);

@@ -103,6 +103,18 @@ def action(state, mid: str, act: str, body: dict) -> dict:
             m = ssh_machine.add(str(body.get("label") or ""), str(body.get("user") or ""),
                                 str(body.get("host") or ""), _port(body))
             return {"ok": True, "machine": _public(m)}
+        if act == "new-ssh":
+            # The snippet for a new machine reached by SSH alone (no join: it is added by its
+            # address once it is up).
+            from harness.machines import ssh_machine
+
+            return {"ok": True, **ssh_machine.start_new(str(body.get("label") or ""))}
+        if act == "add-prepared":
+            from harness.machines import ssh_machine
+
+            m = ssh_machine.add(str(body.get("label") or ""), "", str(body.get("host") or ""),
+                                _port(body), prepared=True)
+            return {"ok": True, "machine": _public(m)}
         if act == "new":
             started = join.start_new(str(body.get("label") or ""))
             return {"ok": True, **started}

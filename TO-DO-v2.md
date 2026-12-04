@@ -221,9 +221,34 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       planted key, the same finding gitleaks gives run by hand here. After the nftables fix
       (74f7954a), DuckDB's UI there as a live preview too: its page served here through the
       preview bridge, the step stopped at its time limit, nothing left on the machine.
-- [ ] **What a machine without Incus does not give** (M): a step's measurement (it runs in an
-      Incus instance) and a paused step's snapshot are not given on a machine reached by SSH
-      alone, and a new machine's cloud-init snippet is for Incus machines only.
+- [x] **What a machine without Incus does not give** (M): done 2026-12-04 for what can be done
+      faithfully; one part stays not given, by decision.
+      - The cloud-init snippet (`harness machines new --without-incus`, Machines page "New VM or
+        server, without Incus"): it writes the same `prepare_ssh.sh` the playbook runs (0700,
+        root's) and runs it on first boot with `haskap-steps` and your public keys, which the
+        script keeps root-owned under `/etc/ssh/haskap`. No join code and no expiry (it holds
+        only public keys); the machine is added by its address once it is up
+        (`harness machines add haskap-steps@ADDRESS --without-incus --prepared`), its host keys
+        pinned from your own login, nothing installed from here.
+      - A step's measurement (`harness/compute/ssh_remote.py`): it runs as a launch through the
+        same code as a step (`harness.entries.remote`): the step user's bubblewrap jail, no
+        network (`--unshare-net`), only its workspace, outputs and logs writable, held to the
+        measurement's memory by a systemd user scope (MemoryMax, no swap) and to its CPU and
+        wall seconds by the same `ulimit -t` and `timeout -k 5` as in an instance (exit 152 and
+        124 mean the same). The scope's cgroup gives the peak memory and an OOM kill, saved as
+        `memory` in the result. A machine without a working sandbox or scope is refused with why;
+        nothing runs outside it. Differences, said: stdout and stderr are files of the run's
+        logs (read up to 4 MiB), the workspace is shipped and dropped after.
+      - Not given, by decision: a paused step's snapshot. Incus snapshots an instance's disk and
+        there is no instance; a sandbox there keeps nothing between runs but its places, which
+        come back to this PC whenever it ends, stopped included, so no state is lost for a
+        resume. A snapshot of the processes would be CRIU, which needs CAP_SYS_ADMIN, ptrace and
+        /proc writes that the sandbox never gives, and copying the places is not a process
+        snapshot. The paused step's outcome says so (`snapshot` in its "exited" event) and the
+        machine's detail says it.
+      - Not run yet on a real machine: the measurement's scope readings (the tests run the real
+        jail and the real agent here with the scope's limit stood in for, and the readings
+        through fakes) and a first boot from the snippet.
 - [ ] **A scanner step that scans an empty folder** (S), found doing the above: in a hand-written
       workflow, an entry node whose entry point makes no code change (gitleaks `scan`) gets
       `workspace: "auto"` -> its own empty folder, so it scans nothing and reports no findings

@@ -25,6 +25,10 @@ def add_parser(sub) -> None:
     add.add_argument("--name", default="", help="the name shown for it")
     add.add_argument("--ask-sudo-password", action="store_true",
                      help="its sudo asks for a password: Ansible asks you for it here")
+    add.add_argument("--prepared", action="store_true",
+                     help="with --without-incus: the machine was made from the snippet `new "
+                          "--without-incus` printed, so nothing is installed from here (give "
+                          "haskap-steps@ADDRESS)")
     add.add_argument("--without-incus", action="store_true",
                      help="no Incus there: each step runs in its bubblewrap sandbox as a user of "
                           "its own (it needs systemd; containers such as RunPod pods, Vast.ai "
@@ -32,6 +36,10 @@ def add_parser(sub) -> None:
     new = a.add_parser("new", help="print the cloud-init snippet for a machine you are about to "
                                    "create")
     new.add_argument("--name", default="")
+    new.add_argument("--without-incus", action="store_true",
+                     help="the snippet sets the machine up for bubblewrap steps (no Incus); "
+                          "then: harness machines add haskap-steps@ADDRESS --without-incus "
+                          "--prepared")
     fin = a.add_parser("finish", help="finish adding a new machine once it is up")
     fin.add_argument("join", help="the join id `new` printed")
     fin.add_argument("address", help="user@host (the user is haskap)")
@@ -88,13 +96,21 @@ def run(args: argparse.Namespace) -> int:
                 from harness.machines import ssh_machine
 
                 m = ssh_machine.add(args.name, user, host, args.port,
-                                    ask_sudo=args.ask_sudo_password)
+                                    ask_sudo=args.ask_sudo_password, prepared=args.prepared)
             else:
                 m = join.add_existing(args.name, user, host, args.port,
                                       ask_sudo=args.ask_sudo_password)
             print(f"{m['id']}: {m['label']} added")
             return 0
         if act == "new":
+            if args.without_incus:
+                from harness.machines import ssh_machine
+
+                started = ssh_machine.start_new(args.name)
+                print(started["user-data"])
+                print(f"# Once it is up: harness machines add {started['user']}@ADDRESS "
+                      "--without-incus --prepared", file=sys.stderr)
+                return 0
             started = join.start_new(args.name)
             print(started["user-data"])
             print(f"# Join id: {started['join']} (then: harness machines finish "

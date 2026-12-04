@@ -341,7 +341,7 @@ def test_a_measurement_is_refused_there_with_why():
     from harness.compute.models import Limits
 
     registry.add(_record())
-    with pytest.raises(compute_remote.RemoteExecutionError, match="without Incus"), \
+    with pytest.raises(compute_remote.RemoteExecutionError, match="bubblewrap sandbox"), \
             compute_remote.on_machine("m-55aa55aa55", Limits(mem_mb=512)):
         pass
 
@@ -354,7 +354,7 @@ def test_the_cli_and_the_page_add_one_without_incus(monkeypatch, capsys):
 
     asked = []
 
-    def fake_add(label, user, host, port=22, ask_sudo=False):
+    def fake_add(label, user, host, port=22, ask_sudo=False, prepared=False):
         asked.append((label, user, host, port, ask_sudo))
         return registry.add(_record(label=label or host))
 
@@ -375,3 +375,147 @@ def test_the_cli_and_the_page_add_one_without_incus(monkeypatch, capsys):
     assert got["machine"]["capabilities"] == ["bubblewrap"]
     js = (ROOT / "harness/ui/page/machines.js").read_text()
     assert "'add-ssh'" in js and "RunPod pods, Vast.ai, Modal" in js
+
+
+# ---------------------------------------------------------------- a new machine's snippet
+
+
+def test_the_cloud_init_snippet_runs_the_same_script_as_the_playbook_and_lets_your_keys_in():
+    keys = ["ssh-ed25519 AAAAC3Nza you@laptop", "ssh-rsa BBBB other"]
+    text = ssh_machine.cloud_init("Cloud box", keys)
+    assert text.startswith("#cloud-config\n") and "Cloud box" in text.splitlines()[1]
+    doc = yaml.safe_load(text)
+    # The script is the one the playbook runs, written root-only and run as root on first boot.
+    f = doc["write_files"][0]
+    script = (ROOT / ssh_machine.SCRIPT).read_bytes()
+    assert base64.b64decode(f["content"]) == script
+    assert f["path"] == ssh_machine.SCRIPT_THERE and f["permissions"] == "0700"
+    assert f["owner"] == "root:root"
+    run = doc["runcmd"][0]
+    assert run[:3] == ["/bin/sh", ssh_machine.SCRIPT_THERE, "haskap-steps"]
+    # The keys go to the script exactly as the playbook gives them (base64, one per line); the
+    # script keeps them root-owned under /etc/ssh/haskap, never in a user's home.
+    assert run[3] == ssh_machine.playbook_vars(keys)["haskap_keys"]
+    assert base64.b64decode(run[3]).decode().splitlines() == keys
+    assert b"/etc/ssh/haskap" in script and len(run) == 4
+    # Nothing else is changed: no user made by cloud-init (no ssh_authorized_keys in a home),
+    # no password, no sudo rule, no join code, no credential.
+    assert set(doc) == {"write_files", "runcmd"}
+    assert "ssh_authorized_keys" not in text and "sudo" not in text
+    assert "join" not in text.lower()
+    with pytest.raises(registry.MachineError, match="ssh-add"):
+        ssh_machine.cloud_init("", [])
+
+
+def test_a_new_machines_snippet_is_made_from_the_agents_keys_and_adds_no_join(monkeypatch):
+    from harness.machines import setup
+
+    monkeypatch.setattr(setup, "agent_keys", lambda: ["ssh-ed25519 AAAA me"])
+    got = ssh_machine.start_new("  Lab  ")
+    assert got["user"] == "haskap-steps" and "(Lab)" in got["user-data"]
+    assert registry.joins() == []
+    monkeypatch.setattr(setup, "agent_keys", lambda: [])
+    with pytest.raises(registry.MachineError, match="ssh-add"):
+        ssh_machine.start_new()
+
+
+def test_a_machine_made_from_the_snippet_is_added_by_address_with_nothing_installed(
+        tmp_path, monkeypatch):
+    theirs = _theirs(tmp_path, monkeypatch)
+    seen = []
+
+    def never(*a, **k):
+        pytest.fail("a prepared machine is not set up from here")
+
+    m = ssh_machine.add("New box", "", "box.example.org", 2222, theirs=theirs,
+                        playbook=never, ssh_run=_ssh_run(seen=seen),
+                        prober=lambda r: dict(GOOD_PROBE), prepared=True)
+    assert m["kind"] == "ssh" and m["owner"] == "" and m["state"] == "ready"
+    assert m["ssh"] == {"user": "haskap-steps", "host": "box.example.org", "port": 2222}
+    # Its host keys pinned from the person's own login; only Haskap's user ever logs in.
+    assert "[box.example.org]:2222" in tunnel.known_hosts().read_text()
+    assert {u for u, _ in seen} == {"haskap-steps"}
+
+
+def test_a_machine_still_on_its_first_boot_says_to_try_again_and_keeps_nothing(
+        tmp_path, monkeypatch):
+    theirs = _theirs(tmp_path, monkeypatch)
+
+    def refused(m, command):
+        raise registry.MachineError("Permission denied (publickey)")
+
+    with pytest.raises(registry.MachineError, match="Permission denied"):
+        ssh_machine.add("", "", "box.example.org", 2222, theirs=theirs, ssh_run=refused,
+                        prepared=True)
+    assert registry.load() == []
+    assert "box.example.org" not in tunnel.known_hosts().read_text()
+    with pytest.raises(registry.MachineError, match="first boot"):
+        ssh_machine.add("", "", "box.example.org", 2222, theirs=theirs,
+                        ssh_run=_ssh_run("pid1=bash\n"), prepared=True)
+
+
+def test_the_cli_and_the_page_make_a_snippet_and_add_a_prepared_machine(monkeypatch, capsys):
+    import argparse
+
+    from harness.machines import cli, setup
+    from harness.ui import machines_routes
+
+    monkeypatch.setattr(setup, "agent_keys", lambda: ["ssh-ed25519 AAAA me"])
+    p = argparse.ArgumentParser()
+    cli.add_parser(p.add_subparsers())
+    args = p.parse_args(["machines", "new", "--without-incus", "--name", "Cloud"])
+    assert args.func(args) == 0
+    out = capsys.readouterr()
+    assert yaml.safe_load(out.out)["runcmd"][0][2] == "haskap-steps"
+    assert "--prepared" in out.err and registry.joins() == []
+    asked = []
+
+    def fake_add(label, user, host, port=22, ask_sudo=False, prepared=False):
+        asked.append((label, user, host, port, prepared))
+        return registry.add(_record(label=label or host))
+
+    monkeypatch.setattr(ssh_machine, "add", fake_add)
+    args = p.parse_args(["machines", "add", "haskap-steps@box.example.org", "--without-incus",
+                         "--prepared"])
+    assert args.func(args) == 0
+    assert asked == [("", "haskap-steps", "box.example.org", 22, True)]
+    registry.remove("m-55aa55aa55")
+    got = machines_routes.action(None, "", "new-ssh", {"label": "Lab"})
+    assert got["ok"] and got["user"] == "haskap-steps"
+    assert yaml.safe_load(got["user-data"])["runcmd"][0][1] == ssh_machine.SCRIPT_THERE
+    got = machines_routes.action(None, "", "add-prepared", {"label": "Lab", "host":
+                                                             "box.example.org", "port": 22})
+    assert got["ok"] and got["machine"]["machine_kind"] == "ssh"
+    assert asked[-1] == ("Lab", "", "box.example.org", 22, True)
+    js = (ROOT / "harness/ui/page/machines.js").read_text()
+    assert "'new-ssh'" in js and "'add-prepared'" in js and "New VM or server, without Incus" in js
+
+
+# ---------------------------------------------------------------- a paused step
+
+
+def _run_step(monkeypatch, ops, *, resumable):
+    got = []
+
+    def fake_run(m, launch, send, ops_, on_start=None):
+        for _ in ops_:
+            pass
+        send({"event": "started"})
+        send({"event": "exited", "returncode": -1, "stopped": True})
+
+    monkeypatch.setattr(remote, "run", fake_run)
+    ssh_machine.run(_record(), SimpleNamespace(), got.append, iter(ops),
+                    transport=object(), resumable=resumable)
+    return got
+
+
+def test_a_paused_step_says_why_it_has_no_snapshot_there(monkeypatch):
+    got = _run_step(monkeypatch, ["pause", "stop"], resumable=True)
+    exited = got[-1]
+    assert exited["snapshot"] == ssh_machine.SNAPSHOT_NOTE and exited["stopped"] is True
+    for word in ("no Incus instance", "CRIU", "what it wrote comes back to this PC"):
+        assert word.lower() in exited["snapshot"].lower(), word
+    assert "snapshot" not in got[0]
+    # Not paused, or not resumable: nothing said (no snapshot was ever asked for).
+    assert "snapshot" not in _run_step(monkeypatch, ["stop"], resumable=True)[-1]
+    assert "snapshot" not in _run_step(monkeypatch, ["pause"], resumable=False)[-1]
