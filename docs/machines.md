@@ -184,7 +184,7 @@ the VM's one unprivileged user, held to its limits by a systemd user scope there
 
 | Project | Pin | Licence | How Haskap uses it |
 | --- | --- | --- | --- |
-| QEMU | your distribution's `qemu-system-x86_64` and `qemu-img` (from `/usr/bin`), at least 6.2 | GPL-2.0 | Run as you, with KVM, its seccomp sandbox on and no default devices or configuration file |
+| QEMU | your distribution's `qemu-system-x86_64` and `qemu-img` (from `/usr/bin`), at least 6.2 | GPL-2.0 | Run as you, with KVM, its seccomp sandbox on and no default devices or configuration file (one plain display adapter, shown nowhere: the pinned image does not boot without one) |
 | Debian 13 | the same dated `genericcloud` build as the Mac's, amd64 qcow2, by size, sha256 and sha512 (`config/toolchains.yaml` `linux_vm_image:`), checked again before each start | Debian's | The guest; each VM's disk is a qcow2 overlay on it; its first boot is set up by cloud-init |
 
 * **No sudo, no root.** QEMU runs as you; it needs only `/dev/kvm`, which your user must be able
@@ -209,7 +209,8 @@ the VM's one unprivileged user, held to its limits by a systemd user scope there
   forwarded home over SSH.
 
 `harness machines vm status|set-up|start|stop|remove|settings` does the same in a terminal on
-Linux. `HASKAP_REAL_VM=1 tests/machines/test_real_kvm_vm.py` sets one up for real.
+Linux. `HASKAP_REAL_VM=1 tests/machines/test_real_kvm_vm.py` sets one up for real (first passed
+2026-12-04 on Ubuntu 26.04 with QEMU 10.2: set up, booted and checked in under two minutes).
 
 ## Removing a machine
 
