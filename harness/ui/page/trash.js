@@ -494,11 +494,13 @@ function convSettingsRows(){
     if (r.error) { err.textContent = r.error; err.hidden = false; return null; }
     err.hidden = true; conf = convSettings = r; paint(); return r;
   };
+  const askSays = setSays({true: 'Haskap asks before moving a conversation to Trash.',
+    false: 'Deleting moves a conversation to Trash without asking. Undo stays available.'}, true);
   const ask = setSwitch(true, 'Ask before deleting', async on => {
     const r = await save({ask_before_delete: on});
     if (r) announce(on ? 'Haskap asks before deleting a conversation.' : 'Haskap deletes without asking. Undo stays available.');
     return !!r; }, 'ask-before-delete');
-  const askRow = setRow('Ask before deleting', null, ask); askRow.dataset.part = 'conversation-settings';
+  const askRow = setRow('Ask before deleting', askSays, ask); askRow.dataset.part = 'conversation-settings';
   const sel = el('select'); sel.id = 'cleanup-days'; sel.setAttribute('aria-label', 'Move inactive conversations to Trash');
   const custom = el('input'); custom.type = 'number'; custom.id = 'cleanup-custom'; custom.min = '1'; custom.max = '3650'; custom.step = '1';
   custom.setAttribute('aria-label', 'Days without activity'); custom.hidden = true; custom.inputMode = 'numeric';
@@ -522,6 +524,7 @@ function convSettingsRows(){
   // Draws the controls from conf.
   const paint = () => {
     ask.setAttribute('aria-checked', String(conf.ask_before_delete !== false));
+    askSays.say(conf.ask_before_delete !== false);
     const choices = conf.choices || [7, 30, 60, 90, 180];
     if (!sel.options.length) {
       const never = el('option', null, 'Never'); never.value = 'never'; sel.append(never);

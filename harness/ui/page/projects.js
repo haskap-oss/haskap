@@ -423,12 +423,14 @@ function projRelatedNote(cid){
 // Settings, System, Conversations: the switch for automatic grouping (POST /api/projects/settings).
 // Returns the rows.
 function projSettingsRows(){
+  const line = setSays({true: 'New conversations join a project by their GitHub repository or local folder, or the conversation they continue. Ones you moved stay where you put them.',
+    false: 'New conversations stay Ungrouped until you move them. Existing projects are kept.'}, projMeta.settings.auto_group !== false);
   const sw = setSwitch(projMeta.settings.auto_group !== false, 'Group into projects automatically', async on => {
     const r = await post('/api/projects/settings', {auto_group: on}).catch(() => ({}));
     if (!r.ok) { announce(r.error || 'Not saved.'); return false; }
-    projMeta.settings = r.settings; announce(on ? 'Automatic grouping on.' : 'Automatic grouping off.'); loadSidebar(); return true; }, 'auto-group');
-  const row = setRow('Group into projects automatically', 'By the same GitHub repository or local folder, or when a conversation continues another. Conversations you moved stay where you put them.', sw);
+    projMeta.settings = r.settings; line.say(on); announce(on ? 'Automatic grouping on.' : 'Automatic grouping off.'); loadSidebar(); return true; }, 'auto-group');
+  const row = setRow('Group into projects automatically', line, sw);
   row.dataset.part = 'project-settings';
-  projLoad().then(() => { sw.setAttribute('aria-checked', String(projMeta.settings.auto_group !== false)); });
+  projLoad().then(() => { sw.setAttribute('aria-checked', String(projMeta.settings.auto_group !== false)); line.say(projMeta.settings.auto_group !== false); });
   return [row];
 }

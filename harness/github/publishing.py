@@ -37,6 +37,10 @@ MERGE_METHODS = ("merge", "squash", "rebase")
 # Each merge method as GitHub's merge button names it (the sentence of a merge says both).
 MERGE_WORDS = {"merge": "Create a merge commit", "squash": "Squash and merge",
                "rebase": "Rebase and merge"}
+# What each merge method does on GitHub, said under the menu for the one chosen.
+MERGE_SAYS = {"merge": "All the branch's commits go onto the base, joined by a merge commit.",
+              "squash": "The branch's commits are combined into one commit on the base.",
+              "rebase": "Each of the branch's commits is added onto the base, with no merge commit."}
 
 
 # Returns: The message the commit object holds for an approved message: the

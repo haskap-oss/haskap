@@ -489,7 +489,7 @@ function crewStrip(cid, v, refresh){
     // Your Crew work mode here: how your Haskap takes the steps offered to it.
     const mode = (c.work_modes || []).find(m => m.key === c.work_mode);
     const chip = el('span', 'crew-chip', 'Crew work: ' + (mode ? mode.words : 'Ask')); chip.id = 'crew-mode-chip';
-    chip.title = 'How your Haskap takes the steps offered to it here. Change it in Crew settings.';
+    chip.title = (mode && mode.says ? mode.says + ' ' : '') + 'Change it in Crew settings.';
     what.append(chip);
   }
   strip.append(what);
@@ -808,23 +808,29 @@ function crewSettings(c, refresh){
   // to the crew's most automatic.
   if (!c.host_is_you) {
     const mr = el('div', 'crew-rule'); const mw = el('div', 'set-grow');
-    mw.append(el('p', 'set-t', 'Your Crew work'), el('p', 'set-d', 'Ask: you accept each step first. Checks pass: started for you, and kept when its checks pass. Full auto: started and kept for you. Never past the crew’s most automatic.'));
+    const modeSays = Object.fromEntries((c.work_modes || []).map(m => [m.key, m.says]));
+    const modeLine = setSays(modeSays, c.work_mode, 'Never past what this crew lets run without asking.');
+    const ml = el('p', 'set-d'); ml.append(modeLine);
+    mw.append(el('p', 'set-t', 'Your Crew work'), ml);
     const seg = crewSeg('Your Crew work', (c.work_modes || []).map(m => ({key: m.key, words: m.words})), c.work_mode, async key => {
       status.textContent = '';
       const r = await post('/api/crews/c/' + c.id + '/mode', {mode: key}).catch(err => reachError(err));
       if (!r.ok) { status.textContent = r.error || 'Not changed.'; return false; }
-      after(r); return true;
+      modeLine.say(key); after(r); return true;
     });
     for (const b of seg.children) { const m = (c.work_modes || []).find(x => x.key === b.dataset.value); if (m && !m.allowed) { b.disabled = true; b.title = 'Past what this crew lets run without asking'; } }
     seg.id = 'crew-mode';
     mr.append(mw, seg); s.body.append(mr);
     // Whether this crew's plans install the catalog entries your steps need without asking.
     const ir = el('div', 'crew-rule'); const iw = el('div', 'set-grow');
-    iw.append(el('p', 'set-t', 'Install what this crew’s steps need'), el('p', 'set-d', 'Off: you are asked each time. On: catalog entries your steps need install without asking, from the Catalog. A licence, a sign-in or a confirmation still asks you.'));
+    const instLine = setSays({true: 'Catalog entries your steps need install from the Catalog without asking. A licence, a sign-in or a confirmation still asks you.',
+      false: 'You are asked each time a step needs something installed.'}, !!c.auto_install);
+    const il = el('p', 'set-d'); il.append(instLine);
+    iw.append(el('p', 'set-t', 'Install what this crew’s steps need'), il);
     const isw = setSwitch(!!c.auto_install, 'Install what this crew’s steps need without asking', async on => {
       const r = await post('/api/crews/c/' + c.id + '/auto-install', {on}).catch(err => reachError(err));
       if (!r.ok) { status.textContent = r.error || 'Not changed.'; return false; }
-      after(r); return true;
+      instLine.say(on); after(r); return true;
     }, 'crew-auto-install');
     ir.append(iw, isw); s.body.append(ir);
   }

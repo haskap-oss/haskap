@@ -477,6 +477,7 @@ class Node:
                    # offered to you, and the yes the plan's version waits for.
                    work_mode=self.runs.mode_of(doc),
                    work_modes=[{"key": k, "words": crew_rules.words("max_auto", k),
+                                "says": crew_rules.MODE_SAYS[k],
                                 "allowed": crew_rules.capped(k, doc.get("rules") or {}) == k}
                                for k in crew_rules.MODES],
                    offers=self.runs.offers_view(doc["id"]) if doc.get("role") == "member"

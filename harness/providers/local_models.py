@@ -484,9 +484,13 @@ PARAM_FIELDS: dict[str, tuple] = {
     "max_output_tokens": ("max_tokens", "int", 1, 1000000,
                            "The most tokens the model may write in one answer (your limits still apply)."),
 }
-THINKING_EFFECT = ("How much the model may think before it answers: Auto keeps Haskap's guard (half "
-                   "the answer's room), a number caps thinking at that many tokens, Off turns "
-                   "thinking off where the runtime allows it.")
+# What each thinking choice does, said under it for the one chosen (harness.runtime.proxy:
+# _thinking_capped for Auto, the runtime's budget field or enable_thinking for the others).
+THINKING_SAYS = {
+    "auto": "Haskap caps thinking at half the answer's room, unless the agent sets its own limit.",
+    "set": "The model thinks for at most this many tokens, whatever the agent asked for.",
+    "off": "Thinking is turned off where the runtime allows it, so the model answers straight away.",
+}
 # The highest thinking budget (tokens) accepted; 0 is read as Off.
 THINKING_MAX = 1000000
 
@@ -706,7 +710,7 @@ def params_view() -> dict:
     models, running = (_haskap_models() if s.managed else (list(s.models), ""))
     return {
         "ready": True, "kind": kind, "fields": fields,
-        "thinking": {"supported": thinking_supported(), "effect": THINKING_EFFECT,
+        "thinking": {"supported": thinking_supported(), "says": THINKING_SAYS,
                      "max": THINKING_MAX, "field": thinking_budget_field()},
         "models": models or list(s.models), "running": running, "params": load_params(),
     }

@@ -84,6 +84,13 @@ RULES: tuple[dict, ...] = (
                  ("end", "End it", "The step ends without running.")),
      "default": "here"},
 )
+# What each Crew work mode does on your Haskap (Crew settings, Your Crew work).
+MODE_SAYS = {
+    "ask": "You accept each step offered to you before it starts, and approve what it made.",
+    "auto_checks": ("Steps offered to you start on their own. Results are kept when Haskap's "
+                    "checks pass; if not, you're asked."),
+    "full_auto": "Steps offered to you start on their own and every result is kept.",
+}
 # How long each "Time to start a step" choice is, in seconds.
 WAIT_SECONDS = {"15m": 900.0, "1h": 3600.0, "4h": 14400.0, "1d": 86400.0}
 BY_KEY = {r["key"]: r for r in RULES}

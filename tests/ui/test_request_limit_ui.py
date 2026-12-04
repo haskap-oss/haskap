@@ -98,11 +98,13 @@ def test_every_entrys_limit_in_settings(journey, tmp_path):
             return {title: c.querySelector('h3').textContent, rows: [...c.querySelectorAll(':scope > [data-part]')].map(r => r.id),
                     text: document.querySelector('#request-limit').innerText}""")
         assert card["title"] == "Usage and spending" and card["rows"][:2] == ["key-cap", "request-limit"], card
-        assert "When a run reaches this, Haskap stops it. Recommended is set for each open-source project." in card["text"]
-        assert "A number here replaces every project’s recommended limit." in card["text"]
+        # The line under it says what the chosen choice does, and changes with it.
+        assert "Runs stop at each project’s own recommended number of model requests" in card["text"]
         _fits(page, "settings")
         _choose(page, f, "number")
         assert not _shows(page, f)["hidden"]
+        assert "Runs stop after this many model requests, unless a project has its own limit" in page.js(
+            "return document.querySelector('#request-limit').innerText")
         _number(page, f, 0)
         assert "1 to 1,000,000." in _shows(page, f)["status"]
         _number(page, f, 120)
