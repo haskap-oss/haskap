@@ -40,6 +40,10 @@ def _status(run) -> str:
         return ""
 
 
+# A crew whose rule asks someone whose Haskap doesn't have a step's entry to install it.
+ASKING = {"missing_entry": "install"}
+
+
 def _later(h, seconds):
     real = time.time
     h.node.clock = lambda: real() + seconds
@@ -64,7 +68,7 @@ def test_an_offer_whose_entry_is_not_installed_asks_to_install_it_then_runs(
         haskaps, monkeypatch, tmp_path):
     from tests.host.host_world import FIXED
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch, rules=ASKING)
     started = _member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED})
     _can(sam, "researcher")                       # no coder on Sam's Haskap
     asked, jobs = [], {"coder": "installing"}
@@ -98,7 +102,7 @@ def test_an_offer_whose_entry_is_not_installed_asks_to_install_it_then_runs(
 def test_letting_the_crews_plans_install_installs_without_asking(haskaps, monkeypatch, tmp_path):
     from tests.host.host_world import FIXED
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch, rules=ASKING)
     started = _member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED})
     sam.node.runs.set_mode(crew_id, "auto_checks")
     view = sam.node.runs.set_auto_install(crew_id, True)
@@ -120,7 +124,7 @@ def test_letting_the_crews_plans_install_installs_without_asking(haskaps, monkey
 
 
 def test_a_failed_install_asks_again_saying_why(haskaps, monkeypatch, tmp_path):
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch, rules=ASKING)
     _member_runs(sam, tmp_path, monkeypatch, {})
     _can(sam)
     monkeypatch.setattr(sam.node.runs, "_install_request", lambda eid: (202, {}))
@@ -147,7 +151,7 @@ def test_a_failed_install_asks_again_saying_why(haskaps, monkeypatch, tmp_path):
 def test_an_entry_installed_meanwhile_lets_the_step_go_on(haskaps, monkeypatch, tmp_path):
     from tests.host.host_world import FIXED
 
-    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch)
+    ray, sam, _ana, cid, crew_id = _crew(haskaps, monkeypatch, rules=ASKING)
     started = _member_runs(sam, tmp_path, monkeypatch, {"app.py": FIXED})
     sam.node.runs.set_mode(crew_id, "auto_checks")
     _can(sam)

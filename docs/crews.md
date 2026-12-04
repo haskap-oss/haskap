@@ -80,9 +80,33 @@ in the crew needs it either.
 
 ## When someone's Haskap doesn't have a step's entry
 
-Haskap prefers to give a step to someone whose Haskap has its entry, but it never refuses one
-because of it: when the people ask for someone whose Haskap doesn't have it, the step is theirs,
-and their Haskap asks them to install it.
+Nobody waits for an install, unless the crew asks for it. By the crew's **When someone's Haskap
+doesn't have a step's entry** rule:
+
+**Use what's installed** (the default). Haskap gives a step only to someone whose Haskap has its
+entry. When the people ask for someone whose Haskap doesn't have it:
+
+1. **An entry like it that theirs has** does the step on their Haskap: any coding agent's
+   **change** (Codex CLI, Claude Code, Gemini CLI, OpenCode, Aider and the others) makes the
+   change its task asks for in the working copy, so one stands in for another. It takes the same
+   required inputs and makes what the planned one must make. Other entries never stand in for
+   each other, even when their entry points share a name (Ruff's and ShellCheck's **check** read
+   different languages). The plan card says so: "Runs on Sam's Haskap · in place of Codex CLI,
+   which theirs doesn't have".
+2. Else it **runs where its entry is installed**: on the host's Haskap when that has it, else on
+   another member's that has it. The plan card says whom it was asked for: "Sam's Haskap doesn't
+   have Codex CLI, so it runs on Ray's Haskap". On Sam's copy it adds "Install it to take steps
+   like this" with the Catalog's install, for next time: nothing waits for it.
+3. When no one in the crew has it, the host's Haskap runs it, and its **Start** offers the install
+   as it does for any plan.
+
+A Haskap that has not said what it has yet keeps the step it was given. When the plan runs, a step
+offered to a Haskap that turns out not to have its entry goes on at once the same way: on the
+host's Haskap when that has it, else offered to a member's that has it, each said in the crew's
+chat. Only when nobody else can run it does it wait for its owner to install it, as the wait rule
+below says.
+
+**Ask them to install it.** The step stays theirs, and their Haskap asks them to install it:
 
 - **On the host's plan card**, the step says so: "Sam's Haskap doesn't have Codex CLI yet: Sam is
   asked to install it. The step waits up to 1 hour for them, then: run it on the host's
@@ -94,9 +118,10 @@ and their Haskap asks them to install it.
   **Yes, and install Codex CLI**. It uses the Catalog's install, as installing anything else does.
 - **When the step is offered** and its entry still isn't installed there, the offer reads
   "needs Codex CLI installed on your Haskap" with **Install and run** (it starts once installed,
-  as Accept would) and **Decline**. A step that cannot start for another reason there (a
-  sign-in, a connection) waits too, saying what to do, with **Try again**. Neither fails the
-  step.
+  as Accept would) and **Decline**.
+
+Under either rule, a step that cannot start for another reason on its owner's Haskap (a sign-in,
+a connection) waits, saying what to do, with **Try again**. It doesn't fail the step.
 
 Installing is never automatic unless the person turns on **Install what this crew's steps need**
 in their Crew settings for that crew (off by default). It installs catalog entries only, from
@@ -104,8 +129,8 @@ the Catalog; a licence, a sign-in or a confirmation still asks them.
 
 ### How long a step waits
 
-A step waits for its owner to start it (to install what it needs, sign in, accept it, or come
-back from pausing their steps) as long as the crew's **How long a step waits for its owner** rule
+A step waits for its owner to start it (to accept it, sign in, come back from pausing their
+steps, or install what it needs when the crew asks them to) as long as the crew's **How long a step waits for its owner** rule
 says: 15 minutes, 1 hour (the default), 4 hours or 1 day. Then **When a step has waited that
 long** decides:
 
@@ -194,7 +219,8 @@ Each crew has rules:
 | Bring in more people | Only the lead, Anyone | Anyone |
 | Move a step when someone runs out (to a teammate whose Haskap can run it) | On, Off | On |
 | Most automatic Crew work anyone may choose | Ask, Checks pass, Full auto | Checks pass |
-| How long a step waits for its owner (to install, sign in or accept it) | 15 minutes, 1 hour, 4 hours, 1 day | 1 hour |
+| When someone's Haskap doesn't have a step's entry | Use what's installed (one like it, or where it's installed), Ask them to install it | Use what's installed |
+| How long a step waits for its owner (to accept it, sign in, or install when asked) | 15 minutes, 1 hour, 4 hours, 1 day | 1 hour |
 | When a step has waited that long | Run it on the host's Haskap, Give it to someone who can run it, End it | Run it on the host's Haskap |
 
 **New crews start with** in Settings, Crews holds your defaults: a crew you start copies them.

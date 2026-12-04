@@ -141,6 +141,19 @@ def _crew_me(v: dict) -> str:
     return node.place.my_id() if rec is not None else ""
 
 
+# Returns: Whether this Haskap has entry ``eid`` installed, as it tells its crew (its catalog
+#   card ``card`` when it cannot say).
+def _crew_has(v: dict, eid: str, card: dict) -> bool:
+    from harness.crews import planning
+
+    try:
+        _rec, node = planning.crew_of(v)
+        can = planning._can(node) if node is not None else None
+    except Exception:  # noqa: BLE001 - Crews that cannot be read: the catalog says
+        can = None
+    return bool(card.get("installed")) if can is None else eid in can
+
+
 # Returns: In a crew, what the plan card says of the steps waiting for an install
 #   (harness.crews.planning): {"crew_waits": [...]} on the host, {"crew_mine": [step numbers]}
 #   on a member's copy; {} otherwise.
@@ -333,6 +346,25 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
                       **_spread_of(s, str(v.get("connection") or "")),
                       **({"owner": {"id": str(owned.get("id") or ""),
                                     "name": str(owned.get("name") or "")}} if owned else {})})
+        # In a crew, an entry like it used in place of the one their Haskap doesn't have
+        # (owner "instead_of"), or the person it was asked for, whose Haskap doesn't have it
+        # ("asked_for"): said on the step (harness.crews.planning).
+        if owned and isinstance(owned.get("instead_of"), dict):
+            steps[-1]["owner"]["instead_of"] = str(owned["instead_of"].get("name") or "")
+        asked_for = s.get("asked_for") if isinstance(s.get("asked_for"), dict) else None
+        if asked_for:
+            on = asked_for.get("on") if isinstance(asked_for.get("on"), dict) else {}
+            you = bool(crew_me and asked_for.get("id") == crew_me)
+            steps[-1]["asked_for"] = {"name": str(asked_for.get("name") or ""),
+                                      "entry_name": str(asked_for.get("entry_name") or ""),
+                                      "on": str(on.get("name") or ""),
+                                      **({"you": True} if you else {}),
+                                      # (Your Haskap still without it: its install offered,
+                                      # for next time; nothing waits for it.)
+                                      **({"missing": True} if you and not _crew_has(v, m.id,
+                                                                                   card) else {}),
+                                      **({"on_you": True} if crew_me
+                                         and on.get("id") == crew_me else {})}
         if owned:
             if owned.get("id") and owned.get("id") == crew_me:
                 steps[-1]["owner"]["you"] = True

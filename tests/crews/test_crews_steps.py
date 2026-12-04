@@ -209,10 +209,11 @@ def test_step_owners_are_checked_against_the_crew(haskaps, monkeypatch):
     problems = planning.owners(doc, raw, steps)
     assert steps[0]["owner"] == {"id": sam.id, "name": "Sam", "crew": crew_id}
     assert "owner" not in steps[3] and "owner" not in steps[7]
-    # Ana's Haskap does not have researcher: the step is still hers, marked as needing it
-    # installed there (her Haskap asks her; the step waits for her as the crew's rule says).
-    assert steps[1]["owner"] == {"id": ana.id, "name": "Ana", "crew": crew_id,
-                                 "needs_install": True}
+    # Ana's Haskap does not have researcher, nor Ray's: by the crew's rule (nobody installs)
+    # it goes to Sam, whose Haskap has it, saying it was asked for Ana.
+    assert steps[1]["owner"] == {"id": sam.id, "name": "Sam", "crew": crew_id}
+    assert steps[1]["asked_for"] == {"id": ana.id, "name": "Ana", "entry_name": "researcher",
+                                     "on": {"id": sam.id, "name": "Sam"}}
     said = " | ".join(problems)
     assert "step 3: 'Eve' is not in the crew" in said
     assert "step 5: a step on a machine" in said and "step 6:" in said
@@ -221,6 +222,13 @@ def test_step_owners_are_checked_against_the_crew(haskaps, monkeypatch):
     # Outside a crew, an owner is refused.
     other = ray.conv(ray.conversation())
     assert planning.owners(other, raw[:1], steps[:1])[0].startswith("only a crew's")
+    # A crew whose rule asks them to install it: still Ana's, marked as needing it installed
+    # there (her Haskap asks her; the step waits for her as the crew's rule says).
+    ray.node.set_rules(crew_id, {"missing_entry": "install"})
+    again = [{"n": 2, "entry": "researcher", "does": "b"}]
+    assert planning.owners(ray.conv(cid), [{}, raw[1]], again) == []
+    assert again[0]["owner"] == {"id": ana.id, "name": "Ana", "crew": crew_id,
+                                 "needs_install": True}
 
 
 def test_a_plan_step_with_an_owner_becomes_a_crew_node():

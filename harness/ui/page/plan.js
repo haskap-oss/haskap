@@ -672,12 +672,30 @@ function hostPlanDraw(v, f, node, loading, {say, scope = '', picture = false}){
       const yours = typeof crewYou !== 'undefined' && crewYou && crewYou === st.owner.id;
       if (typeof crewFace === 'function') ow.append(crewFace({id: st.owner.id, name: st.owner.name}, true));
       ow.append(yours ? 'Runs on your Haskap' : 'Runs on ' + st.owner.name + '’s Haskap');
+      // An entry like it, used in place of the one their Haskap doesn't have.
+      if (st.owner.instead_of) {
+        const r = el('span', 'dim', '· in place of ' + st.owner.instead_of + ', which ' + (yours ? 'yours' : 'theirs') + ' doesn’t have');
+        r.dataset.part = 'plan-step-instead'; ow.append(r);
+      }
       li.append(ow);
       const wait = earlier ? null : (f.crew_waits || []).find(x => x.n === st.n);
       if (wait) li.append(hostPlanCrewWait(v, wait, () => hostPlanRefill(v, node, {say, scope, picture})));
       // Your step, on your copy of a crew's plan, whose entry is not installed here: its
       // install offered now (never a reason anything waits: the step waits for it when it comes).
       if (!earlier && ((f.crew_mine || []).includes(st.n) || (st.owner.you && !st.installed)) && !installsShown.has(st.entry)) {
+        installsShown.add(st.entry);
+        li.append(hostPlanInstall(st, () => {}, () => hostPlanRefill(v, node, {say, scope, picture})));
+      }
+    }
+    // Asked for someone whose Haskap doesn't have its entry, so it runs where it's installed
+    // (harness.crews.planning): said, and on their copy, its install offered for next time
+    // (nothing waits for it).
+    if (st.asked_for) {
+      const a = st.asked_for;
+      const where = a.on_you ? 'your Haskap' : a.on ? a.on + '’s Haskap' : 'the host’s Haskap';
+      const note = el('div', 'plan-credit', (a.you ? 'Your Haskap doesn’t' : a.name + '’s Haskap doesn’t') + ' have ' + a.entry_name + ', so it runs on ' + where + (a.you ? '. Install it to take steps like this.' : '.'));
+      note.dataset.part = 'plan-step-asked-for'; li.append(note);
+      if (a.you && a.missing && !earlier && !installsShown.has(st.entry)) {
         installsShown.add(st.entry);
         li.append(hostPlanInstall(st, () => {}, () => hostPlanRefill(v, node, {say, scope, picture})));
       }

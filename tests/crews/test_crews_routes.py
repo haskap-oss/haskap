@@ -463,6 +463,41 @@ def test_a_teammates_agent_shows_as_theirs_and_can_be_saved(auth, sam):
     assert _post(w, sid, f"/api/crews/c/{crew_id}/save-agent", {"guest": "ca-0000000000"})[0] == 404
 
 
+def test_the_plan_card_says_what_ran_instead_and_whom_a_step_was_asked_for(auth, sam,
+                                                                           monkeypatch):
+    from harness.crews import chat
+    from harness.haskap_agents import conversation
+
+    w = auth
+    sid = w.enroll()
+    _turn_on(w, sid, "Ray Lee")
+    _add(w, sid, sam)
+    cid = _conversation()
+    crew_id = _post(w, sid, "/api/crews/start", {"conversation": cid, "name": "Pantry"})[1]["crew"]["id"]
+    assert _post(w, sid, f"/api/crews/c/{crew_id}/bring", {"person": sam.id})[0] == 200
+    until(lambda: sam.crew(crew_id))
+    server = node_mod.current()
+    me = server.place.my_id()
+    plan = [{"n": 1, "entry": "claude-code", "entry_point": "change", "does": "Write the API",
+             "uses": [], "credit": {},
+             "owner": {"id": sam.id, "name": "Sam Rivera", "crew": crew_id,
+                       "instead_of": {"entry": "codex", "name": "Codex CLI"}}},
+            {"n": 2, "entry": "codex", "entry_point": "change", "does": "Test it", "uses": [1],
+             "credit": {},
+             "asked_for": {"id": sam.id, "name": "Sam Rivera", "entry_name": "Codex CLI",
+                           "on": {"id": me, "name": "Ray Lee"}}}]
+    chat.edit(conversation.store(), cid, lambda c: c.update(
+        task={"version": 1, "title": "Pantry Pal", "goal": "An app", "kill_criteria": ["x"]},
+        plan=plan, state="proposed"))
+    st, form = _get(w, sid, f"/api/agents/c/{cid}/plan")
+    assert st == 200, form
+    first, second = form["steps"]
+    assert first["owner"] == {"id": sam.id, "name": "Sam Rivera", "instead_of": "Codex CLI"}
+    assert second["asked_for"] == {"name": "Sam Rivera", "entry_name": "Codex CLI",
+                                   "on": "Ray Lee", "on_you": True}
+    assert "owner" not in second
+
+
 def test_a_teammate_without_a_steps_entry_and_who_runs_it_instead(auth, sam, monkeypatch):
     from harness.crews import chat
     from harness.haskap_agents import conversation
