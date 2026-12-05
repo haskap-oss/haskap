@@ -884,7 +884,7 @@
         // clearly slower. The same shader again is neither.
         const lighter=t.ms<cur.ms*.8,shorter=src.length<cur.source.length;
         if(t.ok&&src.trim()!==cur.source.trim()&&(lighter&&src.length<=cur.source.length*1.2||shorter&&t.ms<=cur.ms*1.5)){
-          steps.done(li,'ok','Made it lighter',(shorter?src.length.toLocaleString()+' characters, was '+cur.source.length.toLocaleString():'')+(shorter&&lighter?'; ':'')+(lighter?'about '+fps(t.ms)+' frames a second here, was '+fps(cur.ms):''));
+          steps.done(li,'ok','Made it lighter',(shorter?src.length.toLocaleString(viewerLocale())+' characters, was '+cur.source.length.toLocaleString(viewerLocale()):'')+(shorter&&lighter?'; ':'')+(lighter?'about '+fps(t.ms)+' frames a second here, was '+fps(cur.ms):''));
           cur={name:r.background.name||cur.name,source:src,fixes:cur.fixes,ms:t.ms};}
         else steps.done(li,'fix','Kept the version that works',t.ok?'The rewrite was not lighter or shorter.':'The rewrite did not render cleanly: '+String(t.error||'').split('\n')[0]);
       }
@@ -895,7 +895,7 @@
       const long=cur.source.length>LIGHTEN.long,heavy=pageMs(cur.ms)>LIGHTEN.heavyMs;if(!long&&!heavy)return null;
       const p=make('p','tw-warn');p.dataset.part='describe-weight-warning';
       p.append(make('b',null,'!'),make('span',null,heavy?'This background is heavy on this computer; on battery it may drain faster. A lower drawing resolution or frame rate makes it lighter.'
-        :'This background’s code is long ('+cur.source.length.toLocaleString()+' characters); it may take a moment longer to start. It works as it is.'));
+        :'This background’s code is long ('+cur.source.length.toLocaleString(viewerLocale())+' characters); it may take a moment longer to start. It works as it is.'));
       return p;
     }
     async function send(text){

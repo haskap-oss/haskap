@@ -169,7 +169,7 @@ function projDrawSearch(list, all){
   const runText = r => r.parent ? r.boxMeta : [r.label, r.boxMeta].filter(Boolean).join(' · ');
   const rs = projRanked(all.flatMap(it => it.kind === 'run' ? [it] : (it.runs || []).filter(r => r.kind === 'run')), runText, projQuery);
   const total = ps.length + cs.length + rs.length;
-  const hd = el('div', 'group', total ? total + (total === 1 ? ' match' : ' matches') : 'No matching projects, conversations or runs.');
+  const hd = el('div', 'group', total ? total + plural(total, ' match', ' matches') : 'No matching projects, conversations or runs.');
   hd.setAttribute('role', 'status'); hd.dataset.part = 'search-count'; list.append(hd);
   const head = (word, n, part) => { const h = el('div', 'group sub search-hd'); h.dataset.part = part;
     h.append(el('span', null, word), el('span', 'n', String(n))); list.append(h); };
@@ -179,7 +179,7 @@ function projDrawSearch(list, all){
       const n = all.filter(it => it.project_id === p.id).length;
       const b = el('button', 'search-proj'); b.type = 'button'; b.dataset.part = 'search-project'; b.dataset.id = p.id;
       b.append(el('span', 'proj-name', p.name), el('span', 'proj-count', String(n)));
-      b.title = p.name; b.setAttribute('aria-label', 'Project ' + p.name + ', ' + n + (n === 1 ? ' conversation' : ' conversations'));
+      b.title = p.name; b.setAttribute('aria-label', 'Project ' + p.name + ', ' + n + plural(n, ' conversation', ' conversations'));
       b.onclick = () => projReveal(p.id);
       list.append(b);
     }

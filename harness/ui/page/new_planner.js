@@ -566,14 +566,14 @@ function npTerm(cid, a){
   if (a.state === 'refused') return box;
   const body = el('pre', 'np-term-body'); body.dataset.part = 'np-term-body';
   const lines = o.lines || [];
-  if (o.more) body.append(el('span', 'np-term-more', o.total ? '… ' + (o.total - lines.length).toLocaleString() + ' earlier lines\n' : '… earlier lines\n'));
+  if (o.more) body.append(el('span', 'np-term-more', o.total ? '… ' + (o.total - lines.length).toLocaleString(viewerLocale()) + ' earlier lines\n' : '… earlier lines\n'));
   for (const l of lines) { if (l.startsWith('!')) body.append(el('span', 'np-term-err', l.slice(1) + '\n')); else body.append(l + '\n'); }
   if (!lines.length) body.append(el('span', 'np-term-more', a.state === 'running' ? 'Waiting for its first output…' : 'It printed nothing.'));
   box.append(body);
   const foot = el('div', 'np-term-foot');
   if (a.state === 'running') foot.append(uiWorkingArcs(), 'Running · no network · writes only the workspace · ', npTimer(a.t0));
   else {
-    if (o.saved) foot.append('The whole output (' + (o.total || lines.length).toLocaleString() + ' lines) is kept in ' + o.saved + '.');
+    if (o.saved) foot.append('The whole output (' + (o.total || lines.length).toLocaleString(viewerLocale()) + ' lines) is kept in ' + o.saved + '.');
     else if (a.meta) foot.append(a.meta);
     if (cid && typeof wsOpen === 'function') { const b = el('button', 'link small', 'Open in Workspace'); b.type = 'button'; b.dataset.part = 'np-term-open'; b.onclick = () => wsOpen(cid, 'terminal'); foot.append(b); }
   }
@@ -802,7 +802,7 @@ function npTask(v){
       if (p.works_here === false) li.append(el('span', 'np-problem', ' Does not work on this connection here.'));
       // Its planned model declined this entry before (its safety rules): said before it runs.
       if (p.refused_before) li.append(el('span', 'np-problem', ' ' + p.refused_before));
-      if ((p.memory || []).length) li.append(el('span', 'dim', ' Given ' + p.memory.length + (p.memory.length === 1 ? ' remembered fact.' : ' remembered facts.')));
+      if ((p.memory || []).length) li.append(el('span', 'dim', ' Given ' + p.memory.length + plural(p.memory.length, ' remembered fact.', ' remembered facts.')));
       ol.append(li); }
     sec.append(el('b', null, 'Plan'), ol);
   }

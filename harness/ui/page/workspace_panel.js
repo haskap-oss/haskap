@@ -78,12 +78,12 @@ const wsBytes = n => (typeof libraryBytes === 'function' ? libraryBytes(n) : (n 
 function wsAge(s){
   const d = Math.max(0, Date.now() / 1000 - Number(s || 0));
   if (d < 60) return 'just now';
-  if (d < 3600) { const m = Math.floor(d / 60); return m + (m === 1 ? ' minute ago' : ' minutes ago'); }
-  if (d < 86400) { const h = Math.floor(d / 3600); return h + (h === 1 ? ' hour ago' : ' hours ago'); }
-  const n = Math.floor(d / 86400); return n + (n === 1 ? ' day ago' : ' days ago');
+  if (d < 3600) { const m = Math.floor(d / 60); return m + plural(m, ' minute ago', ' minutes ago'); }
+  if (d < 86400) { const h = Math.floor(d / 3600); return h + plural(h, ' hour ago', ' hours ago'); }
+  const n = Math.floor(d / 86400); return n + plural(n, ' day ago', ' days ago');
 }
 // The time of day of epoch seconds s ("2:14 PM").
-const wsClock = s => new Date(Number(s || 0) * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'});
+const wsClock = s => new Date(Number(s || 0) * 1000).toLocaleTimeString(viewerLocale(), {hour: 'numeric', minute: '2-digit'});
 
 // One of Haskap's notes about its workspace, as a quiet line among the messages (m: the system
 // message with m.workspace).
@@ -144,7 +144,7 @@ function wsSay(v){
   if (working !== !!w.live.parentNode) {
     if (working) w.b.insertBefore(w.live, w.count); else w.live.remove();
   }
-  const name = ['Workspace', working ? 'working' : '', w.files ? w.files + (w.files === 1 ? ' file' : ' files') : ''].filter(Boolean).join(', ');
+  const name = ['Workspace', working ? 'working' : '', w.files ? w.files + plural(w.files, ' file', ' files') : ''].filter(Boolean).join(', ');
   if (w.b.getAttribute('aria-label') !== name) w.b.setAttribute('aria-label', name);
 }
 
@@ -292,7 +292,7 @@ async function wsList(){
   const sig = JSON.stringify([v.files.map(f => [f.path, f.size, f.modified]), v.in_trash, [...m.marks], m.folders]);
   if (p.sig === sig) return;
   p.sig = sig; p.count = v.count; wsTabs();
-  p.facts.textContent = v.count ? v.count + (v.count === 1 ? ' file' : ' files') + ' · ' + wsBytes(v.bytes)
+  p.facts.textContent = v.count ? v.count + plural(v.count, ' file', ' files') + ' · ' + wsBytes(v.bytes)
     + (v.in_trash ? ' · in Trash with this conversation' : '') : 'Nothing here yet. Haskap keeps its own files here: what it extracts, notes and results.';
   p.list.textContent = '';
   // Folders together, the folder with the newest file first; files newest first in each.
@@ -320,7 +320,7 @@ function wsRow(p, f, inTrash, mark){
   li.append(name);
   const meta = el('span', 'ws-meta', [f.kind ? f.kind[0].toUpperCase() + f.kind.slice(1) : (f.type || 'File'), wsBytes(f.size), wsAge(f.modified)].join(' · ')
     + (f.about ? ' · ' + f.about : f.origin ? ' · ' + f.origin : ''));
-  meta.title = new Date(Number(f.modified || 0) * 1000).toLocaleString();
+  meta.title = new Date(Number(f.modified || 0) * 1000).toLocaleString(viewerLocale());
   const acts = el('span', 'ws-acts');
   const open = el('button', 'ghost small', 'Open'); open.type = 'button'; open.dataset.part = 'ws-file-open';
   open.setAttribute('aria-expanded', 'false');

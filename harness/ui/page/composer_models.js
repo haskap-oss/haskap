@@ -234,10 +234,10 @@
   }
 
   // "as of" a time, in this browser's own time.
-  const asOf = at => { try { return new Date(at * 1000).toLocaleString([], {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); } catch (e) { return ''; } };
+  const asOf = at => { try { return new Date(at * 1000).toLocaleString(viewerLocale(), {month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'}); } catch (e) { return ''; } };
   // A reset time as the header says it: "24 Nov 03:00", in this browser's own time.
   const resetWords = at => { try { const d = new Date(at * 1000), p = x => String(x).padStart(2, '0');
-    return d.getDate() + ' ' + d.toLocaleString('en-GB', {month: 'short'}) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); } catch (e) { return ''; } };
+    return dayText(d) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); } catch (e) { return ''; } };
   // A section with more models than this is drawn small (model_picker.BIG).
   const BIG = 15;
   // At most this many search results are drawn.
@@ -258,7 +258,7 @@
     if (ra !== rb) return ra < rb ? 1 : -1;
     const na = nums(a), nb = nums(b);
     for (let i = 0; i < Math.max(na.length, nb.length); i++) { const x = na[i] ?? -1, y = nb[i] ?? -1; if (x !== y) return y - x; }
-    return String(a.name || '').localeCompare(String(b.name || ''));
+    return String(a.name || '').localeCompare(String(b.name || ''), viewerLocale());
   }
   // How well a row matches every word of the search (0: not every word is found). Its name first
   // (starting with the word, then a word of it starting so), then its id, maker, connection, line.
@@ -533,7 +533,7 @@
           by.delete(k); if (!by.has(OTHERS)) by.set(OTHERS, []); by.get(OTHERS).push(...rs); }
       }
       const order = [...by.keys()].sort((a, b) => (a === OTHERS) - (b === OTHERS)
-        || ((MAJOR.indexOf(a) + 1 || 99) - (MAJOR.indexOf(b) + 1 || 99)) || by.get(b).length - by.get(a).length || a.localeCompare(b));
+        || ((MAJOR.indexOf(a) + 1 || 99) - (MAJOR.indexOf(b) + 1 || 99)) || by.get(b).length - by.get(a).length || a.localeCompare(b, viewerLocale()));
       const sub = make('div', 'cmp-mm-sub', 'By maker'); sub.dataset.part = 'composer-model-by-maker'; s.append(sub);
       for (const k of order) {
         const g = make('div', 'cmp-mm-grp'); g.dataset.part = 'composer-model-maker'; g.dataset.maker = k; g.setAttribute('role', 'group');

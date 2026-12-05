@@ -1657,7 +1657,7 @@ body.g-full-open{overflow:hidden}
     const open = !!st.stripOpen[key]; bar.dataset.open = String(open);
     // A state's label, else its id.
     const words = x => x.label || x.id;
-    bar.setAttribute('aria-label', 'Loop states: ' + lp.states.map(x => words(x) + (x.visits ? ', entered ' + x.visits + (x.visits === 1 ? ' time' : ' times') : ', not entered')
+    bar.setAttribute('aria-label', 'Loop states: ' + lp.states.map(x => words(x) + (x.visits ? ', entered ' + x.visits + plural(x.visits, ' time', ' times') : ', not entered')
       + (x.current ? ', current' : '')).join('; '));
     // A resumed run counts the entries of the run it continues too, and says so.
     const before = (lp.continues || []).map(x => String(x).replace(/^run-/, '').slice(0, 6));
@@ -1745,8 +1745,8 @@ body.g-full-open{overflow:hidden}
       const parts = [];
       for (const c of cur.candidates || []) {
         const prev = c.parent_key ? (roundsOf(g).flatMap(x => x.candidates || []).find(y => y.key === c.parent_key)) : null;
-        parts.push(candWord(c.candidate_id) + ': ' + c.files + ' files, ' + Number(c.lines || 0).toLocaleString() + ' lines'
-          + (prev ? ' (round ' + prev.key.split(':')[0].slice(1) + ': ' + Number(prev.lines || 0).toLocaleString() + ' lines)' : '')
+        parts.push(candWord(c.candidate_id) + ': ' + c.files + ' files, ' + Number(c.lines || 0).toLocaleString(viewerLocale()) + ' lines'
+          + (prev ? ' (round ' + prev.key.split(':')[0].slice(1) + ': ' + Number(prev.lines || 0).toLocaleString(viewerLocale()) + ' lines)' : '')
           + ' · ' + (CAND_WORD[c.state] || c.state));
       }
       note.textContent = 'Round ' + cur.number + (cur.revises ? ' revises ' + candWord(cur.revises.candidate_id) + ' of round ' + cur.revises.round
@@ -2070,9 +2070,9 @@ body.g-full-open{overflow:hidden}
     // Under Haskap's own card (steps run at once, harness.ui.loop_graph) the group holds steps
     // that nobody asked for: said as steps, never as helpers.
     const steps = !!lead && lead.kind === 'check', noun = steps ? ' step' : ' helper';
-    const word = c.n + noun + (c.n === 1 ? '' : 's') + (c.working ? ' · ' + c.working + ' working' : '');
+    const word = c.n + noun + pluralS(c.n) + (c.working ? ' · ' + c.working + ' working' : '');
     // Folded, the group hides its helpers' own helpers too: said, not counted as asked.
-    const folded = c.n + noun + (c.n === 1 ? '' : 's') + (c.more ? ' (+' + c.more + ' below)' : '')
+    const folded = c.n + noun + pluralS(c.n) + (c.more ? ' (+' + c.more + ' below)' : '')
       + (c.working + c.moreWorking ? ' · ' + (c.working + c.moreWorking) + ' working' : '');
     // Who asked: the group says whose helpers these are.
     // In a plan, or before any of them is asked for, nothing has asked yet.
@@ -2085,7 +2085,7 @@ body.g-full-open{overflow:hidden}
     const option = ((b.ks || []).find(k => k.condition && k.condition.option && k.condition.tag) || {}).condition;
     // Asked: how each stands, whole, in Activity's words; in a narrow group the
     // asker's name gives way first (the group hangs from its card).
-    const many = c.n + noun + (c.n === 1 ? '' : 's'), said = c.parts.length ? ': ' + c.parts.join(', ') : '';
+    const many = c.n + noun + pluralS(c.n), said = c.parts.length ? ': ' + c.parts.join(', ') : '';
     const tries = steps ? [lead.label + ': ' + many + said, many + said]
       : [(lead ? lead.label + ' asked ' : '') + many + said, many + said];
     const planned = many + (steps ? '' : option ? ', with ' + option.tag : required ? ', required' : ' available');
@@ -3566,7 +3566,7 @@ body.g-full-open{overflow:hidden}
     } else if (s.end && s.elapsed_s != null) now.append(' · took ' + durWords(s.elapsed_s));
     if (s.usual && s.usual.seconds) {
       const u = h('span', null, ' · ' + (s.usual.seconds < 60 ? 'usually under a minute' : 'usually about ' + Math.max(1, Math.round(s.usual.seconds / 60)) + ' min'));
-      u.title = s.usual.basis === 'your runs' ? 'From your ' + s.usual.runs + ' earlier run' + (s.usual.runs === 1 ? '' : 's') + ' of it' : 'From Haskap’s own tests of it';
+      u.title = s.usual.basis === 'your runs' ? 'From your ' + s.usual.runs + ' earlier run' + pluralS(s.usual.runs) + ' of it' : 'From Haskap’s own tests of it';
       u.dataset.part = 'graph-step-usual'; now.append(u);
     }
     fact('Now', now, 'graph-step-now');
@@ -3587,7 +3587,7 @@ body.g-full-open{overflow:hidden}
     if (!s.calls_model) spent = 'Nothing: it calls no model';
     else if (s.requests == null) spent = 'Nothing yet';
     else spent = [plan ? '$0.00 billed' : s.usd != null ? '$' + Number(s.usd).toFixed(2) + ' billed' : '',
-      s.requests + ' request' + (s.requests === 1 ? '' : 's') + (plan ? ' on your plan' : ''),
+      s.requests + ' request' + pluralS(s.requests) + (plan ? ' on your plan' : ''),
       s.limit ? 'plan at ' + s.limit.percent + '% of its ' + limitWords(s.limit.window) : ''].filter(Boolean).join(' · ');
     fact('Spent', spent, 'graph-step-spent');
     if (s.using) fact('Using', [s.using.name + (s.using.version ? ' ' + s.using.version : '') + ' (pinned)', s.using.progress, s.using.now].filter(Boolean).join(' · '), 'graph-step-using');
@@ -3667,8 +3667,8 @@ body.g-full-open{overflow:hidden}
       + (n.requests_per_call_browser ? ' (a browser role: each page action is one request)' : ''), 'graph-requests-per-call');
     if (n.progress && (n.progress.requests != null || n.progress.tool_calls)) {
       // The call's own figure, as its runtime reported it; the run's count is its request ledger's (Usage details).
-      fact('Progress', [n.progress.requests != null ? n.progress.requests + ' request' + (n.progress.requests === 1 ? '' : 's') + ' as its runtime reported' : '',
-        n.progress.tool_calls + ' tool call' + (n.progress.tool_calls === 1 ? '' : 's')].filter(Boolean).join(' · '), 'graph-progress');
+      fact('Progress', [n.progress.requests != null ? n.progress.requests + ' request' + pluralS(n.progress.requests) + ' as its runtime reported' : '',
+        n.progress.tool_calls + ' tool call' + pluralS(n.progress.tool_calls)].filter(Boolean).join(' · '), 'graph-progress');
     }
     if (n.start) {
       const el = fact(n.end ? 'Took' : 'Elapsed', n.end ? dur(n.elapsed_s) : dur((Date.now() - Date.parse(n.start)) / 1000), 'graph-elapsed');
@@ -3703,9 +3703,9 @@ body.g-full-open{overflow:hidden}
     }
     if (n.taken_up && n.taken_up.continued) {
       // Taken up, then continued in this run's own thread: this run's work.
-      const t = n.taken_up, plural = (k, w) => k + ' ' + w + (k === 1 ? '' : (w === 'search' ? 'es' : 's'));
+      const t = n.taken_up, countOf = (k, w) => k + ' ' + w + (k === 1 ? '' : (w === 'search' ? 'es' : 's'));
       fact('Continued', 'In this run, from run ' + t.from + ': '
-        + [plural(t.requests, 'request') + ' as its runtime reported', t.searches ? plural(t.searches, 'search') : ''].filter(Boolean).join(', ')
+        + [countOf(t.requests, 'request') + ' as its runtime reported', t.searches ? countOf(t.searches, 'search') : ''].filter(Boolean).join(', ')
         + '. ' + (t.detail || 'Taken up, then continued in its own thread.'), 'graph-taken-up');
     } else if (n.taken_up) fact(n.taken_up.kind === 'check' ? 'Kept' : 'Taken up', 'From run ' + n.taken_up.from + ', not made again'
       + (n.taken_up.detail ? ': ' + n.taken_up.detail : '.'), 'graph-taken-up');
@@ -3714,11 +3714,11 @@ body.g-full-open{overflow:hidden}
       const a = h('a', null, 'run ' + n.earlier.short); a.href = '#run/' + n.earlier.id + '/graph';
       const r = n.earlier.rounds || [];
       const span = h('span'); span.append(document.createTextNode('Ran in '), a,
-        document.createTextNode((r.length ? (r.length === 1 ? ' (its round ' : ' (its rounds ') + r.join(', ') + ')' : '')
+        document.createTextNode((r.length ? plural(r.length, ' (its round ', ' (its rounds ') + r.join(', ') + ')' : '')
           + ', an earlier run of this one’s lineage; not this run’s work'));
       fact('Earlier', span, 'graph-earlier');
     }
-    if (n.visits) fact('Entered', n.visits + (n.visits === 1 ? ' time' : ' times')
+    if (n.visits) fact('Entered', n.visits + plural(n.visits, ' time', ' times')
       + ((n.visit_runs || []).length > 1 ? ', in runs ' + n.visit_runs.join(', ') : (n.visit_runs || []).length ? ', in run ' + n.visit_runs[0] : ''), 'graph-visits');
     // Completion apart from outcome: a reviewer that finished and blocked.
     if (n.state === 'blocked') fact('Outcome', 'Finished; its verdict blocked the candidate', 'graph-outcome');
@@ -3930,7 +3930,7 @@ body.g-full-open{overflow:hidden}
       }
       const b = wf.bounds || {}, lim = b.limits || {}, used = b.used || {}, rb = wf.run_bounds;
       // "v words" with a plural s, '' when v is not known.
-      const n = (v, w) => v == null ? '' : v + ' ' + w + (v === 1 ? '' : 's');
+      const n = (v, w) => v == null ? '' : v + ' ' + w + pluralS(v);
       fact('Bounds', 'This loop: up to ' + [n(lim.iterations, 'iteration'), n(lim.requests, 'request')].filter(Boolean).join(' and ')
         + ' (used ' + [n(used.iterations || 0, 'iteration'), n(used.requests || 0, 'request')].join(', ') + ').'
         + (rb ? ' The whole run: up to ' + [n((rb.limits || {}).iterations, 'iteration'), n((rb.limits || {}).requests, 'request')].filter(Boolean).join(' and ')
@@ -3952,8 +3952,8 @@ body.g-full-open{overflow:hidden}
       const last = sup[sup.length - 1];
       body.append(h('h5', null, 'Supplied by Haskap'));
       const line = h('div', null, ({brief: 'Working brief', handoff: 'Handoff brief', resume: 'Brief after a resume', reanchor: 'Constraints and assignment again', helper: 'Helper brief'})[last.kind]
-        + ' at ' + clock(last.at) + ' · state version ' + last.state_version + ' · ' + Number(last.chars).toLocaleString('en-US') + ' characters'
-        + ((last.refs || []).length ? ' · ' + last.refs.length + ' record reference' + (last.refs.length === 1 ? '' : 's') : '')
+        + ' at ' + clock(last.at) + ' · state version ' + last.state_version + ' · ' + Number(last.chars).toLocaleString(viewerLocale()) + ' characters'
+        + ((last.refs || []).length ? ' · ' + last.refs.length + ' record reference' + pluralS(last.refs.length) : '')
         + (sup.length > 1 ? ' (' + sup.length + ' supplied in all)' : ''));
       line.dataset.part = 'ctx-supplied'; line.dataset.sha = last.brief_sha256; body.append(line);
       if ((last.refs || []).length) { const ul = h('ul'); ul.dataset.part = 'ctx-refs'; for (const r of last.refs.slice(0, 8)) ul.append(h('li', null, r)); body.append(ul); }
@@ -3992,7 +3992,7 @@ body.g-full-open{overflow:hidden}
         + (x.validated ? '' : '; not confirmed: ' + (x.failed_checks || []).join(', '))); li.dataset.reason = x.reason; ul.append(li); }
       for (const x of con) { const li = h('li', null, clock(x.at) + ': condensed by ' + (x.source === 'haskap' ? 'Haskap' : x.runtime)
         + ' (' + ({auto: 'automatic', manual: 'asked for', haskap_masking: 'Haskap’s trimming'}[x.trigger] || x.trigger)
-        + (x.pre_tokens ? ', ' + Number(x.pre_tokens).toLocaleString('en-US') + ' tokens before' : '') + ')'); li.dataset.kind = 'condensed'; ul.append(li); }
+        + (x.pre_tokens ? ', ' + Number(x.pre_tokens).toLocaleString(viewerLocale()) + ' tokens before' : '') + ')'); li.dataset.kind = 'condensed'; ul.append(li); }
       body.append(ul);
     }
     body.append(h('h5', null, 'Context size'));
@@ -4278,7 +4278,7 @@ body.g-full-open{overflow:hidden}
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       }
       st.host.dataset.exported = JSON.stringify(meta);
-      const said = 'Exported ' + W.toLocaleString() + ' × ' + H.toLocaleString() + ' px: ' + meta.widthIn + ' × ' + meta.heightIn
+      const said = 'Exported ' + W.toLocaleString(viewerLocale()) + ' × ' + H.toLocaleString(viewerLocale()) + ' px: ' + meta.widthIn + ' × ' + meta.heightIn
         + ' in at 300 DPI' + (shrink < 1 ? ', text at ' + meta.minTextPt + ' pt (the largest the browser can draw)' : '') + '.';
       if (!st.exportNote) { st.exportNote = h('div', 'g-exported'); st.exportNote.dataset.part = 'graph-exported'; st.legend.after(st.exportNote); }
       st.exportNote.textContent = said; st.live.textContent = said;

@@ -23,9 +23,9 @@ function libraryDate(value){
   for (const [length, label] of spans) {
     if (seconds >= length) { const n = Math.floor(seconds / length); return `${n} ${label}${n === 1 ? '' : 's'} ago`; }
   }
-  return new Date(value).toLocaleDateString();
+  return new Date(value).toLocaleDateString(viewerLocale());
 }
-const libraryExactDate = value => value ? new Date(value).toLocaleString() : 'Date not recorded';
+const libraryExactDate = value => value ? new Date(value).toLocaleString(viewerLocale()) : 'Date not recorded';
 
 const LIBRARY_TYPE_ICONS = {archive: '▣', image: '▧', document: '▤', data: '▥', code: '‹›', cad: '⬡', other: '◇'};
 const libraryTypeLabel = item => item.label || (item.name.includes('.') ? item.name.split('.').pop().slice(0, 8).toUpperCase() : 'FILE');

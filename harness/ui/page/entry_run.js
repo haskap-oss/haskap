@@ -202,7 +202,7 @@ function entryRunEstimate(p, v){
   if (p.hidden) return;
   const r = est.before.total.requests, a = est.actual || {};
   const range = r.low === r.high ? String(r.median) : r.low + '–' + r.high;
-  p.textContent = 'Estimated ' + range + ' request' + (r.high === 1 ? '' : 's') + '; '
+  p.textContent = 'Estimated ' + range + ' request' + pluralS(r.high) + '; '
     + (v.state === 'ended' ? 'it used ' : 'used so far ') + (a.requests || 0)
     + (a.haskap ? ' (Haskap’s own: ' + a.haskap + ')' : '') + (a.usd != null ? ', ' + money(a.usd) : '') + '.';
 }
@@ -345,7 +345,7 @@ async function erDeliverables(box, id){
   const menu = erShowMenu(ER_KINDS, [['come', 'Show what is still to come', st.come]], (k, sw) => { st.kind = k; st.come = sw.come; filter(); }, 'entry-run-deliverables-show');
   bar.append(q, menu);
   const working = (out.groups || []).filter(g => g.state === 'working').length;
-  const sum = el('p', 'dim er-totals', out.ready + ' of ' + out.total + ' deliverables so far' + (working ? ' · ' + working + (working === 1 ? ' entry' : ' entries') + ' working' : '') + ' · latest versions shown');
+  const sum = el('p', 'dim er-totals', out.ready + ' of ' + out.total + ' deliverables so far' + (working ? ' · ' + working + plural(working, ' entry', ' entries') + ' working' : '') + ' · latest versions shown');
   sum.dataset.part = 'entry-run-deliverables-totals';
   const body = el('div', 'er-dv'), list = el('div', 'er-dv-list'), view = el('div', 'er-dv-view');
   list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Deliverables'); view.dataset.part = 'entry-run-deliverable-view';
@@ -459,13 +459,13 @@ function erDiffFile(f){
     if (left > 0) {
       const b = el('button', 'ghost small', 'Show more'); b.type = 'button'; b.dataset.part = 'entry-run-diff-more';
       b.onclick = () => draw(shown + ER_DIFF_FOLD);
-      more.append(b, el('span', 'dim', left + ' more line' + (left === 1 ? '' : 's') + ' of this file'));
+      more.append(b, el('span', 'dim', left + ' more line' + pluralS(left) + ' of this file'));
     }
     more.hidden = left <= 0;
   };
   draw(ER_DIFF_FOLD);
   sec.append(box, more);
-  if (f.cut) sec.append(el('p', 'dim er-diff-said', f.cut + ' more line' + (f.cut === 1 ? '' : 's') + ' of this file are too many to show here.'));
+  if (f.cut) sec.append(el('p', 'dim er-diff-said', f.cut + ' more line' + pluralS(f.cut) + ' of this file are too many to show here.'));
   return sec;
 }
 
@@ -483,7 +483,7 @@ async function erOpenDiff(id, d, g){
   try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/change'); }
   catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); return; }
   const files = out.files || [];
-  if (files.length) meta.append(el('span', null, files.length + (files.length === 1 ? ' file' : ' files')), el('span', 'add', '+' + out.added), el('span', 'del', '−' + out.removed));
+  if (files.length) meta.append(el('span', null, files.length + plural(files.length, ' file', ' files')), el('span', 'add', '+' + out.added), el('span', 'del', '−' + out.removed));
   if (out.source_words) meta.append(el('span', null, out.source_words));
   if (!files.length) { s.body.append(el('p', 'dim', out.why || 'It changed no file.')); return; }
   for (const f of files) s.body.append(erDiffFile(f));
@@ -651,7 +651,7 @@ function entryRunEvents(box, v){
     }
     sec.append(list); box.append(sec);
   }
-  if (v.changes && v.changes.count) box.append(el('p', 'dim', v.changes.count + ' file' + (v.changes.count === 1 ? '' : 's') + ' changed in its copy: '
+  if (v.changes && v.changes.count) box.append(el('p', 'dim', v.changes.count + ' file' + pluralS(v.changes.count) + ' changed in its copy: '
     + [...(v.changes.added || []), ...(v.changes.changed || []), ...(v.changes.removed || [])].slice(0, 20).join(', ')
     + (v.changes.count > 20 ? '…' : '') + '.'));
 }

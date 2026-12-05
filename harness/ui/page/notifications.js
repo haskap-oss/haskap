@@ -223,7 +223,7 @@ function notifWhen(at){
   if (m < 1) return 'just now';
   if (m < 60) return m + ' min ago';
   if (m < 24 * 60) return Math.round(m / 60) + ' h ago';
-  const d = new Date(at * 1000); return d.getDate() + ' ' + MONTHS[d.getMonth()];
+  const d = new Date(at * 1000); return dayText(d);
 }
 const notifOpenNeeds = () => NOTIF.items.filter(i => i.kind === 'needs' && !i.done);
 // Returns: item it's mark: the amber "!" for what needs you, else a dot (red when it went wrong).
@@ -239,7 +239,7 @@ function notifPaint(){
     const c = b.querySelector('.notif-count');
     c.hidden = !n; c.textContent = n > 99 ? '99+' : String(n); c.classList.toggle('needs', !!needs);
     b.dataset.needs = String(needs); b.dataset.unread = String(NOTIF.unread);
-    const label = 'Notifications' + (needs ? ': ' + needs + (needs === 1 ? ' needs you' : ' need you')
+    const label = 'Notifications' + (needs ? ': ' + needs + plural(needs, ' needs you', ' need you')
       : NOTIF.unread ? ': ' + NOTIF.unread + ' unread' : '');
     b.setAttribute('aria-label', label); b.title = label;
   }

@@ -166,7 +166,7 @@ function resultModel3d(runId, x, body){
       f.contentWindow.postMessage({type: 'load', name: x.file || '', bytes}, '*', [bytes]);
     } else if (m.type === 'ready') {
       f.dataset.drawn = 'true';
-      said.textContent = 'Drawn in a sealed frame: ' + m.meshes + ' part' + (m.meshes === 1 ? '' : 's') + ', ' + Number(m.triangles || 0).toLocaleString() + (m.triangles === 1 ? ' triangle.' : ' triangles.')
+      said.textContent = 'Drawn in a sealed frame: ' + m.meshes + ' part' + pluralS(m.meshes) + ', ' + Number(m.triangles || 0).toLocaleString(viewerLocale()) + plural(m.triangles, ' triangle.', ' triangles.')
         + ((m.refused || []).length ? ' Files it names outside itself were not loaded.' : '');
     } else if (m.type === 'error') {
       f.dataset.drawn = 'false'; said.textContent = 'It could not be drawn: ' + sentence(m.error);
@@ -193,7 +193,7 @@ async function resultSlides(runId, x, body){
     if (!r.ok) throw new Error(got.error || 'Its slides could not be drawn.');
   } catch (e) { if (e.message !== 'locked') said.textContent = sentence(e.message) + ' Download it to open it.'; return; }
   const shown = (got.slides || []).length, count = Number(got.count) || shown;
-  said.textContent = count + (count === 1 ? ' slide. ' : ' slides. ') + (shown < count ? 'The first ' + shown + ' are shown. ' : '') + (got.note || '');
+  said.textContent = count + plural(count, ' slide. ', ' slides. ') + (shown < count ? 'The first ' + shown + ' are shown. ' : '') + (got.note || '');
   for (const sl of got.slides || []) {
     const fig = el('figure', 'res-slide');
     const img = el('img'); img.alt = 'Slide ' + sl.n + (sl.text ? ': ' + sl.text.replace(/\s+/g, ' ').slice(0, 300) : '');
@@ -228,8 +228,8 @@ function resultPdf(runId, x, body){
     } else if (m.type === 'ready') {
       f.dataset.drawn = 'true';
       const pages = Number(m.pages) || 0;
-      said.textContent = 'Shown in a sealed frame as pictures of its pages: ' + pages.toLocaleString() + (pages === 1 ? ' page.' : ' pages.')
-        + (m.shown < pages ? ' The first ' + Number(m.shown).toLocaleString() + ' are shown; download it for the rest.' : '');
+      said.textContent = 'Shown in a sealed frame as pictures of its pages: ' + pages.toLocaleString(viewerLocale()) + plural(pages, ' page.', ' pages.')
+        + (m.shown < pages ? ' The first ' + Number(m.shown).toLocaleString(viewerLocale()) + ' are shown; download it for the rest.' : '');
     } else if (m.type === 'error') {
       f.dataset.drawn = 'false'; said.textContent = 'It could not be shown here: ' + sentence(m.error) + ' Download it to read it.';
     } else if (m.type === 'refused') {

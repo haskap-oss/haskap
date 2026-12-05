@@ -136,7 +136,7 @@ function memoryWhen(ts){
   if (s < 86400) return Math.round(s / 3600) + ' h ago';
   if (s < 2 * 86400) return 'yesterday';
   if (s < 14 * 86400) return Math.round(s / 86400) + ' days ago';
-  return new Date(ts * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
+  return new Date(ts * 1000).toLocaleDateString(viewerLocale(), {day: 'numeric', month: 'short', year: 'numeric'});
 }
 
 // Saves memory settings `body` (POST /api/memory/settings). Returns the answer ({ok, error, settings}).
@@ -432,12 +432,12 @@ async function drawMemorySettings(page, mine){
     if (!d.total && q.value.trim()) pager.append(el('span', null, 'No project or memory matches “' + q.value.trim() + '”.'));
     else if (!d.total) pager.append(el('span', null, 'No projects yet. A project shows here once Haskap works on it.'));
     else {
-      pager.append(el('span', null, shown + ' of ' + d.total + (d.total === 1 ? ' project' : ' projects')));
+      pager.append(el('span', null, shown + ' of ' + d.total + plural(d.total, ' project', ' projects')));
       if (shown < d.total) { const m = setLink('Show more'); m.id = 'memory-more';
         m.onclick = async () => { const at = rows.children.length; m.disabled = true; await read(true); const next = rows.children[at]; if (next) next.focus(); };
         pager.append(m); }
     }
-    q.placeholder = 'Search ' + (d.total || 0) + (d.total === 1 ? ' project' : ' projects') + ' and what’s remembered';
+    q.placeholder = 'Search ' + (d.total || 0) + plural(d.total, ' project', ' projects') + ' and what’s remembered';
   };
   // After a change in a pop-up: the list as it stands (as many rows as shown), and the notes.
   const changed = () => { read(false); };

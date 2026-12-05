@@ -283,7 +283,7 @@
   const PATHS = new Set(['read', 'list', 'write', 'edit', 'delete', 'extract', 'archive', 'copy_in']);
   const shortPath = p => { const s = String(p || ''); if (/\s|:\/\//.test(s) || !s.includes('/')) return s; return s.split('/').filter(Boolean).slice(-2).join('/'); };
   const tlWords = kind => ((typeof NP_TL_WORDS !== 'undefined' && NP_TL_WORDS[kind]) || null);
-  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+  const countWords = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
   // Returns: what step a of list (its turn's steps) does, as its member's tile says it while it
   //   runs: "Searching for “veil”", "Reading page/ambient_background.js", "Running the tests";
   //   like steps in a row as the Timeline groups them ("Reading 3 files", "Editing 2 files").
@@ -295,8 +295,8 @@
     if (a.group || a.kind === 'edit' || a.kind === 'write') for (let j = i - 1; j >= 0 && same(list[j]); j--) n++;
     if ((a.kind === 'edit' || a.kind === 'write') && (a.files || []).length > n) n = a.files.length;
     const G = typeof NP_TL_GROUPS !== 'undefined' ? NP_TL_GROUPS : {};
-    if (n > 1 && a.group && G[a.group]) { const [ing, , one, many] = G[a.group]; return ing + (a.group === 'read' ? ' ' : ' · ') + plural(n, one, many); }
-    if (n > 1 && (a.kind === 'edit' || a.kind === 'write')) return (a.kind === 'edit' ? 'Editing ' : 'Writing ') + plural(n, 'file');
+    if (n > 1 && a.group && G[a.group]) { const [ing, , one, many] = G[a.group]; return ing + (a.group === 'read' ? ' ' : ' · ') + countWords(n, one, many); }
+    if (n > 1 && (a.kind === 'edit' || a.kind === 'write')) return (a.kind === 'edit' ? 'Editing ' : 'Writing ') + countWords(n, 'file');
     const w = tlWords(a.kind), target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
     return ((w && w[0]) || ('Using ' + (a.tool || 'a tool'))) + (target ? ' ' + target : '');
   }

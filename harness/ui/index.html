@@ -1469,6 +1469,7 @@ let api = async (p, o) => {
   opts.headers = Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {}, VIEWER_LANG ? {'X-Haskap-Language': VIEWER_LANG} : {}, opts.headers || {});
   let r;
   try { r = await fetch(p, opts); } catch (e) { throw taggedOffline(e); }
+  noteInForce(r);
   if (r.status === 401) { showLocked(); throw new Error('locked'); }
   try { return await r.json(); } catch (e) { throw taggedOffline(e); } };
 // Like api() but returns the raw Response, for a binary or text download the body of which is not
@@ -1480,6 +1481,7 @@ const apiRaw = async (p, o) => {
   opts.headers = Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {}, VIEWER_LANG ? {'X-Haskap-Language': VIEWER_LANG} : {}, opts.headers || {});
   let r;
   try { r = await fetch(p, opts); } catch (e) { throw taggedOffline(e); }
+  noteInForce(r);
   if (r.status === 401) { showLocked(); throw new Error('locked'); }
   return r; };
 // A plain refusal for a control's .catch when its request could not be sent (the server could not
@@ -2169,9 +2171,45 @@ function signedIn(r){
 // POSTs b as JSON to /api path p through api() (session header, 401 handling). Returns the parsed answer.
 const post = (p, b) => api(p, {method:'POST', headers:{'Content-Type':'application/json'},
   body: JSON.stringify(b || {})});
-// Money as a person reads it: a turn that cost a fraction of a cent is not free.
-const money = n => { n = Number(n || 0); return n > 0 && n < 0.005 ? '<$0.01' : '$' + n.toFixed(2); };
+// Money as a person reads it: a turn that cost a fraction of a cent is not free. US dollars, in
+// the viewer's language's way of writing them ("$1.50"; "1,50 $US" in French).
+const money = n => { n = Number(n || 0);
+  if (inEnglish()) return n > 0 && n < 0.005 ? '<$0.01' : '$' + n.toFixed(2);
+  const usd = v => numText(v, {style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2});
+  return n > 0 && n < 0.005 ? '<' + usd(0.01) : usd(n); };
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+// The language in force (Settings, System, Language) as the server last named it on an answer
+// (X-Haskap-Language-In-Force, harness/runtime/language.py); '' before the first.
+let LANG_IN_FORCE = '';
+const noteInForce = r => { try { const v = r && r.headers && r.headers.get('X-Haskap-Language-In-Force');
+  if (v && /^[a-z]{2,3}$/.test(v)) LANG_IN_FORCE = v; } catch (e) { /* none named */ } };
+// The locale dates, numbers and sorting are written in: the language in force, with this browser's
+// own region when the browser is in that language ("en-GB", "pt-BR"); the browser's own before
+// the server has named one.
+function viewerLocale(){
+  const b = VIEWER_LANG || 'en-US', p = b.split(/[-_]/)[0].toLowerCase(), l = LANG_IN_FORCE || p;
+  try { return Intl.getCanonicalLocales(l === p ? b : l)[0] || 'en-US'; } catch (e) { return 'en-US'; } }
+const inEnglish = () => /^en\b/i.test(viewerLocale());
+// A number as the viewer's locale writes it ("1,234", "1 234", "1.234"); opts as Intl.NumberFormat's.
+const numText = (n, opts) => { try { return Number(n).toLocaleString(viewerLocale(), opts); } catch (e) { return String(n); } };
+// A day and its short month ("5 Dec", with year "5 Dec 2026"): English keeps the page's own form,
+// another language its own (Intl.DateTimeFormat). d is a Date.
+function dayText(d, year){
+  if (inEnglish()) return d.getDate() + ' ' + MONTHS[d.getMonth()] + (year ? ' ' + d.getFullYear() : '');
+  try { return new Intl.DateTimeFormat(viewerLocale(), Object.assign({day: 'numeric', month: 'short'}, year ? {year: 'numeric'} : {})).format(d); }
+  catch (e) { return d.getDate() + ' ' + MONTHS[d.getMonth()] + (year ? ' ' + d.getFullYear() : ''); } }
+// The short name of month i (0 for January) in the viewer's language.
+function monthText(i){
+  if (inEnglish()) return MONTHS[i];
+  try { return new Intl.DateTimeFormat(viewerLocale(), {month: 'short'}).format(new Date(2000, i, 1)); } catch (e) { return MONTHS[i]; } }
+// Which form of an English word goes with n, by Intl.PluralRules (the page's words are English
+// until the translation layer; its catalogues will choose by the language's own rules).
+const EN_PLURAL = (() => { try { return new Intl.PluralRules('en'); } catch (e) { return null; } })();
+const plural = (n, one, other) => ((EN_PLURAL ? EN_PLURAL.select(Number(n)) === 'one' : Number(n) === 1) ? one : other);
+// The "s" an English plural adds: '' for one, 's' otherwise.
+const pluralS = n => plural(n, '', 's');
+// Two texts compared as the viewer's language sorts them (Array.sort's comparator).
+const compareText = (a, b) => String(a).localeCompare(String(b), viewerLocale());
 // A fragment from a record ("reached 2 of 2 rounds"), read as a sentence: capitalised, with a full
 // stop unless it ends in . ! ? or :. '' for nothing.
 function sentence(x){ x = String(x || '').trim(); if (!x) return '';
@@ -2180,7 +2218,7 @@ function sentence(x){ x = String(x || '').trim(); if (!x) return '';
 // zone, on a 24-hour clock: the page's one way of saying a time. '' when it cannot be read.
 function whenText(iso){
   const d = new Date(iso || ''); if (isNaN(d)) return '';
-  return d.getDate() + ' ' + MONTHS[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? ' ' + d.getFullYear() : '')
+  return dayText(d, d.getFullYear() !== new Date().getFullYear())
     + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 }
 // localStorage get(k, default) and set(k, v) that never throw (a private window stores nothing).
@@ -2693,7 +2731,7 @@ const BG_WHAT = {service: p => p || 'service', scheduled: () => 'scheduled jobs'
 // that waits on you (a question, a browser approval, a spending limit, a stop).
 function backgroundItems(){
   const rows = Object.entries(entryRunRows).filter(([, r]) => r.purpose && BG_WHAT[r.purpose]);
-  rows.sort((a, b) => String(b[1].started).localeCompare(String(a[1].started)));
+  rows.sort((a, b) => String(b[1].started).localeCompare(String(a[1].started), viewerLocale()));
   const seen = new Set(), out = [];
   for (const [id, r] of rows) {
     const key = r.entry + '/' + r.purpose + '/' + r.entry_point;
@@ -2731,7 +2769,7 @@ function paintSidebar(notice){
     host.runs.push(it); if ((it.ts || '') > (host.ts || '')) host.ts = it.ts;
   }
   all = all.filter(it => !it.nestedIn);
-  all.sort((a, b) => (b.ts || '').localeCompare(a.ts || ''));
+  all.sort((a, b) => (b.ts || '').localeCompare(a.ts || '', viewerLocale()));
   // Runs Haskap started in the background (an entry's service, its scheduled jobs, a setup
   // step): their own group, and with the rest in Needs your attention and running.
   const bg = backgroundItems();
@@ -4058,7 +4096,7 @@ function quotaWindow(w, by){
   if (w.used_percent == null) t += 'not reported by ' + by;
   else t += pct1(w.used_percent) + ' used, ' + pct1(w.remaining_percent != null ? w.remaining_percent : 100 - w.used_percent) + ' left';
   if (w.over_limit) t += ' (over the limit)';
-  if (w.used != null && w.limit != null) t += ' (' + Math.round(w.used).toLocaleString() + ' of ' + Math.round(w.limit).toLocaleString() + (w.unit ? ' ' + w.unit : '') + ')';
+  if (w.used != null && w.limit != null) t += ' (' + Math.round(w.used).toLocaleString(viewerLocale()) + ' of ' + Math.round(w.limit).toLocaleString(viewerLocale()) + (w.unit ? ' ' + w.unit : '') + ')';
   if (w.remaining != null && w.used_percent == null) t += '; ' + Math.round(w.remaining) + ' ' + (w.unit || '') + ' left';
   if (w.resets_at) { const ts = Date.parse(w.resets_at) / 1000;
     t += w.reset_passed ? '; reset ' + atTime(ts) : '; resets ' + atTime(ts) + ' (' + untilText(ts) + ')'; }
@@ -4309,7 +4347,7 @@ function localActions(r, row, msg, redraw){
   if (r.connected) { const p = el('p', 'pline'); p.id = 'local-where-' + r.id; p.dataset.part = 'local-where';
     if (managed) p.append('Haskap runs ', el('code', null, got.models[0] || ''), el('span', 'dim', ' on this computer'));
     else {
-      p.append('Server ', el('code', null, got.address), el('span', 'dim', ' · ' + got.models.length + (got.models.length === 1 ? ' model' : ' models')));
+      p.append('Server ', el('code', null, got.address), el('span', 'dim', ' · ' + got.models.length + plural(got.models.length, ' model', ' models')));
       if (r.masked) p.append(el('span', 'dim', ' · key '), el('code', null, r.masked));
       own.push(p);
     }
@@ -4818,7 +4856,7 @@ function routePlanWords(r){
 }
 // What a connected row says after its name: the plan and the sign-in, or the key's end.
 function routeRowWords(r){
-  if (r.id === 'local') { const n = ((r.local || {}).models || []).length; return n + (n === 1 ? ' model' : ' models'); }
+  if (r.id === 'local') { const n = ((r.local || {}).models || []).length; return n + plural(n, ' model', ' models'); }
   if (r.route !== 'subscription' && r.masked) return r.masked;
   const parts = [routePlanWords(r)];
   if (r.state === 'expired') parts.push('sign-in ended');
@@ -5944,7 +5982,7 @@ function checkItem(chk){
   const li = el('li', 'act refused');
   const mark = el('span', 'act-mark'); mark.setAttribute('aria-hidden', 'true');
   const d = el('details', 'act-check'); d.dataset.key = 'chk-' + (chk.ts || '');
-  d.append(el('summary', null, 'Task check: ' + problems.length + ' problem' + (problems.length === 1 ? '' : 's')));
+  d.append(el('summary', null, 'Task check: ' + problems.length + ' problem' + pluralS(problems.length)));
   const ul = el('ul', 'act-detail'); for (const p of problems) ul.append(checkProblem(p)); d.append(ul);
   li.append(mark, d);
   return li;
@@ -6015,9 +6053,9 @@ function changeMarker(s, t){
 // apart, and the closing "Replied" is not counted.
 function activityLabel(steps, checks, passed){
   const n = steps.length, refused = steps.filter(st => st.denied).length;
-  const calls = n ? n + ' tool call' + (n === 1 ? '' : 's') + (refused ? ' (' + refused + ' refused)' : '') : '';
+  const calls = n ? n + ' tool call' + pluralS(n) + (refused ? ' (' + refused + ' refused)' : '') : '';
   const k = checks.length;
-  const check = k ? 'task check asked for ' + k + ' revision' + (k === 1 ? '' : 's') + (passed ? ', then passed' : '')
+  const check = k ? 'task check asked for ' + k + ' revision' + pluralS(k) + (passed ? ', then passed' : '')
     : passed ? 'task check passed' : '';
   return 'Activity: ' + ([calls, check].filter(Boolean).join(' · ') || 'no tool calls');
 }
@@ -6031,7 +6069,7 @@ function searchedLines(searches, reads, readers){
   const box = el('div', 'dim'); box.dataset.part = 'turn-searches'; box.style.margin = '2px 0 6px';
   for (const q of searches || []) {
     const n = q.results || 0;
-    box.append(el('div', null, q.ok ? 'Searched: ' + q.query + ' (' + n + ' result' + (n === 1 ? '' : 's') + ')'
+    box.append(el('div', null, q.ok ? 'Searched: ' + q.query + ' (' + n + ' result' + pluralS(n) + ')'
       : 'Search failed: ' + q.query + (q.reason ? ' (' + q.reason + ')' : '')));
   }
   // The pages it read (fetch_url), in one line: "Read: <url> (1 page)".
@@ -6257,7 +6295,7 @@ function drawSession(s, fresh){
     // Every attempt in the turn was refused by the task check: an error to
     // act on, not a message from anyone.
     const c = el('div', 'card err'); c.append(el('h3', null, 'The task did not pass the task check'),
-      el('div', 'dim', 'Haskap tried ' + pendingChecks.length + ' time' + (pendingChecks.length === 1 ? '' : 's')
+      el('div', 'dim', 'Haskap tried ' + pendingChecks.length + ' time' + pluralS(pendingChecks.length)
         + '. Last problems:'));
     const ul = el('ul'); for (const p2 of pendingChecks[pendingChecks.length - 1].problems) {
       // A page you referred to that the task dropped: yours to keep or drop.
@@ -6392,7 +6430,7 @@ function loopInputs(f){
     const how = [(ev.metric || 'its metric') + ', ' + better];
     if (ev.target != null) how.push('target ' + ev.target);
     if (ev.min_delta) how.push('a change smaller than ' + ev.min_delta + ' does not count');
-    how.push('measured ' + (ev.repeats || 1) + (ev.repeats === 1 ? ' time' : ' times'));
+    how.push('measured ' + (ev.repeats || 1) + plural(ev.repeats, ' time', ' times'));
     d.append(line, el('div', null, 'Measures ' + how.join('; ') + '.'));
     if ((ev.files || []).length) d.append(el('div', null, 'Reads ' + ev.files.join(', ') + '.'));
     if ((ev.tests || []).length) d.append(el('div', null, 'A candidate must first pass ' + ev.tests.join(', ') + '.'));
@@ -6436,7 +6474,7 @@ function attachmentsView(files){
     if (!['pdf', 'text'].includes(a.kind)) { box.append(el('span', 'dim', ' · ' + fileKind(a)),
       el('div', 'dim', 'Read by Haskap with its read-only tools. What the task relies on is written in the task.'));
       w.append(box); continue; }
-    box.append(el('span', 'dim', ' · ' + (a.kind === 'pdf' ? a.page_count + ' page' + (a.page_count === 1 ? '' : 's') : 'text')
+    box.append(el('span', 'dim', ' · ' + (a.kind === 'pdf' ? a.page_count + ' page' + pluralS(a.page_count) : 'text')
       + (a.no_text.length ? ' · no text extracted from p. ' + a.no_text.join(', ') : '')));
     if ((a.left_out || []).length) box.append(el('div', null, 'You left out p. ' + a.left_out.join(', ') + '.'));
     if (!a.references.length) box.append(el('div', 'dim', 'Recorded. No page is cited, so no page text is supplied to builders and reviewers.'));
@@ -6489,7 +6527,7 @@ function recordBlock(v){
   let text = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
   const box = el('div', 'record-block');
   if (text.length > RECORD_CAP) {
-    box.append(el('p', 'dim', 'The first ' + RECORD_CAP.toLocaleString() + ' of ' + text.length.toLocaleString()
+    box.append(el('p', 'dim', 'The first ' + RECORD_CAP.toLocaleString(viewerLocale()) + ' of ' + text.length.toLocaleString(viewerLocale())
       + ' characters. The troubleshooting report has all of it.'));
     text = text.slice(0, RECORD_CAP);
   }
@@ -6546,9 +6584,9 @@ function reportButton(kind, id){
   b.onclick = async () => { b.disabled = true; msg.textContent = 'Preparing the report…';
     try {
       const got = await downloadReport(kind, id);
-      msg.textContent = 'Sent to your browser as ' + got.name + ' (' + Math.max(1, Math.round(got.bytes / 1024)).toLocaleString() + ' KB). '
+      msg.textContent = 'Sent to your browser as ' + got.name + ' (' + Math.max(1, Math.round(got.bytes / 1024)).toLocaleString(viewerLocale()) + ' KB). '
         + 'Check your browser’s downloads if you do not see it.'
-        + (got.removed != null ? ' ' + got.removed + ' secret-shaped value' + (got.removed === 1 ? '' : 's') + ' removed.' : '');
+        + (got.removed != null ? ' ' + got.removed + ' secret-shaped value' + pluralS(got.removed) + ' removed.' : '');
     }
     catch (e) { msg.textContent = 'Nothing was saved: ' + e.message + '.'; }
     b.disabled = false; };
@@ -7085,7 +7123,7 @@ function fileState(r){
   if (r.kind === 'image') return ['', 'picture' + ((r.image || {}).width ? ', ' + r.image.width + '×' + r.image.height : '')
     + '; Haskap sees it'];
   if (!['pdf', 'text'].includes(r.kind)) return ['', fileKind(r) + '; Haskap reads it with its tools'];
-  const pages = r.kind === 'pdf' ? r.page_count + ' page' + (r.page_count === 1 ? '' : 's') : 'text';
+  const pages = r.kind === 'pdf' ? r.page_count + ' page' + pluralS(r.page_count) : 'text';
   if (r.state === 'partial' && !r.read_pages) return ['warn', pages + '; no text extracted'];
   if (r.state === 'partial') return ['warn', pages + '; no text extracted from p. ' + r.unreadable.join(', ')];
   return ['', pages + (r.ocr_pages ? '; ' + r.ocr_pages + ' read by OCR' : '')];

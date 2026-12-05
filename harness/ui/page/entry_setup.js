@@ -180,7 +180,7 @@ function esAgo(ts){
   if (s < 86400) return Math.round(s / 3600) + ' h ago';
   if (s < 2 * 86400) return 'yesterday';
   if (s < 30 * 86400) return Math.round(s / 86400) + ' days ago';
-  return new Date(ts * 1000).toLocaleDateString(undefined, {day: 'numeric', month: 'short', year: 'numeric'});
+  return new Date(ts * 1000).toLocaleDateString(viewerLocale(), {day: 'numeric', month: 'short', year: 'numeric'});
 }
 // Returns: a dollar amount ("$1.20").
 function esUsd(x){ return '$' + (Number(x) || 0).toFixed(2); }

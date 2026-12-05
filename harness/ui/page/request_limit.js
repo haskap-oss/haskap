@@ -29,7 +29,7 @@ const REQUEST_LIMIT_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'request-limit-css'; s.textContent = REQUEST_LIMIT_CSS; document.head.append(s); })();
 
 // A choice in words: "Recommended", "No limit", "120 requests".
-function requestLimitWords(v){ return v === 'none' ? 'No limit' : v === 'recommended' ? 'Recommended' : Number(v).toLocaleString('en-US') + ' requests'; }
+function requestLimitWords(v){ return v === 'none' ? 'No limit' : v === 'recommended' ? 'Recommended' : Number(v).toLocaleString(viewerLocale()) + ' requests'; }
 
 // Asks before No limit is saved (for `name`, or every entry when it is ''); go() saves it, no()
 // puts the choice back.
@@ -61,7 +61,7 @@ function requestLimitField(o){
   const box = el('div', 'set-field req-limit'); box.dataset.part = 'request-limit'; if (o.entry) box.dataset.entry = o.entry;
   const sel = el('select'); sel.id = o.id; sel.setAttribute('aria-label', o.label);
   const add = (v, words) => { const x = el('option', null, words); x.value = v; sel.append(x); };
-  if (o.entry) add('follow', 'Default (' + (typeof o.all === 'number' ? o.all.toLocaleString('en-US') : requestLimitWords(o.all)) + ')');
+  if (o.entry) add('follow', 'Default (' + (typeof o.all === 'number' ? o.all.toLocaleString(viewerLocale()) : requestLimitWords(o.all)) + ')');
   add('recommended', 'Recommended' + (o.recommended ? ' (' + o.recommended + ')' : ''));
   add('number', 'A number');
   add('none', 'No limit');
@@ -88,7 +88,7 @@ function requestLimitField(o){
   };
   num.onchange = () => {
     const n = Number(num.value);
-    if (!num.value || !Number.isInteger(n) || n < o.min || n > o.max) { status.textContent = o.min + ' to ' + Number(o.max).toLocaleString('en-US') + '.'; return; }
+    if (!num.value || !Number.isInteger(n) || n < o.min || n > o.max) { status.textContent = o.min + ' to ' + Number(o.max).toLocaleString(viewerLocale()) + '.'; return; }
     save(n);
   };
   show();
@@ -126,7 +126,7 @@ function requestLimitSetupRow(e){
 //   it again when another is chosen).
 function requestLimitSays(e){
   const r = e.request_limit, n = e.name;
-  const all = typeof r.all === 'number' ? r.all.toLocaleString('en-US') : requestLimitWords(r.all);
+  const all = typeof r.all === 'number' ? r.all.toLocaleString(viewerLocale()) : requestLimitWords(r.all);
   return setSays({follow: 'A run of ' + n + ' follows Model requests per run in Settings, Models (now ' + all + ').',
     recommended: /^\d+$/.test(r.recommended) ? 'A run of ' + n + ' stops after ' + r.recommended + ' model requests, its recommended number.'
       : 'A run of ' + n + ' follows its recommended limit.',

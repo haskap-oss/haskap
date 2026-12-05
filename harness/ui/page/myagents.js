@@ -992,9 +992,9 @@ function awDeleteAgent(a, then){
   // missing until the agent is restored.
   const used = (a.own && a.used_in) || [];
   if (used.length) {
-    const u = el('p', 'del-why warn-note', (used.length === 1 ? 'The workflow ' : 'These workflows use it: ')
-      + used.map(n => '“' + n + '”').join(', ') + (used.length === 1 ? ' uses it.' : '.')
-      + ' Once it is deleted, ' + (used.length === 1 ? 'that workflow shows its step' : 'they show its steps')
+    const u = el('p', 'del-why warn-note', plural(used.length, 'The workflow ', 'These workflows use it: ')
+      + used.map(n => '“' + n + '”').join(', ') + plural(used.length, ' uses it.', '.')
+      + ' Once it is deleted, ' + plural(used.length, 'that workflow shows its step', 'they show its steps')
       + ' as missing and cannot be used until you restore it.');
     u.dataset.part = 'agent-delete-used-in'; body.append(u);
   }
@@ -1100,7 +1100,7 @@ function awOpenAgent(id, opts){
 // "N entries and N agents" of workflow w's steps, or ''.
 function awCounts(w){
   const n = (w.steps || []).length;
-  return n ? n + (n === 1 ? ' step' : ' steps') : '';
+  return n ? n + plural(n, ' step', ' steps') : '';
 }
 
 // View workflow: workflow w as a document: its steps in order (a step that is one of the agents
@@ -1278,7 +1278,7 @@ function awWorkflowsInto(panel, workflows){
   for (const w of workflows) {
     const c = awCard(w, 'workflow');
     const facts = [w.asks && w.asks.length ? 'Asks for: ' + w.asks.join(', ') : '',
-      w.used ? 'Used ' + w.used + (w.used === 1 ? ' time' : ' times') : (w.saved ? 'Not used yet' : '')].filter(Boolean);
+      w.used ? 'Used ' + w.used + plural(w.used, ' time', ' times') : (w.saved ? 'Not used yet' : '')].filter(Boolean);
     if (facts.length) { const p = el('p', 'aw-model', facts.join(' · ')); p.dataset.part = 'workflow-card-facts'; c.insertBefore(p, c.querySelector('.aw-acts')); }
     c.dataset.kind = w.imported ? 'imported' : 'saved'; c.style.cursor = 'pointer';
     c.addEventListener('click', e => { if (!e.target.closest('button, a, input, select, textarea')) awViewGraph(w); });

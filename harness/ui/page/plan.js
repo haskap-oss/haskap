@@ -201,7 +201,7 @@ const hostPlanNodes = new Map(), hostPlanFolds = new Map();
 function hostPlanLine(node){
   const p = node.plan; if (!p || !p.line) return;
   const steps = p.steps != null ? p.steps : (p.v.plan || []).length, title = p.title || (p.v.task || {}).title || '';
-  p.line.textContent = [title, steps + (steps === 1 ? ' step' : ' steps')].filter(Boolean).join(' · ');
+  p.line.textContent = [title, steps + plural(steps, ' step', ' steps')].filter(Boolean).join(' · ');
 }
 
 // Keeps what the person chose for card node (folded or open) for this page's redraws.
@@ -544,7 +544,7 @@ function hostWorkflowWords(wf){
       if (e.from !== id || !num.has(e.to) || e.to === order[i + 1]) continue;
       const when = (e.when || []).length ? 'If ' + e.when.map(w => HOST_OUTCOME_WORDS[w] || w).join(' or ') + ': ' : 'Otherwise: ';
       li.append(el('div', 'dim', when + (num.get(e.to) <= i + 1 ? 'back to ' : 'on to ') + num.get(e.to)
-        + (e.max ? ', at most ' + e.max + (e.max === 1 ? ' time' : ' times') : '') + '.'));
+        + (e.max ? ', at most ' + e.max + plural(e.max, ' time', ' times') : '') + '.'));
     }
     ol.append(li);
   });
@@ -968,7 +968,7 @@ function hostPlanLibrary(f, cid, refill, picture){
     const steps = it.steps || [];
     li.append(el('b', null, it.name), ' ', el('span', 'dim', '(' + (it.kind_name || 'File') + ')'), ' ');
     const said = el('span', it.taken ? 'dim' : 'warn-note', it.taken
-      ? 'Given to ' + (steps.length === 1 ? 'step ' : 'steps ') + steps.join(', ') + ' as a read-only copy'
+      ? 'Given to ' + plural(steps.length, 'step ', 'steps ') + steps.join(', ') + ' as a read-only copy'
       : 'No step takes ' + (it.words || 'it'));
     said.dataset.part = it.taken ? 'plan-library-given' : 'plan-library-refused';
     li.append(said);

@@ -272,8 +272,8 @@ function paintTrashLink(){
   const g = typeof agentTrashCount === 'number' ? agentTrashCount : 0;
   const w = typeof workflowTrashCount === 'number' ? workflowTrashCount : 0;
   a.hidden = !(n + g + w); a.textContent = 'Trash (' + (n + g + w) + ')';
-  const said = [n || !(g + w) ? n + (n === 1 ? ' conversation' : ' conversations') : '',
-    g ? g + (g === 1 ? ' agent' : ' agents') : '', w ? w + (w === 1 ? ' workflow' : ' workflows') : ''].filter(Boolean);
+  const said = [n || !(g + w) ? n + plural(n, ' conversation', ' conversations') : '',
+    g ? g + plural(g, ' agent', ' agents') : '', w ? w + plural(w, ' workflow', ' workflows') : ''].filter(Boolean);
   a.setAttribute('aria-label', 'Trash: ' + (said.length > 1 ? said.slice(0, -1).join(', ') + ' and ' + said[said.length - 1] : said[0]));
   if (view.kind === 'settings' && view.tab === 'trash') a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
 }
@@ -303,7 +303,7 @@ function goneConversation(th, s){
   n.append(back); th.append(n);
 }
 // When something was deleted, in words: "19 Oct 2026".
-function trashDay(ts){ const d = new Date(ts); return isNaN(d) ? '' : d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear(); }
+function trashDay(ts){ const d = new Date(ts); return isNaN(d) ? '' : dayText(d, true); }
 // Draws Trash into page (GET /api/trash): each conversation with when it was deleted, by whom, when it
 // is deleted permanently, Restore and Delete permanently; or "Trash is empty".
 async function drawTrash(page){
@@ -333,7 +333,7 @@ async function drawTrash(page){
       it.project_name ? 'Project ' + it.project_name : '',
       // Haskap's workspace stays with its conversation, and goes with it (harness.ui.conversation_care).
       it.workspace_bytes ? 'Haskap’s workspace ' + (typeof libraryBytes === 'function' ? libraryBytes(it.workspace_bytes) : it.workspace_bytes + ' B') : '',
-      it.days_left <= 0 ? 'Deleted permanently soon' : 'Deleted permanently in ' + it.days_left + (it.days_left === 1 ? ' day' : ' days')]
+      it.days_left <= 0 ? 'Deleted permanently soon' : 'Deleted permanently in ' + it.days_left + plural(it.days_left, ' day', ' days')]
       .filter(Boolean).join(' · ')));
     const acts = el('div', 'ta');
     const rs = el('button', 'small', 'Restore'); rs.type = 'button'; rs.dataset.part = 'trash-restore';

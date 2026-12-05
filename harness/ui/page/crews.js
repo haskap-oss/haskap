@@ -165,7 +165,7 @@ async function drawCrewsSettings(page, mine){
   const damaged = (d.crews || []).filter(c => c.damaged);
   if (damaged.length) {
     const n = el('div', 'problem', (damaged.length === 1 ? 'One crew’s record' : damaged.length + ' crews’ records')
-      + ' on this Haskap could not be read, so ' + (damaged.length === 1 ? 'it isn’t' : 'they aren’t') + ' shown: '
+      + ' on this Haskap could not be read, so ' + plural(damaged.length, 'it isn’t', 'they aren’t') + ' shown: '
       + damaged.map(c => c.id).join(', ') + '. Each is a file in Haskap’s crews folder.');
     n.id = 'crews-damaged'; page.append(n);
   }
@@ -680,7 +680,7 @@ function crewWaitRow(c, w0, refresh){
   const after = (c.rules_view || []).find(r => r.key === 'after_wait') || {};
   const afterSays = ((after.choices || []).find(x => x.key === after.value) || {}).says || '';
   w.append(el('p', null, '“' + label + '” on ' + (w0.owner.name || 'its owner') + '’s Haskap ' + (CREW_WAIT_WORDS[w0.state] || 'waits for them') + '.'));
-  const until = w0.until ? new Date(w0.until * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
+  const until = w0.until ? new Date(w0.until * 1000).toLocaleTimeString(viewerLocale(), {hour: 'numeric', minute: '2-digit'}) : '';
   w.append(el('p', 's', (w0.words ? sentence(w0.words) + ' ' : '') + (until ? 'It waits until ' + until + '. ' + (afterSays ? 'Then ' + afterSays.charAt(0).toLowerCase() + afterSays.slice(1) : '') : '')));
   row.append(w);
   const act = async (path, body, done) => {

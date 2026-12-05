@@ -154,7 +154,7 @@ function crNotes(v, events, proposals, live){
     const asking = v.asking || [];
     if (asking.length) {
       const who = [...new Set(asking.map(q => q.asker))];
-      note(now, '● ' + (who.length === 1 ? who[0] + (asking.length === 1 ? ' has a question' : ' has questions')
+      note(now, '● ' + (who.length === 1 ? who[0] + plural(asking.length, ' has a question', ' has questions')
         : who.slice(0, -1).join(', ') + ' and ' + who[who.length - 1] + ' each have a question') + ' · the run waits for your answers', 'live');
     } else for (const [node] of Object.entries(began)) note(now, '● ' + crStepName(v, node) + ' is working…', 'live');
   }
@@ -555,7 +555,7 @@ async function crShowInto(body, meta, s){
     const ch = await api('/api/entry-runs/' + rid + '/change');
     const files = ch.files || [];
     if (!files.length) { body.append(el('p', 'dim', ch.why || 'It changed no file.')); return; }
-    meta.textContent += ' · ' + files.length + (files.length === 1 ? ' file' : ' files') + ' · +' + ch.added + ' −' + ch.removed;
+    meta.textContent += ' · ' + files.length + plural(files.length, ' file', ' files') + ' · +' + ch.added + ' −' + ch.removed;
     for (const f of files.slice(0, 3)) body.append(erDiffFile(f));
     if (files.length > 3) body.append(el('p', 'dim', (files.length - 3) + ' more in Deliverables.'));
     return;

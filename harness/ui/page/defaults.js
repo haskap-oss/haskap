@@ -215,7 +215,7 @@ async function defRestoreDialog(rerender){
     for (const b of rows) {
       const li = el('li'); li.dataset.backup = b.name;
       li.append(el('span', 'def-when', defWhen(b.taken_at)));
-      const what = ((d.reasons || {})[b.reason] || 'Backup') + ' · ' + b.profiles + (b.profiles === 1 ? ' saved profile' : ' saved profiles');
+      const what = ((d.reasons || {})[b.reason] || 'Backup') + ' · ' + b.profiles + plural(b.profiles, ' saved profile', ' saved profiles');
       li.append(el('span', 'def-what', what));
       const act = el('span', 'def-act');
       if (defState.confirmRestore === b.name) {
@@ -362,7 +362,7 @@ function defRow(a){
   if (after[0]) { prim.append(after[0].label); if (after[0].billing === 'api') prim.append(kindBadge('api', true)); }
   else prim.append(el('span', 'old', 'Not set'));
   const n = Math.max(0, after.length - 1);
-  const nb = el('span', 'def-nb', n ? '+' + n + (n === 1 ? ' backup' : ' backups') : 'No backups'); nb.dataset.part = 'defaults-backups';
+  const nb = el('span', 'def-nb', n ? '+' + n + plural(n, ' backup', ' backups') : 'No backups'); nb.dataset.part = 'defaults-backups';
   tog.append(chev, name, prim, nb);
   const mark = el('span', 'def-mark', DEF_MARK[a.action] || a.action_words || ''); mark.dataset.part = 'defaults-mark';
   if (a.action_words) mark.title = a.action_words;
@@ -473,7 +473,7 @@ const defClock = t => defWhen(t).split(' ').pop();
 // unless it is now. '' when nothing was checked yet.
 function defListLine(x, when){
   const n = x.offered_count, ns = x.listed_not_supported || [];
-  const count = n === null || n === undefined ? '' : n + (n === 1 ? ' model' : ' models');
+  const count = n === null || n === undefined ? '' : n + plural(n, ' model', ' models');
   const extra = ns.length ? ' ' + ns.length + ' not supported by Haskap yet: ' + ns.slice(0, 3).join(', ') + (ns.length > 3 ? ', …' : '') + '.' : '';
   const at = when === 'now' || !x.at ? '' : when === 'earlier' ? ' at ' + defClock(x.at) : ' ' + defWhen(x.at);
   if (x.state === 'unsupported') return 'Runtime checked' + at + '.';
@@ -533,8 +533,8 @@ function defConnections(){
   }
   if (off.length) { const li = el('li', 'def-none', 'Not connected: ' + off.join(', ') + '.'); li.dataset.part = 'defaults-not-connected'; ul.append(li); }
   const both = n => n.length === 1 ? n[0] : n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1];
-  if (noList.length) { const li = el('li', 'def-none', both(noList) + (noList.length === 1 ? ' has' : ' have')
-      + ' no model list; Haskap checks ' + (noList.length === 1 ? 'its' : 'their') + ' models against the runtime it installs.');
+  if (noList.length) { const li = el('li', 'def-none', both(noList) + plural(noList.length, ' has', ' have')
+      + ' no model list; Haskap checks ' + plural(noList.length, 'its', 'their') + ' models against the runtime it installs.');
     li.dataset.part = 'defaults-no-list'; ul.append(li); }
   // What is true of paid APIs for this setup: the recommendation puts them last; a list kept as it
   // is may have one first (said, with the agents); any of them runs only with approved spending.
@@ -542,11 +542,11 @@ function defConnections(){
     const kept = (((defState.data || {}).proposal || {}).agents || []).filter(a => ['keep', 'unknown', 'none'].includes(a.action)
       && !defState.replace.has(a.profile) && (a.current_billing || [])[0] === 'api').map(a => a.name);
     const li = el('li', 'def-none', 'The recommendation puts a paid API only last. '
-      + (kept.length ? 'Kept as they are, ' + both(kept) + (kept.length === 1 ? ' uses' : ' use') + ' a paid API first. ' : '')
+      + (kept.length ? 'Kept as they are, ' + both(kept) + plural(kept.length, ' uses', ' use') + ' a paid API first. ' : '')
       + 'A run uses a paid API only when its spending is approved.');
     li.dataset.part = 'defaults-paid'; ul.append(li); }
   const r = defState.refreshed;
-  when.textContent = r ? 'Checked now: ' + r.requests + (r.requests === 1 ? ' model-list read' : ' model-list reads') + ', no model requests.'
+  when.textContent = r ? 'Checked now: ' + r.requests + plural(r.requests, ' model-list read', ' model-list reads') + ', no model requests.'
     : last ? 'Model lists checked ' + defWhen(last) + '.' : '';
   // Reads the connections' model lists again (metadata only), then works the preview out again.
   btn.onclick = async () => {
@@ -567,7 +567,7 @@ function defCount(){
   const d = defState.data; const btn = document.getElementById('defaults-preview-apply');
   if (!d || !btn) return;
   const n = (d.changes || []).filter(c => !defState.skip.has(c.profile)).length + [...defState.replace].filter(p => !(d.changes || []).some(c => c.profile === p)).length;
-  btn.textContent = n ? 'Apply ' + n + (n === 1 ? ' change' : ' changes') : 'Nothing to apply';
+  btn.textContent = n ? 'Apply ' + n + plural(n, ' change', ' changes') : 'Nothing to apply';
   btn.disabled = !n || defState.busy;
 }
 
@@ -643,7 +643,7 @@ async function defPreviewDialog(rerender, ticked){
     const same = agents.filter(a => a.action === 'same');
     if (same.length) {
       const det = el('details', 'def-same'); det.dataset.part = 'defaults-same';
-      det.append(el('summary', null, same.length + (same.length === 1 ? ' agent already matches' : ' agents already match')));
+      det.append(el('summary', null, same.length + plural(same.length, ' agent already matches', ' agents already match')));
       const ul = el('ul', 'def-rows'); for (const a of same) ul.append(defRow(a)); det.append(ul);
       body.append(det);
     }
@@ -673,8 +673,8 @@ async function defPreviewDialog(rerender, ticked){
     if (!r || !r.ok) {
       defState.flash = 'Not applied: ' + sentence((r && r.error) || 'no answer'); defState.flashBad = true;
     } else {
-      const unknown = r.unknown ? '; ' + r.unknown + (r.unknown === 1 ? ' profile' : ' profiles') + ' with no record of who chose ' + (r.unknown === 1 ? 'it' : 'them') + ' kept' : '';
-      defState.flash = r.changed ? 'Applied to ' + r.changed + (r.changed === 1 ? ' agent' : ' agents') + (r.kept ? '; ' + r.kept + ' of your own choices kept' : '') + unknown + '. Restore previous profiles puts the old ones back.'
+      const unknown = r.unknown ? '; ' + r.unknown + plural(r.unknown, ' profile', ' profiles') + ' with no record of who chose ' + plural(r.unknown, 'it', 'them') + ' kept' : '';
+      defState.flash = r.changed ? 'Applied to ' + r.changed + plural(r.changed, ' agent', ' agents') + (r.kept ? '; ' + r.kept + ' of your own choices kept' : '') + unknown + '. Restore previous profiles puts the old ones back.'
         : 'Nothing changed: every agent already matches the recommended setup' + (r.kept || r.unknown ? ' or is kept as it is.' : '.');
     }
     dlg.close(); announce(defState.flash); rerender();

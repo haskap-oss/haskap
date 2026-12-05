@@ -80,7 +80,7 @@ function entryRunHelp(box, v, again){
     const r = est.before.total.requests, a = est.actual || {};
     const range = r.low === r.high ? String(r.median) : r.low + '–' + r.high;
     const p = el('p', 'dim'); p.dataset.part = 'estimate-actual';
-    p.textContent = 'Estimated ' + range + ' request' + (r.high === 1 ? '' : 's') + '; '
+    p.textContent = 'Estimated ' + range + ' request' + pluralS(r.high) + '; '
       + (v.state === 'ended' ? 'it used ' : 'used so far ') + (a.requests || 0)
       + (a.haskap ? ' (Haskap’s own: ' + a.haskap + ')' : '') + (a.usd != null ? ', ' + money(a.usd) : '') + '.';
     box.append(p);

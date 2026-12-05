@@ -697,12 +697,19 @@ Settings and the page:
       about 2,600 phrases; `greetings.js` alone about 350) and for the Python text people see
       (word tables in `host_runs.py`, `entries_routes.py`, `model_picker.py`, notifications, fix
       hints, run help, crew chat lines, voice errors). `<html lang>` follows the setting.
-- [ ] **Dates, numbers and plurals** (M): month and day names are hand-written English
+- [x] **Dates, numbers and plurals** (M): month and day names are hand-written English
       (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
       some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.
       Use `Intl` (`DateTimeFormat`, `NumberFormat`, `PluralRules`) and sort with the locale.
-      Not done in the 2026-12-05 batch: it waits for the translation layer (above): month names and
-      plurals in another language inside English sentences would read worse than English alone.
+      Done (2026-12-05): the page writes dates, numbers, money and sorting in the language in
+      force (`index.html` `viewerLocale`: Settings, Language as each answer names it,
+      `X-Haskap-Language-In-Force`, with the browser's own region when it is the same language):
+      `dayText`, `monthText`, `numText`, `money`, `compareText`, and every `toLocale*String` and
+      `localeCompare` call; English is written exactly as before ("5 Dec 2026", "$1.50"). Plurals
+      go through `Intl.PluralRules` (`plural`, `pluralS`: 74 of them; the rest choose whole
+      sentences). `tests/ui/test_locale_formatting.py` checks English, French, German and
+      Brazilian Portuguese. Left: `clock.py`'s `%b` in the server's English sentences, with the
+      translation layer.
 - [ ] **Right-to-left languages** (M): about 389 physical CSS properties (left/right) to make
       logical, `dir` handling, about 45 arrows to mirror; the bundled fonts are Latin-only.
       Not done in the 2026-12-05 batch: it waits for the translation layer: nothing changes on screen
