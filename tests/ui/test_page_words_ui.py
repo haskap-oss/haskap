@@ -11,14 +11,15 @@ from harness.ui import words
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support import signin
 from tests.support.browser import Page
-from tests.support.shots import shots_folder
+from tests.support.shots import shots_dir
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here"),
               pytest.mark.skipif(not CAN, reason=f"no sandbox here: {WHY}"),
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
-SHOTS = shots_folder("page-words")
+# (Screenshots only when HASKAP_TEST_SHOTS names a folder: tests/support/shots.py.)
+SHOTS = shots_dir("page-words")
 LOOK = """await until(() => document.getElementById('nav-catalog') && document.getElementById('input'));
   const nav = id => (document.getElementById(id) || {}).textContent || '';
   return {lang: document.documentElement.lang, catalog: nav('nav-catalog').trim(),
@@ -35,13 +36,15 @@ def test_the_page_is_shown_in_the_language_chosen(journey, tmp_path, code):
     try:
         signin.open_signed_in(page, journey)
         got = page.js(LOOK)
-        page.shot(SHOTS / f"{code}-home.png")
+        if SHOTS:
+            page.shot(SHOTS / f"{code}-home.png")
         page.goto(signin._base_and_session(journey, None)[0] + "/#settings/system")
         settings = page.js("""await until(() => document.getElementById('settings-heading')
             && document.querySelector('[data-part="language-row"]'));
           return {heading: document.getElementById('settings-heading').textContent,
                   line: document.querySelector('[data-part="language-says"]').textContent};""")
-        page.shot(SHOTS / f"{code}-settings.png")
+        if SHOTS:
+            page.shot(SHOTS / f"{code}-settings.png")
     finally:
         page.close()
         page.quit()
