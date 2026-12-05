@@ -76,9 +76,9 @@ def test_the_speaker_loads_chinese_beside_english(monkeypatch, tmp_path):
     from harness.voice import speech
 
     decl = speech.declared()
-    assert {v.lang for v in speech.voices()} == {"en", "zh", "es", "fr", "hi", "it", "pt"}
+    assert {v.lang for v in speech.voices()} == {"en", "zh", "es", "fr", "hi", "it", "pt", "ja"}
     assert speech._voices_by_lang() == {"zh": 47, "es": 28, "fr": 30, "hi": 34, "it": 35,
-                                        "pt": 42}
+                                        "pt": 42, "ja": 38}
     home = tmp_path / "home"
     parts = speech._more_parts(home, decl)
     assert [p.name for p in parts["lexicons"]] == ["lexicon-zh.txt"]

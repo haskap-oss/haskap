@@ -1123,6 +1123,61 @@ voice:
         url: https://raw.githubusercontent.com/espeak-ng/espeak-ng/1.52.0/COPYING
         size: 35147
         sha256: 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903
+    # Japanese, which Kokoro reads from the phonemes of its own pipeline's Japanese reader:
+    # hexgrad/misaki 0.9.4's JAG2P as Kokoro calls it (JAG2P(), whose default is cutlet: MeCab
+    # through fugashi with UniDic, kana as Kokoro's symbols). Only its reader's files are kept
+    # (misaki/cutlet.py, num2kana.py, data/ja_words.txt; Apache-2.0); with fugashi 1.5.2 (MIT and
+    # BSD-3-Clause, carrying MeCab, BSD-3-Clause of its three licences), jaconv 0.5.0 (MIT) and
+    # UniDic lite 1.0.8 (its package MIT, UniDic 2.1.2 BSD-3-Clause of its three; PyPI has only
+    # its source, whose unidic_lite/ folder is data and kept as it is). mojimoji, which cutlet
+    # also imports, has no wheel for Linux on ARM; its two conversions are harness/voice/
+    # kana_width.py (jaconv), the same for every character after NFKC. Each package is unpacked
+    # into a folder of its own and read by the speech driver (all permissive). Not pyopenjtalk:
+    # misaki's pyopenjtalk reader writes other symbols than Kokoro's Japanese voices learnt
+    # (checked 2026-12-05 by Whisper small over five voices and six sentences: 12.2% of
+    # characters wrong with pyopenjtalk-plus 0.4.1.post10, 3.2% with cutlet). Checked 2026-12-05:
+    # each file against PyPI's sha256 and a download; on Linux x86-64 through the confined
+    # speaker.
+    japanese:
+      name: misaki 0.9.4's Japanese reader (cutlet) with fugashi 1.5.2, jaconv 0.5.0 and UniDic lite 1.0.8
+      licence: Apache-2.0 AND MIT AND BSD-3-Clause
+      packages:
+        - name: misaki
+          url: https://files.pythonhosted.org/packages/82/ec/0ee4110ddb54278b8f21c40a140370ae8f687036c4edf578316602697c56/misaki-0.9.4-py3-none-any.whl
+          size: 3617774
+          sha256: 90e2eeb169786c014c429e5058d2ea6bcd02d651f2a24450ba6c9ffc0f8da15a
+          keep: [misaki/__init__.py, misaki/cutlet.py, misaki/num2kana.py, misaki/data/__init__.py,
+                 misaki/data/ja_words.txt, misaki-0.9.4.dist-info/licenses/LICENSE]
+        - name: jaconv
+          url: https://files.pythonhosted.org/packages/3b/da/9657d637bcacdbaf6a914ce504000da5639f9d945f8d3552a940f021d6c0/jaconv-0.5.0-py3-none-any.whl
+          size: 16831
+          sha256: 2914114fe761ca49fc7089e25e6ad4a400c26f262ffce84e13b176916b71610a
+          keep: [jaconv/, jaconv-0.5.0.dist-info/licenses/]
+        - name: unidic_lite
+          url: https://files.pythonhosted.org/packages/55/2b/8cf7514cb57d028abcef625afa847d60ff1ffbf0049c36b78faa7c35046f/unidic-lite-1.0.8.tar.gz
+          size: 47356746
+          sha256: db9d4572d9fdd4d00a97949d4b0741ec480ee05a7e7e2e32f547500dae27b245
+          strip: unidic-lite-1.0.8/
+          keep: [unidic_lite/, LICENSE, LICENSE.unidic]
+        - name: fugashi
+          keep: [fugashi/, fugashi.libs/, fugashi-1.5.2.dist-info/licenses/]
+          wheels:
+            linux-x86_64:
+              url: https://files.pythonhosted.org/packages/cd/30/436dd468ac8e08940f0414384a5808596c2ed8cbfd721dde09d5b78e8ec5/fugashi-1.5.2-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl
+              size: 694924
+              sha256: 83bc7bf08f81a3c3992bf10b8c681720898a826c6c3dffa80e1296e005f4bfb8
+            linux-aarch64:
+              url: https://files.pythonhosted.org/packages/6b/5f/549fdaa359e1983927cf1febd8d6b4b31e2312475048a73138b53af8cb6c/fugashi-1.5.2-cp312-cp312-manylinux2014_aarch64.manylinux_2_17_aarch64.whl
+              size: 677940
+              sha256: ffe760c93e21896cc74066bc5e7dbee6e41a26199807c850b486e2e29b8a3131
+            darwin-x86_64:
+              url: https://files.pythonhosted.org/packages/65/e2/d8fbb71b3e04fe8e99bd7b2653ac638484d8ab46b22cab6ea64250a020ce/fugashi-1.5.2-cp312-cp312-macosx_10_13_x86_64.whl
+              size: 457118
+              sha256: 3d2bb28cc6c6eec1c50729bb2dda44007a45599f0471b14c8fda57b0dde36d50
+            darwin-arm64:
+              url: https://files.pythonhosted.org/packages/42/63/e5e02d885d3ea3eeba7f3be371164eb35f618155faa473f0950cbba2d276/fugashi-1.5.2-cp312-cp312-macosx_11_0_arm64.whl
+              size: 455098
+              sha256: 8c1f64345a7a13b229fb755b567cbc993adb43b5b617ad4089521e5dd4d27b91
     # Hearing when someone talks (barge-in): Silero VAD (MIT, github.com/snakers4/silero-vad),
     # the copy sherpa-onnx's own examples load.
     vad:
@@ -1202,6 +1257,11 @@ voice:
       - {id: marco, name: Marco, speaker: 36, kokoro: im_nicola, sounds: "Calm, Italian", lang: it}
       - {id: beatriz, name: Beatriz, speaker: 42, kokoro: pf_dora, sounds: "Warm, Brazilian Portuguese", lang: pt}
       - {id: rafael, name: Rafael, speaker: 44, kokoro: pm_santa, sounds: "Lively, Brazilian Portuguese", lang: pt}
+      # (Japanese, read by misaki's cutlet above: the three voices Whisper small heard best, 1.9%,
+      # 1.9% and 4.0% characters wrong over six sentences; jf_alpha 2.6%, jf_tebukuro 5.8%.)
+      - {id: aoi, name: Aoi, speaker: 38, kokoro: jf_gongitsune, sounds: "Clear, Japanese", lang: ja}
+      - {id: hina, name: Hina, speaker: 39, kokoro: jf_nezumi, sounds: "Soft, Japanese", lang: ja}
+      - {id: ren, name: Ren, speaker: 41, kokoro: jm_kumo, sounds: "Calm and low, Japanese", lang: ja}
   # The voice call's stage (harness/voice/stage.py): Haskap's ink over what is shown (Excalidraw)
   # and its slide decks (reveal.js), installed with the call's first stage into a folder of its
   # own (not part of voice input's pins). Each is the project's own published build at the

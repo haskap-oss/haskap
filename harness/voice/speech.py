@@ -32,6 +32,7 @@ import json
 import platform
 import shutil
 import sys
+import tarfile
 import tempfile
 import threading
 import time
@@ -59,6 +60,10 @@ RULES = ("rules_phone_zh", "rules_date_zh", "rules_number_zh")
 # folder in the speech folder, and the wheel's file and the GPL text fetched into it.
 PHONEMIZER = "phonemizer"
 COPYING = "COPYING"
+# Japanese's reader (voice.speech.japanese): its folder in the speech folder, one folder per
+# package beside it, and the sentence the installed reader must say.
+JAPANESE = "japanese"
+JAPANESE_CHECK = "こんにちは、これは通話のテストです。"
 # The sentence the installed eSpeak NG must give phonemes for.
 PHONEMIZER_CHECK = ("es", "Hola, esto es Haskap en una llamada.")
 # What Settings' Listen says in each language a voice speaks ({name}: the voice's name).
@@ -70,6 +75,7 @@ SAMPLES = {
     "hi": "नमस्ते, मैं {name} हूँ। कॉल पर मेरी आवाज़ ऐसी लगती है।",
     "it": "Ciao, sono {name}. Questa è la mia voce durante una chiamata.",
     "pt": "Olá, eu sou {name}. É assim que eu soo numa chamada.",
+    "ja": "こんにちは、{name}です。通話ではこんな声で話します。",
 }
 CHECK_SENTENCE = "Hello, this is Haskap on a call."
 # The sample rate the listener reads and voice input transcribes.
@@ -208,6 +214,30 @@ def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
         for f in (wheel, copying):
             out.append((PHONEMIZER, _url_name(f["url"]), str(f["url"]), int(f["size"]),
                         str(f["sha256"]).lower()))
+    for f in japanese_files(decl):
+        out.append((JAPANESE, _url_name(f["url"]), str(f["url"]), int(f["size"]),
+                    str(f["sha256"]).lower()))
+    return out
+
+
+# Returns: The packages of Japanese's reader for this computer, each {name, url, size, sha256,
+#   keep: [paths or folders/ kept], strip: the archive's leading folder}, when voice.speech
+#   .japanese pins every one of them completely for this computer; else [] (Japanese is then
+#   said as before: its kanji with the Mandarin voices).
+def japanese_files(decl: dict | None = None) -> list[dict]:
+    pin = (declared() if decl is None else decl).get(JAPANESE) or {}
+    here = f"{sys.platform}-{platform.machine().lower()}"
+    out = []
+    for pkg in pin.get("packages") or []:
+        if not isinstance(pkg, dict):
+            return []
+        f = (pkg.get("wheels") or {}).get(here) if pkg.get("wheels") else pkg
+        if not (isinstance(f, dict) and f.get("url") and f.get("size") and f.get("sha256")
+                and pkg.get("name") and pkg.get("keep")):
+            return []
+        out.append({"name": str(pkg["name"]), "url": str(f["url"]), "size": int(f["size"]),
+                    "sha256": str(f["sha256"]), "keep": [str(k) for k in pkg["keep"]],
+                    "strip": str(pkg.get("strip") or "")})
     return out
 
 
@@ -262,11 +292,14 @@ class Installed:
     # eSpeak NG's folder (libespeak-ng and espeak-ng-data) when it is installed and passed its
     # check, else None: read only by its own program (harness.voice.espeak_phonemizer).
     phonemizer: Path | None = None
+    # Japanese's reader: the folder of each of its packages, put on the speech driver's path
+    #   (() when it is not installed or did not pass its check).
+    japanese: tuple[Path, ...] = ()
 
     def files(self) -> list[Path]:
         return [self.model, self.voices, self.tokens, self.lexicon, self.vad,
                 *([self.smart_turn] if self.smart_turn is not None else []),
-                *self.lexicons, *self.rule_fsts]
+                *self.lexicons, *self.rule_fsts, *self.japanese]
 
 
 # Returns: Where the Smart Turn model is in a speech folder when one is pinned and the file is
@@ -288,9 +321,12 @@ def _more_parts(home: Path, decl: dict) -> dict:
         return tuple(home / MODEL / Path(str(files[p]["path"])).name for p in parts
                      if _complete(decl, p))
     lib = home / PHONEMIZER / "espeak"
+    ja = tuple(home / JAPANESE / f["name"] for f in japanese_files(decl))
     return {"lexicons": where(LEXICONS), "rule_fsts": where(RULES),
             "phonemizer": lib if phonemizer_files(decl)[0] and (lib / "espeak-ng-data").is_dir()
-            else None}
+            else None,
+            "japanese": ja if ja and (home / JAPANESE / "misaki" / "misaki" / "cutlet.py").is_file()
+            and all(p.is_dir() for p in ja) else ()}
 
 
 # Returns: {language: Kokoro speaker number} of the first pinned voice of each language but
@@ -426,6 +462,9 @@ def install(progress=None) -> str:
             info["phonemizer"] = {k: (decl.get(PHONEMIZER) or {}).get(k)
                                   for k in ("name", "licence", "source")}
             info["phonemizer"].update(_unpack_phonemizer(home, decl))
+        if japanese_files(decl):
+            info["japanese"] = {k: (decl.get(JAPANESE) or {}).get(k) for k in ("name", "licence")}
+            info["japanese"].update(_unpack_japanese(home, decl))
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
         inst = _installed_at(home, decl)
         heard = self_check(rt, inst)
@@ -441,6 +480,12 @@ def install(progress=None) -> str:
             info["phonemizer"] = {**info.get("phonemizer", {}), **got}
             if not got.get("available"):
                 shutil.rmtree(home / PHONEMIZER / "espeak", ignore_errors=True)
+        # Japanese's reader too: when the check sentence is not said it is taken out.
+        if inst.japanese:
+            got = japanese_check(rt, inst)
+            info["japanese"] = {**info.get("japanese", {}), **got}
+            if not got.get("available"):
+                shutil.rmtree(home / JAPANESE, ignore_errors=True)
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
         (home / toolchains.MARKER).write_text(digest(decl) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
@@ -448,11 +493,63 @@ def install(progress=None) -> str:
     return f"The voices are installed at {dest}"
 
 
+# Unpacks an archive (a wheel or a .tar.gz) into dest: only its regular files whose path, after
+#   strip, is one of keep or under one of keep's folders (ending "/"), and none that skip refuses.
+# Returns: How many files were unpacked.
+# Errors: InstallError when a member's path leaves dest.
+def _unpack(src: Path, dest: Path, keep: list[str], strip: str = "", skip=None) -> int:
+    from harness.runtime.toolchain_install import InstallError
+
+    def wanted(name: str):
+        if strip:
+            if not name.startswith(strip):
+                return None
+            name = name[len(strip):]
+        if not any(name == k or (k.endswith("/") and name.startswith(k)) for k in keep):
+            return None
+        rel = Path(name)
+        if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+            raise InstallError(f"refused: {src.name} holds {name!r}")
+        return None if skip is not None and skip(rel) else rel
+
+    def write(rel: Path, fh) -> None:
+        out = dest / rel
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with open(out, "wb") as to:
+            shutil.copyfileobj(fh, to)
+
+    n = 0
+    if src.name.endswith(".whl") or zipfile.is_zipfile(src):
+        with zipfile.ZipFile(src) as z:
+            for m in z.infolist():
+                # (A symbolic link stored in the archive is never kept.)
+                if m.is_dir() or (m.external_attr >> 16) & 0o170000 == 0o120000:
+                    continue
+                rel = wanted(m.filename)
+                if rel is not None:
+                    with z.open(m) as fh:
+                        write(rel, fh)
+                    n += 1
+    else:
+        with tarfile.open(src, "r:*") as tf:
+            for m in tf:
+                if not m.isreg():
+                    continue
+                rel = wanted(m.name)
+                if rel is not None:
+                    fh = tf.extractfile(m)
+                    if fh is not None:
+                        write(rel, fh)
+                        n += 1
+    return n
+
+
 # Unpacks eSpeak NG's wheel (fetched into home/phonemizer/) into home/phonemizer/espeak/: only
-#   its regular files under the pinned folder (keep: libespeak-ng and espeak-ng-data), then
-#   removes the wheel; the GPL text stays beside it (home/phonemizer/COPYING).
+#   its regular files under the pinned folder (keep: libespeak-ng and espeak-ng-data; no Python),
+#   then removes the wheel; the GPL text stays beside it (home/phonemizer/COPYING).
 # Returns: {"files": how many were unpacked}.
-# Errors: InstallError when the wheel holds no libespeak-ng or a member's path leaves the folder.
+# Errors: InstallError when the wheel holds no libespeak-ng and espeak-ng-data, or a member's
+#   path leaves the folder.
 def _unpack_phonemizer(home: Path, decl: dict) -> dict:
     from harness.runtime.toolchain_install import InstallError
 
@@ -460,26 +557,35 @@ def _unpack_phonemizer(home: Path, decl: dict) -> dict:
     keep = str((decl.get(PHONEMIZER) or {}).get("keep") or "").strip("/") + "/"
     src = home / PHONEMIZER / _url_name(wheel["url"])
     dest = home / PHONEMIZER / "espeak"
-    n, lib = 0, False
-    with zipfile.ZipFile(src) as z:
-        for m in z.infolist():
-            if m.is_dir() or not m.filename.startswith(keep) or m.filename.endswith(".py"):
-                continue
-            rel = Path(m.filename[len(keep):])
-            if rel.is_absolute() or ".." in rel.parts or not rel.parts:
-                raise InstallError(f"refused: eSpeak NG's wheel holds {m.filename!r}")
-            # (A symbolic link stored in the wheel would be a regular file's mode; none is kept.)
-            if (m.external_attr >> 16) & 0o170000 == 0o120000:
-                continue
-            out = dest / rel
-            out.parent.mkdir(parents=True, exist_ok=True)
-            with z.open(m) as fh, open(out, "wb") as to:
-                shutil.copyfileobj(fh, to)
-            n += 1
-            lib = lib or rel.name.startswith("libespeak-ng")
+    n = _unpack(src, dest / ".unpacked", [keep], skip=lambda rel: rel.suffix == ".py")
+    # (The kept folder's own contents, without the folder itself.)
+    inner = dest / ".unpacked" / keep.strip("/")
+    if inner.is_dir():
+        for child in inner.iterdir():
+            shutil.move(str(child), str(dest / child.name))
+    shutil.rmtree(dest / ".unpacked", ignore_errors=True)
     src.unlink()
-    if not lib or not (dest / "espeak-ng-data").is_dir():
+    if not any(p.name.startswith("libespeak-ng") for p in dest.glob("*")) \
+            or not (dest / "espeak-ng-data").is_dir():
         raise InstallError("refused: eSpeak NG's wheel holds no libespeak-ng and espeak-ng-data")
+    return {"files": n}
+
+
+# Unpacks each package of Japanese's reader (fetched into home/japanese/) into a folder of its
+#   own, home/japanese/<name>/, keeping only its pinned paths, then removes the archives.
+# Returns: {"files": how many were unpacked}.
+# Errors: InstallError when a package keeps nothing or a member's path leaves its folder.
+def _unpack_japanese(home: Path, decl: dict) -> dict:
+    from harness.runtime.toolchain_install import InstallError
+
+    n = 0
+    for f in japanese_files(decl):
+        src = home / JAPANESE / _url_name(f["url"])
+        got = _unpack(src, home / JAPANESE / f["name"], f["keep"], f["strip"])
+        src.unlink()
+        if not got:
+            raise InstallError(f"refused: {src.name} holds none of the files pinned")
+        n += got
     return {"files": n}
 
 
@@ -557,6 +663,31 @@ def phonemizer_check(rt: runtime.Runtime, inst: Installed) -> dict:
     if not ps.strip():
         return {"available": False, "why": "it gave no phonemes"}
     return {"available": True, "heard": ps[:200]}
+
+
+# Says JAPANESE_CHECK with the first Japanese voice, through the installed reader, in the confined
+#   driver. Returns {"available": True, "seconds"} when every sentence was said in Japanese (read
+#   by the reader, as the driver answers), {"available": False, "why"} otherwise. It never raises.
+def japanese_check(rt: runtime.Runtime, inst: Installed) -> dict:
+    v = next((x for x in voices() if x.lang == "ja"), None)
+    if v is None:
+        return {"available": False, "why": "no Japanese voice is pinned"}
+    try:
+        speaker = Speaker(rt, inst)
+        try:
+            clips = list(speaker.say(JAPANESE_CHECK, v, threading.Event(), lang="ja"))
+            langs = list(speaker.said_langs)
+            why = speaker.worker.said()[-300:]
+        finally:
+            speaker.close()
+    except Exception as exc:  # noqa: BLE001 - Japanese is optional; its failure never blocks
+        return {"available": False, "why": str(exc)[:200]}
+    seconds = sum(len(c[2]) / 2 / max(1, c[1]) for c in clips)
+    # (Said by the reader, not as before: every sentence in Japanese.)
+    if seconds < 1.0 or not langs or any(x != "ja" for x in langs):
+        return {"available": False, "why": why.strip() or "the check sentence was not read as "
+                "Japanese"}
+    return {"available": True, "seconds": round(seconds, 2)}
 
 
 # Starts installing the speech in the background. Returns: its state.
@@ -766,10 +897,17 @@ class Speaker:
                                   # The languages said from eSpeak NG's phonemes, which this
                                   # Speaker asks eSpeak NG's own program for (Phonemizer).
                                   "espeak": _espeak_languages(inst),
+                                  # Japanese's reader: its packages' folders, read in the driver.
+                                  "japanese": [str(p) for p in inst.japanese],
                                   "threads": 2},
-                             memory_mb=int(declared().get("memory_mb") or 3072))
+                             memory_mb=int(declared().get("memory_mb") or 3072),
+                             # (mojimoji's two conversions, as Japanese's reader imports them.)
+                             aux=(("speakable.py", "speakable.py"),
+                                  ("kana_width.py", "mojimoji.py")))
         self.worker.start()
         self.inst = inst
+        # The language each sentence of the last say was said in, as the driver answers.
+        self.said_langs: list[str] = []
         # eSpeak NG's program, started at the first sentence that needs it.
         self.phonemizer: Phonemizer | None = None
         self.phonemizer_failed = False
@@ -800,6 +938,7 @@ class Speaker:
             lang = _person_language()
         rid = f"s{time.monotonic_ns()}"
         with self.mu:
+            self.said_langs = []
             self.worker.send({"op": "say", "id": rid, "text": text, "sid": v.speaker,
                               "speed": speed, "lang": lang})
             told = False
@@ -825,6 +964,7 @@ class Speaker:
                 if got.get("op") == "error":
                     raise WorkerError(f"the voice could not speak: {got.get('error')}")
                 if got.get("op") == "audio" and not cancel.is_set():
+                    self.said_langs.append(str(got.get("lang") or ""))
                     yield (str(got.get("shown") or ""), int(got.get("rate") or 24000),
                            base64.b64decode(str(got.get("pcm") or "")))
 

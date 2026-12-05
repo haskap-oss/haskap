@@ -779,9 +779,18 @@ Voice:
       (numbers said in each language); Hindi 17.5% with its best voice (Whisper small's Hindi is
       itself weak; upstream grades the Hindi voices C; hf_alpha, 79%, and hf_beta, 29%, are left
       out). `tests/voice/test_voice_espeak.py`.
-      Left: Japanese. Kokoro's Japanese voices were trained on misaki's own Japanese G2P
-      (pyopenjtalk with its dictionary, cutlet), not eSpeak NG, which reads Japanese poorly; it
-      needs pyopenjtalk's wheels and dictionary pinned and misaki's ja mapping, checked the same way.
+      Done for Japanese (2026-12-05): misaki 0.9.4's Japanese reader as Kokoro calls it (`JAG2P()`,
+      whose default is cutlet: MeCab through fugashi 1.5.2 with UniDic lite 1.0.8, and jaconv
+      0.5.0), pinned for the engine's four platforms (`voice.speech.japanese`), each package
+      unpacked into a folder of its own in the speech folder and read by the speech driver (all
+      permissive); mojimoji, which has no Linux ARM wheel, is `voice/kana_width.py` (jaconv, the
+      same as mojimoji 0.0.13 for every BMP character after NFKC). The install keeps it only when
+      its check sentence is said in Japanese. Voices Aoi, Hina and Ren. Not pyopenjtalk: misaki's
+      pyopenjtalk reader writes other symbols than the Japanese voices learnt (Whisper small over
+      five voices and six sentences: 12.2% of characters wrong with pyopenjtalk-plus, 3.2% with
+      cutlet); through the confined speaker the Japanese sentences came back word for word.
+      It adds 47 MB to the voices' download and about 253 MB on disk (UniDic lite).
+      `tests/voice/test_voice_japanese.py`.
 - [x] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
       English number words, sentence splitting after a capital), so other scripts come out
       silent.

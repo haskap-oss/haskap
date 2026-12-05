@@ -20,6 +20,8 @@
 # eSpeak NG program (harness.voice.espeak_phonemizer) gives its phonemes, and kokoro_phonemes
 # writes them in Kokoro's own symbols, as Kokoro's pipeline does (hexgrad/misaki's EspeakG2P,
 # Apache-2.0). What a reply's code, links and files are called is said in its language.
+# A sentence in Japanese (kana; or kanji when the person's language is Japanese) is kept as
+# written too, for misaki's Japanese reader in the speech driver, which says its numbers.
 
 from __future__ import annotations
 
@@ -36,8 +38,10 @@ _CODE_BLOCK = re.compile(r"```.*?(?:```|$)", re.DOTALL)
 _LINK = re.compile(r"\[([^\]\n]{1,200})\]\([^)\s]{1,500}\)")
 # (An address ends before the punctuation that ends its sentence.)
 _URL = re.compile(r"(?:\bhttps?://|\bwww\.)\S+?(?=[.,;:!?)]*(?:\s|$))", re.IGNORECASE)
-_PATH = re.compile(r"(?<!\w)(?:~?/|\./)[\w./-]{2,}|\b[\w.-]+/[\w./-]*\w|\b[\w-]+\.(?:py|js|ts|md|"
-                   r"json|ya?ml|toml|txt|html|css|sh|csv|png|jpe?g|svg|pdf|lock|cfg|ini)\b")
+# (A file name's edges are ASCII ones: beside Japanese or Chinese, "main.pyを" names main.py.)
+_PATH = re.compile(r"(?<!\w)(?:~?/|\./)[\w./-]{2,}|\b[\w.-]+/[\w./-]*\w|(?<![A-Za-z0-9_-])"
+                   r"[A-Za-z0-9_-]+\.(?:py|js|ts|md|json|ya?ml|toml|txt|html|css|sh|csv|png|jpe?g|"
+                   r"svg|pdf|lock|cfg|ini)(?![A-Za-z0-9_])")
 # Words said otherwise than the lexicon's pieces would say them (Haskap's own and common ones
 # in its replies).
 SAY = {"haskap": "has-cap", "github": "git-hub", "json": "jay-son", "yaml": "yam-ul",
@@ -48,6 +52,8 @@ _WORD = re.compile(r"[A-Za-z][A-Za-z'’]*(?:-[A-Za-z][A-Za-z'’]*)*")
 _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
+# Hiragana and katakana (with their half-width forms): Japanese.
+_KANA = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
 # Devanagari (Hindi).
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 # The languages said through eSpeak NG, by the code harness.runtime.language gives them, each
@@ -82,17 +88,21 @@ _WORDS = {
     "pt": ("(o código está no chat)", "um link no chat", "um arquivo"),
     "hi": ("(कोड चैट में है)", "चैट में एक लिंक", "एक फ़ाइल"),
     "zh": ("（代码在聊天中）", "聊天中的一个链接", "一个文件"),
+    "ja": ("（コードはチャットにあります）", "チャットのリンク", "ファイル"),
 }
 
 
-# Returns: The language a sentence is said in: "zh" when it holds Han characters, "hi" when it
-#   holds Devanagari, the person's language (hint, one of ESPEAK) when it is in Latin letters
+# Returns: The language a sentence is said in: "ja" when it holds kana (or Han characters when the
+#   person's language is Japanese), "zh" when it holds Han characters, "hi" when it holds
+#   Devanagari, the person's language (hint, one of ESPEAK) when it is in Latin letters
 #   and its small words are not more English than that language's, else "en". A sentence with
 #   no such small words at all is English when the English lexicon (known) has every word.
 def language_of(sentence: str, hint: str = "", known=None) -> str:
     sentence = sentence or ""
+    if _KANA.search(sentence):
+        return "ja"
     if _HAN.search(sentence):
-        return "zh"
+        return "ja" if hint == "ja" else "zh"
     if _DEVANAGARI.search(sentence):
         return "hi"
     if hint in _SMALL and hint != "en":
@@ -200,7 +210,7 @@ def plain(text: str, lang: str = "en") -> str:
         line = re.sub(r"^#{1,6}\s+", "", line)
         line = re.sub(r"^(?:[-*+•]|\d{1,3}[.)])\s+", "", line)
         line = line.replace("|", ", ")
-        if line and not re.search(r"[.!?:;,。！？；：，、।॥]$", line):
+        if line and not re.search(r"[.!?:;,。！？；：，、।॥）]$", line):
             line += "."
         lines.append(line)
     text = " ".join(lines)
@@ -302,7 +312,7 @@ def known_form(word: str, known) -> str:
 # Returns: The language a whole reply is in, for what its code, links and files are called:
 #   the person's language (hint) when the reply is in it (language_of), else English.
 def reply_language(text: str, hint: str = "") -> str:
-    if hint in ("zh", "hi"):
+    if hint in ("zh", "hi", "ja"):
         return hint if language_of(text, hint) == hint else "en"
     return language_of(text, hint) if hint in _WORDS else "en"
 

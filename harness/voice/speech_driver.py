@@ -12,7 +12,8 @@
 # was named and answers {"op": "loaded", "rate", "speakers"} (or {"op": "failed", "error"}, then
 # exits). Then:
 #   {"op": "say", "id", "text", "sid", "speed", "lang"}  -> one {"op": "audio", "id", "n",
-#       "shown", "rate", "pcm": base64 16-bit mono} per sentence, as each is made, then
+#       "shown", "lang" (the language it was said in), "rate", "pcm": base64 16-bit mono} per
+#       sentence, as each is made, then
 #       {"op": "said", "id", "cancelled"}; {"op": "cancel", "id"} (read while it speaks) stops it
 #       after the sentence being made. lang is the person's language, which a sentence in Latin
 #       letters may be in (speakable.language_of). A sentence in a language read through eSpeak
@@ -21,7 +22,10 @@
 #       {"op": "phonemes", "id", "n", "ps"} (eSpeak NG's IPA; "" when it has none) and the
 #       sentence is said from those phonemes (or left out when there are none). This driver
 #       never loads eSpeak NG (GPL): the caller asks its own program for them
-#       (harness.voice.espeak_phonemizer).
+#       (harness.voice.espeak_phonemizer). A sentence in Japanese is said from the phonemes of
+#       misaki's Japanese reader (cutlet: MeCab through fugashi with UniDic), loaded here from
+#       tts.japanese (its packages' folders) at the first Japanese sentence; without it, or
+#       when it does not load, a Japanese sentence is said as before (its kanji in Mandarin).
 #   {"op": "hear", "pcm": base64 16-bit mono at 16 kHz} -> {"op": "heard", "speech": bool (a
 #       voice now), "segments": [base64 16-bit, each a whole utterance that ended]}
 #   {"op": "reset"} -> {"op": "reset"} (what was heard so far is forgotten)
@@ -105,6 +109,32 @@ class Speaker:
         self.espeak = {str(k): str(v) for k, v in (cfg.get("espeak") or {}).items()}
         # The caller's answers to "phonemize", put here by the request reader.
         self.phonemes: queue.Queue = queue.Queue()
+        # Japanese's reader: its packages' folders, and the reader once loaded.
+        self.japanese = [str(p) for p in cfg.get("japanese") or []]
+        self.cutlet = None
+
+    # Returns: The phonemes misaki's Japanese reader gives a sentence (Kokoro's symbols), or None
+    #   when the reader is not here or does not load (then never tried again).
+    def _japanese(self, said: str):
+        if not self.japanese:
+            return None
+        try:
+            if self.cutlet is None:
+                # (After this script's folder, which holds mojimoji's stand-in.)
+                for p in self.japanese:
+                    if p not in sys.path:
+                        sys.path.append(p)
+                from misaki.cutlet import Cutlet
+
+                self.cutlet = Cutlet()
+            return str(self.cutlet(said)[0] or "") or None
+        except MemoryError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - Japanese is then said as before
+            self.japanese = []
+            sys.stderr.write(f"haskap speech: Japanese's reader did not load: "
+                             f"{type(exc).__name__}: {str(exc)[:300]}\n")
+            return None
 
     # Returns: eSpeak NG's phonemes for a sentence, as the caller answers (None when it does not
     #   answer in time or has none).
@@ -136,10 +166,19 @@ class Speaker:
                 stopped = True
                 break
             # (A sentence in another language is said by a voice of that language, with its
-            # sounds: Chinese read by the engine's own lexicon, the languages of self.espeak
-            # from eSpeak NG's phonemes in Kokoro's symbols.)
+            # sounds: Chinese read by the engine's own lexicon, Japanese from misaki's reader's
+            # phonemes, the languages of self.espeak from eSpeak NG's in Kokoro's symbols.)
+            ps = None
+            if lang == "ja":
+                ps = self._japanese(said)
+                if ps is None:
+                    lang = "zh" if speakable._HAN.search(said) else "en"
             g.sid = self.by_lang.get(lang, sid)
-            if lang in self.espeak:
+            if ps is not None:
+                g.tokens = [list(ps)]
+                audio = self.tts.generate("", g)
+                g.tokens = []
+            elif lang in self.espeak:
                 ps = self._phonemes(rid, n, self.espeak[lang], said)
                 if rid in cancelled:
                     stopped = True
@@ -155,7 +194,7 @@ class Speaker:
                 stopped = True
                 break
             if len(audio.samples):
-                _answer({"op": "audio", "id": rid, "n": n, "shown": shown,
+                _answer({"op": "audio", "id": rid, "n": n, "shown": shown, "lang": lang,
                          "rate": int(audio.sample_rate),
                          "pcm": base64.b64encode(_pcm(audio.samples)).decode()})
         cancelled.discard(rid)
