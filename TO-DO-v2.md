@@ -795,8 +795,8 @@ Everything else:
       the typed "REMOVE HASKAP DATA".
       Not done in the 2026-12-05 batch: the spellcheck language alone looked small, but the app's
       main process cannot read the person's Language setting yet (it lives in the backend, and the
-      workspace page has no preload to pass it), and it changes Linux alone (Windows and macOS use
-      the system's spellchecker).
+      workspace page has no preload to pass it); on macOS it changes nothing (Electron's
+      `setSpellCheckerLanguages` is a no-op there: the system's spellchecker picks the language).
 - [ ] **Docs, Help and the catalog** (L): 27 docs (about 91k words), the Help page, catalog and
       model descriptions (`library.yaml`, `models.yaml`, profiles, `toolchains.yaml`). Licences
       stay in English.
