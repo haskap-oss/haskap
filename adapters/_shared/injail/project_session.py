@@ -367,7 +367,7 @@ def pi(spec: dict, folder: Path, command: list[str]):
         return [], command, [], said
     said += s
     extra = list(options)
-    packages, filtered, s = pi_packages(spec, folder)
+    packages, filtered, s = pi_packages(spec, folder, command)
     said += s
     found = [*found, *(p for p in packages if pi_package_loads(p))]
     # (A filtered package's files, one by one: its options, each file after its option.)
@@ -395,7 +395,8 @@ def pi(spec: dict, folder: Path, command: list[str]):
 #   each said): pi's -e takes a package's folder whole (its extensions, skills, prompt templates
 #   and themes), as its settings do one named with no filter. A filtered one whose filters are
 #   not computed as pi computes them (pi_filter.Unsupported) is named, not given.
-def pi_packages(spec: dict, folder: Path) -> tuple[list[str], list[str], list[str]]:
+def pi_packages(spec: dict, folder: Path,
+                command: list[str] | None = None) -> tuple[list[str], list[str], list[str]]:
     npm = (spec.get("pi") or {}).get("npm") or {}
     root = Path(npm.get("root") or Path(spec.get("log") or "/nonexistent").parent / "packages")
     specs, entries, said, gits = project_config.pi_packages(folder, root / "npm", root)
@@ -429,7 +430,7 @@ def pi_packages(spec: dict, folder: Path) -> tuple[list[str], list[str], list[st
             out.append(path)
             continue
         try:
-            files = pi_filter.resolve(path, e)
+            files = pi_filter.resolve(path, e, command)
         except pi_filter.Unsupported as exc:
             said.append(f"its package {source} with its filters (pi's -e takes a package whole, "
                         f"and a filtered one is given file by file only as pi would compute it: "

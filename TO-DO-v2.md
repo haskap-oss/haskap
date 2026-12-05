@@ -213,10 +213,16 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       still holds for the session was not checked (S); the task line stands for upstream's
       `--experimental` and `/settings experimental on` alike: without it, the terminal cannot
       turn extensions on (S, by design: the settings file is read-only).
-- [ ] **pi in an orchestrator: filters still named** (S): a package entry's filters are given
+- [x] **pi in an orchestrator: filters still named** (S): a package entry's filters are given
       file by file (injail/pi_filter.py, pi's own matching rules), but a filter with brace,
       bracket or extglob patterns, a manifest glob entry, or an ignore file in a folder pi would
       read it from is still named, not given.
+      Done (2026-12-05): with the pinned pi in the session's command, pi's own code computes a
+      filtered package (`injail/pi_filter.mjs`: its `DefaultPackageManager.collectPackageResources`,
+      its own minimatch and ignore, Node's globSync), so every pattern, manifest glob and ignore
+      file is given as pi loads it. The computation in Python stays for when that cannot run
+      (and names what it cannot compute, as before). Checked against the installed pi 0.85.1
+      (`test_a_hosted_pi_is_given_by_pis_own_code_what_this_could_not_compute`).
 - [ ] **OpenCode in an orchestrator on a machine, for real** (S): a hosted session's plugins and
       plugin packages are given on a machine (what comes back leaves out the places bound
       read-only over a written one: `remote._map_mounts` "covered"), tested in pieces (the
@@ -697,6 +703,19 @@ Settings and the page:
 - [ ] **Text matched by its English wording** (M): `platform_text.py` and the page's
       `platformText` rewrite exact English for the Mac, and the page matches backend sentences
       (`index.html` 6237, 7140, `voice_call.js`, `ambient_background.js`). Use codes instead.
+      Done (2026-12-05), the page's matches: a Task Planner harness turn keeps its kind
+      (`spec_session.turn_kind`: "validation", "change", "candidate_changes"; turns saved before
+      are read by their opening words), also for `server.saved_ticket`, `project_sources` and
+      `spec.py`; leaving an ended call says kind "no_call"; an attachment already gone is
+      `NoSuchAttachment` (kind "missing"); a connection's search card says `searches`; "Not
+      connected." is read from `state` and `disconnected`; the planner's link words come as
+      `why_link`; a crew step offer needing an install keeps no why (the page words it). Guarded
+      by `tests/ui/test_codes_not_words.py`. (`ambient_background.js` reads the browser's own
+      shader compiler messages, not Haskap's: left.)
+      Left: `platformText` (the Mac's wording is a variant of the English, so it goes with the
+      translation layer's catalogues), and Python that decides by Haskap's own words:
+      `chain.with_refusals` ("install" in a refusal), `entries_routes` need probes,
+      `server._refusal_words` (path guard reasons).
 - [ ] **Stored text** (M): transcripts and records keep finished English sentences, so earlier
       items can't be shown in another language; keep a code and its values beside the text.
 

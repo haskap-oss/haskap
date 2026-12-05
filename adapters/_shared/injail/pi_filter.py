@@ -7,11 +7,15 @@
 #   collect* walkers), so a hosted pi session can be given exactly those files one by one
 #   (-e, --skill, --prompt-template, --theme): its -e takes a package whole, and its own
 #   settings file would be the run's to write.
-#   Only what is matched the way pi matches it is computed: a pattern with brace, bracket or
-#   extglob syntax (minimatch's, which this does not reimplement), a manifest entry that is a
-#   glob, an ignore file (.gitignore, .ignore, .fdignore) in a folder pi would read it from, or
-#   a filter of a shape pi does not take, raises Unsupported saying why: the entry is then named
-#   and not given, never given more than its filters name.
+#   Where the pinned pi is at hand (its cli.js in the session's command), pi's own code computes
+#   it (pi_filter.mjs: DefaultPackageManager.collectPackageResources, with pi's own minimatch,
+#   ignore and Node's globSync), so every pattern, manifest glob and ignore file comes out as pi
+#   has it. Otherwise, or where that cannot run, it is computed here, and only what is matched
+#   the way pi matches it: a pattern with brace, bracket or extglob syntax (minimatch's, which
+#   this does not reimplement), a manifest entry that is a glob, an ignore file (.gitignore,
+#   .ignore, .fdignore) in a folder pi would read it from, or a filter of a shape pi does not
+#   take, raises Unsupported saying why: the entry is then named and not given, never given
+#   more than its filters name.
 # Used by: injail/project_session.py (hosted pi sessions). Standard library only.
 
 from __future__ import annotations
@@ -19,12 +23,16 @@ from __future__ import annotations
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 
 TYPES = ("extensions", "skills", "prompts", "themes")
 FILE_PATTERNS = {"extensions": (".ts", ".js"), "skills": (".md",), "prompts": (".md",),
                  "themes": (".json",)}
 IGNORE_FILES = (".gitignore", ".ignore", ".fdignore")
+# pi's own computation: its script, and how long it may take.
+PI_SCRIPT = Path(__file__).resolve().with_name("pi_filter.mjs")
+PI_SECONDS = 30
 
 
 class Unsupported(Exception):
@@ -316,11 +324,48 @@ def _default(root: str, kind: str) -> list[str]:
     return list(dict.fromkeys(_collect(os.path.join(root, kind), kind)))
 
 
+# Returns: (the pinned node, pi's dist/core/package-manager.js) of the pi whose
+#   node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js ``command`` runs (its install
+#   folder's node/bin/node, as adapters/pi_adapter/runner.py runs it), or None.
+def pi_install(command: list[str] | None) -> tuple[str, str] | None:
+    for a in command or ():
+        if not str(a).endswith("/pi-coding-agent/dist/bundle/cli.js"):
+            continue
+        cli = Path(a)
+        if len(cli.parents) <= 5:
+            continue
+        node = cli.parents[5] / "node" / "bin" / "node"
+        manager = cli.parents[1] / "core" / "package-manager.js"
+        if node.is_file() and manager.is_file():
+            return str(node), str(manager)
+    return None
+
+
+# Returns: What pi's own code (pi_filter.mjs) says the package folder ``root`` loads under
+#   ``filt``, or None where it cannot be run or its answer is not of that shape.
+def resolve_with_pi(root: str, filt: dict, pi: tuple[str, str]) -> dict[str, list[str]] | None:
+    node, manager = pi
+    env = {k: v for k, v in os.environ.items() if k != "NODE_OPTIONS"}
+    try:
+        done = subprocess.run([node, str(PI_SCRIPT), manager, root, json.dumps(filt)],
+                              capture_output=True, timeout=PI_SECONDS, env=env, check=False)
+        got = json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+    if not (isinstance(got, dict) and all(
+            isinstance(got.get(k), list) and all(isinstance(f, str) for f in got[k])
+            for k in TYPES)):
+        return None
+    return {k: list(got[k]) for k in TYPES}
+
+
 # Returns: {"extensions": [file], "skills": [file], "prompts": [file], "themes": [file]}: the
 #   files the package folder ``root`` loads under ``filt`` (its entry's keys), as pi's
-#   settings give them. A source that is a file is its extension, as pi takes it. Raises
-#   Unsupported (saying why) for what is not computed (see the head of this file).
-def resolve(root: str, filt: dict) -> dict[str, list[str]]:
+#   settings give them: by pi's own code where ``command`` runs the pinned pi
+#   (resolve_with_pi), else computed here. A source that is a file is its extension, as pi
+#   takes it. Raises Unsupported (saying why) for what is not computed (see the head of this
+#   file).
+def resolve(root: str, filt: dict, command: list[str] | None = None) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {k: [] for k in TYPES}
     if os.path.isfile(root):
         out["extensions"] = [root]
@@ -333,6 +378,13 @@ def resolve(root: str, filt: dict) -> dict[str, list[str]]:
         if pats is not None and not (isinstance(pats, list)
                                      and all(isinstance(x, str) for x in pats)):
             raise Unsupported(f"its {kind} filter (not a list of patterns)")
+    pi = pi_install(command)
+    if pi is not None:
+        own = resolve_with_pi(root, {k: filt[k] for k in (*TYPES, "autoload") if k in filt}, pi)
+        if own is not None:
+            return own
+    for kind in TYPES:
+        pats = filt.get(kind)
         if auto is False:
             # (Only what its patterns name: each in turn, a later one over an earlier.)
             if not pats:

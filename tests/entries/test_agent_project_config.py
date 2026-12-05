@@ -1165,6 +1165,61 @@ def test_a_hosted_pi_gives_only_what_an_autoload_false_filter_names(tmp_path, mo
         ("-e", "extensions/sub/index.ts"), ("--skill", "skills/two/SKILL.md")}
 
 
+# The command of the installed pinned pi (its node and cli.js, as its runner starts it), or None.
+def _pi_command() -> list[str] | None:
+    from adapters.pi_adapter import runner as pi_runner
+
+    d = _installed("pi")
+    if d is None or not (d / pi_runner.NODE).is_file() or not (d / pi_runner.CLI).is_file():
+        return None
+    return [str(d / pi_runner.NODE), str(d / pi_runner.CLI), "-p", "x"]
+
+
+# With the pinned pi at hand, pi's own code computes a filtered package: what the computation
+# here names and does not give (a brace, bracket or extglob pattern, an ignore file, a manifest
+# glob) is given exactly as pi loads it, and where both compute it they agree.
+@pytest.mark.skipif(_pi_command() is None, reason="pi is not installed")
+def test_a_hosted_pi_is_given_by_pis_own_code_what_this_could_not_compute(tmp_path):
+    from adapters._shared.injail import pi_filter
+
+    command = _pi_command()
+    pkg = _pi_package(tmp_path / "pkg")
+
+    def own(filt):
+        got = pi_filter.resolve(str(pkg), filt, command)
+        return {k: sorted(str(Path(f).relative_to(pkg)) for f in v) for k, v in got.items()}
+
+    every = {"extensions": ["extensions/a.ts", "extensions/b.ts", "extensions/c.test.ts",
+                            "extensions/sub/index.ts"],
+             "skills": ["skills/one/SKILL.md", "skills/two/SKILL.md"],
+             "prompts": ["prompts/p1.md", "prompts/p2.md"], "themes": ["themes/t.json"]}
+    assert own({"extensions": ["{a,b}.ts"], "skills": ["[o]ne"], "prompts": ["!@(p2).md"]}) == {
+        **every, "extensions": ["extensions/a.ts", "extensions/b.ts"],
+        "skills": ["skills/one/SKILL.md"], "prompts": ["prompts/p1.md"]}
+    # An ignore file where pi reads one, and a manifest's glob entry.
+    (pkg / "extensions" / ".gitignore").write_text("b.ts\n")
+    assert own({"extensions": ["*.ts"]})["extensions"] == [
+        "extensions/a.ts", "extensions/c.test.ts", "extensions/sub/index.ts"]
+    (pkg / "extensions" / ".gitignore").unlink()
+    (pkg / "package.json").write_text(json.dumps({"pi": {"extensions": ["extensions/*.ts"]}}))
+    assert own({"extensions": ["!c.test.ts"]})["extensions"] == ["extensions/a.ts",
+                                                                "extensions/b.ts"]
+    (pkg / "package.json").unlink()
+    # Where the computation here can, it says what pi's own code says.
+    for filt in ({"extensions": ["a.ts", "extensions/sub/*"], "skills": ["one"],
+                  "prompts": ["p1.md"]},
+                 {"extensions": ["!*.test.ts", "-extensions/b.ts"], "skills": ["!two"],
+                  "prompts": []},
+                 {"autoload": False, "extensions": ["*.ts", "!c.test.ts"],
+                  "skills": ["+skills/two/SKILL.md"]}):
+        assert own(filt) == {k: sorted(str(Path(f).relative_to(pkg)) for f in v)
+                             for k, v in pi_filter.resolve(str(pkg), filt).items()}, filt
+    # Without pi's own code to run, the computation here (and its refusals) stands.
+    assert pi_filter.resolve_with_pi(str(pkg), {}, ("/nonexistent/node", "x.js")) is None
+    with pytest.raises(pi_filter.Unsupported):
+        pi_filter.resolve(str(pkg), {"extensions": ["{a,b}.ts"]}, ["pi", "-p", "x"])
+
+
 # Haskap's glob matching is minimatch's (as pi's own, version 10) for the patterns it computes:
 # checked against npm's own copy of minimatch where Node is installed.
 def test_pi_filter_matches_as_minimatch_does(tmp_path):
