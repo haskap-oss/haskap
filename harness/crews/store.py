@@ -11,7 +11,11 @@
 #                  leaves this computer; your Crew ID is its public half.
 #   me.json        {"version": 1, "on": bool, "name": <the name teammates see>,
 #                   "turned_on_at", "relay": <a relay address of your own, "" for Iroh's
-#                   public relays>}
+#                   public relays>, "ask_first": bool (an invite to a crew waits for your
+#                   Join; off, as before, you are in a crew as soon as someone brings you)}
+#   invites.json   {"version": 1, "invites": [{"crew", "name", "host", "host_name", "via",
+#                   "at", "joining" (Join was pressed; the host's invite is taken)}]}: the crews
+#                   you were asked to join, waiting for Join or Decline
 #   people.json    {"version": 1, "people": [{"id": <their Crew ID, 64 hex>, "name": <the
 #                   name they gave>, "added": <time>, "how": "emoji", "relay", "addrs" (how
 #                   their Haskap was last reached)}]}
@@ -40,6 +44,8 @@ ID = re.compile(r"^[0-9a-f]{64}$")
 MAX_NAME = 40
 # The most people one Haskap keeps.
 MAX_PEOPLE = 200
+# The most crew invites kept waiting for Join or Decline (the oldest go first).
+MAX_INVITES = 50
 _MU = threading.RLock()
 
 
@@ -121,7 +127,7 @@ class Place:
         relay = doc.get("relay") if isinstance(doc.get("relay"), str) else ""
         return {"on": doc.get("on") is True, "name": name[:MAX_NAME],
                 "turned_on_at": private_json.number(doc.get("turned_on_at")),
-                "relay": relay[:300], "id": self.my_id()}
+                "relay": relay[:300], "id": self.my_id(), "ask_first": doc.get("ask_first") is True}
 
     # Returns: Your key's 32 secret bytes, made on first use (0600, never rewritten).
     def secret(self) -> bytes:
@@ -195,6 +201,49 @@ class Place:
             doc.update(version=1, name=name)
             self._write("me.json", doc)
         return self.me()
+
+    # Sets whether an invite to a crew waits for your Join ("Ask before joining a crew").
+    def set_ask_first(self, on: bool) -> dict:
+        with _MU:
+            doc = self._read("me.json")
+            doc.update(version=1, ask_first=bool(on))
+            self._write("me.json", doc)
+        return self.me()
+
+    # ---- the crews you were asked to join
+
+    # Returns: The invites waiting for your Join or Decline, oldest first.
+    def invites(self) -> list[dict]:
+        out = []
+        for row in self._read("invites.json").get("invites") or []:
+            if isinstance(row, dict) and isinstance(row.get("crew"), str) \
+                    and re.fullmatch(r"crew-[0-9a-f]{16}", row["crew"]) \
+                    and isinstance(row.get("host"), str) and ID.match(row["host"]):
+                out.append({"crew": row["crew"], "name": str(row.get("name") or "")[:MAX_NAME],
+                            "host": row["host"],
+                            "host_name": str(row.get("host_name") or "")[:MAX_NAME],
+                            "via": row.get("via") if isinstance(row.get("via"), str) else "",
+                            "at": private_json.number(row.get("at")),
+                            "joining": row.get("joining") is True})
+        return out
+
+    # Keeps ``row`` as an invite waiting for you (in place of an earlier one to that crew); the
+    #   oldest go past MAX_INVITES.
+    def keep_invite(self, row: dict) -> None:
+        with _MU:
+            rows = [r for r in self.invites() if r["crew"] != row["crew"]] + [row]
+            self._write("invites.json", {"version": 1, "invites": rows[-MAX_INVITES:]})
+
+    # Removes the invite to crew ``cid``.
+    # Returns: It, or None when there was none.
+    def drop_invite(self, cid: str) -> dict | None:
+        with _MU:
+            rows = self.invites()
+            found = next((r for r in rows if r["crew"] == cid), None)
+            if found is not None:
+                self._write("invites.json", {"version": 1,
+                                             "invites": [r for r in rows if r["crew"] != cid]})
+        return found
 
     # ---- your people
 

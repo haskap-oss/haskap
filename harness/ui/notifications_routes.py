@@ -147,6 +147,19 @@ def _services(after: float):
         return None
 
 
+# Returns: The crews this Haskap's person was asked to join, waiting for Join or Decline
+#   (Settings, Crews, "Ask before joining a crew"): {crew id: {"name", "host_name"}}; None when
+#   they cannot be read now.
+def _crew_invites() -> dict | None:
+    try:
+        from harness.crews import store
+
+        return {r["crew"]: {"name": r["name"], "host_name": r["host_name"]}
+                for r in store.Place().invites() if not r["joining"]}
+    except Exception:  # noqa: BLE001 - not read now
+        return None
+
+
 # ------------------------------------------------------------------ deciding what to say
 
 class _Out:
@@ -284,6 +297,21 @@ def _say_services(out: _Out, notices: list[dict]) -> None:
                 key=f"run:{run}:ask" if asking else "")
 
 
+# Says each crew invite that arrived (it needs the person: Join or Decline in Settings, Crews),
+#   and resolves the ones answered.
+def _say_crew_invites(out: _Out, before: dict | None, now: dict) -> None:
+    before = before or {}
+    for cid, row in now.items():
+        if cid not in before:
+            out.add("question", "Asked to join a crew",
+                    f"{row['host_name'] or 'Someone'} asked you to join {row['name']}.", "Crews",
+                    open={"kind": "settings", "id": "crews"}, key=f"crew-invite:{cid}",
+                    action="Answer", part="crew-invite-toast")
+    for cid in before:
+        if cid not in now:
+            out.resolves.add(f"crew-invite:{cid}")
+
+
 # Reads the sources and records what changed since the last read (all in the list's lock).
 # Returns: The items added.
 def scan(state, force: bool = False) -> list[dict]:
@@ -296,6 +324,7 @@ def scan(state, force: bool = False) -> list[dict]:
         planner = _planner()
         sessions = _sessions(state)
         runs = _runs(state)
+        invites = _crew_invites()
         from harness.runtime import notifications
 
         def decide(seen: dict):
@@ -324,6 +353,9 @@ def scan(state, force: bool = False) -> list[dict]:
                                    "question": bool(v["question"]), "browser": bool(v["browser"]),
                                    "pr": {"phase": (v["pr"] or {}).get("phase")} if v["pr"] else None}
                                for k, v in runs.items()}
+            if invites is not None:
+                _say_crew_invites(out, seen.get("crew_invites"), invites)
+                new["crew_invites"] = {k: {} for k in invites}
             return new, out.adds, out.resolves
 
         return notifications.observe(decide)

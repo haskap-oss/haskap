@@ -658,11 +658,17 @@ Errors people see:
 - [x] **A cancel racing an accept** (S): a cancel arriving while the step starts is overwritten by
       "running" and the run isn't stopped.
       Done: a cancel that lands while the step starts wins: its run is stopped at once.
-- [ ] **Consent to join a crew** (S): anyone you added can put you in any number of crews without
+- [x] **Consent to join a crew** (S): anyone you added can put you in any number of crews without
       asking.
       Open: needs the owner's call between (a) an invite waits for **Join** on your Haskap,
       (b) a setting "Ask before joining a crew" (off keeps today's), or (c) as now, since you
       already trust everyone you added (you can leave, and the host can take you out).
+      Done (2026-12-05), the owner chose (b): **Ask before joining a crew** (Settings, Crews; off
+      keeps today's). The host's Haskap asks first (`crew.ask`); with it on, the invite waits
+      under **Asked to join** (and in the bell) for **Join** (`crew.accept`) or **Decline**
+      (`crew.decline`). Until then the person is not a member, so no vote or step waits for
+      them. An invite sent without asking first (an older host, or one that couldn't reach
+      them) waits the same way.
 
 ## 10. Languages (new)
 

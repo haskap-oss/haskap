@@ -78,7 +78,11 @@ def state_view(node) -> dict:
     me = node.place.me()
     d = rules.defaults(node.place.root)
     return {"available": ok, "why": why, "running": node.running(),
-            "me": {"on": me["on"], "name": me["name"], "id": me["id"]},
+            "me": {"on": me["on"], "name": me["name"], "id": me["id"],
+                   "ask_first": me["ask_first"]},
+            # The crews you were asked to join, waiting for Join or Decline.
+            "invites": [{"crew": r["crew"], "name": r["name"], "host_name": r["host_name"],
+                         "at": r["at"], "joining": r["joining"]} for r in node.place.invites()],
             "people": [{"id": p["id"], "name": p["name"], "added": p["added"],
                         "how": p["how"]} for p in node.place.people()],
             "addings": node.addings.views(),
@@ -189,10 +193,19 @@ def _post(handler, node, action: str, body: dict):
     if action == "remove":
         node.place.remove_person(_text(body, "person", 64))
         return 200, {"ok": True, **state_view(node)}
+    if action == "ask-first":
+        node.place.set_ask_first(body.get("on") is True)
+        return 200, {"ok": True, **state_view(node)}
     if not node.running():
         raise store.CrewsError("Turn Crews on first (Settings, Crews).")
     if action == "link":
         return 200, {"ok": True, **node.make_link()}
+    if action in ("invites/join", "invites/decline"):
+        cid = _text(body, "crew", 40)
+        if not _CREW.match(cid):
+            return 400, {"error": "Choose one of the invites listed."}
+        (node.join_invite if action == "invites/join" else node.decline_invite)(cid)
+        return 200, {"ok": True, **state_view(node)}
     if action == "open":
         return 200, {"ok": True, "adding": node.open_link(_text(body, "link", 4000))}
     if action == "match":

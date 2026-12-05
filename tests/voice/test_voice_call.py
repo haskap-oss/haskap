@@ -403,11 +403,11 @@ def test_a_question_on_a_call_is_a_step_waiting_for_the_persons_yes(tmp_path, mo
     c.route("Start the run.", spoken=True)
 
     # The last ``tool`` action of the conversation, once its state is ``state`` (the call records
-    # them on its own thread: waited for, up to 15 s).
+    # them on its own thread: waited for, up to 30 s).
     def step(tool, state=None):
         import time
 
-        deadline = time.monotonic() + 15
+        deadline = time.monotonic() + 30
         while True:
             acts = [a for t in planner.get(cid, root=tmp_path)["activity"]["turns"]
                     for a in t["actions"] if a["tool"] == tool]

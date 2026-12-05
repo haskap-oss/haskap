@@ -49,6 +49,12 @@ In a conversation of yours with Haskap, @mention one of your people (the **@** l
 in. **Make it a crew** in the conversation's **⋯** menu does the same and lets you choose
 its name and several people at once.
 
+Someone brought into a crew is in it at once, unless they turned on **Ask before joining a
+crew** (Settings, Crews, under their name). Then the crew waits under **Asked to join** in their
+Settings, Crews (and the bell says so) until they choose **Join** or **Decline**. Until then
+they are not a member, so no vote or step waits for them. The crew's conversation says that they
+were asked, and then that they joined or said no.
+
 A crew's conversation has a strip at its top: its name, everyone in it (a person shown faded
 cannot be reached now), who hosts it, **Bring people in** and **Crew settings**.
 

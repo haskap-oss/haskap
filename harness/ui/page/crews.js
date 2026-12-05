@@ -169,7 +169,38 @@ async function drawCrewsSettings(page, mine){
       + damaged.map(c => c.id).join(', ') + '. Each is a file in Haskap’s crews folder.');
     n.id = 'crews-damaged'; page.append(n);
   }
+  if ((d.invites || []).length) page.append(crewInvitesCard(d, redraw));
   page.append(crewPeopleCard(d, redraw), crewDefaultsCard(d));
+}
+
+// The crews you were asked to join (with Ask before joining a crew on), each with Join and
+// Decline.
+function crewInvitesCard(d, redraw){
+  const card = setCard('Asked to join', 'You’re in a crew only once you choose Join.', 'crews-invites');
+  const status = setStatus('crews-invites-said');
+  for (const inv of d.invites || []) {
+    const row = el('div', 'crew-person'); row.dataset.part = 'crews-invite'; row.dataset.crew = inv.crew;
+    const who = el('div', 'who');
+    const when = whenText(new Date((inv.at || 0) * 1000).toISOString());
+    who.append(el('p', 'n', inv.name), el('p', 's', 'From ' + (inv.host_name || 'someone you added') + (when ? ' · ' + when : '')
+      + (inv.joining ? ' · Joining…' : '')));
+    const answer = (yes, b) => async () => {
+      b.disabled = true;
+      const r = await post('/api/crews/invites/' + (yes ? 'join' : 'decline'), {crew: inv.crew}).catch(err => reachError(err));
+      if (!r.ok) { status.textContent = r.error || 'Not done.'; b.disabled = false; return; }
+      crewsNote(r);
+      announce(yes ? 'You joined ' + inv.name + '. It appears in your conversations once its host’s Haskap sends it.' : 'You declined ' + inv.name + '.');
+      redraw();
+    };
+    const join = el('button', 'small', 'Join'); join.type = 'button'; join.setAttribute('aria-label', 'Join ' + inv.name);
+    join.onclick = answer(true, join);
+    const no = setLink('Decline', 'bad'); no.setAttribute('aria-label', 'Decline ' + inv.name);
+    no.onclick = answer(false, no);
+    const acts = el('div', 'set-actions'); acts.append(join, no);
+    row.append(crewFace({id: inv.crew, name: inv.name}), who, acts); card.append(row);
+  }
+  card.append(setRow(null, null, status));
+  return card;
 }
 
 // The switch, and once on, your name.
@@ -196,6 +227,17 @@ function crewSwitchCard(d, redraw){
     change.onclick = () => crewRename(d.me.name, redraw);
     const nm = setRow('Your name', (d.me.name || '') + ' · what your teammates see', change);
     nm.id = 'crews-name-row'; card.append(nm);
+    // Whether being brought into a crew waits for your Join.
+    const askLine = setSays({true: 'When someone brings you into a crew, it waits here for your Join or Decline, and the bell tells you.',
+      false: 'Anyone you added can bring you into a crew, and you’re in at once. You can leave any time.'}, !!d.me.ask_first);
+    const said = setStatus('crews-ask-first-said');
+    const ask = setSwitch(!!d.me.ask_first, 'Ask before joining a crew', async next => {
+      const r = await post('/api/crews/ask-first', {on: next}).catch(err => reachError(err));
+      if (!r.ok) { said.textContent = r.error || 'Not changed.'; return false; }
+      crewsNote(r); askLine.say(next); said.textContent = ''; return true;
+    }, 'crews-ask-first');
+    const ar = setRow('Ask before joining a crew', askLine, ask);
+    ar.id = 'crews-ask-first-row'; ar.querySelector('.set-grow').append(said); card.append(ar);
   }
   return card;
 }

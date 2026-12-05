@@ -567,3 +567,40 @@ def test_the_host_sees_who_needs_an_install_and_who_runs_it_instead(journey, tmp
     assert "“Write the API” on Sam Rivera’s Haskap needs its entry installed there." in seen["row"]
     assert "Then it runs on the host's Haskap instead, or a teammate's if the host can't." in seen["row"] and seen["here"] is True
     assert _conv(cid)["task"]["version"] == 2 and "owner" not in _conv(cid)["plan"][0]
+
+
+def test_ask_before_joining_a_crew_shows_the_invite_with_join_and_decline(journey, tmp_path, sam):
+    node = _crews_on()
+    _added(node, sam)
+    page = _page(journey, tmp_path)
+    try:
+        page.js("location.hash = '#settings/crews';"
+                " await until(() => document.getElementById('crews-ask-first-row'), 15000); return 1")
+        before = page.js("return document.getElementById('crews-ask-first-row').innerText")
+        page.js("document.getElementById('crews-ask-first').click();"
+                " await until(() => /waits here/.test(document.getElementById('crews-ask-first-row').innerText)); return 1")
+        assert node.place.me()["ask_first"] is True
+        # Sam brings you into two crews: each waits for you.
+        crews = [sam.node.start_crew(sam.conversation(), name)["id"]
+                 for name in ("Sam's crew", "Side project")]
+        for crew_id in crews:
+            sam.node.bring(crew_id, node.place.my_id())
+        assert len(node.place.invites()) == 2 and node.place.crew_doc(crews[0]) is None
+        page.js("location.hash = '#settings/people'; location.hash = '#settings/crews';"
+                " await until(() => document.querySelectorAll('[data-part=crews-invite]').length === 2, 15000); return 1")
+        card = page.js("return document.getElementById('crews-invites').innerText")
+        _shot(page, "crews-invites.png")
+        page.js(f"document.querySelector('[data-crew={crews[1]}] [aria-label^=Decline]').click();"
+                " await until(() => document.querySelectorAll('[data-part=crews-invite]').length === 1, 15000); return 1")
+        page.js(f"document.querySelector('[data-crew={crews[0]}] [aria-label^=Join]').click();"
+                " await until(() => !document.getElementById('crews-invites'), 15000); return 1")
+        until(lambda: (node.place.crew_doc(crews[0]) or {}).get("state") == "open")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "you’re in at once" in before
+    assert "Sam's crew" in card and "Side project" in card and "From Sam Rivera" in card
+    assert node.place.invites() == [] and node.place.crew_doc(crews[1]) is None
+    assert [m["name"] for m in sam.crew(crews[0])["members"]] == ["Sam Rivera", "Ray Lee"]
+    assert any("Ray Lee said no to joining Side project." == m["text"]
+               for m in sam.conv(sam.crew(crews[1])["conversation"])["messages"])
