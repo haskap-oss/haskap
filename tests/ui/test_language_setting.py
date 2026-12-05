@@ -64,3 +64,13 @@ def test_every_agent_session_is_told(fresh):
     language.save("es")
     hosting.open_session("chatgpt/gpt-6-luna", "Be brief.\n", None, opener)
     assert seen["instructions"].startswith("Be brief.\n") and "Spanish (Español)" in seen["instructions"]
+
+
+def test_the_voice_card_says_whether_smart_turn_knows_the_language(fresh):
+    from harness.voice import route
+
+    language.save("fr")
+    got = route.turn_view()
+    assert len(got["languages"]) == 23 and got["covered"] and got["yours"] == "French (Français)"
+    language.save("fil")
+    assert not route.turn_view()["covered"] and route.turn_view()["max_wait"] > 0

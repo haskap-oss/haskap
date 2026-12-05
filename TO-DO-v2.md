@@ -707,7 +707,11 @@ Voice:
       silent.
 - [ ] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
       (`call_actions.py`, `call.py`).
-- [ ] **Turn-taking** (S): Smart Turn v3 covers about 23 languages; say which on the voice card.
+      Not done in the 2026-12-05 batch: the commands are a grammar (limits in dollars, moving steps), and a
+      yes approves or merges, so each language's words need a speaker's check, not a guess; until then
+      another language's words read as unclear and nothing happens.
+- [x] **Turn-taking** (S): Smart Turn v3 covers about 23 languages; say which on the voice card.
+      Done (2026-12-05): the Voice card's "Knowing when you've finished (Smart Turn)" row says what it does, that a 4-second pause always ends a turn, its 23 languages (`voice/speech.py` `TURN_LANGUAGES`, from upstream's README), and whether the person's language (Settings, System, Language) is one of them.
 
 The model:
 

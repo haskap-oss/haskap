@@ -60,7 +60,22 @@ def status() -> tuple[int, dict]:
                  "model": pre["model"], "engine": pre["engine"], "own_model": own,
                  "local": True, "provider": "not built", "privacy": PRIVACY,
                  "max_seconds": transcribe.MAX_SECONDS, "rate": 16000, **choices.overview(),
-                 "denoise": denoise.overview(), "filters": speech_filter.overview()}
+                 "denoise": denoise.overview(), "filters": speech_filter.overview(),
+                 "turn": turn_view()}
+
+
+# Returns: What the voice card says of Smart Turn (when a call takes a pause for the end of what
+#   you said): {"languages": its languages' names, "yours": the person's language's name,
+#   "covered": whether Smart Turn knows it, "max_wait": the pause, in seconds, that always ends
+#   a turn}.
+def turn_view() -> dict:
+    from harness.runtime import language
+    from harness.voice import call, speech
+
+    mine = language.current()
+    names = dict(speech.TURN_LANGUAGES)
+    return {"languages": [n for _, n in speech.TURN_LANGUAGES], "yours": language.name_of(mine),
+            "covered": mine in names, "max_wait": call.SMART_TURN_MAX_WAIT}
 
 
 # Returns: (status, body) of a model op: 200 with the new status and what was done, 409 when it

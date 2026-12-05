@@ -54,6 +54,17 @@ RATE = 16000
 # The default end-of-turn threshold when the Smart Turn pin names none: a pause counts as the
 # end of the turn when the model's P(complete) is at least this.
 SMART_TURN_THRESHOLD = 0.5
+# The languages Smart Turn v3 was trained on (upstream's README, pipecat-ai/smart-turn: "Support
+#   for 23 languages"), by their codes as harness.runtime.language names them. In another
+#   language it still scores each pause, less surely.
+TURN_LANGUAGES: tuple[tuple[str, str], ...] = (
+    ("ar", "Arabic"), ("bn", "Bengali"), ("zh", "Chinese"), ("da", "Danish"), ("nl", "Dutch"),
+    ("en", "English"), ("fi", "Finnish"), ("fr", "French"), ("de", "German"), ("hi", "Hindi"),
+    ("id", "Indonesian"), ("it", "Italian"), ("ja", "Japanese"), ("ko", "Korean"),
+    ("mr", "Marathi"), ("no", "Norwegian"), ("pl", "Polish"), ("pt", "Portuguese"),
+    ("ru", "Russian"), ("es", "Spanish"), ("tr", "Turkish"), ("uk", "Ukrainian"),
+    ("vi", "Vietnamese"),
+)
 
 
 # A voice a call can give a member: its id, short name, Kokoro speaker number and how it sounds.

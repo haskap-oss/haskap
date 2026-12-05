@@ -410,7 +410,22 @@ async function drawVoiceSettings(card){
     const note = el('p', 'vs-note', 'A model must be downloaded before you can pick it. Each is pinned and checked before it’s used. The microphone button says “Getting voice ready…” until the chosen one is ready.');
     box.append(head, list, note, readyLine());
     if (d.notice) { const n = el('p', 'notice', d.notice); n.id = 'voice-settings-notice'; box.append(n); }
-    wrap.append(box, ...denoiseRows(), ...filterRows(), ...testRow(), setRow(null, null, said));
+    wrap.append(box, ...turnRows(), ...denoiseRows(), ...filterRows(), ...testRow(), setRow(null, null, said));
+  };
+  // Returns: the row saying how a call tells you've finished (Smart Turn) and the languages it
+  //   knows, with whether yours (Settings, System, Language) is one of them.
+  const turnRows = () => {
+    const t = d.turn; if (!t || !(t.languages || []).length) return [];
+    const box = el('div', 'set-row vs-block'); box.dataset.part = 'voice-turn-row'; box.id = 'voice-turn-row';
+    const head = el('p', 'set-t', 'Knowing when you’ve finished (Smart Turn)');
+    const how = el('p', 'set-d', 'On a call, Smart Turn listens to how you said your last words to tell a pause from the end of what you’re saying, so Haskap doesn’t cut in mid-thought. A pause of '
+      + t.max_wait + ' seconds always ends your turn.');
+    const langs = el('p', 'vs-note', 'It was trained on ' + t.languages.length + ' languages: ' + t.languages.join(', ') + '. ');
+    langs.dataset.part = 'voice-turn-languages';
+    langs.append(t.covered ? 'Your language, ' + t.yours + ', is one of them.'
+      : 'Your language, ' + t.yours + ', isn’t one of them: it still listens, but may take a pause for the end sooner or later than it should.');
+    box.append(head, how, langs);
+    return [box];
   };
   paint();
   poll();
