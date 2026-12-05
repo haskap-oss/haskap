@@ -33,6 +33,7 @@ import json
 import re
 import secrets
 import time
+import unicodedata
 
 from harness.crews import rules as crew_rules
 from harness.crews import store, wire
@@ -114,12 +115,18 @@ def add_member(doc: dict, person: dict) -> dict:
 
 # Returns: ``name`` as it is shown in crew ``doc``: itself, or with the next free number when
 #   someone in it has that name already ("Sam 2"), so a name and an @mention name one person.
+#   Names that look the same count as the same, whatever their case or how their accented
+#   letters are stored ("José" typed as one letter or as e and an accent).
 def unique_name(doc: dict, name: str) -> str:
-    taken = {str(m.get("name") or "").casefold() for m in doc.get("members") or []}
-    if name.casefold() not in taken:
+    def key(text) -> str:
+        return unicodedata.normalize("NFKC", str(text or "")).casefold()
+
+    name = unicodedata.normalize("NFC", name)
+    taken = {key(m.get("name")) for m in doc.get("members") or []}
+    if key(name) not in taken:
         return name
     n = 2
-    while f"{name} {n}".casefold() in taken:
+    while key(f"{name} {n}") in taken:
         n += 1
     return f"{name} {n}"
 

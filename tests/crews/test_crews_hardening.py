@@ -463,6 +463,25 @@ def test_names_are_plain_and_one_per_person_in_a_crew():
     assert crew_mod.add_member(doc, {"id": "b" * 64, "name": "sam"})["name"] == "sam 2"
     assert crew_mod.add_member(doc, {"id": "c" * 64, "name": "Sam"})["name"] == "Sam 3"
     assert crew_mod.add_member(doc, {"id": "a" * 64, "name": "Sam"})["name"] == "Sam"
+    # Names that look the same are the same, however the accent is stored.
+    assert store.clean_name("José") == "José"
+    doc = {"state": "open", "members": [{"id": "a" * 64, "name": "José"}]}
+    assert crew_mod.add_member(doc, {"id": "b" * 64, "name": "José"})["name"] == "José 2"
+
+
+def test_a_mention_of_sam_2_is_not_also_one_of_sam():
+    people = [{"name": "Sam"}, {"name": "Sam 2"}, {"name": "Ana Lee"}]
+
+    def who(text):
+        return [p["name"] for p in chat.mentioned(text, people)]
+
+    assert who("@Sam 2 can you look") == ["Sam 2"]
+    assert who("@sam-2 can you look") == ["Sam 2"]
+    assert who("@Sam, can you look") == ["Sam"]
+    assert who("@Sam and @Sam 2") == ["Sam", "Sam 2"]
+    assert who("@Ana and @Ana Lee") == ["Ana Lee"]
+    assert who("@José") == []
+    assert [p["name"] for p in chat.mentioned("@José hi", [{"name": "José"}])] == ["José"]
 
 
 def test_what_a_teammates_haskap_says_it_has_is_checked(haskaps):

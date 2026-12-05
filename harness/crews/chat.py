@@ -18,6 +18,7 @@ import json
 import re
 import secrets
 import time
+import unicodedata
 from pathlib import Path
 
 from harness.crews import crew as crew_mod
@@ -150,11 +151,22 @@ def _says(text: str, form: str) -> bool:
 
 
 # Returns: The entries of ``people`` (each with a "name") that ``text`` @mentions, in their
-#   order, each once: by the whole name, or by the first name when it is theirs alone.
+#   order, each once: by the whole name, or by the first name when it is theirs alone. The
+#   longest name that fits a mention takes it, so "@Sam 2" mentions Sam 2 and not also Sam.
 def mentioned(text: str, people: list[dict]) -> list[dict]:
-    names = [str(p.get("name") or "") for p in people]
-    return [p for p in people
-            if any(_says(text, f) for f in _forms(str(p.get("name") or ""), names))]
+    text = unicodedata.normalize("NFC", text or "")
+    names = [unicodedata.normalize("NFC", str(p.get("name") or "")) for p in people]
+    pairs = sorted(((len(f), i, f) for i, n in enumerate(names) for f in _forms(n, names)),
+                   reverse=True)
+    taken: set[int] = set()
+    found: set[int] = set()
+    for _, i, form in pairs:
+        pattern = r"(?<![\w@])@" + re.escape(form) + r"(?![\w-])"
+        for m in re.finditer(pattern, text, flags=re.IGNORECASE):
+            if m.start() not in taken:
+                taken.add(m.start())
+                found.add(i)
+    return [p for i, p in enumerate(people) if i in found]
 
 
 # Returns: Whether ``text`` is only for people: it @mentions at least one of ``people`` (their

@@ -78,7 +78,7 @@ def plain_text(value) -> str:
             continue
         else:
             out.append(ch)
-    return " ".join("".join(out).split())
+    return unicodedata.normalize("NFC", " ".join("".join(out).split()))
 
 
 def clean_name(name) -> str:
