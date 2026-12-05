@@ -515,12 +515,19 @@ def test_the_speech_pins_are_complete_and_apart_from_voice_inputs():
     assert {r[1] for r in rows} == {"model.int8.onnx", "voices.bin", "tokens.txt",
                                     "lexicon-us-en.txt", "LICENSE", "silero_vad.onnx",
                                     "smart-turn-v3.2-cpu.onnx", "lexicon-zh.txt",
-                                    "phone-zh.fst", "date-zh.fst", "number-zh.fst"}
-    # Kokoro, the VAD and the check clip are from csukuangfj; Smart Turn is Pipecat's own model.
-    assert all(r[2].startswith("https://huggingface.co/") and "/resolve/" in r[2]
-               and len(r[4]) == 64 for r in rows)
+                                    "phone-zh.fst", "date-zh.fst", "number-zh.fst",
+                                    # (eSpeak NG's wheel for this computer and its GPL text.)
+                                    speech._url_name(speech.phonemizer_files()[0]["url"]),
+                                    "COPYING"}
+    # Kokoro, the VAD and the check clip are from csukuangfj; Smart Turn is Pipecat's own model;
+    # eSpeak NG is PyPI's wheel and its release's COPYING.
+    assert all(len(r[4]) == 64 for r in rows)
+    assert all(r[2].startswith("https://huggingface.co/") and "/resolve/" in r[2] for r in rows
+               if r[0] != speech.PHONEMIZER)
     assert all(r[2].startswith("https://huggingface.co/csukuangfj/") for r in rows
-               if r[0] != speech.SMART_TURN)
+               if r[0] not in (speech.SMART_TURN, speech.PHONEMIZER))
+    assert {r[2].split("/")[2] for r in rows if r[0] == speech.PHONEMIZER} == {
+        "files.pythonhosted.org", "raw.githubusercontent.com"}
     decl = runtime.declared()
     assert decl["speech"]["licence"] == "Apache-2.0" and decl["speech"]["vad"]["licence"] == "MIT"
     # Voice input's folder does not change when the call's speech pins do.

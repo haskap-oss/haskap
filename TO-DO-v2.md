@@ -756,7 +756,7 @@ Voice:
       `voice.js`, `voice_settings.js`, `voice_call.js`. Whisper covers about 100 languages,
       Parakeet English and 24 European ones; the Parakeet driver ignores the language.
       Done (2026-12-05): the page sends no language; the server uses the setting (or the browser's under Automatic) by its full primary subtag, so "fil" stays Filipino (Whisper's "tl"); unknown codes fall back to auto-detection.
-- [ ] **Text-to-speech in more languages** (M): Kokoro is pinned with the US English lexicon only
+- [x] **Text-to-speech in more languages** (M): Kokoro is pinned with the US English lexicon only
       and 12 American or British voices; upstream Kokoro v1 also has Japanese, Chinese, Spanish,
       French, Hindi, Italian and Brazilian Portuguese voices. Pin their lexicons and voices.
       Done for Mandarin Chinese (2026-12-05): the pinned model is already the multi-language one
@@ -764,23 +764,38 @@ Voice:
       lexicon and rule FSTs (now pinned), and four Mandarin voices (Mei, Jun, Lan, Kai) say each
       Chinese sentence. Checked by a round trip on this PC: spoken by the engine, heard back by
       Whisper tiny ("我们明天早上九点开会。" came back with one homophone).
-      Left: Spanish, French, Hindi, Italian, Portuguese and Japanese. sherpa-onnx 2.0 removed
-      espeak-ng, so they need a phonemizer outside it (upstream's own route:
-      python-api-examples/test-offline-tts-kokoro-multilang-phonemize.py), its phonemes mapped as
-      misaki's EspeakG2P maps them (Apache-2.0), given as GenerationConfig.tokens. espeak-ng is
-      GPL-3.0, which config/cad/licences.yaml blocks inside the engine: the plan is espeakng-loader
-      0.2.4 (its wheel bundles libespeak-ng and its data; Linux x86_64 sha256
-      08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d) in a folder of its own,
-      run as a separate confined program that answers phonemes. Waiting on the owner: running the
-      downloaded library here to check it was refused by this session's permission rules.
-- [ ] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
+      Done for Spanish, French, Italian, Brazilian Portuguese and Hindi (2026-12-05, the owner's
+      go-ahead for eSpeak NG as a separate program): eSpeak NG 1.52.0 (GPL-3.0-or-later) is pinned
+      as espeakng-loader 0.2.4's wheel for each of the engine's four platforms, with its COPYING
+      (`voice.speech.phonemizer`), installed with the voices into `phonemizer/espeak/` and checked
+      (a Spanish sentence must give phonemes, else it is taken out and those languages fall back
+      to English voices). Only its own program loads it: `voice/espeak_phonemizer.py`
+      (GPL-3.0-or-later, confined, lines on stdin/stdout, run by `speech.Phonemizer`); the
+      Apache-2.0 speech driver asks the call's `Speaker` for each such sentence's phonemes, maps
+      them as misaki's EspeakG2P does (`speakable.kokoro_phonemes`) and gives them to Kokoro as
+      `GenerationConfig.tokens`, said by a voice of that language (Sofía, Mateo; Camille; Giulia,
+      Marco; Beatriz, Rafael; Rohan, Arjun). Round trip through the confined speaker, heard by
+      Whisper small: characters wrong Spanish 2.0%, French 0%, Italian 0.7%, Portuguese 2.3%
+      (numbers said in each language); Hindi 17.5% with its best voice (Whisper small's Hindi is
+      itself weak; upstream grades the Hindi voices C; hf_alpha, 79%, and hf_beta, 29%, are left
+      out). `tests/voice/test_voice_espeak.py`.
+      Left: Japanese. Kokoro's Japanese voices were trained on misaki's own Japanese G2P
+      (pyopenjtalk with its dictionary, cutlet), not eSpeak NG, which reads Japanese poorly; it
+      needs pyopenjtalk's wheels and dictionary pinned and misaki's ja mapping, checked the same way.
+- [x] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
       English number words, sentence splitting after a capital), so other scripts come out
       silent.
       Done in part (2026-12-05): a sentence in any script is kept (never dropped for having no
       Latin letters); sentences also end at 。！？ and before any capital or Han character; a
       Chinese sentence keeps its numbers for the engine's Chinese rule FSTs, and is never joined
-      to an English one (`speakable.language_of`). Left: the other languages wait for their
-      phonemizer (Text-to-speech in more languages, above).
+      to an English one (`speakable.language_of`).
+      Done (2026-12-05): each sentence's language (`speakable.language_of`: Han is Chinese,
+      Devanagari Hindi, Latin letters the person's language when its small words are not more
+      English, or English when the English lexicon knows every word); a sentence in Spanish,
+      French, Italian, Portuguese or Hindi keeps its numbers and words for eSpeak NG (no English
+      number words or lexicon pieces); sentences end at a danda (।) and before ¿ ¡; what a reply's
+      code, links and files are called is said in its language; a link no longer swallows the
+      full stop after it. Settings' Listen says each voice's sample in its own language.
 - [ ] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
       (`call_actions.py`, `call.py`).
       Not done in the 2026-12-05 batch: the commands are a grammar (limits in dollars, moving steps), and a

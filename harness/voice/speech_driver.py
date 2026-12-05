@@ -11,10 +11,17 @@
 # tokens, lexicon, threads} | null, "vad": {model} | null}; it lowers its own limits, loads what
 # was named and answers {"op": "loaded", "rate", "speakers"} (or {"op": "failed", "error"}, then
 # exits). Then:
-#   {"op": "say", "id", "text", "sid", "speed"}  -> one {"op": "audio", "id", "n", "shown",
-#       "rate", "pcm": base64 16-bit mono} per sentence, as each is made, then {"op": "said",
-#       "id", "cancelled"}; {"op": "cancel", "id"} (read while it speaks) stops it after the
-#       sentence being made.
+#   {"op": "say", "id", "text", "sid", "speed", "lang"}  -> one {"op": "audio", "id", "n",
+#       "shown", "rate", "pcm": base64 16-bit mono} per sentence, as each is made, then
+#       {"op": "said", "id", "cancelled"}; {"op": "cancel", "id"} (read while it speaks) stops it
+#       after the sentence being made. lang is the person's language, which a sentence in Latin
+#       letters may be in (speakable.language_of). A sentence in a language read through eSpeak
+#       NG (tts.espeak: {language: eSpeak NG voice}) is asked of the caller as {"op":
+#       "phonemize", "id", "n", "lang": the eSpeak NG voice, "text"}; the caller answers
+#       {"op": "phonemes", "id", "n", "ps"} (eSpeak NG's IPA; "" when it has none) and the
+#       sentence is said from those phonemes (or left out when there are none). This driver
+#       never loads eSpeak NG (GPL): the caller asks its own program for them
+#       (harness.voice.espeak_phonemizer).
 #   {"op": "hear", "pcm": base64 16-bit mono at 16 kHz} -> {"op": "heard", "speech": bool (a
 #       voice now), "segments": [base64 16-bit, each a whole utterance that ended]}
 #   {"op": "reset"} -> {"op": "reset"} (what was heard so far is forgotten)
@@ -94,6 +101,22 @@ class Speaker:
             self.known = {line.split(" ", 1)[0] for line in fh if line.strip()}
         # The speaker of each other language the lexicons cover ({"zh": 47}).
         self.by_lang = {str(k): int(v) for k, v in (cfg.get("voices_by_lang") or {}).items()}
+        # The languages read through eSpeak NG, each with its eSpeak NG voice ({"es": "es"}).
+        self.espeak = {str(k): str(v) for k, v in (cfg.get("espeak") or {}).items()}
+        # The caller's answers to "phonemize", put here by the request reader.
+        self.phonemes: queue.Queue = queue.Queue()
+
+    # Returns: eSpeak NG's phonemes for a sentence, as the caller answers (None when it does not
+    #   answer in time or has none).
+    def _phonemes(self, rid: str, n: int, lang: str, said: str):
+        _answer({"op": "phonemize", "id": rid, "n": n, "lang": lang, "text": said})
+        while True:
+            try:
+                got = self.phonemes.get(timeout=30)
+            except queue.Empty:
+                return None
+            if got.get("id") == rid and got.get("n") == n:
+                return str(got.get("ps") or "") or None
 
     def say(self, req: dict, cancelled) -> None:
         # Beside this script (-I leaves its folder off the path).
@@ -106,14 +129,28 @@ class Speaker:
         g.sid = sid
         g.speed = max(0.6, min(1.6, float(req.get("speed") or 1.0)))
         stopped = False
-        for n, (shown, said) in enumerate(speakable.prepare(str(req.get("text") or ""),
-                                                            self.known)):
+        hint = str(req.get("lang") or "")
+        for n, (shown, said, lang) in enumerate(speakable.prepare_in(
+                str(req.get("text") or ""), self.known, hint)):
             if rid in cancelled:
                 stopped = True
                 break
-            # (A sentence in Chinese is said by a Mandarin voice, with Mandarin's sounds.)
-            g.sid = self.by_lang.get(speakable.language_of(said), sid)
-            audio = self.tts.generate(said, g)
+            # (A sentence in another language is said by a voice of that language, with its
+            # sounds: Chinese read by the engine's own lexicon, the languages of self.espeak
+            # from eSpeak NG's phonemes in Kokoro's symbols.)
+            g.sid = self.by_lang.get(lang, sid)
+            if lang in self.espeak:
+                ps = self._phonemes(rid, n, self.espeak[lang], said)
+                if rid in cancelled:
+                    stopped = True
+                    break
+                if not ps:
+                    continue
+                g.tokens = [list(speakable.kokoro_phonemes(ps))]
+                audio = self.tts.generate("", g)
+                g.tokens = []
+            else:
+                audio = self.tts.generate(said, g)
             if rid in cancelled:
                 stopped = True
                 break
@@ -191,6 +228,9 @@ def main() -> int:
                 continue
             if isinstance(r, dict) and r.get("op") == "cancel":
                 cancelled.add(str(r.get("id") or ""))
+                continue
+            if isinstance(r, dict) and r.get("op") == "phonemes" and speaker is not None:
+                speaker.phonemes.put(r)
                 continue
             todo.put(r)
         todo.put({"op": "quit"})

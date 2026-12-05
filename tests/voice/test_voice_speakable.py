@@ -76,8 +76,9 @@ def test_the_speaker_loads_chinese_beside_english(monkeypatch, tmp_path):
     from harness.voice import speech
 
     decl = speech.declared()
-    assert {v.lang for v in speech.voices()} == {"en", "zh"}
-    assert speech._voices_by_lang() == {"zh": 47}
+    assert {v.lang for v in speech.voices()} == {"en", "zh", "es", "fr", "hi", "it", "pt"}
+    assert speech._voices_by_lang() == {"zh": 47, "es": 28, "fr": 30, "hi": 34, "it": 35,
+                                        "pt": 42}
     home = tmp_path / "home"
     parts = speech._more_parts(home, decl)
     assert [p.name for p in parts["lexicons"]] == ["lexicon-zh.txt"]
@@ -97,5 +98,7 @@ def test_the_speaker_loads_chinese_beside_english(monkeypatch, tmp_path):
     tts = seen["tts"]
     assert tts["lexicon"].split(",") == [str(inst.lexicon), *map(str, inst.lexicons)]
     assert tts["rule_fsts"].split(",") == [str(p) for p in inst.rule_fsts]
-    assert tts["voices_by_lang"] == {"zh": 47}
+    assert tts["voices_by_lang"] == speech._voices_by_lang()
+    # (eSpeak NG is not installed here, so no language is said from its phonemes.)
+    assert tts["espeak"] == {} and inst.phonemizer is None
     assert set(inst.files()) >= {*inst.lexicons, *inst.rule_fsts}

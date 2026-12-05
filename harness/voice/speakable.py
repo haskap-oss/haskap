@@ -14,6 +14,12 @@
 # Chinese lexicon, and its rule FSTs say its numbers, dates and phone numbers as Chinese words;
 # sentences end at Chinese full stops (。！？) too. A sentence in any other script is kept for
 # the engine as well (never dropped as having no Latin letters).
+# A sentence in Spanish, French, Italian, Brazilian Portuguese or Hindi (language_of: Hindi by
+# its Devanagari, the others by their small words when the person's language is that one) is
+# kept as written too, its numbers left to eSpeak NG to say in that language: the separate
+# eSpeak NG program (harness.voice.espeak_phonemizer) gives its phonemes, and kokoro_phonemes
+# writes them in Kokoro's own symbols, as Kokoro's pipeline does (hexgrad/misaki's EspeakG2P,
+# Apache-2.0). What a reply's code, links and files are called is said in its language.
 
 from __future__ import annotations
 
@@ -28,7 +34,8 @@ _TENS = ["_", "_", "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "ei
 _BIG = ((1_000_000_000, "billion"), (1_000_000, "million"), (1000, "thousand"))
 _CODE_BLOCK = re.compile(r"```.*?(?:```|$)", re.DOTALL)
 _LINK = re.compile(r"\[([^\]\n]{1,200})\]\([^)\s]{1,500}\)")
-_URL = re.compile(r"\bhttps?://\S+|\bwww\.\S+", re.IGNORECASE)
+# (An address ends before the punctuation that ends its sentence.)
+_URL = re.compile(r"(?:\bhttps?://|\bwww\.)\S+?(?=[.,;:!?)]*(?:\s|$))", re.IGNORECASE)
 _PATH = re.compile(r"(?<!\w)(?:~?/|\./)[\w./-]{2,}|\b[\w.-]+/[\w./-]*\w|\b[\w-]+\.(?:py|js|ts|md|"
                    r"json|ya?ml|toml|txt|html|css|sh|csv|png|jpe?g|svg|pdf|lock|cfg|ini)\b")
 # Words said otherwise than the lexicon's pieces would say them (Haskap's own and common ones
@@ -41,9 +48,76 @@ _WORD = re.compile(r"[A-Za-z][A-Za-z'’]*(?:-[A-Za-z][A-Za-z'’]*)*")
 _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
 
-# Returns: The language a sentence is said in: "zh" when it holds Han characters, else "en".
-def language_of(sentence: str) -> str:
-    return "zh" if _HAN.search(sentence or "") else "en"
+# Devanagari (Hindi).
+_DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+# The languages said through eSpeak NG, by the code harness.runtime.language gives them, each
+# with the eSpeak NG voice Kokoro's pipeline asks for (misaki: Portuguese is Brazil's).
+ESPEAK = {"es": "es", "fr": "fr-fr", "hi": "hi", "it": "it", "pt": "pt-br"}
+# Small words that say which language a sentence in Latin letters is in (none in two lists).
+_SMALL = {
+    "en": {"the", "is", "are", "and", "of", "to", "it", "that", "this", "for", "with", "you",
+           "was", "have", "has", "be", "on", "we", "will", "can", "your", "what", "which",
+           "would", "there", "they", "from", "or", "at", "an", "my", "i", "do", "does", "did",
+           "not", "if", "all", "but", "should", "now", "here", "just", "like", "so"},
+    "es": {"el", "la", "los", "las", "y", "es", "un", "una", "por", "para", "con", "del",
+           "al", "lo", "como", "más", "pero", "sus", "su", "está", "son", "que", "en", "de",
+           "se", "no", "ya", "muy", "también", "hay", "este", "esta", "eso", "quieres", "puedo"},
+    "fr": {"le", "la", "les", "des", "du", "et", "est", "un", "une", "que", "qui", "dans",
+           "pour", "pas", "sur", "avec", "vous", "nous", "ce", "il", "elle", "sont", "je", "au",
+           "aux", "mais", "ou", "cette", "votre", "être", "fait", "de", "en", "ne"},
+    "it": {"il", "lo", "la", "gli", "le", "di", "che", "e", "è", "un", "una", "per", "non",
+           "con", "sono", "del", "della", "nel", "si", "ho", "ha", "ma", "questo", "anche",
+           "come", "più", "alla", "dei", "delle", "vuoi", "posso", "in"},
+    "pt": {"o", "a", "os", "as", "do", "da", "dos", "das", "que", "e", "é", "um", "uma",
+           "para", "com", "não", "em", "no", "na", "se", "por", "mais", "você", "são", "isso",
+           "este", "esta", "mas", "ao", "foi", "tem", "de", "quer", "posso"},
+}
+_LETTERS = re.compile(r"[^\W\d_]+")
+# What a reply's code, links and files are called when said, in each language said.
+_WORDS = {
+    "en": ("(the code is in the chat)", "a link in the chat", "a file"),
+    "es": ("(el código está en el chat)", "un enlace en el chat", "un archivo"),
+    "fr": ("(le code est dans le chat)", "un lien dans le chat", "un fichier"),
+    "it": ("(il codice è nella chat)", "un link nella chat", "un file"),
+    "pt": ("(o código está no chat)", "um link no chat", "um arquivo"),
+    "hi": ("(कोड चैट में है)", "चैट में एक लिंक", "एक फ़ाइल"),
+    "zh": ("（代码在聊天中）", "聊天中的一个链接", "一个文件"),
+}
+
+
+# Returns: The language a sentence is said in: "zh" when it holds Han characters, "hi" when it
+#   holds Devanagari, the person's language (hint, one of ESPEAK) when it is in Latin letters
+#   and its small words are not more English than that language's, else "en". A sentence with
+#   no such small words at all is English when the English lexicon (known) has every word.
+def language_of(sentence: str, hint: str = "", known=None) -> str:
+    sentence = sentence or ""
+    if _HAN.search(sentence):
+        return "zh"
+    if _DEVANAGARI.search(sentence):
+        return "hi"
+    if hint in _SMALL and hint != "en":
+        words = [w.lower() for w in _LETTERS.findall(sentence)]
+        mine = sum(w in _SMALL[hint] for w in words)
+        english = sum(w in _SMALL["en"] for w in words)
+        if not mine and not english and known is not None and words \
+                and all(w in known for w in words):
+            return "en"
+        if mine >= english or (mine and english <= 1 and len(words) > 6):
+            return hint
+    return "en"
+
+
+# Returns: eSpeak NG's phonemes (IPA, multi-letter phonemes tied with "^") in the symbols
+#   Kokoro reads: misaki's EspeakG2P map (a^ɪ -> I, t^ʃ -> ʧ, ...), the remaining ties and
+#   hyphens left out, a Devanagari full stop (danda) as ".".
+def kokoro_phonemes(ps: str) -> str:
+    for old, new in _E2M:
+        ps = ps.replace(old, new)
+    return ps.replace("^", "").replace("-", "").replace("।", ".").replace("॥", ".")
+
+
+_E2M = sorted({"a^ɪ": "I", "a^ʊ": "W", "d^z": "ʣ", "d^ʒ": "ʤ", "e^ɪ": "A", "o^ʊ": "O",
+               "ə^ʊ": "Q", "s^s": "S", "t^s": "ʦ", "t^ʃ": "ʧ", "ɔ^ɪ": "Y"}.items())
 
 
 # Returns: n (0 to 999,999,999,999) in words ("forty-two"; "one thousand two hundred").
@@ -111,10 +185,11 @@ def say_numbers(text: str) -> str:
 # Returns: text written for the chat (Markdown) as plain words to say: code blocks, links and
 #   addresses named rather than read (a file's path is named in what is said, prepare), Markdown's marks, list bullets and table rules
 #   left out, one space between words.
-def plain(text: str) -> str:
-    text = _CODE_BLOCK.sub(" (the code is in the chat) ", str(text or ""))
+def plain(text: str, lang: str = "en") -> str:
+    code, link, _file = _WORDS.get(lang, _WORDS["en"])
+    text = _CODE_BLOCK.sub(f" {code} ", str(text or ""))
     text = _LINK.sub(r"\1", text)
-    text = _URL.sub("a link in the chat", text)
+    text = _URL.sub(link, text)
     text = re.sub(r"`([^`\n]{1,80})`", r"\1", text)
     text = re.sub(r"`[^`]*`", " ", text)
     lines = []
@@ -125,7 +200,7 @@ def plain(text: str) -> str:
         line = re.sub(r"^#{1,6}\s+", "", line)
         line = re.sub(r"^(?:[-*+•]|\d{1,3}[.)])\s+", "", line)
         line = line.replace("|", ", ")
-        if line and not re.search(r"[.!?:;,。！？；：，、]$", line):
+        if line and not re.search(r"[.!?:;,。！？；：，、।॥]$", line):
             line += "."
         lines.append(line)
     text = " ".join(lines)
@@ -141,8 +216,9 @@ def plain(text: str) -> str:
 # Returns: text split into sentences to say one at a time: at . ! ? (not inside a number or
 #   after a one-letter initial), a short one joined to the next, a long one cut at a comma,
 #   semicolon or space before MAX_SENTENCE.
-def sentences(text: str) -> list[str]:
-    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+(?=[\"'(0-9]|[^\W\d_a-z])|(?<=[。！？])", text)
+def sentences(text: str, hint: str = "") -> list[str]:
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+(?=[\"'(0-9¿¡]|[^\W\d_a-z])|(?<=[。！？])|"
+                                         r"(?<=[।॥])\s*", text)
              if p.strip()]
     out: list[str] = []
     for p in parts:
@@ -160,7 +236,7 @@ def sentences(text: str) -> list[str]:
     for s in out:
         # (Never two languages in one: each is said by a voice of its own language.)
         if merged and len(merged[-1]) < MIN_SENTENCE and len(merged[-1]) + len(s) < MAX_SENTENCE \
-                and language_of(merged[-1]) == language_of(s):
+                and language_of(merged[-1], hint) == language_of(s, hint):
             merged[-1] = merged[-1] + " " + s
         else:
             merged.append(s)
@@ -223,19 +299,40 @@ def known_form(word: str, known) -> str:
     return "-".join(c for c in low if c.isalpha())
 
 
+# Returns: The language a whole reply is in, for what its code, links and files are called:
+#   the person's language (hint) when the reply is in it (language_of), else English.
+def reply_language(text: str, hint: str = "") -> str:
+    if hint in ("zh", "hi"):
+        return hint if language_of(text, hint) == hint else "en"
+    return language_of(text, hint) if hint in _WORDS else "en"
+
+
 # Returns: [(shown, said)] for text: each sentence as the captions show it and as it is said
 #   (numbers as words, every word one the lexicon knows; known=None keeps the words as they
-#   are).
-def prepare(text: str, known=None) -> list[tuple[str, str]]:
+#   are). hint is the person's language (harness.runtime.language), which a sentence in Latin
+#   letters may be in (language_of).
+def prepare(text: str, known=None, hint: str = "") -> list[tuple[str, str]]:
+    return [(shown, said) for shown, said, _lang in prepare_in(text, known, hint)]
+
+
+# Returns: [(shown, said, language)] as prepare, each with the language it is said in: an
+#   English sentence's numbers become words and its words the lexicon's; a sentence in another
+#   language is kept as it is written (its numbers are said by eSpeak NG, or by the engine's
+#   Chinese rule FSTs).
+def prepare_in(text: str, known=None, hint: str = "") -> list[tuple[str, str, str]]:
     out = []
-    for shown in sentences(plain(text)):
-        said = _PATH.sub("a file", shown)
-        # (A Chinese sentence's numbers are the engine's rule FSTs' to say, in Chinese.)
-        if language_of(said) == "en":
+    reply = reply_language(text, hint)
+    for shown in sentences(plain(text, reply), hint):
+        lang = language_of(shown, hint, known)
+        said = _PATH.sub(_WORDS.get(lang, _WORDS["en"])[2], shown)
+        if lang == "en":
             said = say_numbers(said)
-        if known is not None:
+            if known is not None:
+                said = _WORD.sub(lambda m: known_form(m.group(0), known), said)
+        elif lang == "zh" and known is not None:
+            # (The English words in a Chinese sentence, as the English lexicon knows them.)
             said = _WORD.sub(lambda m: known_form(m.group(0), known), said)
         said = re.sub(r"\s+", " ", said).strip()
         if re.search(r"[^\W\d_]", said):
-            out.append((shown, said))
+            out.append((shown, said, lang))
     return out

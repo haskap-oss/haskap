@@ -29,12 +29,14 @@ import contextlib
 import hashlib
 import io
 import json
+import platform
 import shutil
 import sys
 import tempfile
 import threading
 import time
 import wave
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,6 +55,22 @@ PARTS = ("model", "voices", "tokens", "lexicon")
 # said as Chinese words).
 LEXICONS = ("lexicon_zh",)
 RULES = ("rules_phone_zh", "rules_date_zh", "rules_number_zh")
+# eSpeak NG, for the languages Kokoro reads from its phonemes (voice.speech.phonemizer): its
+# folder in the speech folder, and the wheel's file and the GPL text fetched into it.
+PHONEMIZER = "phonemizer"
+COPYING = "COPYING"
+# The sentence the installed eSpeak NG must give phonemes for.
+PHONEMIZER_CHECK = ("es", "Hola, esto es Haskap en una llamada.")
+# What Settings' Listen says in each language a voice speaks ({name}: the voice's name).
+SAMPLES = {
+    "en": "Hello, I'm {name}. This is how I sound on a call.",
+    "zh": "你好，我是{name}。这是我在通话中的声音。",
+    "es": "Hola, soy {name}. Así sueno en una llamada.",
+    "fr": "Bonjour, je suis {name}. Voici ma voix pendant un appel.",
+    "hi": "नमस्ते, मैं {name} हूँ। कॉल पर मेरी आवाज़ ऐसी लगती है।",
+    "it": "Ciao, sono {name}. Questa è la mia voce durante una chiamata.",
+    "pt": "Olá, eu sou {name}. É assim que eu soo numa chamada.",
+}
 CHECK_SENTENCE = "Hello, this is Haskap on a call."
 # The sample rate the listener reads and voice input transcribes.
 RATE = 16000
@@ -185,7 +203,33 @@ def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
         out.append((SMART_TURN, Path(str(f["path"])).name,
                     runtime.file_url(st, str(f["path"])), int(f["size"]),
                     str(f["sha256"]).lower()))
+    wheel, copying = phonemizer_files(decl)
+    if wheel:
+        for f in (wheel, copying):
+            out.append((PHONEMIZER, _url_name(f["url"]), str(f["url"]), int(f["size"]),
+                        str(f["sha256"]).lower()))
     return out
+
+
+# Returns: The last part of a URL's path (a wheel's file name).
+def _url_name(url) -> str:
+    return str(url).rstrip("/").rsplit("/", 1)[-1] or "file"
+
+
+# Returns: (wheel, copying): the pins of eSpeak NG's wheel for this computer and of its GPL text,
+#   when voice.speech.phonemizer pins both completely and a wheel is built for this computer;
+#   else ({}, {}) (its languages are then said with the English voices).
+def phonemizer_files(decl: dict | None = None) -> tuple[dict, dict]:
+    pin = (declared() if decl is None else decl).get(PHONEMIZER) or {}
+    here = f"{sys.platform}-{platform.machine().lower()}"
+    wheel = (pin.get("wheels") or {}).get(here) or {}
+    copying = pin.get("copying") or {}
+
+    def whole(f):
+        return isinstance(f, dict) and f.get("url") and f.get("size") and f.get("sha256")
+    if not (whole(wheel) and whole(copying) and pin.get("keep")):
+        return {}, {}
+    return wheel, copying
 
 
 # Returns: The sha256 of the pins (voice.speech and LAYOUT).
@@ -215,6 +259,9 @@ class Installed:
     # The other languages' lexicons and rule FSTs that are pinned (LEXICONS, RULES).
     lexicons: tuple[Path, ...] = ()
     rule_fsts: tuple[Path, ...] = ()
+    # eSpeak NG's folder (libespeak-ng and espeak-ng-data) when it is installed and passed its
+    # check, else None: read only by its own program (harness.voice.espeak_phonemizer).
+    phonemizer: Path | None = None
 
     def files(self) -> list[Path]:
         return [self.model, self.voices, self.tokens, self.lexicon, self.vad,
@@ -240,7 +287,10 @@ def _more_parts(home: Path, decl: dict) -> dict:
     def where(parts):
         return tuple(home / MODEL / Path(str(files[p]["path"])).name for p in parts
                      if _complete(decl, p))
-    return {"lexicons": where(LEXICONS), "rule_fsts": where(RULES)}
+    lib = home / PHONEMIZER / "espeak"
+    return {"lexicons": where(LEXICONS), "rule_fsts": where(RULES),
+            "phonemizer": lib if phonemizer_files(decl)[0] and (lib / "espeak-ng-data").is_dir()
+            else None}
 
 
 # Returns: {language: Kokoro speaker number} of the first pinned voice of each language but
@@ -251,6 +301,17 @@ def _voices_by_lang() -> dict:
         if v.lang != "en":
             out.setdefault(v.lang, v.speaker)
     return out
+
+
+# Returns: {language: eSpeak NG voice} for each language read through eSpeak NG that a pinned
+#   voice speaks, when eSpeak NG is installed (inst.phonemizer); {} otherwise.
+def _espeak_languages(inst: Installed) -> dict:
+    from harness.voice import speakable
+
+    if inst.phonemizer is None:
+        return {}
+    have = {v.lang for v in voices()}
+    return {lang: ev for lang, ev in speakable.ESPEAK.items() if lang in have}
 
 
 # Returns: The installed speech of the pins, or None (files only; nothing runs).
@@ -361,6 +422,10 @@ def install(progress=None) -> str:
         st = smart_turn(decl)
         if st:
             info["smart_turn"] = {k: st.get(k) for k in ("name", "licence", "source", "revision")}
+        if phonemizer_files(decl)[0]:
+            info["phonemizer"] = {k: (decl.get(PHONEMIZER) or {}).get(k)
+                                  for k in ("name", "licence", "source")}
+            info["phonemizer"].update(_unpack_phonemizer(home, decl))
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
         inst = _installed_at(home, decl)
         heard = self_check(rt, inst)
@@ -369,11 +434,53 @@ def install(progress=None) -> str:
         # failure never blocks the install: the call falls back to pure-VAD end-of-turn.
         if st:
             info["smart_turn"] = {**info["smart_turn"], **smart_turn_check(rt, inst)}
+        # eSpeak NG is checked too; when it gives no phonemes it is taken out (its languages
+        # are then said with the English voices), never failing the install.
+        if inst.phonemizer is not None:
+            got = phonemizer_check(rt, inst)
+            info["phonemizer"] = {**info.get("phonemizer", {}), **got}
+            if not got.get("available"):
+                shutil.rmtree(home / PHONEMIZER / "espeak", ignore_errors=True)
         (home / runtime.INFO).write_text(json.dumps(info, indent=1) + "\n")
         (home / toolchains.MARKER).write_text(digest(decl) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
     return f"The voices are installed at {dest}"
+
+
+# Unpacks eSpeak NG's wheel (fetched into home/phonemizer/) into home/phonemizer/espeak/: only
+#   its regular files under the pinned folder (keep: libespeak-ng and espeak-ng-data), then
+#   removes the wheel; the GPL text stays beside it (home/phonemizer/COPYING).
+# Returns: {"files": how many were unpacked}.
+# Errors: InstallError when the wheel holds no libespeak-ng or a member's path leaves the folder.
+def _unpack_phonemizer(home: Path, decl: dict) -> dict:
+    from harness.runtime.toolchain_install import InstallError
+
+    wheel, _copying = phonemizer_files(decl)
+    keep = str((decl.get(PHONEMIZER) or {}).get("keep") or "").strip("/") + "/"
+    src = home / PHONEMIZER / _url_name(wheel["url"])
+    dest = home / PHONEMIZER / "espeak"
+    n, lib = 0, False
+    with zipfile.ZipFile(src) as z:
+        for m in z.infolist():
+            if m.is_dir() or not m.filename.startswith(keep) or m.filename.endswith(".py"):
+                continue
+            rel = Path(m.filename[len(keep):])
+            if rel.is_absolute() or ".." in rel.parts or not rel.parts:
+                raise InstallError(f"refused: eSpeak NG's wheel holds {m.filename!r}")
+            # (A symbolic link stored in the wheel would be a regular file's mode; none is kept.)
+            if (m.external_attr >> 16) & 0o170000 == 0o120000:
+                continue
+            out = dest / rel
+            out.parent.mkdir(parents=True, exist_ok=True)
+            with z.open(m) as fh, open(out, "wb") as to:
+                shutil.copyfileobj(fh, to)
+            n += 1
+            lib = lib or rel.name.startswith("libespeak-ng")
+    src.unlink()
+    if not lib or not (dest / "espeak-ng-data").is_dir():
+        raise InstallError("refused: eSpeak NG's wheel holds no libespeak-ng and espeak-ng-data")
+    return {"files": n}
 
 
 def _installed_at(home: Path, decl: dict) -> Installed:
@@ -431,6 +538,25 @@ def smart_turn_check(rt: runtime.Runtime, inst: Installed) -> dict:
     except Exception as exc:  # noqa: BLE001 - Smart Turn is optional; its failure never blocks
         return {"available": False, "why": str(exc)[:200]}
     return {"available": True, "heard": round(prob, 3)}
+
+
+# Asks the installed eSpeak NG, in its own confined program, for PHONEMIZER_CHECK's phonemes.
+#   Returns {"available": True, "heard": phonemes} when it gave some, {"available": False,
+#   "why"} otherwise. It never raises.
+def phonemizer_check(rt: runtime.Runtime, inst: Installed) -> dict:
+    from harness.voice import speakable
+
+    try:
+        ph = Phonemizer(inst)
+        try:
+            ps = ph.phonemes(speakable.ESPEAK[PHONEMIZER_CHECK[0]], PHONEMIZER_CHECK[1])
+        finally:
+            ph.close()
+    except Exception as exc:  # noqa: BLE001 - eSpeak NG is optional; its failure never blocks
+        return {"available": False, "why": str(exc)[:200]}
+    if not ps.strip():
+        return {"available": False, "why": "it gave no phonemes"}
+    return {"available": True, "heard": ps[:200]}
 
 
 # Starts installing the speech in the background. Returns: its state.
@@ -635,21 +761,47 @@ class Speaker:
                                   "lexicon": ",".join(str(x) for x in (inst.lexicon,
                                                                        *inst.lexicons)),
                                   "rule_fsts": ",".join(str(x) for x in inst.rule_fsts),
-                                  # A sentence in Chinese: said by a Mandarin voice.
+                                  # A sentence in another language: said by a voice of it.
                                   "voices_by_lang": _voices_by_lang(),
+                                  # The languages said from eSpeak NG's phonemes, which this
+                                  # Speaker asks eSpeak NG's own program for (Phonemizer).
+                                  "espeak": _espeak_languages(inst),
                                   "threads": 2},
                              memory_mb=int(declared().get("memory_mb") or 3072))
         self.worker.start()
+        self.inst = inst
+        # eSpeak NG's program, started at the first sentence that needs it.
+        self.phonemizer: Phonemizer | None = None
+        self.phonemizer_failed = False
+
+    # Returns: eSpeak NG's phonemes for text in its voice lang, "" when it cannot give them.
+    def _phonemes(self, lang: str, text: str) -> str:
+        if self.phonemizer is None and not self.phonemizer_failed:
+            try:
+                self.phonemizer = Phonemizer(self.inst)
+            except Exception:  # noqa: BLE001 - the sentence is then left out
+                self.phonemizer_failed = True
+        if self.phonemizer is None:
+            return ""
+        try:
+            return self.phonemizer.phonemes(lang, text)
+        except Exception:  # noqa: BLE001 - this sentence is then left out
+            return ""
 
     # Yields: (shown sentence, rate, 16-bit PCM) for each sentence of text, as each is made;
     #   stops (and tells the driver) once cancel is set.
-    def say(self, text: str, v: Voice, cancel: threading.Event, speed: float = 1.0):
+    #   lang is the language its sentences in Latin letters may be in (speakable.language_of):
+    #   the person's (Settings, Language) when None.
+    def say(self, text: str, v: Voice, cancel: threading.Event, speed: float = 1.0,
+            lang: str | None = None):
         from harness.voice.worker import WorkerError
 
+        if lang is None:
+            lang = _person_language()
         rid = f"s{time.monotonic_ns()}"
         with self.mu:
             self.worker.send({"op": "say", "id": rid, "text": text, "sid": v.speaker,
-                              "speed": speed})
+                              "speed": speed, "lang": lang})
             told = False
             while True:
                 if cancel.is_set() and not told:
@@ -664,11 +816,67 @@ class Speaker:
                     continue
                 if got.get("op") == "said":
                     return
+                if got.get("op") == "phonemize":
+                    self.worker.send({"op": "phonemes", "id": rid, "n": got.get("n"),
+                                      "ps": "" if cancel.is_set() else self._phonemes(
+                                          str(got.get("lang") or ""),
+                                          str(got.get("text") or ""))})
+                    continue
                 if got.get("op") == "error":
                     raise WorkerError(f"the voice could not speak: {got.get('error')}")
                 if got.get("op") == "audio" and not cancel.is_set():
                     yield (str(got.get("shown") or ""), int(got.get("rate") or 24000),
                            base64.b64decode(str(got.get("pcm") or "")))
+
+    def close(self) -> None:
+        self.worker.close()
+        if self.phonemizer is not None:
+            with contextlib.suppress(Exception):
+                self.phonemizer.close()
+
+
+# Returns: The person's language (harness.runtime.language.current), "" when it cannot be read.
+def _person_language() -> str:
+    try:
+        from harness.runtime import language
+
+        return language.current()
+    except Exception:  # noqa: BLE001 - English is said as before
+        return ""
+
+
+# eSpeak NG (GPL-3.0-or-later) in its own confined program, harness.voice.espeak_phonemizer:
+#   the phonemes of a sentence in a language Kokoro reads through eSpeak NG. Nothing of Haskap's
+#   loads libespeak-ng; this only sends it lines and reads its answers.
+class Phonemizer:
+    def __init__(self, inst: Installed):
+        from harness.voice.worker import Worker, WorkerError
+
+        if inst.phonemizer is None:
+            raise WorkerError("eSpeak NG is not installed")
+        self.mu = threading.Lock()
+        self.worker = Worker("espeak", engine=inst.phonemizer, shown=[inst.phonemizer],
+                             memory_mb=512, driver="espeak_phonemizer.py", aux=(),
+                             mark="HASKAP_ESPEAK ")
+        self.worker.start()
+
+    # Returns: eSpeak NG's phonemes (IPA, tied with "^", punctuation kept) for text in its voice
+    #   lang ("es", "fr-fr", ...). Errors: WorkerError when it stopped, did not answer or failed.
+    def phonemes(self, lang: str, text: str) -> str:
+        from harness.voice.worker import WorkerError
+
+        rid = f"p{time.monotonic_ns()}"
+        with self.mu:
+            self.worker.send({"op": "phonemes", "id": rid, "lang": lang, "text": text})
+            while True:
+                got = self.worker.get(10.0)
+                if got is None:
+                    raise WorkerError("eSpeak NG did not answer: " + self.worker.said())
+                if got.get("id") != rid:
+                    continue
+                if got.get("op") == "phonemes":
+                    return str(got.get("ps") or "")
+                raise WorkerError(str(got.get("error") or "no answer"))
 
     def close(self) -> None:
         self.worker.close()
@@ -843,8 +1051,10 @@ def sample(v: Voice, text: str = "") -> tuple[int, bytes]:
         raise WorkerError(state()["detail"])
     speaker = Speaker(rt, inst)
     try:
-        clips = list(speaker.say(text or f"Hello, I'm {v.name}. This is how I sound on a call.",
-                                 v, threading.Event()))
+        # (In the voice's own language, which it is said in.)
+        words = SAMPLES.get(v.lang, SAMPLES["en"]).format(name=v.name)
+        clips = list(speaker.say(text or words, v, threading.Event(),
+                                 lang=v.lang if not text else None))
     finally:
         speaker.close()
     rate = clips[0][1] if clips else 24000

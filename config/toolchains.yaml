@@ -1083,6 +1083,46 @@ voice:
         path: number-zh.fst
         size: 64482
         sha256: 743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd
+    # Spanish, French, Hindi, Italian and Brazilian Portuguese, which Kokoro reads from eSpeak
+    # NG's phonemes as its own pipeline does (hexgrad/misaki's EspeakG2P; sherpa-onnx 2.0 no
+    # longer carries eSpeak NG): eSpeak NG 1.52.0 (GPL-3.0-or-later, github.com/espeak-ng/
+    # espeak-ng) as the PyPI wheel espeakng-loader 0.2.4 carries it (libespeak-ng and its
+    # espeak-ng-data; built from that release by github.com/thewh1teagle/espeakng-loader), run
+    # only by its own separate program, harness/voice/espeak_phonemizer.py (GPL-3.0-or-later),
+    # confined, which answers phonemes in lines: never loaded by the Apache-2.0 speech driver.
+    # Only the wheel's espeakng_loader/ files are kept (libespeak-ng, espeak-ng-data), with the
+    # GPL text (COPYING at the release's tag). A computer with no wheel here speaks those
+    # languages' sentences with the English voices, as before. Checked 2026-12-05: each wheel
+    # against PyPI's sha256 and a download, COPYING by a download; on Linux x86-64 each
+    # language's sentences said and transcribed again by Whisper small (character error rate:
+    # Spanish 2.0%, French 0%, Italian 0.7%, Portuguese 2.3%; Hindi 17.5% with its best voice,
+    # where Whisper small's own Hindi is weak and upstream grades its Hindi voices C).
+    phonemizer:
+      name: eSpeak NG 1.52.0 (espeakng-loader 0.2.4)
+      licence: GPL-3.0-or-later
+      source: https://github.com/espeak-ng/espeak-ng/releases/tag/1.52.0
+      keep: espeakng_loader/
+      wheels:
+        linux-x86_64:
+          url: https://files.pythonhosted.org/packages/de/1e/25ec5ab07528c0fbb215a61800a38eca05c8a99445515a02d7fa5debcb32/espeakng_loader-0.2.4-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+          size: 10078484
+          sha256: 08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d
+        linux-aarch64:
+          url: https://files.pythonhosted.org/packages/d9/ad/1b768d8daffc2996e07bbcb6f534d8de3202cd75fce1f1c45eced1ce6465/espeakng_loader-0.2.4-py3-none-manylinux_2_28_aarch64.whl
+          size: 10037736
+          sha256: d1e798141b46a050cdb75fcf3c17db969bb2c40394f3f4a48910655d547508b9
+        darwin-x86_64:
+          url: https://files.pythonhosted.org/packages/f8/92/f44ed7f531143c3c6c97d56e2b0f9be8728dc05e18b96d46eb539230ed46/espeakng_loader-0.2.4-py3-none-macosx_10_12_x86_64.whl
+          size: 9938387
+          sha256: b77477ae2ddf62a748e04e49714eabb2f3a24f344166200b00539083bd669904
+        darwin-arm64:
+          url: https://files.pythonhosted.org/packages/a8/26/258c0cd43b9bc1043301c5f61767d6a6c3b679df82790c9cb43a3277b865/espeakng_loader-0.2.4-py3-none-macosx_11_0_arm64.whl
+          size: 9892565
+          sha256: d27cdca31112226e7299d8562e889d3e38a1e48055c9ee381b45d669072ee59f
+      copying:
+        url: https://raw.githubusercontent.com/espeak-ng/espeak-ng/1.52.0/COPYING
+        size: 35147
+        sha256: 8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903
     # Hearing when someone talks (barge-in): Silero VAD (MIT, github.com/snakers4/silero-vad),
     # the copy sherpa-onnx's own examples load.
     vad:
@@ -1148,6 +1188,20 @@ voice:
       - {id: jun, name: Jun, speaker: 50, kokoro: zm_yunxi, sounds: "Calm, Mandarin", lang: zh}
       - {id: lan, name: Lan, speaker: 46, kokoro: zf_xiaoni, sounds: "Soft, Mandarin", lang: zh}
       - {id: kai, name: Kai, speaker: 52, kokoro: zm_yunyang, sounds: "Steady, Mandarin", lang: zh}
+      # Voices of the languages read through eSpeak NG (the phonemizer above), the same
+      # voices.bin's (sherpa-onnx's scripts/kokoro/v1.0/generate_voices_bin.py: 28 ef_dora to 44
+      # pm_santa, 53 em_santa). The first of each language says that language's sentences.
+      - {id: sofia, name: Sofía, speaker: 28, kokoro: ef_dora, sounds: "Warm, Spanish", lang: es}
+      - {id: mateo, name: Mateo, speaker: 29, kokoro: em_alex, sounds: "Calm, Spanish", lang: es}
+      - {id: camille, name: Camille, speaker: 30, kokoro: ff_siwis, sounds: "Clear, French", lang: fr}
+      # (Hindi: the two voices Whisper small heard best, 17.5% and 20.4% characters wrong over
+      # six sentences; hf_beta 28.7%, and hf_alpha, 79%, often not heard at all, are left out.)
+      - {id: rohan, name: Rohan, speaker: 34, kokoro: hm_psi, sounds: "Clear, Hindi", lang: hi}
+      - {id: arjun, name: Arjun, speaker: 33, kokoro: hm_omega, sounds: "Steady, Hindi", lang: hi}
+      - {id: giulia, name: Giulia, speaker: 35, kokoro: if_sara, sounds: "Bright, Italian", lang: it}
+      - {id: marco, name: Marco, speaker: 36, kokoro: im_nicola, sounds: "Calm, Italian", lang: it}
+      - {id: beatriz, name: Beatriz, speaker: 42, kokoro: pf_dora, sounds: "Warm, Brazilian Portuguese", lang: pt}
+      - {id: rafael, name: Rafael, speaker: 44, kokoro: pm_santa, sounds: "Lively, Brazilian Portuguese", lang: pt}
   # The voice call's stage (harness/voice/stage.py): Haskap's ink over what is shown (Excalidraw)
   # and its slide decks (reveal.js), installed with the call's first stage into a folder of its
   # own (not part of voice input's pins). Each is the project's own published build at the
