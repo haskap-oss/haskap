@@ -48,18 +48,18 @@ function searchCardLine(r){
   // A route the provider refused search on: Check again sends one search,
   // only when chosen here.
   if (s.check_again) {
-    const b = el('button', 'ghost small', 'Check again'); b.type = 'button'; b.id = 'search-check-' + r.id; b.dataset.part = 'search-check';
+    const b = el('button', 'ghost small', T('Check again')); b.type = 'button'; b.id = 'search-check-' + r.id; b.dataset.part = 'search-check';
     const said = el('span', 'search-check-said'); said.setAttribute('role', 'status');
     b.onclick = async () => {
-      b.disabled = true; said.textContent = ' Checking with one search…';
+      b.disabled = true; said.textContent = ' ' + T('Checking with one search…');
       const out = await post('/api/search/check', {connection: r.id}).catch(e => ({ok: false, error: String(e)}));
       if (out.search && out.search.line) p.firstChild.textContent = out.search.line;
       // Refused again: the card line already gives the reason; say only when
       // it was checked. Anything else (a limit, a timeout) is new: say it.
       const at = whenText(new Date().toISOString()).split(' ').pop();
-      said.textContent = out.ok ? ' The search went through: search is available again.'
-        : out.outcome === 'refused' ? ' Checked at ' + at + ': still refused.'
-        : ' ' + sentence(out.reason || out.error || 'The search did not go through.');
+      said.textContent = out.ok ? ' ' + T('The search went through: search is available again.')
+        : out.outcome === 'refused' ? ' ' + T('Checked at {when}: still refused.', {when: at})
+        : ' ' + sentence(out.reason || out.error || T('The search did not go through.'));
       b.disabled = !!out.ok;
       if (out.ok) b.remove();
     };

@@ -251,20 +251,20 @@
     return s; };
   const call = (path, opts) => (typeof api === 'function' ? api(path, opts) : fetch(path, opts).then(r => r.json()));
   const send = body => call('/api/voice/call', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-    .catch(e => { if (e && e.message === 'locked') throw e; return {error: 'Could not reach Haskap. Check it is still running, then try again.'}; });
+    .catch(e => { if (e && e.message === 'locked') throw e; return {error: T('Could not reach Haskap. Check it is still running, then try again.')}; });
   const raw = path => (typeof apiRaw === 'function' ? apiRaw(path) : fetch(path));
   function addStyle() { if (document.getElementById('vcall-css')) return; const s = mk('style'); s.id = 'vcall-css'; s.textContent = CSS; document.head.append(s); }
   // An agent's "waiting" is its rest state (ready, hearing the call), so its tile says "Listening";
   // "next" is an agent with words ready while another member has the floor.
-  const STATES = {speaking: 'Speaking', thinking: 'Thinking…', waiting: 'Listening', next: 'Up next', listening: 'Listening', muted: 'Muted', hand: 'Hand raised'};
+  const STATES = {speaking: T('Speaking'), thinking: T('Thinking…'), waiting: T('Listening'), next: T('Up next'), listening: T('Listening'), muted: T('Muted'), hand: T('Hand raised')};
 
   // ---- what a member does, in a few words for its tile (the Timeline's words, present tense)
   // Commands known by what they are for: [pattern, while it runs, when it failed].
   const COMMANDS = [
-    [/(^|[\s/])(pytest|py\.test|jest|vitest|mocha|tox|nox|phpunit|rspec)(\s|$)|\b(npm|pnpm|yarn|bun)\s+(run\s+)?test\b|\bgo\s+test\b|\bcargo\s+(test|nextest)\b|\bmake\s+(test|check)\b|-m\s+(pytest|unittest)\b|\bnode\s+--test\b|\bdotnet\s+test\b|\bmvn\s+test\b|\bgradlew?\s+test\b/, 'Running the tests', 'The tests failed'],
-    [/\b(npm|pnpm|yarn|bun)\s+(install|i|add|ci)\b|\bpip3?\s+install\b|-m\s+pip\s+install\b|\buv\s+(sync|add|pip\s+install)\b|\bpoetry\s+install\b/, 'Installing packages', 'Installing packages failed'],
-    [/\b(npm|pnpm|yarn|bun)\s+run\s+build\b|\bcargo\s+build\b|\bgo\s+build\b|\btsc\b|^make(\s|$)/, 'Building', 'The build failed'],
-    [/(^|[\s/])(ruff|eslint|flake8|pylint|mypy|prettier|black)(\s|$)/, 'Checking the code', 'The code check failed']];
+    [/(^|[\s/])(pytest|py\.test|jest|vitest|mocha|tox|nox|phpunit|rspec)(\s|$)|\b(npm|pnpm|yarn|bun)\s+(run\s+)?test\b|\bgo\s+test\b|\bcargo\s+(test|nextest)\b|\bmake\s+(test|check)\b|-m\s+(pytest|unittest)\b|\bnode\s+--test\b|\bdotnet\s+test\b|\bmvn\s+test\b|\bgradlew?\s+test\b/, T('Running the tests'), T('The tests failed')],
+    [/\b(npm|pnpm|yarn|bun)\s+(install|i|add|ci)\b|\bpip3?\s+install\b|-m\s+pip\s+install\b|\buv\s+(sync|add|pip\s+install)\b|\bpoetry\s+install\b/, T('Installing packages'), T('Installing packages failed')],
+    [/\b(npm|pnpm|yarn|bun)\s+run\s+build\b|\bcargo\s+build\b|\bgo\s+build\b|\btsc\b|^make(\s|$)/, T('Building'), T('The build failed')],
+    [/(^|[\s/])(ruff|eslint|flake8|pylint|mypy|prettier|black)(\s|$)/, T('Checking the code'), T('The code check failed')]];
   // Returns: the command's first word, without its folder, settings before it (A=1) or a "cd dir &&".
   function firstWord(cmd) {
     let c = String(cmd || '').trim().replace(/^(cd\s+\S+\s*(&&|;)\s*)+/, '');
@@ -276,14 +276,13 @@
   function commandWords(cmd) {
     const c = String(cmd || '').trim().replace(/^(cd\s+\S+\s*(&&|;)\s*)+/, '');
     for (const [re, ing, bad] of COMMANDS) if (re.test(c)) return [ing, bad];
-    const w = firstWord(cmd) || 'a command';
-    return ['Running ' + w, w + ' failed'];
+    const w = firstWord(cmd);
+    return w ? [T('Running {command}', {command: w}), T('{command} failed', {command: w})] : [T('Running a command'), T('a command failed')];
   }
   // The kinds whose target is a workspace path: shown as its folder and file.
   const PATHS = new Set(['read', 'list', 'write', 'edit', 'delete', 'extract', 'archive', 'copy_in']);
   const shortPath = p => { const s = String(p || ''); if (/\s|:\/\//.test(s) || !s.includes('/')) return s; return s.split('/').filter(Boolean).slice(-2).join('/'); };
   const tlWords = kind => ((typeof NP_TL_WORDS !== 'undefined' && NP_TL_WORDS[kind]) || null);
-  const countWords = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
   // Returns: what step a of list (its turn's steps) does, as its member's tile says it while it
   //   runs: "Searching for “veil”", "Reading page/ambient_background.js", "Running the tests";
   //   like steps in a row as the Timeline groups them ("Reading 3 files", "Editing 2 files").
@@ -295,17 +294,21 @@
     if (a.group || a.kind === 'edit' || a.kind === 'write') for (let j = i - 1; j >= 0 && same(list[j]); j--) n++;
     if ((a.kind === 'edit' || a.kind === 'write') && (a.files || []).length > n) n = a.files.length;
     const G = typeof NP_TL_GROUPS !== 'undefined' ? NP_TL_GROUPS : {};
-    if (n > 1 && a.group && G[a.group]) { const [ing, , one, many] = G[a.group]; return ing + (a.group === 'read' ? ' ' : ' · ') + countWords(n, one, many); }
-    if (n > 1 && (a.kind === 'edit' || a.kind === 'write')) return (a.kind === 'edit' ? 'Editing ' : 'Writing ') + countWords(n, 'file');
+    if (n > 1 && a.group && G[a.group]) {
+      const [ing, , , , count] = G[a.group];
+      return a.group === 'read' ? T('{doing} {count}', {doing: ing, count: count(n)}) : T('{doing} · {count}', {doing: ing, count: count(n)});
+    }
+    if (n > 1 && (a.kind === 'edit' || a.kind === 'write')) return a.kind === 'edit' ? plural(n, T('Editing {n} file', {n}), T('Editing {n} files', {n}))
+      : plural(n, T('Writing {n} file', {n}), T('Writing {n} files', {n}));
     const w = tlWords(a.kind), target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
-    return ((w && w[0]) || ('Using ' + (a.tool || 'a tool'))) + (target ? ' ' + target : '');
+    return ((w && w[0]) || (a.tool ? T('Using {tool}', {tool: a.tool}) : T('Using a tool'))) + (target ? ' ' + target : '');
   }
   // Returns: what a failed (or refused) step a says on its member's tile.
   function failedWords(a) {
-    if (a.kind === 'run') { const [ing, bad] = commandWords(a.target); return a.state === 'refused' ? 'Refused: ' + ing : bad; }
+    if (a.kind === 'run') { const [ing, bad] = commandWords(a.target); return a.state === 'refused' ? T('Refused: {what}', {what: ing}) : bad; }
     const w = tlWords(a.kind), target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
-    const what = ((w && w[2]) || ('use ' + (a.tool || 'a tool'))) + (target ? ' ' + target : '');
-    return a.state === 'refused' ? 'Refused: ' + what : 'Could not ' + what;
+    const what = ((w && w[2]) || (a.tool ? T('use {tool}', {tool: a.tool}) : T('use a tool'))) + (target ? ' ' + target : '');
+    return a.state === 'refused' ? T('Refused: {what}', {what}) : T('Could not {what}', {what});
   }
 
   // Returns: samples (Float32, mono) as 16-bit little-endian PCM bytes in base64.
@@ -801,7 +804,7 @@
             for (const n of w.workflow.nodes || []) if (n.entry && !cards[n.entry]) cards[n.entry] = ['grp:' + n.id, 'wf:' + n.id];
             for (const [entry, ids] of Object.entries(cards)) { const b = ids.map(i => g.boxes[i]).find(Boolean); if (b) node[entry.toLowerCase()] = b; }
             steps.forEach((e, i) => { if (node[String(e).toLowerCase()]) node[String(i + 1)] = node[String(e).toLowerCase()]; });
-            return {svg: g.svg, w: g.width, h: g.height, alt: 'The plan’s workflow graph', regions: {node}};
+            return {svg: g.svg, w: g.width, h: g.height, alt: T('The plan’s workflow graph'), regions: {node}};
           } finally { window.HaskapGraph.unmount(gk); hold.remove(); }
         });
       }
@@ -812,7 +815,7 @@
         // What the slide shows of it: the plan, not what is done with it.
         card.querySelectorAll('[data-part=plan-workflow],.plan-acts,[data-part=plan-start-said],[data-part=plan-blocked],[data-part=plan-step-install],details.plan-more,[data-part=plan-alternative],[data-part=plan-runs]').forEach(n => n.remove());
         const pic = await cardPicture(card, planRegions);
-        return pic && {...pic, alt: 'The proposed plan'};
+        return pic && {...pic, alt: T('The proposed plan')};
       });
     }
     const run = (conv.runs || []).slice(-1)[0]; if (!run) return null;
@@ -824,7 +827,7 @@
         const box = mk('div'); box.style.cssText = 'display:grid;gap:12px;background:var(--bg);padding:8px;border-radius:min(12px,var(--r-cap))';
         files.forEach(f => box.append(erDiffFile(f)));
         const pic = await cardPicture(box, changeRegions);
-        return pic && {...pic, alt: 'The run’s change'};
+        return pic && {...pic, alt: T('The run’s change')};
       });
     }
     const v = await call('/api/entry-runs/' + rid).catch(() => null);
@@ -834,7 +837,7 @@
       box.append(hostPlanStarted(run));
       if (typeof erStatus === 'function') { const line = mk('div', 'er-status'); erStatus(line, v, {steps: {}, all: []}, mk('span'), () => {}); box.append(line); }
       const pic = await cardPicture(box, () => ({}));
-      return pic && {...pic, alt: 'The run'};
+      return pic && {...pic, alt: T('The run')};
     });
   }
 
@@ -862,21 +865,21 @@
   //   a dialog, paged with its arrows and keys. Returns: the dialog's close.
   function presentDeck(cid, deck) {
     addStyle();
-    const open = typeof sheet === 'function' ? sheet(deck.title || 'Slides', 'wide') : null;
+    const open = typeof sheet === 'function' ? sheet(deck.title || T('Slides'), 'wide') : null;
     const body = open ? open.body : document.body;
     const box = mk('div', 'vc-present'); box.dataset.part = 'vc-present';
-    const f = mk('iframe', 'vc-deck'); f.setAttribute('sandbox', 'allow-scripts'); f.title = deck.title || 'Slides';
+    const f = mk('iframe', 'vc-deck'); f.setAttribute('sandbox', 'allow-scripts'); f.title = deck.title || T('Slides');
     const said = mk('p', 'dim'); said.setAttribute('role', 'status');
     box.append(f, said); body.append(box);
     const listen = async e => {
       if (e.source !== f.contentWindow || !e.data) return;
       if (e.data.type === 'ready') { const t = Call.prototype.themeVars.call({});
         f.contentWindow.postMessage({type: 'deck', markdown: deck.markdown, slide: 1, vars: t.vars, dark: t.dark, embeds: await deckEmbeds(cid, deck.markdown, t)}, '*'); }
-      else if (e.data.type === 'slide') said.textContent = 'Slide ' + e.data.slide + ' of ' + e.data.total;
+      else if (e.data.type === 'slide') said.textContent = T('Slide {n} of {count}', {n: e.data.slide, count: e.data.total});
     };
     window.addEventListener('message', listen);
     f.src = '/stage-frame/deck.html';
-    if (open) { const ok = mk('button', 'primary', 'Close'); ok.type = 'button'; ok.onclick = () => { window.removeEventListener('message', listen); open.close(); }; open.foot.append(ok); }
+    if (open) { const ok = mk('button', 'primary', T('Close')); ok.type = 'button'; ok.onclick = () => { window.removeEventListener('message', listen); open.close(); }; open.foot.append(ok); }
     return () => { window.removeEventListener('message', listen); if (open) open.close(); };
   }
 
@@ -917,12 +920,12 @@
     // ---- the frame
     build() {
       const root = this.root = mk('div', 'vcall'); root.dataset.part = 'voice-call';
-      root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', 'Voice call');
+      root.setAttribute('role', 'dialog'); root.setAttribute('aria-modal', 'true'); root.setAttribute('aria-label', T('Voice call'));
       root.tabIndex = -1;
       const top = mk('div', 'vc-top'); top.dataset.part = 'vc-top';
-      this.titleEl = mk('span', 'vc-title', 'Voice call'); this.timeEl = mk('span', 'vc-time', '0:00'); this.timeEl.dataset.part = 'vc-timer';
+      this.titleEl = mk('span', 'vc-title', T('Voice call')); this.timeEl = mk('span', 'vc-time', '0:00'); this.timeEl.dataset.part = 'vc-timer';
       this.countEl = mk('span', 'vc-pill2', ''); this.countEl.dataset.part = 'vc-count';
-      this.ccPill = mk('span', 'vc-pill2', 'Captions on');
+      this.ccPill = mk('span', 'vc-pill2', T('Captions on'));
       // Where the conversation's run is, in the strip's words ("Running · step 2 of 4").
       this.runEl = mk('span', 'vc-pill2 vc-run'); this.runEl.dataset.part = 'vc-run-status'; this.runEl.hidden = true;
       const rec = mk('span', 'vc-rec'); rec.setAttribute('aria-hidden', 'true');
@@ -936,13 +939,13 @@
       const ctrl = this.ctrl = mk('div', 'vc-ctrl'); ctrl.dataset.part = 'vc-controls';
       const btn = (id, label, ic, fn) => { const b = mk('button', 'vc-cb'); b.type = 'button'; b.dataset.vc = id; b.setAttribute('aria-label', label); b.title = label;
         b.append(icon(ic), mk('span', null, label)); b.onclick = fn; return b; };
-      this.muteBtn = btn('mute', 'Mute', ICONS.mic, () => this.mute(!this.muted)); this.muteBtn.setAttribute('aria-pressed', 'false');
-      this.ccBtn = btn('captions', 'Captions', ICONS.cc, () => { this.captions = !this.captions; this.draw(); }); this.ccBtn.setAttribute('aria-pressed', 'true');
-      this.shareBtn = btn('shared', 'Shared', ICONS.share, () => this.toggleShare()); this.shareBtn.setAttribute('aria-pressed', 'false');
-      this.peopleBtn = btn('people', 'People', ICONS.people, () => this.openPanel(this.panel === 'people' ? null : 'people')); this.peopleBtn.setAttribute('aria-pressed', 'false');
-      this.chatBtn = btn('chat', 'Chat', ICONS.chat, () => this.openPanel(this.panel === 'chat' ? null : 'chat')); this.chatBtn.setAttribute('aria-pressed', 'false');
-      const inv = btn('invite', 'Invite', ICONS.invite, () => this.openPanel('people', true));
-      const leave = mk('button', 'vc-leave', 'Leave'); leave.type = 'button'; leave.dataset.vc = 'leave'; leave.onclick = () => this.leave();
+      this.muteBtn = btn('mute', T('Mute'), ICONS.mic, () => this.mute(!this.muted)); this.muteBtn.setAttribute('aria-pressed', 'false');
+      this.ccBtn = btn('captions', T('Captions'), ICONS.cc, () => { this.captions = !this.captions; this.draw(); }); this.ccBtn.setAttribute('aria-pressed', 'true');
+      this.shareBtn = btn('shared', T('Shared'), ICONS.share, () => this.toggleShare()); this.shareBtn.setAttribute('aria-pressed', 'false');
+      this.peopleBtn = btn('people', T('People'), ICONS.people, () => this.openPanel(this.panel === 'people' ? null : 'people')); this.peopleBtn.setAttribute('aria-pressed', 'false');
+      this.chatBtn = btn('chat', T('Chat'), ICONS.chat, () => this.openPanel(this.panel === 'chat' ? null : 'chat')); this.chatBtn.setAttribute('aria-pressed', 'false');
+      const inv = btn('invite', T('Invite'), ICONS.invite, () => this.openPanel('people', true));
+      const leave = mk('button', 'vc-leave', T('Leave')); leave.type = 'button'; leave.dataset.vc = 'leave'; leave.onclick = () => this.leave();
       ctrl.append(this.muteBtn, this.ccBtn, this.shareBtn, mk('span', 'vc-gap'), this.peopleBtn, this.chatBtn, inv, mk('span', 'vc-gap'), leave);
       root.append(top, body, ctrl);
       root.addEventListener('keydown', e => {
@@ -966,7 +969,7 @@
 
     // ---- starting
     async begin() {
-      this.wait('Starting the call…');
+      this.wait(T('Starting the call…'));
       for (;;) {
         if (this.closed) return;
         const r = await send({op: 'start', c: this.cid, language: ''});
@@ -974,12 +977,12 @@
         const sp = r && r.speech;
         if (sp && sp.state === 'installing') {
           const mb = n => Math.round((n || 0) / 1048576);
-          this.wait('Installing the voices for calls, once (' + mb(sp.done) + ' of ' + mb(sp.total) + ' MB). Nothing you say leaves this computer.', sp.done, sp.total);
+          this.wait(T('Installing the voices for calls, once ({done} of {total} MB). Nothing you say leaves this computer.', {done: mb(sp.done), total: mb(sp.total)}), sp.done, sp.total);
           await new Promise(res => setTimeout(res, 1500)); continue;
         }
         this.stage.textContent = '';
         const w = mk('div', 'vc-wait'); w.dataset.part = 'vc-failed'; w.setAttribute('role', 'alert');
-        w.append(mk('div', null, (r && r.error) || 'The call could not start.'));
+        w.append(mk('div', null, (r && r.error) || T('The call could not start.')));
         this.stage.append(w); return;
       }
       this.tick = setInterval(() => this.drawTime(), 1000);
@@ -994,17 +997,17 @@
       if (r.stage_tools) this.tools = r.stage_tools;
       for (const [k, v] of Object.entries(r.call.inks || {})) if (!(k in this.inks)) this.inks[k] = v.elements || [];
       if (!this.seenSlide) { this.slideNow = r.call.slide || 1; this.seenSlide = true; }
-      this.titleEl.textContent = this.view.title || 'Voice call';
+      this.titleEl.textContent = this.view.title || T('Voice call');
       for (const e of r.events || []) this.event(e);
     }
 
     // ---- the microphone
     async openMic() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { this.say('This browser cannot use the microphone here. You can type in the chat.'); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { this.say(T('This browser cannot use the microphone here. You can type in the chat.')); return; }
       try {
         this.stream = await navigator.mediaDevices.getUserMedia({audio: {channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true}});
       } catch (e) {
-        this.say(e && e.name === 'NotAllowedError' ? 'The microphone was not allowed, so the call cannot hear you. You can type in the chat.' : 'The microphone could not be opened. You can type in the chat.');
+        this.say(e && e.name === 'NotAllowedError' ? T('The microphone was not allowed, so the call cannot hear you. You can type in the chat.') : T('The microphone could not be opened. You can type in the chat.'));
         return;
       }
       const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -1029,8 +1032,8 @@
     mute(on) {
       this.muted = !!on; this.chunks = [];
       this.muteBtn.setAttribute('aria-pressed', String(this.muted)); this.muteBtn.classList.toggle('off', this.muted);
-      this.muteBtn.textContent = ''; this.muteBtn.append(icon(this.muted ? ICONS.micOff : ICONS.mic), mk('span', null, this.muted ? 'Unmute' : 'Mute'));
-      this.muteBtn.setAttribute('aria-label', this.muted ? 'Unmute' : 'Mute'); this.muteBtn.title = this.muteBtn.getAttribute('aria-label');
+      this.muteBtn.textContent = ''; this.muteBtn.append(icon(this.muted ? ICONS.micOff : ICONS.mic), mk('span', null, this.muted ? T('Unmute') : T('Mute')));
+      this.muteBtn.setAttribute('aria-label', this.muted ? T('Unmute') : T('Mute')); this.muteBtn.title = this.muteBtn.getAttribute('aria-label');
       send({op: 'mute', c: this.cid, on: this.muted});
     }
 
@@ -1077,7 +1080,7 @@
       const r = await call('/api/voice/call?c=' + encodeURIComponent(this.cid) + '&after=' + this.seq + (full ? '&work=full' : '')).catch(() => null);
       this.polling = false;
       if (!r || this.closed) return;
-      if (!r.call) { this.say('The call has ended.'); this.close(); return; }
+      if (!r.call) { this.say(T('The call has ended.')); this.close(); return; }
       const parts = v => (v ? [v.members, v.stage, v.requests, v.slide, v.confirm] : null);
       const before = JSON.stringify(parts(this.view));
       this.accept(r);
@@ -1085,7 +1088,7 @@
       if (JSON.stringify(parts(this.view)) !== before || this.actsKey() !== this.actsDrawn) this.draw();
       this.liveTurn(r.call.work, full);
       if (this.miniWords) { const t = this.speakerId(), m = (this.view.members || []).find(x => x.id === t);
-        this.miniWords.textContent = m && m.kind !== 'person' ? 'On a call · ' + m.name + ' is speaking' : 'On a call'; }
+        this.miniWords.textContent = m && m.kind !== 'person' ? T('On a call · {name} is speaking', {name: m.name}) : T('On a call'); }
     }
     event(e) {
       this.seq = Math.max(this.seq, e.seq || 0);
@@ -1099,9 +1102,9 @@
       else if (e.type === 'ink_clear') { if (e.key === this.inkKey()) this.clearInk(e.member); }
       else if (e.type === 'cue') { if (!e.after || e.after <= this.played) e.cues.forEach(c => this.fire(c, e.member)); else this.afterCues[e.after] = {cues: e.cues, member: e.member, utterance: e.utterance}; }
       else if (e.type === 'notice') this.say(e.text, 6000);
-      else if (e.type === 'joined') this.say(e.name + ' joined the call', 3000);
-      else if (e.type === 'left') this.say(e.name + ' left the call', 3000);
-      else if (e.type === 'request') this.say(e.request.text + ' Approve it on the stage.', 5000);
+      else if (e.type === 'joined') this.say(T('{name} joined the call', {name: e.name}), 3000);
+      else if (e.type === 'left') this.say(T('{name} left the call', {name: e.name}), 3000);
+      else if (e.type === 'request') this.say(e.request.text + ' ' + T('Approve it on the stage.'), 5000);
       // An action the person said was done (or not): the run is read again soon.
       else if (e.type === 'acted') { this.convAt = 0; setTimeout(() => this.watchRun(), 400); }
       else if (e.type === 'chat') { if (this.panel === 'chat') this.loadChat(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }
@@ -1138,13 +1141,13 @@
     actionOf(m) {
       const v = this.view || {};
       if (m.kind === 'person') return null;
-      if (m.kind === 'haskap' && v.confirm) return {words: 'Waiting for you · ' + (v.confirm.what || v.confirm.text || ''), tone: 'wait'};
+      if (m.kind === 'haskap' && v.confirm) return {words: T('Waiting for you · {what}', {what: v.confirm.what || v.confirm.text || ''}), tone: 'wait'};
       const req = (v.requests || []).find(r => r.by === m.name);
-      if (req) return {words: 'Waiting for you · ' + (req.what || req.text || ''), tone: 'wait'};
+      if (req) return {words: T('Waiting for you · {what}', {what: req.what || req.text || ''}), tone: 'wait'};
       const w = v.work || {}, t = w.turn, now = Number(w.now) || Date.now() / 1000;
       const mine = t && t.who === m.id ? t.actions || [] : [];
       const waits = mine.filter(a => a.state === 'waiting');
-      if (waits.length) return {words: 'Waiting for you · ' + (waits[waits.length - 1].target || ''), tone: 'wait'};
+      if (waits.length) return {words: T('Waiting for you · {what}', {what: waits[waits.length - 1].target || ''}), tone: 'wait'};
       // A failure is said once seen, for FAIL_MS from when it ended, then the next step.
       const fails = this.fails || (this.fails = new Map());
       for (const a of mine) if ((a.state === 'failed' || a.state === 'refused') && !fails.has(a.id)) {
@@ -1167,7 +1170,7 @@
       // "Speaking", which stays the tile's state).
       const act = st === 'hand' ? null : this.actionOf(m);
       const label = [m.name];
-      if (speaking) label.push('speaking'); else if (st === 'hand') label.push('hand raised');
+      if (speaking) label.push(T('speaking')); else if (st === 'hand') label.push(T('hand raised'));
       const name = mk('span', 'vc-name'), who = act ? mk('span', 'vc-who') : name;
       if (speaking) who.append(bars());
       who.append(document.createTextNode(m.name)); if (m.voice_name) who.append(mk('span', 'v', '· ' + m.voice_name));
@@ -1175,7 +1178,7 @@
         const tone = speaking && act.tone === 'run' ? 'quiet' : act.tone;
         const line = mk('span', 'vc-act'); line.dataset.part = 'vc-action'; line.dataset.tone = tone; line.title = act.words;
         const H = window.HaskapStatus;
-        const ic = act.tone === 'bad' ? (H ? H.icon('failed', 'Failed') : null) : act.tone === 'wait' ? (H ? H.icon('waiting', 'Waiting for you') : null)
+        const ic = act.tone === 'bad' ? (H ? H.icon('failed', T('Failed')) : null) : act.tone === 'wait' ? (H ? H.icon('waiting', T('Waiting for you')) : null)
           : (typeof uiWorkingArcs === 'function' ? uiWorkingArcs() : null);
         if (ic) line.append(ic);
         line.append(mk('span', 'vc-act-w', act.words));
@@ -1186,7 +1189,7 @@
       }
       t.setAttribute('aria-label', label.join(', '));
       // A raised hand: the tile's state pill says so, with a small hand (nothing else moves).
-      const pill = mk('span', 'vc-state', STATES[st] || 'Listening');
+      const pill = mk('span', 'vc-state', STATES[st] || T('Listening'));
       if (st === 'hand') { t.classList.add('hand'); t.dataset.state = 'hand'; pill.dataset.part = 'vc-hand'; pill.prepend(handIcon()); }
       t.append(this.avatar(m));
       if (!act || speaking) t.append(pill);
@@ -1200,7 +1203,7 @@
       const v = this.view, members = v.members || [];
       this.actsDrawn = this.actsKey();
       this.drawTime();
-      this.countEl.textContent = members.length + ' on the call';
+      this.countEl.textContent = T('{n} on the call', {n: members.length});
       this.ccPill.hidden = !this.captions;
       const stage = this.stage;
       const keep = this.layout === 'share' ? this.shareBox() : null;
@@ -1213,9 +1216,9 @@
         if (v.confirm) {
           // What Haskap said back of an action the person said: Yes or No here, as said aloud.
           const c = v.confirm, r = mk('div', 'vc-req'); r.dataset.part = 'vc-confirm'; r.dataset.confirm = c.id;
-          const p = mk('p', null, c.text); p.append(mk('small', null, 'Say yes or no, or choose here.'));
-          const yes = mk('button', 'primary', 'Yes'); yes.type = 'button'; yes.dataset.vc = 'confirm-yes';
-          const no = mk('button', 'ghost', 'No'); no.type = 'button'; no.dataset.vc = 'confirm-no';
+          const p = mk('p', null, c.text); p.append(mk('small', null, T('Say yes or no, or choose here.')));
+          const yes = mk('button', 'primary', T('Yes')); yes.type = 'button'; yes.dataset.vc = 'confirm-yes';
+          const no = mk('button', 'ghost', T('No')); no.type = 'button'; no.dataset.vc = 'confirm-no';
           const answer = async ok => { yes.disabled = no.disabled = true; const out = await send({op: 'confirm', c: this.cid, id: c.id, yes: ok});
             if (out && out.error) this.say(out.error, 6000); this.poll(); };
           yes.onclick = () => answer(true); no.onclick = () => answer(false);
@@ -1225,8 +1228,8 @@
         for (const q of v.requests) {
           const r = mk('div', 'vc-req'); r.dataset.request = q.id; const p = mk('p', null, q.text);
           if (q.why) p.append(mk('small', null, q.why));
-          const yes = mk('button', 'primary', 'Approve'); yes.type = 'button'; yes.dataset.vc = 'approve';
-          const no = mk('button', 'ghost', 'Not now'); no.type = 'button'; no.dataset.vc = 'decline';
+          const yes = mk('button', 'primary', T('Approve')); yes.type = 'button'; yes.dataset.vc = 'approve';
+          const no = mk('button', 'ghost', T('Not now')); no.type = 'button'; no.dataset.vc = 'decline';
           const decide = async ok => { yes.disabled = no.disabled = true; const out = await send({op: 'decide', c: this.cid, request: q.id, approve: ok});
             if (out && out.error) this.say(out.error, 7000); this.poll(); };
           yes.onclick = () => decide(true); no.onclick = () => decide(false);
@@ -1240,13 +1243,13 @@
       } else {
         const grid = mk('div', 'vc-grid'); grid.dataset.part = 'vc-grid'; members.forEach(m => grid.append(this.tile(m)));
         const inv = mk('button', 'vc-invite-tile'); inv.type = 'button'; inv.dataset.vc = 'invite-tile';
-        inv.append(icon(ICONS.invite), mk('span', null, 'Invite'), mk('small', null, 'or say “invite the Reviewer”'));
+        inv.append(icon(ICONS.invite), mk('span', null, T('Invite')), mk('small', null, T('or say “invite the Reviewer”')));
         inv.querySelector('svg').setAttribute('style', 'width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.7');
         inv.onclick = () => this.openPanel('people', true);
         grid.append(inv); stage.append(grid);
       }
       const cap = mk('div', 'vc-cap'); cap.dataset.part = 'vc-caption'; cap.setAttribute('aria-live', 'polite');
-      const you = this.youCaption && Date.now() - this.youCaption.at < 5000 && !this.playing ? {name: 'You', text: this.youCaption.text} : null;
+      const you = this.youCaption && Date.now() - this.youCaption.at < 5000 && !this.playing ? {name: T('You'), text: this.youCaption.text} : null;
       const c = this.caption && this.playing ? this.caption : you;
       if (this.captions && c) { cap.append(mk('b', null, c.name)); cap.append(document.createTextNode(c.text)); }
       stage.append(cap);
@@ -1298,7 +1301,7 @@
         const wrap = this.wrap = mk('div', 'vc-wrap'); wrap.dataset.part = 'vc-wrap';
         this.holder = mk('div', 'vc-holder');
         const ink = this.inkFrame = mk('iframe', 'vc-ink'); ink.dataset.part = 'vc-ink';
-        ink.setAttribute('sandbox', 'allow-scripts'); ink.title = 'Ink'; ink.setAttribute('aria-hidden', 'true');
+        ink.setAttribute('sandbox', 'allow-scripts'); ink.title = T('Ink'); ink.setAttribute('aria-hidden', 'true');
         this.inkReady = false;
         if (this.tools && this.tools.state === 'ready') ink.src = '/stage-frame/ink.html';
         wrap.append(this.holder, ink); canvas.append(wrap); box.append(this.head, canvas);
@@ -1320,13 +1323,13 @@
       const head = this.head; head.textContent = '';
       const btn = (label, part, fn, title) => { const b = mk('button', null, label); b.type = 'button'; b.dataset.vc = part; b.onclick = fn; if (title) b.title = title; return b; };
       const who = mk('span');
-      if (st) who.append(mk('b', null, st.by || 'Haskap'), document.createTextNode(' is showing: ' + (st.title || '')));
-      else who.append(mk('b', null, 'The board'), document.createTextNode(' · nothing is shown; draw here'));
+      if (st) who.append(mk('b', null, st.by || 'Haskap'), document.createTextNode(' ' + T('is showing: {title}', {title: st.title || ''})));
+      else who.append(mk('b', null, T('The board')), document.createTextNode(' · ' + T('nothing is shown; draw here')));
       head.append(who);
       const by = new Set((this.inks[this.inkKey()] || []).map(e => (e.customData && e.customData.member) || 'you'));
       if (by.size) {
         const lg = mk('span', 'vc-legend'); lg.dataset.part = 'vc-legend';
-        for (const m of by) { const x = mk('span'); const dot = mk('i'); dot.style.background = this.inkColor(m); x.append(dot, document.createTextNode(m === 'haskap' ? 'Haskap' : 'You')); lg.append(x); }
+        for (const m of by) { const x = mk('span'); const dot = mk('i'); dot.style.background = this.inkColor(m); x.append(dot, document.createTextNode(m === 'haskap' ? 'Haskap' : T('You'))); lg.append(x); }
         head.append(lg);
       }
       head.append(mk('span', 'vc-sp'));
@@ -1334,19 +1337,19 @@
         const pg = mk('span', 'vc-pages'); pg.dataset.part = 'vc-pages';
         const n = this.slideNow || 1, total = st.slides || 1;
         // From the slide shown when pressed (two quick presses page twice).
-        const back = btn('‹', 'slide-back', e => { e.stopPropagation(); this.page((this.slideNow || 1) - 1); }, 'Previous slide'); back.disabled = n <= 1;
-        const fwd = btn('›', 'slide-next', e => { e.stopPropagation(); this.page((this.slideNow || 1) + 1); }, 'Next slide'); fwd.disabled = n >= total;
-        back.setAttribute('aria-label', 'Previous slide'); fwd.setAttribute('aria-label', 'Next slide');
-        const at = mk('span', null, n + ' of ' + total); at.dataset.part = 'vc-slide';
+        const back = btn('‹', 'slide-back', e => { e.stopPropagation(); this.page((this.slideNow || 1) - 1); }, T('Previous slide')); back.disabled = n <= 1;
+        const fwd = btn('›', 'slide-next', e => { e.stopPropagation(); this.page((this.slideNow || 1) + 1); }, T('Next slide')); fwd.disabled = n >= total;
+        back.setAttribute('aria-label', T('Previous slide')); fwd.setAttribute('aria-label', T('Next slide'));
+        const at = mk('span', null, T('{n} of {count}', {n, count: total})); at.dataset.part = 'vc-slide';
         pg.append(back, at, fwd); head.append(pg);
       }
       const ready = this.tools && this.tools.state === 'ready';
-      const draw = btn(this.drawing ? 'Done' : 'Draw', 'draw', e => { e.stopPropagation(); this.setDrawing(!this.drawing); },
-        ready ? 'Draw on what is shown' : ((this.tools && this.tools.detail) || 'The drawing tools are installing'));
+      const draw = btn(this.drawing ? T('Done') : T('Draw'), 'draw', e => { e.stopPropagation(); this.setDrawing(!this.drawing); },
+        ready ? T('Draw on what is shown') : ((this.tools && this.tools.detail) || T('The drawing tools are installing')));
       draw.setAttribute('aria-pressed', String(this.drawing)); draw.disabled = !ready || !this.inkReady; head.append(draw);
-      if (st && st.kind !== 'board') head.append(btn('Open in chat', 'open-in-chat', e => { e.stopPropagation(); this.openInChat(st); }));
-      if (st) head.append(btn('Stop showing', 'stop-share', e => { e.stopPropagation(); send({op: 'unshare', c: this.cid}).then(() => this.poll()); }));
-      head.append(btn('Full screen', 'full', e => { e.stopPropagation(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (this.box.requestFullscreen) this.box.requestFullscreen().catch(() => {}); }));
+      if (st && st.kind !== 'board') head.append(btn(T('Open in chat'), 'open-in-chat', e => { e.stopPropagation(); this.openInChat(st); }));
+      if (st) head.append(btn(T('Stop showing'), 'stop-share', e => { e.stopPropagation(); send({op: 'unshare', c: this.cid}).then(() => this.poll()); }));
+      head.append(btn(T('Full screen'), 'full', e => { e.stopPropagation(); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); else if (this.box.requestFullscreen) this.box.requestFullscreen().catch(() => {}); }));
     }
     setDrawing(on) {
       this.drawing = !!on;
@@ -1516,10 +1519,10 @@
       if (!st || st.kind === 'board' || st.kind === 'deck') this.readyKey = this.contentKey;
       if (!st || st.kind === 'board') { const b = mk('div', 'vc-board'); b.dataset.part = 'vc-board'; holder.append(b); return; }
       if (st.kind === 'deck') {
-        const f = this.deckFrame = mk('iframe', 'vc-deck'); f.dataset.part = 'vc-deck'; f.title = st.title || 'Slides';
+        const f = this.deckFrame = mk('iframe', 'vc-deck'); f.dataset.part = 'vc-deck'; f.title = st.title || T('Slides');
         f.setAttribute('sandbox', 'allow-scripts'); holder.append(f);
         if (this.tools && this.tools.state === 'ready') f.src = '/stage-frame/deck.html';
-        else holder.append(mk('div', 'dim', (this.tools && this.tools.detail) || 'The slide tools are installing…'));
+        else holder.append(mk('div', 'dim', (this.tools && this.tools.detail) || T('The slide tools are installing…')));
         return;
       }
       // Its buttons and links do what they do in the chat, through the same functions; one that
@@ -1567,7 +1570,7 @@
     inkOp(key, op, member) {
       if (!this.laidOut(key)) { (this.pendingOps[key] = this.pendingOps[key] || []).push({op, member}); return; }
       const made = layoutOp(op, this.rects(), this.inkColor(member), member === 'haskap' ? 'Haskap' : 'You');
-      if (!made) { this.say('Haskap pointed at ' + op.at + ', which is not shown.', 4000); return; }
+      if (!made) { this.say(T('Haskap pointed at {what}, which is not shown.', {what: op.at}), 4000); return; }
       this.postInk({type: 'add', key, skeletons: made.skeletons, anc: made.anc, member});
     }
     // Returns: where the chat behind the call is (its address and the run panel open beside it),
@@ -1581,7 +1584,7 @@
     // ("Use alternative 2 instead", "Tell me about the tests step") are answered aloud.
     async sayToHaskap(text) {
       const r = await send({op: 'typed', c: this.cid, text});
-      if (r && r.error) this.say(r.error, 6000); else this.say('Asked Haskap: ' + text, 4000);
+      if (r && r.error) this.say(r.error, 6000); else this.say(T('Asked Haskap: {text}', {text}), 4000);
     }
     // After its card was drawn in node: an id another element of the page has, and a radio
     // group's name, are made the stage copy's own (the chat's card keeps its own).
@@ -1599,7 +1602,7 @@
     // through the same functions and with the same questions first: what a card says to Haskap is
     // said to Haskap on the call, and what opens in the chat opens there (the call goes small).
     async render(node, st, key) {
-      node.dataset.part = 'vc-shown'; node.append(mk('div', 'dim', 'Loading…'));
+      node.dataset.part = 'vc-shown'; node.append(mk('div', 'dim', T('Loading…')));
       const current = () => this.contentKey === key;
       const conv = await call('/api/agents/c/' + encodeURIComponent(this.cid)).catch(() => null);
       if (!current()) return;
@@ -1620,21 +1623,21 @@
             if (w && !w.error && this.contentKey === key) { draw(w); this.scheduleRelayout(0); } }, 400);
           draw(v); out.push(line);
         }
-        else out.push(mk('div', null, 'The run is starting.'));
+        else out.push(mk('div', null, T('The run is starting.')));
       } else if (st.kind === 'change') {
         const r = await call('/api/entry-runs/' + encodeURIComponent(st.run_id) + '/change').catch(() => ({}));
         const files = r.files || [];
         if (files.length && typeof erDiffFile === 'function') files.forEach(f => out.push(erDiffFile(f)));
-        else out.push(mk('div', null, r.why || 'It changed no file yet.'));
+        else out.push(mk('div', null, r.why || T('It changed no file yet.')));
       } else if (st.kind === 'sources') {
         // The Researcher's Sources card, as the chat draws it (page/sources.js).
         const card = ((conv && conv.answers) || []).find(x => x.id === st.answer);
         if (card && typeof hostSourcesCard === 'function') out.push(hostSourcesCard(card, {}));
-        else out.push(mk('div', null, 'The Researcher’s answer is not here any more.'));
+        else out.push(mk('div', null, T('The Researcher’s answer is not here any more.')));
       } else if (st.kind === 'file') {
         if (st.image) {
           const r = await raw('/api/voice/call/file?c=' + encodeURIComponent(this.cid)).catch(() => null);
-          if (r && r.ok) { const img = mk('img', 'vc-pic'); img.alt = st.name || 'A picture from the Library'; img.src = URL.createObjectURL(await r.blob()); out.push(img); }
+          if (r && r.ok) { const img = mk('img', 'vc-pic'); img.alt = st.name || T('A picture from the Library'); img.src = URL.createObjectURL(await r.blob()); out.push(img); }
         }
         const lib = await call('/api/library/items?search=' + encodeURIComponent(st.name || '')).catch(() => null);
         const item = ((lib && lib.items) || []).find(x => x.id === st.file);
@@ -1653,13 +1656,13 @@
         // One of the run's deliverables in the chat's own viewer (a document formatted, a diff,
         // slides, pictures), whole.
         const card = mk('div', 'cr-card'); card.dataset.part = 'vc-deliverable'; card.dataset.dv = st.dv || '';
-        const head = mk('div', 'cr-card-head'), meta = mk('span', 'dim', [st.dkind, st.version ? 'version ' + st.version : ''].filter(Boolean).join(' · '));
+        const head = mk('div', 'cr-card-head'), meta = mk('span', 'dim', [st.dkind, st.version ? T('version {version}', {version: st.version}) : ''].filter(Boolean).join(' · '));
         head.append(mk('b', null, st.name || st.title || ''), meta);
         const body = mk('div', 'cr-card-body'); body.dataset.part = 'run-shown-body';
         card.append(head, body);
         if (typeof crShowInto === 'function') card.filled = crShowInto(body, meta, {run_id: st.run_id, id: st.dv})
-          .catch(e => { body.append(mk('p', 'dim', 'It can’t be shown here: ' + ((e && e.message) || e))); });
-        else body.append(mk('p', 'dim', 'It can’t be shown here. Open it in the chat.'));
+          .catch(e => { body.append(mk('p', 'dim', T('It can’t be shown here: {error}', {error: (e && e.message) || e}))); });
+        else body.append(mk('p', 'dim', T('It can’t be shown here. Open it in the chat.')));
         out.push(card);
       } else if (st.kind === 'pr') {
         // The pull request's card, as Haskap's last card in the chat draws it; read again every
@@ -1668,7 +1671,7 @@
         if (!current()) return;
         const box = mk('div', 'vc-pr'); box.dataset.part = 'vc-pr';
         if (v && !v.error) { this.runViews[st.run_id] = v; this.fillPr(box, v); }
-        else box.append(mk('p', null, 'The run can’t be read right now. Its card is in the chat.'));
+        else box.append(mk('p', null, T('The run can’t be read right now. Its card is in the chat.')));
         out.push(box);
       }
       if (!out.length) out.push(mk('div', null, st.title || ''));
@@ -1687,10 +1690,10 @@
     // Its filled promise ends once the graph is laid out (Haskap's ink waits for it).
     runGraph(st) {
       const wrap = mk('div', 'vc-rgraph-wrap'); wrap.dataset.part = 'vc-run-graph'; wrap.dataset.run = st.run_id;
-      wrap.append(mk('p', 'vc-rgraph-hint', 'Click a step for its details and what it is doing now.'));
+      wrap.append(mk('p', 'vc-rgraph-hint', T('Click a step for its details and what it is doing now.')));
       const box = mk('div', 'vc-rgraph'); wrap.append(box);
       wrap.addEventListener('click', e => e.stopPropagation());
-      if (!window.HaskapGraph) { box.append(mk('p', 'dim', 'The graph can’t be drawn here. Open it in the chat.')); return wrap; }
+      if (!window.HaskapGraph) { box.append(mk('p', 'dim', T('The graph can’t be drawn here. Open it in the chat.'))); return wrap; }
       const key = this.graphKey = 'vc-run-graph-' + st.run_id + '-' + (st.share || '');
       const zone = typeof VIEWER_ZONE !== 'undefined' && VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {};
       // Mounted once it is on the page (the graph measures its room as it is drawn).
@@ -1728,7 +1731,7 @@
         getNote: () => this.prNote || '', setNote: n => { this.prNote = n; }};
       const card = typeof crCard === 'function' ? crCard(v, ctx) : null;
       box.dataset.stage = (v.finish && v.finish.stage) || '';
-      box.replaceChildren(card || mk('p', null, 'The run isn’t at its end yet, so there’s no pull request to show.'));
+      box.replaceChildren(card || mk('p', null, T('The run isn’t at its end yet, so there’s no pull request to show.')));
       this.prSig = this.prKey(v);
     }
     // Reads run rid again and draws the pull request card shown when it changed.
@@ -1771,11 +1774,11 @@
       const v = this.runId && this.runViews[this.runId], e = this.runEl;
       if (!v) { e.hidden = true; return; }
       const pr = v.progress || {}, live = ['running', 'starting', 'waiting', 'paused'].includes(v.state);
-      const words = (v.asking || []).length ? 'Waiting for your answer' : (typeof entryRunStateWords === 'function' ? entryRunStateWords(v.state, v.outcome) : v.state);
-      const text = words + (live && pr.n && pr.of ? ' · step ' + pr.n + ' of ' + pr.of : '');
+      const words = (v.asking || []).length ? T('Waiting for your answer') : (typeof entryRunStateWords === 'function' ? entryRunStateWords(v.state, v.outcome) : v.state);
+      const text = words + (live && pr.n && pr.of ? ' · ' + T('step {n} of {count}', {n: pr.n, count: pr.of}) : '');
       e.hidden = false; e.dataset.state = v.state || '';
       if (v.state === 'waiting' || v.state === 'paused' || (v.asking || []).length || v.browser_approval) e.dataset.wait = '1'; else delete e.dataset.wait;
-      if (e.textContent !== text) { const dot = mk('i'); dot.setAttribute('aria-hidden', 'true'); e.replaceChildren(dot, document.createTextNode(text)); e.title = 'The run: ' + text; }
+      if (e.textContent !== text) { const dot = mk('i'); dot.setAttribute('aria-hidden', 'true'); e.replaceChildren(dot, document.createTextNode(text)); e.title = T('The run: {state}', {state: text}); }
     }
     // Opens panel name of run rid beside the conversation's chat (the call goes on, small).
     openRunPanel(name, rid, dv) {
@@ -1806,10 +1809,10 @@
       this.miniSeq = (this.miniSeq || 0) + 1;     // each time it is shown small or whole again
       this.root.hidden = !!on;
       if (on && !this.mini) {
-        const m = this.mini = mk('div', 'vc-mini'); m.dataset.part = 'vc-mini'; m.setAttribute('role', 'region'); m.setAttribute('aria-label', 'Voice call');
+        const m = this.mini = mk('div', 'vc-mini'); m.dataset.part = 'vc-mini'; m.setAttribute('role', 'region'); m.setAttribute('aria-label', T('Voice call'));
         const dot = mk('span', 'vc-rec'); dot.setAttribute('aria-hidden', 'true');
-        this.miniWords = mk('span', null, 'On a call');
-        const back = mk('button', 'primary', 'Back to the call'); back.type = 'button'; back.dataset.vc = 'back';
+        this.miniWords = mk('span', null, T('On a call'));
+        const back = mk('button', 'primary', T('Back to the call')); back.type = 'button'; back.dataset.vc = 'back';
         back.onclick = () => this.minimize(false);
         m.append(dot, this.miniWords, back); document.body.append(m);
       }
@@ -1821,16 +1824,16 @@
       this.panel = which; this.inviteOpen = !!invite;
       const p = this.panelEl; p.textContent = ''; p.hidden = !which;
       if (!which) { this.draw(); return; }
-      const head = mk('div', 'vc-ph'); head.append(mk('b', null, which === 'chat' ? 'Chat' : 'People'));
-      const tabs = mk('div', 'vc-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', 'Panel');
-      for (const [id, label] of [['chat', 'Chat'], ['people', 'People']]) { const b = mk('button', null, label); b.type = 'button'; b.dataset.tab = id; b.setAttribute('aria-pressed', String(id === which)); b.onclick = () => this.openPanel(id); tabs.append(b); }
-      const x = mk('button', 'vc-x', '×'); x.type = 'button'; x.setAttribute('aria-label', 'Close the panel'); x.onclick = () => this.openPanel(null);
+      const head = mk('div', 'vc-ph'); head.append(mk('b', null, which === 'chat' ? T('Chat') : T('People')));
+      const tabs = mk('div', 'vc-tabs'); tabs.setAttribute('role', 'group'); tabs.setAttribute('aria-label', T('Panel'));
+      for (const [id, label] of [['chat', T('Chat')], ['people', T('People')]]) { const b = mk('button', null, label); b.type = 'button'; b.dataset.tab = id; b.setAttribute('aria-pressed', String(id === which)); b.onclick = () => this.openPanel(id); tabs.append(b); }
+      const x = mk('button', 'vc-x', '×'); x.type = 'button'; x.setAttribute('aria-label', T('Close the panel')); x.onclick = () => this.openPanel(null);
       head.append(tabs, x); p.append(head);
       if (which === 'chat') {
         this.msgsEl = mk('div', 'vc-msgs'); this.msgsEl.dataset.part = 'vc-chat'; p.append(this.msgsEl);
-        const form = mk('form', 'vc-compose'); const input = mk('input'); input.type = 'text'; input.placeholder = 'Type while the call goes on…'; input.setAttribute('aria-label', 'Message');
+        const form = mk('form', 'vc-compose'); const input = mk('input'); input.type = 'text'; input.placeholder = T('Type while the call goes on…'); input.setAttribute('aria-label', T('Message'));
         input.dataset.part = 'vc-type';
-        const go = mk('button', 'primary', 'Send'); go.type = 'submit';
+        const go = mk('button', 'primary', T('Send')); go.type = 'submit';
         form.onsubmit = async e => { e.preventDefault(); const t = input.value.trim(); if (!t) return; input.value = '';
           const r = await send({op: 'typed', c: this.cid, text: t}); if (r && r.error) this.say(r.error); };
         form.append(input, go); p.append(form);
@@ -1891,15 +1894,15 @@
         if (m.who === 'card' || m.stop) continue;
         const d = mk('div', 'vc-msg' + (m.who === 'person' ? ' you' : '')); d.dataset.who = m.who; d.dataset.at = String(m.at || 0);
         if (m.who !== 'person' || m.spoken) {
-          const who = mk('div', 'who', m.who === 'person' ? 'You' : m.who === 'system' ? (m.shared && m.shared.by) || '' : m.who === 'guest' ? (m.name || '') : 'Haskap');
-          who.append(mk('span', null, m.shared ? 'shared' : m.spoken ? 'spoken' + (m.voice ? ' · ' + m.voice : '') : 'typed'));
+          const who = mk('div', 'who', m.who === 'person' ? T('You') : m.who === 'system' ? (m.shared && m.shared.by) || '' : m.who === 'guest' ? (m.name || '') : 'Haskap');
+          who.append(mk('span', null, m.shared ? T('shared') : m.spoken ? T('spoken') + (m.voice ? ' · ' + m.voice : '') : T('typed')));
           d.append(who);
         }
         const t = m.turn && turns.get(m.turn);
         if (t && !placed.has(t.id) && ['planner', 'guest', 'sources', 'haskap'].includes(m.who)) {
           const tl = this.timeline(t); if (tl) { placed.add(t.id); d.append(tl); }
         }
-        if (m.shared) { const c = mk('div', 'card', 'Shared: ' + (m.shared.title || '')); d.append(c); }
+        if (m.shared) { const c = mk('div', 'card', T('Shared: {title}', {title: m.shared.title || ''})); d.append(c); }
         else if (m.text) d.append(typeof md === 'function' ? md(m.text || '') : mk('div', null, m.text || ''));
         box.append(d);
       }
@@ -1926,24 +1929,24 @@
       const rows = [];
       for (const m of this.view.members || []) {
         const r = mk('div', 'vc-person'); r.dataset.member = m.id;
-        const n = mk('div', 'n'); n.append(mk('div', null, m.name), mk('div', null, m.voice_name ? 'voice ' + m.voice_name : 'your microphone'));
+        const n = mk('div', 'n'); n.append(mk('div', null, m.name), mk('div', null, m.voice_name ? T('voice {name}', {name: m.voice_name}) : T('your microphone')));
         r.append(this.avatar(m), n);
         if (this.speakerId() === m.id) r.append(bars());
-        if (m.kind === 'guest') { const b = mk('button', null, 'Remove'); b.type = 'button'; b.dataset.vc = 'remove';
+        if (m.kind === 'guest') { const b = mk('button', null, T('Remove')); b.type = 'button'; b.dataset.vc = 'remove';
           b.onclick = async () => { b.disabled = true; const out = await send({op: 'remove', c: this.cid, guest: m.id}); if (out && out.error) this.say(out.error); this.poll(); }; r.append(b); }
         rows.push(r);
       }
       const more = mk('details', 'vc-more'); more.dataset.part = 'vc-invite'; more.open = !!open;
-      const sum = mk('summary'); sum.append(mk('span', null, 'Invite someone'), chevron()); more.append(sum);
+      const sum = mk('summary'); sum.append(mk('span', null, T('Invite someone')), chevron()); more.append(sum);
       const here = new Set((this.view.members || []).map(m => m.id));
       const left = this.joiners.filter(j => !here.has(j.id));
       for (const j of left) {
         const r = mk('div', 'vc-person'); const n = mk('div', 'n'); n.append(mk('div', null, j.name), mk('div', null, j.does || ''));
-        const b = mk('button', null, 'Invite'); b.type = 'button'; b.dataset.vc = 'invite'; b.dataset.guest = j.id;
+        const b = mk('button', null, T('Invite')); b.type = 'button'; b.dataset.vc = 'invite'; b.dataset.guest = j.id;
         b.onclick = async () => { b.disabled = true; const out = await send({op: 'invite', c: this.cid, guest: j.id}); if (out && out.error) this.say(out.error); this.poll(); };
         r.append(n, b); more.append(r);
       }
-      more.append(mk('div', 'vc-hint', left.length ? 'Or say “invite the Reviewer”. Each one joins with a voice of its own.' : 'Everyone who can join is on the call.'));
+      more.append(mk('div', 'vc-hint', left.length ? T('Or say “invite the Reviewer”. Each one joins with a voice of its own.') : T('Everyone who can join is on the call.')));
       box.replaceChildren(...rows, more);
     }
 
@@ -1979,23 +1982,23 @@
     addStyle();
     const row = mk('div', 'vc-voice-row'); row.dataset.part = 'haskap-voice';
     const sel = mk('select'); sel.id = 'haskap-voice-' + Math.random().toString(36).slice(2, 7);
-    const label = mk('label', null, 'Haskap’s voice'); label.htmlFor = sel.id;
-    const listen = mk('button', 'ghost', 'Listen'); listen.type = 'button'; listen.dataset.part = 'haskap-voice-listen';
+    const label = mk('label', null, T('Haskap’s voice')); label.htmlFor = sel.id;
+    const listen = mk('button', 'ghost', T('Listen')); listen.type = 'button'; listen.dataset.part = 'haskap-voice-listen';
     const said = mk('span', 'vc-voice-said'); said.setAttribute('role', 'status');
     const voices = body => call('/api/voice/voices', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
-      .catch(() => ({error: 'Could not reach Haskap. Check it is still running, then try again.'}));
+      .catch(() => ({error: T('Could not reach Haskap. Check it is still running, then try again.')}));
     call('/api/voice/voices').then(d => {
       for (const v of (d && d.voices) || []) { const o = mk('option', null, v.name + (v.sounds ? ' · ' + v.sounds : '')); o.value = v.id; sel.append(o); }
       if (d && d.haskap_voice) sel.value = d.haskap_voice.voice;
-    }).catch(() => { said.textContent = 'The voices could not be read.'; });
+    }).catch(() => { said.textContent = T('The voices could not be read.'); });
     sel.onchange = async () => { const r = await voices({op: 'haskap_voice', voice: sel.value, source: 'local'});
-      said.textContent = r.error || ('Haskap speaks with ' + r.name + ' on calls.'); };
+      said.textContent = r.error || T('Haskap speaks with {name} on calls.', {name: r.name}); };
     listen.onclick = async () => {
-      listen.disabled = true; said.textContent = 'Saying a sample on this computer…';
+      listen.disabled = true; said.textContent = T('Saying a sample on this computer…');
       const r = await voices({op: 'listen', voice: sel.value}); listen.disabled = false;
       const sp = r && r.speech;
-      if (sp && sp.state === 'installing') { said.textContent = 'Installing the voices first (' + Math.round((sp.done || 0) / 1048576) + ' of ' + Math.round((sp.total || 0) / 1048576) + ' MB). Try again in a moment.'; return; }
-      if (!r || !r.audio) { said.textContent = (r && r.error) || 'It could not be said.'; return; }
+      if (sp && sp.state === 'installing') { said.textContent = T('Installing the voices first ({done} of {total} MB). Try again in a moment.', {done: Math.round((sp.done || 0) / 1048576), total: Math.round((sp.total || 0) / 1048576)}); return; }
+      if (!r || !r.audio) { said.textContent = (r && r.error) || T('It could not be said.'); return; }
       // Played with WebAudio (the page's rules load no media from data: addresses).
       try {
         const bin = atob(r.audio), bytes = new Uint8Array(bin.length);
@@ -2004,7 +2007,7 @@
         const node = ctx.createBufferSource(); node.buffer = await ctx.decodeAudioData(bytes.buffer);
         node.connect(ctx.destination); node.onended = () => ctx.close().catch(() => {}); node.start();
         said.textContent = '';
-      } catch (e) { said.textContent = 'The browser did not play it.'; }
+      } catch (e) { said.textContent = T('The browser did not play it.'); }
     };
     row.append(label, sel, listen, said);
     return row;

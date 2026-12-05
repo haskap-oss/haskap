@@ -43,8 +43,12 @@ BY_CODE = {c: (en, own) for c, en, own in LANGUAGES}
 # Where speech-to-text (Whisper) names a language by another code than the browser's.
 SPEECH_CODE = {"fil": "tl"}
 # What the setting changes, said under it in Settings.
-COVERS = ("Haskap's agents answer in it, and voice input listens for it. Haskap's own page, "
+COVERS = ("Haskap’s agents answer in it, and voice input listens for it. Haskap’s own page, "
           "Help and docs are in English for now.")
+# What it changes when Haskap's page is translated into it (harness.ui.words). The page writes
+# both in its own words (page/language.js).
+COVERS_PAGE = ("Haskap’s agents answer in it, voice input listens for it, and Haskap’s page and "
+               "Help are shown in it. The docs are in English for now.")
 _TAG = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]{1,8})*")
 # The browser's language last seen on a request from the page, when Haskap offers it ("" before
 # any), and its primary subtag whatever it is (speech-to-text knows about 100 languages).
@@ -129,9 +133,21 @@ def speech_code() -> str:
     return SPEECH_CODE.get(code, code)
 
 
-# Returns: Settings' view: {"choice", "current", "current_name", "browser", "covers",
-#   "languages": [{"code", "name", "own"}], "speech"}.
+# Returns: The languages Haskap's page is translated into (harness.ui.words), by code.
+def page_languages() -> list[str]:
+    from harness.ui import words
+
+    return words.translated()
+
+
+# Returns: Settings' view: {"choice", "current", "current_name", "browser", "covers", "page"
+#   (whether the page is translated into the language in force), "languages": [{"code", "name",
+#   "own", "page"}], "speech"}.
 def view() -> dict:
-    return {"choice": choice(), "current": current(), "current_name": name_of(current()),
-            "browser": _browser, "covers": COVERS, "speech": speech_code(),
-            "languages": [{"code": c, "name": en, "own": own} for c, en, own in LANGUAGES]}
+    pages = set(page_languages())
+    now = current()
+    return {"choice": choice(), "current": now, "current_name": name_of(now),
+            "browser": _browser, "covers": COVERS_PAGE if now in pages else COVERS,
+            "page": now in pages, "speech": speech_code(),
+            "languages": [{"code": c, "name": en, "own": own, "page": c in pages}
+                          for c, en, own in LANGUAGES]}

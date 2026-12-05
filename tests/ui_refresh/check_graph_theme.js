@@ -1,5 +1,6 @@
 // Exercise the actual graph stylesheet builder. Browser/computed-paint QA is separate.
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const root = process.argv[2] || path.resolve(__dirname, '../..');

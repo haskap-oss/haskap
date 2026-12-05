@@ -27,11 +27,11 @@
   // Between two rows of helpers: room for the lower row's delegation labels,
   // which sit on the line just above it (routeEdge), clear of the row above.
   const LGAP = 28;
-  const STATE_WORD = {planned: 'Planned', queued: 'Queued', working: 'Working', waiting: 'Waiting',
-    paused: 'Paused', completed: 'Completed', failed: 'Failed', stopped: 'Stopped',
-    skipped: 'Skipped', not_reached: 'Not reached', superseded: 'Replaced', blocked: 'Blocked',
-    interrupted: 'Interrupted', retrying: 'Retrying', repeating: 'Repeating', running: 'Running',
-    warning: 'Warning', refused: 'Refused', not_applicable: 'Not applicable'};
+  const STATE_WORD = {planned: T('Planned'), queued: T('Queued'), working: T('Working'), waiting: T('Waiting'),
+    paused: T('Paused'), completed: T('Completed'), failed: T('Failed'), stopped: T('Stopped'),
+    skipped: T('Skipped'), not_reached: T('Not reached'), superseded: T('Replaced'), blocked: T('Blocked'),
+    interrupted: T('Interrupted'), retrying: T('Retrying'), repeating: T('Repeating'), running: T('Running'),
+    warning: T('Warning'), refused: T('Refused'), not_applicable: T('Not applicable')};
   // One glyph per state, so a state is never told by colour alone (the
   // Activity rows, dots and status words draw the same ones: page/status.js).
   // Working: a play mark; a retry or repetition: a circular arrow;
@@ -109,10 +109,10 @@
   function dur(sec) {
     if (sec == null || !isFinite(sec)) return '';
     sec = Math.max(0, Math.round(sec));
-    if (sec < 60) return sec + 's';
+    if (sec < 60) return T('{s}s', {s: sec});
     const m = Math.floor(sec / 60), r = sec % 60;
-    if (m < 60) return m + 'm' + (r ? String(r).padStart(2, '0') + 's' : '');
-    return Math.floor(m / 60) + 'h' + String(m % 60).padStart(2, '0') + 'm';
+    if (m < 60) return r ? T('{m}m{s}s', {m, s: String(r).padStart(2, '0')}) : T('{m}m', {m});
+    return T('{h}h{m}m', {h: Math.floor(m / 60), m: String(m % 60).padStart(2, '0')});
   }
   // An ISO time as the local hour and minute on a 24-hour clock ("14:05"); '' when it cannot be read.
   const clock = iso => { const d = new Date(iso || ''); return isNaN(d) ? ''
@@ -122,14 +122,14 @@
   function durWords(sec) {
     if (sec == null || !isFinite(sec)) return '';
     sec = Math.max(0, Math.round(sec));
-    if (sec < 60) return sec + ' s';
+    if (sec < 60) return T('{n} s', {n: sec});
     const m = Math.floor(sec / 60), r = sec % 60;
-    if (m < 60) return m + ' min' + (r ? ' ' + r + ' s' : '');
-    return Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' min' : '');
+    if (m < 60) return r ? T('{m} min {s} s', {m, s: r}) : T('{n} min', {n: m});
+    return m % 60 ? T('{h} h {m} min', {h: Math.floor(m / 60), m: m % 60}) : T('{n} h', {n: Math.floor(m / 60)});
   }
-  const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September',
-    'October', 'November', 'December'];
-  const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTH_NAMES = [T('January'), T('February'), T('March'), T('April'), T('May'), T('June'), T('July'), T('August'), T('September'),
+    T('October'), T('November'), T('December')];
+  const DAY_NAMES = [T('Sunday'), T('Monday'), T('Tuesday'), T('Wednesday'), T('Thursday'), T('Friday'), T('Saturday')];
   // When a standing request was said (its local date, "YYYY-MM-DD"), as the reason beside the setting
   // it decided: "you asked today", "you asked yesterday", "you asked on Tuesday" within the last 7
   // days, else "you asked on 3 November" (with the year when it is not this one). Several requests:
@@ -141,10 +141,11 @@
     const d = days.reduce((a, b) => (b > a ? b : a));
     const t = now ? new Date(now) : new Date(), today = new Date(t.getFullYear(), t.getMonth(), t.getDate());
     const ago = Math.round((today - d) / 86400000);
-    if (ago <= 0) return 'you asked today';
-    if (ago === 1) return 'you asked yesterday';
-    if (ago < 7) return 'you asked on ' + DAY_NAMES[d.getDay()];
-    return 'you asked on ' + d.getDate() + ' ' + MONTH_NAMES[d.getMonth()] + (d.getFullYear() !== today.getFullYear() ? ' ' + d.getFullYear() : '');
+    if (ago <= 0) return T('you asked today');
+    if (ago === 1) return T('you asked yesterday');
+    if (ago < 7) return T('you asked on {day}', {day: DAY_NAMES[d.getDay()]});
+    return d.getFullYear() !== today.getFullYear() ? T('you asked on {date} {month} {year}', {date: d.getDate(), month: MONTH_NAMES[d.getMonth()], year: d.getFullYear()})
+      : T('you asked on {date} {month}', {date: d.getDate(), month: MONTH_NAMES[d.getMonth()]});
   }
   // The node's model (recorded, else planned); {} when neither.
   const modelOf = n => (n.model && n.model.name) ? n.model : (n.planned_model || {});
@@ -953,7 +954,7 @@ body.g-full-open{overflow:hidden}
     const rows = g.rows.filter(r => !shutRows.has(r.id)).map(r => {
       const gr = groups.find(x => !open.has(x.id) && x.rows[0] === r.id);
       // A folded workflow is one card in the flow: no machine, nothing beside it.
-      return gr ? Object.assign({}, r, {label: gr.kind === 'verdict' ? 'Checks' : gr.kind === 'entry' ? (gr.rowLabel || 'Entry') : 'Workflow', machine: '', side_of: '', within: ''}) : r;
+      return gr ? Object.assign({}, r, {label: gr.kind === 'verdict' ? T('Checks') : gr.kind === 'entry' ? (gr.rowLabel || T('Entry')) : T('Workflow'), machine: '', side_of: '', within: ''}) : r;
     });
     return Object.assign({}, g, {nodes, edges, rows, rowGroup});
   }
@@ -973,7 +974,7 @@ body.g-full-open{overflow:hidden}
       if (!now && st.sel) closePanel(st, false);
       st.pos = new Map(); st.auto = 'fit';
       relayout(st);
-      st.live.textContent = one.label + (now ? ': every step shown' : ': folded into one card');
+      st.live.textContent = now ? T('{name}: every step shown', {name: one.label}) : T('{name}: folded into one card', {name: one.label});
       if (keyboard) {
         const at = now ? (one.nodes || []).find(n => st.pos.has(n)) : id;
         const e = at && document.getElementById(domId(st, at)); if (e) e.focus({preventScroll: true});
@@ -986,7 +987,7 @@ body.g-full-open{overflow:hidden}
     // The other view is a new picture: shown the way a graph first is.
     if (st.auto !== 'fit' && st.auto !== 'whole') st.auto = 'initial';
     relayout(st);
-    st.live.textContent = everyStep ? 'Every step of every workflow shown' : 'Each workflow folded into one card';
+    st.live.textContent = everyStep ? T('Every step of every workflow shown') : T('Each workflow folded into one card');
     const gr = id && grs.find(x => x.id === id);
     if (gr && everyStep) {
       const first = (gr.nodes || []).find(n => st.pos.has(n));
@@ -1180,8 +1181,8 @@ body.g-full-open{overflow:hidden}
   function markStale(st) {
     st.host.dataset.stale = '1';
     st.status.textContent = '';
-    const chip = h('span', 'g-chip'); chip.append(h('span', 'g-dot'), document.createTextNode('Ended'));
-    st.status.append(chip, h('span', 'g-sub', 'Reading the latest records…'));
+    const chip = h('span', 'g-chip'); chip.append(h('span', 'g-dot'), document.createTextNode(T('Ended')));
+    st.status.append(chip, h('span', 'g-sub', T('Reading the latest records…')));
   }
   // Whether the graph is on screen: connected, displayed, and the page not hidden.
   const visible = st => st.host.isConnected && st.host.offsetParent !== null && !document.hidden;
@@ -1214,11 +1215,11 @@ body.g-full-open{overflow:hidden}
       const r = await fetch(src, {headers, cache: 'no-store'});
       if (r.status === 304) return;
       const body = await r.json().catch(() => ({}));
-      if (!r.ok) { st.error = body.error || ('The graph could not be read (' + r.status + ').'); drawError(st); return; }
+      if (!r.ok) { st.error = body.error || T('The graph could not be read ({status}).', {status: r.status}); drawError(st); return; }
       st.error = '';
       update(st, body);
     } catch (e) {
-      st.error = typeof src === 'function' ? 'The graph could not be drawn.' : 'Could not reach Haskap to read the graph.'; drawError(st);
+      st.error = typeof src === 'function' ? T('The graph could not be drawn.') : T('Could not reach Haskap to read the graph.'); drawError(st);
     } finally {
       st.busy = false;
       if (st.again) { st.again = false; fetchGraph(st); }
@@ -1234,32 +1235,32 @@ body.g-full-open{overflow:hidden}
     const tools = h('div', 'g-tools');
     // A toolbar button with its id, accessible name and title, appended to the tools; returns it.
     const btn = (id, text, label, fn, cls) => { const b = h('button', cls || '', text); b.type = 'button'; b.id = st.pfx + id; b.setAttribute('aria-label', label); b.title = label; b.onclick = fn; tools.append(b); return b; };
-    st.toggleAll = btn('graph-helpers', 'Collapse helpers', 'Collapse or expand every helper group', () => toggleAll(st));
+    st.toggleAll = btn('graph-helpers', T('Collapse helpers'), T('Collapse or expand every helper group'), () => toggleAll(st));
     // A plan of several workflows: every one's steps at once, or each folded to its card.
-    st.groupsBtn = btn('graph-groups', 'Fold workflows', 'Fold each workflow into one card, or show every step of every workflow', () => toggleGroups(st));
+    st.groupsBtn = btn('graph-groups', T('Fold workflows'), T('Fold each workflow into one card, or show every step of every workflow'), () => toggleGroups(st));
     st.groupsBtn.hidden = true;
-    btn('graph-zoom-out', '−', 'Zoom out', () => zoomBy(st, 1 / 1.25), 'g-icon');
-    btn('graph-zoom-in', '+', 'Zoom in', () => zoomBy(st, 1.25), 'g-icon');
-    btn('graph-fit', 'Fit', 'Fit the graph in view at a readable size (a large one: its current workflow; the overview shows the rest)', () => fitView(st, true));
+    btn('graph-zoom-out', '−', T('Zoom out'), () => zoomBy(st, 1 / 1.25), 'g-icon');
+    btn('graph-zoom-in', '+', T('Zoom in'), () => zoomBy(st, 1.25), 'g-icon');
+    btn('graph-fit', T('Fit'), T('Fit the graph in view at a readable size (a large one: its current workflow; the overview shows the rest)'), () => fitView(st, true));
     // A graph Fit shows as a part, on a wide view: its overview beside it, or not (placeOverview).
-    st.ovBtn = btn('graph-overview', 'Hide side panel', 'Hide the side panel: the map and the steps', () => setOverview(st, !overviewOn));
+    st.ovBtn = btn('graph-overview', T('Hide side panel'), T('Hide the side panel: the map and the steps'), () => setOverview(st, !overviewOn));
     st.ovBtn.hidden = true; st.ovBtn.setAttribute('aria-pressed', 'false');
-    st.exportBtn = btn('graph-export', '', 'Export graph → PNG, 300 DPI: the whole graph, not just what is in view', () => exportPng(st));
-    st.exportBtn.append(h('span', 'g-long', 'Export '), document.createTextNode('PNG'));
+    st.exportBtn = btn('graph-export', '', T('Export graph → PNG, 300 DPI: the whole graph, not just what is in view'), () => exportPng(st));
+    st.exportBtn.append(h('span', 'g-long', T('Export') + ' '), document.createTextNode('PNG'));
     // Full screen: the same graph over the whole window (Escape, or the
     // button again, brings it back); the view is fitted again for the size.
-    st.fullBtn = btn('graph-full', 'Full screen', 'Show the graph over the whole window', () => setFull(st, !st.host.classList.contains('g-full')));
+    st.fullBtn = btn('graph-full', T('Full screen'), T('Show the graph over the whole window'), () => setFull(st, !st.host.classList.contains('g-full')));
     st.fullBtn.setAttribute('aria-pressed', 'false');
     bar.append(status, tools);
     const canvas = h('div', 'g-canvas');
-    const svg = s('svg', {role: 'group', 'aria-label': 'Run graph. Tab or the arrow keys move between agents; Enter opens one; plus and minus zoom; 0 fits.', tabindex: '-1'});
+    const svg = s('svg', {role: 'group', 'aria-label': T('Run graph. Tab or the arrow keys move between agents; Enter opens one; plus and minus zoom; 0 fits.'), tabindex: '-1'});
     const vp = canvasLayers(st, svg);
     const empty = h('div', 'g-empty', ''); empty.hidden = true; empty.dataset.part = 'graph-empty';
-    const panel = h('div', 'g-panel'); panel.hidden = true; panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', 'Agent details'); panel.dataset.part = 'graph-details'; panel.id = st.pfx + 'graph-details';
+    const panel = h('div', 'g-panel'); panel.hidden = true; panel.setAttribute('role', 'region'); panel.setAttribute('aria-label', T('Agent details')); panel.dataset.part = 'graph-details'; panel.id = st.pfx + 'graph-details';
     // More of the graph beyond an edge of the view: said, and one press away.
     st.more = {};
-    for (const [dir, label] of [['right', 'More of the graph to the right: show it'],
-      ['left', 'More of the graph to the left: show it'], ['down', 'More of the graph below: show it']]) {
+    for (const [dir, label] of [['right', T('More of the graph to the right: show it')],
+      ['left', T('More of the graph to the left: show it')], ['down', T('More of the graph below: show it')]]) {
       const b = h('button', 'g-more', MORE_WORDS[dir][0]); b.type = 'button'; b.hidden = true; b.dataset.dir = dir; b.dataset.part = 'graph-more-' + dir;
       b.setAttribute('aria-label', label); b.title = label;
       b.onclick = () => { const {w, h: hh} = box(st), d = dir === 'down' ? hh * 0.7 : w * 0.7;
@@ -1274,12 +1275,12 @@ body.g-full-open{overflow:hidden}
     // line above the drawing naming the stage in view, with the stages before
     // and after, which pressed shows the stages as a list in place of the drawing.
     const side = h('div', 'g-side'); side.hidden = true; side.dataset.part = 'graph-overview';
-    side.setAttribute('role', 'region'); side.setAttribute('aria-label', 'Overview of the graph');
+    side.setAttribute('role', 'region'); side.setAttribute('aria-label', T('Overview of the graph'));
     const mini = h('div', 'g-mini'), map = s('svg', {'aria-hidden': 'true'}, mini);
-    s('title', {}, map).textContent = 'The whole graph; the outlined part is in view. Press or drag to move there.';
-    const whole = h('button', 'g-whole', 'Whole graph'); whole.type = 'button'; whole.id = st.pfx + 'graph-whole'; whole.dataset.part = 'graph-whole';
-    whole.onclick = () => { openList(st, false); fitView(st, true, true); st.live.textContent = 'The whole graph, small. Fit shows it at a readable size.'; };
-    const stages = h('ol', 'g-stages'); stages.dataset.part = 'graph-stages'; stages.setAttribute('aria-label', 'Stages of the graph, in order');
+    s('title', {}, map).textContent = T('The whole graph; the outlined part is in view. Press or drag to move there.');
+    const whole = h('button', 'g-whole', T('Whole graph')); whole.type = 'button'; whole.id = st.pfx + 'graph-whole'; whole.dataset.part = 'graph-whole';
+    whole.onclick = () => { openList(st, false); fitView(st, true, true); st.live.textContent = T('The whole graph, small. Fit shows it at a readable size.'); };
+    const stages = h('ol', 'g-stages'); stages.dataset.part = 'graph-stages'; stages.setAttribute('aria-label', T('Stages of the graph, in order'));
     const row = h('div', 'g-side-row'); side.id = st.pfx + 'graph-overview-side';
     row.append(whole);
     side.append(mini, row, stages);
@@ -1333,21 +1334,24 @@ body.g-full-open{overflow:hidden}
   // them, its kinds of line and its marks, each only when the graph draws it
   // (the page's key under the canvas and an export's own alike).
   const KEY_STATES = ['working', 'retrying', 'waiting', 'queued', 'paused', 'completed', 'blocked', 'failed', 'interrupted', 'stopped', 'refused', 'skipped', 'not_reached', 'planned'];
-  const KEY_WORD = {retrying: 'Retrying or repeating'};
+  const KEY_WORD = {retrying: T('Retrying or repeating')};
+  // How many cards are in a state, in the status line ("2 working").
+  const STATE_COUNT = {working: n => T('{n} working', {n}), waiting: n => T('{n} waiting', {n}), queued: n => T('{n} queued', {n}),
+    paused: n => T('{n} paused', {n}), failed: n => T('{n} failed', {n}), refused: n => T('{n} refused', {n})};
   // Lines: [key, words, the class a sample is drawn with].
   const KEY_LINES = [
-    ['move', 'A move from one step to another (its condition on it)', 'g-edge k-handoff e-planned'],
-    ['taken', 'A move taken (×N: that many times)', 'g-edge k-handoff e-done e-taken'],
-    ['active', 'A move under way', 'g-edge k-handoff e-active'],
-    ['untaken', 'A move never taken', 'g-edge k-handoff e-untaken'],
-    ['resume', 'Resumed by a later run', 'g-edge k-resume e-done'],
-    ['delegation', 'Asked a helper', 'g-edge k-delegation'],
-    ['together', 'Steps run at once', 'g-edge k-delegation'],
-    ['revision', 'Revision (a round repeated)', 'g-edge k-revision'],
-    ['retry', 'Retry (another attempt)', 'g-edge k-retry'],
-    ['failure', 'Failure', 'g-edge k-failure']];
-  const KEY_MARKS = [['cond', 'Runs on a condition (its rule on the card)'], ['visits', '×N on a card: entered that many times'],
-    ['repeat', 'A step that repeats (how many times, or until what)']];
+    ['move', T('A move from one step to another (its condition on it)'), 'g-edge k-handoff e-planned'],
+    ['taken', T('A move taken (×N: that many times)'), 'g-edge k-handoff e-done e-taken'],
+    ['active', T('A move under way'), 'g-edge k-handoff e-active'],
+    ['untaken', T('A move never taken'), 'g-edge k-handoff e-untaken'],
+    ['resume', T('Resumed by a later run'), 'g-edge k-resume e-done'],
+    ['delegation', T('Asked a helper'), 'g-edge k-delegation'],
+    ['together', T('Steps run at once'), 'g-edge k-delegation'],
+    ['revision', T('Revision (a round repeated)'), 'g-edge k-revision'],
+    ['retry', T('Retry (another attempt)'), 'g-edge k-retry'],
+    ['failure', T('Failure'), 'g-edge k-failure']];
+  const KEY_MARKS = [['cond', T('Runs on a condition (its rule on the card)')], ['visits', T('×N on a card: entered that many times')],
+    ['repeat', T('A step that repeats (how many times, or until what)')]];
   // The key entry ('move', 'taken', 'active', 'untaken', 'together' or the edge kind) a drawn edge
   // path stands for: a line from Haskap's "At once" card to its steps (data-steps) asked no helper.
   const lineKey = p => { const c = p.getAttribute('class') || '', k = (c.match(/\bk-(\w+)/) || [])[1] || 'handoff';
@@ -1368,7 +1372,7 @@ body.g-full-open{overflow:hidden}
   // Builds the folded "Key" under the canvas (open on a wide window); fillKey fills it.
   function drawLegend(st) {
     const wrap = h('details'); wrap.open = window.innerWidth > 640;
-    wrap.append(h('summary', null, 'Key'));
+    wrap.append(h('summary', null, T('Key')));
     st.keyRow = h('div', 'g-legend');
     wrap.append(st.keyRow); st.legend.append(wrap);
   }
@@ -1492,19 +1496,19 @@ body.g-full-open{overflow:hidden}
     if (preview) chip.classList.add('g-preview-chip');
     // The candidate's standing (harness/ui/standing.py) marks a record, or a result that is no pass now, as the run page does.
     const sd = !r.running && g.standing, own = sd && (r.phase === 'record' || (typeof standingOk === 'function' && !standingOk(sd)));
-    chip.append(h('span', 'g-dot p-' + (r.phase || '') + (own ? ' st-' + sd.icon : '')), document.createTextNode(preview ? 'Preview' : r.running ? 'Running'
+    chip.append(h('span', 'g-dot p-' + (r.phase || '') + (own ? ' st-' + sd.icon : '')), document.createTextNode(preview ? T('Preview') : r.running ? T('Running')
       : r.label || r.status || st.opts.label || ''));
     // Its title: the assessment, why approval is not offered (when not), and what was recorded.
     if (own) { chip.dataset.st = sd.icon; chip.title = [sd.assessment.label, sd.approval.state === 'eligible' ? ''
       : sd.approval.label + (sd.approval.reason ? ' (' + sd.approval.reason + ')' : ''), sd.recorded.label].filter(Boolean).join('. ') + '.'; }
-    if (preview) chip.title = 'A plan: nothing has run.';
+    if (preview) chip.title = T('A plan: nothing has run.');
     st.status.append(chip);
     const counts = {};
     for (const n of g.nodes) if (n.kind === 'agent' || n.kind === 'helper') counts[n.state] = (counts[n.state] || 0) + 1;
-    const parts = ['working', 'waiting', 'queued', 'paused', 'failed', 'refused'].filter(k => counts[k]).map(k => counts[k] + ' ' + STATE_WORD[k].toLowerCase());
+    const parts = ['working', 'waiting', 'queued', 'paused', 'failed', 'refused'].filter(k => counts[k]).map(k => STATE_COUNT[k](counts[k]));
     if (parts.length) st.status.append(h('span', 'g-sub', parts.join(' · ')));
     for (const l of r.lineage || []) {
-      const a = h('a', null, 'continues run ' + String(l.run_id).replace(/^run-/, '').slice(0, 6));
+      const a = h('a', null, T('continues run {run}', {run: String(l.run_id).replace(/^run-/, '').slice(0, 6)}));
       a.href = '#run/' + l.run_id + '/graph'; st.status.append(a); break;
     }
     execStatus(st);
@@ -1513,16 +1517,18 @@ body.g-full-open{overflow:hidden}
     // (Entries of a nested workflow fold on their own: no switch for all of them.)
     st.groupsBtn.hidden = !grs.length || entriesOnly(st.base || st.data);
     const allOpen = grs.length && everyStep;
-    st.groupsBtn.textContent = allOpen ? 'Fold workflows' : 'Show every step';
+    st.groupsBtn.textContent = allOpen ? T('Fold workflows') : T('Show every step');
     st.groupsBtn.setAttribute('aria-pressed', String(!!allOpen));
     const anyKids = st.lay && st.lay.kids.size;
     st.toggleAll.hidden = !anyKids;
     // Its groups said as what they hold: steps run at once (under Haskap's own card), helpers, or both.
     const leads = st.lay ? [...st.lay.kids.keys()] : [], stepGroup = k => (st.lay.byId.get(k) || {}).kind === 'check';
     const noun = leads.length && leads.every(stepGroup) ? 'steps' : leads.some(stepGroup) ? 'groups' : 'helpers';
-    st.toggleAll.textContent = (leads.length && leads.every(k => st.collapsed.has(k)) ? 'Expand ' : 'Collapse ') + noun;
-    const what = noun === 'steps' ? 'group of steps' : noun === 'groups' ? 'group' : 'helper group';
-    st.toggleAll.setAttribute('aria-label', 'Collapse or expand every ' + what); st.toggleAll.title = 'Collapse or expand every ' + what;
+    const shut = leads.length && leads.every(k => st.collapsed.has(k));
+    st.toggleAll.textContent = noun === 'steps' ? (shut ? T('Expand steps') : T('Collapse steps')) : noun === 'groups' ? (shut ? T('Expand groups') : T('Collapse groups'))
+      : shut ? T('Expand helpers') : T('Collapse helpers');
+    const what = noun === 'steps' ? T('Collapse or expand every group of steps') : noun === 'groups' ? T('Collapse or expand every group') : T('Collapse or expand every helper group');
+    st.toggleAll.setAttribute('aria-label', what); st.toggleAll.title = what;
   }
 
   // A loop run's states as its approved plan declares them, in plain words
@@ -1547,6 +1553,9 @@ body.g-full-open{overflow:hidden}
   // browser checks, dependency check, final checks) on the loop whose
   // verdict it is. Each line wraps at every width (several lines, each
   // with its title and outcome): no state is scrolled out of view.
+  // The final verdict's line: its words, or why there are none.
+  const finalVerdict = x => ((x.verdict || []).length ? T('Final verdict: {verdict}', {verdict: x.verdict.join(', ')})
+    : x.state === 'not_started' ? T('Final verdict: not reached') : x.state === 'ended' ? T('Final verdict: none recorded') : T('Final verdict: not reached yet'));
   function chainStrip(st, lp) {
     const box = h('div', 'g-chain'); box.dataset.part = 'graph-loop-chain';
     lp.phases.forEach((p, i) => {
@@ -1557,12 +1566,12 @@ body.g-full-open{overflow:hidden}
           const line = h('div', 'g-lhand'); line.dataset.part = 'graph-loop-handoff';
           line.dataset.outcome = ho ? ho.outcome : 'none';
           line.append(h('span', 'g-larrow', '↓'), document.createTextNode(' ' + (ho && ho.outcome === 'handed'
-            ? 'Handed ' + (ho.label ? ho.label.replace(/^./, c => c.toLowerCase()) : 'its work') + ' to ' + p.name
-              + (ho.taken_up_from ? ' (taken up from run ' + String(ho.taken_up_from).replace(/^run-/, '').slice(0, 6) + ', not made again)' : '')
+            ? T('Handed {what} to {name}', {what: ho.label ? ho.label.replace(/^./, c => c.toLowerCase()) : T('its work'), name: p.name})
+              + (ho.taken_up_from ? ' ' + T('(taken up from run {run}, not made again)', {run: String(ho.taken_up_from).replace(/^run-/, '').slice(0, 6)}) : '')
             : ho && ho.outcome === 'stopped' ? (ho.defect ? (ho.upstream_outcome && ho.upstream_outcome !== 'completed'
-              ? 'Not handed on: ' + prev.name + ' was blocked by a Haskap defect, not by its work'
-              : 'Not handed on: Haskap could not carry it (a Haskap defect)') : 'Nothing handed on: the chain stopped here')
-            : 'Nothing handed on')));
+              ? T('Not handed on: {name} was blocked by a Haskap defect, not by its work', {name: prev.name})
+              : T('Not handed on: Haskap could not carry it (a Haskap defect)')) : T('Nothing handed on: the chain stopped here'))
+            : T('Nothing handed on'))));
           if (ho && ho.words) line.title = ho.words;
           box.append(line);
         }
@@ -1571,13 +1580,13 @@ body.g-full-open{overflow:hidden}
       if (p.kind === 'loop' && (p.states || []).length) {
         bar = stripLine(st, {workflow_name: p.name, states: p.states, iteration: p.iteration,
           continues: lp.blueprint === p.blueprint ? lp.continues : [],
-          outcome: p.outcome ? {words: p.outcome.words + (p.state === 'handed_on' ? ', handed on' : '')} : null}, p.blueprint);
+          outcome: p.outcome ? {words: p.outcome.words + (p.state === 'handed_on' ? ', ' + T('handed on') : '')} : null}, p.blueprint);
       } else {
         bar = h('div', 'g-loopstrip'); bar.dataset.part = 'graph-loop-strip';
         bar.append(h('span', 'g-ltitle', p.name));
-        const said = p.state === 'completed' ? 'Completed' : p.state === 'not_started'
-          ? (p.reason && p.reason !== lp.defect ? (p.reason.startsWith(p.name + ' did not start') ? p.reason : 'Not started: ' + p.reason) : 'Not started')
-          : p.state === 'planned' ? 'Not reached yet' : p.outcome ? p.outcome.words : p.state;
+        const said = p.state === 'completed' ? T('Completed') : p.state === 'not_started'
+          ? (p.reason && p.reason !== lp.defect ? (p.reason.startsWith(p.name + ' did not start') ? p.reason : T('Not started: {reason}', {reason: p.reason})) : T('Not started'))
+          : p.state === 'planned' ? T('Not reached yet') : p.outcome ? p.outcome.words : p.state;
         const o = h('span', p.state === 'not_started' ? 'g-lnot' : 'g-lout', said);
         o.dataset.part = p.state === 'not_started' ? 'graph-loop-not-started' : 'graph-loop-outcome';
         bar.append(o);
@@ -1586,10 +1595,9 @@ body.g-full-open{overflow:hidden}
       box.append(bar);
       if (p.final) {
         // The shared final verdict: on this loop's final candidate only (its own line, wrapped).
-        const v = h('div', 'g-lfinal', 'Final verdict' + ((p.verdict || []).length ? ': ' + p.verdict.join(', ')
-          : p.state === 'not_started' ? ': not reached' : p.state === 'ended' ? ': none recorded' : ': not reached yet'));
+        const v = h('div', 'g-lfinal', finalVerdict(p));
         v.dataset.part = 'graph-loop-final'; v.dataset.blueprint = p.blueprint;
-        v.title = 'The reviews, browser and visual checks, the dependency check and Haskap’s final checks run inside this loop’s verdict, on the run’s final candidate only.';
+        v.title = T('The reviews, browser and visual checks, the dependency check and Haskap’s final checks run inside this loop’s verdict, on the run’s final candidate only.');
         box.append(v);
       }
     });
@@ -1612,29 +1620,28 @@ body.g-full-open{overflow:hidden}
     }
     if (!groups.length && lp.workflow_name) {
       const line = h('div', 'g-pline'); line.dataset.part = 'graph-process-line'; line.dataset.blueprint = lp.blueprint || '';
-      line.append(h('span', 'g-ptitle', lp.workflow_name), h('span', 'g-psum', [lp.outcome ? lp.outcome.words : (g.run || {}).running ? 'Running' : '',
-        lp.round ? 'round ' + lp.round[0] + ' of ' + lp.round[1] : lp.iteration ? 'iteration ' + lp.iteration : ''].filter(Boolean).join(' · ')));
+      line.append(h('span', 'g-ptitle', lp.workflow_name), h('span', 'g-psum', [lp.outcome ? lp.outcome.words : (g.run || {}).running ? T('Running') : '',
+        lp.round ? T('round {n} of {total}', {n: lp.round[0], total: lp.round[1]}) : lp.iteration ? T('iteration {n}', {n: lp.iteration}) : ''].filter(Boolean).join(' · ')));
       box.append(line);
     }
     const fin = (lp.phases || []).find(p => p.final);
     if (fin) {
-      const v = h('div', 'g-pline g-pfinal', 'Final verdict' + ((fin.verdict || []).length ? ': ' + fin.verdict.join(', ')
-        : fin.state === 'not_started' ? ': not reached' : fin.state === 'ended' ? ': none recorded' : ': not reached yet'));
+      const v = h('div', 'g-pline g-pfinal', finalVerdict(fin));
       v.dataset.part = 'graph-loop-final'; v.dataset.blueprint = fin.blueprint;
-      v.title = 'The reviews, browser and visual checks, acceptance criteria, the dependency check and Haskap’s final checks of the final candidate. Earlier verdicts are listed apart, below it.';
+      v.title = T('The reviews, browser and visual checks, acceptance criteria, the dependency check and Haskap’s final checks of the final candidate. Earlier verdicts are listed apart, below it.');
       box.append(v);
       // Earlier passes through the verdict (an earlier revision, or the same
       // candidate judged again by a later run): folded, each with its run.
       const past = fin.earlier_verdicts || [];
       if (past.length) {
         const d = h('details', 'g-pline g-pnote g-pearlier'); d.dataset.part = 'graph-earlier-verdicts';
-        d.append(h('summary', null, 'Earlier verdicts (' + past.length + ')'));
+        d.append(h('summary', null, T('Earlier verdicts ({n})', {n: past.length})));
         d.open = !!st.earlierOpen; d.addEventListener('toggle', () => { st.earlierOpen = d.open; });
         const ul = h('ul');
         for (const e of past.slice().reverse()) {
-          const li = h('li'), a = h('a', null, 'Run ' + String(e.run).replace(/^run-/, '').slice(0, 6));
+          const li = h('li'), a = h('a', null, T('Run {run}', {run: String(e.run).replace(/^run-/, '').slice(0, 6)}));
           a.href = '#run/' + e.run + '/review';
-          li.append(a, document.createTextNode([e.round != null ? ' · round ' + e.round : '', e.candidate_id ? ' · ' + e.candidate_id : ''].join('')
+          li.append(a, document.createTextNode([e.round != null ? ' · ' + T('round {n}', {n: e.round}) : '', e.candidate_id ? ' · ' + e.candidate_id : ''].join('')
             + ': ' + (e.words || []).join(', ')));
           ul.append(li);
         }
@@ -1642,7 +1649,7 @@ body.g-full-open{overflow:hidden}
       }
     }
     if ((pr.lineage || []).length > 1) {
-      const l = h('div', 'g-pline g-pnote', 'The whole process, across runs ' + pr.lineage.join(' → ') + '. Work an earlier run did is marked with that run.');
+      const l = h('div', 'g-pline g-pnote', T('The whole process, across runs {runs}. Work an earlier run did is marked with that run.', {runs: pr.lineage.join(' → ')}));
       l.dataset.part = 'graph-process-lineage'; box.append(l);
     }
     if (lp.defect) { const l = h('div', 'g-lnot', lp.defect); l.dataset.part = 'graph-loop-defect'; box.append(l); }
@@ -1657,12 +1664,13 @@ body.g-full-open{overflow:hidden}
     const open = !!st.stripOpen[key]; bar.dataset.open = String(open);
     // A state's label, else its id.
     const words = x => x.label || x.id;
-    bar.setAttribute('aria-label', 'Loop states: ' + lp.states.map(x => words(x) + (x.visits ? ', entered ' + x.visits + plural(x.visits, ' time', ' times') : ', not entered')
-      + (x.current ? ', current' : '')).join('; '));
+    bar.setAttribute('aria-label', T('Loop states: {states}', {states: lp.states.map(x => words(x)
+      + ', ' + (x.visits ? plural(x.visits, T('entered {n} time', {n: x.visits}), T('entered {n} times', {n: x.visits})) : T('not entered'))
+      + (x.current ? ', ' + T('current') : '')).join('; ')}));
     // A resumed run counts the entries of the run it continues too, and says so.
     const before = (lp.continues || []).map(x => String(x).replace(/^run-/, '').slice(0, 6));
-    bar.append(h('span', 'g-ltitle', (lp.workflow_name || 'Loop') + (lp.iteration ? ' · iteration ' + lp.iteration : '')
-      + (before.length ? ' · with run ' + before.join(', ') + ' before it' : '')));
+    bar.append(h('span', 'g-ltitle', (lp.workflow_name || T('Loop')) + (lp.iteration ? ' · ' + T('iteration {n}', {n: lp.iteration}) : '')
+      + (before.length ? ' · ' + T('with run {runs} before it', {runs: before.join(', ')}) : '')));
     const shown = lp.states.filter(x => open || x.visits || x.current);
     // The states scroll within their own line; the title, "+N more" and the
     // outcome stay in view beside them. The line is laid out from its end
@@ -1675,18 +1683,18 @@ body.g-full-open{overflow:hidden}
       if (i) chips.push(h('span', 'g-larrow', '›'));
       const c = h('span', 'g-lstate' + (x.current ? ' g-lcur' : ''));
       c.dataset.state = x.id; c.dataset.visits = String(x.visits || 0);
-      c.title = x.id + (x.earlier ? ': ' + x.earlier + ' of its ' + x.visits + ' entries in the run this one continues' : '');
+      c.title = x.id + (x.earlier ? ': ' + T('{n} of its {total} entries in the run this one continues', {n: x.earlier, total: x.visits}) : '');
       c.append(document.createTextNode(words(x)));
       if (x.visits) c.append(h('span', 'g-lvis', '×' + x.visits));
-      if (x.earlier) { const e = h('span', 'g-learlier', '(' + x.earlier + ' before)'); e.dataset.earlier = String(x.earlier); c.append(e); }
+      if (x.earlier) { const e = h('span', 'g-learlier', T('({n} before)', {n: x.earlier})); e.dataset.earlier = String(x.earlier); c.append(e); }
       chips.push(c);
     });
     list.append(...chips.reverse());
     const rest = lp.states.length - shown.length;
     if (rest > 0 || open) {
-      const more = h('button', 'link small g-lmore', open ? 'Fewer' : '+' + rest + ' more');
+      const more = h('button', 'link small g-lmore', open ? T('Fewer') : T('+{n} more', {n: rest}));
       more.type = 'button'; more.dataset.part = 'graph-loop-more'; more.setAttribute('aria-expanded', String(open));
-      more.title = open ? 'Show only the states the loop entered' : 'Show every state of the approved plan';
+      more.title = open ? T('Show only the states the loop entered') : T('Show every state of the approved plan');
       more.onclick = () => { st.stripOpen[key] = !open; drawStatus(st);
         const again = st.status.querySelector((key ? '[data-blueprint="' + key + '"] ' : '') + '[data-part=graph-loop-more]'); if (again) again.focus(); };
       bar.append(more);
@@ -1719,24 +1727,24 @@ body.g-full-open{overflow:hidden}
     if (r.fault && !r.running) {
       const f = r.fault, line = h('div', 'g-faultline'); line.dataset.part = 'graph-fault';
       line.dataset.exact = String(!!f.exact); line.dataset.placed = String(!!f.placed);
-      line.append(h('b', null, 'Haskap fault'), document.createTextNode(f.where
-        ? (f.exact ? ' during ' : ' during (inferred) ') + f.where + '.'
-        : ': the records do not show which step was running.'));
-      const more = h('button', 'link small', 'Details'); more.type = 'button'; more.dataset.part = 'graph-fault-details';
+      line.append(h('b', null, T('Haskap fault')), document.createTextNode(f.where
+        ? ' ' + (f.exact ? T('during {where}.', {where: f.where}) : T('during (inferred) {where}.', {where: f.where}))
+        : ': ' + T('the records do not show which step was running.')));
+      const more = h('button', 'link small', T('Details')); more.type = 'button'; more.dataset.part = 'graph-fault-details';
       more.onclick = () => { const n = g.nodes.find(x => x.fault); if (n) { if (f.round && f.round !== st.round) selectRound(st, f.round); openPanel(st, n.id, true); } else faultPanel(st, f); };
       line.append(more);
       st.status.append(line);
     }
     const rounds = roundsOf(g);
     if (rounds.length > 1) {
-      const box = h('div', 'g-rounds'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Round shown');
+      const box = h('div', 'g-rounds'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', T('Round shown'));
       box.dataset.part = 'graph-rounds';
-      box.append(h('span', 'g-rlabel', 'Showing'));
+      box.append(h('span', 'g-rlabel', T('Showing')));
       for (const rd of rounds) {
-        const word = rd.state === 'interrupted' ? 'interrupted' : rd.state === 'running' ? 'running' : rd.decision || 'finished';
-        const b = h('button', null, 'Round ' + rd.number); b.type = 'button';
+        const word = rd.state === 'interrupted' ? T('interrupted') : rd.state === 'running' ? T('running') : rd.decision || T('finished');
+        const b = h('button', null, T('Round {n}', {n: rd.number})); b.type = 'button';
         b.setAttribute('aria-pressed', String(rd.number === st.round)); b.dataset.round = rd.number;
-        b.title = 'Round ' + rd.number + ': ' + word; b.setAttribute('aria-label', 'Show round ' + rd.number + ', ' + word);
+        b.title = T('Round {n}: {state}', {n: rd.number, state: word}); b.setAttribute('aria-label', T('Show round {n}, {state}', {n: rd.number, state: word}));
         b.onclick = () => selectRound(st, rd.number);
         box.append(b);
       }
@@ -1745,13 +1753,13 @@ body.g-full-open{overflow:hidden}
       const parts = [];
       for (const c of cur.candidates || []) {
         const prev = c.parent_key ? (roundsOf(g).flatMap(x => x.candidates || []).find(y => y.key === c.parent_key)) : null;
-        parts.push(candWord(c.candidate_id) + ': ' + c.files + ' files, ' + Number(c.lines || 0).toLocaleString(viewerLocale()) + ' lines'
-          + (prev ? ' (round ' + prev.key.split(':')[0].slice(1) + ': ' + Number(prev.lines || 0).toLocaleString(viewerLocale()) + ' lines)' : '')
+        parts.push(T('{candidate}: {files} files, {lines} lines', {candidate: candWord(c.candidate_id), files: c.files, lines: Number(c.lines || 0).toLocaleString(viewerLocale())})
+          + (prev ? ' ' + T('(round {n}: {lines} lines)', {n: prev.key.split(':')[0].slice(1), lines: Number(prev.lines || 0).toLocaleString(viewerLocale())}) : '')
           + ' · ' + (CAND_WORD[c.state] || c.state));
       }
-      note.textContent = 'Round ' + cur.number + (cur.revises ? ' revises ' + candWord(cur.revises.candidate_id) + ' of round ' + cur.revises.round
-        + (cur.revises.commit ? ' (' + cur.revises.commit.slice(0, 7) + ')' : '') : '') + ' · '
-        + (cur.state === 'interrupted' ? 'interrupted' : cur.state === 'running' ? 'running' : cur.decision ? 'the coordinator ' + cur.decision : 'finished')
+      note.textContent = (cur.revises ? T('Round {n} revises {candidate} of round {round}', {n: cur.number, candidate: candWord(cur.revises.candidate_id), round: cur.revises.round})
+        + (cur.revises.commit ? ' (' + cur.revises.commit.slice(0, 7) + ')' : '') : T('Round {n}', {n: cur.number})) + ' · '
+        + (cur.state === 'interrupted' ? T('interrupted') : cur.state === 'running' ? T('running') : cur.decision ? T('the coordinator {decision}', {decision: cur.decision}) : T('finished'))
         + (parts.length ? ' · ' + parts.join('; ') : '') + '.';
       if (cur.rationale) note.title = cur.rationale;
       box.append(note);
@@ -1762,15 +1770,15 @@ body.g-full-open{overflow:hidden}
     st.availableEl.textContent = '';
     st.availableEl.hidden = !avail.length;
     if (avail.length) {
-      st.availableEl.append(h('b', null, 'Configured, not used: '));
-      st.availableEl.append(document.createTextNode(avail.map(a => a.label + (a.lead_label ? ' (helper of ' + a.lead_label + ')' : '') + ': ' + a.why).join(' · ')));
+      st.availableEl.append(h('b', null, T('Configured, not used:') + ' '));
+      st.availableEl.append(document.createTextNode(avail.map(a => a.label + (a.lead_label ? ' ' + T('(helper of {name})', {name: a.lead_label}) : '') + ': ' + a.why).join(' · ')));
     }
   }
   // A candidate id as "candidate X".
-  const candWord = id => 'candidate ' + String(id || '').replace(/^candidate-/, '').toUpperCase();
-  const CAND_WORD = {selected: 'selected', eligible: 'eligible', blocked: 'blocked by review', failed_check: 'failed a required check',
-    incomplete: 'incomplete', interrupted: 'interrupted before review', checking: 'being checked', in_review: 'being reviewed',
-    no_change: 'no change needed', check_incomplete: 'a required check incomplete', unreviewed: 'saved at a stop, not reviewed'};
+  const candWord = id => T('candidate {id}', {id: String(id || '').replace(/^candidate-/, '').toUpperCase()});
+  const CAND_WORD = {selected: T('selected'), eligible: T('eligible'), blocked: T('blocked by review'), failed_check: T('failed a required check'),
+    incomplete: T('incomplete'), interrupted: T('interrupted before review'), checking: T('being checked'), in_review: T('being reviewed'),
+    no_change: T('no change needed'), check_incomplete: T('a required check incomplete'), unreviewed: T('saved at a stop, not reviewed')};
   // Shows round `r` of the run (from st.raw) and lays it out again.
   function selectRound(st, r) {
     if (!st.raw || r === st.round) return;
@@ -1778,7 +1786,7 @@ body.g-full-open{overflow:hidden}
     st.base = st.data = roundOf(st.raw, r);
     relayout(st);              // re-fits a view nobody moved (refit)
     if (st.sel) openPanel(st, st.sel, false);
-    st.live.textContent = 'Showing round ' + r;
+    st.live.textContent = T('Showing round {n}', {n: r});
   }
   // From Activity: the node an Activity entry belongs to, in that entry's
   // round, opened (its helper group expanded). False when no node has it.
@@ -1804,9 +1812,9 @@ body.g-full-open{overflow:hidden}
   // Shows the Haskap fault `f` in the details panel.
   function faultPanel(st, f) {
     const p = st.panel; p.textContent = ''; p.dataset.node = '';
-    const close = h('button', 'g-close', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Close details'); close.onclick = () => closePanel(st, true);
-    p.append(close, h('h3', null, 'Haskap fault'));
-    p.append(h('div', 'g-note t-err', f.where ? 'During ' + f.where + '.' : 'The records do not show which step was running.'));
+    const close = h('button', 'g-close', '×'); close.type = 'button'; close.setAttribute('aria-label', T('Close details')); close.onclick = () => closePanel(st, true);
+    p.append(close, h('h3', null, T('Haskap fault')));
+    p.append(h('div', 'g-note t-err', f.where ? T('During {where}.', {where: f.where}) : T('The records do not show which step was running.')));
     if (f.basis) p.append(h('div', 'g-sub', f.basis));
     p.append(techDetails(f));
     p.hidden = false; close.focus({preventScroll: true});
@@ -1814,9 +1822,9 @@ body.g-full-open{overflow:hidden}
   // Builds the fault's folded "Technical details": its detail text and the paths it names.
   function techDetails(f) {
     const d = h('details', 'g-tech'); d.dataset.part = 'graph-fault-tech';
-    d.append(h('summary', null, 'Technical details'));
-    d.append(h('pre', null, [f.detail || '', ...(f.paths || []).map(x => 'Path: ' + x)].filter(Boolean).join('\n')));
-    d.append(h('div', 'g-sub', 'The full record is in Troubleshooting.'));
+    d.append(h('summary', null, T('Technical details')));
+    d.append(h('pre', null, [f.detail || '', ...(f.paths || []).map(x => T('Path: {path}', {path: x}))].filter(Boolean).join('\n')));
+    d.append(h('div', 'g-sub', T('The full record is in Troubleshooting.')));
     return d;
   }
 
@@ -1869,7 +1877,7 @@ body.g-full-open{overflow:hidden}
     const backs = new Map((lay.sections || []).map((sec, si) => [si, sec.backs || 0]));
     (lay.sections || []).forEach((sec, si) => {
       const r = secBox.get(si); if (!r || !sec.within) return;
-      const lp = (g.loops || []).find(l => l.id === sec.within) || {label: 'Rounds'};
+      const lp = (g.loops || []).find(l => l.id === sec.within) || {label: T('Rounds')};
       const top = lay.wv && backs.get(si) ? r.y0 - VBASE - VLANE * backs.get(si) - 22
         : Math.min(r.y0 - 50, r.y0 - 20 - (sec.blane || BLANE) * (backs.get(si) || 0) - 18 - (sec.worded ? LBLROOM : 0));
       s('rect', {class: 'g-loop', x: r.x0 - 28, y: top, width: r.x1 - r.x0 + 56, height: r.y1 - top + 22, rx: 16}, L.regions);
@@ -1913,8 +1921,8 @@ body.g-full-open{overflow:hidden}
       st._lbl.push([x0 + 8, top + 6, x0 + wd - 8, top + 27]);
       if (folds) {
         const fb = s('text', {class: 'g-ghead g-gfold', x: x0 + wd - 14, y: top + 21, 'text-anchor': 'end', role: 'button', tabindex: '0',
-          'data-group-toggle': gr.id, 'aria-label': 'Fold ' + gr.label + ' into one card'}, reg);
-        fb.textContent = '^ Fold';
+          'data-group-toggle': gr.id, 'aria-label': T('Fold {name} into one card', {name: gr.label})}, reg);
+        fb.textContent = '^ ' + T('Fold');
         const go = ev => { ev.stopPropagation(); ev.preventDefault(); toggleGroups(st, false, gr.id, ev.type === 'keydown'); };
         fb.addEventListener('click', go);
         fb.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') go(ev); });
@@ -2012,7 +2020,7 @@ body.g-full-open{overflow:hidden}
     drawMini(st);
     if (st.empty) {
       st.empty.hidden = !!shownIds.length;
-      st.empty.textContent = shownIds.length ? '' : st.error || (st.data.run || {}).preview ? 'This plan has no stages to draw.' : 'Nothing to draw yet: no agent or stage is recorded for this run.';
+      st.empty.textContent = shownIds.length ? '' : st.error || (st.data.run || {}).preview ? T('This plan has no stages to draw.') : T('Nothing to draw yet: no agent or stage is recorded for this run.');
     }
     if (had) {
       const back = had.startsWith('gt:') ? L.regions.querySelector(`[data-group-toggle="${CSS.escape(had.slice(3))}"]`)
@@ -2048,8 +2056,9 @@ body.g-full-open{overflow:hidden}
   // asked in turn (more, moreWorking): a lead under a lead has its own group.
   // Its own helpers also by how each stands, in Activity's words and order
   // (index.html helperGroup: the recorded delegation status), so the two agree.
-  const HELPER_COUNT = [['working', 'working'], ['done', 'done'], ['replayed', 'reused'], ['failed', 'failed'],
-    ['refused', 'refused'], ['interrupted', 'interrupted'], ['resumable', 'can resume']];
+  const HELPER_COUNT = [['working', n => T('{n} working', {n})], ['done', n => T('{n} done', {n})], ['replayed', n => T('{n} reused', {n})],
+    ['failed', n => T('{n} failed', {n})], ['refused', n => T('{n} refused', {n})], ['interrupted', n => T('{n} interrupted', {n})],
+    ['resumable', n => T('{n} can resume', {n})]];
   // Counts a lead's helpers: {n, working (its own), more, moreWorking (its helpers' helpers), by (its
   // own by Activity's status word), parts (those counts in HELPER_COUNT's order and words)}.
   function helperCounts(st, lead) {
@@ -2060,7 +2069,7 @@ body.g-full-open{overflow:hidden}
       if (top) { const w = k.state === 'working' ? 'working' : k.helper_status || {completed: 'done', failed: 'failed'}[k.state] || ''; out.by[w] = (out.by[w] || 0) + 1; }
       walk(k.id, false); } };
     walk(lead, true);
-    out.parts = HELPER_COUNT.filter(([k]) => out.by[k]).map(([k, w]) => out.by[k] + ' ' + w);
+    out.parts = HELPER_COUNT.filter(([k]) => out.by[k]).map(([k, w]) => w(out.by[k]));
     return out;
   }
   // Draws one helper group box `b`: its header (whose helpers, how many, how
@@ -2069,11 +2078,12 @@ body.g-full-open{overflow:hidden}
     const L = st.layers, c = helperCounts(st, b.lead), lead = st.lay.byId.get(b.lead);
     // Under Haskap's own card (steps run at once, harness.ui.loop_graph) the group holds steps
     // that nobody asked for: said as steps, never as helpers.
-    const steps = !!lead && lead.kind === 'check', noun = steps ? ' step' : ' helper';
-    const word = c.n + noun + pluralS(c.n) + (c.working ? ' · ' + c.working + ' working' : '');
+    const steps = !!lead && lead.kind === 'check';
+    const many = steps ? plural(c.n, T('{n} step', {n: c.n}), T('{n} steps', {n: c.n})) : plural(c.n, T('{n} helper', {n: c.n}), T('{n} helpers', {n: c.n}));
+    const word = many + (c.working ? ' · ' + T('{n} working', {n: c.working}) : '');
     // Folded, the group hides its helpers' own helpers too: said, not counted as asked.
-    const folded = c.n + noun + pluralS(c.n) + (c.more ? ' (+' + c.more + ' below)' : '')
-      + (c.working + c.moreWorking ? ' · ' + (c.working + c.moreWorking) + ' working' : '');
+    const folded = many + (c.more ? ' ' + T('(+{n} below)', {n: c.more}) : '')
+      + (c.working + c.moreWorking ? ' · ' + T('{n} working', {n: c.working + c.moreWorking}) : '');
     // Who asked: the group says whose helpers these are.
     // In a plan, or before any of them is asked for, nothing has asked yet.
     const plannedOnly = ((st.data.run || {}).preview || st.opts.preview)
@@ -2085,15 +2095,16 @@ body.g-full-open{overflow:hidden}
     const option = ((b.ks || []).find(k => k.condition && k.condition.option && k.condition.tag) || {}).condition;
     // Asked: how each stands, whole, in Activity's words; in a narrow group the
     // asker's name gives way first (the group hangs from its card).
-    const many = c.n + noun + pluralS(c.n), said = c.parts.length ? ': ' + c.parts.join(', ') : '';
+    const said = c.parts.length ? ': ' + c.parts.join(', ') : '';
     const tries = steps ? [lead.label + ': ' + many + said, many + said]
-      : [(lead ? lead.label + ' asked ' : '') + many + said, many + said];
-    const planned = many + (steps ? '' : option ? ', with ' + option.tag : required ? ', required' : ' available');
+      : [(lead ? T('{name} asked {count}', {name: lead.label, count: many}) : many) + said, many + said];
+    const planned = steps ? many : option ? T('{count}, with {option}', {count: many, option: option.tag})
+      : required ? T('{count}, required', {count: many}) : T('{count} available', {count: many});
     const head = plannedOnly ? [(lead ? lead.label + ': ' : '') + planned, planned].find(t => fit(t, 11, 600, b.w - 50) === t) || planned
       : tries.find(t => fit(t, 11, 600, b.w - 50) === t) || tries[tries.length - 1];
     if (b.collapsed) {
       const g = s('g', {class: 'g-pill', tabindex: '0', role: 'button', 'aria-expanded': 'false',
-        'aria-label': 'Show ' + folded, 'data-cluster': b.lead, transform: `translate(${b.x},${b.y})`}, L.clusters);
+        'aria-label': T('Show {what}', {what: folded}), 'data-cluster': b.lead, transform: `translate(${b.x},${b.y})`}, L.clusters);
       s('rect', {width: b.w, height: b.h, rx: 15}, g);
       const t = s('text', {x: b.w / 2, y: 19, 'text-anchor': 'middle'}, g); t.textContent = '› ' + folded;
       const lp = st.pos.get(b.lead);
@@ -2108,7 +2119,7 @@ body.g-full-open{overflow:hidden}
     const t = s('text', {x: b.x + 12, y: b.y + 15, class: 'g-chead'}, L.labels); t.textContent = fit(head, 11, 600, b.w - 50);
     // A connector's words are never printed over the group's header.
     st._lbl.push([b.x + 9, b.y + 2, b.x + 15 + measureCtx.measureText(t.textContent).width, b.y + 19]);
-    const tg = s('g', {class: 'g-ctoggle', tabindex: '0', role: 'button', 'aria-expanded': 'true', 'aria-label': 'Hide ' + word,
+    const tg = s('g', {class: 'g-ctoggle', tabindex: '0', role: 'button', 'aria-expanded': 'true', 'aria-label': T('Hide {what}', {what: word}),
       'data-cluster-toggle': b.lead, transform: `translate(${b.x + b.w - 30},${b.y + 4})`}, g);
     s('rect', {width: 24, height: 18, rx: 5}, tg);
     const tt = s('text', {x: 12, y: 13.5, 'text-anchor': 'middle'}, tg); tt.textContent = '−';
@@ -2496,10 +2507,10 @@ body.g-full-open{overflow:hidden}
     // A step that runs on a condition says its rule, in the plan's words.
     const rule = n.condition && n.state === 'planned' ? n.condition.tag || n.condition.short || '' : '';
     if (n.kind === 'group') return drawGroupCard(st, n, p, g, word, shown);
-    const ranBy = (n.step_agent || n.runs_as) && (n.step_agent || n.runs_as) !== n.label ? 'runs as ' + (n.step_agent || n.runs_as) : '';
-    g.setAttribute('aria-label', [n.label, ranBy, n.profile_name && n.profile_name !== (n.step_agent || n.runs_as) ? n.profile_name + ' profile' : '', word, n.line || '', n.visits > 1 ? 'entered ' + n.visits + ' times' : '', n.condition ? 'runs ' + String(n.condition.rule || '').replace(/^When/, 'when').replace(/\.$/, '') : '',
-      n.fault ? n.fault.summary : '', n.preflight_tab || '', n.context && n.context.tab ? 'context: ' + n.context.tab : '', n.loop || '', n.not_started ? 'not started' : '', m.name ? (n.planned ? 'planned on ' : 'on ') + m.name : '',
-      c.name ? 'via ' + c.name : '', moved ? 'moved to another model' : ''].filter(Boolean).join(', '));
+    const ranBy = (n.step_agent || n.runs_as) && (n.step_agent || n.runs_as) !== n.label ? T('runs as {name}', {name: n.step_agent || n.runs_as}) : '';
+    g.setAttribute('aria-label', [n.label, ranBy, n.profile_name && n.profile_name !== (n.step_agent || n.runs_as) ? T('{name} profile', {name: n.profile_name}) : '', word, n.line || '', n.visits > 1 ? T('entered {n} times', {n: n.visits}) : '', n.condition ? T('runs {rule}', {rule: String(n.condition.rule || '').replace(/^When/, 'when').replace(/\.$/, '')}) : '',
+      n.fault ? n.fault.summary : '', n.preflight_tab || '', n.context && n.context.tab ? T('context: {tab}', {tab: n.context.tab}) : '', n.loop || '', n.not_started ? T('not started') : '', m.name ? (n.planned ? T('planned on {model}', {model: m.name}) : T('on {model}', {model: m.name})) : '',
+      c.name ? T('via {name}', {name: c.name}) : '', moved ? T('moved to another model') : ''].filter(Boolean).join(', '));
     g.setAttribute('aria-haspopup', 'dialog');
     // A step done by one of the person's saved agents (harness/ui/plan_graph.py): an agent card
     // like any other, naming the agent and "Your agent" ("Your agent · missing" when it is gone).
@@ -2520,7 +2531,7 @@ body.g-full-open{overflow:hidden}
       // A Haskap fault, on the operation it interrupted: a tab on the card,
       // its account in the details (the exception behind "Technical details").
       g.classList.add('g-has-fault');
-      const words = n.fault.summary || 'Haskap fault here';
+      const words = n.fault.summary || T('Haskap fault here');
       const tw = (measureCtx ? (measureCtx.font = '700 11px ' + (fontFamily || 'sans-serif'), measureCtx.measureText(words).width) : words.length * 6) + 14;
       // Just under the card, clear of the stage's name above it.
       const fg = s('g', {class: 'g-fault', transform: `translate(8,${p.h + 2})`}, g); fg.dataset.part = 'graph-fault-tab';
@@ -2592,9 +2603,9 @@ body.g-full-open{overflow:hidden}
       return g;
     }
     const line2 = s('text', {class: 'g-model', x: 14, y: 39}, g);
-    const sub = n.kind === 'attempt' ? 'Earlier attempt · ' : '';
+    const sub = n.kind === 'attempt' ? T('Earlier attempt') + ' · ' : '';
     // A model it moved to says so: the history in its details names each move.
-    line2.textContent = fit(n.not_started ? 'Not started' : (moved ? '⇄ ' : '') + sub + (m.name || (n.sub || '')), 12, 400, p.w - 26);
+    line2.textContent = fit(n.not_started ? T('Not started') : (moved ? '⇄ ' : '') + sub + (m.name || (n.sub || '')), 12, 400, p.w - 26);
     // Skipped in the round shown, as its record says (run_graph's rounds_view line): the
     // reason takes the card's two lines; nothing ran there, so no model or connection.
     if (n.kind === 'agent' && n.state === 'skipped' && /^Skipped: /.test(n.line || '')) {
@@ -2638,13 +2649,13 @@ body.g-full-open{overflow:hidden}
       x += tw + 6;
     }
     const prog = n.progress || {};
-    const meta = n.state === 'working' && prog.tool_calls ? word + ' · ' + prog.tool_calls + ' tools'
+    const meta = n.state === 'working' && prog.tool_calls ? word + ' · ' + T('{n} tools', {n: prog.tool_calls})
       : rule ? rule
       : n.line && n.state !== 'working' ? n.line
       : n.kind === 'helper' || n.kind === 'agent' || n.kind === 'attempt' ? word : '';
     const right = s('text', {class: n.state === 'working' ? 'g-meta' : 'g-word', x: p.w - 10, y: by + 11.5, 'text-anchor': 'end'}, g);
     // The state word first: the tool count and round only when they fit whole.
-    const room = Math.max(30, p.w - x - 14), full = meta + (n.rounds > 1 ? ' · R' + n.round : '');
+    const room = Math.max(30, p.w - x - 14), full = meta + (n.rounds > 1 ? ' · ' + T('R{n}', {n: n.round}) : '');
     const whole = fit(full, 11, 650, room);
     right.textContent = whole === full || !n.state ? whole : fit(n.state === 'working' ? word : meta, 11, 650, room);
     if (right.textContent !== full && full) s('title', {}, right).textContent = full;
@@ -2656,7 +2667,7 @@ body.g-full-open{overflow:hidden}
   function drawGroupCard(st, n, p, g, word, shown) {
     g.classList.add('g-gcard');
     g.setAttribute('aria-expanded', 'false');
-    g.setAttribute('aria-label', [n.label, word, n.sub || '', 'folded: Enter shows every step'].filter(Boolean).join(', '));
+    g.setAttribute('aria-label', [n.label, word, n.sub || '', T('folded: Enter shows every step')].filter(Boolean).join(', '));
     g.removeAttribute('aria-haspopup');
     s('rect', {class: 'g-halo', x: -3, y: -3, width: p.w + 6, height: p.h + 6, rx: 12}, g);
     s('rect', {class: 'g-focus', x: -4, y: -4, width: p.w + 8, height: p.h + 8, rx: 13}, g);
@@ -2669,7 +2680,7 @@ body.g-full-open{overflow:hidden}
     const sub = s('text', {class: 'g-model', x: 14, y: 41}, g); sub.textContent = fit(n.sub || word, 11.5, 400, p.w - 26);
     if ((n.sub || '') !== sub.textContent) s('title', {}, g).textContent = n.label + ': ' + n.sub;
     const more = s('text', {class: 'g-word g-gopen', x: p.w - 10, y: p.h - 9, 'text-anchor': 'end'}, g);
-    more.textContent = 'Show every step ›';
+    more.textContent = T('Show every step') + ' ›';
     return g;
   }
 
@@ -2743,7 +2754,7 @@ body.g-full-open{overflow:hidden}
     if (out.length) placeMore(st, out);
   }
   // The words of each "More" button, and its arrow alone where the words have no room.
-  const MORE_WORDS = {right: ['More →', '→'], left: ['← More', '←'], down: ['More ↓', '↓']};
+  const MORE_WORDS = {right: [T('More') + ' →', '→'], left: ['← ' + T('More'), '←'], down: [T('More') + ' ↓', '↓']};
   // Places each shown "More" button where it covers no card and no words: the left and right
   // ones along their edge (a little further in when the edge has no room), the one below along
   // the bottom (higher up, still in the lower half, when the bottom has no room), each at the
@@ -2859,14 +2870,14 @@ body.g-full-open{overflow:hidden}
     o.side.hidden = !side; st.canvas.classList.toggle('g-sided', side);
     o.nav.hidden = !nav;
     st.ovBtn.hidden = !(part && wide); st.ovBtn.setAttribute('aria-pressed', String(side));
-    st.ovBtn.textContent = side ? 'Hide side panel' : 'Show side panel';
-    const said = side ? 'Hide the side panel: the map and the steps' : 'Show the side panel: the map and the steps';
+    st.ovBtn.textContent = side ? T('Hide side panel') : T('Show side panel');
+    const said = side ? T('Hide the side panel: the map and the steps') : T('Show the side panel: the map and the steps');
     st.ovBtn.title = said; st.ovBtn.setAttribute('aria-label', said);
     // The stages and "Whole graph": in the column, or in the list a narrow view shows.
     const home = nav ? o.olist : o.side;
     if (o.stages.parentNode !== home) { if (nav) home.append(o.stages, o.whole); else { o.row.prepend(o.whole); home.append(o.stages); } }
-    o.whole.textContent = nav ? 'The whole drawing, small' : 'Whole graph';
-    o.whole.title = 'Show the whole graph, small (Fit shows it at a readable size again)'; o.whole.setAttribute('aria-label', o.whole.title);
+    o.whole.textContent = nav ? T('The whole drawing, small') : T('Whole graph');
+    o.whole.title = T('Show the whole graph, small (Fit shows it at a readable size again)'); o.whole.setAttribute('aria-label', o.whole.title);
     if (!nav) openList(st, false);
     st.host.dataset.overview = side ? 'side' : nav ? 'nav' : '';
   }
@@ -2875,7 +2886,7 @@ body.g-full-open{overflow:hidden}
     overviewOn = !!on;
     try { localStorage.setItem(OVERVIEW_KEY, on ? 'on' : 'off'); } catch (e) { /* private window */ }
     placeOverview(st);
-    st.live.textContent = on ? 'Side panel shown beside the graph.' : 'Side panel hidden.';
+    st.live.textContent = on ? T('Side panel shown beside the graph.') : T('Side panel hidden.');
     refit(st);
   }
   // The stages of the graph as drawn, in the order the work flows: each
@@ -2942,7 +2953,7 @@ body.g-full-open{overflow:hidden}
       // Its state in words when its line does not begin with them.
       const line = x.line && x.line.toLowerCase().startsWith(word.toLowerCase()) ? x.line : [word, x.line].filter(Boolean).join(' · ');
       b.append(gl, h('span', 'g-sname', x.label), h('span', 'g-sline', line));
-      b.title = x.label + ': ' + line; b.setAttribute('aria-label', (i + 1) + ' of ' + o.list.length + ': ' + x.label + ', ' + line);
+      b.title = x.label + ': ' + line; b.setAttribute('aria-label', T('{n} of {total}: {name}, {state}', {n: i + 1, total: o.list.length, name: x.label, state: line}));
       b.onclick = () => { openList(st, false); focusStage(st, x.id); };
       li.append(b); o.stages.append(li);
       if (had === x.id) b.focus({preventScroll: true});
@@ -2957,7 +2968,7 @@ body.g-full-open{overflow:hidden}
     focusView(st, readK(st), x, Math.max(readK(st), 1));
     st.placed = true; st.auto = ''; apply(st);
     st.ov.held = {id, t: {...st.t}}; markStage(st);
-    st.live.textContent = x.label + ' in view.';
+    st.live.textContent = T('{name} in view.', {name: x.label});
   }
   // The stage before or after the one in view (the line above a narrow view).
   function stepStage(st, by) {
@@ -2974,7 +2985,7 @@ body.g-full-open{overflow:hidden}
     if (on) {
       const cur = o.stages.querySelector('[aria-current=true]') || o.stages.querySelector('button');
       if (cur) { cur.scrollIntoView({block: 'nearest'}); cur.focus({preventScroll: true}); }
-      st.live.textContent = 'The stages of the graph, in order. Choose one to show it.';
+      st.live.textContent = T('The stages of the graph, in order. Choose one to show it.');
     }
   }
   // The stage in view: the one a press brought there while the view stays
@@ -2999,13 +3010,14 @@ body.g-full-open{overflow:hidden}
       if (cr.top < sr.top) o.side.scrollTop -= sr.top - cr.top + 4; else if (cr.bottom > sr.bottom) o.side.scrollTop += cr.bottom - sr.bottom + 4; }
     const i = o.list.indexOf(at), word = STATE_WORD[at.state] || at.state;
     o.where.textContent = '';
-    o.where.append(stateIcon(at.state), h('b', '', at.label), h('span', '', (i + 1) + ' of ' + o.list.length));
+    o.where.append(stateIcon(at.state), h('b', '', at.label), h('span', '', T('{n} of {total}', {n: i + 1, total: o.list.length})));
     o.where.dataset.stage = at.id;
-    o.where.setAttribute('aria-label', 'In view: ' + at.label + ', ' + word + ' (' + (i + 1) + ' of ' + o.list.length + '). Show every stage');
-    o.where.title = 'Every stage of the graph, as a list';
+    o.where.setAttribute('aria-label', T('In view: {name}, {state} ({n} of {total}). Show every stage', {name: at.label, state: word, n: i + 1, total: o.list.length}));
+    o.where.title = T('Every stage of the graph, as a list');
     const prev = o.list[i - 1], next = o.list[i + 1];
     o.prev.disabled = !prev; o.next.disabled = !next;
-    for (const [b, x, word2] of [[o.prev, prev, 'Previous'], [o.next, next, 'Next']]) { const t = x ? word2 + ': ' + x.label : 'No ' + word2.toLowerCase() + ' stage'; b.title = t; b.setAttribute('aria-label', t); }
+    for (const [b, x, t] of [[o.prev, prev, prev ? T('Previous: {name}', {name: prev.label}) : T('No previous stage')],
+      [o.next, next, next ? T('Next: {name}', {name: next.label}) : T('No next stage')]]) { b.title = t; b.setAttribute('aria-label', t); }
   }
   // The map: the whole graph drawn small (its workflows' regions and its
   // cards in their states' colours), the part in view outlined. Drawn again
@@ -3016,7 +3028,7 @@ body.g-full-open{overflow:hidden}
   function drawMini(st) {
     const m = st.mini, b = st.bounds; if (!m) return;
     m.svg.textContent = ''; m.view = null;
-    s('title', {}, m.svg).textContent = 'The whole graph; the outlined part is in view. Press or drag to move there.';
+    s('title', {}, m.svg).textContent = T('The whole graph; the outlined part is in view. Press or drag to move there.');
     if (!b) return;
     const bw = b.maxX - b.minX, bh = b.maxY - b.minY;
     const sc = Math.min(MAP_W / bw, MAP_H / bh);
@@ -3503,12 +3515,12 @@ body.g-full-open{overflow:hidden}
     document.body.classList.toggle('g-full-open', on && document.querySelectorAll('.g-host.g-full').length > 0);
     if (st.fullBtn) {
       st.fullBtn.setAttribute('aria-pressed', String(on));
-      st.fullBtn.textContent = on ? 'Exit full screen' : 'Full screen';
-      st.fullBtn.title = on ? 'Back to the normal size (Escape)' : 'Show the graph over the whole window';
+      st.fullBtn.textContent = on ? T('Exit full screen') : T('Full screen');
+      st.fullBtn.title = on ? T('Back to the normal size (Escape)') : T('Show the graph over the whole window');
       st.fullBtn.setAttribute('aria-label', st.fullBtn.title);
       st.fullBtn.focus({preventScroll: true});
     }
-    st.live.textContent = on ? 'Full screen. Escape returns.' : 'Normal size.';
+    st.live.textContent = on ? T('Full screen. Escape returns.') : T('Normal size.');
     if (on) fitView(st, true);
     else if (pre) { st._preFull = null; st.t = pre.t; st.auto = pre.auto; st.placed = pre.placed; resized(st); }
     else resized(st);
@@ -3543,8 +3555,8 @@ body.g-full-open{overflow:hidden}
 
   // ---------------------------------------------------------------- details
   // A run's step state as its details say it now.
-  const NOW_WORD = {working: 'Running', planned: 'Not started yet', completed: 'Finished', waiting: 'Waiting',
-    not_reached: 'Not reached', failed: 'Failed', stopped: 'Stopped', paused: 'Paused'};
+  const NOW_WORD = {working: T('Running'), planned: T('Not started yet'), completed: T('Finished'), waiting: T('Waiting'),
+    not_reached: T('Not reached'), failed: T('Failed'), stopped: T('Stopped'), paused: T('Paused')};
   // A usage window's name as the limit it is ("5-hour window" -> "5-hour limit", "Weekly window" ->
   // "weekly limit").
   const limitWords = w => { const t = String(w || 'usage').replace(/\bwindow\b/i, 'limit'); return /^[A-Z][a-z]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t; };
@@ -3562,45 +3574,50 @@ body.g-full-open{overflow:hidden}
     const running = !!s.start && !s.end;
     if (running && !isNaN(Date.parse(s.start))) {
       const t = h('span', null, durWords((Date.now() - Date.parse(s.start)) / 1000)); t.dataset.sinceWords = s.start;
-      now.append(' · ', t, ' so far');
-    } else if (s.end && s.elapsed_s != null) now.append(' · took ' + durWords(s.elapsed_s));
+      // (The time stands where {time} is in the words.)
+      const [before, after] = T('{time} so far').split('{time}');
+      now.append(' · ', ...[before, t, after].filter(x => x));
+    } else if (s.end && s.elapsed_s != null) now.append(' · ' + T('took {time}', {time: durWords(s.elapsed_s)}));
     if (s.usual && s.usual.seconds) {
-      const u = h('span', null, ' · ' + (s.usual.seconds < 60 ? 'usually under a minute' : 'usually about ' + Math.max(1, Math.round(s.usual.seconds / 60)) + ' min'));
-      u.title = s.usual.basis === 'your runs' ? 'From your ' + s.usual.runs + ' earlier run' + pluralS(s.usual.runs) + ' of it' : 'From Haskap’s own tests of it';
+      const u = h('span', null, ' · ' + (s.usual.seconds < 60 ? T('usually under a minute') : T('usually about {n} min', {n: Math.max(1, Math.round(s.usual.seconds / 60))})));
+      u.title = s.usual.basis === 'your runs' ? plural(s.usual.runs, T('From your {n} earlier run of it', {n: s.usual.runs}), T('From your {n} earlier runs of it', {n: s.usual.runs}))
+        : T('From Haskap’s own tests of it');
       u.dataset.part = 'graph-step-usual'; now.append(u);
     }
-    fact('Now', now, 'graph-step-now');
-    const on = h('span', null, (s.machine || {}).name || 'This computer');
+    fact(T('Now'), now, 'graph-step-now');
+    const on = h('span', null, (s.machine || {}).name || T('This computer'));
     const asked = askedWords(s.asked);
     if (asked) { const r = quiet(' · ' + asked, 'graph-step-asked'); r.title = (s.asked || []).map(a => '“' + a.text + '”').join('; '); on.append(r); }
-    fact('Runs on', on, 'graph-step-machine');
-    fact('Agent', s.agent || runsWho, 'graph-step-agent');
+    fact(T('Runs on'), on, 'graph-step-machine');
+    fact(T('Agent'), s.agent || runsWho, 'graph-step-agent');
     if (s.model && s.model.ref) {
-      const md = h('span', null, s.model.name + (s.connection && s.connection.name ? ' on ' + s.connection.name : ''));
+      const md = h('span', null, s.connection && s.connection.name ? T('{model} on {name}', {model: s.model.name, name: s.connection.name}) : s.model.name);
       if (s.spread && s.model_why) md.append(quiet(' · ' + s.model_why, 'graph-step-spread'));
       // Its agent's own Spread models pill (Agents and workflows) is off.
-      else if (s.spread_off) md.append(quiet(' · ' + (s.model_why || 'Spread off for this agent'), 'graph-step-spread-off'));
-      fact('Model', md, 'graph-model').dataset.ref = s.model.ref;
+      else if (s.spread_off) md.append(quiet(' · ' + (s.model_why || T('Spread off for this agent')), 'graph-step-spread-off'));
+      fact(T('Model'), md, 'graph-model').dataset.ref = s.model.ref;
     }
     const plan = s.billing === 'plan';
     let spent;
-    if (!s.calls_model) spent = 'Nothing: it calls no model';
-    else if (s.requests == null) spent = 'Nothing yet';
-    else spent = [plan ? '$0.00 billed' : s.usd != null ? '$' + Number(s.usd).toFixed(2) + ' billed' : '',
-      s.requests + ' request' + pluralS(s.requests) + (plan ? ' on your plan' : ''),
-      s.limit ? 'plan at ' + s.limit.percent + '% of its ' + limitWords(s.limit.window) : ''].filter(Boolean).join(' · ');
-    fact('Spent', spent, 'graph-step-spent');
-    if (s.using) fact('Using', [s.using.name + (s.using.version ? ' ' + s.using.version : '') + ' (pinned)', s.using.progress, s.using.now].filter(Boolean).join(' · '), 'graph-step-using');
-    if ((n.takes || []).length) fact('Takes', n.takes.join('; '), 'graph-takes');
+    if (!s.calls_model) spent = T('Nothing: it calls no model');
+    else if (s.requests == null) spent = T('Nothing yet');
+    else spent = [plan ? T('{usd} billed', {usd: '$0.00'}) : s.usd != null ? T('{usd} billed', {usd: '$' + Number(s.usd).toFixed(2)}) : '',
+      plan ? plural(s.requests, T('{n} request on your plan', {n: s.requests}), T('{n} requests on your plan', {n: s.requests}))
+        : plural(s.requests, T('{n} request', {n: s.requests}), T('{n} requests', {n: s.requests})),
+      s.limit ? T('plan at {percent}% of its {limit}', {percent: s.limit.percent, limit: limitWords(s.limit.window)}) : ''].filter(Boolean).join(' · ');
+    fact(T('Spent'), spent, 'graph-step-spent');
+    if (s.using) fact(T('Using'), [s.using.name + (s.using.version ? ' ' + s.using.version : '') + ' ' + T('(pinned)'), s.using.progress, s.using.now].filter(Boolean).join(' · '), 'graph-step-using');
+    if ((n.takes || []).length) fact(T('Takes'), n.takes.join('; '), 'graph-takes');
     if ((s.makes || []).length) {
       const mk = h('span');
       s.makes.forEach((d, i) => {
         if (i) mk.append('; ');
         mk.append(d.name);
-        if (!d.made) mk.append(quiet(d.in_progress && d.count ? ' (being made: ' + d.count + (d.expected ? ' of ' + d.expected : '') + ' so far)' : ' (not made yet)'));
+        if (!d.made) mk.append(quiet(' ' + (d.in_progress && d.count ? (d.expected ? T('(being made: {n} of {total} so far)', {n: d.count, total: d.expected}) : T('(being made: {n} so far)', {n: d.count}))
+          : T('(not made yet)'))));
       });
-      fact('Makes', mk, 'graph-makes');
-    } else if ((n.makes || []).length) fact('Makes', n.makes.join('; '), 'graph-makes');
+      fact(T('Makes'), mk, 'graph-makes');
+    } else if ((n.makes || []).length) fact(T('Makes'), n.makes.join('; '), 'graph-makes');
   }
   // Opens (or redraws) the details panel for node id: its state, note, facts (assignment, model,
   //   progress, timing, result, standing, lineage, visits, outcome, rule), preflight reasons, model
@@ -3618,16 +3635,16 @@ body.g-full-open{overflow:hidden}
     const p = st.panel, scroll = was === id ? p.scrollTop : 0;
     p.textContent = '';
     p.dataset.node = id;
-    const close = h('button', 'g-close', '×'); close.type = 'button'; close.setAttribute('aria-label', 'Close details'); close.id = st.pfx + 'graph-details-close';
+    const close = h('button', 'g-close', '×'); close.type = 'button'; close.setAttribute('aria-label', T('Close details')); close.id = st.pfx + 'graph-details-close';
     close.onclick = () => closePanel(st, true);
     const h3 = h('h3'); const dot = h('span', 'g-dot p-' + n.state + (n.state === 'refused' ? ' st-blocked' : '')); h3.append(dot, document.createTextNode(n.step_label || n.label));   // a workflow view's step: its name (the card names its agent)
     p.append(close, h3);
     const word = STATE_WORD[n.state] || n.state;
     const inRound = n.rounds_view || n.rounds > 1 || (n.kind === 'helper' && n.round);
-    p.append(h('div', 'g-sub', [word, n.kind === 'attempt' ? 'an earlier attempt' : n.sub, inRound && n.round ? 'round ' + n.round : '',
+    p.append(h('div', 'g-sub', [word, n.kind === 'attempt' ? T('an earlier attempt') : n.sub, inRound && n.round ? T('round {n}', {n: n.round}) : '',
       (n.candidates || []).map(candWord).join(', '),
       // One of a run's step's own cards: whose step its details are.
-      n.details && id.includes('/') && n.details.name ? 'part of the ' + n.details.name + ' step' : ''].filter(Boolean).join(' · ')));
+      n.details && id.includes('/') && n.details.name ? T('part of the {name} step', {name: n.details.name}) : ''].filter(Boolean).join(' · ')));
     if (n.detail && n.detail !== n.assignment) { const tone = ['failed', 'blocked'].includes(n.state) ? 't-err' : ['paused', 'waiting', 'stopped', 'queued', 'interrupted', 'refused'].includes(n.state) ? 't-warn' : '';
       const d = h('div', 'g-note ' + tone, n.detail); d.dataset.part = 'graph-detail-note'; p.append(d); }
     const dl = h('dl');
@@ -3643,39 +3660,40 @@ body.g-full-open{overflow:hidden}
     // Makes first, read again on every poll; the facts below that would repeat one are left out.
     const s = n.details;
     if (s) stepFacts(s, n, runsWho, fact);
-    else if (runsWho) fact('Agent', runsWho, 'graph-step-agent');
+    else if (runsWho) fact(T('Agent'), runsWho, 'graph-step-agent');
     // The Agent profile a custom agent is built on ("Attacker" runs as "Research"), under its name:
     // an explicit profile_name, or the profile its role resolves to (runs_as) when a distinct custom
     // agent name is the Agent. Shown only when it adds something beyond the agent named above (a
     // built-in role's agent already is its profile).
     const baseProfile = n.profile_name ||
       (n.step_agent && n.runs_as && n.runs_as !== n.step_agent ? n.runs_as : '');
-    if (baseProfile && baseProfile !== runsWho) fact('Agent profile', baseProfile, 'graph-profile');
-    if (n.assignment) fact('Assignment', n.assignment, 'graph-assignment');
-    if (!s && (n.takes || []).length) fact('Takes', n.takes.join('; '), 'graph-takes');
-    if (!s && (n.makes || []).length) fact('Makes', n.makes.join('; '), 'graph-makes');
+    if (baseProfile && baseProfile !== runsWho) fact(T('Agent profile'), baseProfile, 'graph-profile');
+    if (n.assignment) fact(T('Assignment'), n.assignment, 'graph-assignment');
+    if (!s && (n.takes || []).length) fact(T('Takes'), n.takes.join('; '), 'graph-takes');
+    if (!s && (n.makes || []).length) fact(T('Makes'), n.makes.join('; '), 'graph-makes');
     // A loop helper's own question, as its brief gave it.
-    if (n.question) fact('Question', n.question, 'graph-question');
+    if (n.question) fact(T('Question'), n.question, 'graph-question');
     const m = modelOf(n), c = connOf(n);
     if (!s && (m.name || c.name)) {
       const recorded = !n.planned && n.model && n.model.name;
-      fact(recorded ? 'Model' : n.not_started ? (n.state === 'refused' ? 'Planned model (not used: it never started)' : 'Planned model (not used yet)') : 'Planned model',
+      fact(recorded ? T('Model') : n.not_started ? (n.state === 'refused' ? T('Planned model (not used: it never started)') : T('Planned model (not used yet)')) : T('Planned model'),
         [m.name, c.name].filter(Boolean).join(' · '), 'graph-model').dataset.ref = m.ref || '';
     }
     // The model requests one call of it may make (a browser role's own bound: one per page action).
-    if (n.requests_per_call) fact('Requests per call', 'At most ' + n.requests_per_call
-      + (n.requests_per_call_browser ? ' (a browser role: each page action is one request)' : ''), 'graph-requests-per-call');
+    if (n.requests_per_call) fact(T('Requests per call'), T('At most {n}', {n: n.requests_per_call})
+      + (n.requests_per_call_browser ? ' ' + T('(a browser role: each page action is one request)') : ''), 'graph-requests-per-call');
     if (n.progress && (n.progress.requests != null || n.progress.tool_calls)) {
       // The call's own figure, as its runtime reported it; the run's count is its request ledger's (Usage details).
-      fact('Progress', [n.progress.requests != null ? n.progress.requests + ' request' + pluralS(n.progress.requests) + ' as its runtime reported' : '',
-        n.progress.tool_calls + ' tool call' + pluralS(n.progress.tool_calls)].filter(Boolean).join(' · '), 'graph-progress');
+      fact(T('Progress'), [n.progress.requests != null ? plural(n.progress.requests, T('{n} request as its runtime reported', {n: n.progress.requests}),
+        T('{n} requests as its runtime reported', {n: n.progress.requests})) : '',
+        plural(n.progress.tool_calls, T('{n} tool call', {n: n.progress.tool_calls}), T('{n} tool calls', {n: n.progress.tool_calls}))].filter(Boolean).join(' · '), 'graph-progress');
     }
     if (n.start) {
-      const el = fact(n.end ? 'Took' : 'Elapsed', n.end ? dur(n.elapsed_s) : dur((Date.now() - Date.parse(n.start)) / 1000), 'graph-elapsed');
+      const el = fact(n.end ? T('Took') : T('Elapsed'), n.end ? dur(n.elapsed_s) : dur((Date.now() - Date.parse(n.start)) / 1000), 'graph-elapsed');
       if (el && !n.end && (st.data.run || {}).running) el.dataset.since = n.start;
-      fact('Started', clock(n.start));
-    } else if (n.not_started && n.asked) fact('Asked', clock(n.asked) + (n.state === 'refused' ? '; it never started' : '; not started yet'), 'graph-asked');
-    if (n.result) fact('Result', n.result, 'graph-result');
+      fact(T('Started'), clock(n.start));
+    } else if (n.not_started && n.asked) fact(T('Asked'), clock(n.asked) + '; ' + (n.state === 'refused' ? T('it never started') : T('not started yet')), 'graph-asked');
+    if (n.result) fact(T('Result'), n.result, 'graph-result');
     // A catalog entry did this work: the open-source project, credited with a link to its
     // repository, the exact version Haskap pinned and its licence, with its area ("CC BY-NC 4.0 ·
     // non-free": harness/entries/areas.py).
@@ -3684,64 +3702,65 @@ body.g-full-open{overflow:hidden}
       if (c.repo) { const a = h('a', null, c.name); a.href = c.repo; a.target = '_blank'; a.rel = 'noopener noreferrer'; span.append(a); }
       else span.append(document.createTextNode(c.name));
       span.append(document.createTextNode(' ' + c.version + ((c.licence_line || c.licence) ? ' · ' + (c.licence_line || c.licence) : '')
-        + ' · pinned; Haskap never updates it on its own'));
-      fact('Made by', span, 'graph-credit');
+        + ' · ' + T('pinned; Haskap never updates it on its own')));
+      fact(T('Made by'), span, 'graph-credit');
     }
     // A browser check's failures replayed on the original code: information beside its result,
     // never the result, and only here, not on the card (harness/specialists/baseline.py).
-    if (n.baseline) fact('Original code', n.baseline.replace(/^On the original code: /, ''), 'graph-baseline');
+    if (n.baseline) fact(T('Original code'), n.baseline.replace(/^On the original code: /, ''), 'graph-baseline');
     // Read again under the current rules, with what was recorded (harness/ui/reassessed_view.py).
     // (Your approval says it in its standing's three facts, below, and its note above.)
-    if (n.reassessed && !n.standing) fact('Re-assessed', typeof n.reassessed === 'string' ? n.reassessed : n.reassessed.words || '', 'graph-reassessed');
+    if (n.reassessed && !n.standing) fact(T('Re-assessed'), typeof n.reassessed === 'string' ? n.reassessed : n.reassessed.words || '', 'graph-reassessed');
     // Your approval: where the candidate stands, in three short facts (harness/ui/standing.py).
-    if (n.standing) { fact('Recorded', n.standing.recorded.replace(/^Recorded at the time: /, ''), 'graph-standing-recorded');
-      fact('Now', n.standing.assessment, 'graph-standing-assessment'); fact('Approval', n.standing.approval, 'graph-standing-approval'); }
+    if (n.standing) { fact(T('Recorded'), n.standing.recorded.replace(/^Recorded at the time: /, ''), 'graph-standing-recorded');
+      fact(T('Now'), n.standing.assessment, 'graph-standing-assessment'); fact(T('Approval'), n.standing.approval, 'graph-standing-approval'); }
     if (n.in_run) {
-      const a = h('a', null, 'run ' + n.in_run.short); a.href = '#run/' + n.in_run.id + '/graph';
-      const span = h('span'); span.append(a, document.createTextNode(', an earlier run of this one’s lineage'));
-      fact('Done in', span, 'graph-in-run');
+      const a = h('a', null, T('run {run}', {run: n.in_run.short})); a.href = '#run/' + n.in_run.id + '/graph';
+      const span = h('span'); span.append(a, document.createTextNode(', ' + T('an earlier run of this one’s lineage')));
+      fact(T('Done in'), span, 'graph-in-run');
     }
     if (n.taken_up && n.taken_up.continued) {
       // Taken up, then continued in this run's own thread: this run's work.
-      const t = n.taken_up, countOf = (k, w) => k + ' ' + w + (k === 1 ? '' : (w === 'search' ? 'es' : 's'));
-      fact('Continued', 'In this run, from run ' + t.from + ': '
-        + [countOf(t.requests, 'request') + ' as its runtime reported', t.searches ? countOf(t.searches, 'search') : ''].filter(Boolean).join(', ')
-        + '. ' + (t.detail || 'Taken up, then continued in its own thread.'), 'graph-taken-up');
-    } else if (n.taken_up) fact(n.taken_up.kind === 'check' ? 'Kept' : 'Taken up', 'From run ' + n.taken_up.from + ', not made again'
-      + (n.taken_up.detail ? ': ' + n.taken_up.detail : '.'), 'graph-taken-up');
+      const t = n.taken_up;
+      const what = [t.requests === 1 ? T('{n} request as its runtime reported', {n: t.requests}) : T('{n} requests as its runtime reported', {n: t.requests}),
+        t.searches ? (t.searches === 1 ? T('{n} search', {n: t.searches}) : T('{n} searches', {n: t.searches})) : ''].filter(Boolean).join(', ');
+      fact(T('Continued'), T('In this run, from run {run}: {what}.', {run: t.from, what})
+        + ' ' + (t.detail || T('Taken up, then continued in its own thread.')), 'graph-taken-up');
+    } else if (n.taken_up) fact(n.taken_up.kind === 'check' ? T('Kept') : T('Taken up'), (n.taken_up.detail
+      ? T('From run {run}, not made again: {detail}', {run: n.taken_up.from, detail: n.taken_up.detail}) : T('From run {run}, not made again.', {run: n.taken_up.from})), 'graph-taken-up');
     if (n.earlier) {
       // Skipped in this run's round; an earlier run of the lineage did it in its own rounds.
-      const a = h('a', null, 'run ' + n.earlier.short); a.href = '#run/' + n.earlier.id + '/graph';
+      const a = h('a', null, T('run {run}', {run: n.earlier.short})); a.href = '#run/' + n.earlier.id + '/graph';
       const r = n.earlier.rounds || [];
-      const span = h('span'); span.append(document.createTextNode('Ran in '), a,
-        document.createTextNode((r.length ? plural(r.length, ' (its round ', ' (its rounds ') + r.join(', ') + ')' : '')
-          + ', an earlier run of this one’s lineage; not this run’s work'));
-      fact('Earlier', span, 'graph-earlier');
+      const span = h('span'); span.append(document.createTextNode(T('Ran in') + ' '), a,
+        document.createTextNode((r.length ? ' ' + plural(r.length, T('(its round {rounds})', {rounds: r.join(', ')}), T('(its rounds {rounds})', {rounds: r.join(', ')})) : '')
+          + ', ' + T('an earlier run of this one’s lineage; not this run’s work')));
+      fact(T('Earlier'), span, 'graph-earlier');
     }
-    if (n.visits) fact('Entered', n.visits + plural(n.visits, ' time', ' times')
-      + ((n.visit_runs || []).length > 1 ? ', in runs ' + n.visit_runs.join(', ') : (n.visit_runs || []).length ? ', in run ' + n.visit_runs[0] : ''), 'graph-visits');
+    if (n.visits) fact(T('Entered'), plural(n.visits, T('{n} time', {n: n.visits}), T('{n} times', {n: n.visits}))
+      + ((n.visit_runs || []).length > 1 ? ', ' + T('in runs {runs}', {runs: n.visit_runs.join(', ')}) : (n.visit_runs || []).length ? ', ' + T('in run {run}', {run: n.visit_runs[0]}) : ''), 'graph-visits');
     // Completion apart from outcome: a reviewer that finished and blocked.
-    if (n.state === 'blocked') fact('Outcome', 'Finished; its verdict blocked the candidate', 'graph-outcome');
-    else if (n.state === 'warning') fact('Outcome', 'Finished; its result is not a pass', 'graph-outcome');
-    else if (n.state === 'failed' && n.end && n.result) fact('Outcome', 'Finished; its result is a failure', 'graph-outcome');
-    if (n.blocker) fact('Blocker', n.blocker, 'graph-blocker');
+    if (n.state === 'blocked') fact(T('Outcome'), T('Finished; its verdict blocked the candidate'), 'graph-outcome');
+    else if (n.state === 'warning') fact(T('Outcome'), T('Finished; its result is not a pass'), 'graph-outcome');
+    else if (n.state === 'failed' && n.end && n.result) fact(T('Outcome'), T('Finished; its result is a failure'), 'graph-outcome');
+    if (n.blocker) fact(T('Blocker'), n.blocker, 'graph-blocker');
     // The loop it runs: iteration, state, what is verified and the blocker (never a percentage).
-    if (n.loop) fact('Loop', n.loop, 'graph-loop-fact');
+    if (n.loop) fact(T('Loop'), n.loop, 'graph-loop-fact');
     // A step that repeats on its own: how many times, or until what.
-    if (n.repeats) fact('Repeats', n.repeats, 'graph-repeats');
+    if (n.repeats) fact(T('Repeats'), n.repeats, 'graph-repeats');
     if (n.kind === 'helper' && n.parent) {
       const lead = st.lay && st.lay.byId.get(n.parent);
-      fact('Asked by', (lead ? lead.label : n.parent) + (n.returned ? '; its result was returned' + (n.integrated ? ' and merged' : '') : ''), 'graph-asked-by');
+      fact(T('Asked by'), (lead ? lead.label : n.parent) + (n.returned ? '; ' + (n.integrated ? T('its result was returned and merged') : T('its result was returned')) : ''), 'graph-asked-by');
     }
-    if ((n.tools || []).length) fact('Tools used', n.tools.map(t => t.tool + ' × ' + t.count).join(' · '), 'graph-tools');
+    if ((n.tools || []).length) fact(T('Tools used'), n.tools.map(t => t.tool + ' × ' + t.count).join(' · '), 'graph-tools');
     // A failed Documentation card's rule (its note says the call's own error).
-    if (n.rule) fact('Runs', n.rule, 'graph-rule');
+    if (n.rule) fact(T('Runs'), n.rule, 'graph-rule');
     if (n.condition) {
       const rs = Object.entries(n.condition.rounds || {}).filter(([k]) => k !== '0');
       const zero = (n.condition.rounds || {})['0'];
-      const said = rs.map(([k, v]) => 'Round ' + k + ': ' + (v.occurred === true ? v.reason || 'it ran' : v.occurred === false ? 'did not apply (' + v.reason + ')' : v.reason) + '.').join(' ');
-      fact('Runs', String(n.condition.rule || '') + (n.condition.required ? ' A required stage of this plan.' : '')
-        + (said ? ' ' + said : zero ? ' In this run: ' + (zero.occurred === true ? (zero.reason || 'it ran') + '.' : zero.occurred === false ? 'it did not apply (' + zero.reason + ').' : zero.reason) : ''), 'graph-condition');
+      const said = rs.map(([k, v]) => T('Round {n}: {what}.', {n: k, what: v.occurred === true ? v.reason || T('it ran') : v.occurred === false ? T('did not apply ({reason})', {reason: v.reason}) : v.reason})).join(' ');
+      fact(T('Runs'), String(n.condition.rule || '') + (n.condition.required ? ' ' + T('A required stage of this plan.') : '')
+        + (said ? ' ' + said : zero ? ' ' + T('In this run: {what}', {what: zero.occurred === true ? (zero.reason || T('it ran')) + '.' : zero.occurred === false ? T('it did not apply ({reason}).', {reason: zero.reason}) : zero.reason}) : ''), 'graph-condition');
     }
     p.append(dl);
     // A run's step: watch what it does in Activity, or ask Haskap about it (the page's own
@@ -3749,11 +3768,11 @@ body.g-full-open{overflow:hidden}
     if (s && (st.opts.watchStep || st.opts.askAbout)) {
       const acts = h('div', 'g-step-acts'); acts.dataset.part = 'graph-step-actions';
       const about = {node: s.node, name: s.name, card: id};
-      for (const [k, words, fn] of [['watch', 'Watch its output', st.opts.watchStep],
-        ['ask', 'Ask Haskap about it', st.opts.askAbout]]) {
+      for (const [k, words, fn] of [['watch', T('Watch its output'), st.opts.watchStep],
+        ['ask', T('Ask Haskap about it'), st.opts.askAbout]]) {
         if (typeof fn !== 'function') continue;
         const b = h('button', 'ghost small', words); b.type = 'button'; b.id = st.pfx + 'graph-step-' + k; b.dataset.part = 'graph-step-' + k;
-        b.onclick = () => fn(k === 'ask' ? Object.assign({text: 'Tell me about the ' + s.name + ' step'}, about) : about);
+        b.onclick = () => fn(k === 'ask' ? Object.assign({text: T('Tell me about the {name} step', {name: s.name})}, about) : about);
         acts.append(b);
       }
       p.append(acts);
@@ -3762,22 +3781,22 @@ body.g-full-open{overflow:hidden}
       const settings = workflowAgentSettings(n, n.profile_settings || (typeof n.profile === 'object' ? n.profile : n),
         {source: 'profile', recorded: !!st.data.run, part: 'graph-agent-settings',
           setting_choices: st.data.setting_choices});
-      if (settings.childNodes.length) { p.append(h('h4', null, 'Agent settings')); p.append(settings); }
+      if (settings.childNodes.length) { p.append(h('h4', null, T('Agent settings'))); p.append(settings); }
     }
     if ((n.preflight || []).length) {
       // A planned run (the setup page): what stops this agent starting, or changes how.
-      p.append(h('h4', null, n.blocked_start ? 'Cannot start' : 'Before Start'));
+      p.append(h('h4', null, n.blocked_start ? T('Cannot start') : T('Before Start')));
       const ul = h('ul', 'g-chain'); ul.dataset.part = 'graph-preflight';
       for (const x of n.preflight) { const li = h('li', x.tone === 'err' ? 't-err' : 't-warn', x.message); li.dataset.kind = x.kind || ''; ul.append(li); }
       p.append(ul);
     }
     if ((n.chain || []).length) {
       // Its models in order, as resolved for this run: the one it begins on marked.
-      p.append(h('h4', null, 'Models, in order'));
+      p.append(h('h4', null, T('Models, in order')));
       const ul = h('ul', 'g-chain'); ul.dataset.part = 'graph-chain';
       for (const c of n.chain) {
         const li = h('li', null, c.position + ': ' + [c.model.name, c.connection.name].filter(Boolean).join(' · ')
-          + (c.begins ? ' (begins here)' : '') + (c.available ? '' : ' · Unavailable' + (c.reason ? ': ' + c.reason : '')));
+          + (c.begins ? ' ' + T('(begins here)') : '') + (c.available ? '' : ' · ' + (c.reason ? T('Unavailable: {reason}', {reason: c.reason}) : T('Unavailable'))));
         li.dataset.available = String(!!c.available); if (c.begins) li.dataset.begins = 'true';
         ul.append(li);
       }
@@ -3785,26 +3804,27 @@ body.g-full-open{overflow:hidden}
     }
     if (n.web_search) {
       // Whether it may search the web in this run, and why (harness.research.search_policy).
-      p.append(h('h4', null, 'Web search'));
+      p.append(h('h4', null, T('Web search')));
       const ws = h('div', 'g-sub', n.web_search.line); ws.dataset.part = 'graph-web-search'; ws.dataset.search = String(!!n.web_search.search);
       p.append(ws);
     }
     if (n.fault) {
-      p.append(h('h4', null, 'Haskap fault'));
-      const fn = h('div', 'g-note t-err', 'Haskap stopped the run during ' + (n.fault.where || 'this step') + (n.fault.exact ? '.' : ' (inferred from the records).'));
+      p.append(h('h4', null, T('Haskap fault')));
+      const where = n.fault.where || T('this step');
+      const fn = h('div', 'g-note t-err', n.fault.exact ? T('Haskap stopped the run during {where}.', {where}) : T('Haskap stopped the run during {where} (inferred from the records).', {where}));
       fn.dataset.part = 'graph-fault-note'; p.append(fn);
       if (n.fault.basis) p.append(h('div', 'g-sub', n.fault.basis));
       p.append(techDetails(n.fault));
     }
     if ((n.available || []).length) {
-      p.append(h('h4', null, 'Configured helpers it did not use'));
+      p.append(h('h4', null, T('Configured helpers it did not use')));
       const ul = h('ul'); ul.dataset.part = 'graph-node-available';
       for (const a of n.available) ul.append(h('li', null, a.label + ((a.model || {}).name ? ' (' + a.model.name + ')' : '') + ': ' + a.why));
       p.append(ul);
     }
     if (n.sent_back && ((n.sent_back.criteria || []).length || (n.sent_back.problems || []).length)) {
       // Why its tests were sent back once (Haskap's fixed rules, harness.decide.test_first), by criterion.
-      p.append(h('h4', null, 'Sent back by Haskap’s test rules' + (n.sent_back.ts ? ' at ' + clock(n.sent_back.ts) : '')));
+      p.append(h('h4', null, n.sent_back.ts ? T('Sent back by Haskap’s test rules at {time}', {time: clock(n.sent_back.ts)}) : T('Sent back by Haskap’s test rules')));
       const ul = h('ul'); ul.dataset.part = 'graph-sent-back';
       for (const c of n.sent_back.criteria || []) ul.append(h('li', null, c.id + ': ' + (c.note || String(c.status || '').replace(/_/g, ' '))));
       for (const g of n.sent_back.general || []) ul.append(h('li', null, g));
@@ -3812,25 +3832,25 @@ body.g-full-open{overflow:hidden}
       p.append(ul);
     }
     if ((n.history || []).length) {
-      p.append(h('h4', null, 'Connections it moved through'));
+      p.append(h('h4', null, T('Connections it moved through')));
       const ul = h('ul'); ul.dataset.part = 'graph-history';
       for (const x of n.history) {
-        const li = h('li', null, (x.ts ? clock(x.ts) + ': ' : '') + (x.from_model.name || '') + ' on ' + (x.from_connection.name || '')
-          + ' → ' + (x.to_model.name || '') + ' on ' + (x.to_connection.name || '') + (x.cause ? ' (' + x.cause + ')' : '')
-          + (x.paid ? '; a paid route' : '') + '.');
+        const li = h('li', null, (x.ts ? clock(x.ts) + ': ' : '') + T('{model} on {name}', {model: x.from_model.name || '', name: x.from_connection.name || ''})
+          + ' → ' + T('{model} on {name}', {model: x.to_model.name || '', name: x.to_connection.name || ''}) + (x.cause ? ' (' + x.cause + ')' : '')
+          + (x.paid ? '; ' + T('a paid route') : '') + '.');
         ul.append(li);
       }
       p.append(ul);
     }
     const runs = (n.runs || []).filter(r => r.round || r.candidate_id || (n.runs || []).length > 1);
     if (runs.length > 1) {
-      p.append(h('h4', null, 'Each time it ran'));
+      p.append(h('h4', null, T('Each time it ran')));
       const ul = h('ul');
-      for (const r of runs) ul.append(h('li', null, [r.round ? 'Round ' + r.round : '', r.candidate_id ? 'change ' + r.candidate_id.replace(/^candidate-/, '').toUpperCase() : '',
+      for (const r of runs) ul.append(h('li', null, [r.round ? T('Round {n}', {n: r.round}) : '', r.candidate_id ? T('change {id}', {id: r.candidate_id.replace(/^candidate-/, '').toUpperCase()}) : '',
         (r.model || {}).name, STATE_WORD[r.state] || r.state, r.elapsed_s != null ? dur(r.elapsed_s) : ''].filter(Boolean).join(' · ')));
       p.append(ul);
     }
-    for (const [title, list, part] of [['Each time it moved on', n.visits_list, 'graph-visits-list'], [n.calls_title || 'Calls in this state', n.calls_list, 'graph-calls-list']]) {
+    for (const [title, list, part] of [[T('Each time it moved on'), n.visits_list, 'graph-visits-list'], [n.calls_title || T('Calls in this state'), n.calls_list, 'graph-calls-list']]) {
       if (!(list || []).length) continue;
       p.append(h('h4', null, title));
       const ul = h('ul'); ul.dataset.part = part;
@@ -3840,10 +3860,10 @@ body.g-full-open{overflow:hidden}
     contextSection(st, n, p);
     const links = n.links || [];
     if (links.length && st.opts.openActivity) {
-      p.append(h('h4', null, 'In Activity'));
+      p.append(h('h4', null, T('In Activity')));
       const box2 = h('div', 'g-links');
       links.slice(-6).forEach((l, i) => {
-        const b = h('button', 'link small', 'Show in Activity' + (links.length > 1 ? ': ' + l.label : '')); b.type = 'button';
+        const b = h('button', 'link small', links.length > 1 ? T('Show in Activity: {name}', {name: l.label}) : T('Show in Activity')); b.type = 'button';
         b.id = st.pfx + 'graph-link-' + i; b.dataset.link = l.kind + ':' + l.id;
         b.onclick = () => st.opts.openActivity(l);
         box2.append(b);
@@ -3867,21 +3887,21 @@ body.g-full-open{overflow:hidden}
     if (!url || !['agent', 'helper', 'attempt'].includes(n.kind) || !(n.context || (st.raw || {}).loop)) return;
     st.ctx = st.ctx || {open: false, data: null};
     const d = h('details', 'g-ctx'); d.dataset.part = 'graph-context';
-    const sum = h('summary', null, 'Context'); sum.id = st.pfx + 'graph-context-toggle'; d.append(sum);
+    const sum = h('summary', null, T('Context')); sum.id = st.pfx + 'graph-context-toggle'; d.append(sum);
     const body = h('div'); body.dataset.part = 'ctx-body'; d.append(body);
     const agentKey = (n.context && n.context.agent) || n.agent || '';
     // Draws the cached context, then sends GET <context URL> (the graph's headers) and draws the answer
     // or why it could not be read.
     const load = async () => {
       if (st.ctx.data) drawContext(st, body, st.ctx.data, agentKey);
-      else body.textContent = 'Reading the run’s records…';
+      else body.textContent = T('Reading the run’s records…');
       try {
         const r = await fetch(url, {headers: Object.assign({}, (st.opts.headers && st.opts.headers()) || {}), cache: 'no-store'});
         const got = await r.json().catch(() => ({}));
-        if (!r.ok) { body.textContent = got.error || 'The context could not be read (' + r.status + ').'; return; }
+        if (!r.ok) { body.textContent = got.error || T('The context could not be read ({status}).', {status: r.status}); return; }
         st.ctx.data = got;
         if (body.isConnected) drawContext(st, body, got, agentKey);
-      } catch (e) { body.textContent = 'Could not reach Haskap to read the context.'; }
+      } catch (e) { body.textContent = T('Could not reach Haskap to read the context.'); }
     };
     d.addEventListener('toggle', () => { st.ctx.open = d.open; if (d.open) load(); });
     p.append(d);
@@ -3899,65 +3919,70 @@ body.g-full-open{overflow:hidden}
     // Appends a dt/dd pair (text or a node) unless v is empty; returns the dd, or null.
     const fact = (k, v, part) => { if (v == null || v === '') return null; const dd = h('dd'); if (v instanceof Node) dd.append(v); else dd.textContent = v;
       dd.dataset.part = part; dl.append(h('dt', null, k), dd); return dd; };
-    fact('Goal', run.goal, 'ctx-goal');
+    fact(T('Goal'), run.goal, 'ctx-goal');
     // A composed plan's loop: which workflow it is, what it was
     // handed, its own bounds and the whole run's (harness/ui/context_view.py).
     const wf = run.workflow;
     if (wf) {
-      fact('Workflow', wf.name + (wf.position ? ' (' + wf.position + ' of ' + wf.of + ': ' + (wf.chain || []).join(' › ') + ')' : '')
-        + (wf.final ? '; its verdict is the run’s final one (reviews, browser checks, final checks)' : '; its verdicts are its own (no shared reviews or final checks)'), 'ctx-workflow');
+      fact(T('Workflow'), wf.name + (wf.position ? ' ' + T('({n} of {total}: {chain})', {n: wf.position, total: wf.of, chain: (wf.chain || []).join(' › ')}) : '')
+        + '; ' + (wf.final ? T('its verdict is the run’s final one (reviews, browser checks, final checks)') : T('its verdicts are its own (no shared reviews or final checks)')), 'ctx-workflow');
       const ho = wf.handed;
       if (ho) {
         const box = h('div');
-        box.append(h('div', null, (ho.label || 'Its work') + ' from ' + ho.from
-          + (ho.candidate ? ', adopted as this loop’s first version (the same build, not rebuilt)' + (ho.candidate.lineage ? '; it ' + ho.candidate.lineage : '') : '') + '.'));
+        box.append(h('div', null, T('{what} from {from}', {what: ho.label || T('Its work'), from: ho.from})
+          + (ho.candidate ? ', ' + T('adopted as this loop’s first version (the same build, not rebuilt)') + (ho.candidate.lineage ? '; ' + T('it {lineage}', {lineage: ho.candidate.lineage}) : '') : '') + '.'));
         if ((ho.requirements || []).length) {
           const ul = h('ul'); ul.dataset.part = 'ctx-carried';
           for (const r of ho.requirements) {
             // Carried open to this loop's final verdict: why, and what that verdict showed.
             const now = r.now || {};
             const li = h('li', null, r.due
-              ? r.id + ': carried open to this loop’s final verdict (' + r.due + ')'
-                + (now.status === 'verified' ? '; verified there' + (now.on ? ' on ' + now.on.slice(0, 12) : '') + (now.by_words ? ' (' + now.by_words + ')' : '')
-                  : now.status && now.status !== 'open' ? '; ' + now.status + ' there' : '; not yet shown')
-              : r.id + ': ' + (r.status || 'open') + (r.verified_on ? ' on ' + r.verified_on.slice(0, 12) : '')
-              + (r.by_words ? ' (' + r.by_words + ')' : '') + (r.status === 'verified' ? '; verified again on each new version' : ''));
+              ? r.id + ': ' + T('carried open to this loop’s final verdict ({due})', {due: r.due})
+                + (now.status === 'verified' ? '; ' + (now.on ? T('verified there on {commit}', {commit: now.on.slice(0, 12)}) : T('verified there')) + (now.by_words ? ' (' + now.by_words + ')' : '')
+                  : '; ' + (now.status && now.status !== 'open' ? T('{status} there', {status: now.status}) : T('not yet shown')))
+              : r.id + ': ' + (r.status || 'open') + (r.verified_on ? ' ' + T('on {commit}', {commit: r.verified_on.slice(0, 12)}) : '')
+              + (r.by_words ? ' (' + r.by_words + ')' : '') + (r.status === 'verified' ? '; ' + T('verified again on each new version') : ''));
             li.dataset.id = r.id; ul.append(li); }
-          box.append(h('div', 'dim', 'Requirements carried with it:'), ul);
+          box.append(h('div', 'dim', T('Requirements carried with it:')), ul);
         }
-        if ((ho.constraints || []).length) box.append(h('div', null, 'Constraints carried: ' + ho.constraints.map(c => c.id + (c.text ? ' (' + c.text + ')' : '')).join('; ')));
-        fact('Handed', box, 'ctx-handed');
+        if ((ho.constraints || []).length) box.append(h('div', null, T('Constraints carried: {list}', {list: ho.constraints.map(c => c.id + (c.text ? ' (' + c.text + ')' : '')).join('; ')})));
+        fact(T('Handed'), box, 'ctx-handed');
       }
       const b = wf.bounds || {}, lim = b.limits || {}, used = b.used || {}, rb = wf.run_bounds;
-      // "v words" with a plural s, '' when v is not known.
-      const n = (v, w) => v == null ? '' : v + ' ' + w + pluralS(v);
-      fact('Bounds', 'This loop: up to ' + [n(lim.iterations, 'iteration'), n(lim.requests, 'request')].filter(Boolean).join(' and ')
-        + ' (used ' + [n(used.iterations || 0, 'iteration'), n(used.requests || 0, 'request')].join(', ') + ').'
-        + (rb ? ' The whole run: up to ' + [n((rb.limits || {}).iterations, 'iteration'), n((rb.limits || {}).requests, 'request')].filter(Boolean).join(' and ')
-          + '; ' + [n((rb.used_before || {}).iterations || 0, 'iteration'), n((rb.used_before || {}).requests || 0, 'request')].join(' and ') + ' used before this loop.' : ''), 'ctx-bounds');
+      // "v iterations" or "v requests" (one when v is one), '' when v is not known; and words joined
+      // with "and".
+      const its = v => v == null ? '' : plural(v, T('{n} iteration', {n: v}), T('{n} iterations', {n: v}));
+      const reqs = v => v == null ? '' : plural(v, T('{n} request', {n: v}), T('{n} requests', {n: v}));
+      const and = xs => xs.length > 1 ? T('{list} and {last}', {list: xs.slice(0, -1).join(', '), last: xs[xs.length - 1]}) : xs.join('');
+      fact(T('Bounds'), T('This loop: up to {limits} (used {used}).', {limits: and([its(lim.iterations), reqs(lim.requests)].filter(Boolean)),
+        used: [its(used.iterations || 0), reqs(used.requests || 0)].join(', ')})
+        + (rb ? ' ' + T('The whole run: up to {limits}; {used} used before this loop.', {limits: and([its((rb.limits || {}).iterations), reqs((rb.limits || {}).requests)].filter(Boolean)),
+          used: and([its((rb.used_before || {}).iterations || 0), reqs((rb.used_before || {}).requests || 0)])}) : ''), 'ctx-bounds');
     }
-    fact('Now', [run.milestone ? 'Milestone ' + run.milestone : '', run.state_label || run.state, run.iteration ? 'iteration ' + run.iteration : ''].filter(Boolean).join(' · '), 'ctx-now');
+    fact(T('Now'), [run.milestone ? T('Milestone {n}', {n: run.milestone}) : '', run.state_label || run.state, run.iteration ? T('iteration {n}', {n: run.iteration}) : ''].filter(Boolean).join(' · '), 'ctx-now');
     // A list of items, each line(x); `none` when there are no items.
     const list = (items, line, part, none) => { if (!items.length) return none; const ul = h('ul'); ul.dataset.part = part;
       for (const x of items) { const li = h('li', null, line(x)); li.dataset.id = x.id || ''; ul.append(li); } return ul; };
-    fact('Verified', list(run.verified || [], x => x.id + ' (' + (x.by_words || x.by) + ')', 'ctx-verified', 'Nothing verified yet'), 'ctx-verified-box');
+    fact(T('Verified'), list(run.verified || [], x => x.id + ' (' + (x.by_words || x.by) + ')', 'ctx-verified', T('Nothing verified yet')), 'ctx-verified-box');
     // A later milestone's item is not yet due (harness.ui.context_view._standing), never this one's failure.
-    fact('Unresolved', list(run.unresolved || [], x => x.id + (x.not_yet_due ? ' (not yet due: ' + x.not_yet_due + ')' : '') + (x.finding ? ': ' + x.finding : x.text ? ': ' + x.text : ''), 'ctx-unresolved', 'None'), 'ctx-unresolved-box');
-    fact('Blocker', run.blocker ? run.blocker.detail || run.blocker.cause : 'None', 'ctx-blocker');
-    if (run.outcome) fact('Outcome', run.outcome.words + (run.outcome.detail ? ': ' + run.outcome.detail : ''), 'ctx-outcome');
+    fact(T('Unresolved'), list(run.unresolved || [], x => x.id + (x.not_yet_due ? ' ' + T('(not yet due: {due})', {due: x.not_yet_due}) : '') + (x.finding ? ': ' + x.finding : x.text ? ': ' + x.text : ''), 'ctx-unresolved', T('None')), 'ctx-unresolved-box');
+    fact(T('Blocker'), run.blocker ? run.blocker.detail || run.blocker.cause : T('None'), 'ctx-blocker');
+    if (run.outcome) fact(T('Outcome'), run.outcome.words + (run.outcome.detail ? ': ' + run.outcome.detail : ''), 'ctx-outcome');
     body.append(dl);
     // What Haskap supplied: the last brief, with its references and a way to read it as sent.
     const sup = (a && a.supplied) || [];
     if (sup.length) {
       const last = sup[sup.length - 1];
-      body.append(h('h5', null, 'Supplied by Haskap'));
-      const line = h('div', null, ({brief: 'Working brief', handoff: 'Handoff brief', resume: 'Brief after a resume', reanchor: 'Constraints and assignment again', helper: 'Helper brief'})[last.kind]
-        + ' at ' + clock(last.at) + ' · state version ' + last.state_version + ' · ' + Number(last.chars).toLocaleString(viewerLocale()) + ' characters'
-        + ((last.refs || []).length ? ' · ' + last.refs.length + ' record reference' + pluralS(last.refs.length) : '')
-        + (sup.length > 1 ? ' (' + sup.length + ' supplied in all)' : ''));
+      body.append(h('h5', null, T('Supplied by Haskap')));
+      const brief = ({brief: T('Working brief'), handoff: T('Handoff brief'), resume: T('Brief after a resume'), reanchor: T('Constraints and assignment again'), helper: T('Helper brief')})[last.kind];
+      const refs = (last.refs || []).length;
+      const line = h('div', null, T('{brief} at {time}', {brief, time: clock(last.at)}) + ' · ' + T('state version {n}', {n: last.state_version})
+        + ' · ' + T('{n} characters', {n: Number(last.chars).toLocaleString(viewerLocale())})
+        + (refs ? ' · ' + plural(refs, T('{n} record reference', {n: refs}), T('{n} record references', {n: refs})) : '')
+        + (sup.length > 1 ? ' ' + T('({n} supplied in all)', {n: sup.length}) : ''));
       line.dataset.part = 'ctx-supplied'; line.dataset.sha = last.brief_sha256; body.append(line);
       if ((last.refs || []).length) { const ul = h('ul'); ul.dataset.part = 'ctx-refs'; for (const r of last.refs.slice(0, 8)) ul.append(h('li', null, r)); body.append(ul); }
-      const show = h('button', 'link small', 'Show brief'); show.type = 'button'; show.id = st.pfx + 'ctx-show-brief'; show.dataset.part = 'ctx-show-brief';
+      const show = h('button', 'link small', T('Show brief')); show.type = 'button'; show.id = st.pfx + 'ctx-show-brief'; show.dataset.part = 'ctx-show-brief';
       // Show brief: GET <context URL>/brief/<sha256> and puts the brief's text (or the error) in place of
       // the button.
       show.onclick = async () => {
@@ -3966,7 +3991,7 @@ body.g-full-open{overflow:hidden}
         try {
           const r = await fetch(url, {headers: Object.assign({}, (st.opts.headers && st.opts.headers()) || {}), cache: 'no-store'});
           const got = await r.json().catch(() => ({}));
-          const pre = h('pre', 'g-brief', r.ok ? got.text + (got.cut ? '\n… (cut; the run keeps the whole brief)' : '') : got.error || 'The brief could not be read.');
+          const pre = h('pre', 'g-brief', r.ok ? got.text + (got.cut ? '\n… ' + T('(cut; the run keeps the whole brief)') : '') : got.error || T('The brief could not be read.'));
           pre.dataset.part = 'ctx-brief-text'; show.replaceWith(pre);
         } catch (e) { show.disabled = false; }
       };
@@ -3975,28 +4000,28 @@ body.g-full-open{overflow:hidden}
     // The last checkpoint or handoff, a restore after restart, sessions and condensations.
     const cp = run.last_checkpoint, ho = (a && (a.handoffs || []).slice(-1)[0]) || null;
     if (cp || ho || run.restored) {
-      body.append(h('h5', null, 'Last checkpoint or handoff'));
+      body.append(h('h5', null, T('Last checkpoint or handoff')));
       const ul = h('ul'); ul.dataset.part = 'ctx-checkpoints';
-      if (cp) ul.append(h('li', null, 'Checkpoint version ' + cp.version + ' at ' + clock(cp.at) + ', ' + cp.why));
-      if (ho) ul.append(h('li', null, 'Handoff to ' + ho.to_model + (ho.to_connection ? ' (' + ho.to_connection + ')' : '') + ' from ' + ho.from_model + ' at ' + clock(ho.at)
-        + (ho.validated ? '' : '; Haskap could not confirm ' + (ho.failed_checks || []).join(', '))));
-      if (run.restored) ul.append(h('li', null, 'Restored after restart from checkpoint ' + run.restored.state_version + ' at ' + clock(run.restored.at)
-        + (run.restored.validated ? '; goal, constraints, pending work and candidate confirmed' : '; not confirmed: ' + (run.restored.failed_checks || []).join(', '))));
+      if (cp) ul.append(h('li', null, T('Checkpoint version {n} at {time}, {why}', {n: cp.version, time: clock(cp.at), why: cp.why})));
+      if (ho) ul.append(h('li', null, T('Handoff to {model} from {from} at {time}', {model: ho.to_model + (ho.to_connection ? ' (' + ho.to_connection + ')' : ''), from: ho.from_model, time: clock(ho.at)})
+        + (ho.validated ? '' : '; ' + T('Haskap could not confirm {checks}', {checks: (ho.failed_checks || []).join(', ')}))));
+      if (run.restored) ul.append(h('li', null, T('Restored after restart from checkpoint {n} at {time}', {n: run.restored.state_version, time: clock(run.restored.at)})
+        + '; ' + (run.restored.validated ? T('goal, constraints, pending work and candidate confirmed') : T('not confirmed: {checks}', {checks: (run.restored.failed_checks || []).join(', ')}))));
       body.append(ul);
     }
     const ses = (a && a.sessions) || [], con = (a && a.condensed) || [];
     if (ses.length || con.length) {
-      body.append(h('h5', null, 'Sessions and condensing'));
+      body.append(h('h5', null, T('Sessions and condensing')));
       const ul = h('ul'); ul.dataset.part = 'ctx-sessions';
-      for (const x of ses) { const li = h('li', null, clock(x.at) + ': new session ' + x.why + ', from checkpoint ' + x.checkpoint_version
-        + (x.validated ? '' : '; not confirmed: ' + (x.failed_checks || []).join(', '))); li.dataset.reason = x.reason; ul.append(li); }
-      for (const x of con) { const li = h('li', null, clock(x.at) + ': condensed by ' + (x.source === 'haskap' ? 'Haskap' : x.runtime)
-        + ' (' + ({auto: 'automatic', manual: 'asked for', haskap_masking: 'Haskap’s trimming'}[x.trigger] || x.trigger)
-        + (x.pre_tokens ? ', ' + Number(x.pre_tokens).toLocaleString(viewerLocale()) + ' tokens before' : '') + ')'); li.dataset.kind = 'condensed'; ul.append(li); }
+      for (const x of ses) { const li = h('li', null, clock(x.at) + ': ' + T('new session {why}, from checkpoint {n}', {why: x.why, n: x.checkpoint_version})
+        + (x.validated ? '' : '; ' + T('not confirmed: {checks}', {checks: (x.failed_checks || []).join(', ')}))); li.dataset.reason = x.reason; ul.append(li); }
+      for (const x of con) { const li = h('li', null, clock(x.at) + ': ' + T('condensed by {who} ({how})', {who: x.source === 'haskap' ? 'Haskap' : x.runtime,
+        how: ({auto: T('automatic'), manual: T('asked for'), haskap_masking: T('Haskap’s trimming')}[x.trigger] || x.trigger)
+        + (x.pre_tokens ? ', ' + T('{n} tokens before', {n: Number(x.pre_tokens).toLocaleString(viewerLocale())}) : '')})); li.dataset.kind = 'condensed'; ul.append(li); }
       body.append(ul);
     }
-    body.append(h('h5', null, 'Context size'));
-    const size = h('div', 'g-ctxsize', a ? a.size : 'Haskap recorded no context for this agent'); size.dataset.part = 'ctx-size'; body.append(size);
+    body.append(h('h5', null, T('Context size')));
+    const size = h('div', 'g-ctxsize', a ? a.size : T('Haskap recorded no context for this agent')); size.dataset.part = 'ctx-size'; body.append(size);
     const un = h('div', 'g-ctxunseen', data.unseen || ''); un.dataset.part = 'ctx-unseen'; body.append(un);
   }
   // Hides the details panel; closed by the person (`user`), focus goes back
@@ -4124,7 +4149,7 @@ body.g-full-open{overflow:hidden}
     measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif');
     const g = s('g', {class: 'g-xkey'}, ex.vp), x0 = b.minX, inset = 40, room = Math.max(b.maxX - b.minX, 560);
     let x = x0 + inset, y = b.maxY + 34, right = b.maxX;
-    s('text', {class: 'g-xkt', x: x0, y: y + 4}, g).textContent = 'Key';
+    s('text', {class: 'g-xkt', x: x0, y: y + 4}, g).textContent = T('Key');
     // Places a key entry w wide on the current line (wrapping to the next) and returns its x.
     const place = w => { if (x + w > x0 + room && x > x0 + inset) { x = x0 + inset; y += 22; }
       const at = x; x += w + 18; right = Math.max(right, at + w); return at; };
@@ -4278,13 +4303,14 @@ body.g-full-open{overflow:hidden}
         setTimeout(() => URL.revokeObjectURL(a.href), 60000);
       }
       st.host.dataset.exported = JSON.stringify(meta);
-      const said = 'Exported ' + W.toLocaleString(viewerLocale()) + ' × ' + H.toLocaleString(viewerLocale()) + ' px: ' + meta.widthIn + ' × ' + meta.heightIn
-        + ' in at 300 DPI' + (shrink < 1 ? ', text at ' + meta.minTextPt + ' pt (the largest the browser can draw)' : '') + '.';
+      const size = {w: W.toLocaleString(viewerLocale()), h: H.toLocaleString(viewerLocale()), win: meta.widthIn, hin: meta.heightIn, pt: meta.minTextPt};
+      const said = shrink < 1 ? T('Exported {w} × {h} px: {win} × {hin} in at 300 DPI, text at {pt} pt (the largest the browser can draw).', size)
+        : T('Exported {w} × {h} px: {win} × {hin} in at 300 DPI.', size);
       if (!st.exportNote) { st.exportNote = h('div', 'g-exported'); st.exportNote.dataset.part = 'graph-exported'; st.legend.after(st.exportNote); }
       st.exportNote.textContent = said; st.live.textContent = said;
       return Object.assign({blob: file}, meta);
     } catch (e) {
-      const said = 'The graph could not be exported here.';
+      const said = T('The graph could not be exported here.');
       if (!st.exportNote) { st.exportNote = h('div', 'g-exported'); st.legend.after(st.exportNote); }
       st.exportNote.textContent = said; st.live.textContent = said;
       return null;

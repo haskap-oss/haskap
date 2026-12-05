@@ -705,6 +705,23 @@ Settings and the page:
       about 2,600 phrases; `greetings.js` alone about 350) and for the Python text people see
       (word tables in `host_runs.py`, `entries_routes.py`, `model_picker.py`, notifications, fix
       hints, run help, crew chat lines, voice errors). `<html lang>` follows the setting.
+      Done for the page (2026-12-05): `T('English {name}', {name})` (index.html) gives the
+      translation from the catalogue of the language in force, `harness/ui/words/<code>.json`
+      ({English: translation}), which the server puts into the page as it serves it, with
+      `<html lang>` and `dir="rtl"` for a right-to-left language (`harness/ui/words.py`
+      `localise`, `server.page_bytes`; Automatic follows the page request's Accept-Language).
+      Every text the page writes goes through it: 5,218 texts in index.html and page/*.js,
+      written as whole sentences with placeholders, plurals by the language's own rules
+      (`plural`), the static markup marked `data-t`/`data-t-attr`. English is the page as written.
+      Settings, Language says whether the page is translated and redraws it on a change.
+      Catalogues: Chinese, Spanish, Hindi, Portuguese, French, Japanese, Korean and German
+      (Claude's translations: worth a native speaker's read). `tests/ui/test_page_words.py`: every
+      T() is given a literal, each catalogue keeps every placeholder and tag and covers 95% of the
+      texts, and a French page in Chrome.
+      Left: the Python text people see (the server's sentences, errors, notifications, crew chat
+      lines, voice errors) is still English; the other 25 languages; English-matching code that
+      now meets translated text (`deskHelp`'s desktop rewording and `platformText`'s Mac wording
+      only rewrite English; a few graph and notification lines read the server's English words).
 - [x] **Dates, numbers and plurals** (M): month and day names are hand-written English
       (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
       some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.

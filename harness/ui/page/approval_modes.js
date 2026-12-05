@@ -15,7 +15,7 @@
 
 window.HaskapApprovalMode = (() => {
   // Each mode's short label on the chip, and its icon (24-unit paths, drawn as strokes).
-  const SHORT = {ask: 'Ask', auto_checks: 'Checks pass', full_auto: 'Full auto'};
+  const SHORT = {ask: T('Ask'), auto_checks: T('Checks pass'), full_auto: T('Full auto')};
   const ICON = {
     // A speech bubble with a question: Haskap asks you.
     ask: ['M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8l-5 4v-4H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z',
@@ -48,9 +48,9 @@ window.HaskapApprovalMode = (() => {
   }
   // Saves mode. Returns the server's answer ({ok, settings} or {error}).
   async function save(mode) {
-    const out = await put('/api/approval-mode', {mode}).catch(e => ({error: typeof reachError === 'function' ? reachError(e).error : 'Not saved.'}));
+    const out = await put('/api/approval-mode', {mode}).catch(e => ({error: typeof reachError === 'function' ? reachError(e).error : T('Not saved.')}));
     if (out && out.ok && out.settings) { view = out.settings; tell(); }
-    return out || {error: 'Not saved.'};
+    return out || {error: T('Not saved.')};
   }
   // The mode's name, from the view.
   const nameOf = (v, id) => ((v && v.modes || []).find(m => m.id === id) || {}).name || SHORT[id] || id;
@@ -61,10 +61,10 @@ window.HaskapApprovalMode = (() => {
     const make = (tag, cls, text) => { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; };
     const v = view || {modes: []};
     holder.textContent = '';
-    const head = make('div', 'cmp-apm-head', 'Approval'); head.dataset.part = 'composer-approval-head';
+    const head = make('div', 'cmp-apm-head', T('Approval')); head.dataset.part = 'composer-approval-head';
     holder.append(head);
     if (v.problem) holder.append(make('p', 'problem', v.problem));
-    const list = make('div', 'cmp-apm-list'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Approval mode');
+    const list = make('div', 'cmp-apm-list'); list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', T('Approval mode'));
     list.dataset.part = 'composer-approval-modes';
     const said = make('p', 'cmp-apm-said'); said.setAttribute('role', 'status'); said.dataset.part = 'composer-approval-said';
     const opts = [];
@@ -74,18 +74,18 @@ window.HaskapApprovalMode = (() => {
       o.tabIndex = m.id === v.mode ? 0 : -1;
       const words = make('span', 'cmp-apm-words');
       const name = make('b', null, m.name); words.append(name);
-      if (m.id === v.default) words.append(make('span', 'cmp-apm-default', ' (default)'));
+      if (m.id === v.default) words.append(make('span', 'cmp-apm-default', ' ' + T('(default)')));
       words.append(make('small', null, m.text));
       const tick = icon(['M5 12.5l4.5 4.5L19 7.5'], 'cmp-apm-tick');
       o.append(icon(ICON[m.id] || ICON.ask, 'cmp-apm-icon'), words, tick);
       o.onclick = async () => {
-        if (o.getAttribute('aria-selected') === 'true') { said.textContent = 'Already chosen: ' + m.name + '.'; return; }
+        if (o.getAttribute('aria-selected') === 'true') { said.textContent = T('Already chosen: {name}.', {name: m.name}); return; }
         for (const x of opts) x.disabled = true;
-        said.textContent = 'Saving…';
+        said.textContent = T('Saving…');
         const out = await save(m.id);
         for (const x of opts) x.disabled = false;
-        if (out.ok) { mark(m.id); said.textContent = 'Saved: ' + m.name + '.'; }
-        else said.textContent = out.error || 'Not saved.';
+        if (out.ok) { mark(m.id); said.textContent = T('Saved: {name}.', {name: m.name}); }
+        else said.textContent = out.error || T('Not saved.');
         o.focus();
       };
       opts.push(o); list.append(o);

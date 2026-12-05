@@ -293,11 +293,11 @@ function npOpeningInto(box){
   const q = '/api/agents/opening?for=' + intent + (pack ? '&pack=' + encodeURIComponent(pack) : '');
   api(q).then(o => {
     if (!said.isConnected || npNewIntent !== intent || npNewPack !== pack) return;
-    if (!o || o.error) { said.append(el('p', 'np-problem', (o && o.error) || 'Haskap could not open this.')); return; }
+    if (!o || o.error) { said.append(el('p', 'np-problem', (o && o.error) || T('Haskap could not open this.'))); return; }
     // The whole message, examples included, drawn as any message of Haskap's (Markdown).
     const text = md(o.text || ''); text.classList.add('np-opening-text'); text.dataset.part = 'np-opening-text';
     said.append(text);
-  }).catch(e => { if (said.isConnected && e.message !== 'locked') said.append(el('p', 'np-problem', 'Haskap could not open this: ' + e.message)); });
+  }).catch(e => { if (said.isConnected && e.message !== 'locked') said.append(el('p', 'np-problem', T('Haskap could not open this: {error}', {error: e.message}))); });
   return true;
 }
 
@@ -327,7 +327,7 @@ async function npFollowJob(job, out){
   for (;;) {
     const j = await api('/api/agents/job/' + encodeURIComponent(job)).catch(e => reachError(e));
     if (j.state === 'done' && j.id) { open('planner', j.id); return; }
-    if (j.state === 'failed' || j.error) { out.textContent = ''; out.append(el('p', 'np-problem', j.error || 'It could not start.')); return; }
+    if (j.state === 'failed' || j.error) { out.textContent = ''; out.append(el('p', 'np-problem', j.error || T('It could not start.'))); return; }
     await new Promise(r => setTimeout(r, NP_POLL_MS));
     if (view.kind !== 'planner') return;
   }
@@ -340,38 +340,35 @@ async function renderNewPlanner(id){
   const mine = renderSeq;
   $('#title').textContent = '';
   const page = el('div', 'np-page'); page.dataset.part = 'new-planner';
-  page.append(el('h2', null, 'Plan with Haskap'),
-    el('p', 'np-lead', 'Haskap runs on your plan’s own client. It asks at most five questions, '
-      + 'proposes a task and a plan made only of catalog entries, with the workflow that runs it, and you can invite guests such as the Critic. '
-      + 'Start the plan and it runs on the LangGraph host under Haskap’s controls. The conversation box plans here too '
-      + 'when Haskap’s model is on a plan.'));
+  page.append(el('h2', null, T('Plan with Haskap')),
+    el('p', 'np-lead', T('Haskap runs on your plan’s own client. It asks at most five questions, proposes a task and a plan made only of catalog entries, with the workflow that runs it, and you can invite guests such as the Critic. Start the plan and it runs on the LangGraph host under Haskap’s controls. The conversation box plans here too when Haskap’s model is on a plan.')));
   $('#thread').append(page);
   let o;
-  try { o = await api('/api/agents'); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', 'Could not load: ' + e.message)); return; }
+  try { o = await api('/api/agents'); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', T('Could not load: {error}', {error: e.message}))); return; }
   if (mine !== renderSeq) return;
   const form = el('section', 'np-form'); form.dataset.part = 'new-planner-form';
-  const b = npBox('What do you want done?');
-  const sel = el('select'); sel.id = 'np-connection'; sel.setAttribute('aria-label', 'Connection');
+  const b = npBox(T('What do you want done?'));
+  const sel = el('select'); sel.id = 'np-connection'; sel.setAttribute('aria-label', T('Connection'));
   for (const c of o.connections || []) { const opt = el('option', null, c); opt.value = c; sel.append(opt); }
-  const go = el('button', 'primary', 'Start'); go.type = 'button'; go.id = 'np-start';
+  const go = el('button', 'primary', T('Start')); go.type = 'button'; go.id = 'np-start';
   const out = el('div');
-  if (!(o.connections || []).length) { go.disabled = true; out.append(el('p', 'dim', 'Connect a model in Settings, Models first.')); }
+  if (!(o.connections || []).length) { go.disabled = true; out.append(el('p', 'dim', T('Connect a model in Settings, Models first.'))); }
   b.bar.append(sel, go);
   go.onclick = async () => {
     if (!b.input.value.trim()) { b.input.focus(); return; }
-    go.disabled = true; out.textContent = ''; out.append(el('p', 'dim', 'Haskap is reading your request…'));
+    go.disabled = true; out.textContent = ''; out.append(el('p', 'dim', T('Haskap is reading your request…')));
     const r = await post('/api/agents/planner', {request: b.input.value, connection: sel.value, spoken: b.spoken()}).catch(e => reachError(e));
-    if (!r.job) { go.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', r.error || 'It could not start.')); return; }
+    if (!r.job) { go.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', r.error || T('It could not start.'))); return; }
     // The conversation is made at once (its first turn runs on): opened now, it follows the turn.
     if (r.id) open('planner', r.id); else npFollowJob(r.job, out);
   };
-  form.append(el('h3', null, 'Start'), b.box, out);
+  form.append(el('h3', null, T('Start')), b.box, out);
   page.append(form);
   const rows = o.planner || [];
   if (rows.length) {
     const ul = el('ul', 'np-list'); ul.dataset.part = 'np-planner-list';
     for (const r of rows) { const a = el('a', null, r.title || r.id); a.href = '#planner/' + r.id; a.onclick = e => { e.preventDefault(); open('planner', r.id); }; const li = el('li'); li.append(a); ul.append(li); }
-    page.append(el('h3', null, 'Conversations with Haskap'), ul);
+    page.append(el('h3', null, T('Conversations with Haskap')), ul);
   }
 }
 
@@ -380,20 +377,21 @@ function npMessage(m){
   // A system line: who joined or left, whom Haskap invited, a rejected survey.
   // Something a member showed on a voice call's stage (harness.voice.call): a card.
   if (m.who === 'system' && m.shared) { const d = el('div', 'np-msg'); d.dataset.who = 'shared'; d.dataset.part = 'np-shared';
-    d.append(el('div', 'np-who', (m.shared.by || '') + ' · shared on the call'), el('div', 'np-shared-card', 'Shared: ' + (m.shared.title || ''))); return d; }
+    d.append(el('div', 'np-who', (m.shared.by || '') + ' · ' + T('shared on the call')), el('div', 'np-shared-card', T('Shared: {title}', {title: m.shared.title || ''}))); return d; }
   // A deck Haskap presented on a call: its title, its outline, and Present (again, here).
   if (m.who === 'system' && m.deck) { const k = m.deck, d = el('div', 'np-msg'); d.dataset.who = 'shared'; d.dataset.part = 'np-deck';
-    d.append(el('div', 'np-who', (k.by || 'Haskap') + ' · presented on the call'));
-    const c = el('div', 'np-shared-card'); c.append(el('b', null, k.title || 'Slides'), ' · ' + (k.slides || 1) + ((k.slides || 1) === 1 ? ' slide' : ' slides'));
-    const more = el('details'); more.append(el('summary', null, 'Its outline'), el('pre', 'np-deck-md', k.markdown || ''));
-    const go = el('button', 'ghost small', 'Present'); go.type = 'button'; go.dataset.part = 'np-deck-present';
+    d.append(el('div', 'np-who', (k.by || 'Haskap') + ' · ' + T('presented on the call')));
+    const c = el('div', 'np-shared-card'); const slides = k.slides || 1;
+    c.append(el('b', null, k.title || T('Slides')), ' · ' + plural(slides, T('{n} slide', {n: slides}), T('{n} slides', {n: slides})));
+    const more = el('details'); more.append(el('summary', null, T('Its outline')), el('pre', 'np-deck-md', k.markdown || ''));
+    const go = el('button', 'ghost small', T('Present')); go.type = 'button'; go.dataset.part = 'np-deck-present';
     go.onclick = () => { if (window.HaskapCall && window.HaskapCall.presentDeck) window.HaskapCall.presentDeck((typeof view !== 'undefined' && view && view.id) || '', k); };
     d.append(c, more, go); return d; }
   // Ink drawn on the stage of a call: a picture of it.
   if (m.who === 'system' && m.ink) { const d = el('div', 'np-msg'); d.dataset.who = 'shared'; d.dataset.part = 'np-ink';
-    d.append(el('div', 'np-who', m.text || 'Ink'));
-    if (/^data:image\/png;base64,/.test(m.ink.png || '')) { const img = el('img', 'np-ink-pic'); img.src = m.ink.png; img.alt = m.text || 'Ink'; d.append(img); }
-    else d.append(el('div', 'np-shared-card', (m.ink.count || 0) + ' marks'));
+    d.append(el('div', 'np-who', m.text || T('Ink')));
+    if (/^data:image\/png;base64,/.test(m.ink.png || '')) { const img = el('img', 'np-ink-pic'); img.src = m.ink.png; img.alt = m.text || T('Ink'); d.append(img); }
+    else d.append(el('div', 'np-shared-card', T('{n} marks', {n: m.ink.count || 0})));
     return d; }
   // Haskap's work in its own workspace: a quiet line (page/workspace_panel.js).
   if (m.who === 'system' && m.workspace && typeof wsNote === 'function') return wsNote(m);
@@ -406,7 +404,7 @@ function npMessage(m){
   // A guest speaks by its name, as anyone in the conversation does: no tag, no verdict badge.
   // A guest's verdict card names its guest on the card (card.name), not on the message.
   // (A teammate's own agent, on your copy of their crew's conversation: "Ray's Reviewer".)
-  const who = mate ? mate.name : {person: 'You', planner: 'Haskap', guest: m.agent_name || m.name || '', card: m.name || (m.card || {}).name || '',
+  const who = mate ? mate.name : {person: T('You'), planner: 'Haskap', guest: m.agent_name || m.name || '', card: m.name || (m.card || {}).name || '',
     haskap: 'Haskap'}[m.who] || m.who;
   // Its round mark beside the words (drawn by the CSS): Haskap's logo for Haskap, a guest's
   // first letter.
@@ -414,15 +412,15 @@ function npMessage(m){
   else if (m.who === 'guest' || m.who === 'card') d.dataset.mark = (who || '?')[0].toUpperCase();
   // An agent of the group chat says what it does: the topic it takes (the first time it says it),
   // or that it joined in by itself because something landed in its area.
-  const doing = m.who !== 'guest' ? '' : m.joined_in ? ' · joined in (it saw something in its area)'
-    : m.takes && m.topic ? ' · takes “' + m.topic + '”' : '';
+  const doing = m.who !== 'guest' ? '' : m.joined_in ? ' · ' + T('joined in (it saw something in its area)')
+    : m.takes && m.topic ? ' · ' + T('takes “{topic}”', {topic: m.topic}) : '';
   // Said on a voice call: marked spoken, with the voice that said it.
-  d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · spoken' + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
-  if ((m.files || []).length) { const f = el('div', 'dim', 'Attached: ' + m.files.join(', ')); f.dataset.part = 'np-files'; d.append(f); }
+  d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · ' + T('spoken') + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
+  if ((m.files || []).length) { const f = el('div', 'dim', T('Attached: {files}', {files: m.files.join(', ')})); f.dataset.part = 'np-files'; d.append(f); }
   const copy = typeof crewAgentCopy === 'function' ? crewAgentCopy(m) : null;
   if (copy) d.append(copy);
   // A message of yours in a crew someone else hosts, not taken by their Haskap yet.
-  if (m.sending) { d.dataset.sending = '1'; const s = el('div', 'crew-sending', 'Sending…'); s.setAttribute('role', 'status'); d.append(s); }
+  if (m.sending) { d.dataset.sending = '1'; const s = el('div', 'crew-sending', T('Sending…')); s.setAttribute('role', 'status'); d.append(s); }
   return d;
 }
 
@@ -431,7 +429,7 @@ function npMessage(m){
 function npSources(m, v){
   const d = el('div', 'np-msg'); d.dataset.who = 'guest'; d.dataset.part = 'np-sources'; d.dataset.mark = 'R';
   const c = ((v && v.answers) || []).find(x => x.id === m.answer) || {status: 'answered', answer: m.text || ''};
-  d.append(el('div', 'np-who', (m.name || 'Researcher') + (m.spoken ? ' · spoken' : '')),
+  d.append(el('div', 'np-who', (m.name || T('Researcher')) + (m.spoken ? ' · ' + T('spoken') : '')),
     typeof hostSourcesCard === 'function' ? hostSourcesCard(c) : md(m.text || ''));
   return d;
 }
@@ -449,57 +447,70 @@ function npSources(m, v){
 
 // Each kind of step's words: [while it runs, once done, after "Could not"].
 const NP_TL_WORDS = {
-  read: ['Reading', 'Read', 'read'], list: ['Listing', 'Listed', 'list'], search: ['Searching for', 'Searched for', 'search for'],
-  query: ['Querying', 'Queried', 'query'], archive: ['Looking inside', 'Looked inside', 'look inside'],
-  write: ['Writing', 'Wrote', 'write'], edit: ['Editing', 'Edited', 'edit'], delete: ['Deleting', 'Deleted', 'delete'],
-  copy_in: ['Copying', 'Copied', 'copy'], extract: ['Extracting', 'Extracted', 'extract'], run: ['Running', 'Ran', 'run'],
-  give: ['Giving the next run', 'Gave the next run', 'give the next run'],
-  list_entries: ['Listing', 'Listed', 'list'], read_entry: ['Reading entry', 'Read entry', 'read entry'],
-  search_tools: ['Searching tools for', 'Searched tools for', 'search tools for'], list_agents: ['Listing', 'Listed', 'list'],
-  list_machines: ['Listing', 'Listed', 'list'], check_fit: ['Checking fit of', 'Checked fit of', 'check fit of'],
-  library: ['Looking in your Library for', 'Looked in your Library for', 'look in your Library for'],
-  memory: ['Searching the conversation for', 'Searched the conversation for', 'search the conversation for'],
-  web_search: ['Searching the web for', 'Searched the web for', 'search the web for'], read_page: ['Reading', 'Read', 'read'],
-  quick_answer: ['Asking GPT Researcher', 'Asked GPT Researcher', 'ask GPT Researcher'], deep_research: ['Starting research on', 'Started research on', 'start research on'],
-  give_answer: ['Checking its answer', 'Checked its answer', 'keep its answer'],
-  ask_questions: ['Asking you', 'Asked you', 'ask you'], propose_task: ['Proposing the plan', 'Proposed the plan', 'propose the plan'],
-  propose_workflow: ['Proposing a workflow', 'Proposed a workflow', 'propose a workflow'], invite_guest: ['Inviting', 'Invited', 'invite'],
-  ask_researcher: ['Asking the Researcher', 'Asked the Researcher', 'ask the Researcher'],
-  propose_agent: ['Proposing the agent', 'Proposed the agent', 'propose the agent'],
-  remember: ['Remembering what you asked', 'Remembered what you asked', 'remember what you asked'],
-  claim_topic: ['Claiming', 'Claimed', 'claim'], give_verdict: ['Giving its verdict:', 'Gave its verdict:', 'give its verdict:'],
-  standing: ['Updating your standing requests', 'Updated your standing requests', 'update your standing requests'],
-  show_deliverable: ['Showing a deliverable', 'Showed a deliverable', 'show a deliverable'],
-  propose_change: ['Proposing a change to the run', 'Proposed a change to the run', 'propose a change to the run'],
-  tell_step: ['Passing your note to a step', 'Passed your note to a step', 'pass your note to a step'],
-  ask_yes: ['Asking for your yes:', 'Asked for your yes:', 'ask for your yes:']};
+  read: [T('Reading'), T('Read'), T('read')], list: [T('Listing'), T('Listed'), T('list')], search: [T('Searching for'), T('Searched for'), T('search for')],
+  query: [T('Querying'), T('Queried'), T('query')], archive: [T('Looking inside'), T('Looked inside'), T('look inside')],
+  write: [T('Writing'), T('Wrote'), T('write')], edit: [T('Editing'), T('Edited'), T('edit')], delete: [T('Deleting'), T('Deleted'), T('delete')],
+  copy_in: [T('Copying'), T('Copied'), T('copy')], extract: [T('Extracting'), T('Extracted'), T('extract')], run: [T('Running'), T('Ran'), T('run')],
+  give: [T('Giving the next run'), T('Gave the next run'), T('give the next run')],
+  list_entries: [T('Listing'), T('Listed'), T('list')], read_entry: [T('Reading entry'), T('Read entry'), T('read entry')],
+  search_tools: [T('Searching tools for'), T('Searched tools for'), T('search tools for')], list_agents: [T('Listing'), T('Listed'), T('list')],
+  list_machines: [T('Listing'), T('Listed'), T('list')], check_fit: [T('Checking fit of'), T('Checked fit of'), T('check fit of')],
+  library: [T('Looking in your Library for'), T('Looked in your Library for'), T('look in your Library for')],
+  memory: [T('Searching the conversation for'), T('Searched the conversation for'), T('search the conversation for')],
+  web_search: [T('Searching the web for'), T('Searched the web for'), T('search the web for')], read_page: [T('Reading'), T('Read'), T('read')],
+  quick_answer: [T('Asking GPT Researcher'), T('Asked GPT Researcher'), T('ask GPT Researcher')], deep_research: [T('Starting research on'), T('Started research on'), T('start research on')],
+  give_answer: [T('Checking its answer'), T('Checked its answer'), T('keep its answer')],
+  ask_questions: [T('Asking you'), T('Asked you'), T('ask you')], propose_task: [T('Proposing the plan'), T('Proposed the plan'), T('propose the plan')],
+  propose_workflow: [T('Proposing a workflow'), T('Proposed a workflow'), T('propose a workflow')], invite_guest: [T('Inviting'), T('Invited'), T('invite')],
+  ask_researcher: [T('Asking the Researcher'), T('Asked the Researcher'), T('ask the Researcher')],
+  propose_agent: [T('Proposing the agent'), T('Proposed the agent'), T('propose the agent')],
+  remember: [T('Remembering what you asked'), T('Remembered what you asked'), T('remember what you asked')],
+  claim_topic: [T('Claiming'), T('Claimed'), T('claim')], give_verdict: [T('Giving its verdict:'), T('Gave its verdict:'), T('give its verdict:')],
+  standing: [T('Updating your standing requests'), T('Updated your standing requests'), T('update your standing requests')],
+  show_deliverable: [T('Showing a deliverable'), T('Showed a deliverable'), T('show a deliverable')],
+  propose_change: [T('Proposing a change to the run'), T('Proposed a change to the run'), T('propose a change to the run')],
+  tell_step: [T('Passing your note to a step'), T('Passed your note to a step'), T('pass your note to a step')],
+  ask_yes: [T('Asking for your yes:'), T('Asked for your yes:'), T('ask for your yes:')]};
 // Like steps in a row shown as one: [while, done, one, many].
-const NP_TL_GROUPS = {read: ['Reading', 'Read', 'file', 'files'], look: ['Looking in the catalog', 'Looked in the catalog', 'lookup', 'lookups'],
-  web: ['Searching the web', 'Searched the web', 'step', 'steps']};
-// The folded line's words for each kind: [verb, one, many].
-const NP_TL_SUM = {read: ['read', 'file'], search: ['searched', 'time'], query: ['queried', 'table'], run: ['ran', 'command'],
-  write: ['wrote', 'file'], edit: ['edited', 'file'], delete: ['deleted', 'item'], copy_in: ['copied in', 'file'],
-  extract: ['extracted', 'archive'], archive: ['looked inside', 'archive'], web_search: ['searched the web', 'time'],
-  read_page: ['read', 'page'], look: ['looked in the catalog', 'time'], library: ['looked in your Library', 'time'],
-  memory: ['searched the conversation', 'time'], give: ['gave the next run', 'file set']};
-const NP_TL_OWN = {ask_questions: 'asked you questions', propose_task: 'proposed a plan', propose_workflow: 'proposed a workflow',
-  invite_guest: 'invited a guest', ask_researcher: 'asked the Researcher', propose_agent: 'proposed an agent',
-  remember: 'remembered what you asked', claim_topic: 'claimed its topic', give_verdict: 'gave its verdict',
-  give_answer: 'checked its answer', quick_answer: 'asked GPT Researcher', deep_research: 'started research', standing: 'updated your standing requests',
-  show_deliverable: 'showed a deliverable', propose_change: 'proposed a change', tell_step: 'passed on your note',
-  ask_yes: 'asked for your yes'};
+// (The fifth: how many, in words: "5 files".)
+const NP_TL_GROUPS = {read: [T('Reading'), T('Read'), T('file'), T('files'), n => plural(n, T('{n} file', {n}), T('{n} files', {n}))],
+  look: [T('Looking in the catalog'), T('Looked in the catalog'), T('lookup'), T('lookups'), n => plural(n, T('{n} lookup', {n}), T('{n} lookups', {n}))],
+  web: [T('Searching the web'), T('Searched the web'), T('step'), T('steps'), n => plural(n, T('{n} step', {n}), T('{n} steps', {n}))]};
+// The folded line's words for each kind, for how many (n) of it there were.
+const NP_TL_SUM = {read: n => plural(n, T('read {n} file', {n}), T('read {n} files', {n})),
+  search: n => n === 1 ? T('searched once') : T('searched {n} times', {n}),
+  query: n => plural(n, T('queried {n} table', {n}), T('queried {n} tables', {n})),
+  run: n => plural(n, T('ran {n} command', {n}), T('ran {n} commands', {n})),
+  write: n => plural(n, T('wrote {n} file', {n}), T('wrote {n} files', {n})),
+  edit: n => plural(n, T('edited {n} file', {n}), T('edited {n} files', {n})),
+  delete: n => plural(n, T('deleted {n} item', {n}), T('deleted {n} items', {n})),
+  copy_in: n => plural(n, T('copied in {n} file', {n}), T('copied in {n} files', {n})),
+  extract: n => plural(n, T('extracted {n} archive', {n}), T('extracted {n} archives', {n})),
+  archive: n => plural(n, T('looked inside {n} archive', {n}), T('looked inside {n} archives', {n})),
+  web_search: n => n === 1 ? T('searched the web once') : T('searched the web {n} times', {n}),
+  read_page: n => plural(n, T('read {n} page', {n}), T('read {n} pages', {n})),
+  look: n => n === 1 ? T('looked in the catalog once') : T('looked in the catalog {n} times', {n}),
+  library: n => n === 1 ? T('looked in your Library once') : T('looked in your Library {n} times', {n}),
+  memory: n => n === 1 ? T('searched the conversation once') : T('searched the conversation {n} times', {n}),
+  give: n => plural(n, T('gave the next run {n} file set', {n}), T('gave the next run {n} file sets', {n}))};
+const NP_TL_OWN = {ask_questions: T('asked you questions'), propose_task: T('proposed a plan'), propose_workflow: T('proposed a workflow'),
+  invite_guest: T('invited a guest'), ask_researcher: T('asked the Researcher'), propose_agent: T('proposed an agent'),
+  remember: T('remembered what you asked'), claim_topic: T('claimed its topic'), give_verdict: T('gave its verdict'),
+  give_answer: T('checked its answer'), quick_answer: T('asked GPT Researcher'), deep_research: T('started research'), standing: T('updated your standing requests'),
+  show_deliverable: T('showed a deliverable'), propose_change: T('proposed a change'), tell_step: T('passed on your note'),
+  ask_yes: T('asked for your yes')};
 const NP_TL_LOOK = new Set(['list_entries', 'read_entry', 'search_tools', 'list_agents', 'list_machines', 'check_fit']);
-const NP_TL_TIMES = new Set(['search', 'web_search', 'look', 'library', 'memory']);
 
 // Which steps and turns are open (by key), as the person left them; a key not here takes its default.
 const npTlOpen = new Map();
 // Seconds this browser's clock is behind the server's (v.activity.now), so timers agree with it.
 let npTlSkew = 0;
 const npTlNow = () => Date.now() / 1000 + npTlSkew;
-const npPlural = (n, one, many) => n + ' ' + (n === 1 ? one : (many || one + 's'));
+// How many actions, in words: "6 actions".
+const npActions = n => plural(n, T('{n} action', {n}), T('{n} actions', {n}));
 // A clock for a running step ("0:24") and a span of seconds in words ("52 s", "1 min 4 s").
 const npClock = s => { s = Math.max(0, Math.floor(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
-function npDur(s){ s = Math.max(0, Math.round(s)); if (s < 60) return s + ' s'; const m = Math.floor(s / 60), r = s % 60; return m + ' min' + (r ? ' ' + r + ' s' : ''); }
+function npDur(s){ s = Math.max(0, Math.round(s)); if (s < 60) return T('{n} s', {n: s}); const m = Math.floor(s / 60), r = s % 60; return r ? T('{m} min {s} s', {m, s: r}) : T('{m} min', {m}); }
 // A live timer since epoch seconds t0, ticked by npTlTick.
 function npTimer(t0){ const t = el('span', 'np-tl-timer', npClock(npTlNow() - Number(t0 || 0))); t.dataset.t0 = String(t0 || 0); t.dataset.part = 'np-tl-timer'; npTlWake(); return t; }
 // Ticks the live timers every half second while any is on the page and the page shows; no timer
@@ -516,9 +527,9 @@ document.addEventListener('visibilitychange', npTlWake);
 
 // A step's mark: the small arcs while it runs, else its state's mark from page/status.js.
 function npTlMark(state){
-  if (state === 'running') { const a = uiWorkingArcs(); a.setAttribute('role', 'img'); a.setAttribute('aria-label', 'Running'); a.removeAttribute('aria-hidden'); return a; }
+  if (state === 'running') { const a = uiWorkingArcs(); a.setAttribute('role', 'img'); a.setAttribute('aria-label', T('Running')); a.removeAttribute('aria-hidden'); return a; }
   const H = window.HaskapStatus;
-  const word = {done: 'Done', failed: 'Failed', refused: 'Refused', waiting: 'Waiting for you', stopped: 'Stopped'}[state] || 'Done';
+  const word = {done: T('Done'), failed: T('Failed'), refused: T('Refused'), waiting: T('Waiting for you'), stopped: T('Stopped')}[state] || T('Done');
   return H ? H.icon({done: 'completed', failed: 'failed', refused: 'blocked', waiting: 'waiting', stopped: 'stopped'}[state] || 'completed', word) : el('span', 'st-ic');
 }
 // A finished turn's mark, for its folded line: a turn that failed, one that was stopped, one that
@@ -526,7 +537,7 @@ function npTlMark(state){
 function npTlTurnMark(state, failed){
   if (state === 'failed' || state === 'stopped' || !failed) return npTlMark(state === 'failed' || state === 'stopped' ? state : 'done');
   const H = window.HaskapStatus;
-  return H ? H.icon('warning', 'Done, but ' + npPlural(failed, 'step') + ' failed') : el('span', 'st-ic');
+  return H ? H.icon('warning', plural(failed, T('Done, but {n} step failed', {n: failed}), T('Done, but {n} steps failed', {n: failed}))) : el('span', 'st-ic');
 }
 // The page's chevron (page/settings_kit.js uiChevron), or a space where a step has nothing to open.
 const npTlChev = () => typeof uiChevron === 'function' ? uiChevron() : el('span', 'np-chev-space');
@@ -535,8 +546,9 @@ const npTlChev = () => typeof uiChevron === 'function' ? uiChevron() : el('span'
 // A step waiting for the person's yes (a voice call's question) says so: "Waiting for your yes: ...".
 function npTlLine(a){
   const p = el('span', 'np-line'); p.dataset.state = a.state;
-  const w = NP_TL_WORDS[a.kind] || ['Using ' + a.tool, 'Used ' + a.tool, 'use ' + a.tool];
-  const verb = a.state === 'waiting' ? 'Waiting for your yes:' : a.state === 'running' ? w[0] : a.state === 'refused' ? 'Refused:' : a.state === 'failed' ? (a.kind === 'run' ? 'Failed:' : 'Could not ' + w[2]) : w[1];
+  const w = NP_TL_WORDS[a.kind] || [T('Using {tool}', {tool: a.tool}), T('Used {tool}', {tool: a.tool}), T('use {tool}', {tool: a.tool})];
+  const verb = a.state === 'waiting' ? T('Waiting for your yes:') : a.state === 'running' ? w[0] : a.state === 'refused' ? T('Refused:')
+    : a.state === 'failed' ? (a.kind === 'run' ? T('Failed:') : T('Could not {what}', {what: w[2]})) : w[1];
   p.append(document.createTextNode(verb + (a.target ? ' ' : '')));
   if (a.target) p.append(a.code ? el('code', null, a.target) : el('span', 'np-tl-t', a.target));
   if (a.state === 'running') p.append(' ', npTimer(a.t0));
@@ -561,21 +573,21 @@ function npTerm(cid, a){
   const o = a.out || {};
   const ex = el('span', 'np-exit'); ex.dataset.part = 'np-exit';
   ex.dataset.ok = a.state === 'running' ? 'run' : a.state === 'refused' ? 'false' : String(o.code === 0 && !o.timed_out);
-  ex.textContent = a.state === 'running' ? 'running' : a.state === 'refused' ? 'not run' : o.timed_out ? 'time limit' : o.code == null ? 'ended' : 'exit ' + o.code;
+  ex.textContent = a.state === 'running' ? T('running') : a.state === 'refused' ? T('not run') : o.timed_out ? T('time limit') : o.code == null ? T('ended') : T('exit {code}', {code: o.code});
   head.append(ex); box.append(head);
   if (a.state === 'refused') return box;
   const body = el('pre', 'np-term-body'); body.dataset.part = 'np-term-body';
   const lines = o.lines || [];
-  if (o.more) body.append(el('span', 'np-term-more', o.total ? '… ' + (o.total - lines.length).toLocaleString(viewerLocale()) + ' earlier lines\n' : '… earlier lines\n'));
+  if (o.more) body.append(el('span', 'np-term-more', (o.total ? T('… {n} earlier lines', {n: (o.total - lines.length).toLocaleString(viewerLocale())}) : T('… earlier lines')) + '\n'));
   for (const l of lines) { if (l.startsWith('!')) body.append(el('span', 'np-term-err', l.slice(1) + '\n')); else body.append(l + '\n'); }
-  if (!lines.length) body.append(el('span', 'np-term-more', a.state === 'running' ? 'Waiting for its first output…' : 'It printed nothing.'));
+  if (!lines.length) body.append(el('span', 'np-term-more', a.state === 'running' ? T('Waiting for its first output…') : T('It printed nothing.')));
   box.append(body);
   const foot = el('div', 'np-term-foot');
-  if (a.state === 'running') foot.append(uiWorkingArcs(), 'Running · no network · writes only the workspace · ', npTimer(a.t0));
+  if (a.state === 'running') foot.append(uiWorkingArcs(), T('Running · no network · writes only the workspace') + ' · ', npTimer(a.t0));
   else {
-    if (o.saved) foot.append('The whole output (' + (o.total || lines.length).toLocaleString(viewerLocale()) + ' lines) is kept in ' + o.saved + '.');
+    if (o.saved) foot.append(T('The whole output ({n} lines) is kept in {path}.', {n: (o.total || lines.length).toLocaleString(viewerLocale()), path: o.saved}));
     else if (a.meta) foot.append(a.meta);
-    if (cid && typeof wsOpen === 'function') { const b = el('button', 'link small', 'Open in Workspace'); b.type = 'button'; b.dataset.part = 'np-term-open'; b.onclick = () => wsOpen(cid, 'terminal'); foot.append(b); }
+    if (cid && typeof wsOpen === 'function') { const b = el('button', 'link small', T('Open in Workspace')); b.type = 'button'; b.dataset.part = 'np-term-open'; b.onclick = () => wsOpen(cid, 'terminal'); foot.append(b); }
   }
   box.append(foot);
   requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
@@ -584,16 +596,17 @@ function npTerm(cid, a){
 // An edit's diff (page/entry_run.js erDiffFile), with the whole of it on demand when it was cut.
 function npTlDiff(cid, a){
   const d = a.diff || {};
-  if (d.status === 'removed') { const p = el('p', 'dim', npPlural(d.files || 1, 'file') + ' deleted for good: the workspace keeps no copies.'); p.dataset.part = 'np-tl-deleted'; return p; }
+  if (d.status === 'removed') { const n = d.files || 1;
+    const p = el('p', 'dim', plural(n, T('{n} file deleted for good: the workspace keeps no copies.', {n}), T('{n} files deleted for good: the workspace keeps no copies.', {n}))); p.dataset.part = 'np-tl-deleted'; return p; }
   if (typeof erDiffFile !== 'function') return null;
   const wrap = el('div'); wrap.dataset.part = 'np-tl-diff';
   wrap.append(erDiffFile({binary: false, ...d, status: d.status === 'added' ? 'added' : 'changed'}));
   if (d.cut && d.whole && cid) {
-    const b = el('button', 'ghost small', 'Show the whole change'); b.type = 'button'; b.dataset.part = 'np-tl-whole';
+    const b = el('button', 'ghost small', T('Show the whole change')); b.type = 'button'; b.dataset.part = 'np-tl-whole';
     b.onclick = async () => { b.disabled = true;
       const r = await api('/api/agents/c/' + encodeURIComponent(cid) + '/workspace/diff?action=' + encodeURIComponent(a.id)).catch(e => ({error: e.message}));
       if (r && r.diff) { wrap.textContent = ''; wrap.append(erDiffFile({binary: false, ...r.diff, status: d.status === 'added' ? 'added' : 'changed'})); }
-      else { b.disabled = false; b.after(el('span', 'np-problem', ' ' + ((r && r.error) || 'It could not be read.'))); } };
+      else { b.disabled = false; b.after(el('span', 'np-problem', ' ' + ((r && r.error) || T('It could not be read.')))); } };
     wrap.append(b);
   }
   return wrap;
@@ -603,12 +616,12 @@ function npTlDetail(cid, a){
   if (a.state === 'waiting') return null;   // nothing has happened yet: only its line
   const box = el('div', 'np-step-body'); box.dataset.part = 'np-step-body';
   if (a.state === 'refused') { const r = el('div', 'np-tl-refused'); r.dataset.part = 'np-tl-refused';
-    r.append(el('p', null, a.why || 'Haskap’s controls said no.')); r.append(el('p', 'dim', a.kind === 'run' ? 'It was not run, and nothing was sent anywhere.' : 'Nothing was changed or sent.')); box.append(r); }
+    r.append(el('p', null, a.why || T('Haskap’s controls said no.'))); r.append(el('p', 'dim', a.kind === 'run' ? T('It was not run, and nothing was sent anywhere.') : T('Nothing was changed or sent.'))); box.append(r); }
   else if (a.state === 'failed' && a.why) { const f = el('p', 'np-tl-failed', a.why); f.dataset.part = 'np-tl-failed'; box.append(f); }
   if (a.kind === 'run' && a.state !== 'refused') box.append(npTerm(cid, a));
   if (a.diff && a.state === 'done') { const d = npTlDiff(cid, a); if (d) box.append(d); }
   if ((a.results || []).length) { const ul = el('ul', 'np-tl-rows'); for (const r of a.results) { const li = el('li'); li.append(el('span', null, r.title || ''), el('span', 'np-tl-site', r.site || '')); ul.append(li); } box.append(ul); }
-  if ((a.left || []).length) box.append(el('p', 'np-tl-attn', 'Left out: ' + a.left.join('; ') + '.'));
+  if ((a.left || []).length) box.append(el('p', 'np-tl-attn', T('Left out: {list}.', {list: a.left.join('; ')})));
   return box.childNodes.length ? box : null;
 }
 
@@ -649,9 +662,9 @@ function npTlGroup(g, opts){
   const key = (opts.key || '') + 'g' + g.list[0].id;
   const open = npTlOpen.has(key) ? npTlOpen.get(key) : false;
   const b = el('button', 'np-step-line'); b.type = 'button'; b.setAttribute('aria-expanded', String(open));
-  const [ing, ed, one, many] = NP_TL_GROUPS[g.g];
+  const [ing, ed, , , count] = NP_TL_GROUPS[g.g];
   const p = el('span', 'np-line'); p.dataset.state = going ? 'running' : 'done';
-  p.append(el('span', 'np-tl-t', (going ? ing : ed) + (g.g === 'read' ? ' ' + npPlural(g.list.length, one, many) : ' · ' + npPlural(g.list.length, one, many))));
+  p.append(el('span', 'np-tl-t', (going ? ing : ed) + (g.g === 'read' ? ' ' : ' · ') + count(g.list.length)));
   const names = g.list.map(a => g.g === 'read' ? String(a.target || '').split('/').pop() : String(a.target || '').replace(/^“|”$/g, '')).join(', ');
   const n = el('span', 'np-tl-names', names); n.dataset.part = 'np-tl-names'; p.append(' ', n);
   if (going) p.append(' ', npTimer(g.list[0].t0));
@@ -662,7 +675,7 @@ function npTlGroup(g, opts){
 }
 // A rail of steps (like ones grouped). Returns the list.
 function npTlRail(actions, opts){
-  const ol = el('ol', 'np-rail'); ol.setAttribute('aria-label', 'What it did'); ol.dataset.part = 'np-rail';
+  const ol = el('ol', 'np-rail'); ol.setAttribute('aria-label', T('What it did')); ol.dataset.part = 'np-rail';
   for (const x of npTlGroups(actions)) ol.append(x.g ? npTlGroup(x, opts) : npTlStep(x.a, opts));
   return ol;
 }
@@ -676,11 +689,10 @@ function npTlSummary(actions){
     if (!NP_TL_SUM[k]) continue;
     n.set(k, (n.get(k) || 0) + 1);
   }
-  const parts = [...n.entries()].map(([k, c]) => { const [v, one, many] = NP_TL_SUM[k];
-    return v + ' ' + (NP_TL_TIMES.has(k) ? (c === 1 ? 'once' : c + ' times') : npPlural(c, one, many)); });
+  const parts = [...n.entries()].map(([k, c]) => NP_TL_SUM[k](c));
   parts.push(...own);
-  if (!parts.length) return npPlural(actions.length, 'action');
-  const s = parts.slice(0, 4).join(', ') + (parts.length > 4 ? ' and ' + (parts.length - 4) + ' more' : '');
+  if (!parts.length) return npActions(actions.length);
+  const s = parts.length > 4 ? T('{items} and {n} more', {items: parts.slice(0, 4).join(', '), n: parts.length - 4}) : parts.join(', ');
   return s[0].toUpperCase() + s.slice(1);
 }
 // The steps whose result is the message itself (a guest's verdict): a done turn that only did
@@ -702,24 +714,25 @@ function npTimeline(cid, t, o){
   const refused = acts.filter(a => a.state === 'refused'), failed = acts.filter(a => a.state === 'failed');
   const waiting = acts.filter(a => a.state === 'waiting');
   const open = (live && !compact) || (npTlOpen.has(key) ? npTlOpen.get(key) : false);
-  const count = npPlural(acts.length, 'action');
+  const count = npActions(acts.length);
   let head;
   if (live && !compact) {
     head = el('div', 'np-tl-head'); head.setAttribute('role', 'status');
-    const words = el('span', 'np-tl-words'); words.append(el('span', 'np-tl-t', 'Working'), ' ', npTimer(t.t0));
-    if (acts.length) words.append(' · ' + npPlural(acts.length, 'action'));
+    const words = el('span', 'np-tl-words'); words.append(el('span', 'np-tl-t', T('Working')), ' ', npTimer(t.t0));
+    if (acts.length) words.append(' · ' + npActions(acts.length));
     head.append(uiWorkingArcs(), words);
   } else {
     head = el('button', 'np-tl-head'); head.type = 'button'; head.setAttribute('aria-expanded', String(open));
     const stopped = t.state === 'stopped' || t.state === 'failed';
     const words = el('span', 'np-tl-words');
     let mark;
-    if (compact && waiting.length) { words.append(el('span', 'np-tl-t', 'Waiting for you'), ' · ' + count); mark = npTlMark('waiting'); }
-    else if (live) { words.append(el('span', 'np-tl-t', 'Working'), ' ', npTimer(t.t0)); if (acts.length) words.append(' · ' + count); mark = uiWorkingArcs(); }
-    else { words.append((stopped ? 'Stopped after ' : 'Worked for ') + npDur((t.t1 || t.t0) - t.t0) + ' · ' + (compact ? count : npTlSummary(acts))); mark = npTlTurnMark(t.state, failed.length); }
+    if (compact && waiting.length) { words.append(el('span', 'np-tl-t', T('Waiting for you')), ' · ' + count); mark = npTlMark('waiting'); }
+    else if (live) { words.append(el('span', 'np-tl-t', T('Working')), ' ', npTimer(t.t0)); if (acts.length) words.append(' · ' + count); mark = uiWorkingArcs(); }
+    else { const time = npDur((t.t1 || t.t0) - t.t0);
+      words.append((stopped ? T('Stopped after {time}', {time}) : T('Worked for {time}', {time})) + ' · ' + (compact ? count : npTlSummary(acts))); mark = npTlTurnMark(t.state, failed.length); }
     if (!live) {
-      if (refused.length) { const r = el('span', 'np-tl-attn', ' · ' + refused.length + ' refused'); r.dataset.part = 'np-tl-refused-count'; words.append(r); }
-      if (failed.length) { const f = el('span', 'np-tl-attn', ' · ' + failed.length + ' failed'); f.dataset.tone = 'bad'; f.dataset.part = 'np-tl-failed-count'; words.append(f); }
+      if (refused.length) { const r = el('span', 'np-tl-attn', ' · ' + T('{n} refused', {n: refused.length})); r.dataset.part = 'np-tl-refused-count'; words.append(r); }
+      if (failed.length) { const f = el('span', 'np-tl-attn', ' · ' + T('{n} failed', {n: failed.length})); f.dataset.tone = 'bad'; f.dataset.part = 'np-tl-failed-count'; words.append(f); }
     }
     head.append(npTlChev(), mark, words);
     head.onclick = () => { npTlOpen.set(key, !open); const nb = npTimeline(cid, t, o); if (nb) box.replaceWith(nb); };
@@ -744,12 +757,12 @@ function npTimeline(cid, t, o){
     const k = f.path + ':' + f.change; if (seen.has(k)) continue; seen.add(k); changed.push([a, f]); }
   if (!open && !live && changed.length) {
     const row = el('div', 'np-tl-changed'); row.dataset.part = 'np-tl-changed';
-    row.append(el('span', 'np-tl-m', 'Changed in the workspace:'));
+    row.append(el('span', 'np-tl-m', T('Changed in the workspace:')));
     for (const [a, f] of changed) {
       const d = a.diff || {};
-      const words = f.path + (f.change === 'new' ? ' · new' : f.change === 'deleted' ? ' · deleted' : (d.added || d.removed ? ' · +' + (d.added || 0) + ' −' + (d.removed || 0) : ' · changed'));
+      const words = f.path + ' · ' + (f.change === 'new' ? T('new') : f.change === 'deleted' ? T('deleted') : (d.added || d.removed ? '+' + (d.added || 0) + ' −' + (d.removed || 0) : T('changed')));
       const c = el('button', 'np-tl-chip np-tl-chip-btn', words); c.type = 'button'; c.dataset.tone = f.change; c.dataset.part = 'np-tl-file';
-      c.title = 'Show this change in the Workspace';
+      c.title = T('Show this change in the Workspace');
       c.onclick = () => { if (typeof wsOpen === 'function') wsOpen(cid, 'changes', a.id); };
       row.append(c);
     }
@@ -772,18 +785,18 @@ function npTurnBubble(cid, t){
 // with why), and a note sent with the choice.
 function npQuestion(cid, q, refresh){
   const sec = el('section', 'np-q'); sec.dataset.part = 'np-question';
-  sec.append(el('h3', null, 'Question ' + q.n + ': ' + q.question));
-  const note = el('input'); note.type = 'text'; note.placeholder = 'Add a note (optional)'; note.setAttribute('aria-label', 'Note');
+  sec.append(el('h3', null, T('Question {n}: {question}', {n: q.n, question: q.question})));
+  const note = el('input'); note.type = 'text'; note.placeholder = T('Add a note (optional)'); note.setAttribute('aria-label', T('Note'));
   (q.options || []).forEach((o, i) => {
     const b = el('button', i === (q.recommended || 0) ? 'primary np-opt' : 'ghost np-opt'); b.type = 'button'; b.dataset.choice = String(i);
-    b.append(el('b', null, o.label + (i === (q.recommended || 0) ? ' (recommended)' : '')));
+    b.append(el('b', null, i === (q.recommended || 0) ? T('{label} (recommended)', {label: o.label}) : o.label));
     if (o.detail) b.append(el('small', null, o.detail));
     b.onclick = async () => { for (const x of sec.querySelectorAll('button')) x.disabled = true;
       const r = await post('/api/agents/c/' + cid + '/answer', {choice: i, note: note.value}).catch(e => reachError(e));
-      if (!r.accepted) sec.append(el('p', 'np-problem', r.error || 'Not sent.')); refresh(); };
+      if (!r.accepted) sec.append(el('p', 'np-problem', r.error || T('Not sent.'))); refresh(); };
     sec.append(b);
   });
-  if (q.why_recommended) sec.append(el('p', 'dim', 'Why the recommended one: ' + q.why_recommended));
+  if (q.why_recommended) sec.append(el('p', 'dim', T('Why the recommended one: {why}', {why: q.why_recommended})));
   sec.append(note);
   return sec;
 }
@@ -792,21 +805,21 @@ function npQuestion(cid, q, refresh){
 // step's entry with its credit and whether it works here, and the alternatives.
 function npTask(v){
   const t = v.task, sec = el('section', 'np-task'); sec.dataset.part = 'np-task';
-  sec.append(el('h3', null, 'Proposed task: ' + (t.title || '')), el('p', null, t.goal || ''));
+  sec.append(el('h3', null, T('Proposed task: {title}', {title: t.title || ''})), el('p', null, t.goal || ''));
   const list = (title, xs) => { if (!(xs || []).length) return; const ul = el('ul'); for (const x of xs) ul.append(el('li', null, typeof x === 'string' ? x : (x.n ? x.n + '. ' : '') + (x.text || ''))); sec.append(el('b', null, title), ul); };
-  list('Done when', t.done_when); list('Stop if', t.kill_criteria); list('Assumptions', t.assumptions);
+  list(T('Done when'), t.done_when); list(T('Stop if'), t.kill_criteria); list(T('Assumptions'), t.assumptions);
   if ((v.plan || []).length) {
     const ol = el('ol'); ol.dataset.part = 'np-plan';
     for (const p of v.plan) { const li = el('li'); li.append(el('b', null, p.entry + (p.entry_point ? ' · ' + p.entry_point : '')), ': ' + (p.does || ''));
       const c = p.credit || {}; if (c.repo || c.version) li.append(el('span', 'dim', ' (' + [c.repo, c.version, c.licence_line || c.licence].filter(Boolean).join(', ') + ')'));
-      if (p.works_here === false) li.append(el('span', 'np-problem', ' Does not work on this connection here.'));
+      if (p.works_here === false) li.append(el('span', 'np-problem', ' ' + T('Does not work on this connection here.')));
       // Its planned model declined this entry before (its safety rules): said before it runs.
       if (p.refused_before) li.append(el('span', 'np-problem', ' ' + p.refused_before));
-      if ((p.memory || []).length) li.append(el('span', 'dim', ' Given ' + p.memory.length + plural(p.memory.length, ' remembered fact.', ' remembered facts.')));
+      if ((p.memory || []).length) li.append(el('span', 'dim', ' ' + plural(p.memory.length, T('Given {n} remembered fact.', {n: p.memory.length}), T('Given {n} remembered facts.', {n: p.memory.length}))));
       ol.append(li); }
-    sec.append(el('b', null, 'Plan'), ol);
+    sec.append(el('b', null, T('Plan')), ol);
   }
-  for (const a of v.alternatives || []) sec.append(el('p', 'dim', 'Alternative: ' + a.summary + (a.tradeoff ? ' (' + a.tradeoff + ')' : '')));
+  for (const a of v.alternatives || []) sec.append(el('p', 'dim', a.tradeoff ? T('Alternative: {summary} ({tradeoff})', {summary: a.summary, tradeoff: a.tradeoff}) : T('Alternative: {summary}', {summary: a.summary})));
   return sec;
 }
 
@@ -818,13 +831,13 @@ function npTask(v){
 function npGuestRetry(cid, c, refresh){
   const box = el('div', 'np-row'); box.dataset.part = 'np-guest-retry';
   const t = c.stop || {};
-  if (t.kind === 'plan_limit' && t.reset_at) { const w = el('span', 'dim', 'Resets ' + whenText(new Date(t.reset_at * 1000).toISOString()) + '.'); w.dataset.part = 'np-guest-reset'; box.append(w); }
+  if (t.kind === 'plan_limit' && t.reset_at) { const w = el('span', 'dim', T('Resets {when}.', {when: whenText(new Date(t.reset_at * 1000).toISOString())})); w.dataset.part = 'np-guest-reset'; box.append(w); }
   if (t.recovery) box.append(el('span', 'dim', t.recovery));
   const said = el('span');
-  const retry = el('button', 'ghost small', 'Retry'); retry.type = 'button'; retry.dataset.part = 'np-guest-retry-button';
-  retry.onclick = async () => { retry.disabled = true; retry.textContent = 'Starting…';
+  const retry = el('button', 'ghost small', T('Retry')); retry.type = 'button'; retry.dataset.part = 'np-guest-retry-button';
+  retry.onclick = async () => { retry.disabled = true; retry.textContent = T('Starting…');
     const r = await post('/api/agents/c/' + cid + '/retry-guest', {card: c.id}).catch(e => reachError(e));
-    if (!r.accepted) { retry.disabled = false; retry.textContent = 'Retry'; said.textContent = r.error || 'Not sent.'; return; }
+    if (!r.accepted) { retry.disabled = false; retry.textContent = T('Retry'); said.textContent = r.error || T('Not sent.'); return; }
     setTimeout(refresh, 200); };
   const held = (c.limit_now || {}).limit;
   if (t.kind === 'plan_limit' && held && held.unknown_reset && typeof tryAgain === 'function') {
@@ -848,34 +861,34 @@ function npStop(cid, v, refresh){
   const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
   box.append(el('b', null, t.error));
   if (t.kind === 'plan_limit' && t.reset_at) {
-    const when = el('div', 'dim', 'Resets ' + whenText(new Date(t.reset_at * 1000).toISOString()) + '.'); when.id = 'plan-reset';
+    const when = el('div', 'dim', T('Resets {when}.', {when: whenText(new Date(t.reset_at * 1000).toISOString())})); when.id = 'plan-reset';
     box.append(when);
   }
   box.append(el('div', null, t.recovery));
   const row = el('div', 'row turn-error-actions'), said = el('div');
   // Sends one action (retry or approve-more) and follows the turn it starts.
   const act = (btn, what, label) => async () => {
-    btn.disabled = true; btn.textContent = 'Starting…';
+    btn.disabled = true; btn.textContent = T('Starting…');
     const r = await post('/api/agents/c/' + cid + '/' + what, {}).catch(e => reachError(e));
-    if (!r.accepted) { btn.disabled = false; btn.textContent = label; said.textContent = ''; said.append(el('p', 'np-problem', r.error || 'Not sent.')); return; }
+    if (!r.accepted) { btn.disabled = false; btn.textContent = label; said.textContent = ''; said.append(el('p', 'np-problem', r.error || T('Not sent.'))); return; }
     setTimeout(refresh, 200);
   };
   if (t.kind === 'plan_auth') {
-    const go = el('button', 'primary', 'Reconnect ' + (t.route_name || 'the plan')); go.type = 'button'; go.id = 'manage-key';
+    const go = el('button', 'primary', T('Reconnect {name}', {name: t.route_name || T('the plan')})); go.type = 'button'; go.id = 'manage-key';
     go.onclick = () => open('settings', 'models', t.card || ''); row.append(go);
   }
   if (t.kind === 'plan_limit') {
-    const prof = el('button', 'ghost', 'Change its models'); prof.type = 'button'; prof.id = 'open-planner-profile';
+    const prof = el('button', 'ghost', T('Change its models')); prof.type = 'button'; prof.id = 'open-planner-profile';
     // Its View agent in Agents and workflows, with its model menu open (page/myagents.js).
     prof.onclick = () => awOpenAgent('haskap', {model: true}); row.append(prof);
   }
   let retry;
   if (t.kind === 'planning_requests' || t.kind === 'planning_spend') {
-    retry = el('button', 'primary', 'Approve the larger budget'); retry.type = 'button'; retry.dataset.part = 'planning-approve';
-    retry.onclick = act(retry, 'approve-more', 'Approve the larger budget');
+    retry = el('button', 'primary', T('Approve the larger budget')); retry.type = 'button'; retry.dataset.part = 'planning-approve';
+    retry.onclick = act(retry, 'approve-more', T('Approve the larger budget'));
   } else {
-    retry = el('button', null, 'Retry this saved message'); retry.type = 'button'; retry.id = 'retry-turn';
-    retry.onclick = act(retry, 'retry', 'Retry this saved message');
+    retry = el('button', null, T('Retry this saved message')); retry.type = 'button'; retry.id = 'retry-turn';
+    retry.onclick = act(retry, 'retry', T('Retry this saved message'));
   }
   // A limit with no reset time: Try again allows one attempt (nothing is sent by the click), then retries.
   const held = (v.limit_now || {}).limit;
@@ -884,7 +897,7 @@ function npStop(cid, v, refresh){
       after: async res => { if (res && res.ok) retry.click(); }});
     if (ta) row.append(ta);
   }
-  row.append(retry, el('span', 'dim', 'Your message is kept and not sent twice.'));
+  row.append(retry, el('span', 'dim', T('Your message is kept and not sent twice.')));
   box.append(row, said);
   m.append(box);
   return m;
@@ -904,7 +917,7 @@ const npAskRefresh = new Map();
 function npSurveyPages(cid, v){
   const s = (v.surveys || []).slice(-1)[0];
   if (!s || s.answers != null || s.rejected || v.speaking) return [];
-  return (s.questions || []).map((q, k) => ({key: 'survey:' + s.n + ':' + k, group: 'survey:' + s.n, tag: 'Haskap asks', sub: '',
+  return (s.questions || []).map((q, k) => ({key: 'survey:' + s.n + ':' + k, group: 'survey:' + s.n, tag: T('Haskap asks'), sub: '',
     question: q.question, options: q.options || [], other: true, reject: true, k}));
 }
 
@@ -926,7 +939,7 @@ function npAskDraw(cid){
     // Haskap's questions are answered together: the last one posts them all.
     send: async (path, body) => {
       const r = await post('/api/agents/c/' + encodeURIComponent(cid) + '/' + path, body).catch(e => reachError(e));
-      if (!r || !r.accepted) return {ok: false, error: (r && r.error) || 'Not sent.'};
+      if (!r || !r.accepted) return {ok: false, error: (r && r.error) || T('Not sent.')};
       setTimeout(refresh, 200); return {ok: true};
     }, survey});
 }
@@ -969,7 +982,7 @@ function npAskPanel(holder, pages, opts){
   st.sig = sig; st.i = Math.max(0, qs.findIndex(p => p.key === was));
   const panel = old || el('div', 'np-survey');
   panel.id = 'np-survey'; panel.dataset.part = 'np-survey'; panel.setAttribute('role', 'dialog');
-  panel.setAttribute('aria-label', 'Questions for you');
+  panel.setAttribute('aria-label', T('Questions for you'));
   if (panel.parentElement !== holder) holder.prepend(panel);
   const survey = qs.filter(p => p.group);
   const lock = on => { for (const b of panel.querySelectorAll('button,input')) b.disabled = on; };
@@ -1011,19 +1024,19 @@ function npAskPanel(holder, pages, opts){
     if (!q.group && st.done[q.key]) { const n = next(); if (n >= 0) { st.i = n; q = qs[n]; } }
     panel.textContent = '';
     const tag = el('div', 'np-ask-who'); tag.dataset.part = 'np-ask-who';
-    const pill = el('span', 'np-ask-tag', q.tag || 'Haskap asks'); pill.dataset.part = 'np-ask-tag';
+    const pill = el('span', 'np-ask-tag', q.tag || T('Haskap asks')); pill.dataset.part = 'np-ask-tag';
     tag.append(pill); if (q.sub) tag.append(el('span', null, q.sub));
     const head = el('div', 'np-survey-head'); head.append(el('b', null, q.question));
     const nav = el('span', 'np-survey-nav');
     const prev = el('button', 'ghost small', '‹'); prev.type = 'button'; prev.disabled = st.i === 0;
-    prev.setAttribute('aria-label', 'Previous question'); prev.onclick = () => { st.i--; draw('prev'); };
+    prev.setAttribute('aria-label', T('Previous question')); prev.onclick = () => { st.i--; draw('prev'); };
     const nx = el('button', 'ghost small', '›'); nx.type = 'button'; nx.disabled = st.i === qs.length - 1;
-    nx.setAttribute('aria-label', 'Next question'); nx.onclick = () => { st.i++; draw('next'); };
-    const count = el('span', null, (st.i + 1) + ' of ' + qs.length); count.dataset.part = 'np-survey-count';
+    nx.setAttribute('aria-label', T('Next question')); nx.onclick = () => { st.i++; draw('next'); };
+    const count = el('span', null, T('{n} of {total}', {n: st.i + 1, total: qs.length})); count.dataset.part = 'np-survey-count';
     nav.append(prev, count, nx);
     if (q.reject) {
       const x = el('button', 'ghost small', '×'); x.type = 'button'; x.dataset.part = 'np-survey-reject';
-      x.setAttribute('aria-label', 'Reject Haskap’s questions'); x.title = 'Reject Haskap’s questions';
+      x.setAttribute('aria-label', T('Reject Haskap’s questions')); x.title = T('Reject Haskap’s questions');
       x.onclick = async () => { lock(true); const r = await opts.send('survey-reject', {});
         if (!r.ok) { lock(false); problem(r.error); return; }
         for (const p of survey) delete st.answers[p.key];
@@ -1041,15 +1054,15 @@ function npAskPanel(holder, pages, opts){
     });
     // Every question ends with Other: your own answer, typed.
     const other = el('div', 'np-survey-other'); other.dataset.n = String((q.options || []).length + 1);
-    const f = el('input'); f.type = 'text'; f.placeholder = 'Other: type your own answer'; f.setAttribute('aria-label', 'Other: your own answer');
+    const f = el('input'); f.type = 'text'; f.placeholder = T('Other: type your own answer'); f.setAttribute('aria-label', T('Other: your own answer'));
     f.dataset.part = 'np-survey-other';
     if (given && given.other) f.value = given.other;
     f.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e) && f.value.trim()) { e.preventDefault(); pick({other: f.value.trim()}); } };
     other.append(el('span', 'np-survey-num', String((q.options || []).length + 1)), f); body.append(other);
     const n = (q.options || []).length + 1;
     const after = qs[st.i + 1];
-    const keys = el('div', 'np-survey-keys', (after ? 'Next: ' + after.tag + ': “' + after.question + '” · ' : '')
-      + '1–' + n + ' to choose · ← → to move' + (q.wait ? ' · ' + q.wait : ''));
+    const keys = el('div', 'np-survey-keys', (after ? T('Next: {who}: “{question}”', {who: after.tag, question: after.question}) + ' · ' : '')
+      + T('1–{n} to choose · ← → to move', {n}) + (q.wait ? ' · ' + q.wait : ''));
     panel.append(body, keys);
   };
   // Keys work wherever focus is, but in a text box (the Other answer, the chat box).
@@ -1079,9 +1092,9 @@ function npHere(cid, v, refresh){
   const h = v.here || {}, agents = h.agents || [];
   if (!agents.length) return null;
   const bar = el('div', 'np-here'); bar.dataset.part = 'np-here';
-  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', 'In this chat');
+  bar.setAttribute('role', 'group'); bar.setAttribute('aria-label', T('In this chat'));
   const chips = el('div', 'np-here-chips');
-  chips.append(el('span', 'np-here-label', 'In this chat'));
+  chips.append(el('span', 'np-here-label', T('In this chat')));
   const hk = el('span', 'np-chip'); hk.dataset.agent = 'haskap'; hk.dataset.part = 'np-chip';
   const logo = el('span', 'np-chip-logo'); logo.setAttribute('aria-hidden', 'true');
   hk.append(logo, el('span', null, 'Haskap'));
@@ -1093,11 +1106,11 @@ function npHere(cid, v, refresh){
     c.append(mark, el('span', null, a.name));
     if (a.model) c.append(el('span', 'np-chip-model', '· ' + a.model));
     const x = el('button', 'np-chip-x', '×'); x.type = 'button'; x.dataset.part = 'np-chip-remove';
-    x.setAttribute('aria-label', 'Remove ' + a.name + ' from this chat'); x.title = 'Remove ' + a.name + ' from this chat';
+    x.setAttribute('aria-label', T('Remove {name} from this chat', {name: a.name})); x.title = T('Remove {name} from this chat', {name: a.name});
     x.onclick = async () => {
       x.disabled = true;
       const r = await post('/api/agents/c/' + cid + '/dismiss', {guest: a.id}).catch(e => reachError(e));
-      if (!r || r.error) { x.disabled = false; if (typeof announce === 'function') announce('Not removed: ' + ((r && r.error) || 'something went wrong')); }
+      if (!r || r.error) { x.disabled = false; if (typeof announce === 'function') announce(T('Not removed: {error}', {error: (r && r.error) || T('something went wrong')})); }
       refresh();
     };
     c.append(x); chips.append(c);
@@ -1129,11 +1142,11 @@ function npIdleLines(cid, v, refresh){
     const say = op => post('/api/agents/c/' + cid + '/idle', {guest: a.id, op}).catch(() => ({}));
     if (!npIdleAsked.has(k)) { npIdleAsked.add(k); say('shown'); }
     const line = el('div', 'np-idle-line'); line.setAttribute('role', 'status'); line.dataset.part = 'np-idle-line'; line.dataset.agent = a.id;
-    const words = 'You haven’t used ' + a.name + ' in a while. Keeping it up to date uses your plan’s usage. Remove it?';
+    const words = T('You haven’t used {name} in a while. Keeping it up to date uses your plan’s usage. Remove it?', {name: a.name});
     line.append(el('span', 'np-idle-text', words));
     const row = el('div', 'np-idle-actions');
-    const rm = el('button', 'small', 'Remove'); rm.type = 'button'; rm.dataset.part = 'np-idle-remove';
-    const keep = el('button', 'ghost small', 'Keep'); keep.type = 'button'; keep.dataset.part = 'np-idle-keep';
+    const rm = el('button', 'small', T('Remove')); rm.type = 'button'; rm.dataset.part = 'np-idle-remove';
+    const keep = el('button', 'ghost small', T('Keep')); keep.type = 'button'; keep.dataset.part = 'np-idle-keep';
     rm.onclick = async () => { npIdleAnswered.add(k); line.remove(); await say('remove'); refresh(); };
     keep.onclick = async () => { npIdleAnswered.add(k); line.remove(); await say('keep'); refresh(); };
     row.append(rm, keep); line.append(row); box.append(line);
@@ -1189,12 +1202,12 @@ async function renderAgentConversation(cid){
   npRefresh = () => { if (mine === renderSeq) setTimeout(refresh, 200); };
   const body = el('div', 'np-page');
   page.append(body);
-  const send = el('button', 'primary', 'Send'); send.type = 'button'; send.id = 'np-send';
+  const send = el('button', 'primary', T('Send')); send.type = 'button'; send.id = 'np-send';
   // Stop, while a turn runs: the runtime is interrupted and the message kept to retry.
-  const stop = el('button', 'ghost', 'Stop'); stop.type = 'button'; stop.id = 'np-stop'; stop.hidden = true;
-  stop.onclick = async () => { stop.disabled = true; stop.textContent = 'Stopping…';
+  const stop = el('button', 'ghost', T('Stop')); stop.type = 'button'; stop.id = 'np-stop'; stop.hidden = true;
+  stop.onclick = async () => { stop.disabled = true; stop.textContent = T('Stopping…');
     const r = await post('/api/agents/c/' + cid + '/stop', {}).catch(e => reachError(e));
-    if (!r.stopping) { stop.disabled = false; stop.textContent = 'Stop'; }
+    if (!r.stopping) { stop.disabled = false; stop.textContent = T('Stop'); }
     setTimeout(refresh, 200); };
   b.bar.append(send, stop);
   send.onclick = async () => {
@@ -1202,7 +1215,7 @@ async function renderAgentConversation(cid){
     send.disabled = true;
     const r = await post('/api/agents/c/' + cid + '/say', {text, spoken: b.spoken()}).catch(e => reachError(e));
     send.disabled = false;
-    if (r.accepted) { b.clear(); setTimeout(refresh, 200); } else body.append(el('p', 'np-problem', r.error || 'Not sent.'));
+    if (r.accepted) { b.clear(); setTimeout(refresh, 200); } else body.append(el('p', 'np-problem', r.error || T('Not sent.')));
   };
   // Draws view v into body.
   const draw = v => {
@@ -1214,13 +1227,14 @@ async function renderAgentConversation(cid){
     body.textContent = '';
     if (v.error && !v.messages) { if (aside) aside.remove(); body.append(el('div', 'problem', v.error)); return; }
     // (No lines about which client it runs on or which project: the sidebar says the project.)
-    if (v.spending) body.append(el('p', 'dim', 'Billed to the connection’s key: ' + money(v.spending.usd) + ' of its ' + money(v.spending.limit) + ' spending limit used.'));
+    if (v.spending) body.append(el('p', 'dim', T('Billed to the connection’s key: {used} of its {limit} spending limit used.', {used: money(v.spending.usd), limit: money(v.spending.limit)})));
     // What it started from: a workflow of yours, or a conversation with the earlier planner.
-    if (v.starting_workflow) { const w = el('p', 'dim', 'Starts from your workflow ' + (v.starting_workflow.name || v.starting_workflow.id) + '.'); w.dataset.part = 'np-starting-workflow'; body.append(w); }
+    if (v.starting_workflow) { const w = el('p', 'dim', T('Starts from your workflow {name}.', {name: v.starting_workflow.name || v.starting_workflow.id})); w.dataset.part = 'np-starting-workflow'; body.append(w); }
     if (v.continues && v.continues.session) { const p = el('p', 'dim'); p.dataset.part = 'np-continues';
-      const a = el('a', null, v.continues.title || 'the earlier conversation'); a.href = '#session/' + v.continues.session;
+      const a = el('a', null, v.continues.title || T('the earlier conversation')); a.href = '#session/' + v.continues.session;
       a.onclick = e => { e.preventDefault(); open('session', v.continues.session); };
-      p.append('Continues ', a, ', which Haskap read.'); body.append(p); }
+      const [before, after] = T('Continues {link}, which Haskap read.').split('{link}');
+      p.append(before, a, after || ''); body.append(p); }
     // A crew's strip (page/crews.js): who is in it, who hosts it, Bring people in, Crew settings.
     // A member's copy says so on the page: its plan is started on the host's Haskap.
     const crew = typeof crewStrip === 'function' ? crewStrip(cid, v, refresh) : null; if (crew) body.append(crew);
@@ -1291,17 +1305,17 @@ async function renderAgentConversation(cid){
       const version = v.task.version || 0;
       planRows = hostPlanChat(v, {live: planDrawn !== null && version > planDrawn,
         say: async text => { const r = await post('/api/agents/c/' + cid + '/say', {text}).catch(e => reachError(e));
-          if (!r.accepted) body.append(el('p', 'np-problem', r.error || 'Not sent.')); setTimeout(refresh, 200); }});
+          if (!r.accepted) body.append(el('p', 'np-problem', r.error || T('Not sent.'))); setTimeout(refresh, 200); }});
       planLast = hostPlanPlace(v, planRows, msgs);
     }
     // An agent not used in a while: a quiet line here, with Remove and Keep (npIdleLines).
     const idle = npIdleLines(cid, v, refresh); if (idle) body.append(idle);
     // Working: the running turn's own bubble says it once it has done something (npTimeline).
-    if (v.speaking && !(running && (running.actions || []).length)) { const w = uiWorkingLine('p', 'Working…'); w.dataset.part = 'np-working'; body.append(w); }
+    if (v.speaking && !(running && (running.actions || []).length)) { const w = uiWorkingLine('p', T('Working…')); w.dataset.part = 'np-working'; body.append(w); }
     // A turn that did not finish (a plan's limit, the request allowance, your Stop, a failure):
     // said plainly where the reply would have been, with what to do and a retry of the saved message.
     if (v.stop && !v.speaking) body.append(npStop(cid, v, refresh));
-    else if (v.error && !v.speaking) body.append(el('p', 'np-problem', 'The last turn failed: ' + v.error));
+    else if (v.error && !v.speaking) body.append(el('p', 'np-problem', T('The last turn failed: {error}', {error: v.error})));
     const q = (v.questions || []).slice(-1)[0];
     if (q && q.answer == null && !v.speaking) body.append(npQuestion(cid, q, refresh));
     // Haskap's questions before a plan: a panel above the chat box (npSurvey).
@@ -1315,7 +1329,7 @@ async function renderAgentConversation(cid){
     if (v.recipe && v.recipe.workflow) npPlaceWorkflowPiece(cid, v, refresh, msgs);
     // (Project memory and guests are asked in Haskap's questions and by @mention, not here.)
     send.disabled = !!v.speaking;
-    stop.hidden = !v.speaking; stop.disabled = false; stop.textContent = 'Stop';
+    stop.hidden = !v.speaking; stop.disabled = false; stop.textContent = T('Stop');
     // Haskap's own workspace: its button in the top bar, and its panel kept up to date
     // (page/workspace_panel.js).
     if (typeof wsDraw === 'function') wsDraw(cid, v);
@@ -1337,11 +1351,11 @@ async function renderAgentConversation(cid){
 
 // The Timeline's words for Haskap's tools for reusable workflows.
 Object.assign(NP_TL_WORDS, {
-  propose_reusable_workflow: ['Proposing a workflow', 'Proposed a workflow', 'propose a workflow'],
-  save_proposed_workflow: ['Saving the workflow', 'Saved the workflow', 'save the workflow'],
-  list_saved_workflows: ['Listing your workflows', 'Listed your workflows', 'list your workflows'],
-  read_saved_workflow: ['Reading your workflow', 'Read your workflow', 'read your workflow']});
-Object.assign(NP_TL_OWN, {propose_reusable_workflow: 'proposed a workflow', save_proposed_workflow: 'saved the workflow'});
+  propose_reusable_workflow: [T('Proposing a workflow'), T('Proposed a workflow'), T('propose a workflow')],
+  save_proposed_workflow: [T('Saving the workflow'), T('Saved the workflow'), T('save the workflow')],
+  list_saved_workflows: [T('Listing your workflows'), T('Listed your workflows'), T('list your workflows')],
+  read_saved_workflow: [T('Reading your workflow'), T('Read your workflow'), T('read your workflow')]});
+Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow')});
 NP_TL_LOOK.add('list_saved_workflows'); NP_TL_LOOK.add('read_saved_workflow');
 
 // The graph drawn in each conversation's workflow piece (its key), unmounted when it is drawn
@@ -1370,7 +1384,7 @@ function npPlaceWorkflowPiece(cid, v, refresh, msgs){
 function npWorkflowPiece(cid, v, refresh){
   const r = v.recipe || {};
   const sec = el('section', 'plan-card wf-piece'); sec.dataset.part = 'np-workflow'; sec.dataset.version = String(r.version || 0);
-  const tag = el('span', 'wf-kind'); tag.dataset.part = 'np-workflow-kind'; tag.innerHTML = NP_FLOW_ICON; tag.append('Workflow');
+  const tag = el('span', 'wf-kind'); tag.dataset.part = 'np-workflow-kind'; tag.innerHTML = NP_FLOW_ICON; tag.append(T('Workflow'));
   const h = el('h3', 'wf-title', r.name || ''); h.id = 'np-workflow-title-' + cid; sec.setAttribute('aria-labelledby', h.id);
   sec.append(tag, h);
   if (r.description) { const d = el('p', 'dim wf-sub', r.description); d.dataset.part = 'np-workflow-description'; sec.append(d); }
@@ -1389,7 +1403,7 @@ function npWorkflowPiece(cid, v, refresh){
   const read = npPieceRead.get(cid);
   if (read && read.version === r.version) draw(read.graph);
   else {
-    const wait = uiWorkingLine('div', 'Drawing the workflow…', 'plan-loading'); wait.setAttribute('role', 'status'); flow.append(wait);
+    const wait = uiWorkingLine('div', T('Drawing the workflow…'), 'plan-loading'); wait.setAttribute('role', 'status'); flow.append(wait);
     api('/api/agents/c/' + encodeURIComponent(cid) + '/workflow-piece').then(g => {
       const graph = g && !g.error ? g.graph : null;
       npPieceRead.set(cid, {version: r.version, graph});
@@ -1399,7 +1413,7 @@ function npWorkflowPiece(cid, v, refresh){
   // What it asks for each time it is used.
   if ((r.inputs || []).length) {
     const ins = el('div', 'wf-inputs'); ins.dataset.part = 'np-workflow-inputs';
-    ins.append(el('span', null, 'Each time, it asks for'));
+    ins.append(el('span', null, T('Each time, it asks for')));
     for (const i of r.inputs) {
       const chip = el('span', 'wf-input'); chip.dataset.part = 'np-workflow-input'; if (i.hint) chip.title = i.hint;
       chip.append(el('b', null, i.name)); if (i.default) chip.append(' · ' + i.default);
@@ -1411,14 +1425,14 @@ function npWorkflowPiece(cid, v, refresh){
   const out = el('div', 'dim'); out.setAttribute('role', 'status');
   if (r.saved) acts.append(wfSavedLine(r.saved));
   else {
-    const save = el('button', 'primary', 'Save workflow'); save.type = 'button'; save.dataset.part = 'np-workflow-save';
+    const save = el('button', 'primary', T('Save workflow')); save.type = 'button'; save.dataset.part = 'np-workflow-save';
     save.disabled = !!v.speaking;
-    save.onclick = async () => { save.disabled = true; out.textContent = 'Saving…';
+    save.onclick = async () => { save.disabled = true; out.textContent = T('Saving…');
       const res = await post('/api/agents/c/' + encodeURIComponent(cid) + '/save-workflow', {version: r.version}).catch(e => reachError(e));
       if (res && res.recipe && res.recipe.saved) { out.textContent = ''; refresh(); return; }
-      save.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', (res && res.error) || 'Not saved.')); };
+      save.disabled = false; out.textContent = ''; out.append(el('p', 'np-problem', (res && res.error) || T('Not saved.'))); };
     // Change it: the chat box, ready for what to change; nothing is sent until the person sends it.
-    const change = el('button', null, 'Change it'); change.type = 'button'; change.dataset.part = 'np-workflow-change';
+    const change = el('button', null, T('Change it')); change.type = 'button'; change.dataset.part = 'np-workflow-change';
     change.onclick = () => { const box = $('#input'); if (!box) return;
       const words = 'Change the workflow: ', had = box.value.replace(/\s+$/, '');
       if (!had.endsWith(words.trim())) box.value = had ? had + '\n\n' + words : words;

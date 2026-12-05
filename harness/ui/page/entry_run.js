@@ -125,9 +125,9 @@ const ENTRY_RUN_CSS = `
 
 // A run's state in words (state from GET /api/entry-runs, outcome when it ended).
 function entryRunStateWords(state, outcome){
-  return {running: 'Running', waiting: 'Waiting for your decision', paused: 'Paused',
-    ended: outcome === 'completed' ? 'Finished' : 'Ended', interrupted: 'Stopped unexpectedly',
-    stopped: 'Stopped by you', starting: 'Starting', not_started: 'Did not start'}[state] || state;
+  return {running: T('Running'), waiting: T('Waiting for your decision'), paused: T('Paused'),
+    ended: outcome === 'completed' ? T('Finished') : T('Ended'), interrupted: T('Stopped unexpectedly'),
+    stopped: T('Stopped by you'), starting: T('Starting'), not_started: T('Did not start')}[state] || state;
 }
 
 // How often the page reads the run again while something is under way, in milliseconds.
@@ -142,10 +142,10 @@ const ENTRY_RUN_POLL = 2000;
 // question panel above the chat box, and Workflow, Deliverables and Activity beside it.
 async function renderEntryRun(id){
   const mine = renderSeq;
-  $('#title').textContent = 'Run';
+  $('#title').textContent = T('Run');
   let v;
   try { v = await api('/api/entry-runs/' + encodeURIComponent(id)); }
-  catch (err) { if (err.message !== 'locked' && mine === renderSeq) $('#thread').append(el('div', 'problem', 'Could not read this run: ' + err.message)); return; }
+  catch (err) { if (err.message !== 'locked' && mine === renderSeq) $('#thread').append(el('div', 'problem', T('Could not read this run: {error}', {error: err.message}))); return; }
   if (mine !== renderSeq) return;
   if (v && v.plan && v.plan.conversation) {
     let panel = 'workflow';
@@ -172,7 +172,7 @@ async function renderEntryRun(id){
   ctl = crRun(id, {strip, alive: () => page.isConnected && mine === renderSeq, ask: text => chat.ask(text),
     stateInto: c => { card = c; state.textContent = ''; if (c) state.append(erHaskapMsg([c], 'run-state-card')); },
     changed: me => { strip.hidden = false;
-      $('#title').textContent = head.textContent = (me.v.plan && me.v.plan.title) || (me.v.entry || {}).name || 'Run';
+      $('#title').textContent = head.textContent = (me.v.plan && me.v.plan.title) || (me.v.entry || {}).name || T('Run');
       chat.draw(me); },
     onPanel: name => { if (name) try { sessionStorage.setItem('er-tab:' + id, name); } catch (e) { /* private window */ } }});
   void card;
@@ -202,9 +202,10 @@ function entryRunEstimate(p, v){
   if (p.hidden) return;
   const r = est.before.total.requests, a = est.actual || {};
   const range = r.low === r.high ? String(r.median) : r.low + '–' + r.high;
-  p.textContent = 'Estimated ' + range + ' request' + pluralS(r.high) + '; '
-    + (v.state === 'ended' ? 'it used ' : 'used so far ') + (a.requests || 0)
-    + (a.haskap ? ' (Haskap’s own: ' + a.haskap + ')' : '') + (a.usd != null ? ', ' + money(a.usd) : '') + '.';
+  const used = (a.requests || 0) + (a.haskap ? ' ' + T('(Haskap’s own: {n})', {n: a.haskap}) : '') + (a.usd != null ? ', ' + money(a.usd) : '');
+  p.textContent = v.state === 'ended'
+    ? plural(r.high, T('Estimated {range} request; it used {used}.', {range, used}), T('Estimated {range} requests; it used {used}.', {range, used}))
+    : plural(r.high, T('Estimated {range} request; used so far {used}.', {range, used}), T('Estimated {range} requests; used so far {used}.', {range, used}));
 }
 
 // The chat of a run started from an entry's page (it has no conversation with Haskap): its quiet
@@ -225,15 +226,17 @@ function erChat(page, id, dock, ctlOf){
     const m = /(^|\s)@([\p{L}\p{M}\p{N}_-]+)/u.exec(text);
     const r = m ? await post('/api/entry-runs/' + encodeURIComponent(id) + '/propose', {handle: m[2], text}).catch(e => reachError(e))
       : await post('/api/entry-runs/' + encodeURIComponent(id) + '/steer', {text, step: working()}).catch(e => reachError(e));
-    if (!r || r.error) { said.textContent = (r && r.error) || 'Not sent.'; return; }
+    if (!r || r.error) { said.textContent = (r && r.error) || T('Not sent.'); return; }
     said.textContent = ''; cmp.clear();
     const c = ctlOf(); if (c) c.again();
   };
   const cmp = window.HaskapComposer ? window.HaskapComposer.create({
-    placeholder: 'Tell a step something, or @ one of your agents', label: 'Message for this run', onSend: send,
+    placeholder: T('Tell a step something, or @ one of your agents'), label: T('Message for this run'), onSend: send,
     model: {label: () => { const v = (ctlOf() || {}).v || {}; return v.calls_model === false ? '' : crModel(v.model); },
-      title: () => 'This run’s model: ' + (((ctlOf() || {}).v || {}).model || ''),
-      menu: holder => { holder.append(el('p', 'dim', 'This run uses ' + (((ctlOf() || {}).v || {}).model || 'no model') + '. Its model was set when it started; a step you put in with @ runs on its own model.')); }}}) : null;
+      title: () => T('This run’s model: {model}', {model: ((ctlOf() || {}).v || {}).model || ''}),
+      menu: holder => { const model = ((ctlOf() || {}).v || {}).model;
+        holder.append(el('p', 'dim', model ? T('This run uses {model}. Its model was set when it started; a step you put in with @ runs on its own model.', {model})
+          : T('This run uses no model. Its model was set when it started; a step you put in with @ runs on its own model.'))); }}}) : null;
   if (cmp) { cmp.el.dataset.part = 'entry-run-composer'; page.append(cmp.el); }
   const draw = ctl => {
     const v = ctl.v, act = ctl.act;
@@ -242,7 +245,7 @@ function erChat(page, id, dock, ctlOf){
     for (const n of act.notes || []) {
       const d = el('div', 'np-msg'); d.dataset.who = 'person'; d.append(el('div', null, n.text));
       rows.push({at: crSecs(n.posted), el: d});
-      rows.push({at: crSecs(n.posted) + 0.001, el: erHaskapMsg([erNoteCard(n.step ? crStepName(v, n.step) : 'the next step', n.text, 'goes into its next request · recorded')])});
+      rows.push({at: crSecs(n.posted) + 0.001, el: erHaskapMsg([erNoteCard(n.step ? crStepName(v, n.step) : T('the next step'), n.text, T('goes into its next request · recorded'))])});
     }
     // Haskap's proposals (from an @mention), each a card.
     for (const p of ctl.proposals) {
@@ -255,7 +258,7 @@ function erChat(page, id, dock, ctlOf){
     rows.push(...crRounds([{at: crSecs(v.started) || 0}], v.rounds || []));
     list.textContent = '';
     for (const r of rows.sort((a, b) => a.at - b.at)) list.append(r.el);
-    if (!list.childElementCount) list.append(el('p', 'dim', 'Nothing yet.'));
+    if (!list.childElementCount) list.append(el('p', 'dim', T('Nothing yet.')));
     // Its questions: pages of the question panel above the chat box.
     npAskPanel(dock, v.state === 'running' ? crRunAskPages(v, ctl) : [], {key: 'run:' + id, send: async () => ({ok: false})});
     if (cmp) cmp.refresh();
@@ -273,7 +276,7 @@ function erChat(page, id, dock, ctlOf){
 // A note card: "Note for <step>", its words, and where it goes.
 function erNoteCard(step, text, where){
   const c = el('div', 'er-note'); c.dataset.part = 'entry-run-note-card';
-  c.append(el('b', null, 'Note for ' + step), el('span', null, '“' + text + '” · ' + where));
+  c.append(el('b', null, T('Note for {step}', {step})), el('span', null, '“' + text + '” · ' + where));
   return c;
 }
 
@@ -283,7 +286,7 @@ function erNoteCard(step, text, where){
 function erGraph(panel, id, hooks){
   if (panel.dataset.mounted === '1' || !window.HaskapGraph) return;
   panel.dataset.mounted = '1';
-  panel.append(el('p', 'dim', 'Click a step for its details and what it is making right now.'));
+  panel.append(el('p', 'dim', T('Click a step for its details and what it is making right now.')));
   const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph'; panel.append(box);
   const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
     {key: 'entry-run-graph-' + id, preview: false, remember: false, poll: true, fill: true,
@@ -293,20 +296,20 @@ function erGraph(panel, id, hooks){
 }
 
 // The kinds the Deliverables menu shows, by Haskap's viewer.
-const ER_KINDS = [['all', 'All deliverables'], ['document', 'Documents'], ['image', 'Images'], ['video', 'Videos'],
-  ['audio', 'Sound'], ['build', 'Builds'], ['code-diff', 'Code'], ['findings', 'Findings'], ['3d-model', '3D models'], ['download', 'Files']];
+const ER_KINDS = [['all', T('All deliverables')], ['document', T('Documents')], ['image', T('Images')], ['video', T('Videos')],
+  ['audio', T('Sound')], ['build', T('Builds')], ['code-diff', T('Code')], ['findings', T('Findings')], ['3d-model', T('3D models')], ['download', T('Files')]];
 
 // One "Show: …" ⌄ menu: its choices (one picked) and its switches. onChange(value, switches).
 // Returns the element.
 function erShowMenu(choices, switches, onChange, part){
   const d = el('details', 'er-dd'); d.dataset.part = part;
-  const sm = el('summary', 'er-dd-btn'); const lab = el('span', null, 'Show: ' + choices[0][1]); const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); chev.setAttribute('viewBox', '0 0 12 12'); chev.setAttribute('aria-hidden', 'true'); chev.setAttribute('class', 'er-dd-chev');
+  const sm = el('summary', 'er-dd-btn'); const lab = el('span', null, T('Show: {kind}', {kind: choices[0][1]})); const chev = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); chev.setAttribute('viewBox', '0 0 12 12'); chev.setAttribute('aria-hidden', 'true'); chev.setAttribute('class', 'er-dd-chev');
   chev.innerHTML = '<path d="M3 4.5l3 3 3-3"/>'; sm.append(lab, chev); d.append(sm);
   const menu = el('div', 'er-dd-menu'); menu.setAttribute('role', 'menu');
   let value = choices[0][0]; const sw = Object.fromEntries(switches.map(([k, , on]) => [k, on]));
   for (const [k, t] of choices) {
     const b = el('button', 'er-dd-opt', t); b.type = 'button'; b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', String(k === value)); b.dataset.value = k;
-    b.onclick = () => { value = k; lab.textContent = 'Show: ' + t; for (const x of menu.querySelectorAll('[role=menuitemradio]')) x.setAttribute('aria-checked', String(x === b)); shut(); onChange(value, sw); };
+    b.onclick = () => { value = k; lab.textContent = T('Show: {kind}', {kind: t}); for (const x of menu.querySelectorAll('[role=menuitemradio]')) x.setAttribute('aria-checked', String(x === b)); shut(); onChange(value, sw); };
     menu.append(b);
   }
   for (const [k, t] of switches) {
@@ -340,26 +343,30 @@ async function erDeliverables(box, id){
   const st = erDvState.get(id) || {q: '', kind: 'all', come: true, sel: ''}; erDvState.set(id, st);
   box.textContent = '';
   const bar = el('div', 'er-dv-bar');
-  const q = el('input'); q.type = 'search'; q.placeholder = 'Search deliverables'; q.setAttribute('aria-label', 'Search deliverables'); q.value = st.q;
+  const q = el('input'); q.type = 'search'; q.placeholder = T('Search deliverables'); q.setAttribute('aria-label', T('Search deliverables')); q.value = st.q;
   q.dataset.part = 'entry-run-deliverables-search';
-  const menu = erShowMenu(ER_KINDS, [['come', 'Show what is still to come', st.come]], (k, sw) => { st.kind = k; st.come = sw.come; filter(); }, 'entry-run-deliverables-show');
+  const menu = erShowMenu(ER_KINDS, [['come', T('Show what is still to come'), st.come]], (k, sw) => { st.kind = k; st.come = sw.come; filter(); }, 'entry-run-deliverables-show');
   bar.append(q, menu);
   const working = (out.groups || []).filter(g => g.state === 'working').length;
-  const sum = el('p', 'dim er-totals', out.ready + ' of ' + out.total + ' deliverables so far' + (working ? ' · ' + working + plural(working, ' entry', ' entries') + ' working' : '') + ' · latest versions shown');
+  const sum = el('p', 'dim er-totals', T('{ready} of {total} deliverables so far', {ready: out.ready, total: out.total})
+    + (working ? ' · ' + plural(working, T('{n} entry working', {n: working}), T('{n} entries working', {n: working})) : '') + ' · ' + T('latest versions shown'));
   sum.dataset.part = 'entry-run-deliverables-totals';
   const body = el('div', 'er-dv'), list = el('div', 'er-dv-list'), view = el('div', 'er-dv-view');
-  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', 'Deliverables'); view.dataset.part = 'entry-run-deliverable-view';
+  list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', T('Deliverables')); view.dataset.part = 'entry-run-deliverable-view';
   const all = [];
   for (const g of out.groups || []) {
     const grp = el('details', 'er-dv-grp'); grp.open = true; grp.dataset.node = g.node;
-    const sm = el('summary'); sm.append(el('b', null, g.entry_name), el('span', 'dim', ' · ' + ({working: 'Working', completed: 'Done', waiting: 'Waiting', failed: 'Failed', stopped: 'Stopped'}[g.state] || g.state) + (g.check ? ' · ' + g.check_words : '')));
+    const sm = el('summary'); sm.append(el('b', null, g.entry_name), el('span', 'dim', ' · ' + ({working: T('Working'), completed: T('Done'), waiting: T('Waiting'), failed: T('Failed'), stopped: T('Stopped')}[g.state] || g.state) + (g.check ? ' · ' + g.check_words : '')));
     grp.append(sm);
     for (const d of g.deliverables || []) {
       const r = el('button', 'er-dv-row'); r.type = 'button'; r.setAttribute('role', 'option'); r.dataset.dv = d.id; r.dataset.kind = d.view;
       if (d.pending) r.dataset.pending = '1';
-      const meta = d.pending ? 'Not made yet' : d.set ? d.progress.made + (d.progress.expected ? ' of ' + d.progress.expected : '') + ' ' + d.kind_name.toLowerCase() + (d.in_progress ? ' so far' : '')
+      const made = !d.pending && d.set && {made: d.progress.made, expected: d.progress.expected, kind: d.kind_name.toLowerCase()};
+      const meta = d.pending ? T('Not made yet') : d.set ? (d.progress.expected
+          ? (d.in_progress ? T('{made} of {expected} {kind} so far', made) : T('{made} of {expected} {kind}', made))
+          : (d.in_progress ? T('{made} {kind} so far', made) : T('{made} {kind}', made)))
         : (d.items[0] ? d.items[0].name + ' · ' + resultBytes(d.items[0].size) : d.kind_name);
-      r.append(el('span', 'er-dv-name', d.name), el('span', 'er-dv-meta', meta + (d.version ? ' · Version ' + d.version : '')));
+      r.append(el('span', 'er-dv-name', d.name), el('span', 'er-dv-meta', meta + (d.version ? ' · ' + T('Version {n}', {n: d.version}) : '')));
       if (d.set && d.progress.expected) { const pr = el('span', 'er-dv-prog'); const f = el('span'); f.style.width = Math.min(100, Math.round(100 * d.progress.made / d.progress.expected)) + '%'; pr.append(f); r.append(pr); }
       r.onclick = () => { st.sel = d.id; show(d, g); };
       grp.append(r); all.push([d, g, r]);
@@ -371,25 +378,25 @@ async function erDeliverables(box, id){
   const show = (d, g) => {
     for (const [, , r] of all) r.setAttribute('aria-selected', String(r.dataset.dv === d.id));
     view.textContent = '';
-    const h = el('div', 'er-dv-vhead'); h.append(el('h3', null, d.name), el('span', 'dim', g.entry_name + ' · ' + d.kind_name + (d.version ? ' · Version ' + d.version : '') + (d.check_words ? ' · ' + d.check_words : '')));
+    const h = el('div', 'er-dv-vhead'); h.append(el('h3', null, d.name), el('span', 'dim', g.entry_name + ' · ' + d.kind_name + (d.version ? ' · ' + T('Version {n}', {n: d.version}) : '') + (d.check_words ? ' · ' + d.check_words : '')));
     view.append(h);
-    if (d.pending) { view.append(el('p', 'dim', 'Not made yet. It appears here as soon as ' + g.entry_name + ' writes it, then Haskap checks it.')); return; }
+    if (d.pending) { view.append(el('p', 'dim', T('Not made yet. It appears here as soon as {name} writes it, then Haskap checks it.', {name: g.entry_name}))); return; }
     const item = d.items[d.items.length - 1] || {};
     if (d.set) { const ul = el('ul', 'er-dv-items'); for (const x of d.items.slice(0, 200)) ul.append(el('li', null, x.name + ' · ' + resultBytes(x.size))); view.append(ul); }
     const acts = el('div', 'er-actions');
     if (d.view === 'code-diff' && d.items.length) {
       // A code change is shown as its diff, from what the run recorded.
-      const o = el('button', 'ghost small', 'Open'); o.type = 'button'; o.dataset.part = 'entry-run-deliverable-open';
+      const o = el('button', 'ghost small', T('Open')); o.type = 'button'; o.dataset.part = 'entry-run-deliverable-open';
       o.onclick = () => erOpenDiff(id, d, g); acts.append(o);
     } else if (d.renderable && item.n != null) {
-      const o = el('button', 'ghost small', 'Open'); o.type = 'button'; o.dataset.part = 'entry-run-deliverable-open';
+      const o = el('button', 'ghost small', T('Open')); o.type = 'button'; o.dataset.part = 'entry-run-deliverable-open';
       o.onclick = () => erOpen(id, d, item.n, item.name); acts.append(o);
     }
-    if (item.n != null && typeof resultDownload === 'function') acts.append(resultDownload(id, {n: item.n, file: item.name}, 'Download'));
-    else if (d.view === 'code-diff') acts.append(el('span', 'dim', 'The change is checked on the run’s working copy; it is put on a branch when you approve it.'));
+    if (item.n != null && typeof resultDownload === 'function') acts.append(resultDownload(id, {n: item.n, file: item.name}, T('Download')));
+    else if (d.view === 'code-diff') acts.append(el('span', 'dim', T('The change is checked on the run’s working copy; it is put on a branch when you approve it.')));
     view.append(acts);
-    if (d.earlier.length) { const o = el('details', 'er-more'); o.append(el('summary', null, 'Earlier versions (' + d.earlier.length + ')'));
-      for (const x of d.earlier) o.append(el('p', 'dim', 'Version ' + x.version + ': ' + x.items.map(i => i.name).join(', '))); view.append(o); }
+    if (d.earlier.length) { const o = el('details', 'er-more'); o.append(el('summary', null, T('Earlier versions ({n})', {n: d.earlier.length})));
+      for (const x of d.earlier) o.append(el('p', 'dim', T('Version {n}: {files}', {n: x.version, files: x.items.map(i => i.name).join(', ')}))); view.append(o); }
   };
   const filter = () => {
     const text = q.value.trim().toLowerCase(); st.q = q.value;
@@ -399,7 +406,7 @@ async function erDeliverables(box, id){
   q.oninput = filter; filter();
   const first = all.find(([d]) => d.id === st.sel) || all.find(([d]) => !d.pending) || all[0];
   if (first) show(first[0], first[1]);
-  else view.append(el('p', 'dim', 'Nothing yet.'));
+  else view.append(el('p', 'dim', T('Nothing yet.')));
   return out;
 }
 
@@ -408,14 +415,14 @@ async function erOpen(id, d, n, file){
   const s = sheet(d.name, 'wide er-pop');
   s.wrap.dataset.part = 'entry-run-deliverable-popup';
   const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'er-pop-head'); h.replaceWith(head);
-  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
+  const close = el('button', 'ghost small', T('Close')); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
   head.append(h, close);
   const by = el('p', 'er-pop-by'); by.dataset.part = 'pop-by'; head.after(by);
   try {
     const out = await api('/api/run/' + encodeURIComponent(id) + '/results');
     const x = (out.results || []).find(r => r.n === n);
     if (x) { const card = resultCard(id, x); const meta = card.querySelector('.res-head .dim'); if (meta) by.textContent = meta.textContent; s.body.append(card); }
-    else s.body.append(el('p', 'dim', 'It cannot be shown here: download it.'));
+    else s.body.append(el('p', 'dim', T('It cannot be shown here: download it.')));
   } catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); }
 }
 
@@ -423,7 +430,7 @@ async function erOpen(id, d, n, file){
 // each press shows.
 const ER_DIFF_FOLD = 300;
 // What each kind of file change is called.
-const ER_DIFF_STATE = {added: 'New file', removed: 'Deleted', changed: 'Changed'};
+const ER_DIFF_STATE = {added: T('New file'), removed: T('Deleted'), changed: T('Changed')};
 
 // One file of a code change (GET .../change: {path, old_path, status, binary, added, removed,
 // hunks: [{header, lines: [[kind, old, new, text]]}], cut}) as a section: its path, what happened
@@ -433,16 +440,16 @@ function erDiffFile(f){
   const sec = el('section', 'er-diff-file'); sec.dataset.part = 'entry-run-diff-file'; sec.dataset.path = f.path;
   const head = el('div', 'er-diff-fhead');
   const name = f.status === 'removed' ? f.old_path || f.path : f.path;
-  head.append(el('span', 'er-diff-path', name), el('span', 'er-diff-state', ER_DIFF_STATE[f.status] || 'Changed'));
+  head.append(el('span', 'er-diff-path', name), el('span', 'er-diff-state', ER_DIFF_STATE[f.status] || T('Changed')));
   if (!f.binary) head.append(el('span', 'add', '+' + f.added), el('span', 'del', '−' + f.removed));
   sec.append(head);
-  if (f.binary) { sec.append(el('p', 'dim er-diff-said', 'A binary file: it cannot be shown as lines.')); return sec; }
+  if (f.binary) { sec.append(el('p', 'dim er-diff-said', T('A binary file: it cannot be shown as lines.'))); return sec; }
   const rows = [];
   for (const h of f.hunks || []) {
     rows.push(['hunk', null, null, h.header]);
     for (const ln of h.lines || []) rows.push(ln);
   }
-  if (!rows.length) { sec.append(el('p', 'dim er-diff-said', 'No lines changed (its mode or name only).')); return sec; }
+  if (!rows.length) { sec.append(el('p', 'dim er-diff-said', T('No lines changed (its mode or name only).'))); return sec; }
   const box = el('div', 'er-diff-lines'); box.dataset.part = 'entry-run-diff-lines';
   const sign = {add: '+', del: '−', ctx: '', hunk: '', note: ''};
   let shown = 0;
@@ -457,15 +464,16 @@ function erDiffFile(f){
     more.textContent = '';
     const left = rows.length - shown;
     if (left > 0) {
-      const b = el('button', 'ghost small', 'Show more'); b.type = 'button'; b.dataset.part = 'entry-run-diff-more';
+      const b = el('button', 'ghost small', T('Show more')); b.type = 'button'; b.dataset.part = 'entry-run-diff-more';
       b.onclick = () => draw(shown + ER_DIFF_FOLD);
-      more.append(b, el('span', 'dim', left + ' more line' + pluralS(left) + ' of this file'));
+      more.append(b, el('span', 'dim', plural(left, T('{n} more line of this file', {n: left}), T('{n} more lines of this file', {n: left}))));
     }
     more.hidden = left <= 0;
   };
   draw(ER_DIFF_FOLD);
   sec.append(box, more);
-  if (f.cut) sec.append(el('p', 'dim er-diff-said', f.cut + ' more line' + pluralS(f.cut) + ' of this file are too many to show here.'));
+  if (f.cut) sec.append(el('p', 'dim er-diff-said', plural(f.cut, T('{n} more line of this file are too many to show here.', {n: f.cut}),
+    T('{n} more lines of this file are too many to show here.', {n: f.cut}))));
   return sec;
 }
 
@@ -475,23 +483,23 @@ async function erOpenDiff(id, d, g){
   const s = sheet(d.name, 'er-pop er-diff-pop');
   s.wrap.dataset.part = 'entry-run-deliverable-popup';
   const h = s.wrap.querySelector('.sheet > h3'), head = el('div', 'er-pop-head'); h.replaceWith(head);
-  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
+  const close = el('button', 'ghost small', T('Close')); close.type = 'button'; close.dataset.part = 'pop-close'; close.onclick = s.close;
   head.append(h, close);
   const meta = el('p', 'er-pop-meta er-diff-sum'); meta.dataset.part = 'entry-run-diff-summary'; head.after(meta);
-  meta.append(el('span', null, g.entry_name + (d.version ? ' · Version ' + d.version : '')));
+  meta.append(el('span', null, g.entry_name + (d.version ? ' · ' + T('Version {n}', {n: d.version}) : '')));
   let out;
   try { out = await api('/api/entry-runs/' + encodeURIComponent(id) + '/change'); }
   catch (e) { s.body.append(el('p', 'problem', String(e.message || e))); return; }
   const files = out.files || [];
-  if (files.length) meta.append(el('span', null, files.length + plural(files.length, ' file', ' files')), el('span', 'add', '+' + out.added), el('span', 'del', '−' + out.removed));
+  if (files.length) meta.append(el('span', null, plural(files.length, T('{n} file', {n: files.length}), T('{n} files', {n: files.length}))), el('span', 'add', '+' + out.added), el('span', 'del', '−' + out.removed));
   if (out.source_words) meta.append(el('span', null, out.source_words));
-  if (!files.length) { s.body.append(el('p', 'dim', out.why || 'It changed no file.')); return; }
+  if (!files.length) { s.body.append(el('p', 'dim', out.why || T('It changed no file.'))); return; }
   for (const f of files) s.body.append(erDiffFile(f));
-  if (out.truncated) s.body.append(el('p', 'dim', 'The change is longer than Haskap shows here; the rest is in the run’s patch.'));
+  if (out.truncated) s.body.append(el('p', 'dim', T('The change is longer than Haskap shows here; the rest is in the run’s patch.')));
 }
 
 // The kinds the Activity menu shows.
-const ER_ACT_KINDS = [['all', 'All'], ['model', 'Model requests'], ['tool', 'Tool calls'], ['command', 'Commands'], ['file', 'Files'], ['check', 'Haskap checks'], ['note', 'Steering']];
+const ER_ACT_KINDS = [['all', T('All')], ['model', T('Model requests')], ['tool', T('Tool calls')], ['command', T('Commands')], ['file', T('Files')], ['check', T('Haskap checks')], ['note', T('Steering')]];
 
 // The Activity tab: every model request, tool call, command check, file, Haskap check and note of
 // the run (its live signals, GET .../live, read with its cursor so only what is new is fetched),
@@ -501,7 +509,7 @@ const ER_ACT_KINDS = [['all', 'All'], ['model', 'Model requests'], ['tool', 'Too
 function erActivity(panel, id){
   const st = {q: '', kind: 'all'};
   const bar = el('div', 'er-dv-bar');
-  const q = el('input'); q.type = 'search'; q.placeholder = 'Search activity'; q.setAttribute('aria-label', 'Search activity'); q.dataset.part = 'entry-run-activity-search';
+  const q = el('input'); q.type = 'search'; q.placeholder = T('Search activity'); q.setAttribute('aria-label', T('Search activity')); q.dataset.part = 'entry-run-activity-search';
   const menu = erShowMenu(ER_ACT_KINDS, [], k => { st.kind = k; filter(); }, 'entry-run-activity-show');
   bar.append(q, menu);
   const totals = el('p', 'dim er-totals'); totals.dataset.part = 'entry-run-activity-totals';
@@ -509,7 +517,7 @@ function erActivity(panel, id){
   // One step's activity only (the Workflow graph's Watch its output), said, with Show everything.
   const onlyBar = el('p', 'er-only'); onlyBar.dataset.part = 'entry-run-activity-only'; onlyBar.hidden = true;
   panel.append(bar, onlyBar, totals, feed);
-  const words = {model: 'Model request', tool: 'Tool call', command: 'Command', file: 'File', check: 'Haskap check', note: 'Steering', step: 'Step', control: 'Control'};
+  const words = {model: T('Model request'), tool: T('Tool call'), command: T('Command'), file: T('File'), check: T('Haskap check'), note: T('Steering'), step: T('Step'), control: T('Control')};
   const me = {all: [], steps: {}, notes: [], cursor: ''};
   const filter = () => {
     const text = q.value.trim().toLowerCase();
@@ -521,9 +529,9 @@ function erActivity(panel, id){
     st.node = node || '';
     onlyBar.textContent = ''; onlyBar.hidden = !st.node;
     if (st.node) {
-      const all = el('button', 'link small', 'Show everything'); all.type = 'button'; all.dataset.part = 'entry-run-activity-all';
+      const all = el('button', 'link small', T('Show everything')); all.type = 'button'; all.dataset.part = 'entry-run-activity-all';
       all.onclick = () => { me.only(''); q.focus(); };
-      onlyBar.append(el('span', null, 'Showing ' + (name || 'one step') + ' only. '), all);
+      onlyBar.append(el('span', null, (name ? T('Showing {name} only.', {name}) : T('Showing one step only.')) + ' '), all);
       all.focus();
     }
     filter();
@@ -532,8 +540,9 @@ function erActivity(panel, id){
   const sumUp = () => {
     const a = me.all, n = k => a.filter(e => e.kind === k).length;
     const cmds = a.filter(e => e.kind === 'command'), refused = cmds.filter(e => e.allowed === false).length;
-    totals.textContent = [n('model') + ' model requests', n('tool') + ' tool calls', cmds.length + ' commands checked' + (refused ? ', ' + refused + ' refused' : ''),
-      n('file') + ' files written', n('check') + ' Haskap checks', n('note') ? n('note') + ' notes' : ''].filter(Boolean).join(' · ');
+    totals.textContent = [T('{n} model requests', {n: n('model')}), T('{n} tool calls', {n: n('tool')}),
+      T('{n} commands checked', {n: cmds.length}) + (refused ? ', ' + T('{n} refused', {n: refused}) : ''),
+      T('{n} files written', {n: n('file')}), T('{n} Haskap checks', {n: n('check')}), n('note') ? T('{n} notes', {n: n('note')}) : ''].filter(Boolean).join(' · ');
   };
   me.read = async () => {
     let got;
@@ -547,7 +556,7 @@ function erActivity(panel, id){
         const li = el('li'); li.dataset.kind = e.kind; li.dataset.id = e.id; li.dataset.node = e.node || '';
         const t = el('time', null, whenText(e.at).split(' ').pop()); t.dateTime = e.at;
         // (Haskap's own check steps by what they are; the others by their entry.)
-        const who = /^check-/.test(e.node || '') ? 'Haskap’s ' + e.node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ')
+        const who = /^check-/.test(e.node || '') ? T('Haskap’s {check}', {check: e.node.slice(6).replace(/-\d+$/, '').replace(/-/g, ' ')})
           : e.kind === 'check' && !e.entry ? 'Haskap' : e.entry || e.node || '';
         if (/^Refused/.test(e.text || '')) li.dataset.refused = '1';
         li.append(t, el('span', 'er-feed-kind', words[e.kind] || e.kind), el('span', 'er-feed-who', who), el('span', 'er-feed-text', e.text));
@@ -575,7 +584,7 @@ function entryRunChecks(box, v){
   const rows = v.checks || [];
   box.textContent = ''; box.hidden = !rows.length;
   if (!rows.length) return;
-  box.append(el('h3', null, 'Haskap’s checks'));
+  box.append(el('h3', null, T('Haskap’s checks')));
   const ul = el('ul', 'er-checklist');
   for (const c of rows) {
     const li = el('li'); li.dataset.check = c.check; li.dataset.status = c.status;
@@ -583,7 +592,7 @@ function entryRunChecks(box, v){
     li.append(top);
     if (c.detail) li.append(el('p', 'dim', sentence(c.detail)));
     if (c.items.length) { const items = el('ul'); for (const x of c.items) items.append(el('li', null, x));
-      if (c.more) items.append(el('li', 'dim', c.more + ' more in the run’s records.')); li.append(items); }
+      if (c.more) items.append(el('li', 'dim', T('{n} more in the run’s records.', {n: c.more}))); li.append(items); }
     ul.append(li);
   }
   box.append(ul);
@@ -596,7 +605,7 @@ function entryRunEvents(box, v){
   box.textContent = '';
   if (!v.events.length) return;
   const more = el('details', 'er-more'); more.open = !!(was && was.open);
-  more.append(el('summary', null, 'What happened, step by step'));
+  more.append(el('summary', null, T('What happened, step by step')));
   const ul = el('ul', 'er-events');
   for (const x of v.events) { const li = el('li'); li.dataset.event = x.event; const t = el('time', null, whenText(x.at).split(' ').pop()); t.dateTime = x.at; t.title = whenText(x.at);
     li.append(t, el('span', null, x.text)); ul.append(li); }
@@ -607,7 +616,7 @@ function entryRunEvents(box, v){
     const sec = el('div'); sec.dataset.part = 'entry-run-searches';
     const n = found.reduce((a, s) => a + (s.searches || 0), 0);
     const opened = found.filter(s => s.kind === 'fetch' && s.status === 'fetched').length;
-    sec.append(el('h4', null, 'Web searches (' + n + ')' + (opened ? ' and pages opened (' + opened + ')' : '')));
+    sec.append(el('h4', null, opened ? T('Web searches ({n}) and pages opened ({opened})', {n, opened}) : T('Web searches ({n})', {n})));
     if (v.paid_search) { const b = el('p', null, paidSearchWords(v.paid_search)); b.dataset.part = 'entry-run-paid-search'; sec.append(b); }
     const list = el('ul', 'er-events');
     for (const s of found) {
@@ -615,11 +624,13 @@ function entryRunEvents(box, v){
       const t = el('time', null, whenText(s.at).split(' ').pop()); t.dateTime = s.at; t.title = whenText(s.at);
       const what = el('span');
       if (s.kind === 'fetch') {
-        what.append(s.status === 'fetched' ? 'Opened ' : s.status === 'refused' ? 'Refused to open ' : 'Could not open ');
-        if (/^https?:\/\//i.test(s.url) && s.status === 'fetched') { const a = el('a', null, s.title || s.url); a.href = s.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; what.append(a); }
-        else what.append(s.url);
-      } else what.append((s.status === 'searched' ? 'Searched' : s.status === 'none' ? 'Asked, nothing run' : s.status === 'refused' ? 'Refused' : 'Failed') + (s.query ? ': “' + s.query + '”' : ''));
-      if (s.key) what.append(' · ' + (s.cost_usd == null ? 'billed to your ' + s.key + ' key, cost not known yet' : s.cost_usd ? (s.cost_estimated ? 'about ' : '') + searchMoney(s.cost_usd) + ' on your ' + s.key + ' key' + (s.cost_estimated ? ' (estimated)' : '') : 'not billed'));
+        let page = document.createTextNode(s.url);
+        if (/^https?:\/\//i.test(s.url) && s.status === 'fetched') { page = el('a', null, s.title || s.url); page.href = s.url; page.target = '_blank'; page.rel = 'noopener noreferrer nofollow'; }
+        what.append(...erParts(s.status === 'fetched' ? T('Opened {page}') : s.status === 'refused' ? T('Refused to open {page}') : T('Could not open {page}'), [page]));
+      } else what.append((s.status === 'searched' ? T('Searched') : s.status === 'none' ? T('Asked, nothing run') : s.status === 'refused' ? T('Refused') : T('Failed')) + (s.query ? ': “' + s.query + '”' : ''));
+      if (s.key) what.append(' · ' + (s.cost_usd == null ? T('billed to your {key} key, cost not known yet', {key: s.key})
+        : s.cost_usd ? (s.cost_estimated ? T('about {cost} on your {key} key (estimated)', {cost: searchMoney(s.cost_usd), key: s.key})
+          : T('{cost} on your {key} key', {cost: searchMoney(s.cost_usd), key: s.key})) : T('not billed')));
       if (s.why) what.append(' — ' + sentence(s.why));
       for (const r of s.results || []) { if (!/^https?:\/\//i.test(r.url)) continue; const a = el('a', null, r.title || r.url); a.href = r.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; what.append(' · ', a); }
       li.append(t, what); list.append(li);
@@ -633,27 +644,41 @@ function entryRunEvents(box, v){
     const sec = el('div'); sec.dataset.part = 'entry-run-browser';
     const n = pages.filter(p => p.kind === 'page' && p.status === 'opened').length;
     const lim = (pages.filter(p => p.limit).slice(-1)[0] || {}).limit;
-    sec.append(el('h4', null, 'Pages its browser visited (' + n + (lim ? ' of the ' + lim + ' left to the run' : '') + ')'));
+    sec.append(el('h4', null, lim ? T('Pages its browser visited ({n} of the {limit} left to the run)', {n, limit: lim}) : T('Pages its browser visited ({n})', {n})));
     const list = el('ul', 'er-events');
-    const said = {opened: 'Visited ', refused: 'Refused ', completed: 'Downloaded ', canceled: 'Download cancelled: ',
-      asked: 'Stopped for your approval: ', approved: 'You approved ', declined: 'You declined '};
+    const said = {opened: T('Visited {page}'), refused: T('Refused {page}'), completed: T('Downloaded {page}'), canceled: T('Download cancelled: {page}'),
+      asked: T('Stopped for your approval: {page}'), approved: T('You approved {page}'), declined: T('You declined {page}')};
     for (const p of pages) {
       const li = el('li'); li.dataset.status = p.status; li.dataset.kind = p.kind;
       const t = el('time', null, whenText(p.at).split(' ').pop()); t.dateTime = p.at; t.title = whenText(p.at);
       const what = el('span');
-      what.append((said[p.status] || (p.status + ' ')) + (p.kind === 'frame' ? 'a frame: ' : p.action ? p.action + ' on ' : ''));
-      if (p.kind === 'command') what.append(p.method);
-      else if (/^https?:\/\//i.test(p.url) && p.status === 'opened') { const a = el('a', null, p.url); a.href = p.url; a.target = '_blank'; a.rel = 'noopener noreferrer nofollow'; what.append(a); }
-      else what.append(p.name || p.url);
+      let page = document.createTextNode(p.name || p.url);
+      if (p.kind === 'command') page = document.createTextNode(p.method);
+      else if (/^https?:\/\//i.test(p.url) && p.status === 'opened') { page = el('a', null, p.url); page.href = p.url; page.target = '_blank'; page.rel = 'noopener noreferrer nofollow'; }
+      const target = p.kind === 'frame' ? erParts(T('a frame: {page}'), [page]) : p.action ? erParts(T('{action} on {page}', {action: p.action}), [page]) : [page];
+      what.append(...erParts(said[p.status] || p.status + ' {page}', target));
       if (p.http_status) what.append(' (' + p.http_status + ')');
       if (p.why) what.append(' — ' + sentence(p.why));
       li.append(t, what); list.append(li);
     }
     sec.append(list); box.append(sec);
   }
-  if (v.changes && v.changes.count) box.append(el('p', 'dim', v.changes.count + ' file' + pluralS(v.changes.count) + ' changed in its copy: '
-    + [...(v.changes.added || []), ...(v.changes.changed || []), ...(v.changes.removed || [])].slice(0, 20).join(', ')
-    + (v.changes.count > 20 ? '…' : '') + '.'));
+  if (v.changes && v.changes.count) {
+    const c = {n: v.changes.count, files: [...(v.changes.added || []), ...(v.changes.changed || []), ...(v.changes.removed || [])].slice(0, 20).join(', ')
+      + (v.changes.count > 20 ? '…' : '')};
+    box.append(el('p', 'dim', plural(c.n, T('{n} file changed in its copy: {files}.', c), T('{n} files changed in its copy: {files}.', c))));
+  }
+}
+
+// The pieces of a sentence with its {page} replaced by nodes (a link or a text node, appended as
+// they are), the texts next to each other joined and empty ones left out: for append(...).
+function erParts(text, nodes){
+  const at = text.indexOf('{page}'), out = [];
+  for (const x of at < 0 ? [text] : [text.slice(0, at), ...nodes, text.slice(at + 6)]) {
+    if (x === '') continue;
+    if (typeof x === 'string' && typeof out[out.length - 1] === 'string') out[out.length - 1] += x; else out.push(x);
+  }
+  return out;
 }
 
 // A request id for one publishing step (a repeated press of the same step is done once).
@@ -665,65 +690,66 @@ function entryRunPublish(box, v, again){
   const p = v.publish;
   box.textContent = ''; box.hidden = !p;
   if (!p) return;
-  box.append(el('h3', null, 'Publish to GitHub'));
-  if (!p.github || p.why) { box.append(el('p', 'dim', sentence(p.why || 'Nothing here can be published.'))); return; }
+  box.append(el('h3', null, T('Publish to GitHub')));
+  if (!p.github || p.why) { box.append(el('p', 'dim', sentence(p.why || T('Nothing here can be published.')))); return; }
   const say = el('p', 'dim'); say.dataset.part = 'entry-run-publish-said';
-  box.append(el('p', null, 'Repository ' + p.repo + ' · branch ' + p.branch + ' · the approved commit ' + String(p.commit).slice(0, 12)));
-  if (p.done && p.done.length) box.append(el('p', 'dim', 'Done so far: ' + p.done.join(', ') + '.'));
-  if (p.pr) { const line = el('p'); const a = el('a', null, 'Pull request #' + p.pr.number); a.href = p.pr.url || '#'; a.target = '_blank'; a.rel = 'noopener noreferrer';
-    line.append(a, ' · ' + (p.pr.state === 'merged' ? 'merged' : p.pr.draft ? 'draft' : 'ready for review')); box.append(line); }
+  box.append(el('p', null, T('Repository {repo} · branch {branch} · the approved commit {commit}', {repo: p.repo, branch: p.branch, commit: String(p.commit).slice(0, 12)})));
+  if (p.done && p.done.length) box.append(el('p', 'dim', T('Done so far: {steps}.', {steps: p.done.join(', ')})));
+  if (p.pr) { const line = el('p'); const a = el('a', null, T('Pull request #{n}', {n: p.pr.number})); a.href = p.pr.url || '#'; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    line.append(a, ' · ' + (p.pr.state === 'merged' ? T('merged') : p.pr.draft ? T('draft') : T('ready for review'))); box.append(line); }
   const f = p.last_failure;
-  if (f && f.error) box.append(el('p', 'problem', 'Not done: ' + sentence(f.error) + (f.recovery ? ' ' + sentence(f.recovery) : '')));
+  if (f && f.error) box.append(el('p', 'problem', T('Not done: {error}', {error: sentence(f.error)}) + (f.recovery ? ' ' + sentence(f.recovery) : '')));
   // Sends one step; says the answer and reads the run again.
   const send = async (body, buttons) => {
     for (const b of buttons) b.disabled = true;
     say.textContent = '…';
     const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/publish',
       {confirm: true, commit: p.commit, request_id: entryRunRequestId(body.action), ...body}).catch(err => reachError(err));
-    say.textContent = out.error ? 'Not done: ' + sentence(out.error) + (out.recovery ? ' ' + sentence(out.recovery) : '') : (out.words || '');
+    say.textContent = out.error ? T('Not done: {error}', {error: sentence(out.error)}) + (out.recovery ? ' ' + sentence(out.recovery) : '') : (out.words || '');
     again();
   };
   if (p.can.push || p.can.open_pr) {
     const d = p.draft || {};
-    const branchLab = el('label', 'cat-field'); branchLab.append(el('span', null, 'Branch on GitHub'));
+    const branchLab = el('label', 'cat-field'); branchLab.append(el('span', null, T('Branch on GitHub')));
     const branch = el('input'); branch.type = 'text'; branch.value = p.branch; branch.dataset.part = 'entry-run-publish-branch'; branchLab.append(branch);
-    const titleLab = el('label', 'cat-field'); titleLab.append(el('span', null, 'Pull request title'));
+    const titleLab = el('label', 'cat-field'); titleLab.append(el('span', null, T('Pull request title')));
     const title = el('input'); title.type = 'text'; title.maxLength = 256; title.value = d.title || ''; title.dataset.part = 'entry-run-publish-title'; titleLab.append(title);
-    const bodyLab = el('label', 'cat-field'); bodyLab.append(el('span', null, 'Description (what was asked, who did the work, what the checks found, the cost)'));
+    const bodyLab = el('label', 'cat-field'); bodyLab.append(el('span', null, T('Description (what was asked, who did the work, what the checks found, the cost)')));
     const text = el('textarea'); text.value = d.body || ''; text.dataset.part = 'entry-run-publish-body'; bodyLab.append(text);
     const draftLab = el('label'); const draft = el('input'); draft.type = 'checkbox'; draft.checked = true; draft.dataset.part = 'entry-run-publish-draft';
-    draftLab.append(draft, ' Open it as a draft');
+    draftLab.append(draft, ' ' + T('Open it as a draft'));
     box.append(branchLab, titleLab, bodyLab, draftLab);
     let stale = null;
     if (f && f.kind === 'stale_base' && f.base_head) {
       const lab = el('label'); stale = el('input'); stale.type = 'checkbox'; stale.dataset.part = 'entry-run-publish-stale';
-      lab.append(stale, ' Publish against the base as it is now (' + String(f.base_head).slice(0, 12) + '): Haskap’s checks did not see its new commits'); box.append(lab);
+      lab.append(stale, ' ' + T('Publish against the base as it is now ({commit}): Haskap’s checks did not see its new commits', {commit: String(f.base_head).slice(0, 12)})); box.append(lab);
     }
     const row = el('div', 'er-actions'); const btns = [];
     const extra = () => ({branch: branch.value.trim(), ...(stale && stale.checked ? {accept_stale_base: f.base_head} : {})});
-    if (p.can.push) { const b = el('button', 'ghost', 'Push the branch'); b.type = 'button'; b.dataset.publish = 'push';
-      b.onclick = () => { if (!confirm('Push the approved change to ' + p.repo + ' as branch ' + branch.value.trim() + '?')) return; send({action: 'push', ...extra()}, btns); };
+    if (p.can.push) { const b = el('button', 'ghost', T('Push the branch')); b.type = 'button'; b.dataset.publish = 'push';
+      b.onclick = () => { if (!confirm(T('Push the approved change to {repo} as branch {branch}?', {repo: p.repo, branch: branch.value.trim()}))) return; send({action: 'push', ...extra()}, btns); };
       row.append(b); btns.push(b); }
-    const o = el('button', 'primary', p.can.push ? 'Push and open the pull request' : 'Open the pull request'); o.type = 'button'; o.dataset.publish = 'open_pr';
-    o.onclick = () => { if (!title.value.trim()) { say.textContent = 'Give the pull request a title.'; title.focus(); return; }
-      if (!confirm('Open a ' + (draft.checked ? 'draft ' : '') + 'pull request on ' + p.repo + ' with this title and description?')) return;
+    const o = el('button', 'primary', p.can.push ? T('Push and open the pull request') : T('Open the pull request')); o.type = 'button'; o.dataset.publish = 'open_pr';
+    o.onclick = () => { if (!title.value.trim()) { say.textContent = T('Give the pull request a title.'); title.focus(); return; }
+      if (!confirm(draft.checked ? T('Open a draft pull request on {repo} with this title and description?', {repo: p.repo})
+        : T('Open a pull request on {repo} with this title and description?', {repo: p.repo}))) return;
       send({action: 'open_pr', title: title.value, body: text.value, draft: draft.checked, ...extra()}, btns); };
     row.append(o); btns.push(o); box.append(row);
   }
-  if (p.can.mark_ready) { const row = el('div', 'er-actions'); const b = el('button', 'primary', 'Mark ready for review'); b.type = 'button'; b.dataset.publish = 'mark_ready';
-    b.onclick = () => { if (!confirm('Mark pull request #' + p.pr.number + ' ready for review?')) return; send({action: 'mark_ready'}, [b]); };
+  if (p.can.mark_ready) { const row = el('div', 'er-actions'); const b = el('button', 'primary', T('Mark ready for review')); b.type = 'button'; b.dataset.publish = 'mark_ready';
+    b.onclick = () => { if (!confirm(T('Mark pull request #{n} ready for review?', {n: p.pr.number}))) return; send({action: 'mark_ready'}, [b]); };
     row.append(b); box.append(row); }
   if (p.can.merge) {
-    const row = el('div', 'er-actions'); const method = el('select'); method.dataset.part = 'entry-run-publish-method'; method.setAttribute('aria-label', 'Merge method');
+    const row = el('div', 'er-actions'); const method = el('select'); method.dataset.part = 'entry-run-publish-method'; method.setAttribute('aria-label', T('Merge method'));
     for (const m of p.methods || []) { const opt = el('option', null, m.words); opt.value = m.id; method.append(opt); }
     // (What the chosen method does, under the menu.)
     const mSays = setSays(Object.fromEntries((p.methods || []).map(m => [m.id, m.says])), method.value);
     const mLine = el('p', 'dim'); mLine.dataset.part = 'entry-run-publish-method-says'; mLine.append(mSays);
     method.addEventListener('change', () => mSays.say(method.value));
-    const look = el('button', 'ghost', 'Can it be merged?'); look.type = 'button'; look.dataset.publish = 'preconditions';
-    const merge = el('button', 'primary', 'Merge'); merge.type = 'button'; merge.dataset.publish = 'merge'; merge.disabled = true;
+    const look = el('button', 'ghost', T('Can it be merged?')); look.type = 'button'; look.dataset.publish = 'preconditions';
+    const merge = el('button', 'primary', T('Merge')); merge.type = 'button'; merge.dataset.publish = 'merge'; merge.disabled = true;
     const pre = el('ul', 'er-pre'); pre.dataset.part = 'entry-run-publish-preconditions';
-    const del = el('label'); const delBox = el('input'); delBox.type = 'checkbox'; del.append(delBox, ' Delete the branch after merging');
+    const del = el('label'); const delBox = el('input'); delBox.type = 'checkbox'; del.append(delBox, ' ' + T('Delete the branch after merging'));
     let acks = [];
     look.onclick = async () => {
       pre.textContent = ''; say.textContent = '…'; merge.disabled = true; acks = [];
@@ -734,13 +760,13 @@ function entryRunPublish(box, v, again){
       for (const r of rows) {
         const li = el('li', null, (r.ok === true ? '✓ ' : r.ok === false ? '✗ ' : '? ') + sentence(r.why)); li.dataset.ok = String(r.ok);
         if (r.ok === null && r.unknown && r.name !== 'conflicts') { const c = el('input'); c.type = 'checkbox'; c.onchange = () => { acks = c.checked ? [...acks, r.unknown] : acks.filter(x => x !== r.unknown); merge.disabled = !ok || rows.some(x => x.ok === null && x.unknown && x.name !== 'conflicts' && !acks.includes(x.unknown)); };
-          const l = el('label'); l.append(c, ' I accept that GitHub does not show this'); li.append(' ', l); }
+          const l = el('label'); l.append(c, ' ' + T('I accept that GitHub does not show this')); li.append(' ', l); }
         if (r.ok === false || (r.ok === null && (!r.unknown || r.name === 'conflicts'))) ok = false;
         pre.append(li);
       }
       merge.disabled = !ok || rows.some(x => x.ok === null && x.unknown && x.name !== 'conflicts');
     };
-    merge.onclick = () => { if (!confirm('Merge pull request #' + p.pr.number + ' into its base on GitHub (' + method.options[method.selectedIndex].text + ')?')) return;
+    merge.onclick = () => { if (!confirm(T('Merge pull request #{n} into its base on GitHub ({method})?', {n: p.pr.number, method: method.options[method.selectedIndex].text}))) return;
       send({action: 'merge', method: method.value, head: p.final_commit, acknowledge_unknown: acks, delete_branch: delBox.checked}, [look, merge]); };
     row.append(method, look, merge); box.append(row, mLine, del, pre);
   }

@@ -51,8 +51,8 @@ const SETTINGS_KIT_CSS = `
    beside it: On or Off, following aria-checked. */
 button.set-sw{min-height:34px;padding:0 2px;flex:none;gap:8px}
 button.set-sw .switch-label{display:none}
-button.set-sw::after{content:"Off";font-size:13px;font-weight:600;color:var(--ink);min-width:2.2em;text-align:start}
-button.set-sw[aria-checked=true]::after{content:"On"}
+button.set-sw::after{content:${JSON.stringify(T('Off'))};font-size:13px;font-weight:600;color:var(--ink);min-width:2.2em;text-align:start}
+button.set-sw[aria-checked=true]::after{content:${JSON.stringify(T('On'))}}
 /* On | Off in words (setOnOff): the app's segmented control; the one in force is tinted and
    ringed in the accent, with a check before On, so it reads in every theme. */
 .set-seg{display:inline-flex;flex:none;padding:2px;border-radius:min(9px,var(--r-cap));background:var(--panel);box-shadow:inset 0 0 0 1px var(--line-soft)}
@@ -253,7 +253,7 @@ function setOnOff(on, label, onChange, opts){
   let now = !!on;
   const mk = (value, words) => {
     const b = el('button', null, words); b.type = 'button'; b.dataset.value = value ? 'on' : 'off';
-    b.title = o.action ? o.action(value) : (value ? 'Turn on: ' : 'Turn off: ') + label;
+    b.title = o.action ? o.action(value) : (value ? T('Turn on: {name}', {name: label}) : T('Turn off: {name}', {name: label}));
     b.onclick = async e => {
       e.stopPropagation();
       if (g.dataset.busy === '1' || value === now) return;
@@ -264,7 +264,7 @@ function setOnOff(on, label, onChange, opts){
     };
     return b;
   };
-  const yes = mk(true, o.on || 'On'), no = mk(false, o.off || 'Off');
+  const yes = mk(true, o.on || T('On')), no = mk(false, o.off || T('Off'));
   const set = v => { now = !!v; g.dataset.on = now ? '1' : '0';
     yes.setAttribute('aria-pressed', String(now)); no.setAttribute('aria-pressed', String(!now)); };
   g.append(yes, no); set(now);
@@ -314,7 +314,7 @@ function setPop(title, opts){
   const sh = s.wrap.querySelector('.sheet'); if (o.part) sh.dataset.part = o.part;
   const h = sh.querySelector('h3'), head = el('div', 'set-pop-head');
   h.replaceWith(head);
-  const x = el('button', 'set-x'); x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.dataset.part = 'pop-close';
+  const x = el('button', 'set-x'); x.type = 'button'; x.setAttribute('aria-label', T('Close')); x.dataset.part = 'pop-close';
   x.append(setCross()); x.onclick = s.close;
   head.append(h, x);
   return {...s, x};

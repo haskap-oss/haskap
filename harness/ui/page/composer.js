@@ -176,6 +176,8 @@
     if (!send.querySelector('.cmp-mic')) send.append(icon(WAVE, 'cmp-mic'));
     let voice = null, voiceOn = false, wave = null, ctl = null, place = '', said = null, observer = null;
     let busy = false;
+    // The round button's last voice tooltip: replaced by Send's when it turns back into the arrow.
+    let voiceTitle = '';
     const voiceWanted = opts.voice !== false;
 
     // The one round button: voice while the box is empty (and nothing runs), else the arrow.
@@ -187,9 +189,9 @@
       // button, greyed, as the empty box always does: it never turns into the arrow there.
       const talk = voiceWanted && empty && !busy && !!window.HaskapVoice;
       send.dataset.mode = talk ? 'voice' : 'send';
-      send.setAttribute('aria-label', talk ? 'Voice' : 'Send');
-      if (talk) { send.title = 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'; send.disabled = !!input.readOnly; }
-      else if (send.title.startsWith('Voice')) send.title = 'Send (Enter). Shift+Enter for a new line';
+      send.setAttribute('aria-label', talk ? T('Voice') : T('Send'));
+      if (talk) { send.title = voiceTitle = T('Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'); send.disabled = !!input.readOnly; }
+      else if (voiceTitle && send.title === voiceTitle) send.title = T('Send (Enter). Shift+Enter for a new line');
       paintReady();
     }
 
@@ -201,20 +203,20 @@
       const st = ready.state;
       send.dataset.voiceReady = st;
       if (send.dataset.mode === 'voice')
-        send.title = st === 'preparing' || st === 'none' ? 'Voice: ' + (ready.detail || 'Getting voice ready…')
-          : 'Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself';
+        send.title = voiceTitle = st === 'preparing' || st === 'none' ? T('Voice: {detail}', {detail: ready.detail || T('Getting voice ready…')})
+          : T('Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself');
       const ring = ctl && ctl.querySelector('[data-voice-btn=call]');
       if (ring) {
         ring.disabled = st === 'preparing';
-        const words = st === 'preparing' ? (ready.detail || 'Getting voice ready…')
-          : st === 'none' ? 'Download a speech model in Settings first' : 'Start a voice call';
-        ring.setAttribute('aria-label', words); ring.title = st === 'ready' || st === 'unknown' ? 'Start a voice call with Haskap' : words;
+        const words = st === 'preparing' ? (ready.detail || T('Getting voice ready…'))
+          : st === 'none' ? T('Download a speech model in Settings first') : T('Start a voice call');
+        ring.setAttribute('aria-label', words); ring.title = st === 'ready' || st === 'unknown' ? T('Start a voice call with Haskap') : words;
         ring.dataset.ready = st;
       }
       if (wave) {
         let go = wave.querySelector('.cmp-voice-go');
         if (st === 'none' && !go) {
-          go = make('a', 'cmp-voice-go', 'Open Settings to download a speech model');
+          go = make('a', 'cmp-voice-go', T('Open Settings to download a speech model'));
           go.href = (window.HaskapVoice && window.HaskapVoice.settingsAddress) || '#settings/look/voice';
           go.dataset.part = 'composer-voice-settings'; go.onclick = () => endVoice(); wave.append(go);
         } else if (st !== 'none' && go) go.remove();
@@ -230,13 +232,13 @@
         voice = window.HaskapVoice.attach(input, {onText: () => { input.dispatchEvent(new Event('input', {bubbles: true})); }});
         voice.el.hidden = true; voice.el.dataset.part = 'composer-voice'; box.append(voice.el);
       }
-      voiceOn = true; box.classList.add('cmp-voice'); place = input.placeholder; input.placeholder = 'Listening…';
+      voiceOn = true; box.classList.add('cmp-voice'); place = input.placeholder; input.placeholder = T('Listening…');
       ctl = make('span', 'cmp-voice-ctl'); ctl.dataset.part = 'composer-voice-controls';
       const mute = make('button', 'cmp-voice-btn cmp-voice-mute'); mute.type = 'button'; mute.dataset.voiceBtn = 'mute';
-      mute.setAttribute('aria-pressed', 'false'); mute.setAttribute('aria-label', 'Mute the microphone'); mute.title = 'Mute the microphone';
+      mute.setAttribute('aria-pressed', 'false'); mute.setAttribute('aria-label', T('Mute the microphone')); mute.title = T('Mute the microphone');
       mute.append(icon(MIC_OFF));
       const end = make('button', 'cmp-voice-btn cmp-voice-end'); end.type = 'button'; end.dataset.voiceBtn = 'end';
-      end.setAttribute('aria-label', 'End voice'); end.title = 'End voice'; end.append(icon(['M7 7l10 10', 'M17 7L7 17']));
+      end.setAttribute('aria-label', T('End voice')); end.title = T('End voice'); end.append(icon(['M7 7l10 10', 'M17 7L7 17']));
       mute.onclick = () => toggleMute(mute); end.onclick = () => endVoice();
       ctl.append(mute);
       // A voice call with Haskap and its guests (page/voice_call.js), between Mute and End: in a
@@ -244,7 +246,7 @@
       // said there go into the chat; dictation here ends first.
       if (opts.call && opts.call.available()) {
         const ring = make('button', 'cmp-voice-btn cmp-voice-call'); ring.type = 'button'; ring.dataset.voiceBtn = 'call';
-        ring.setAttribute('aria-label', 'Start a voice call'); ring.title = 'Start a voice call with Haskap';
+        ring.setAttribute('aria-label', T('Start a voice call')); ring.title = T('Start a voice call with Haskap');
         ring.append(icon(PHONE));
         ring.onclick = () => {
           if (ready.state === 'preparing') return;
@@ -255,14 +257,15 @@
       }
       ctl.append(end); send.after(ctl);
       wave = make('div', 'cmp-wave'); wave.dataset.part = 'composer-listening'; wave.setAttribute('role', 'status');
-      wave.setAttribute('aria-label', 'Listening');
+      wave.setAttribute('aria-label', T('Listening'));
       for (let i = 0; i < 5; i++) wave.append(make('i'));
       said = make('span', 'cmp-wave-said'); wave.append(said);
       inner.prepend(wave);
       paintReady();
       // What voice.js says (no microphone, not installed, writing…) shows beside the wave.
-      const src = voice.el.querySelector('.vc-said');
-      if (src) { observer = new MutationObserver(() => { said.textContent = /^Listening/.test(src.textContent) ? '' : src.textContent; });
+      // (Its "Listening… N s" shows only while it records, when its level meter is shown.)
+      const src = voice.el.querySelector('.vc-said'), meter = voice.el.querySelector('.vc-meter');
+      if (src) { observer = new MutationObserver(() => { said.textContent = meter && !meter.hidden ? '' : src.textContent; });
         observer.observe(src, {childList: true, characterData: true, subtree: true}); }
       voice.toggle();
       end.focus();
@@ -270,8 +273,8 @@
     function toggleMute(b) {
       const on = b.getAttribute('aria-pressed') !== 'true'; b.setAttribute('aria-pressed', String(on));
       b.textContent = ''; b.append(icon(on ? MIC : MIC_OFF));
-      b.setAttribute('aria-label', on ? 'Unmute the microphone' : 'Mute the microphone'); b.title = b.getAttribute('aria-label');
-      input.placeholder = on ? 'Muted' : 'Listening…';
+      b.setAttribute('aria-label', on ? T('Unmute the microphone') : T('Mute the microphone')); b.title = b.getAttribute('aria-label');
+      input.placeholder = on ? T('Muted') : T('Listening…');
       if (wave) wave.classList.toggle('cmp-paused', on);
       // Muting ends this recording (its words go in); unmuting starts the next.
       if (voice) { if (on) voice.stop(); else voice.toggle(); }
@@ -307,14 +310,14 @@
       const hits = all.filter(j => handleOf(j.name).toLowerCase().startsWith(q) || String(j.handle || '').toLowerCase().startsWith(q));
       if (!mention) {
         const lb = make('div', 'cmp-mention'); lb.setAttribute('role', 'listbox'); lb.dataset.part = 'composer-mentions';
-        lb.setAttribute('aria-label', 'Agents that join conversations'); lb.id = 'cmp-mention-' + Math.random().toString(36).slice(2, 8);
+        lb.setAttribute('aria-label', T('Agents that join conversations')); lb.id = 'cmp-mention-' + Math.random().toString(36).slice(2, 8);
         inner.prepend(lb); mention = {bar: lb, i: 0};
         input.setAttribute('aria-controls', lb.id);
         uiMenuOpen(lb, input, {from: 'bottom'});
       }
       mention.hits = hits; mention.i = Math.min(mention.i, Math.max(0, hits.length - 1));
       const lb = mention.bar; lb.textContent = '';
-      if (!hits.length) { lb.append(make('div', 'cmp-mention-none', all.some(j => j.person) ? 'No one by that name' : 'No agent by that name joins conversations')); return; }
+      if (!hits.length) { lb.append(make('div', 'cmp-mention-none', all.some(j => j.person) ? T('No one by that name') : T('No agent by that name joins conversations'))); return; }
       hits.forEach((h, i) => {
         const o = make('button', 'cmp-mention-opt'); o.type = 'button'; o.setAttribute('role', 'option'); o.tabIndex = -1;
         o.setAttribute('aria-selected', String(i === mention.i)); o.dataset.mention = String(i); o.title = h.does || '';
@@ -380,7 +383,7 @@
           if (menu) { closeMenu(); return; }
           closeApproval();
           menu = make('div', 'cmp-model-menu'); menu.dataset.part = 'composer-model-menu'; menu.setAttribute('role', 'dialog');
-          menu.setAttribute('aria-label', 'The model');
+          menu.setAttribute('aria-label', T('The model'));
           if (opts.model.menu) menuDone = opts.model.menu(menu, closeMenu);
           inner.append(menu); picker.setAttribute('aria-expanded', 'true');
           uiMenuOpen(menu, picker, {from: 'bottom', side: 'left'});
@@ -417,7 +420,7 @@
       if (apMenu) { closeApproval(); return; }
       closeMenu();
       apMenu = make('div', 'cmp-model-menu cmp-approval-menu'); apMenu.dataset.part = 'composer-approval-menu';
-      apMenu.setAttribute('role', 'dialog'); apMenu.setAttribute('aria-label', 'Approval mode');
+      apMenu.setAttribute('role', 'dialog'); apMenu.setAttribute('aria-label', T('Approval mode'));
       apMenu.id = 'cmp-approval-' + Math.random().toString(36).slice(2, 8); chip.setAttribute('aria-controls', apMenu.id);
       apMenu.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeApproval(true); } });
       const mine = apMenu, before = AP().now() || {};
@@ -448,8 +451,8 @@
       const id = v.mode, name = AP().nameOf(v, id);
       chip.hidden = false; chip.dataset.mode = id; chip.textContent = '';
       chip.append(icon(AP().ICON[id] || AP().ICON.ask), make('span', 'cmp-approval-word', AP().SHORT[id] || name));
-      chip.setAttribute('aria-label', 'Approval mode: ' + name);
-      chip.title = 'Approval mode: ' + name + '. Choose what happens when a run’s checks finish';
+      chip.setAttribute('aria-label', T('Approval mode: {name}', {name}));
+      chip.title = T('Approval mode: {name}. Choose what happens when a run’s checks finish', {name});
     }
 
     const handle = {
@@ -478,10 +481,10 @@
     opts = opts || {};
     const outer = make('div', 'composer cmp-own'); const inner = make('div', 'inner'); outer.append(inner);
     const box = make('div', 'box'); inner.append(box);
-    const input = make('textarea'); input.rows = 1; input.setAttribute('aria-label', opts.label || 'Message');
+    const input = make('textarea'); input.rows = 1; input.setAttribute('aria-label', opts.label || T('Message'));
     input.placeholder = opts.placeholder || '';
     const bar = make('div', 'box-bar');
-    const send = make('button', 'primary icon send'); send.type = 'button'; send.dataset.mode = 'send'; send.setAttribute('aria-label', 'Send');
+    const send = make('button', 'primary icon send'); send.type = 'button'; send.dataset.mode = 'send'; send.setAttribute('aria-label', T('Send'));
     send.append(icon(['M12 19V5M5 12l7-7 7 7'], 'arrow'));
     send.querySelector('.arrow').setAttribute('style', 'width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round');
     bar.append(send); box.append(input, bar);
@@ -510,7 +513,7 @@
     const holder = (button.closest('.box') || button).parentElement;
     holder.classList.add('cmp-inner');
     const menu = make('div', 'cmp-model-menu cmp-attach-menu'); menu.dataset.part = 'attach-menu';
-    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Attach');
+    menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', T('Attach'));
     for (const c of choices) {
       const b = make('button', 'cmp-attach-opt'); b.type = 'button'; b.setAttribute('role', 'menuitem');
       if (c.part) b.dataset.part = c.part;

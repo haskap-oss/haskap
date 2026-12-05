@@ -1,3 +1,4 @@
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 // Ensures every advertised optional face exists locally and its license and
 // provenance remain paired with the bytes actually shipped. No browser needed.
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');

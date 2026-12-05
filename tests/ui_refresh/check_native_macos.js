@@ -1,5 +1,6 @@
 // Execute the real native conversation module. No browser, account or model calls.
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=process.argv[2]||path.resolve(__dirname,'../..');
 const source=fs.readFileSync(path.join(root,'harness/ui/page/native_macos.js'),'utf8');

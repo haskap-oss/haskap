@@ -18,27 +18,27 @@
   'use strict';
   // state: [colour token, word, glyph, hollow (a ring: nothing has happened)]
   const STATES = {
-    planned: ['--st-planned', 'Planned', 'planned', true],
-    queued: ['--st-planned', 'Queued', 'queued', true],
-    running: ['--st-running', 'Running', 'working'],
-    retrying: ['--st-retrying', 'Retrying', 'retrying'],
-    repeating: ['--st-retrying', 'Repeating', 'repeating'],
-    waiting: ['--st-waiting', 'Waiting', 'waiting'],
-    paused: ['--st-paused', 'Paused', 'paused'],
-    stopped: ['--st-paused', 'Stopped', 'stopped'],
-    completed: ['--st-completed', 'Completed', 'completed'],
-    warning: ['--st-warning', 'Warning', 'warning'],
-    blocked: ['--st-blocked', 'Blocked', 'blocked'],
-    failed: ['--st-failed', 'Failed', 'failed'],
-    interrupted: ['--st-interrupted', 'Interrupted', 'interrupted'],
-    not_reached: ['--st-not-reached', 'Not reached', 'not_reached', true],
-    skipped: ['--st-skipped', 'Skipped', 'skipped', true],
-    not_applicable: ['--st-not-reached', 'Not applicable', 'not_applicable', true],
+    planned: ['--st-planned', T('Planned'), 'planned', true],
+    queued: ['--st-planned', T('Queued'), 'queued', true],
+    running: ['--st-running', T('Running'), 'working'],
+    retrying: ['--st-retrying', T('Retrying'), 'retrying'],
+    repeating: ['--st-retrying', T('Repeating'), 'repeating'],
+    waiting: ['--st-waiting', T('Waiting'), 'waiting'],
+    paused: ['--st-paused', T('Paused'), 'paused'],
+    stopped: ['--st-paused', T('Stopped'), 'stopped'],
+    completed: ['--st-completed', T('Completed'), 'completed'],
+    warning: ['--st-warning', T('Warning'), 'warning'],
+    blocked: ['--st-blocked', T('Blocked'), 'blocked'],
+    failed: ['--st-failed', T('Failed'), 'failed'],
+    interrupted: ['--st-interrupted', T('Interrupted'), 'interrupted'],
+    not_reached: ['--st-not-reached', T('Not reached'), 'not_reached', true],
+    skipped: ['--st-skipped', T('Skipped'), 'skipped', true],
+    not_applicable: ['--st-not-reached', T('Not applicable'), 'not_applicable', true],
     // A historical record: neutral, read-only (harness/ui/standing.py); never a pass mark.
-    record: ['--st-planned', 'Historical record', 'record'],
+    record: ['--st-planned', T('Historical record'), 'record'],
     // An open conversation with nothing going on: ready for your next message (a speech bubble
     // in the theme's accent), never the hollow ring of "nothing has happened yet".
-    open: ['--accent', 'Open', 'open'],
+    open: ['--accent', T('Open'), 'open'],
   };
   // Glyphs of the states the graph does not draw: a record's lines of text.
   const OWN = {record: 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9',

@@ -32,7 +32,7 @@ function estimateLine(box, query, controls){
     if (mine !== seq) return;
     if (!out || out.error || !out.shown) { p.hidden = true; return; }
     p.hidden = false; p.dataset.basis = (out.steps || []).some(s => s.requests) ? 'known' : 'none';
-    p.textContent = 'Estimate: ' + out.words + (out.plan_window ? ' ' + out.plan_window : '');
+    p.textContent = T('Estimate: {estimate}', {estimate: out.words + (out.plan_window ? ' ' + out.plan_window : '')});
   };
   for (const c of controls || []) if (c) c.addEventListener('change', read);
   read();
@@ -50,25 +50,25 @@ function entryRunHelp(box, v, again){
     if (c.what) card.append(el('p', null, sentence(c.what)));
     const why = (c.why || []).filter(w => !c.title.includes(w));
     if (why.length) { const ul = el('ul'); for (const w of why) ul.append(el('li', null, sentence(w))); card.append(ul); }
-    if ((c.options || []).length) card.append(el('p', 'dim', 'Options: ' + c.options.map(o => o.words.toLowerCase()).join(', ') + '.'));
+    if ((c.options || []).length) card.append(el('p', 'dim', T('Options: {options}.', {options: c.options.map(o => o.words.toLowerCase()).join(', ')})));
     const ex = v.explain || {};
     if (ex.enabled) {
       const row = el('div', 'ny-explain'); row.dataset.part = 'needs-you-explain';
-      const lvl = el('select'); lvl.setAttribute('aria-label', 'How to explain it'); lvl.dataset.part = 'needs-you-level';
+      const lvl = el('select'); lvl.setAttribute('aria-label', T('How to explain it')); lvl.dataset.part = 'needs-you-level';
       for (const l of ex.levels || []) { const o = el('option', null, l.name); o.value = l.id; lvl.append(o); }
       lvl.value = ex.level || 'short';
-      const b = el('button', 'ghost', 'Explain this'); b.type = 'button'; b.dataset.part = 'needs-you-ask';
-      b.title = 'Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit';
+      const b = el('button', 'ghost', T('Explain this')); b.type = 'button'; b.dataset.part = 'needs-you-ask';
+      b.title = T('Explains it with the Explain Simply skill, on a small model of this run’s connection, on its spending limit');
       const say = el('span', 'dim'); say.setAttribute('role', 'status');
       b.disabled = !!v.busy;
-      b.onclick = async () => { b.disabled = true; say.textContent = 'Asking…';
+      b.onclick = async () => { b.disabled = true; say.textContent = T('Asking…');
         const out = await post('/api/entry-runs/' + encodeURIComponent(v.run_id) + '/explain', {level: lvl.value}).catch(e => reachError(e));
         say.textContent = (out && (out.error || out.words)) || ''; setTimeout(again, 1500); };
       row.append(lvl, b, say); card.append(row);
     }
     for (const x of (v.explanations || []).slice(-2)) {
       // An explanation is the explain-simply skill's Markdown (its headings and bold labels).
-      const p = x.status === 'explained' ? md(x.text) : el('p', 'problem', 'It could not be explained: ' + sentence(x.why || 'no answer'));
+      const p = x.status === 'explained' ? md(x.text) : el('p', 'problem', T('It could not be explained: {why}', {why: sentence(x.why || T('no answer'))}));
       if (x.status === 'explained') p.classList.add('ny-said');
       p.dataset.part = 'needs-you-said';
       card.append(p);
@@ -80,9 +80,11 @@ function entryRunHelp(box, v, again){
     const r = est.before.total.requests, a = est.actual || {};
     const range = r.low === r.high ? String(r.median) : r.low + '–' + r.high;
     const p = el('p', 'dim'); p.dataset.part = 'estimate-actual';
-    p.textContent = 'Estimated ' + range + ' request' + pluralS(r.high) + '; '
-      + (v.state === 'ended' ? 'it used ' : 'used so far ') + (a.requests || 0)
-      + (a.haskap ? ' (Haskap’s own: ' + a.haskap + ')' : '') + (a.usd != null ? ', ' + money(a.usd) : '') + '.';
+    const n = a.requests || 0;
+    const used = (v.state === 'ended' ? T('it used {n}', {n}) : T('used so far {n}', {n}))
+      + (a.haskap ? ' ' + T('(Haskap’s own: {n})', {n: a.haskap}) : '') + (a.usd != null ? ', ' + money(a.usd) : '');
+    p.textContent = plural(r.high, T('Estimated {range} request; {used}.', {range, used}),
+      T('Estimated {range} requests; {used}.', {range, used}));
     box.append(p);
   }
   box.hidden = !box.childElementCount;

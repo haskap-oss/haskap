@@ -3,6 +3,7 @@
 // built-in theme's light and dark palette and three deliberately loud custom ones.
 // Uses a temporary blank tab; no Haskap backend, credentials or model requests.
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const assert = require('node:assert/strict'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), vm = require('node:vm');
 const {spawn} = require('node:child_process');
 const root = process.argv[2] || path.resolve(__dirname, '../..');
@@ -17,7 +18,9 @@ if (!chrome) { console.log(JSON.stringify({browser:false, skipped:'Chrome not in
 const html = fs.readFileSync(path.join(root, 'harness/ui/index.html'), 'utf8');
 const base = html.match(/<style>([\s\S]*?)<\/style>/)[1];
 const styleSources = [];
-const context = vm.createContext({addEventListener:()=>{},document:{createElement:()=>({}), head:{append:style=>styleSources.push(style.textContent)}}});
+// (The page's T, as index.html defines it with no catalogue: the English, its {placeholders} filled.)
+const T = (s, v) => v ? s.replace(/\{(\w+)\}/g, (m, k) => Object.prototype.hasOwnProperty.call(v, k) ? String(v[k]) : m) : s;
+const context = vm.createContext({T, addEventListener:()=>{},document:{createElement:()=>({}), head:{append:style=>styleSources.push(style.textContent)}}});
 for (const name of ['control_states.js','agent_settings.js']) vm.runInContext(fs.readFileSync(path.join(root,'harness/ui/page',name),'utf8'),context);
 const appearance = fs.readFileSync(path.join(root, 'harness/ui/page/appearance_studio.js'),'utf8');
 const appearanceContext = vm.createContext({});
@@ -49,7 +52,7 @@ async function evaluate(expression) {const result=await send('Runtime.evaluate',
   // each value the server declares, as a workflow's agent shows it. Web search has no setting now (it
   // is on for every agent that can search), so it never gets a chip.
   const agentSettingsSource = fs.readFileSync(path.join(root,'harness/ui/page/agent_settings.js'),'utf8');
-  const chips = await evaluate(`const el=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls||'';n.textContent=text||'';return n;};const setting_choices=${JSON.stringify(declarations)};${agentSettingsSource};const out=[];for(const key of AGENT_SETTING_KEYS){const d=setting_choices[key];if(!d)throw Error('No declaration for '+key);for(const c of d.choices){const subject={setting_choices,effective_settings:{[key]:{value:c.value,source:'profile'}},id:'fixture'};const entry=agentSettingEntries(subject).find(x=>x.key===key);if(!entry)throw Error('Missing chip '+key+' '+c.value);const chip=agentSettingChip(entry,{});chip.id='tag-'+key+'-'+c.value;document.getElementById('tags').append(chip);out.push({id:chip.id,key,value:c.value,label:d.label,choice:c.label});}}if(AGENT_SETTING_KEYS.includes('web_search'))throw Error('Web search has a setting again');if(agentSettingEntries({setting_choices,effective_settings:{web_search:{value:'on'}}}).length)throw Error('Web search has a chip');out`);
+  const chips = await evaluate(`const T=${T.toString()};const el=(tag,cls,text)=>{const n=document.createElement(tag);n.className=cls||'';n.textContent=text||'';return n;};const setting_choices=${JSON.stringify(declarations)};${agentSettingsSource};const out=[];for(const key of AGENT_SETTING_KEYS){const d=setting_choices[key];if(!d)throw Error('No declaration for '+key);for(const c of d.choices){const subject={setting_choices,effective_settings:{[key]:{value:c.value,source:'profile'}},id:'fixture'};const entry=agentSettingEntries(subject).find(x=>x.key===key);if(!entry)throw Error('Missing chip '+key+' '+c.value);const chip=agentSettingChip(entry,{});chip.id='tag-'+key+'-'+c.value;document.getElementById('tags').append(chip);out.push({id:chip.id,key,value:c.value,label:d.label,choice:c.label});}}if(AGENT_SETTING_KEYS.includes('web_search'))throw Error('Web search has a setting again');if(agentSettingEntries({setting_choices,effective_settings:{web_search:{value:'on'}}}).length)throw Error('Web search has a chip');out`);
   assert(chips.length >= 11, 'every setting at every value: ' + chips.length);
   // Each value's edge, as agent_settings.js draws it, so the values differ by more than color.
   const EDGE = {auto:'dashed',handoffs:'dashed',notifies:'dashed',on:'double',blind:'double',asks:'double',board:'dotted',approval:'dotted'};

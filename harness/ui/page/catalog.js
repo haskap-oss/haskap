@@ -221,8 +221,9 @@ function catalogRepoLine(credit){
   if (p.owner && p.name) slug.append(el('span', 'cat-repo-owner', p.owner), el('span', 'cat-repo-slash', ' / '), el('b', null, p.name));
   else slug.append(el('b', null, p.name || p.owner || c.repo || ''));
   a.append(slug, el('span', 'cat-repo-go', '↗'));
-  a.setAttribute('aria-label', (p.owner && p.name ? p.owner + '/' + p.name : c.repo) + (gh ? ' on GitHub' : ' on ' + p.host)
-    + (c.version ? ', at ' + c.version : '') + ' (opens in a new tab)');
+  const what = p.owner && p.name ? p.owner + '/' + p.name : c.repo, site = gh ? 'GitHub' : p.host;
+  a.setAttribute('aria-label', c.version ? T('{name} on {site}, at {version} (opens in a new tab)', {name: what, site, version: c.version})
+    : T('{name} on {site} (opens in a new tab)', {name: what, site}));
   return a;
 }
 
@@ -234,7 +235,7 @@ function catalogLicence(c){ return (c && (c.licence_line || c.licence)) || ''; }
 // commit with no tag (the commit itself is behind a details in View workflow, never on a card).
 function catalogVersion(c){
   const v = (c && c.version) || '';
-  return c && c.commit && v && c.commit.startsWith(v) ? 'Pinned commit' : v;
+  return c && c.commit && v && c.commit.startsWith(v) ? T('Pinned commit') : v;
 }
 
 // The "Works best with" line of entry e (its works_best: a GPU it uses when there is one, a
@@ -245,14 +246,14 @@ function catalogWorksBest(e, full){
   const parts = e.works_best || [];
   if (!parts.length) return null;
   const p = el('p', 'cat-works'); p.dataset.part = 'catalog-works-best';
-  p.append(el('span', 'cat-works-label', 'Works best with: '));
+  p.append(el('span', 'cat-works-label', T('Works best with:') + ' '));
   parts.forEach((x, i) => {
     if (i) p.append(' · ');
     const s = el('span'); s.dataset.kind = x.kind;
     if (x.kind === 'companion' && x.entry) {
       const [before, after] = String(x.text).split(x.name);
       const a = el('button', 'link small cat-works-link', x.name); a.type = 'button'; a.dataset.part = 'catalog-works-companion';
-      a.dataset.entry = x.entry; a.setAttribute('aria-label', 'Open ' + x.name + '’s page');
+      a.dataset.entry = x.entry; a.setAttribute('aria-label', T('Open {name}’s page', {name: x.name}));
       a.onclick = ev => { ev.stopPropagation(); catalogPopOpen(x.entry, 'workflow', true); };
       s.append(before || '', a, after || '');
     } else if (x.kind === 'tools' && !full) s.append(String(x.text).split('. ')[0].replace(/\.$/, ''));
@@ -273,7 +274,7 @@ function catalogNeeds(e){
   const needs = e.needs || [];
   if (!needs.length) return null;
   const box = el('div', 'cat-needs'); box.dataset.part = 'catalog-needs';
-  box.setAttribute('role', 'list'); box.setAttribute('aria-label', 'What ' + e.name + ' needs');
+  box.setAttribute('role', 'list'); box.setAttribute('aria-label', T('What {name} needs', {name: e.name}));
   for (const n of needs) {
     const met = !!(n.met && n.done);
     const b = el('span', 'cat-need' + (met ? ' met' : ''), met ? n.done : n.text);
@@ -293,13 +294,13 @@ function catalogNeedAction(e, n){
   let words = '', go = null, off = '';
   if (n.kind === 'signin') {
     const a = e.signin || {};
-    words = 'Sign in to ' + (a.vendor || a.name || e.name);
-    if (!e.installed || !a.can_sign_in) off = 'Install it first; then you can sign in here.';
+    words = T('Sign in to {name}', {name: a.vendor || a.name || e.name});
+    if (!e.installed || !a.can_sign_in) off = T('Install it first; then you can sign in here.');
     go = b => catalogSetupGo(b, '[data-part=catalog-account]', '[data-part=entry-signin-button]', true);
   } else if (n.kind === 'account') {
     const a = (e.accounts || []).find(x => x.id === n.account) || {};
-    words = 'Connect ' + (a.name || n.account);
-    if (!e.installed) off = 'Install it first; then you can connect it here.';
+    words = T('Connect {name}', {name: a.name || n.account});
+    if (!e.installed) off = T('Install it first; then you can connect it here.');
     go = b => catalogSetupGo(b, '[data-part=entry-account][data-account="' + n.account + '"]', '[data-part=entry-account-connect]', true);
   } else return [];
   const b = el('button', 'small', words); b.type = 'button'; b.dataset.part = 'catalog-need-action'; b.dataset.kind = n.kind;
@@ -346,19 +347,19 @@ function catalogFeatureNeeds(e){
   return (e.feature_needs || []).map(f => {
     const met = !!(f.met && f.done);
     const p = el('p', 'cat-optional' + (met ? ' met' : '')); p.dataset.part = 'catalog-feature-need'; p.dataset.met = String(met);
-    p.append(el('span', null, met ? f.done + '.' : f.optional === false || f.bills ? f.text + '.' : 'Optional: ' + f.text.charAt(0).toLowerCase() + f.text.slice(1) + '.'));
+    p.append(el('span', null, met ? f.done + '.' : f.optional === false || f.bills ? f.text + '.' : T('Optional: {what}.', {what: f.text.charAt(0).toLowerCase() + f.text.slice(1)})));
     return p;
   });
 }
 // The words of the Setup link an optional line of View workflow offers, by what its Setup has to
 // do next (a feature need's setup), and the part of Setup it takes the person to.
 const CATALOG_OPTIONAL_GO = {
-  connect: ['Connect one in Setup', '[data-part=entry-setup-accounts][data-kind=service]', '[data-part=entry-account-connect]'],
-  choose: ['Choose who in Setup', '[data-part=entry-setup-accounts][data-kind=service]', '[data-part=entry-account-who-change], [data-part=entry-account-connect]'],
-  turn_on: ['Turn it on in Setup', '[data-part=entry-setup-services]', 'button']};
+  connect: [T('Connect one in Setup'), '[data-part=entry-setup-accounts][data-kind=service]', '[data-part=entry-account-connect]'],
+  choose: [T('Choose who in Setup'), '[data-part=entry-setup-accounts][data-kind=service]', '[data-part=entry-account-who-change], [data-part=entry-account-connect]'],
+  turn_on: [T('Turn it on in Setup'), '[data-part=entry-setup-services]', 'button']};
 // The name of the row catalogOptional draws: Optional, or Needs when the only line is of something
 // e does nothing without (optional: false).
-function catalogOptionalName(e){ return (e.feature_needs || []).every(f => f.optional === false) ? 'Needs' : 'Optional'; }
+function catalogOptionalName(e){ return (e.feature_needs || []).every(f => f.optional === false) ? T('Needs') : T('Optional'); }
 // View workflow's Optional row of entry e (after Risk), one line per feature need: "* Messaging
 // from your phone needs a Telegram bot, Discord bot or Slack app. Hermes works without it.
 // Connect one in Setup" (the link scrolls to its Setup's accounts for those bots and gives the
@@ -380,7 +381,7 @@ function catalogOptional(e){
     const go = CATALOG_OPTIONAL_GO[f.setup];
     if (f.setup === 'plan' || f.setup === 'paid') {
       const paid = f.setup === 'paid';
-      const a = el('button', 'cat-optional-go', paid ? (f.bills ? 'Change it in Settings' : 'Turn it on in Settings') : 'Connect one in Settings'); a.type = 'button'; a.dataset.part = 'catalog-optional-go';
+      const a = el('button', 'cat-optional-go', paid ? (f.bills ? T('Change it in Settings') : T('Turn it on in Settings')) : T('Connect one in Settings')); a.type = 'button'; a.dataset.part = 'catalog-optional-go';
       a.onclick = () => { if (catalogPop) catalogPop.dismiss(false); const m = a.closest('.modal'); if (m) m.remove(); open('settings', 'models', paid ? 'paid-search' : undefined); };
       s.append(' ', a);
     } else if (go && e.installed) {
@@ -389,10 +390,10 @@ function catalogOptional(e){
       s.append(' ', a);
     } else if (f.kind === 'companion' && f.entry && !met) {
       // The entry that gives the feature what it needs: its own View workflow.
-      const a = el('button', 'cat-optional-go', 'Open ' + f.companion); a.type = 'button'; a.dataset.part = 'catalog-optional-go'; a.dataset.entry = f.entry;
+      const a = el('button', 'cat-optional-go', T('Open {name}', {name: f.companion})); a.type = 'button'; a.dataset.part = 'catalog-optional-go'; a.dataset.entry = f.entry;
       a.onclick = () => catalogPopOpen(f.entry, 'workflow', true);
       s.append(' ', a);
-    } else if (go && f.setup !== 'turn_on') s.append(' Its Setup has this once ' + e.name + ' is installed.');
+    } else if (go && f.setup !== 'turn_on') s.append(' ' + T('Its Setup has this once {name} is installed.', {name: e.name}));
     p.append(s); box.append(p);
   }
   return box;
@@ -428,7 +429,7 @@ function entryInstallsTick(delay){
 async function entryInstallStart(id){
   const r = await post('/api/catalog/' + encodeURIComponent(id) + '/install', {}).catch(e => reachError(e));
   if (r && r.state) entryInstalls.jobs[id] = r;
-  return r || {error: 'It could not be installed.'};
+  return r || {error: T('It could not be installed.')};
 }
 // Whether job j is queued or installing.
 const entryInstallGoing = j => !!j && (j.state === 'queued' || j.state === 'installing');
@@ -439,21 +440,22 @@ function entryInstallShow(box, j, name, retry){
   box.textContent = '';
   if (!j || j.state === 'installed') return;
   if (j.state === 'failed') {
-    const p = el('div', 'problem', sentence(j.error || 'It could not be installed.')); p.dataset.part = 'entry-install-error';
+    const p = el('div', 'problem', sentence(j.error || T('It could not be installed.'))); p.dataset.part = 'entry-install-error';
     p.setAttribute('role', 'alert');
-    const again = el('button', 'ghost small entry-install-retry', 'Try again'); again.type = 'button'; again.dataset.part = 'entry-install-retry';
+    const again = el('button', 'ghost small entry-install-retry', T('Try again')); again.type = 'button'; again.dataset.part = 'entry-install-retry';
     again.onclick = () => { again.disabled = true; retry(); };
     box.append(p, again); return;
   }
   const pct = j.state === 'installing' && j.percent != null ? Math.max(0, Math.min(100, j.percent)) : null;
   const bar = el('div', 'entry-install-bar' + (pct == null ? ' waiting' : '')); bar.dataset.part = 'entry-install-bar';
-  bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', 'Installing ' + name);
+  bar.setAttribute('role', 'progressbar'); bar.setAttribute('aria-label', T('Installing {name}', {name}));
   bar.setAttribute('aria-valuemin', '0'); bar.setAttribute('aria-valuemax', '100');
   if (pct != null) bar.setAttribute('aria-valuenow', String(pct));
   const fill = el('span'); if (pct != null) fill.style.width = pct + '%'; bar.append(fill);
   const said = j.state === 'queued'
-    ? 'Waiting to install ' + name + (j.position > 1 ? ' (' + j.position + ' in line)' : '') + '…'
-    : 'Installing ' + name + '…' + (pct != null ? ' ' + pct + '%' : '') + (j.phase && j.phase !== 'Starting' ? ' · ' + j.phase : '');
+    ? (j.position > 1 ? T('Waiting to install {name} ({n} in line)…', {name, n: j.position}) : T('Waiting to install {name}…', {name}))
+    : (pct != null ? T('Installing {name}… {n}%', {name, n: pct}) : T('Installing {name}…', {name}))
+      + (j.phase && j.phase !== 'Starting' ? ' · ' + j.phase : '');
   const line = el('div', 'entry-install-said', said); line.dataset.part = 'entry-install-said'; line.setAttribute('role', 'status');
   box.append(bar, line);
 }
@@ -469,16 +471,16 @@ const entryCanUninstall = e => !!(e && e.installed && e.removable);
 function entryUninstallAsk(box, e, done, back){
   box.textContent = '';
   const ask = el('div', 'entry-uninstall-ask'); ask.dataset.part = 'entry-uninstall-ask';
-  ask.setAttribute('role', 'group'); ask.setAttribute('aria-label', 'Uninstall ' + e.name);
+  ask.setAttribute('role', 'group'); ask.setAttribute('aria-label', T('Uninstall {name}', {name: e.name}));
   const frees = (e.size || {}).frees || (e.size || {}).words;
-  const q = el('p', null, 'Uninstall ' + e.name + '?' + (frees ? ' It frees ' + frees + '.' : '')
-    + ' You can install it again any time.');
+  const q = el('p', null, T('Uninstall {name}?', {name: e.name}) + (frees ? ' ' + T('It frees {size}.', {size: frees}) : '')
+    + ' ' + T('You can install it again any time.'));
   q.dataset.part = 'entry-uninstall-question';
   const said = el('div'); said.dataset.part = 'entry-uninstall-said';
   const acts = el('div', 'entry-uninstall-acts');
-  const yes = el('button', 'small', 'Uninstall'); yes.type = 'button'; yes.dataset.part = 'entry-uninstall-confirm';
-  yes.setAttribute('aria-label', 'Uninstall ' + e.name);
-  const no = el('button', 'ghost small', 'Cancel'); no.type = 'button'; no.dataset.part = 'entry-uninstall-cancel';
+  const yes = el('button', 'small', T('Uninstall')); yes.type = 'button'; yes.dataset.part = 'entry-uninstall-confirm';
+  yes.setAttribute('aria-label', T('Uninstall {name}', {name: e.name}));
+  const no = el('button', 'ghost small', T('Cancel')); no.type = 'button'; no.dataset.part = 'entry-uninstall-cancel';
   no.onclick = () => back();
   ask.addEventListener('keydown', ev => {
     if (ev.key !== 'Escape' || yes.disabled) return;
@@ -486,11 +488,11 @@ function entryUninstallAsk(box, e, done, back){
   });
   yes.onclick = async () => {
     yes.disabled = true; no.disabled = true; said.className = 'entry-install-said'; said.removeAttribute('role');
-    said.textContent = 'Uninstalling ' + e.name + '…'; said.setAttribute('role', 'status');
+    said.textContent = T('Uninstalling {name}…', {name: e.name}); said.setAttribute('role', 'status');
     const r = await post('/api/catalog/' + encodeURIComponent(e.id) + '/uninstall', {}).catch(err => reachError(err));
     if (!r || r.error || r.state !== 'not_installed') {
       said.className = 'problem'; said.setAttribute('role', 'alert');
-      said.textContent = sentence((r && r.error) || (e.name + ' could not be uninstalled.'));
+      said.textContent = sentence((r && r.error) || T('{name} could not be uninstalled.', {name: e.name}));
       yes.disabled = false; no.disabled = false; return;
     }
     e.installed = false; e.install = null; if (r.size) e.size = r.size;
@@ -513,9 +515,9 @@ function catalogCardRedraw(e, focus){
 // The words of an entry's state on this computer: "Installed", or "Not installed · about 2.1 GB"
 // ("· size not known" when it was never measured).
 function entryInstallWords(e){
-  if (e.installed) return 'Installed';
+  if (e.installed) return T('Installed');
   const s = e.size || {};
-  return 'Not installed · ' + (s.words || 'size not known');
+  return T('Not installed · {size}', {size: s.words || T('size not known')});
 }
 
 // One entry's card on a shelf: name, its amber "Needs from you" badges under it (catalogNeeds),
@@ -539,11 +541,11 @@ function catalogCard(e){
   const meta = el('div', 'cat-meta');
   const inst = el('span', null, entryInstallWords(e)); inst.dataset.part = 'catalog-installed';
   meta.append(el('span', null, catalogVersion(e.credit) + ' · ' + catalogLicence(e.credit)),
-    el('span', null, 'Risk: ' + catalogRisk(e.risk)), inst);
+    el('span', null, T('Risk: {risk}', {risk: catalogRisk(e.risk)})), inst);
   const box = el('div', 'entry-install'); box.dataset.part = 'catalog-install';
   if (entryCanUninstall(e)) {
-    const un = el('button', 'link small cat-uninstall', 'Uninstall'); un.type = 'button'; un.dataset.part = 'catalog-uninstall';
-    un.setAttribute('aria-label', 'Uninstall ' + e.name);
+    const un = el('button', 'link small cat-uninstall', T('Uninstall')); un.type = 'button'; un.dataset.part = 'catalog-uninstall';
+    un.setAttribute('aria-label', T('Uninstall {name}', {name: e.name}));
     un.onclick = () => {
       un.hidden = true;
       entryUninstallAsk(box, e, () => catalogCardRedraw(e, 'install'),
@@ -552,15 +554,17 @@ function catalogCard(e){
     meta.append(un);
   }
   const acts = el('div', 'cat-card-acts');
-  const wf = el('button', 'ghost small', 'View workflow'); wf.type = 'button'; wf.dataset.view = 'workflow';
-  wf.setAttribute('aria-label', 'View workflow of ' + e.name); wf.onclick = () => catalogPopOpen(e.id, 'workflow', true);
-  const gr = el('button', 'ghost small', 'View graph'); gr.type = 'button'; gr.dataset.view = 'graph';
-  gr.setAttribute('aria-label', 'View graph of ' + e.name);
+  const wf = el('button', 'ghost small', T('View workflow')); wf.type = 'button'; wf.dataset.view = 'workflow';
+  wf.setAttribute('aria-label', T('View workflow of {name}', {name: e.name})); wf.onclick = () => catalogPopOpen(e.id, 'workflow', true);
+  const gr = el('button', 'ghost small', T('View graph')); gr.type = 'button'; gr.dataset.view = 'graph';
+  gr.setAttribute('aria-label', T('View graph of {name}', {name: e.name}));
   acts.append(wf, gr);
   if (!e.installed) {
     const again = entryUninstalled.has(e.id);
-    const ins = el('button', 'small', again ? 'Install again' : 'Install'); ins.type = 'button'; ins.dataset.part = 'catalog-install-button';
-    ins.setAttribute('aria-label', 'Install ' + e.name + (again ? ' again' : '') + ((e.size || {}).words ? ', ' + e.size.words : ''));
+    const ins = el('button', 'small', again ? T('Install again') : T('Install')); ins.type = 'button'; ins.dataset.part = 'catalog-install-button';
+    const size = (e.size || {}).words;
+    ins.setAttribute('aria-label', again ? (size ? T('Install {name} again, {size}', {name: e.name, size: e.size.words}) : T('Install {name} again', {name: e.name}))
+      : size ? T('Install {name}, {size}', {name: e.name, size: e.size.words}) : T('Install {name}', {name: e.name}));
     // Starts its install (or Try again's), then follows it on the card.
     const go = async () => {
       ins.disabled = true;
@@ -580,8 +584,8 @@ function catalogCard(e){
     } else {
       if (e.licence_accept && !e.licence_accept.accepted) {
         // A licence to accept first (its Setup, in its pop-up): Install opens it to read.
-        ins.textContent = 'Read licence to install'; ins.dataset.needsLicence = '1';
-        ins.setAttribute('aria-label', 'Read and accept ' + e.licence_accept.title + ' to install ' + e.name);
+        ins.textContent = T('Read licence to install'); ins.dataset.needsLicence = '1';
+        ins.setAttribute('aria-label', T('Read and accept {licence} to install {name}', {licence: e.licence_accept.title, name: e.name}));
         ins.onclick = () => catalogPopOpen(e.id, 'workflow', true);
       }
       acts.append(ins);
@@ -592,16 +596,16 @@ function catalogCard(e){
     // something from the person: its licence to read and accept, or an account or folder to
     // give. One button opens its Setup, where each is done.
     const lic = (e.needs || []).some(n => n.kind === 'licence' && !n.met);
-    const set = el('button', 'small', lic ? 'Read licence' : 'Set up'); set.type = 'button';
+    const set = el('button', 'small', lic ? T('Read licence') : T('Set up')); set.type = 'button';
     set.dataset.part = 'catalog-setup-button';
-    set.setAttribute('aria-label', (lic ? 'Read and accept the licence of ' : 'Set up ') + e.name);
+    set.setAttribute('aria-label', lic ? T('Read and accept the licence of {name}', {name: e.name}) : T('Set up {name}', {name: e.name}));
     set.onclick = () => catalogPopOpen(e.id, 'workflow', true);
     acts.append(set);
   }
   if (e.has_graph) gr.onclick = () => catalogPopOpen(e.id, 'graph', true);
   else {
     gr.disabled = true;
-    const why = el('span', 'dim', 'Its graph is not drawn yet'); why.id = 'cat-nograph-' + e.id; why.dataset.part = 'catalog-no-graph';
+    const why = el('span', 'dim', T('Its graph is not drawn yet')); why.id = 'cat-nograph-' + e.id; why.dataset.part = 'catalog-no-graph';
     gr.setAttribute('aria-describedby', why.id); acts.append(why);
   }
   const best = catalogWorksBest(e, false);
@@ -632,10 +636,10 @@ function catalogFollow(c, e, ins, box, go, j){
 
 // ---- All · Agents · Skill packs ----
 // The filters, in order: id, words, and whether an entry of kind k is shown under it.
-const CATALOG_FILTERS = [['all', 'All', () => true], ['agents', 'Agents', k => k !== 'skill-pack'],
-  ['packs', 'Skill packs', k => k === 'skill-pack']];
+const CATALOG_FILTERS = [['all', T('All'), () => true], ['agents', T('Agents'), k => k !== 'skill-pack'],
+  ['packs', T('Skill packs'), k => k === 'skill-pack']];
 // What Skill packs says under the control.
-const CATALOG_PACKS_NOTE = 'Skills teach an agent how to do something. Haskap picks them for you, or you can build an agent with them.';
+const CATALOG_PACKS_NOTE = T('Skills teach an agent how to do something. Haskap picks them for you, or you can build an agent with them.');
 // The filter chosen, remembered by this browser only ('catalog-filter'; 'all' when storage is
 // closed to the page or holds something else).
 function catalogFilterNow(){
@@ -647,7 +651,7 @@ function catalogFilterKeep(v){ try { localStorage.setItem('catalog-filter', v); 
 // The control (a group of pressed buttons, as the model menu's Effort is) and its note, for page.
 function catalogFilterBar(page){
   const box = el('div', 'cat-filter'); box.dataset.part = 'catalog-filter';
-  const seg = el('div', 'cat-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Show');
+  const seg = el('div', 'cat-seg'); seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', T('Show'));
   const note = el('p', 'cat-filter-note'); note.dataset.part = 'catalog-filter-note';
   for (const [id, words] of CATALOG_FILTERS) {
     const b = el('button', null, words); b.type = 'button'; b.dataset.filter = id;
@@ -706,18 +710,17 @@ function catalogSelect(id, focus){
 async function renderCatalog(entryId, tab){
   const mine = renderSeq;
   if (catalogPop) catalogPop.dismiss(false);
-  $('#title').textContent = 'Catalog';
+  $('#title').textContent = T('Catalog');
   const page = el('div', 'cat-page'); page.dataset.part = 'catalog';
-  page.append(el('h2', null, 'Catalog'),
-    el('p', 'cat-lead', 'Popular open-source projects, run exactly as their authors made them. Every one runs in its own '
-      + 'sandbox, on your connections and within your spending limit, and nothing it makes is kept until you approve it.'));
+  page.append(el('h2', null, T('Catalog')),
+    el('p', 'cat-lead', T('Popular open-source projects, run exactly as their authors made them. Every one runs in its own sandbox, on your connections and within your spending limit, and nothing it makes is kept until you approve it.')));
   $('#thread').append(page);
   let data;
-  try { data = await catalogLoad(); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', 'Could not load the catalog: ' + e.message)); return; }
+  try { data = await catalogLoad(); } catch (e) { if (e.message !== 'locked') page.append(el('div', 'problem', T('Could not load the catalog: {error}', {error: e.message}))); return; }
   if (mine !== renderSeq) return;
   const byId = Object.fromEntries((data.entries || []).map(e => [e.id, e]));
   const full = (data.shelves || []).filter(s => s.count);
-  const tabs = el('div', 'tabs wf-tabs cat-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Shelves');
+  const tabs = el('div', 'tabs wf-tabs cat-tabs'); tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', T('Shelves'));
   tabs.dataset.part = 'catalog-tabs';
   if (full.length) page.append(catalogFilterBar(page), tabs);
   for (const s of full) {
@@ -747,7 +750,7 @@ async function renderCatalog(entryId, tab){
     if (to == null) return;
     ev.preventDefault(); catalogSelect(all[to].dataset.tab, true);
   });
-  for (const u of data.unreadable || []) page.append(el('div', 'problem', 'The entry ' + u.id + ' could not be read: ' + u.why));
+  for (const u of data.unreadable || []) page.append(el('div', 'problem', T('The entry {id} could not be read: {why}', {id: u.id, why: u.why})));
   catalogLeftBehind(page, data.left_behind || []);
   const asked = catalogShelf; catalogShelf = '';
   const start = [asked, catalogTab].find(id => full.some(s => s.id === id)) || (full[0] || {}).id;
@@ -764,31 +767,33 @@ async function renderCatalog(entryId, tab){
 function catalogLeftBehind(page, left){
   if (!left.length) return;
   const sec = el('section', 'cat-left'); sec.dataset.part = 'catalog-left-behind';
-  const h = el('h4', 'cat-group', 'No longer in the catalog'); h.id = 'cat-left-h'; sec.setAttribute('aria-labelledby', h.id);
+  const h = el('h4', 'cat-group', T('No longer in the catalog')); h.id = 'cat-left-h'; sec.setAttribute('aria-labelledby', h.id);
   const list = el('div', 'set-card');
-  sec.append(h, el('p', 'cat-blurb', 'Haskap no longer offers these, so no new plan can use them. What they left on this computer stays until you remove it.'), list);
+  sec.append(h, el('p', 'cat-blurb', T('Haskap no longer offers these, so no new plan can use them. What they left on this computer stays until you remove it.')), list);
   for (const x of left) {
     const row = el('div', 'set-row'); row.dataset.part = 'catalog-left'; row.dataset.entry = x.id;
-    const what = [x.installed ? 'its installation' : '', x.signin ? 'its saved sign-in' : ''].filter(Boolean).join(' and ');
-    const main = el('div', 'cat-left-what'); main.append(el('b', null, x.name), el('p', 'dim', 'No longer available. Left here: ' + what + (x.size ? ', ' + x.size : '') + '.'));
+    const what = x.installed && x.signin ? T('its installation and its saved sign-in')
+      : x.installed ? T('its installation') : x.signin ? T('its saved sign-in') : '';
+    const main = el('div', 'cat-left-what'); main.append(el('b', null, x.name), el('p', 'dim', x.size ? T('No longer available. Left here: {what}, {size}.', {what, size: x.size})
+      : T('No longer available. Left here: {what}.', {what})));
     const acts = el('div', 'cat-left-acts');
     const idle = focus => {
       acts.textContent = '';
-      const b = el('button', 'ghost small', 'Remove'); b.type = 'button'; b.dataset.part = 'catalog-left-remove'; b.setAttribute('aria-label', 'Remove what ' + x.name + ' left here');
+      const b = el('button', 'ghost small', T('Remove')); b.type = 'button'; b.dataset.part = 'catalog-left-remove'; b.setAttribute('aria-label', T('Remove what {name} left here', {name: x.name}));
       b.onclick = ask; acts.append(b); if (focus) b.focus();
     };
     const ask = () => {
       acts.textContent = '';
-      const said = el('span', 'dim', 'Remove ' + what + (x.signin ? '? You would sign in again elsewhere.' : '?'));
-      const yes = el('button', 'small', 'Remove'); yes.type = 'button'; yes.dataset.part = 'catalog-left-confirm'; yes.setAttribute('aria-label', 'Remove what ' + x.name + ' left here');
-      const no = el('button', 'ghost small', 'Cancel'); no.type = 'button'; no.dataset.part = 'catalog-left-cancel';
+      const said = el('span', 'dim', x.signin ? T('Remove {what}? You would sign in again elsewhere.', {what}) : T('Remove {what}?', {what}));
+      const yes = el('button', 'small', T('Remove')); yes.type = 'button'; yes.dataset.part = 'catalog-left-confirm'; yes.setAttribute('aria-label', T('Remove what {name} left here', {name: x.name}));
+      const no = el('button', 'ghost small', T('Cancel')); no.type = 'button'; no.dataset.part = 'catalog-left-cancel';
       no.onclick = () => idle(true);
       acts.onkeydown = ev => { if (ev.key === 'Escape') { ev.stopPropagation(); idle(true); } };
       yes.onclick = async () => {
         yes.disabled = no.disabled = true;
         const out = await post('/api/catalog/' + encodeURIComponent(x.id) + '/remove-leftover', {}).catch(e => reachError(e));
-        if (!out || out.error) { idle(true); const p = el('p', 'problem', (out && out.error) || 'It could not be removed.'); p.setAttribute('role', 'alert'); acts.prepend(p); return; }
-        row.remove(); announce('Removed what ' + x.name + ' left here.');
+        if (!out || out.error) { idle(true); const p = el('p', 'problem', (out && out.error) || T('It could not be removed.')); p.setAttribute('role', 'alert'); acts.prepend(p); return; }
+        row.remove(); announce(T('Removed what {name} left here.', {name: x.name}));
         if (!list.children.length) sec.remove();
       };
       acts.append(said, yes, no); no.focus();
@@ -824,14 +829,14 @@ function catalogPopOpen(id, kind, pushed){
   sh.dataset.part = kind === 'graph' ? 'entry-graph-sheet' : 'entry-workflow-sheet';
   const title = sh.querySelector('h3'), head = el('div', 'cat-pop-head');
   title.replaceWith(head);
-  const close = el('button', 'ghost small', 'Close'); close.type = 'button'; close.dataset.part = 'catalog-pop-close';
+  const close = el('button', 'ghost small', T('Close')); close.type = 'button'; close.dataset.part = 'catalog-pop-close';
   head.append(title, close);
   let handle = null, gone = false;
   if (kind === 'graph') {
     // View graph keeps its credit line (version · licence · run unmodified · repository).
     const credit = el('p', 'cat-pop-credit'); credit.dataset.part = 'entry-credit-line';
     const repo = el('a', null, e.credit.repo); repo.href = e.credit.repo; repo.target = '_blank'; repo.rel = 'noopener noreferrer';
-    credit.append(catalogVersion(e.credit) + ' · ' + catalogLicence(e.credit) + ' · run unmodified · ', repo);
+    credit.append(catalogVersion(e.credit) + ' · ' + catalogLicence(e.credit) + ' · ' + T('run unmodified') + ' · ', repo);
     head.after(credit);
     const pick = el('div'), box = el('div', 'cat-pop-graph'); box.dataset.part = 'entry-graph-box';
     s.body.append(pick, box);
@@ -873,7 +878,7 @@ async function catalogGraphMount(box, id, pick){
   const read = point => api('/api/catalog/' + encodeURIComponent(id) + '/graph' + (point ? '?entry_point=' + encodeURIComponent(point) : ''));
   let g;
   try { g = await read(''); }
-  catch (err) { if (err.message !== 'locked') box.append(el('div', 'problem', 'Could not load its graph: ' + err.message)); return null; }
+  catch (err) { if (err.message !== 'locked') box.append(el('div', 'problem', T('Could not load its graph: {error}', {error: err.message}))); return null; }
   if (g.error) { box.append(el('div', 'problem', g.error)); return null; }
   box.textContent = '';
   // Fitted (fit): Fit's view once the pop-up has its size, and again whenever that changes.
@@ -881,7 +886,7 @@ async function catalogGraphMount(box, id, pick){
   const draw = data => window.HaskapGraph.mountGraph(box, data, opts);
   let now = draw(g);
   if ((g.entry_points || []).length > 1) {
-    const lab = el('label', 'cat-graph-point'); lab.append(el('span', 'dim', 'What it does'));
+    const lab = el('label', 'cat-graph-point'); lab.append(el('span', 'dim', T('What it does')));
     const sel = el('select'); sel.dataset.part = 'catalog-graph-point';
     for (const p of g.entry_points) { const o = el('option', null, p.summary || p.id); o.value = p.id; sel.append(o); }
     sel.value = g.entry_point;
@@ -916,20 +921,20 @@ function catalogWorkflow(body, e){
   const desc = el('p', 'cat-desc', e.summary); desc.dataset.part = 'entry-summary';
   const dl = el('dl', 'cat-facts'); dl.dataset.part = 'catalog-credit';
   // Its tag; a commit with no tag is "A pinned commit", the commit itself behind a details.
-  if (c.tag) catalogFact(dl, 'Pinned version', el('span', 'mono', c.tag));
+  if (c.tag) catalogFact(dl, T('Pinned version'), el('span', 'mono', c.tag));
   else {
     const d = el('details'); d.dataset.part = 'catalog-pinned-commit';
-    d.append(el('summary', null, 'A pinned commit'), el('span', 'mono', c.commit || c.version || ''));
-    catalogFact(dl, 'Pinned version', d);
+    d.append(el('summary', null, T('A pinned commit')), el('span', 'mono', c.commit || c.version || ''));
+    catalogFact(dl, T('Pinned version'), d);
   }
-  catalogFact(dl, 'Licence', c.licence_short || catalogLicence(c)).dataset.part = 'catalog-licence';
-  if (c.authors) catalogFact(dl, 'Made by', c.authors);
+  catalogFact(dl, T('Licence'), c.licence_short || catalogLicence(c)).dataset.part = 'catalog-licence';
+  if (c.authors) catalogFact(dl, T('Made by'), c.authors);
   // The vendor's program it needs (its requires): whose it is, and its own terms.
   for (const r of e.requires || []) {
-    const dd = catalogFact(dl, 'Needs', r.name + ', by ' + r.authors + ' (' + r.licence_line + ')'); dd.dataset.part = 'catalog-requires';
+    const dd = catalogFact(dl, T('Needs'), T('{name}, by {authors} ({licence})', {name: r.name, authors: r.authors, licence: r.licence_line})); dd.dataset.part = 'catalog-requires';
     dd.append(el('p', 'cat-risk-about', r.allows));
   }
-  const risk = catalogFact(dl, 'Risk', ''), word = el('span', null, catalogRisk(e.risk));
+  const risk = catalogFact(dl, T('Risk'), ''), word = el('span', null, catalogRisk(e.risk));
   word.dataset.part = 'catalog-risk'; risk.append(word);
   if ((e.risk || {}).about) {
     const about = el('p', 'cat-risk-about', e.risk.about); about.dataset.part = 'catalog-risk-about'; risk.append(about);
@@ -945,12 +950,13 @@ function catalogWorkflow(body, e){
   const need = accts.filter(a => a.required), opt = accts.filter(a => !a.required && !feature.has(a.id));
   const billed = accts.filter(a => a.billed).map(a => a.name);
   if (need.length || opt.length || billed.length) {
-    const dd = catalogFact(dl, 'Accounts', ''); dd.dataset.part = 'catalog-accounts';
-    if (need.length) dd.append(el('div', null, 'Needs your ' + need.map(a => a.name).join(', ') + '.'));
+    const dd = catalogFact(dl, T('Accounts'), ''); dd.dataset.part = 'catalog-accounts';
+    if (need.length) dd.append(el('div', null, T('Needs your {names}.', {names: need.map(a => a.name).join(', ')})));
     // (Up to four names, else the first three and how many more.)
     const optNames = opt.map(a => a.name);
-    if (opt.length) { const o = el('div', null, 'Optional: ' + (optNames.length <= 4 ? optNames.join(', ') : optNames.slice(0, 3).join(', ') + ' and ' + (optNames.length - 3) + ' more')); o.dataset.part = 'catalog-accounts-optional'; dd.append(o); }
-    if (billed.length) { const b = el('p', 'cat-risk-about', billed.join(', ') + ': billed to your account, outside your spending limit.'); b.dataset.part = 'catalog-accounts-billed'; dd.append(b); }
+    if (opt.length) { const o = el('div', null, optNames.length <= 4 ? T('Optional: {names}', {names: optNames.join(', ')})
+      : T('Optional: {names} and {n} more', {names: optNames.slice(0, 3).join(', '), n: optNames.length - 3})); o.dataset.part = 'catalog-accounts-optional'; dd.append(o); }
+    if (billed.length) { const b = el('p', 'cat-risk-about', T('{names}: billed to your account, outside your spending limit.', {names: billed.join(', ')})); b.dataset.part = 'catalog-accounts-billed'; dd.append(b); }
   }
   const foot = el('div', 'cat-pop-foot'); foot.dataset.part = 'entry-workflow-foot';
   // What it can't work without: a box of its own after the description, before the thin line.
@@ -978,16 +984,16 @@ function catalogWorkflow(body, e){
 function catalogWorkflowFoot(foot, e){
   foot.textContent = '';
   if (!e.installed && e.install_block) {
-    const why = el('p', 'cat-install-blocked-why', 'Install is off on this computer. ' + sentence(e.install_block_why || e.install_block));
+    const why = el('p', 'cat-install-blocked-why', T('Install is off on this computer.') + ' ' + sentence(e.install_block_why || e.install_block));
     why.dataset.part = 'catalog-install-blocked-why'; foot.append(why);
   }
   if (!entryCanUninstall(e)) return;
-  const un = el('button', 'ghost small', 'Uninstall'); un.type = 'button'; un.dataset.part = 'entry-workflow-uninstall';
-  un.setAttribute('aria-label', 'Uninstall ' + e.name);
+  const un = el('button', 'ghost small', T('Uninstall')); un.type = 'button'; un.dataset.part = 'entry-workflow-uninstall';
+  un.setAttribute('aria-label', T('Uninstall {name}', {name: e.name}));
   un.onclick = () => entryUninstallAsk(foot, e, () => {
     catalogCardRedraw(e);
     foot.textContent = '';
-    const said = el('span', null, e.name + ' is uninstalled. Install it again from its card any time.');
+    const said = el('span', null, T('{name} is uninstalled. Install it again from its card any time.', {name: e.name}));
     said.dataset.part = 'entry-workflow-uninstalled'; said.setAttribute('role', 'status'); said.tabIndex = -1;
     foot.append(said); said.focus();
   }, () => { catalogWorkflowFoot(foot, e); const b = foot.querySelector('button'); if (b) b.focus(); });

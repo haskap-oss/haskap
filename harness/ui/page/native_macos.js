@@ -22,7 +22,7 @@
       if (pending.main) clearMainDraft(pending.text);
     } else if (result.error || result.status === 'error') {
       pending.failed = true; state.working = false;
-      state.error = result.error || 'The provider could not answer. Your draft is kept.';
+      state.error = result.error || T('The provider could not answer. Your draft is kept.');
     }
     repaint();
   }
@@ -34,7 +34,7 @@
       const result = await api('/api/native-macos/chat/' + encodeURIComponent(pending.request_id));
       finish(result, pending);
     } catch (_) {
-      if (state.pending === pending) {state.error = 'Connection lost. Checking the existing request again; it will not be sent twice.'; repaint();}
+      if (state.pending === pending) {state.error = T('Connection lost. Checking the existing request again; it will not be sent twice.'); repaint();}
     } finally {
       state.polling = false;
       if (state.pending === pending && state.working) setTimeout(readJob, 800);
@@ -59,7 +59,7 @@
         const result = await api('/api/native-macos/accounts');
         if (result.error) {state.accountsError = result.error; state.accounts = [];}
         else {state.accounts = result.accounts || []; state.accountsError = '';}
-      } catch (_) {state.accountsError = 'Could not check your Mac accounts. Open Model providers to check again.';}
+      } catch (_) {state.accountsError = T('Could not check your Mac accounts. Open Model providers to check again.');}
       state.accountsLoaded = true; state.accountLoading = null;
       if (!available()) state.route = state.accounts.find(account => account.chatAvailable)?.id || 'claude-code';
       repaint();
@@ -80,22 +80,22 @@
     ensureAccounts();
     $('#composer').hidden = false; $('#box').hidden = false; $('#done').hidden = true;
     $('#modeopts').hidden = false; $('#planner-change').hidden = true;
-    $('#planner-line').textContent = short(state.route) + ' conversation · no repository tools';
+    $('#planner-line').textContent = T('{name} conversation', {name: short(state.route)}) + ' · ' + T('no repository tools');
     sendMode('send');
     if (input.value !== state.draft) input.value = state.draft;
     input.readOnly = state.working;
-    input.placeholder = 'A new idea, a small fix, a big what if…';
+    input.placeholder = T('A new idea, a small fix, a big what if…');
     const files = mainFiles();
-    const attach = $('#attach'); if (attach) {attach.disabled = true; attach.title = 'Attachments are not supported in this native conversation yet.';}
+    const attach = $('#attach'); if (attach) {attach.disabled = true; attach.title = T('Attachments are not supported in this native conversation yet.');}
     const file = $('#file'); if (file) file.disabled = true;
     if (typeof drawFiles === 'function') drawFiles();
-    const why = files.length ? 'Remove the attached files before sending. Native conversation sends text only; your files are kept.'
-      : state.accountsError || (!state.accountsLoaded ? 'Checking your connected accounts…'
-      : !available() ? 'No native conversation account is connected. Check Model providers.' : '');
+    const why = files.length ? T('Remove the attached files before sending. Native conversation sends text only; your files are kept.')
+      : state.accountsError || (!state.accountsLoaded ? T('Checking your connected accounts…')
+      : !available() ? T('No native conversation account is connected. Check Model providers.') : '');
     send.disabled = state.working || !!why || !state.draft.trim();
     send.setAttribute('aria-busy', String(state.working));
-    send.title = state.working ? 'Waiting for ' + short(state.route) + '…' : 'Send (Enter). Shift+Enter for a new line';
-    $('#hint').textContent = state.error || why || (state.working ? 'Waiting for ' + short(state.route) + '…' : 'Only your conversation text is sent. No files or Git operations can run.');
+    send.title = state.working ? T('Waiting for {name}…', {name: short(state.route)}) : T('Send (Enter). Shift+Enter for a new line');
+    $('#hint').textContent = state.error || why || (state.working ? T('Waiting for {name}…', {name: short(state.route)}) : T('Only your conversation text is sent. No files or Git operations can run.'));
     return true;
   }
   function mainInput(value){
@@ -111,7 +111,7 @@
   async function sendMain(){
     if (!isMain()) return false;
     state.draft = $('#input').value;
-    if (mainFiles().length) {state.error = 'Remove the attached files before sending. Native conversation sends text only; your files are kept.';mainComposer();return false;}
+    if (mainFiles().length) {state.error = T('Remove the attached files before sending. Native conversation sends text only; your files are kept.');mainComposer();return false;}
     await submit(true); return true;
   }
   function newConversation(){
@@ -130,7 +130,7 @@
     state.working = true; state.error = ''; repaint();
     let result;
     try {const {key:_,shown:__,failed:___,accepted:____,main:_____,...request} = pending;result = await post('/api/native-macos/chat',request);}
-    catch (_) {if (state.pending === pending) {state.working = false;state.error = 'Could not send. Your draft is kept; retry uses the same request.';repaint();}return;}
+    catch (_) {if (state.pending === pending) {state.working = false;state.error = T('Could not send. Your draft is kept; retry uses the same request.');repaint();}return;}
     if (state.pending !== pending) return;
     if (!result.error) {pending.shown = true;pending.accepted = true;}
     finish(result,pending); repaint();
@@ -140,12 +140,12 @@
   function welcome(){}
 
   async function providers(page, mine, tab){
-    const note = el('p', 'dim', 'Use the subscription accounts already signed in on this Mac. Conversations have no repository, file or command tools; code-changing workflows are still being ported.');
+    const note = el('p', 'dim', T('Use the subscription accounts already signed in on this Mac. Conversations have no repository, file or command tools; code-changing workflows are still being ported.'));
     page.append(note);
-    const waiting = el('p', 'dim', 'Checking your accounts…'); waiting.setAttribute('role', 'status'); page.append(waiting);
+    const waiting = el('p', 'dim', T('Checking your accounts…')); waiting.setAttribute('role', 'status'); page.append(waiting);
     let data;
     try { data = await api('/api/native-macos/accounts'); }
-    catch (_) { data = {error:'Could not check your Mac accounts. Try again.'}; }
+    catch (_) { data = {error:T('Could not check your Mac accounts. Try again.')}; }
     if (!current(page, mine)) return;
     waiting.remove();
     if (data.error) { page.append(el('p', 'problem', data.error)); return; }
@@ -154,22 +154,22 @@
     const list = el('div', 'pcards');
     for (const account of state.accounts) {
       const card = el('section', 'pcard'); card.dataset.part = 'provider-card';
-      card.append(el('h3', null, account.name), el('p', null, account.connected ? 'Connected on this Mac' : 'Not connected'));
+      card.append(el('h3', null, account.name), el('p', null, account.connected ? T('Connected on this Mac') : T('Not connected')));
       card.append(el('p', 'dim', account.reason));
       const actions = el('div', 'row');
-      const check = el('button', 'ghost', 'Check connection'); check.type = 'button';
+      const check = el('button', 'ghost', T('Check connection')); check.type = 'button';
       const status = el('p', 'dim'); status.setAttribute('role', 'status');
       check.onclick = async () => {
-        check.disabled = true; status.textContent = 'Checking your account…';
+        check.disabled = true; status.textContent = T('Checking your account…');
         try {
           const result = await post('/api/native-macos/connect/' + encodeURIComponent(account.id), {});
-          status.textContent = result.error || (result.account?.connected ? 'Account connected. Credentials stay in the provider’s secure store.' : 'Finish signing in to connect this account.');
-        } catch (_) { status.textContent = 'Could not check the connection. Try again.'; }
+          status.textContent = result.error || (result.account?.connected ? T('Account connected. Credentials stay in the provider’s secure store.') : T('Finish signing in to connect this account.'));
+        } catch (_) { status.textContent = T('Could not check the connection. Try again.'); }
         check.disabled = false;
       };
       actions.append(check);
       if (account.chatAvailable) {
-        const start = el('button', 'primary', 'Start conversation'); start.type = 'button';
+        const start = el('button', 'primary', T('Start conversation')); start.type = 'button';
         start.onclick = () => { state.route = account.id; openChat(); }; actions.append(start);
       }
       card.append(actions, status); list.append(card);
@@ -179,33 +179,33 @@
 
   function chat(page, mine){
     const bar = el('div', 'row');
-    const back = el('button', 'ghost', 'Back to connections'); back.type = 'button'; back.onclick = () => open('settings', 'models');
-    const label = el('label', null, 'Account'); const select = el('select'); select.setAttribute('aria-label', 'Conversation account');
+    const back = el('button', 'ghost', T('Back to connections')); back.type = 'button'; back.onclick = () => open('settings', 'models');
+    const label = el('label', null, T('Account')); const select = el('select'); select.setAttribute('aria-label', T('Conversation account'));
     for (const account of state.accounts) {
-      const option = el('option', null, account.name + (account.chatAvailable ? '' : ' · unavailable for chat'));
+      const option = el('option', null, account.name + (account.chatAvailable ? '' : ' · ' + T('unavailable for chat')));
       option.value = account.id; option.disabled = !account.chatAvailable; select.append(option);
     }
     if (!available()) state.route = state.accounts.find(x => x.chatAvailable)?.id || 'claude-code';
     select.value = state.route; select.disabled = state.working;
     select.onchange = () => { state.route = select.value; paint(); };
     label.append(select); bar.append(back, label); page.append(bar);
-    page.append(el('h3', null, 'Conversation'));
-    const transcript = el('div'); transcript.setAttribute('aria-label', 'Conversation messages'); page.append(transcript);
-    const form = el('form', 'composer'); form.setAttribute('aria-label', 'Native conversation');
+    page.append(el('h3', null, T('Conversation')));
+    const transcript = el('div'); transcript.setAttribute('aria-label', T('Conversation messages')); page.append(transcript);
+    const form = el('form', 'composer'); form.setAttribute('aria-label', T('Native conversation'));
     const box = el('div', 'box'), input = el('textarea'); input.id = 'native-chat-input'; input.rows = 3;
-    input.setAttribute('aria-label', 'Message to your connected account'); input.placeholder = 'Write a message…'; input.value = state.draft;
-    const actions = el('div', 'row'), send = el('button', 'primary', 'Send message'); send.type = 'submit'; send.id = 'native-chat-send';
+    input.setAttribute('aria-label', T('Message to your connected account')); input.placeholder = T('Write a message…'); input.value = state.draft;
+    const actions = el('div', 'row'), send = el('button', 'primary', T('Send message')); send.type = 'submit'; send.id = 'native-chat-send';
     const status = el('p', 'dim'); status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite');
     input.oninput = () => { state.draft = input.value; paintControls(); };
     input.onkeydown = event => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {event.preventDefault(); form.requestSubmit();} };
     actions.append(send); box.append(input, actions); form.append(box, status); page.append(form);
-    page.append(el('p', 'dim small', 'Only the messages in this conversation are sent. Your repository and files are not shared. Messages stay in this window until it is reloaded.'));
+    page.append(el('p', 'dim small', T('Only the messages in this conversation are sent. Your repository and files are not shared. Messages stay in this window until it is reloaded.')));
 
     function paintControls(){
       send.disabled = state.working || !available() || !state.draft.trim(); select.disabled = state.working;
       input.readOnly = state.working;
       if (input.value !== state.draft) input.value = state.draft;
-      status.textContent = state.error || (state.working ? 'Waiting for ' + name(state.route) + '…' : 'Tools are disabled. No files or Git operations can run.');
+      status.textContent = state.error || (state.working ? T('Waiting for {name}…', {name: name(state.route)}) : T('Tools are disabled. No files or Git operations can run.'));
     }
     function paint(){
       transcript.replaceChildren();

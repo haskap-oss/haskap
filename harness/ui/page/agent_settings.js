@@ -31,7 +31,7 @@ const AGENT_SETTINGS_CSS = `
 (() => { const s = document.createElement('style'); s.id = 'agent-settings-css'; s.textContent = AGENT_SETTINGS_CSS; document.head.append(s); })();
 
 const AGENT_SETTING_KEYS = ['downloads', 'communication', 'interrupts'];
-const AGENT_SOURCE_WORDS = {profile: 'From the agent profile', workflow: 'Set by this workflow', run: 'Changed for this run', recorded: 'Recorded for this run'};
+const AGENT_SOURCE_WORDS = {profile: T('From the agent profile'), workflow: T('Set by this workflow'), run: T('Changed for this run'), recorded: T('Recorded for this run')};
 let agentSettingTipId = 0, agentSettingOpenTip = null;
 
 function agentSettingDefinition(key, subject, options){
@@ -103,17 +103,17 @@ function agentSettingChip(entry, options = {}){
   const def = entry.definition, name = def.label;
   const chip = el('span', 'as-chip'); chip.tabIndex = 0; chip.dataset.part = 'agent-setting';
   chip.dataset.setting = entry.key; chip.dataset.value = entry.value; chip.dataset.source = entry.source;
-  chip.setAttribute('aria-label', name + ' · ' + entry.label + '. ' + (AGENT_SOURCE_WORDS[entry.source] || entry.source) + '. Show details.');
+  chip.setAttribute('aria-label', T('{name} · {value}. {source}. Show details.', {name, value: entry.label, source: AGENT_SOURCE_WORDS[entry.source] || entry.source}));
   chip.append(el('span', 'as-k', name), el('span', null, '·'), el('span', 'as-v', entry.label));
-  if (entry.source === 'run') chip.append(el('span', 'as-run', 'run'));
+  if (entry.source === 'run') chip.append(el('span', 'as-run', T('run')));
   const tip = el('div', 'as-tooltip'); tip.id = 'agent-setting-tip-' + (++agentSettingTipId); tip.setAttribute('role', 'tooltip'); tip.hidden = true;
   tip.append(el('h5', null, name + ': ' + entry.label), el('p', null, entry.meaning));
-  const scale = el('div', 'as-scale'); scale.setAttribute('aria-label', name + ' scale');
+  const scale = el('div', 'as-scale'); scale.setAttribute('aria-label', T('{name} scale', {name}));
   for (const v of entry.values) { const one = el('span', null, v.label || v.value); if (v.value === entry.value) one.setAttribute('aria-current', 'true'); scale.append(one); }
   const source = el('p', 'as-meta', AGENT_SOURCE_WORDS[entry.source] || entry.source);
-  if (entry.recorded) source.append(' · recorded with this run');
+  if (entry.recorded) source.append(' · ' + T('recorded with this run'));
   tip.append(scale, source);
-  if (entry.reason) tip.append(el('p', 'as-reason', (entry.source === 'workflow' ? 'Workflow reason: ' : 'Reason: ') + entry.reason));
+  if (entry.reason) tip.append(el('p', 'as-reason', entry.source === 'workflow' ? T('Workflow reason: {reason}', {reason: entry.reason}) : T('Reason: {reason}', {reason: entry.reason})));
   chip.setAttribute('aria-describedby', tip.id);
   let hideTimer = 0, observer = null;
   const place = () => {
@@ -196,7 +196,7 @@ function agentIndependenceWarning(member, entries){
   const flagged = member && nonBlind && (member.independent_review === false || member.review_independent === false ||
     member.review === true || member.judging === true || member.review_or_judging === true || member.independent_review_required === true);
   if (!direct && !flagged) return null;
-  const badge = el('span', 'as-warning', typeof direct === 'string' && direct ? direct : 'Not Blind · review is no longer independent');
+  const badge = el('span', 'as-warning', typeof direct === 'string' && direct ? direct : T('Not Blind · review is no longer independent'));
   badge.dataset.part = 'non-blind-warning'; return badge;
 }
 function workflowAgentSettings(member, profile, options = {}){

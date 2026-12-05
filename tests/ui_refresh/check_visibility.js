@@ -1,5 +1,6 @@
 // Exercise actual production polling against visible/hidden window transitions.
 'use strict';
+require('./page_t');  // (the page's T in every vm context: page_t.js)
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=process.argv[2]||path.resolve(__dirname,'../..'),html=fs.readFileSync(path.join(root,'harness/ui/index.html'),'utf8');
 function actual(name){let start=html.indexOf('function '+name+'(');if(html.slice(start-6,start)==='async ')start-=6;return html.slice(start,html.indexOf('\n}',start)+2);}

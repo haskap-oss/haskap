@@ -91,12 +91,13 @@ PAGE_PARTS = HERE / "page"
 # (`demo`, escaped) is its banner, in the page before the first paint: nothing moves
 # when the page's own script runs.
 # Errors: OSError through read_bytes when a page file cannot be read.
-def page_bytes(demo: str = "") -> bytes:
+def page_bytes(demo: str = "", lang: str = "") -> bytes:
     import html as _html
 
-    from harness.ui import asset_version
+    from harness.ui import asset_version, words
 
-    html = INDEX.read_bytes()
+    # (In the language in force, when the page is translated into it: harness.ui.words.)
+    html = words.localise(INDEX.read_bytes(), lang)
     if demo:
         at = html.find(b'<div class="app">')
         banner = ('<body class="demo"><div class="demo-banner">' + _html.escape(demo)
@@ -3810,8 +3811,15 @@ class Handler(BaseHTTPRequestHandler):
         # drawn from them, in the product's font, with its logo. Everything
         # the page shows after that comes through a route below the lock.
         if path in ("/", "/index.html"):
-            return self._send(200, page_bytes(self.state.demo), "text/html; charset=utf-8",
-                              policy=PAGE_POLICY)
+            from harness.runtime import language
+
+            # (The page in the language in force: Settings, Language, or under Automatic the
+            # browser's, which the page's own request names in Accept-Language.)
+            if not self.headers.get(language.HEADER):
+                first = str(self.headers.get("Accept-Language") or "").split(",")[0]
+                language.note_browser(first.split(";")[0].strip())
+            return self._send(200, page_bytes(self.state.demo, language.current()),
+                              "text/html; charset=utf-8", policy=PAGE_POLICY)
 
         if path == "/favicon.ico" or path.startswith("/assets/"):
             name = "favicon.ico" if path == "/favicon.ico" else path[len("/assets/"):]

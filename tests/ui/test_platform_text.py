@@ -207,7 +207,9 @@ def test_linux_and_container_pages_keep_their_text():
     assert "through the HTTPS gateway or through an SSH tunnel" in html
     # "How access works" (a pop-up since the Settings rebuild, cf143f62) names the terminal's
     # session commands, each as code.
-    assert "'.venv/bin/harness access sessions list'), ' and ', el('code', null, 'revoke'), ' do the same from a terminal.'" in html
+    # (One sentence for translation, harness.ui.words: each command goes where it names it.)
+    assert "T('In the Haskap folder on {host}, {list} and {revoke} do the same from a terminal.'" in html
+    assert "cmds = {list: '.venv/bin/harness access sessions list', revoke: 'revoke'}" in html
     assert "On the computer that runs Haskap, run ./setup.sh in the Haskap folder" in html
     for source in ("harness/compute/resources.py", "harness/compute/routing.py"):
         assert "This PC" in (ROOT / source).read_text()
@@ -225,7 +227,7 @@ def test_mac_access_and_setup_fallback_text_is_branched_on_the_mac():
     assert intro.index("if (!nativeMac())") < intro.index("access sessions list")
     fallback = html[html.index("Quit Haskap and open it again"):][:300]
     assert "new setup link" in fallback
-    assert html.index("nativeMac()\n    ? 'Quit Haskap") < html.index("On the computer that runs Haskap, run ./setup.sh in the Haskap folder")
+    assert html.index("nativeMac()\n    ? T('Quit Haskap") < html.index("On the computer that runs Haskap, run ./setup.sh in the Haskap folder")
 
 
 def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monkeypatch):

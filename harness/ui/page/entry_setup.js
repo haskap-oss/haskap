@@ -175,11 +175,11 @@ function esSize(n){
 function esAgo(ts){
   if (!ts) return '';
   const s = Date.now() / 1000 - Number(ts);
-  if (s < 60) return 'just now';
-  if (s < 3600) return Math.round(s / 60) + ' min ago';
-  if (s < 86400) return Math.round(s / 3600) + ' h ago';
-  if (s < 2 * 86400) return 'yesterday';
-  if (s < 30 * 86400) return Math.round(s / 86400) + ' days ago';
+  if (s < 60) return T('just now');
+  if (s < 3600) return T('{n} min ago', {n: Math.round(s / 60)});
+  if (s < 86400) return T('{n} h ago', {n: Math.round(s / 3600)});
+  if (s < 2 * 86400) return T('yesterday');
+  if (s < 30 * 86400) return T('{n} days ago', {n: Math.round(s / 86400)});
   return new Date(ts * 1000).toLocaleDateString(viewerLocale(), {day: 'numeric', month: 'short', year: 'numeric'});
 }
 // Returns: a dollar amount ("$1.20").
@@ -193,12 +193,12 @@ function entrySizeLine(e){
   const s = e.size || {};
   if (!s.words && !s.gpu_words) return null;
   const p = el('p', 'es-sub'); p.dataset.part = 'entry-setup-size';
-  const own = el('span', null, 'Its size: ' + (s.words || 'not measured yet')); own.dataset.part = 'entry-setup-own-size';
+  const own = el('span', null, T('Its size: {size}', {size: s.words || T('not measured yet')})); own.dataset.part = 'entry-setup-own-size';
   p.append(own);
   if (s.gpu_words) {
-    const g = el('span', null, ' · its NVIDIA GPU layer: ' + s.gpu_words + (s.gpu_here
-      ? ' more, installed here for this computer’s NVIDIA GPU'
-      : ', not installed here: it is only for a computer with an NVIDIA GPU'));
+    const g = el('span', null, ' · ' + (s.gpu_here
+      ? T('its NVIDIA GPU layer: {size} more, installed here for this computer’s NVIDIA GPU', {size: s.gpu_words})
+      : T('its NVIDIA GPU layer: {size}, not installed here: it is only for a computer with an NVIDIA GPU', {size: s.gpu_words})));
     g.dataset.part = 'entry-setup-gpu-size'; g.dataset.here = s.gpu_here ? 'yes' : 'no';
     p.append(g);
   }
@@ -220,7 +220,7 @@ function esItem(part, name, does, takes, action){
 
 // Returns: a status tag for account a (Connected, Not connected, or nobody allowed yet).
 function entryAccountTag(a){
-  const t = setTag(a.connected ? 'Connected' : a.needs_who ? 'Nobody may message it yet' : 'Not connected',
+  const t = setTag(a.connected ? T('Connected') : a.needs_who ? T('Nobody may message it yet') : T('Not connected'),
     a.connected ? 'ok' : a.needs_who ? 'warn' : '');
   t.dataset.part = 'entry-account-state'; return t;
 }
@@ -228,16 +228,16 @@ function entryAccountTag(a){
 // Opens account a's Connect pop-up: what it is for, the steps, a field per value and Save; when
 // connected, its masked values and Disconnect too. done(account) is told each change.
 function entryAccountPop(a, done){
-  const s = setPop((a.connected ? '' : 'Connect ') + a.name, {part: 'entry-account-pop'});
+  const s = setPop(a.connected ? a.name : T('Connect {name}', {name: a.name}), {part: 'entry-account-pop'});
   s.wrap.dataset.account = a.id;
   s.body.append(el('p', null, a.what));
-  if (a.billed) s.body.append(el('p', 'dim', 'Billed to your own ' + a.name + ' account, outside your spending limit.'));
+  if (a.billed) s.body.append(el('p', 'dim', T('Billed to your own {name} account, outside your spending limit.', {name: a.name})));
   if ((a.steps || []).length) s.body.append(setSteps(a.steps));
-  if (a.url) { const p = el('p'), l = el('a', null, 'Where to get it'); l.href = a.url; l.target = '_blank'; l.rel = 'noopener noreferrer'; p.append(l); s.body.append(p); }
+  if (a.url) { const p = el('p'), l = el('a', null, T('Where to get it')); l.href = a.url; l.target = '_blank'; l.rel = 'noopener noreferrer'; p.append(l); s.body.append(p); }
   const form = el('form', 'entry-account-form'); form.dataset.part = 'entry-account-form';
   const inputs = {};
   for (const f of a.fields || []) {
-    const lab = el('label', 'set-field'); const span = el('span', null, f.label + (f.required ? '' : ' (optional)'));
+    const lab = el('label', 'set-field'); const span = el('span', null, f.required ? f.label : T('{label} (optional)', {label: f.label}));
     // A file's content (a service account's JSON) is pasted whole into a box of its own.
     const inp = f.file ? el('textarea') : el('input');
     if (!f.file) inp.type = f.secret ? 'password' : 'text';
@@ -245,11 +245,11 @@ function entryAccountPop(a, done){
     inp.name = f.env; inp.dataset.part = 'entry-account-field'; if (f.allows) inp.dataset.allows = '1';
     // Who may talk to it is a plain setting: shown as saved, to change in place.
     if (f.allows && f.set) inp.value = f.masked;
-    else inp.placeholder = f.set ? (f.secret ? 'Saved (' + f.masked + '). Paste to replace' : f.masked) : '';
+    else inp.placeholder = f.set ? (f.secret ? T('Saved ({masked}). Paste to replace', {masked: f.masked}) : f.masked) : '';
     inputs[f.env] = inp; lab.append(span, inp); form.append(lab);
   }
   const msg = setStatus('entry-account-msg-' + a.id);
-  const save = el('button', 'primary', 'Save'); save.type = 'submit'; save.dataset.part = 'entry-account-save';
+  const save = el('button', 'primary', T('Save')); save.type = 'submit'; save.dataset.part = 'entry-account-save';
   const row = el('div', 'row pactions'); row.append(save);
   // An account that signs in with OAuth: its other fields (the person's own OAuth client, where
   // the service registers none) are saved first, then the service's own sign-in page opens in
@@ -259,7 +259,7 @@ function entryAccountPop(a, done){
   // closes or after 15 minutes.
   if (a.oauth) {
     if (!(a.fields || []).length) save.hidden = true;
-    const sign = el('button', 'primary', (a.connected ? 'Sign in again' : 'Sign in') + ' with ' + a.name);
+    const sign = el('button', 'primary', a.connected ? T('Sign in again with {name}', {name: a.name}) : T('Sign in with {name}', {name: a.name}));
     sign.type = 'button'; sign.dataset.part = 'entry-account-oauth'; row.prepend(sign);
     const mineOf = async () => ((await api('/api/entry-accounts')).accounts || []).find(x => x.id === a.id);
     const marks = x => JSON.stringify(x ? [!!x.connected, x.signed_in_at || 0] : null);
@@ -275,9 +275,9 @@ function entryAccountPop(a, done){
         }
         const before = marks(await mineOf().catch(() => a));
         const out = await post('/api/entry-accounts/' + a.id + '/oauth', {});
-        if (out.error || !out.url) { msg.textContent = out.error || 'Could not start the sign-in.'; return; }
+        if (out.error || !out.url) { msg.textContent = out.error || T('Could not start the sign-in.'); return; }
         (window.nativeOpen || window.open)(out.url, '_blank', 'noopener');
-        msg.textContent = 'Finish signing in in the new tab.';
+        msg.textContent = T('Finish signing in in the new tab.');
         const started = Date.now();
         const watch = setInterval(async () => {
           if (Date.now() - started > 900000 || !s.wrap.isConnected) { clearInterval(watch); if (s.wrap._watch === watch) s.wrap._watch = null; return; }
@@ -285,39 +285,39 @@ function entryAccountPop(a, done){
             const mine = await mineOf();
             if (mine && mine.connected && marks(mine) !== before) {
               clearInterval(watch); s.wrap._watch = null;
-              msg.textContent = 'Signed in.'; if (done) done(mine); setTimeout(s.close, 600);
+              msg.textContent = T('Signed in.'); if (done) done(mine); setTimeout(s.close, 600);
             }
           } catch (_) { /* tries again */ }
         }, 2000);
         s.wrap._watch = watch;
-      } catch (err) { msg.textContent = 'Could not start the sign-in. ' + err; }
+      } catch (err) { msg.textContent = T('Could not start the sign-in. {error}', {error: err}); }
       finally { sign.disabled = false; }
     };
   }
   let disc = null;
-  if (a.connected || a.needs_who) { disc = el('button', 'danger', 'Disconnect'); disc.type = 'button'; disc.dataset.part = 'entry-account-disconnect'; row.append(disc); }
+  if (a.connected || a.needs_who) { disc = el('button', 'danger', T('Disconnect')); disc.type = 'button'; disc.dataset.part = 'entry-account-disconnect'; row.append(disc); }
   form.append(row, msg); s.body.append(form);
   form.onsubmit = async ev => {
     ev.preventDefault();
     const values = {};
     for (const [k, inp] of Object.entries(inputs)) if (inp.value.trim()) values[k] = inp.value.trim();
-    if (!Object.keys(values).length) { msg.textContent = 'Paste a value to save.'; return; }
+    if (!Object.keys(values).length) { msg.textContent = T('Paste a value to save.'); return; }
     save.disabled = true;
     try {
       const out = await post('/api/entry-accounts/' + a.id, {values});
       for (const inp of Object.values(inputs)) if (!inp.dataset.allows) inp.value = '';
       if (out.error) { msg.textContent = out.error; return; }
       if (done) done(out.account);
-      msg.textContent = out.account.connected ? 'Connected.' : out.account.needs_who
-        ? 'Saved. Now say who may message it.' : 'Saved. Fill in the rest to connect it.';
+      msg.textContent = out.account.connected ? T('Connected.') : out.account.needs_who
+        ? T('Saved. Now say who may message it.') : T('Saved. Fill in the rest to connect it.');
       if (out.account.connected) setTimeout(s.close, 600);
-    } catch (err) { msg.textContent = 'Could not save. ' + err; }
+    } catch (err) { msg.textContent = T('Could not save. {error}', {error: err}); }
     finally { save.disabled = false; }
   };
   if (disc) disc.onclick = async () => {
     disc.disabled = true;
     try { const out = await post('/api/entry-accounts/' + a.id + '/disconnect', {}); if (done) done(out.account); s.close(); }
-    catch (err) { msg.textContent = 'Could not disconnect. ' + err; disc.disabled = false; }
+    catch (err) { msg.textContent = T('Could not disconnect. {error}', {error: err}); disc.disabled = false; }
   };
   setTimeout(() => { const f = form.querySelector('input'); if (f) f.focus(); }, 0);
 }
@@ -329,23 +329,23 @@ function entryAccountRow(a, redraw){
   const top = el('div', 'es-row');
   r.dataset.required = a.required ? '1' : '0';
   const g = el('div', 'es-grow'); g.append(el('b', null, a.name), el('div', 'dim', a.why || a.what));
-  const b = esButton(a.connected || a.needs_who ? 'Change' : 'Connect', 'small', 'entry-account-connect');
-  b.setAttribute('aria-label', (a.connected || a.needs_who ? 'Change ' : 'Connect ') + a.name);
+  const b = esButton(a.connected || a.needs_who ? T('Change') : T('Connect'), 'small', 'entry-account-connect');
+  b.setAttribute('aria-label', a.connected || a.needs_who ? T('Change {name}', {name: a.name}) : T('Connect {name}', {name: a.name}));
   b.onclick = () => entryAccountPop(a, () => redraw());
   top.append(g, entryAccountTag(a), b); r.append(top);
-  if (a.billed) { const p = el('p', 'es-sub', 'Billed to your own ' + a.name + ' account, outside your spending limit.'); p.dataset.part = 'entry-account-billed'; r.append(p); }
+  if (a.billed) { const p = el('p', 'es-sub', T('Billed to your own {name} account, outside your spending limit.', {name: a.name})); p.dataset.part = 'entry-account-billed'; r.append(p); }
   const allows = (a.fields || []).some(f => f.allows);
   if (allows && (a.connected || a.needs_who)) {
     const w = el('div', 'es-who'); w.dataset.part = 'entry-account-who';
-    w.append(el('span', null, 'Who may talk to it: ' + ((a.who || []).length ? a.who.join(', ') : 'nobody yet')));
-    const c = setLink('Change'); c.dataset.part = 'entry-account-who-change'; c.setAttribute('aria-label', 'Change who may talk to ' + a.name);
+    w.append(el('span', null, T('Who may talk to it: {who}', {who: (a.who || []).length ? a.who.join(', ') : T('nobody yet')})));
+    const c = setLink(T('Change')); c.dataset.part = 'entry-account-who-change'; c.setAttribute('aria-label', T('Change who may talk to {name}', {name: a.name}));
     c.onclick = () => entryAccountPop(a, () => redraw()); w.append(c); r.append(w);
   }
   return r;
 }
 
 // What a billed account's row says (harness.entries.accounts.BILLED_WORDS).
-const ENTRY_BILLED = 'Billed to your account, outside your spending limit.';
+const ENTRY_BILLED = T('Billed to your account, outside your spending limit.');
 
 // ---- A skill pack's own account with its vendor: Sign in, run in a sandbox of its own ----
 // (GET/POST /api/entry-signin/<id>..., harness.entries.vendor_signin_session.) A "window" sign-in
@@ -377,16 +377,17 @@ function entrySigninBox(id, a, done, opts){
       const what = !a.signed_in && !a.required && a.adds ? el('div', 'dim', a.adds) : el('div', 'dim', a.why || a.what || '');
       if (!a.signed_in && !a.required && a.adds) what.dataset.part = 'entry-signin-optional';
       if (what.textContent) g.append(what);
-      const tag = setTag(a.signed_in ? 'Signed in' : a.required ? 'Not signed in' : 'Optional', a.signed_in ? 'ok' : '');
+      const tag = setTag(a.signed_in ? T('Signed in') : a.required ? T('Not signed in') : T('Optional'), a.signed_in ? 'ok' : '');
       tag.dataset.part = 'entry-signin-state'; top.append(g, tag);
       const act = !a.can_sign_in ? '' : a.signed_in ? (a.how === 'window' ? 'Open' : a.can_sign_out ? 'Sign out' : '') : 'Sign in';
       if (act) {
         const out = a.signed_in && a.how !== 'window';
-        const b = esButton(act, 'small', out ? 'entry-signout' : 'entry-signin-button');
-        b.setAttribute('aria-label', act + (act === 'Sign out' ? ' of ' : ' to ') + a.vendor);
+        const b = esButton({Open: T('Open'), 'Sign out': T('Sign out'), 'Sign in': T('Sign in')}[act], 'small', out ? 'entry-signout' : 'entry-signin-button');
+        b.setAttribute('aria-label', act === 'Sign out' ? T('Sign out of {vendor}', {vendor: a.vendor})
+          : act === 'Open' ? T('Open to {vendor}', {vendor: a.vendor}) : T('Sign in to {vendor}', {vendor: a.vendor}));
         b.onclick = async () => { b.disabled = true;
           const r = await post(url + (out ? '/signout' : ''), {}).catch(e => reachError(e));
-          if (!r || r.error) { idle((r && r.error) || 'It could not start.', true); return; }
+          if (!r || r.error) { idle((r && r.error) || T('It could not start.'), true); return; }
           show(r); };
         top.append(b);
       }
@@ -395,21 +396,21 @@ function entrySigninBox(id, a, done, opts){
       return;
     }
     const head = el('div', 'es-row');
-    const tag = setTag(a.signed_in ? 'Signed in' : a.required ? 'Not signed in' : 'Optional', a.signed_in ? 'ok' : '');
+    const tag = setTag(a.signed_in ? T('Signed in') : a.required ? T('Not signed in') : T('Optional'), a.signed_in ? 'ok' : '');
     tag.dataset.part = 'entry-signin-state'; head.append(tag);
     if (!a.signed_in && !a.required && a.adds) { const o = el('span', 'dim', a.adds); o.dataset.part = 'entry-signin-optional'; head.append(o); }
     box.append(head);
     if (said) { const p = el('p', problem ? 'problem' : 'dim', said); p.dataset.part = 'entry-signin-said'; p.setAttribute('role', problem ? 'alert' : 'status'); box.append(p); }
-    if (!a.can_sign_in) { box.append(el('p', 'dim', 'Install it first; then you can sign in here.')); return; }
+    if (!a.can_sign_in) { box.append(el('p', 'dim', T('Install it first; then you can sign in here.'))); return; }
     if (!a.signed_in && (a.steps || []).length) { const s = setSteps(a.steps); s.dataset.part = 'entry-signin-steps'; box.append(s); }
     const row = el('div', 'es-row');
-    const act = a.signed_in ? (a.how === 'window' ? 'Open ' + a.vendor : a.can_sign_out ? 'Sign out' : '') : 'Sign in to ' + a.vendor;
+    const act = a.signed_in ? (a.how === 'window' ? T('Open {vendor}', {vendor: a.vendor}) : a.can_sign_out ? T('Sign out') : '') : T('Sign in to {vendor}', {vendor: a.vendor});
     if (act) {
       const b = el('button', a.signed_in ? 'ghost small' : 'primary small', act); b.type = 'button'; b.dataset.part = a.signed_in && a.how !== 'window' ? 'entry-signout' : 'entry-signin-button';
       b.onclick = async () => {
         b.disabled = true;
         const out = await post(url + (a.signed_in && a.how !== 'window' ? '/signout' : ''), {}).catch(e => reachError(e));
-        if (!out || out.error) { idle((out && out.error) || 'It could not start.', true); return; }
+        if (!out || out.error) { idle((out && out.error) || T('It could not start.'), true); return; }
         show(out);
       };
       row.append(b);
@@ -435,24 +436,24 @@ function entrySigninBox(id, a, done, opts){
     const said = el('p', null, v.said); said.dataset.part = 'entry-signin-said'; said.setAttribute('role', 'status'); box.append(said);
     if (v.how === 'terminal') {
       const log = el('pre', 'es-signin-log'); log.dataset.part = 'entry-signin-log'; log.tabIndex = 0;
-      log.setAttribute('aria-label', a.vendor + '’s sign-in'); log.textContent = (v.lines || []).slice(-40).join('\n') + (v.prompt ? '\n' + v.prompt : '');
+      log.setAttribute('aria-label', T('{vendor}’s sign-in', {vendor: a.vendor})); log.textContent = (v.lines || []).slice(-40).join('\n') + (v.prompt ? '\n' + v.prompt : '');
       box.append(log); setTimeout(() => { log.scrollTop = log.scrollHeight; }, 0);
-      for (const l of v.links || []) { const p = el('p'), aa = el('a', null, 'Open ' + a.vendor + '’s sign-in page'); aa.href = l; aa.target = '_blank'; aa.rel = 'noopener noreferrer'; aa.dataset.part = 'entry-signin-link'; p.append(aa); box.append(p); }
+      for (const l of v.links || []) { const p = el('p'), aa = el('a', null, T('Open {vendor}’s sign-in page', {vendor: a.vendor})); aa.href = l; aa.target = '_blank'; aa.rel = 'noopener noreferrer'; aa.dataset.part = 'entry-signin-link'; p.append(aa); box.append(p); }
       if (v.can_answer) {
         const form = el('form', 'es-row'); form.dataset.part = 'entry-signin-form';
-        const lab = el('label', 'set-field es-grow'); lab.append(el('span', null, v.secret ? 'Password (sent to ' + a.vendor + ', never kept)' : 'Your answer'));
+        const lab = el('label', 'set-field es-grow'); lab.append(el('span', null, v.secret ? T('Password (sent to {vendor}, never kept)', {vendor: a.vendor}) : T('Your answer')));
         const inp = el('input'); inp.type = v.secret ? 'password' : 'text'; inp.autocomplete = 'off'; inp.dataset.part = 'entry-signin-answer';
         inp.value = typed; lab.append(inp);
-        const send = el('button', 'primary small', 'Send'); send.type = 'submit'; send.dataset.part = 'entry-signin-send';
+        const send = el('button', 'primary small', T('Send')); send.type = 'submit'; send.dataset.part = 'entry-signin-send';
         form.append(lab, send);
         form.onsubmit = async ev => { ev.preventDefault(); send.disabled = true;
           const out = await post(url + '/answer', {text: inp.value}).catch(e => reachError(e)); inp.value = '';
-          if (out && !out.error) show(out); else { send.disabled = false; said.textContent = (out && out.error) || 'It could not be sent.'; } };
+          if (out && !out.error) show(out); else { send.disabled = false; said.textContent = (out && out.error) || T('It could not be sent.'); } };
         box.append(form);
         if (focused) setTimeout(() => inp.focus(), 0);
       }
     }
-    const stop = el('button', 'ghost small', 'Stop'); stop.type = 'button'; stop.dataset.part = 'entry-signin-stop';
+    const stop = el('button', 'ghost small', T('Stop')); stop.type = 'button'; stop.dataset.part = 'entry-signin-stop';
     stop.onclick = async () => { stop.disabled = true; const out = await post(url + '/cancel', {}).catch(e => reachError(e)); if (out && !out.error) show(out); };
     const r = el('div', 'es-row'); r.append(stop); box.append(r);
     poll();
@@ -468,8 +469,8 @@ function entryDocPop(title, load){
   const s = setPop(title, {wide: true, part: 'entry-home-file-pop'});
   const doc = el('div', 'mem-doc'); doc.dataset.part = 'entry-home-doc'; s.body.append(doc);
   Promise.resolve(load()).then(text => doc.append(md(text || '')))
-    .catch(e => doc.append(el('p', 'problem', 'Could not read it. ' + (e && e.message || e))));
-  const close = el('button', 'primary', 'Close'); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
+    .catch(e => doc.append(el('p', 'problem', T('Could not read it. {error}', {error: e && e.message || e}))));
+  const close = el('button', 'primary', T('Close')); close.type = 'button'; close.onclick = s.close; s.foot.append(close);
 }
 
 // Opens what entry id keeps as `item` (named `name`), rendered as Markdown.
@@ -486,13 +487,13 @@ function entryKeptBlock(k, opts){
   const box = el('div', 'kp'); box.dataset.part = 'memory-entry'; box.dataset.entry = k.id;
   const head = el('div', 'kp-head');
   const sum = el('div', 'kp-sum');
-  const facts = [k.summary || 'Nothing yet', esSize(k.size), k.changed ? 'changed ' + esAgo(k.changed) : ''].filter(Boolean);
+  const facts = [k.summary || T('Nothing yet'), esSize(k.size), k.changed ? T('changed {when}', {when: esAgo(k.changed)}) : ''].filter(Boolean);
   sum.append(el('b', null, k.name), document.createTextNode(' · ' + facts.join(' · ')));
   sum.dataset.part = 'memory-entry-summary';
-  const show = esButton('Show', 'small', 'memory-entry-show'); show.setAttribute('aria-expanded', 'false');
-  show.setAttribute('aria-label', 'Show what ' + k.name + ' keeps');
-  const forget = esButton('Forget', 'ghost small', 'memory-entry-forget');
-  forget.setAttribute('aria-label', 'Forget everything ' + k.name + ' keeps');
+  const show = esButton(T('Show'), 'small', 'memory-entry-show'); show.setAttribute('aria-expanded', 'false');
+  show.setAttribute('aria-label', T('Show what {name} keeps', {name: k.name}));
+  const forget = esButton(T('Forget'), 'ghost small', 'memory-entry-forget');
+  forget.setAttribute('aria-label', T('Forget everything {name} keeps', {name: k.name}));
   const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'memory-entry-msg';
   head.append(sum, show);
   if ((k.groups || []).length) head.append(forget); else forget.remove();
@@ -502,16 +503,16 @@ function entryKeptBlock(k, opts){
   let drawn = false;
   show.onclick = () => {
     const open = body.hidden; body.hidden = !open;
-    show.textContent = open ? 'Hide' : 'Show'; show.setAttribute('aria-expanded', String(open));
+    show.textContent = open ? T('Hide') : T('Show'); show.setAttribute('aria-expanded', String(open));
     if (open && !drawn) { drawn = true; entryKeptList(body, k, o, msg); }
   };
   forget.onclick = async () => {
-    if (forget.dataset.armed !== '1') { forget.dataset.armed = '1'; forget.textContent = 'Forget all of it?';
-      msg.textContent = 'Everything ' + k.name + ' keeps (its memory, skills, sessions, jobs and packages) is deleted. This cannot be undone.'; return; }
+    if (forget.dataset.armed !== '1') { forget.dataset.armed = '1'; forget.textContent = T('Forget all of it?');
+      msg.textContent = T('Everything {name} keeps (its memory, skills, sessions, jobs and packages) is deleted. This cannot be undone.', {name: k.name}); return; }
     forget.disabled = true;
     const out = await post('/api/entries/' + encodeURIComponent(k.id) + '/home/delete', {confirm: true}).catch(x => ({error: String(x)}));
     if (out && out.error) { msg.textContent = out.error; forget.disabled = false; return; }
-    announce('Forgot everything ' + k.name + ' kept.'); if (o.changed) o.changed();
+    announce(T('Forgot everything {name} kept.', {name: k.name})); if (o.changed) o.changed();
   };
   return box;
 }
@@ -519,11 +520,11 @@ function entryKeptBlock(k, opts){
 // Draws k's things by kind into body (entryKeptBlock's Show).
 function entryKeptList(body, k, o, msg){
   const total = (k.groups || []).reduce((n, g) => n + g.items.length, 0);
-  if (!total) { body.append(el('p', 'kp-empty', 'Nothing yet: what it keeps appears here after its runs.')); return; }
+  if (!total) { body.append(el('p', 'kp-empty', T('Nothing yet: what it keeps appears here after its runs.'))); return; }
   let q = null;
   if (total > KEPT_FIRST) {
     q = el('input', 'kp-search'); q.type = 'search'; q.dataset.part = 'memory-entry-search';
-    q.placeholder = 'Search ' + total + ' things ' + k.name + ' keeps'; q.setAttribute('aria-label', q.placeholder);
+    q.placeholder = T('Search {n} things {name} keeps', {n: total, name: k.name}); q.setAttribute('aria-label', q.placeholder);
     body.append(q);
   }
   const kinds = [];
@@ -539,16 +540,16 @@ function entryKeptList(body, k, o, msg){
       li.append(n);
       li._text = (it.name + ' ' + (it.detail || '')).toLowerCase();
       if (it.id) {
-        const op = esButton('Open', 'ghost small', 'memory-entry-open'); op.setAttribute('aria-label', 'Open ' + it.name);
+        const op = esButton(T('Open'), 'ghost small', 'memory-entry-open'); op.setAttribute('aria-label', T('Open {name}', {name: it.name}));
         op.setAttribute('aria-haspopup', 'dialog'); op.onclick = () => entryKeptOpen(k.id, it.id, it.name);
-        const fg = esButton('Forget', 'ghost small', 'memory-entry-item-forget'); fg.setAttribute('aria-label', 'Forget ' + it.name);
+        const fg = esButton(T('Forget'), 'ghost small', 'memory-entry-item-forget'); fg.setAttribute('aria-label', T('Forget {name}', {name: it.name}));
         fg.onclick = async () => {
-          if (fg.dataset.armed !== '1') { fg.dataset.armed = '1'; fg.textContent = 'Forget it?'; fg.setAttribute('aria-label', 'Yes, forget ' + it.name); return; }
+          if (fg.dataset.armed !== '1') { fg.dataset.armed = '1'; fg.textContent = T('Forget it?'); fg.setAttribute('aria-label', T('Yes, forget {name}', {name: it.name})); return; }
           fg.disabled = true;
           const out = await post('/api/entries/' + encodeURIComponent(k.id) + '/kept/forget', {item: it.id}).catch(x => ({error: String(x)}));
-          if (!out || out.error) { msg.textContent = (out && out.error) || 'It could not be forgotten.'; fg.disabled = false; return; }
+          if (!out || out.error) { msg.textContent = (out && out.error) || T('It could not be forgotten.'); fg.disabled = false; return; }
           li.remove(); g.count -= 1; h.textContent = g.name + ' · ' + g.count;
-          msg.textContent = 'Forgot ' + it.name + '.'; announce('Forgot ' + it.name + '.');
+          msg.textContent = T('Forgot {name}.', {name: it.name}); announce(T('Forgot {name}.', {name: it.name}));
           if (o.changed) o.changed();
         };
         li.append(op, fg);
@@ -556,7 +557,7 @@ function entryKeptList(body, k, o, msg){
       ul.append(li); return li;
     });
     sec.append(ul);
-    const more = esButton('Show all ' + g.items.length, 'link small kp-more', 'memory-entry-more');
+    const more = esButton(T('Show all {n}', {n: g.items.length}), 'link small kp-more', 'memory-entry-more');
     let all = false;
     more.onclick = () => { all = !all; paint(); };
     sec.append(more);
@@ -567,7 +568,7 @@ function entryKeptList(body, k, o, msg){
       rows.forEach((li, i) => { const hit = !word || li._text.includes(word);
         li.hidden = !hit || (!word && !all && i >= KEPT_FIRST); if (!li.hidden) shown++; });
       more.hidden = !!word || rows.length <= KEPT_FIRST;
-      more.textContent = all ? 'Show fewer' : 'Show all ' + rows.length;
+      more.textContent = all ? T('Show fewer') : T('Show all {n}', {n: rows.length});
       sec.hidden = !!word && !shown;
     };
     kinds.push(paint); paint();
@@ -584,8 +585,8 @@ function entryLimitRow(label, max, spent, save, part){
   const lab = el('label', null, label + ' $'); lab.htmlFor = id;
   const inp = el('input'); inp.type = 'number'; inp.min = '0.5'; inp.step = '0.5'; inp.id = id; inp.value = Number(max).toFixed(2);
   inp.dataset.part = part + '-usd';
-  const ok = esButton('Save', 'small', part + '-save');
-  const said = el('span', 'es-sub', esUsd(spent) + ' spent so far'); said.dataset.part = part + '-spent';
+  const ok = esButton(T('Save'), 'small', part + '-save');
+  const said = el('span', 'es-sub', T('{amount} spent so far', {amount: esUsd(spent)})); said.dataset.part = part + '-spent';
   const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
   ok.onclick = async () => { ok.disabled = true; msg.textContent = '';
     const out = await save(Number(inp.value)).catch(x => ({error: String(x)}));
@@ -616,29 +617,29 @@ function entryServiceBlock(e, sv, accounts, redraw){
   };
   const needs = sv.state === 'needs_bot' || sv.state === 'needs_who';
   // (Needing a bot: its line says to connect one below, where each has its Connect line.)
-  if (sv.state === 'needs_who') for (const a of sv.accounts.filter(x => x.state === 'who')) connect(a, 'Choose who on ' + a.platform);
+  if (sv.state === 'needs_who') for (const a of sv.accounts.filter(x => x.state === 'who')) connect(a, T('Choose who on {platform}', {platform: a.platform}));
   if (sv.state === 'asking' && sv.run_id) {
-    const b = esButton('Answer', 'primary small', 'entry-service-answer');
+    const b = esButton(T('Answer'), 'primary small', 'entry-service-answer');
     b.onclick = () => { if (typeof catalogPop !== 'undefined' && catalogPop) catalogPop.dismiss(false); open('entryrun', sv.run_id); };
     acts.append(b);
   }
   // One labelled button, only once what it needs is there (or to turn it back on).
   if (!needs || !sv.on) {
-    const t = esButton(sv.on ? 'Turn off' : 'Turn on', sv.on ? 'small' : 'primary small', 'entry-service-turn');
-    t.title = sv.on ? 'Stop ' + sv.name + ' answering until you turn it on again' : 'Let ' + sv.name + ' answer again';
-    t.onclick = async () => { t.disabled = true; msg.textContent = sv.on ? 'Turning off…' : 'Turning on…';
+    const t = esButton(sv.on ? T('Turn off') : T('Turn on'), sv.on ? 'small' : 'primary small', 'entry-service-turn');
+    t.title = sv.on ? T('Stop {name} answering until you turn it on again', {name: sv.name}) : T('Let {name} answer again', {name: sv.name});
+    t.onclick = async () => { t.disabled = true; msg.textContent = sv.on ? T('Turning off…') : T('Turning on…');
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/services/' + sv.id, {on: !sv.on}).catch(x => ({error: String(x)}));
-      if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || 'It could not be changed.'; return; }
+      if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || T('It could not be changed.'); return; }
       announce(out.service.line); redraw(); };
     acts.append(t);
   }
   // Bots set up but not ready, beside one that is: what to do about them.
-  if (!needs && sv.on) for (const a of sv.accounts.filter(x => x.state === 'who')) connect(a, 'Choose who on ' + a.platform);
+  if (!needs && sv.on) for (const a of sv.accounts.filter(x => x.state === 'who')) connect(a, T('Choose who on {platform}', {platform: a.platform}));
   acts.append(msg); box.append(acts);
   if (sv.notice) { const p = el('p', 'problem', sv.notice); p.dataset.part = 'entry-service-notice'; box.append(p); }
-  if (!needs) box.append(entryLimitRow('Spending limit', sv.max_usd, sv.spent_usd, async usd => {
+  if (!needs) box.append(entryLimitRow(T('Spending limit'), sv.max_usd, sv.spent_usd, async usd => {
     const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/services/' + sv.id, {max_usd: usd});
-    if (!out.error) { announce('Spending limit saved.'); redraw(); }
+    if (!out.error) { announce(T('Spending limit saved.')); redraw(); }
     return out;
   }, 'entry-service-limit'));
   return box;
@@ -649,17 +650,18 @@ function entryServiceBlock(e, sv, accounts, redraw){
 function entryLicenceGroup(e, l, done){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-licence';
   g.dataset.accepted = l.accepted ? '1' : '0';
-  g.append(el('h6', null, 'Licence to accept'));
+  g.append(el('h6', null, T('Licence to accept')));
   const head = el('div', 'es-row');
-  head.append(el('b', 'es-grow', l.title), setTag(l.accepted ? 'Accepted' : 'Not accepted', l.accepted ? 'ok' : ''));
+  head.append(el('b', 'es-grow', l.title), setTag(l.accepted ? T('Accepted') : T('Not accepted'), l.accepted ? 'ok' : ''));
   g.append(head);
   if (l.accepted) {
     const when = (l.accepted_at || '').replace('T', ' ').replace('+00:00', ' UTC');
-    const p = el('p', 'dim', 'Accepted by ' + (l.accepted_by || 'you') + (when ? ' on ' + when : '') + '.');
+    const who = l.accepted_by || T('you');
+    const p = el('p', 'dim', when ? T('Accepted by {who} on {when}.', {who, when}) : T('Accepted by {who}.', {who}));
     p.dataset.part = 'entry-licence-who'; g.append(p);
   } else {
-    g.append(el('p', 'dim', (l.changed ? 'The licence changed since you accepted it. ' : '')
-      + 'Haskap installs ' + e.name + ' only after you read and accept this licence.'));
+    g.append(el('p', 'dim', (l.changed ? T('The licence changed since you accepted it.') + ' ' : '')
+      + T('Haskap installs {name} only after you read and accept this licence.', {name: e.name})));
   }
   if (l.problem) { const p = el('p', 'problem', l.problem); p.dataset.part = 'entry-licence-problem'; g.append(p); }
   if (l.text) {
@@ -668,11 +670,11 @@ function entryLicenceGroup(e, l, done){
   }
   if (!l.accepted && l.text) {
     const row = el('div', 'es-row');
-    const b = el('button', 'primary small', 'Accept'); b.type = 'button'; b.dataset.part = 'entry-licence-accept';
+    const b = el('button', 'primary small', T('Accept')); b.type = 'button'; b.dataset.part = 'entry-licence-accept';
     const msg = el('span', 'dim'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-licence-msg';
-    b.onclick = async () => { b.disabled = true; msg.textContent = 'Saving…';
+    b.onclick = async () => { b.disabled = true; msg.textContent = T('Saving…');
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/licence/accept', {sha256: l.sha256}).catch(x => ({error: String(x)}));
-      if (!out || out.error || !out.licence) { b.disabled = false; msg.textContent = (out && out.error) || 'It could not be saved.'; return; }
+      if (!out || out.error || !out.licence) { b.disabled = false; msg.textContent = (out && out.error) || T('It could not be saved.'); return; }
       if (done) done(out.licence); };
     row.append(b, msg); g.append(row);
   }
@@ -684,32 +686,34 @@ function entryLicenceGroup(e, l, done){
 // redraw() is called once an answer is saved.
 function entryOptionalGroup(e, opts, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-optional';
-  g.append(el('h6', null, 'Optional downloads'));
-  g.append(el('p', 'dim', 'Each is downloaded by the next run that can use it, once you turn it on. '
-    + 'A run asks about one at most once and never waits for an answer.'));
+  g.append(el('h6', null, T('Optional downloads')));
+  g.append(el('p', 'dim', T('Each is downloaded by the next run that can use it, once you turn it on.') + ' '
+    + T('A run asks about one at most once and never waits for an answer.')));
   for (const o of opts) {
     const r = el('div', 'es-job'); r.dataset.part = 'entry-optional'; r.dataset.set = o.set;
     r.dataset.answer = o.answer || 'none';
     const top = el('div', 'es-row');
     const n = el('div', 'es-grow'); n.append(el('b', null, o.set));
-    const state = o.answer === 'on' ? (o.here ? 'On, downloaded' : 'On, downloaded by the next run')
-      : o.answer === 'off' ? 'Off' : o.answer === 'asked' ? 'Off (asked on a run, not answered)'
-      : (o.changed ? 'Its terms changed: off until you turn it on again' : 'Off');
-    n.append(el('div', 'es-sub', esSize(o.bytes) + (o.gpu === 'nvidia' ? ' · for an NVIDIA GPU' : '') + ' · ' + state));
+    const state = o.answer === 'on' ? (o.here ? T('On, downloaded') : T('On, downloaded by the next run'))
+      : o.answer === 'off' ? T('Off') : o.answer === 'asked' ? T('Off (asked on a run, not answered)')
+      : (o.changed ? T('Its terms changed: off until you turn it on again') : T('Off'));
+    n.append(el('div', 'es-sub', esSize(o.bytes) + (o.gpu === 'nvidia' ? ' · ' + T('for an NVIDIA GPU') : '') + ' · ' + state));
     const on = o.answer === 'on';
-    const t = esButton(on ? 'Turn off' : 'Turn on', 'small', 'entry-optional-turn');
-    t.setAttribute('aria-label', (on ? 'Turn off ' : 'Turn on ') + o.set);
+    const t = esButton(on ? T('Turn off') : T('Turn on'), 'small', 'entry-optional-turn');
+    t.setAttribute('aria-label', on ? T('Turn off {name}', {name: o.set}) : T('Turn on {name}', {name: o.set}));
     const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
-    t.onclick = async () => { t.disabled = true; msg.textContent = 'Saving…';
+    t.onclick = async () => { t.disabled = true; msg.textContent = T('Saving…');
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/optional/' + encodeURIComponent(o.set), {on: !on, sha256: o.sha256}).catch(x => ({error: String(x)}));
-      if (!out || out.error || !out.optional) { t.disabled = false; msg.textContent = (out && out.error) || 'It could not be saved.'; return; }
+      if (!out || out.error || !out.optional) { t.disabled = false; msg.textContent = (out && out.error) || T('It could not be saved.'); return; }
       redraw(); };
     top.append(n, t, msg); r.append(top);
     r.append(el('p', 'dim', o.why));
-    if (o.terms) { const p = el('p', 'dim', 'Under ' + o.terms + '. Turning it on accepts that.'); p.dataset.part = 'entry-optional-terms'; r.append(p); }
+    if (o.terms) { const p = el('p', 'dim', T('Under {terms}. Turning it on accepts that.', {terms: o.terms})); p.dataset.part = 'entry-optional-terms'; r.append(p); }
     if (o.answer) {
       const when = (o.at || '').replace('T', ' ').replace('+00:00', ' UTC');
-      r.append(el('p', 'es-sub', 'Answered by ' + (o.by || 'you') + (o.where === 'run' ? ' on a run' : ' here') + (when ? ' on ' + when : '') + '.'));
+      const who = o.by || T('you');
+      r.append(el('p', 'es-sub', o.where === 'run' ? (when ? T('Answered by {who} on a run on {when}.', {who, when}) : T('Answered by {who} on a run.', {who}))
+        : (when ? T('Answered by {who} here on {when}.', {who, when}) : T('Answered by {who} here.', {who}))));
     }
     g.append(r);
   }
@@ -719,33 +723,33 @@ function entryOptionalGroup(e, opts, redraw){
 // Returns: the scheduled jobs group (jobs: harness.entries.schedules.jobs_view) of entry e.
 function entryJobsGroup(e, jobs, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-schedules';
-  g.append(el('h6', null, 'Scheduled jobs (Haskap runs each at its time)'));
+  g.append(el('h6', null, T('Scheduled jobs (Haskap runs each at its time)')));
   const box = el('div', 'es-box');
   for (const j of jobs.jobs || []) {
     const r = el('div', 'es-job'); r.dataset.part = 'entry-schedule'; r.dataset.job = j.id; r.dataset.on = j.on ? '1' : '0';
     const top = el('div', 'es-row');
     const n = el('div', 'es-grow'); n.append(el('b', null, j.name));
-    const when = [j.when, j.on ? (j.next ? 'next ' + j.next : '') : 'turned off'].filter(Boolean).join(' · ');
+    const when = [j.when, j.on ? (j.next ? T('next {when}', {when: j.next}) : '') : T('turned off')].filter(Boolean).join(' · ');
     n.append(el('div', 'es-sub', when));
-    const t = esButton(j.on ? 'Turn off' : 'Turn on', 'small', 'entry-schedule-turn');
-    t.setAttribute('aria-label', (j.on ? 'Turn off ' : 'Turn on ') + j.name);
+    const t = esButton(j.on ? T('Turn off') : T('Turn on'), 'small', 'entry-schedule-turn');
+    t.setAttribute('aria-label', j.on ? T('Turn off {name}', {name: j.name}) : T('Turn on {name}', {name: j.name}));
     const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status');
     t.onclick = async () => { t.disabled = true;
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/jobs/' + encodeURIComponent(j.id), {on: !j.on}).catch(x => ({error: String(x)}));
-      if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || 'It could not be changed.'; return; }
-      announce(j.name + (j.on ? ' is turned off.' : ' is turned on.')); redraw(); };
-    top.append(n, setTag(j.on ? 'On' : 'Off', j.on ? 'ok' : ''), t);
+      if (!out || out.error) { t.disabled = false; msg.textContent = (out && out.error) || T('It could not be changed.'); return; }
+      announce(j.on ? T('{name} is turned off.', {name: j.name}) : T('{name} is turned on.', {name: j.name})); redraw(); };
+    top.append(n, setTag(j.on ? T('On') : T('Off'), j.on ? 'ok' : ''), t);
     r.append(top);
     const more = [j.added, j.last].filter(Boolean).join(' ');
     if (more) r.append(el('p', 'es-sub', more));
     r.append(msg); box.append(r);
   }
-  if (!(jobs.jobs || []).length) box.append(el('p', 'es-sub', 'None yet. ' + e.name + ' adds a job when you ask it to do something at a time.'));
+  if (!(jobs.jobs || []).length) box.append(el('p', 'es-sub', T('None yet. {name} adds a job when you ask it to do something at a time.', {name: e.name})));
   const lim = jobs.limit || {};
   if (lim.point) {
-    box.append(entryLimitRow('Spending limit for its jobs', lim.max_usd, lim.spent_usd, async usd => {
+    box.append(entryLimitRow(T('Spending limit for its jobs'), lim.max_usd, lim.spent_usd, async usd => {
       const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/schedule-limit', {max_usd: usd});
-      if (!out.error) { announce('Spending limit saved.'); redraw(); }
+      if (!out.error) { announce(T('Spending limit saved.')); redraw(); }
       return out;
     }, 'entry-schedule-limit'));
   }
@@ -758,7 +762,7 @@ function entryJobsGroup(e, jobs, redraw){
 function entryPackagesList(s){
   if (!(s.packages || []).length) return null;
   const d = el('details', 'es-details'); d.dataset.part = 'entry-setup-packages';
-  d.append(el('summary', null, 'Packages it installed: ' + s.packages.length + ' (each checked against its sha256)'));
+  d.append(el('summary', null, T('Packages it installed: {n} (each checked against its sha256)', {n: s.packages.length})));
   for (const p of s.packages) d.append(el('div', 'es-mono', p.name + ' ' + p.version + (p.sha256 ? ' · sha256 ' + p.sha256.slice(0, 16) + '…' : '')));
   return d;
 }
@@ -766,9 +770,9 @@ function entryPackagesList(s){
 // Starts adding Python extra x to entry e (POST /api/entries/<id>/extras) from button b, saying
 // how it goes in msg, then redraw().
 async function entryExtraAdd(e, x, b, msg, redraw){
-  b.disabled = true; msg.textContent = 'Checking it against its lock…';
+  b.disabled = true; msg.textContent = T('Checking it against its lock…');
   const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/extras', {request: e.id + '[' + x + ']'}).catch(err => ({error: String(err)}));
-  if (!out || out.error || !out.job) { b.disabled = false; msg.textContent = (out && out.error) || 'It could not be added.'; return; }
+  if (!out || out.error || !out.job) { b.disabled = false; msg.textContent = (out && out.error) || T('It could not be added.'); return; }
   entryExtraFollow(e, out.job, msg, () => { b.disabled = false; redraw(); });
 }
 
@@ -780,34 +784,36 @@ function entryExtrasGroup(e, s, redraw){
   const ex = s.extras || {};
   if (!((ex.available || []).length || (ex.installed || []).length || (ex.refused || []).length || (ex.own || []).length)) return null;
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-extras';
-  g.append(el('h6', null, 'Python extras'));
-  g.append(el('p', 'es-sub', (ex.help || 'Optional features ' + e.name + ' can add to itself, each a set of Python packages.') + ' Haskap installs only the exact versions its developers locked, checks every file before installing it, and builds any that come only as source code inside its sandbox.'));
+  g.append(el('h6', null, T('Python extras')));
+  g.append(el('p', 'es-sub', (ex.help || T('Optional features {name} can add to itself, each a set of Python packages.', {name: e.name})) + ' '
+    + T('Haskap installs only the exact versions its developers locked, checks every file before installing it, and builds any that come only as source code inside its sandbox.')));
   if (ex.problem) g.append(el('p', 'problem', ex.problem));
   const rows = (ex.about && ex.about.length) ? ex.about : (ex.available || []).map(n => ({name: n, group: '', adds: n}));
   let group = null;
   for (const x of rows) {
     if (x.group && x.group !== group) { group = x.group; const h = el('p', 'es-sub', group); h.dataset.part = 'entry-extra-kind'; g.append(h); }
     const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
-    const add = esButton('Add', 'small', 'entry-extra-add'); add.dataset.extra = x.name;
-    add.setAttribute('aria-label', 'Add ' + x.adds);
+    const add = esButton(T('Add'), 'small', 'entry-extra-add'); add.dataset.extra = x.name;
+    add.setAttribute('aria-label', T('Add {what}', {what: x.adds}));
     add.onclick = () => entryExtraAdd(e, x.name, add, msg, redraw);
-    const r = esItem('entry-extra-row', x.adds, '', 'Python packages: ' + e.id + '[' + x.name + ']', add);
+    const r = esItem('entry-extra-row', x.adds, '', T('Python packages: {request}', {request: e.id + '[' + x.name + ']'}), add);
     r.dataset.extra = x.name; r.append(msg); g.append(r);
   }
-  if ((ex.included || []).length) { const p = el('p', 'es-sub', 'Already included: ' + ex.included.join(', ') + '.'); p.dataset.part = 'entry-extras-included'; g.append(p); }
-  const names = (ex.installed || []).map(p => p.name + (p['for'] ? ' (for ' + String(p['for']).replace(/^.*\[(.*)\]$/, '$1') + ')' : ''));
+  if ((ex.included || []).length) { const p = el('p', 'es-sub', T('Already included: {names}.', {names: ex.included.join(', ')})); p.dataset.part = 'entry-extras-included'; g.append(p); }
+  const names = (ex.installed || []).map(p => p['for'] ? T('{name} (for {what})', {name: p.name, what: String(p['for']).replace(/^.*\[(.*)\]$/, '$1')}) : p.name);
   if (names.length || (ex.own || []).length) {
-    const p = el('p', null, 'Added: ' + [...names, ...(ex.own || []).map(x => x + ' (by its own installer)')].join(', ') + '.');
+    const p = el('p', null, T('Added: {names}.', {names: [...names, ...(ex.own || []).map(x => T('{name} (by its own installer)', {name: x}))].join(', ')}));
     p.dataset.part = 'entry-extras-added'; g.append(p);
     const d = el('details', 'es-details'); d.dataset.part = 'entry-extras-hashes';
-    d.append(el('summary', null, 'Versions and checks'));
-    for (const p of ex.installed || []) { const r = el('div', 'es-mono', p.name + ' ' + p.version + (p.source ? ' · built from source' : '') + (p.commit ? ' · commit ' + String(p.commit).slice(0, 12) : ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; d.append(r); }
-    if ((ex.own || []).length) { const o = el('div', 'es-mono', 'Added by its own installer when a tool asked: ' + ex.own.join(', ') + ' (every file checked against its lock)'); o.dataset.part = 'entry-extra-own'; d.append(o); }
+    d.append(el('summary', null, T('Versions and checks')));
+    for (const p of ex.installed || []) { const r = el('div', 'es-mono', p.name + ' ' + p.version + (p.source ? ' · ' + T('built from source') : '') + (p.commit ? ' · ' + T('commit {id}', {id: String(p.commit).slice(0, 12)}) : ' · sha256 ' + String(p.sha256 || '').slice(0, 16) + '…')); r.dataset.part = 'entry-extra'; if (p.source) r.dataset.source = '1'; d.append(r); }
+    if ((ex.own || []).length) { const o = el('div', 'es-mono', T('Added by its own installer when a tool asked: {names} (every file checked against its lock)', {names: ex.own.join(', ')})); o.dataset.part = 'entry-extra-own'; d.append(o); }
     g.append(d);
   }
   for (const r of (ex.refused || []).slice(0, 10)) {
     const p = el('p', 'es-sub'); p.dataset.part = 'entry-extra-refused';
-    p.textContent = 'Not added: ' + r.request + (r.where === 'run' ? ' (asked for while it worked)' : '') + '. ' + sentence(r.why);
+    p.textContent = (r.where === 'run' ? T('Not added: {request} (asked for while it worked).', {request: r.request}) : T('Not added: {request}.', {request: r.request}))
+      + ' ' + sentence(r.why);
     g.append(p);
   }
   return g;
@@ -820,25 +826,25 @@ function entryExtrasGroup(e, s, redraw){
 // disabled). Haskap fills it during the entry's runs; nothing here starts one.
 function entryCacheGroup(e, c, redraw){
   const g = el('div', 'es-group'); g.dataset.part = 'entry-setup-cache';
-  g.append(el('h6', null, 'Kept between runs'));
+  g.append(el('h6', null, T('Kept between runs')));
   const row = el('div', 'es-row');
   const full = Number(c.bytes) > 0, size = String(c.size_words || '').replace(/^about /, '');
   const sum = el('span', 'es-grow'); sum.dataset.part = 'entry-cache-summary';
   sum.textContent = full
-    ? c.what + ': ' + size + ', each file checked against the sha256 Haskap recorded before every run.'
-    : c.what + ': none yet. Its next run downloads them once, and Haskap keeps them here for later runs.';
-  const b = esButton(c.in_use ? 'In use by a run' : full ? 'Clear ' + size : 'Empty', 'ghost small', 'entry-cache-clear');
+    ? T('{what}: {size}, each file checked against the sha256 Haskap recorded before every run.', {what: c.what, size})
+    : T('{what}: none yet. Its next run downloads them once, and Haskap keeps them here for later runs.', {what: c.what});
+  const b = esButton(c.in_use ? T('In use by a run') : full ? T('Clear {size}', {size}) : T('Empty'), 'ghost small', 'entry-cache-clear');
   b.dataset.state = c.in_use ? 'in-use' : full ? 'full' : 'empty';
   b.disabled = !full || !!c.in_use;
-  if (full && !c.in_use) b.setAttribute('aria-label', 'Clear ' + c.what + ' (' + size + ')');
+  if (full && !c.in_use) b.setAttribute('aria-label', T('Clear {what} ({size})', {what: c.what, size}));
   const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-cache-msg';
   b.onclick = async () => {
-    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = 'Clear ' + size + '?';
-      b.setAttribute('aria-label', 'Yes, clear ' + c.what); msg.textContent = 'Its next run downloads ' + c.what + ' again.'; return; }
+    if (b.dataset.armed !== '1') { b.dataset.armed = '1'; b.textContent = T('Clear {size}?', {size});
+      b.setAttribute('aria-label', T('Yes, clear {what}', {what: c.what})); msg.textContent = T('Its next run downloads {what} again.', {what: c.what}); return; }
     b.disabled = true;
     const out = await post('/api/entries/' + encodeURIComponent(e.id) + '/cache/clear', {confirm: true}).catch(x => ({error: String(x)}));
-    if (!out || out.error) { msg.textContent = (out && out.error) || 'It could not be cleared.'; b.disabled = false; return; }
-    announce('Cleared ' + c.what + '.'); redraw();
+    if (!out || out.error) { msg.textContent = (out && out.error) || T('It could not be cleared.'); b.disabled = false; return; }
+    announce(T('Cleared {what}.', {what: c.what})); redraw();
   };
   row.append(sum, b); g.append(row, msg);
   return g;
@@ -848,7 +854,7 @@ function entryCacheGroup(e, c, redraw){
 async function entryExtraFollow(e, job, msg, done){
   for (;;) {
     let j; try { j = await api('/api/entries/' + encodeURIComponent(e.id) + '/extras/' + encodeURIComponent(job)); }
-    catch (err) { msg.textContent = 'Could not read how it is going: ' + err; return; }
+    catch (err) { msg.textContent = T('Could not read how it is going: {error}', {error: err}); return; }
     msg.textContent = j.words; msg.dataset.state = j.state;
     if (j.state !== 'adding' || !msg.isConnected) { if (j.state !== 'adding') { announce(j.words); setTimeout(done, 1200); } return; }
     await new Promise(r => setTimeout(r, 2000));
@@ -856,8 +862,8 @@ async function entryExtraFollow(e, job, msg, done){
 }
 
 // The Setup's groups, in their order: each left out when empty, except Storage.
-const ES_GROUPS = [['before', 'Before it can run'], ['optional', 'Optional features'],
-  ['own', 'Runs by itself'], ['billing', 'Usage and billing'], ['storage', 'Storage']];
+const ES_GROUPS = [['before', T('Before it can run')], ['optional', T('Optional features')],
+  ['own', T('Runs by itself')], ['billing', T('Usage and billing')], ['storage', T('Storage')]];
 
 // Returns: the rows of entry e's Before it can run (s: its Setup, accounts: its accounts by id,
 // signin: its vendor sign-in's row or null, redraw): each need of e.needs once (the same needs
@@ -879,7 +885,7 @@ function entryBeforeRows(e, s, accounts, signin, redraw){
     }
     if (n.kind === 'account' && accounts[n.account]) { out.push(entryAccountRow(accounts[n.account], redraw)); continue; }
     if (n.kind === 'signin' && signin) { out.push(signin); continue; }
-    const tag = setTag(met ? 'Done' : n.from_you ? 'Needed' : 'Not on this computer', met ? 'ok' : 'warn');
+    const tag = setTag(met ? T('Done') : n.from_you ? T('Needed') : T('Not on this computer'), met ? 'ok' : 'warn');
     const act = met || typeof catalogNeedAction !== 'function' ? [] : catalogNeedAction(e, n);
     const r = esItem('catalog-need-row', met ? String(n.done || '').replace(/^✓\s*/, '') : (n.thing || n.text), '', '', [tag, ...act]);
     r.dataset.kind = n.kind || ''; r.dataset.met = String(met);
@@ -895,14 +901,14 @@ function entryBeforeRows(e, s, accounts, signin, redraw){
 // action opening its page.
 function entryWorksBestRows(e){
   return (e.works_best || []).map(x => {
-    let name = 'Works best with', act = null, takes = '';
-    if (x.kind === 'gpu') name = 'A GPU';
+    let name = T('Works best with'), act = null, takes = '';
+    if (x.kind === 'gpu') name = T('A GPU');
     else if (x.kind === 'companion' && x.entry) {
       name = x.name;
-      act = esButton('Open ' + x.name, 'ghost small', 'catalog-works-companion'); act.dataset.entry = x.entry;
-      act.setAttribute('aria-label', 'Open ' + x.name + '’s page');
+      act = esButton(T('Open {name}', {name: x.name}), 'ghost small', 'catalog-works-companion'); act.dataset.entry = x.entry;
+      act.setAttribute('aria-label', T('Open {name}’s page', {name: x.name}));
       act.onclick = ev => { ev.stopPropagation(); if (typeof catalogPopOpen === 'function') catalogPopOpen(x.entry, 'workflow', true); };
-    } else if (x.kind === 'tools') { name = 'Your own programs'; takes = x.how || ''; }
+    } else if (x.kind === 'tools') { name = T('Your own programs'); takes = x.how || ''; }
     const r = esItem('entry-works-best', name, String(x.text || '').replace(/\.$/, '') + '.', takes, act);
     r.dataset.kind = x.kind || ''; return r;
   });
@@ -920,7 +926,7 @@ async function drawEntrySetup(box, e){
   const s = d.setup; if (!s) { box.textContent = ''; return; }
   const sec = el('section', 'es-setup'); sec.dataset.part = 'entry-setup'; sec.id = 'entry-setup-' + e.id;
   sec.dataset.installed = s.installed ? '1' : '0';
-  const h = el('h4', null, 'Setup');
+  const h = el('h4', null, T('Setup'));
   h.id = 'entry-setup-h-' + e.id; sec.setAttribute('aria-labelledby', h.id); sec.append(h);
   const redraw = () => drawEntrySetup(box, e);
   const G = {};
@@ -929,7 +935,7 @@ async function drawEntrySetup(box, e){
   const block = (into, title, part, kind) => { const g = el('div', 'es-group'); g.dataset.part = part; if (kind) g.dataset.kind = kind; g.append(el('h6', null, title)); into.append(g); return g; };
   const accounts = Object.fromEntries((s.accounts || []).map(a => [a.id, a]));
   // Up to four names, else the first three and how many more (Hermes has 26 platforms).
-  const few = names => names.length <= 4 ? names.join(', ') : names.slice(0, 3).join(', ') + ' and ' + (names.length - 3) + ' more';
+  const few = names => names.length <= 4 ? names.join(', ') : T('{names} and {n} more', {names: names.slice(0, 3).join(', '), n: names.length - 3});
   const short = name => name.replace(/\s*\([^)]*\)/g, '').replace(/\s+(bot|app|account)$/i, '').trim() || name;
   // Its own account with its vendor (a skill pack's sign-in): one row like an account's.
   let signin = null;
@@ -957,9 +963,11 @@ async function drawEntrySetup(box, e){
     const r = entryAccountRow(a, redraw), x = forAccount[a.id];
     if (x && a.connected) {
       const msg = el('span', 'es-sub'); msg.setAttribute('role', 'status'); msg.dataset.part = 'entry-extra-msg';
-      const add = esButton('Add its Python extra', 'small', 'entry-account-extra'); add.dataset.extra = x;
+      const add = esButton(T('Add its Python extra'), 'small', 'entry-account-extra'); add.dataset.extra = x;
       const p = el('div', 'es-who'); p.dataset.part = 'entry-account-needs-extra';
-      p.append(el('span', null, 'It needs ' + ((aboutOf[x] || {}).adds ? 'the extra for ' + aboutOf[x].adds.charAt(0).toLowerCase() + aboutOf[x].adds.slice(1) : 'the Python extra ' + x) + ', not added yet.'), add, msg);
+      p.append(el('span', null, (aboutOf[x] || {}).adds
+        ? T('It needs the extra for {what}, not added yet.', {what: aboutOf[x].adds.charAt(0).toLowerCase() + aboutOf[x].adds.slice(1)})
+        : T('It needs the Python extra {name}, not added yet.', {name: x})), add, msg);
       add.onclick = () => entryExtraAdd(e, x, add, msg, redraw);
       r.append(p);
     }
@@ -968,41 +976,41 @@ async function drawEntrySetup(box, e){
   const rest = (s.accounts || []).filter(a => !forService.has(a.id) && !inBefore.has(a.id));
   if (rest.length || signin) {
     const names = rest.map(a => a.name).concat(signin ? [e.signin.name] : []);
-    const g = block(G.optional, forService.size ? 'Optional extras: ' + few(names) : 'Accounts', 'entry-setup-accounts', 'optional');
+    const g = block(G.optional, forService.size ? T('Optional extras: {names}', {names: few(names)}) : T('Accounts'), 'entry-setup-accounts', 'optional');
     for (const a of rest) g.append(accountRow(a));
     if (signin) { g.append(signin); signin = null; }
   }
   const ex = entryExtrasGroup(e, s, redraw); if (ex) G.optional.append(ex);
   // Runs by itself.
   for (const sv of d.services || []) {
-    const g = block(G.own, 'Its ' + sv.service_name, 'entry-setup-services');
+    const g = block(G.own, T('Its {name}', {name: sv.service_name}), 'entry-setup-services');
     g.append(entryServiceBlock(e, sv, accounts, redraw));
   }
   const mine = (s.accounts || []).filter(a => forService.has(a.id) && !inBefore.has(a.id));
   if (mine.length) {
-    const g = block(G.own, 'For its ' + ((d.services || [])[0] || {}).service_name + ': ' + few(mine.map(a => short(a.name))), 'entry-setup-accounts', 'service');
+    const g = block(G.own, T('For its {service}: {names}', {service: ((d.services || [])[0] || {}).service_name, names: few(mine.map(a => short(a.name)))}), 'entry-setup-accounts', 'service');
     for (const a of mine) g.append(accountRow(a));
   }
   if (d.jobs) G.own.append(entryJobsGroup(e, d.jobs, redraw));
   // Usage and billing.
   if (e.request_limit && typeof requestLimitSetupRow === 'function') G.billing.append(requestLimitSetupRow(e));
-  if (e.images) G.billing.append(esItem('catalog-images', 'Images', e.images.how, '', null));
+  if (e.images) G.billing.append(esItem('catalog-images', T('Images'), e.images.how, '', null));
   const billed = (s.installed ? (s.accounts || []) : (e.accounts || [])).filter(a => a.billed).map(a => a.name);
-  if (billed.length) G.billing.append(esItem('entry-setup-billed', 'Paid features', billed.join(', ') + ': ' + ENTRY_BILLED.charAt(0).toLowerCase() + ENTRY_BILLED.slice(1), '', null));
+  if (billed.length) G.billing.append(esItem('entry-setup-billed', T('Paid features'), T('{names}: billed to your account, outside your spending limit.', {names: billed.join(', ')}), '', null));
   // Storage: always (its size at least).
   const size = entrySizeLine(e); if (size) G.storage.append(size);
   if (s.installed && s.home) {
-    const g = block(G.storage, 'What it keeps across runs', 'entry-setup-home');
+    const g = block(G.storage, T('What it keeps across runs'), 'entry-setup-home');
     const slot = el('div'); slot.dataset.part = 'entry-setup-files'; g.append(slot);
     api('/api/entry-memory?entry=' + encodeURIComponent(e.id)).then(m => {
       const k = (m.entries || [])[0];
       slot.replaceChildren(k && (k.groups || []).length ? entryKeptBlock(k, {changed: redraw})
-        : el('p', 'es-sub', 'Nothing yet: its memory and skills appear here after its runs.'));
-    }).catch(err => slot.replaceChildren(el('p', 'problem', 'Could not read what it keeps: ' + err)));
+        : el('p', 'es-sub', T('Nothing yet: its memory and skills appear here after its runs.')));
+    }).catch(err => slot.replaceChildren(el('p', 'problem', T('Could not read what it keeps: {error}', {error: err}))));
   }
   const pk = s.installed ? entryPackagesList(s) : null; if (pk) G.storage.append(pk);
   if (s.cache) G.storage.append(entryCacheGroup(e, s.cache, redraw));
-  if (G.storage.children.length === 1) G.storage.append(el('p', 'es-sub', s.installed ? 'It keeps nothing of its own between runs.' : 'Not installed yet.'));
+  if (G.storage.children.length === 1) G.storage.append(el('p', 'es-sub', s.installed ? T('It keeps nothing of its own between runs.') : T('Not installed yet.')));
   G.before.dataset.met = String(!(e.needs || []).some(n => !(n.met && n.done)));
   if (G.before.dataset.met === 'false') G.before.classList.add('cat-needbox');
   // Each group and each block in it opens and closes with its >; an empty group is left out.
@@ -1020,11 +1028,11 @@ async function drawEntrySetup(box, e){
 async function drawInstalledEntriesRow(page){
   let d; try { d = await api('/api/entry-setup'); } catch (_) { return; }
   const list = d.entries || []; if (!list.length) return;
-  const card = setCard('Installed entries', null, 'settings-group-installed-entries');
+  const card = setCard(T('Installed entries'), null, 'settings-group-installed-entries');
   card.dataset.part = 'installed-entries';
   const links = el('div', 'es-files');
   for (const x of list) {
-    const b = el('button', 'ghost small', x.name + ((x.missing || []).length ? ' · ' + x.missing.length + ' to connect' : ''));
+    const b = el('button', 'ghost small', x.name + ((x.missing || []).length ? ' · ' + T('{n} to connect', {n: x.missing.length}) : ''));
     b.type = 'button'; b.dataset.part = 'installed-entry-link'; b.dataset.entry = x.id;
     b.onclick = () => open('catalog', x.id); links.append(b);
   }
@@ -1032,10 +1040,10 @@ async function drawInstalledEntriesRow(page){
   // Only the accounts an entry needs are counted above; its optional ones are one quiet line.
   const optional = [...new Set(list.flatMap(x => x.optional || []))];
   if (optional.length) {
-    const p = el('p', 'es-optional', 'Optional: ' + optional.join(', ')); p.dataset.part = 'installed-entries-optional';
+    const p = el('p', 'es-optional', T('Optional: {names}', {names: optional.join(', ')})); p.dataset.part = 'installed-entries-optional';
     box.append(p);
   }
-  card.append(setRow('Set up what an entry uses', 'Accounts, services, scheduled jobs and what it keeps, on each entry’s page.', box));
+  card.append(setRow(T('Set up what an entry uses'), T('Accounts, services, scheduled jobs and what it keeps, on each entry’s page.'), box));
   page.append(card);
 }
 
@@ -1050,9 +1058,9 @@ function entryAccountsInline(missing, onChange){
   for (const m of missing) for (const a of m.accounts || []) {
     const r = el('div', 'es-inline'); r.dataset.part = 'entry-account-inline'; r.dataset.account = a.id;
     const what = m.for || (a.required && a.why ? a.why.charAt(0).toLowerCase() + a.why.slice(1).replace(/\.$/, '') : '');
-    r.append(el('span', null, m.name + ' needs your ' + a.name + (what ? ' for ' + what : '') + '.'
-      + (a.billed ? ' ' + ENTRY_BILLED : '')));
-    const b = el('button', 'small', 'Connect ' + a.name); b.type = 'button'; b.dataset.part = 'entry-account-inline-connect';
+    r.append(el('span', null, (what ? T('{entry} needs your {account} for {what}.', {entry: m.name, account: a.name, what})
+      : T('{entry} needs your {account}.', {entry: m.name, account: a.name})) + (a.billed ? ' ' + ENTRY_BILLED : '')));
+    const b = el('button', 'small', T('Connect {name}', {name: a.name})); b.type = 'button'; b.dataset.part = 'entry-account-inline-connect';
     b.onclick = () => entryAccountPop(a, acc => { if (acc && acc.connected) { r.remove(); if (onChange) onChange(acc); } });
     r.append(b); box.append(r);
   }
@@ -1067,12 +1075,12 @@ function entryOptionalAccounts(optional, onChange){
   for (const m of optional || []) for (const a of m.accounts || []) if (!seen.has(a.id)) seen.set(a.id, a);
   if (!seen.size) return null;
   const p = el('p', 'es-optional'); p.dataset.part = 'entry-accounts-optional';
-  p.append('Optional: ');
+  p.append(T('Optional:') + ' ');
   [...seen.values()].forEach((a, i) => {
     if (i) p.append(', ');
     const b = el('button', 'link small', a.name); b.type = 'button'; b.dataset.part = 'entry-account-optional'; b.dataset.account = a.id;
     b.title = (a.why || a.what || '') + (a.billed ? ' ' + ENTRY_BILLED : '');
-    b.setAttribute('aria-label', 'Connect ' + a.name + ' (optional)');
+    b.setAttribute('aria-label', T('Connect {name} (optional)', {name: a.name}));
     b.onclick = () => entryAccountPop(a, acc => { if (acc && acc.connected && onChange) onChange(acc); });
     p.append(b);
   });

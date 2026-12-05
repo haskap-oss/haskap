@@ -23,7 +23,7 @@
   const HOLD_MS = 350;           // held longer than this, Talk works as press-to-talk
   const READY_POLL_MS = 1500;    // how often the status is read while voice is getting ready
   const SETTINGS = '#settings/look/voice';   // where the speech models are downloaded
-  const READYING = 'Getting voice ready…';
+  const READYING = T('Getting voice ready…');
   const VOICE_CSS = `
 .vc{display:inline-flex;align-items:center;gap:6px;vertical-align:middle;max-width:100%}
 .vc-btn{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;border:1px solid var(--line);border-radius:var(--r-ctl);background:var(--panel);color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer;touch-action:none;user-select:none}
@@ -59,7 +59,7 @@
       return await (await fetch(ROUTE, opts)).json();
     } catch (e) {
       if (e && e.message === 'locked') throw e;
-      return {error: 'Could not reach Haskap. Check it is still running, then try again.'};
+      return {error: T('Could not reach Haskap. Check it is still running, then try again.')};
     }
   }
 
@@ -84,9 +84,9 @@
   function readiness(st) {
     st = st || {};
     if (st.ready && st.ready.state) return st.ready;
-    if (st.state === 'ready') return {state: 'ready', detail: 'Voice: ready.'};
+    if (st.state === 'ready') return {state: 'ready', detail: T('Voice: ready.')};
     if (st.state === 'unknown' || !st.state) return {state: 'unknown', detail: ''};
-    return {state: 'none', detail: st.detail || 'Voice input is not available.', settings: SETTINGS};
+    return {state: 'none', detail: st.detail || T('Voice input is not available.'), settings: SETTINGS};
   }
 
   // The parts of the page that show whether the microphone is ready (the mic and call buttons):
@@ -221,34 +221,34 @@
     const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'vc-btn';
     btn.setAttribute('aria-pressed', 'false');
     const dot = document.createElement('span'); dot.className = 'vc-dot'; dot.setAttribute('aria-hidden', 'true');
-    const word = document.createElement('span'); word.textContent = 'Talk';
+    const word = document.createElement('span'); word.textContent = T('Talk');
     btn.append(dot, word);
     const meter = document.createElement('span'); meter.className = 'vc-meter'; meter.hidden = true;
     meter.setAttribute('aria-hidden', 'true');
     const bar = document.createElement('span'); bar.className = 'vc-level'; meter.append(bar);
     const said = document.createElement('span'); said.className = 'vc-said'; said.setAttribute('role', 'status');
     const go = document.createElement('a'); go.className = 'vc-go'; go.href = SETTINGS; go.hidden = true;
-    go.textContent = 'Open Settings'; go.dataset.part = 'voice-settings-link';
+    go.textContent = T('Open Settings'); go.dataset.part = 'voice-settings-link';
     // Type it anyway: a line the filter took for one made up in silence, offered back.
     const keep = document.createElement('button'); keep.type = 'button'; keep.className = 'vc-keep'; keep.hidden = true;
-    keep.textContent = 'Type it anyway'; keep.dataset.part = 'voice-keep';
+    keep.textContent = T('Type it anyway'); keep.dataset.part = 'voice-keep';
     root.append(btn, meter, said, keep, go);
     let rec = null, busy = false, raf = 0, downAt = 0, maxSeconds = 120, waiting = false;
-    btn.title = 'Talk: click to start and again to stop, or hold and let go. The words go in at the cursor; nothing is sent.';
+    btn.title = T('Talk: click to start and again to stop, or hold and let go. The words go in at the cursor; nothing is sent.');
 
     const say = t => { said.textContent = t || ''; said.title = t || ''; keep.hidden = true; keep.onclick = null; };
     // Draws the level meter and the elapsed time while recording; stops at the length limit.
     const tick = () => {
       if (!rec) return;
       bar.style.width = Math.round(rec.level() * 100) + '%';
-      const s = rec.seconds(); say('Listening… ' + Math.floor(s) + ' s');
+      const s = rec.seconds(); say(T('Listening… {n} s', {n: Math.floor(s)}));
       if (s >= maxSeconds) { stop(); return; }
       raf = requestAnimationFrame(tick);
     };
     // Shows idle, waiting (voice getting ready), recording or working.
     const show = state => {
       btn.setAttribute('aria-pressed', state === 'recording' ? 'true' : 'false');
-      word.textContent = state === 'recording' ? 'Stop' : state === 'working' ? 'Writing…' : state === 'waiting' ? READYING : 'Talk';
+      word.textContent = state === 'recording' ? T('Stop') : state === 'working' ? T('Writing…') : state === 'waiting' ? READYING : T('Talk');
       btn.disabled = state === 'working'; meter.hidden = state !== 'recording';
       if (state !== 'recording') { cancelAnimationFrame(raf); bar.style.width = '0'; }
     };
@@ -268,16 +268,16 @@
         if (!waiting || !st) return;
         waiting = false; show('idle'); ready = readiness(st);
       }
-      if (ready.state === 'none') { say(ready.detail || 'No speech model is downloaded yet.'); goSettings(true); return; }
+      if (ready.state === 'none') { say(ready.detail || T('No speech model is downloaded yet.')); goSettings(true); return; }
       goSettings(false);
-      if (st.state && st.state !== 'ready') { say(st.detail || st.error || 'Voice input is not available.'); return; }
+      if (st.state && st.state !== 'ready') { say(st.detail || st.error || T('Voice input is not available.')); return; }
       if (st.max_seconds) maxSeconds = st.max_seconds;
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say('This browser cannot record here.'); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { say(T('This browser cannot record here.')); return; }
       const r = new Recorder();
       try { await r.start(); } catch (e) {
         r.cancel();
-        say(e && e.name === 'NotAllowedError' ? 'The microphone was not allowed. Allow it in the browser to talk.' :
-            e && e.name === 'NotFoundError' ? 'No microphone was found.' : 'The microphone could not be opened.');
+        say(e && e.name === 'NotAllowedError' ? T('The microphone was not allowed. Allow it in the browser to talk.') :
+            e && e.name === 'NotFoundError' ? T('No microphone was found.') : T('The microphone could not be opened.'));
         return;
       }
       rec = r; show('recording'); tick();
@@ -286,20 +286,20 @@
     async function stop() {
       if (!rec) { if (waiting) { waiting = false; show('idle'); say(''); } return; }
       const r = rec; rec = null; const samples = r.stop(); show('working'); busy = true;
-      say('Turning speech into text on this computer…');
+      say(T('Turning speech into text on this computer…'));
       try {
-        if (samples.length < RATE * 0.25) { say('Too short to hear anything.'); return; }
+        if (samples.length < RATE * 0.25) { say(T('Too short to hear anything.')); return; }
         const res = await call({op: 'transcribe', audio: base64(wav(samples)), source: 'local', language: opts.language || ''});
         if (res.error) { say(res.error); return; }
         if (!res.text && res.unsure) {
           // Left out as a line made up in silence: said so, and offered back, never lost unseen.
           const line = res.unsure;
-          say('Left out “' + line + '”: it sounded like silence.');
+          say(T('Left out “{text}”: it sounded like silence.', {text: line}));
           keep.hidden = false;
           keep.onclick = () => { insertAtCursor(box, line); say(''); if (opts.onText) opts.onText(line); };
           return;
         }
-        if (!res.text) { say('No words were heard.'); return; }
+        if (!res.text) { say(T('No words were heard.')); return; }
         // A chosen model that could not be used: the default heard it, and the notice says so.
         insertAtCursor(box, res.text); say(res.notice || '');
         if (opts.onText) opts.onText(res.text);
@@ -309,7 +309,7 @@
     // Discards a recording in progress.
     function cancel() {
       if (!rec) { if (waiting) { waiting = false; show('idle'); say(''); } return; }
-      rec.cancel(); rec = null; show('idle'); say('Recording discarded.');
+      rec.cancel(); rec = null; show('idle'); say(T('Recording discarded.'));
     }
     const toggle = () => (rec ? stop() : start());
 
@@ -342,12 +342,12 @@
   //   {cancelled} or {error} in words}, or of {error} when the microphone cannot be opened. The
   //   microphone is released afterwards; nothing is stored.
   async function record(max, tick) {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return {error: 'This browser cannot record here.'};
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return {error: T('This browser cannot record here.')};
     const r = new Recorder();
     try { await r.start(); } catch (e) {
       r.cancel();
-      return {error: e && e.name === 'NotAllowedError' ? 'The microphone was not allowed. Allow it in the browser to try it.' :
-              e && e.name === 'NotFoundError' ? 'No microphone was found.' : 'The microphone could not be opened.'};
+      return {error: e && e.name === 'NotAllowedError' ? T('The microphone was not allowed. Allow it in the browser to try it.') :
+              e && e.name === 'NotFoundError' ? T('No microphone was found.') : T('The microphone could not be opened.')};
     }
     let end = null, timer = 0;
     const done = new Promise(resolve => { end = resolve; });
@@ -355,7 +355,7 @@
       if (!end) return; const resolve = end; end = null; clearTimeout(timer);
       if (how === 'cancel') { r.cancel(); resolve({cancelled: true}); return; }
       const samples = r.stop();
-      resolve(samples.length < RATE * 0.25 ? {error: 'Too short to hear anything.'} : {audio: base64(wav(samples))});
+      resolve(samples.length < RATE * 0.25 ? {error: T('Too short to hear anything.')} : {audio: base64(wav(samples))});
     };
     const step = () => {
       if (!end) return;

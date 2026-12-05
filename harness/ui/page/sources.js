@@ -49,7 +49,7 @@ function sourcesLinkCitations(node, byN) {
         a.href = src.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
         a.dataset.part = 'source-cite'; a.dataset.n = String(n);
         a.title = (src.title || src.site || src.url) + (src.site ? ' · ' + src.site : '');
-        a.setAttribute('aria-label', 'Source ' + n + ': ' + (src.title || src.site || src.url));
+        a.setAttribute('aria-label', T('Source {n}: {title}', {n, title: src.title || src.site || src.url}));
         frag.append(a);
       }
       at = m.index + m[0].length;
@@ -65,27 +65,27 @@ function hostSourcesCard(c, opts) {
   c = c || {}; opts = opts || {};
   const card = el('section', 'src-card'); card.dataset.part = 'sources-card';
   card.dataset.answer = c.id || ''; card.dataset.status = c.status || '';
-  card.setAttribute('aria-label', 'The Researcher’s answer and its sources');
+  card.setAttribute('aria-label', T('The Researcher’s answer and its sources'));
   if (c.question) card.append(el('div', 'src-q', c.question));
   const srcs = (c.sources || []).filter(s => s && /^https?:\/\//i.test(s.url || ''));
   const byN = {}; srcs.forEach(s => { byN[s.n] = s; });
   if (c.status === 'researching') {
-    const p = el('p', 'src-answer', 'Researching this in depth with ' + ((c.engine || {}).name || 'GPT Researcher') + '. Its cited report comes here when its run ends.');
+    const p = el('p', 'src-answer', T('Researching this in depth with {engine}. Its cited report comes here when its run ends.', {engine: (c.engine || {}).name || 'GPT Researcher'}));
     card.append(p);
   } else if (c.status === 'failed') {
-    card.append(el('p', 'src-answer', 'The Researcher could not answer' + (c.why ? ': ' + c.why : '.')));
+    card.append(el('p', 'src-answer', c.why ? T('The Researcher could not answer: {why}', {why: c.why}) : T('The Researcher could not answer.')));
   } else {
     const ans = md(c.answer || ''); ans.classList.add('src-answer'); ans.dataset.part = 'sources-answer';
     sourcesLinkCitations(ans, byN); card.append(ans);
   }
   if (c.disagreement) {
     const d = el('p', 'src-disagree'); d.dataset.part = 'sources-disagree';
-    d.append(el('b', null, 'Sources disagree. '), document.createTextNode(c.disagreement));
+    d.append(el('b', null, T('Sources disagree.') + ' '), document.createTextNode(c.disagreement));
     sourcesLinkCitations(d, byN); card.append(d);
   }
-  if (c.status === 'nothing') card.append(el('p', 'src-foot', 'No reliable source was found.'));
+  if (c.status === 'nothing') card.append(el('p', 'src-foot', T('No reliable source was found.')));
   if (srcs.length) {
-    card.append(el('h4', 'src-head', 'Sources'));
+    card.append(el('h4', 'src-head', T('Sources')));
     const ol = el('ol', 'src-list'); ol.dataset.part = 'sources-list';
     for (const s of srcs) {
       const li = el('li'); li.dataset.n = String(s.n); li.dataset.part = 'source';
@@ -97,12 +97,12 @@ function hostSourcesCard(c, opts) {
   }
   const e = c.engine || {}, foot = el('div', 'src-foot'); foot.dataset.part = 'sources-foot';
   const bits = [];
-  if (e.name) bits.push('From ' + e.name);
-  if (c.searches) bits.push(c.searches + plural(c.searches, ' search', ' searches') + ', each recorded');
-  if (c.paid_search && typeof paidSearchWords === 'function') bits.push(paidSearchWords(c.paid_search).replace(/, counted.*$/, ''));
+  if (e.name) bits.push(T('From {name}', {name: e.name}));
+  if (c.searches) bits.push(plural(c.searches, T('{n} search, each recorded', {n: c.searches}), T('{n} searches, each recorded', {n: c.searches})));
+  if (c.paid_search && typeof paidSearchWords === 'function') bits.push(paidSearchWords(c.paid_search, {counted: false}));
   if (bits.length) foot.append(bits.join(' · '));
   if (e.run_id && !opts.inert && typeof open === 'function') {
-    const a = el('a', null, 'Its run'); a.href = '#entryrun/' + encodeURIComponent(e.run_id);
+    const a = el('a', null, T('Its run')); a.href = '#entryrun/' + encodeURIComponent(e.run_id);
     a.onclick = ev => { ev.preventDefault(); open('entryrun', e.run_id); };
     foot.append(bits.length ? ' · ' : '', a);
   }

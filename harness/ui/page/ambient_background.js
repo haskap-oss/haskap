@@ -42,6 +42,8 @@
 // No network beyond this server's own noise file; no framework or execution access.
 (() => {
   'use strict';
+  // The page's T (index.html) when it is there; a check may load this file on its own.
+  const T = typeof window.T === 'function' ? window.T : text => text;
   const KEY = 'haskap_backdrop_v1', listeners = new Set();
   const HEX = /^#[0-9a-f]{6}$/i, NAME_RE = /^[A-Za-z_][A-Za-z0-9_]{0,39}$/;
   const IMG_KEY = /^img-[a-z0-9-]{1,64}$/, ITEM_KEY = /^y-[a-z0-9]{6,32}$/;
@@ -56,7 +58,7 @@
   // Haskap's own, written for these backgrounds. Aurora, Silk and Tide keep the look the page's
   // earlier animations had (soft colour over the page); Fog, Clouds and Northern lights fill it.
   const READY = {
-    aurora: {name: 'Aurora', about: 'Soft colored light drifting slowly.', source: `// Aurora: soft coloured light drifting slowly over the page. By Haskap.
+    aurora: {name: 'Aurora', about: T('Soft colored light drifting slowly.'), source: `// Aurora: soft coloured light drifting slowly over the page. By Haskap.
 // @color u_color1 "First colour" accent
 // @color u_color2 "Second colour" cool
 // @color u_color3 "Third colour" warm
@@ -75,7 +77,7 @@ void main(){
   vec3 col = (u_color1 * a1 + u_color2 * a2 + u_color3 * a3) / max(a, 0.001);
   gl_FragColor = vec4(col, clamp(a, 0.0, 1.0) * u_strength);
 }`},
-    silk: {name: 'Silk', about: 'Flowing ribbons of color.', source: `// Silk: flowing ribbons of colour, folded and turning slowly. By Haskap.
+    silk: {name: 'Silk', about: T('Flowing ribbons of color.'), source: `// Silk: flowing ribbons of colour, folded and turning slowly. By Haskap.
 // @color u_color1 "First colour" accent
 // @color u_color2 "Second colour" cool
 // @color u_color3 "Sheen" warm
@@ -94,7 +96,7 @@ void main(){
   float alpha = (0.1 + sheen * 0.4) * (1.0 - smoothstep(0.1, 1.3, length(p * 0.65)));
   gl_FragColor = vec4(col, clamp(alpha * u_strength * 2.0, 0.0, 1.0));
 }`},
-    tide: {name: 'Tide', about: 'Gentle waves rolling along the bottom.', source: `// Tide: three gentle waves rolling along the bottom of the page. By Haskap.
+    tide: {name: 'Tide', about: T('Gentle waves rolling along the bottom.'), source: `// Tide: three gentle waves rolling along the bottom of the page. By Haskap.
 // @color u_color1 "Back wave" accent
 // @color u_color2 "Middle wave" cool
 // @color u_color3 "Front wave" warm
@@ -118,7 +120,7 @@ void main(){
   c = vec4(mix(c.rgb, u_color3, w / max(c.a + w * (1.0 - c.a), 0.001)), c.a + w * (1.0 - c.a));
   gl_FragColor = vec4(c.rgb, clamp(c.a * u_strength * 1.8, 0.0, 1.0));
 }`},
-    fog: {name: 'Fog', about: 'Banks of colored fog moving through.', source: `// Fog: banks of coloured fog folding slowly through each other (warped layered noise). By Haskap.
+    fog: {name: 'Fog', about: T('Banks of colored fog moving through.'), source: `// Fog: banks of coloured fog folding slowly through each other (warped layered noise). By Haskap.
 // @color u_base "Background" bg
 // @color u_low "Shadow" cool
 // @color u_mid "Fog" accent
@@ -144,7 +146,7 @@ void main(){
   col = mix(col, u_high, smoothstep(0.3, 1.0, r.x + 0.3) * u_glow * 0.8);
   gl_FragColor = vec4(col, 1.0);
 }`},
-    clouds: {name: 'Clouds', about: 'A sky of drifting clouds.', source: `// Clouds: a sky of soft clouds drifting past, two layers apart. By Haskap.
+    clouds: {name: 'Clouds', about: T('A sky of drifting clouds.'), source: `// Clouds: a sky of soft clouds drifting past, two layers apart. By Haskap.
 // @color u_sky "Sky" #7FA8D2
 // @color u_cloud "Clouds" #F5F7FB
 // @color u_shade "Cloud shadow" #8395B4
@@ -172,7 +174,7 @@ void main(){
   }
   gl_FragColor = vec4(col, 1.0);
 }`},
-    northern: {name: 'Northern lights', about: 'Ribbons of green and violet light.', source: `// Northern lights: curtains of green and violet light rippling over a night sky. By Haskap.
+    northern: {name: 'Northern lights', about: T('Ribbons of green and violet light.'), source: `// Northern lights: curtains of green and violet light rippling over a night sky. By Haskap.
 // @color u_sky "Sky" #060A16
 // @color u_green "First light" #3DE8A0
 // @color u_violet "Second light" #8C6BF0
@@ -781,7 +783,7 @@ void main(){
       const canvas = document.createElement('canvas'); canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'; box.append(canvas);
       view = api.view = shaderView(canvas, {theme: opts.theme, scale: opts.scale || 1, fps: opts.fps || 30, maxSide: opts.maxSide || 900});
       const src = READY[effect] ? READY[effect].source : b.source;
-      if (!view) opts.onReady?.({ok: false, error: 'This browser has no WebGL.'});
+      if (!view) opts.onReady?.({ok: false, error: T('This browser has no WebGL.')});
       else { view.setValues(b.values || {}); (async () => { const s = typeof src === 'string' ? src : (await itemOf(b.item))?.source || ''; const r = await view.setSource(s); if (stopped) return; if (r.ok) { if (still) view.still(); else view.start(); } opts.onReady?.(r); })(); }
     } else if (kind === 'image' || kind === 'video') {
       (async () => {
@@ -806,7 +808,7 @@ void main(){
   // brightness reports (numbers only). Returns: the iframe.
   function sealedFrame(host, lang, code, still, onReport){
     const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1;
-    f.setAttribute('referrerpolicy', 'no-referrer'); f.title = 'Background'; f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:transparent';
+    f.setAttribute('referrerpolicy', 'no-referrer'); f.title = T('Background'); f.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;background:transparent';
     f.addEventListener('load', () => { try { f.contentWindow.postMessage({type: 'run', kind: lang === 'js' ? 'js' : 'html', code: String(code || '')}, '*');
       if (still) setTimeout(() => { try { f.contentWindow.postMessage({type: 'pause', paused: true}, '*'); } catch (_) {} }, 400); } catch (_) {} }, {once: true});
     f.src = FRAME_URL; host.append(f);
