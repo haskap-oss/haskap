@@ -247,6 +247,9 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       compiled executables). OpenCode's current `dev` installs plugins in-process with
       @npmcli/arborist (`ignoreScripts: true`); check which way the pinned version does before
       widening what is given.
+      Not done in the 2026-12-05 batch: a package fetched over plain `http:` can be changed in transit,
+      so giving it is the owner's decision; and the pinned OpenCode's own install path has to be
+      checked first (above).
 
 ## 4. Machines
 
@@ -698,8 +701,12 @@ Settings and the page:
       (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
       some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.
       Use `Intl` (`DateTimeFormat`, `NumberFormat`, `PluralRules`) and sort with the locale.
+      Not done in the 2026-12-05 batch: it waits for the translation layer (above): month names and
+      plurals in another language inside English sentences would read worse than English alone.
 - [ ] **Right-to-left languages** (M): about 389 physical CSS properties (left/right) to make
       logical, `dir` handling, about 45 arrows to mirror; the bundled fonts are Latin-only.
+      Not done in the 2026-12-05 batch: it waits for the translation layer: nothing changes on screen
+      until a right-to-left language's text exists to show.
 - [ ] **Text matched by its English wording** (M): `platform_text.py` and the page's
       `platformText` rewrite exact English for the Mac, and the page matches backend sentences
       (`index.html` 6237, 7140, `voice_call.js`, `ambient_background.js`). Use codes instead.
@@ -729,9 +736,13 @@ Voice:
 - [ ] **Text-to-speech in more languages** (M): Kokoro is pinned with the US English lexicon only
       and 12 American or British voices; upstream Kokoro v1 also has Japanese, Chinese, Spanish,
       French, Hindi, Italian and Brazilian Portuguese voices. Pin their lexicons and voices.
+      Not done in the 2026-12-05 batch: it means sherpa-onnx's multi-language Kokoro model (a new
+      download, pinned), the voice engine rebuilt, and each language's speech checked by ear.
 - [ ] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
       English number words, sentence splitting after a capital), so other scripts come out
       silent.
+      Not done in the 2026-12-05 batch: it depends on Text-to-speech in more languages (above):
+      the English voice cannot say another script even when it is kept.
 - [ ] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
       (`call_actions.py`, `call.py`).
       Not done in the 2026-12-05 batch: the commands are a grammar (limits in dollars, moving steps), and a
@@ -776,10 +787,16 @@ Everything else:
 
 - [ ] **The sign-in code email** (S): subject and body in the person's language, with
       `Content-Language`.
+      Not done in the 2026-12-05 batch: it waits for the translation layer's text (a guessed
+      translation of a sign-in email would look like phishing).
 - [ ] **The desktop app** (M): Electron menus, dialogs, tray, notifications and window titles;
       installer text (`package.json`, the Windows installer, macOS `CFBundleLocalizations`); the
       spellcheck language (`setSpellCheckerLanguages`); the startup and removal pages, including
       the typed "REMOVE HASKAP DATA".
+      Not done in the 2026-12-05 batch: the spellcheck language alone looked small, but the app's
+      main process cannot read the person's Language setting yet (it lives in the backend, and the
+      workspace page has no preload to pass it), and it changes Linux alone (Windows and macOS use
+      the system's spellchecker).
 - [ ] **Docs, Help and the catalog** (L): 27 docs (about 91k words), the Help page, catalog and
       model descriptions (`library.yaml`, `models.yaml`, profiles, `toolchains.yaml`). Licences
       stay in English.
