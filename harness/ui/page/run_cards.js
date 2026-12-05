@@ -27,11 +27,11 @@ const RUN_CARDS_CSS = `
 .rc-text{color:var(--ink);overflow-wrap:anywhere}
 .rc-foot{color:var(--dim);font-size:13px;overflow-wrap:anywhere}
 .rc-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:relative}
-.rc-acts .rc-right{margin-left:auto}
+.rc-acts .rc-right{margin-inline-start:auto}
 .rc-acts a{font-size:14px}
 .rc-state{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;color:var(--dim)}
 .rc-state .er-dot{flex:none}
-.rc-state .rc-right{margin-left:auto}
+.rc-state .rc-right{margin-inline-start:auto}
 .rc-ask{display:grid;gap:8px}
 .rc-ask textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px;min-height:0}
 .rc-ask input[type=number]{width:120px}
@@ -39,11 +39,11 @@ const RUN_CARDS_CSS = `
 .rc-menu{position:absolute;left:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:180px;padding:4px;background:var(--raised);
   border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
 .rc-menu[hidden]{display:none}
-.rc-menu button{justify-content:flex-start;text-align:left;border:0;background:transparent;padding:7px 10px;border-radius:min(6px,var(--r-cap));font:inherit;color:inherit;cursor:pointer}
+.rc-menu button{justify-content:flex-start;text-align:start;border:0;background:transparent;padding:7px 10px;border-radius:min(6px,var(--r-cap));font:inherit;color:inherit;cursor:pointer}
 .rc-menu button:hover,.rc-menu button:focus-visible{background:var(--panel)}
 .rc-menu button.danger{color:var(--st-failed)}
 .rc-screen img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:var(--r-box)}
-@media (max-width:560px){.rc-acts .rc-right{margin-left:0}.rc-state .rc-right{margin-left:0}}
+@media (max-width:560px){.rc-acts .rc-right{margin-inline-start:0}.rc-state .rc-right{margin-inline-start:0}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'run-cards-css'; s.textContent = RUN_CARDS_CSS; document.head.append(s); })();
 

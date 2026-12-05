@@ -23,9 +23,9 @@ const PAID_SEARCH_CSS = `
 .paid-search-desc>[data-off]{visibility:hidden}
 .paid-search-no{padding:0 20px 14px;margin-top:-8px;font-size:12.5px;color:var(--dim);overflow-wrap:anywhere}
 .paid-search-no[hidden],.paid-search-why[hidden]{display:none}
-.paid-search-no button{font-size:inherit;margin-left:5px}
+.paid-search-no button{font-size:inherit;margin-inline-start:5px}
 .paid-search-why p{margin:6px 0 0}
-@media(max-width:620px){.paid-search-say,.paid-search-no{padding-left:16px;padding-right:16px}.paid-search-say>*{min-height:2.9em}.paid-search-no{margin-top:-16px}.paid-search-no button{min-height:44px;min-width:44px}.paid-search-with select{width:100%}}
+@media(max-width:620px){.paid-search-say,.paid-search-no{padding-inline-start:16px;padding-inline-end:16px}.paid-search-say>*{min-height:2.9em}.paid-search-no{margin-top:-16px}.paid-search-no button{min-height:44px;min-width:44px}.paid-search-with select{width:100%}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'paid-search-css'; s.textContent = PAID_SEARCH_CSS; document.head.append(s); })();
 

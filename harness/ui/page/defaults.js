@@ -33,8 +33,8 @@
 // metadata only, never a model request) and says one line per connection; the page asks for
 // the connections that are due once when it opens.
 const DEF_CSS = `
-.def-notice{margin:0 0 8px;padding:6px 10px;border-left:3px solid var(--st-completed);background:var(--panel);border-radius:0 var(--r-ctl) var(--r-ctl) 0;font-size:.9rem}
-.def-notice.def-bad{border-left-color:var(--st-failed)}
+.def-notice{margin:0 0 8px;padding:6px 10px;border-inline-start:3px solid var(--st-completed);background:var(--panel);border-radius:0 var(--r-ctl) var(--r-ctl) 0;font-size:.9rem}
+.def-notice.def-bad{border-inline-start-color:var(--st-failed)}
 .def-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
 dialog.def-dialog{border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);color:inherit;padding:16px 18px;max-width:min(36rem,calc(100vw - 24px));width:100%;box-shadow:var(--shadow-sm)}
 dialog.def-dialog::backdrop{background:rgba(0,0,0,.35)}
@@ -51,19 +51,19 @@ dialog.def-dialog h3{margin:0 0 6px;font-size:1.05rem}
 dialog.def-preview{max-width:min(60rem,calc(100vw - 24px))}
 .def-lead{margin:0 0 10px;color:var(--dim);font-size:.9rem}
 .def-gaps{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:6px}
-.def-gaps li{border-left:3px solid var(--st-warning);background:var(--panel);padding:6px 10px;border-radius:0 var(--r-ctl) var(--r-ctl) 0;font-size:.9rem}
+.def-gaps li{border-inline-start:3px solid var(--st-warning);background:var(--panel);padding:6px 10px;border-radius:0 var(--r-ctl) var(--r-ctl) 0;font-size:.9rem}
 .def-sec{margin:12px 0 4px;font-size:.95rem}
 .def-rows{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .def-row{border:1px solid var(--line-soft);border-radius:var(--r-box);font-size:.9rem;min-width:0}
 .def-row[data-action=keep],.def-row[data-action=unknown]{border-style:dashed}
 .def-sum{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:2px 10px 2px 2px}
 .def-tog{flex:1 1 0;min-width:min(100%,24rem);display:grid;grid-template-columns:1em minmax(6rem,11rem) minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;
-  background:none;border:0;border-radius:var(--r-ctl);padding:6px 8px;min-height:40px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+  background:none;border:0;border-radius:var(--r-ctl);padding:6px 8px;min-height:40px;text-align:start;color:inherit;font:inherit;cursor:pointer}
 .def-tog:hover{background:var(--panel)}
 .def-tog .def-chev{color:var(--faint);transition:transform .12s}
 .def-tog[aria-expanded=true] .def-chev{transform:rotate(90deg)}
 .def-tog .def-prim{min-width:0;overflow-wrap:anywhere}
-.def-tog .def-prim .kb{margin-left:6px}
+.def-tog .def-prim .kb{margin-inline-start:6px}
 .def-tog .def-nb{color:var(--dim);white-space:nowrap}
 .def-side{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px}
 .def-mark{color:var(--dim);font-size:.85rem}
@@ -86,15 +86,15 @@ dialog.def-preview{max-width:min(60rem,calc(100vw - 24px))}
 .def-src{grid-column:1/-1;margin:0}
 .def-more summary,.def-src summary{cursor:pointer;width:max-content;max-width:100%}
 .def-more p{margin:6px 0 0}
-.def-src ul{margin:4px 0 0;padding-left:1.1em;display:grid;gap:3px;overflow-wrap:anywhere}
+.def-src ul{margin:4px 0 0;padding-inline-start:1.1em;display:grid;gap:3px;overflow-wrap:anywhere}
 .def-first{font-weight:600}
-.def-row .v .kb{margin-left:6px}
+.def-row .v .kb{margin-inline-start:6px}
 .def-same{margin:10px 0 0;font-size:.9rem}
 .def-same summary{cursor:pointer;color:var(--dim)}
-.def-pos .def-pr{margin-left:4px}
+.def-pos .def-pr{margin-inline-start:4px}
 .def-acts{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin-top:2px}
-.def-conf{color:var(--faint);font-size:.8rem;margin-left:6px}
-.def-tag{color:var(--dim);font-weight:400;font-size:.82rem;margin-left:6px}
+.def-conf{color:var(--faint);font-size:.8rem;margin-inline-start:6px}
+.def-tag{color:var(--dim);font-weight:400;font-size:.82rem;margin-inline-start:6px}
 .def-row .old .def-off{color:var(--st-failed)}
 .def-conns{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:3px;font-size:.88rem}
 .def-conns li{display:flex;flex-wrap:wrap;gap:2px 8px;align-items:baseline;min-width:0}
@@ -108,7 +108,7 @@ dialog.def-preview{max-width:min(60rem,calc(100vw - 24px))}
 @media (max-width:640px){
   .def-tog{grid-template-columns:1em minmax(0,1fr) auto}
   .def-tog .def-prim{grid-column:2 / -1;grid-row:2}
-  .def-full{grid-template-columns:1fr;padding-left:12px}
+  .def-full{grid-template-columns:1fr;padding-inline-start:12px}
   .def-side{padding:0 0 4px 34px}
   .def-row .k{margin-top:4px}
 }`;

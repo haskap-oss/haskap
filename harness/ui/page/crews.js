@@ -55,15 +55,15 @@ const CREWS_CSS = `
 .crew-strip .crew-name{font-weight:600}
 .crew-strip .crew-facts{font-size:12.5px;color:var(--dim)}
 .crew-strip .crew-faces{display:inline-flex}
-.crew-strip .crew-faces .crew-av{margin-left:-5px;box-shadow:0 0 0 2px var(--raised),inset 0 0 0 1.5px color-mix(in srgb,var(--c) 70%,transparent)}
-.crew-strip .crew-faces .crew-av:first-child{margin-left:0}
+.crew-strip .crew-faces .crew-av{margin-inline-start:-5px;box-shadow:0 0 0 2px var(--raised),inset 0 0 0 1.5px color-mix(in srgb,var(--c) 70%,transparent)}
+.crew-strip .crew-faces .crew-av:first-child{margin-inline-start:0}
 .crew-strip .crew-acts{display:flex;gap:6px;flex-wrap:wrap}
 .crew-strip[data-state=off],.crew-strip[data-state=gone]{background:var(--panel)}
 .crew-members{display:grid;gap:0;margin:0;padding:0;list-style:none}
 .crew-members li{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line-soft)}
 .crew-members li:first-child{border-top:0}
 .crew-members .n{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
-.np-msgs > .np-msg[data-who=teammate]{position:relative;margin-left:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);
+.np-msgs > .np-msg[data-who=teammate]{position:relative;margin-inline-start:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);
   border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=teammate][data-mark]::before{--c:var(--accent);background:color-mix(in srgb,var(--c) 14%,var(--raised));color:var(--c);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 70%,transparent)}
 .np-msgs > .np-msg[data-who=teammate][data-mark][data-tone="1"]::before{--c:var(--st-completed)}
@@ -82,7 +82,7 @@ const CREWS_CSS = `
 .crew-strip .crew-chip{font-size:12px;color:var(--dim);border:1px solid var(--line-soft);border-radius:min(999px,var(--r-cap));padding:1px 8px;white-space:nowrap}
 /* A member's copy of a crew's conversation: its plan is started on the host's Haskap. */
 .np-page[data-crew-role=member] .plan-card .plan-acts{display:none}
-@media (max-width:600px){.np-msgs > .np-msg[data-who=teammate]{margin-left:0;max-width:100%}.np-msgs > .np-msg[data-who=teammate]::before{display:none}}
+@media (max-width:600px){.np-msgs > .np-msg[data-who=teammate]{margin-inline-start:0;max-width:100%}.np-msgs > .np-msg[data-who=teammate]::before{display:none}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'crews-css'; s.textContent = CREWS_CSS; document.head.append(s); })();
 

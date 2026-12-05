@@ -43,12 +43,12 @@ const PLAN_CSS = `
 /* Its fold: the whole header is the button, as tall as a finger (44px) without taking more room. */
 .plan-card .plan-hd h2:has(.plan-fold){flex:1;min-width:0}
 .plan-card .plan-fold{font:inherit;color:inherit;display:flex;align-items:center;justify-content:flex-start;gap:10px;width:calc(100% + 32px);min-height:44px;
-  margin:-11px -16px;padding:10px 16px;border:0;border-radius:var(--r-card);background:none;box-shadow:none;text-align:left;cursor:pointer}
+  margin:-11px -16px;padding:10px 16px;border:0;border-radius:var(--r-card);background:none;box-shadow:none;text-align:start;cursor:pointer}
 .plan-card .plan-fold:hover{background:var(--accent-soft)}
 .plan-card .plan-fold-name{flex:none}
 .plan-card .plan-fold-line{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plan-card .plan-fold[aria-expanded=true] .plan-fold-line{display:none}
-.plan-card .plan-fold-v{flex:none;margin-left:auto}
+.plan-card .plan-fold-v{flex:none;margin-inline-start:auto}
 .plan-card .plan-fold-line,.plan-card .plan-fold-v{font-size:13px;font-weight:400;color:var(--dim)}
 .plan-card[data-collapsed] > :not(.plan-hd){display:none}
 .plan-card[data-folding]{overflow:clip}.plan-card[data-folding] > *{flex:none}
@@ -59,17 +59,17 @@ const PLAN_CSS = `
 .plan-card .plan-facts{display:grid;grid-template-columns:max-content 1fr;gap:8px 16px;margin:0;font-size:14px}
 .plan-card .plan-facts dt{color:var(--dim)}
 .plan-card .plan-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
-.plan-card ol.plan-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:3px}
+.plan-card ol.plan-steps{margin:0;padding-inline-start:20px;display:flex;flex-direction:column;gap:3px}
 .plan-card ol.plan-steps .when{color:var(--dim)}
 .plan-card .plan-checks{color:var(--dim);font-size:13px;margin-top:4px}
-.plan-card ul.plan-library{margin:0;padding-left:18px;display:grid;gap:4px;font-size:13.5px}
+.plan-card ul.plan-library{margin:0;padding-inline-start:18px;display:grid;gap:4px;font-size:13.5px}
 .plan-card .plan-res{display:flex;flex-direction:column;gap:2px}
 .plan-card .plan-res .request-limit{margin:0}
 .plan-card .plan-shown:empty{display:none}
 .plan-card .plan-shown p{margin:0;font-size:14px}
 .plan-card .plan-shown .sec{margin:0;padding:0;border:0}
 .plan-card .plan-acts{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
-.plan-card .plan-acts .plan-details-link{margin-left:auto;font-size:13.5px}
+.plan-card .plan-acts .plan-details-link{margin-inline-start:auto;font-size:13.5px}
 .plan-card details.plan-more > summary{cursor:pointer;color:var(--dim);font-size:13.5px}
 .plan-card details.plan-more[open] > summary{margin-bottom:8px}
 .plan-card .plan-loading{color:var(--dim);font-size:13.5px}
@@ -78,19 +78,19 @@ const PLAN_CSS = `
 .plan-started b{font-weight:600}
 .plan-started .dim{overflow-wrap:anywhere}
 @media (max-width:640px){
-  .plan-card{margin-left:0;padding:12px}
+  .plan-card{margin-inline-start:0;padding:12px}
   .plan-card .plan-fold{width:calc(100% + 24px);margin:-11px -12px;padding:10px 12px;gap:8px}
   .plan-card .plan-facts{grid-template-columns:1fr;gap:2px}
   .plan-card .plan-facts dd{margin-bottom:8px}
-  .plan-card .plan-acts .plan-details-link{margin-left:0}
-  .plan-started{margin-left:0}
+  .plan-card .plan-acts .plan-details-link{margin-inline-start:0}
+  .plan-started{margin-inline-start:0}
 }
 .plan-card .plan-credit{color:var(--dim);font-size:12.5px;overflow-wrap:anywhere}
 .plan-card .plan-choice{display:grid;gap:6px;margin-top:6px}.plan-card .plan-choice label{display:flex;gap:8px;align-items:baseline}
 .plan-card .plan-choice small{display:block;color:var(--dim)}
 .plan-card .plan-field{display:grid;gap:3px;margin-top:6px}.plan-card .plan-field input[type=number]{max-width:10em}
 .plan-card .plan-runs{display:grid;gap:6px}
-.plan-card ol.plan-wf{margin:6px 0 0;padding-left:20px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
+.plan-card ol.plan-wf{margin:6px 0 0;padding-inline-start:20px;display:flex;flex-direction:column;gap:3px;font-size:13.5px}
 .plan-card ol.plan-wf .dim{font-size:12.5px}
 .plan-card .plan-wf-ends{color:var(--dim);font-size:12.5px;margin-top:4px}
 .plan-card .plan-graph{height:min(520px,70vh);min-height:320px;min-width:0;display:flex;flex-direction:column;margin:6px 0}
@@ -98,7 +98,7 @@ const PLAN_CSS = `
 .plan-card .plan-wf-title{margin:4px 0 0;font-size:14px;font-weight:600}
 .plan-card .plan-setup{margin:0;font-size:13.5px}
 .plan-card .plan-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-right:2px}
+.plan-card .plan-tags-label{color:var(--dim);font-size:12.5px;margin-inline-end:2px}
 .plan-card .plan-tag{border:1px solid var(--line);border-radius:min(999px,var(--r-cap));padding:2px 10px;font-size:12.5px;background:var(--panel)}
 .plan-card .plan-install{display:grid;gap:5px;margin-top:4px;max-width:440px}
 .plan-card .plan-crew-wait{display:grid;gap:5px;margin-top:4px;max-width:560px}

@@ -49,7 +49,7 @@ const CATALOG_CSS = `
 .cat-shelf{display:grid;gap:10px;min-width:0}.cat-shelf>p.cat-blurb{margin:0;color:var(--dim);font-size:13px}
 .cat-shelf h4.cat-group{margin:8px 0 -2px;font-size:11.5px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
 .cat-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px}
-.cat-card{display:flex;flex-direction:column;gap:7px;border:1px solid var(--line);border-radius:var(--r-card);padding:12px;background:var(--raised);min-width:0;text-align:left;color:inherit}
+.cat-card{display:flex;flex-direction:column;gap:7px;border:1px solid var(--line);border-radius:var(--r-card);padding:12px;background:var(--raised);min-width:0;text-align:start;color:inherit}
 .cat-card h4{margin:0;font-size:15px;overflow-wrap:anywhere}.cat-card p{margin:0;font-size:13px}
 .cat-card-acts{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:auto;padding-top:4px}
 .cat-card-acts .dim{font-size:12px}
@@ -148,7 +148,7 @@ const CATALOG_CSS = `
   border-radius:min(999px,var(--r-pill));background:color-mix(in srgb,var(--st-warning) 14%,var(--raised));color:color-mix(in srgb,var(--st-warning) 40%,var(--ink));font-size:12.5px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
 .cat-need::before,.cat-needbox>summary>h5::before{content:"!";content:"!"/"";flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--r-dot);
   background:var(--st-warning);color:var(--st-on);font-size:11px;font-weight:700;line-height:1}
-.cat-need.met{border-color:var(--line-soft);background:transparent;color:var(--dim);font-weight:500;padding-left:10px}
+.cat-need.met{border-color:var(--line-soft);background:transparent;color:var(--dim);font-weight:500;padding-inline-start:10px}
 .cat-need.met::before{display:none}
 /* Its Setup's "Before it can run" group while a need is unmet (page/entry_setup.js): a box in
    the warning tone, its heading with the badge's "!". */

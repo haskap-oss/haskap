@@ -85,7 +85,7 @@ const ENTRY_SETUP_CSS = `
 .es-setup{display:grid;gap:14px;margin-top:16px}.es-setup h4{margin:0}
 .es-group{display:grid;gap:8px;min-width:0}.es-group h5{margin:0;font-size:14px;font-weight:600}
 .es-group h6{margin:0;font-size:13px;color:var(--dim);font-weight:500}
-.es-group .es-group{padding-left:2px}
+.es-group .es-group{padding-inline-start:2px}
 .es-row{display:flex;gap:8px 10px;align-items:center;flex-wrap:wrap;font-size:14px;min-width:0}
 .es-row .es-grow{flex:1 1 200px;min-width:0}
 .es-files{display:flex;gap:6px;flex-wrap:wrap}
@@ -138,7 +138,7 @@ const ENTRY_SETUP_CSS = `
 .es-fold>summary>h4,.es-fold>summary>h5,.es-fold>summary>h6{flex:1 1 auto;min-width:0}
 /* Its > is the page's one chevron for every <details> (page/settings_kit.js), made bigger here
    (the class three times outweighs that rule). */
-details.es-fold.es-fold.es-fold>summary:not(:has(svg))::before{width:20px;height:20px;margin-right:0;opacity:.8}
+details.es-fold.es-fold.es-fold>summary:not(:has(svg))::before{width:20px;height:20px;margin-inline-end:0;opacity:.8}
 @media(max-width:520px){.kp-name small{white-space:normal}}
 `;
 (() => { const st = document.createElement('style'); st.textContent = ENTRY_SETUP_CSS; document.head.append(st); })();

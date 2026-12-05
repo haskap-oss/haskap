@@ -21,7 +21,7 @@ const RESULTS_CSS = `
 .res-body audio,.res-body video{width:100%;max-height:520px}
 .res-body pre{max-height:520px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:0;padding:10px;background:var(--panel);border-radius:var(--r-box);font-size:12.5px}
 .res-diff .add{color:var(--st-completed)}.res-diff .del{color:var(--st-failed)}
-.res-table{overflow:auto;max-height:520px}.res-table table{border-collapse:collapse;width:100%;font-size:12.5px}.res-table th,.res-table td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
+.res-table{overflow:auto;max-height:520px}.res-table table{border-collapse:collapse;width:100%;font-size:12.5px}.res-table th,.res-table td{text-align:start;padding:6px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
 .res-frame{width:100%;height:520px;border:1px solid var(--line);border-radius:var(--r-box);background:#fff}
 .res-pdf{height:640px;background:#e9e9e6}
 .res-problem{color:var(--st-failed)}

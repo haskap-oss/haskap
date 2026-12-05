@@ -68,7 +68,7 @@
 .cmp-mm-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;padding:0 6px 6px;scroll-padding:36px 0 6px}
 .cmp-mm-sec{display:grid;gap:1px;min-width:0}
 .cmp-mm-sec-head{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:32px;margin:0;padding:8px 6px 5px;border:0;border-radius:0;
-  background:var(--raised);color:var(--dim);font:inherit;font-size:12.5px;font-weight:600;text-align:left;cursor:pointer;justify-content:flex-start;transition:none}
+  background:var(--raised);color:var(--dim);font:inherit;font-size:12.5px;font-weight:600;text-align:start;cursor:pointer;justify-content:flex-start;transition:none}
 .cmp-models .cmp-mm-sec-head:hover:not(:disabled){color:var(--ink);background:var(--raised)}
 .cmp-mm-sec-head:focus-visible,.cmp-mm-grp-head:focus-visible{outline:2px solid var(--link);outline-offset:-2px;border-radius:min(6px,var(--r-cap))}
 .cmp-mm-chev{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .12s}
@@ -76,21 +76,21 @@
 .cmp-mm-sec-name{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
 .cmp-mm-state{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:var(--st-paused,var(--dim))}
 .cmp-mm-state::before{content:"· ";color:var(--dim)}
-.cmp-mm-count{margin-left:auto;padding-left:6px;font-weight:500;font-variant-numeric:tabular-nums;flex:none}
+.cmp-mm-count{margin-inline-start:auto;padding-inline-start:6px;font-weight:500;font-variant-numeric:tabular-nums;flex:none}
 .cmp-mm-div{display:flex;align-items:center;gap:8px;margin:8px 6px 0;padding-top:8px;border-top:1px solid var(--line-soft);font-size:11px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--dim)}
 .cmp-mm-sub{padding:6px 8px 2px 24px;font-size:11.5px;font-weight:600;color:var(--dim)}
 .cmp-mm-grp{display:grid;gap:1px;min-width:0}
 .cmp-mm-grp-head{display:flex;align-items:center;gap:6px;width:100%;min-width:0;min-height:30px;margin:0;padding:4px 8px 4px 24px;border:0;border-radius:min(8px,var(--r-cap));
-  background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:500;text-align:left;cursor:pointer;justify-content:flex-start;transition:none}
+  background:transparent;color:var(--ink);font:inherit;font-size:13px;font-weight:500;text-align:start;cursor:pointer;justify-content:flex-start;transition:none}
 .cmp-models .cmp-mm-grp-head:hover:not(:disabled){background:color-mix(in srgb,var(--accent-soft) 45%,transparent);color:var(--ink)}
 .cmp-mm-grp-head .cmp-mm-count{color:var(--dim)}
-.cmp-mm-grp > .cmp-mm-item .cmp-mm-opt{padding-left:42px}
+.cmp-mm-grp > .cmp-mm-item .cmp-mm-opt{padding-inline-start:42px}
 .cmp-mm-note{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;padding:0 8px 4px 24px;font-size:12px;color:var(--dim)}
 .cmp-mm-note button{min-height:0;padding:0;border:0;background:none;color:var(--link);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline}
 .cmp-mm-note a{color:var(--link);font-size:12px}
 .cmp-mm-item{position:relative;min-width:0}
 .cmp-mm-opt{display:grid;grid-template-columns:minmax(0,1fr) 22px 16px;align-items:center;gap:6px;width:100%;margin:0;padding:6px 8px 6px 24px;border:0;border-radius:min(8px,var(--r-cap));
-  background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0;transition:none}
+  background:transparent;color:var(--ink);text-align:start;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0;transition:none}
 .cmp-models .cmp-mm-opt:hover:not(:disabled){background:transparent}
 .cmp-models .cmp-mm-opt[data-active=true]:not(:disabled){background:color-mix(in srgb,var(--accent-soft) 70%,transparent)}
 .cmp-mm-opt:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
@@ -130,7 +130,7 @@
 .cmp-mm-seg button:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .cmp-mm-help{font-size:12px;color:var(--dim)}
 .cmp-mm-help summary{cursor:pointer;width:max-content;max-width:100%}
-.cmp-mm-help ul{margin:6px 0 0;padding-left:16px;display:grid;gap:4px;max-height:120px;overflow:auto;overflow-wrap:anywhere}
+.cmp-mm-help ul{margin:6px 0 0;padding-inline-start:16px;display:grid;gap:4px;max-height:120px;overflow:auto;overflow-wrap:anywhere}
 .cmp-mm-help b{color:var(--ink);font-weight:600}
 .cmp-mm-extra{font-size:12px;color:var(--dim);overflow-wrap:anywhere}.cmp-mm-extra:empty{display:none}
 .cmp-mm-extra a{display:inline-block}

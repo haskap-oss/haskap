@@ -26,7 +26,7 @@ const TRASH_CSS = `
 .conv .conv-more::before{content:"\\22EF"}
 @media (hover:none),(max-width:860px){.conv .conv-more{width:26px;margin:-4px -4px -4px 0;opacity:1}}
 @media (prefers-reduced-motion:reduce){.conv .conv-more{transition:none}}
-.conv .pin-mark{color:var(--dim);margin-right:5px;display:inline-block;vertical-align:-1px}
+.conv .pin-mark{color:var(--dim);margin-inline-end:5px;display:inline-block;vertical-align:-1px}
 .convmenu{position:fixed;z-index:60;min-width:220px;max-width:calc(100vw - 16px);background:var(--raised);
   border:1px solid var(--line);border-radius:min(10px,var(--r-cap));box-shadow:var(--shadow-md);padding:6px;list-style:none;margin:0}
 .convmenu .menu-item{display:block}
@@ -38,7 +38,7 @@ button.danger{color:var(--st-failed);border-color:currentColor}
 button.primary.danger{background:var(--st-failed);border-color:var(--st-failed);color:#fff}
 .del-why{margin:0 0 8px;font-size:14px}
 .del-check{display:flex;gap:8px;align-items:baseline;font-size:14px;margin-top:10px}
-.blockers{margin:0;padding-left:18px;display:grid;gap:8px;font-size:14px}
+.blockers{margin:0;padding-inline-start:18px;display:grid;gap:8px;font-size:14px}
 .blockers .todo{color:var(--dim)}
 .trash-link{display:block;margin:4px 8px 12px;padding:6px 10px;border-radius:var(--r-box);color:var(--dim);
   text-decoration:none;font-size:13px}

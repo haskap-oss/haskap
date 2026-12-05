@@ -15,7 +15,7 @@
 
 const PROJCTX_CSS = `
 .ctx-used{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:2px 0;border:0;background:none;
-  color:var(--dim);font-size:12.5px;cursor:pointer;text-align:left}
+  color:var(--dim);font-size:12.5px;cursor:pointer;text-align:start}
 .ctx-used:hover,.ctx-used:focus-visible{color:var(--ink);text-decoration:underline}
 .ctx-switch{display:flex;gap:8px;align-items:baseline;font-weight:500}
 .ctx-hint{margin:2px 0 0 24px;font-size:13px}
@@ -41,7 +41,7 @@ const PROJCTX_CSS = `
 .ctx-why{font-size:12px;color:var(--dim);margin-top:2px}
 .ctx-note{font-size:12.5px;color:var(--dim);margin-top:12px}
 .menu-item.menu-check{flex-wrap:wrap;gap:0 12px}
-.menu-item.menu-check::after{content:"Off";margin-left:auto;font-weight:400;font-size:12.5px;color:var(--dim)}
+.menu-item.menu-check::after{content:"Off";margin-inline-start:auto;font-weight:400;font-size:12.5px;color:var(--dim)}
 .menu-item.menu-check[aria-checked=true]::after{content:"On";color:var(--st-completed)}
 .menu-item.menu-check:disabled::after{content:none}
 .menu-item:disabled{color:var(--dim);cursor:default}

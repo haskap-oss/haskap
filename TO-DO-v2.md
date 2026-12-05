@@ -720,8 +720,16 @@ Settings and the page:
       translation layer.
 - [ ] **Right-to-left languages** (M): about 389 physical CSS properties (left/right) to make
       logical, `dir` handling, about 45 arrows to mirror; the bundled fonts are Latin-only.
-      Not done in the 2026-12-05 batch: it waits for the translation layer: nothing changes on screen
-      until a right-to-left language's text exists to show.
+      Done in part (2026-12-05): text people and agents write runs its own way now: each paragraph
+      of a message (`.md`), a text box or an editable field takes the direction of its first
+      letter (`unicode-bidi: plaintext`; Arabic, Hebrew, Persian, Urdu right to left and aligned
+      right, beside English), code stays left to right (`tests/ui/test_rtl_text_ui.py`, in
+      Chrome). The page's box properties are logical (313 margins, paddings, borders, corner
+      radii, text-align and float: the same left to right). The fonts: every stack ends in
+      system-ui/sans-serif or serif, so other scripts fall back to the system's fonts.
+      Left for the translation layer, when the page's own text can be right to left: `<html
+      dir>`, the positional left/right (the graph's canvas and coordinates computed in script
+      stay physical; each menu and panel needs a look), and the arrows to mirror.
 - [ ] **Text matched by its English wording** (M): `platform_text.py` and the page's
       `platformText` rewrite exact English for the Mac, and the page matches backend sentences
       (`index.html` 6237, 7140, `voice_call.js`, `ambient_background.js`). Use codes instead.
@@ -751,13 +759,28 @@ Voice:
 - [ ] **Text-to-speech in more languages** (M): Kokoro is pinned with the US English lexicon only
       and 12 American or British voices; upstream Kokoro v1 also has Japanese, Chinese, Spanish,
       French, Hindi, Italian and Brazilian Portuguese voices. Pin their lexicons and voices.
-      Not done in the 2026-12-05 batch: it means sherpa-onnx's multi-language Kokoro model (a new
-      download, pinned), the voice engine rebuilt, and each language's speech checked by ear.
+      Done for Mandarin Chinese (2026-12-05): the pinned model is already the multi-language one
+      (kokoro-int8-multi-lang-v1_0, 54 voices); sherpa-onnx 2.0.3 reads Chinese with its own
+      lexicon and rule FSTs (now pinned), and four Mandarin voices (Mei, Jun, Lan, Kai) say each
+      Chinese sentence. Checked by a round trip on this PC: spoken by the engine, heard back by
+      Whisper tiny ("我们明天早上九点开会。" came back with one homophone).
+      Left: Spanish, French, Hindi, Italian, Portuguese and Japanese. sherpa-onnx 2.0 removed
+      espeak-ng, so they need a phonemizer outside it (upstream's own route:
+      python-api-examples/test-offline-tts-kokoro-multilang-phonemize.py), its phonemes mapped as
+      misaki's EspeakG2P maps them (Apache-2.0), given as GenerationConfig.tokens. espeak-ng is
+      GPL-3.0, which config/cad/licences.yaml blocks inside the engine: the plan is espeakng-loader
+      0.2.4 (its wheel bundles libespeak-ng and its data; Linux x86_64 sha256
+      08721baf27d13d461f6be6eed9a65277e70d68234ff484fd8b9897b222cdcb6d) in a folder of its own,
+      run as a separate confined program that answers phonemes. Waiting on the owner: running the
+      downloaded library here to check it was refused by this session's permission rules.
 - [ ] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
       English number words, sentence splitting after a capital), so other scripts come out
       silent.
-      Not done in the 2026-12-05 batch: it depends on Text-to-speech in more languages (above):
-      the English voice cannot say another script even when it is kept.
+      Done in part (2026-12-05): a sentence in any script is kept (never dropped for having no
+      Latin letters); sentences also end at 。！？ and before any capital or Han character; a
+      Chinese sentence keeps its numbers for the engine's Chinese rule FSTs, and is never joined
+      to an English one (`speakable.language_of`). Left: the other languages wait for their
+      phonemizer (Text-to-speech in more languages, above).
 - [ ] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
       (`call_actions.py`, `call.py`).
       Not done in the 2026-12-05 batch: the commands are a grammar (limits in dollars, moving steps), and a

@@ -50,7 +50,7 @@
 .box .send .cmp-mic{display:none;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .box .send[data-mode=voice] .cmp-mic{display:block}
 .box.cmp-voice .send{display:none}
-.cmp-voice-ctl{display:inline-flex;gap:8px;margin-left:auto}
+.cmp-voice-ctl{display:inline-flex;gap:8px;margin-inline-start:auto}
 .cmp-voice-btn{width:40px;min-width:40px;height:40px;min-height:40px;padding:0;border-radius:min(50%,var(--r-cap));border:0;display:grid;place-items:center;transition:background .15s,transform .08s;cursor:pointer}
 .cmp-voice-btn:active{transform:scale(.94)}
 .cmp-voice-btn svg{width:18px;height:18px;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
@@ -78,24 +78,24 @@
 .cmp-mention{position:absolute;left:0;right:0;bottom:calc(100% + 8px);z-index:40;display:grid;padding:4px;max-height:330px;overflow:auto;
   background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md)}
 .cmp-mention-opt{display:grid;grid-template-columns:18px auto 1fr;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:min(6px,var(--r-cap));
-  background:transparent;color:var(--ink);text-align:left;font-size:14px;font-weight:400;justify-content:stretch;cursor:pointer}
+  background:transparent;color:var(--ink);text-align:start;font-size:14px;font-weight:400;justify-content:stretch;cursor:pointer}
 .cmp-mention-opt svg{width:16px;height:16px;fill:none;stroke:var(--accent);stroke-width:1.8;stroke-linecap:round}
 .cmp-mention-opt[aria-selected=true]{background:var(--accent-soft);box-shadow:inset 2px 0 0 var(--accent)}
 .cmp-mention-opt:hover{background:var(--accent-soft)}
 .cmp-mention-name{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .cmp-mention-by{justify-self:end;color:var(--link);font-size:12.5px;font-weight:500;white-space:nowrap}
 .cmp-mention-opt:has(.cmp-mention-need){padding-top:7px;row-gap:3px}
-.cmp-mention-need{grid-column:2/-1;padding:0 0 7px;font-size:12.5px;line-height:1.4;text-align:left;white-space:normal;overflow-wrap:anywhere;color:color-mix(in srgb,var(--accent) 65%,var(--ink))}
+.cmp-mention-need{grid-column:2/-1;padding:0 0 7px;font-size:12.5px;line-height:1.4;text-align:start;white-space:normal;overflow-wrap:anywhere;color:color-mix(in srgb,var(--accent) 65%,var(--ink))}
 .cmp-mention-none{padding:8px 10px;color:var(--ink);font-size:13px}
 .box-bar .cmp-model{font-weight:500;max-width:40%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 /* The round button (or voice mode's two) is always at the right end of the box: the approval chip,
    when it is shown, is what takes the free space before it; hidden or not there, the button does. */
-.box-bar .send{margin-left:auto}
+.box-bar .send{margin-inline-start:auto}
 .box-bar .cmp-model[hidden],.box-bar .cmp-approval[hidden]{display:none}
-.box-bar .cmp-approval{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap;flex:none}
+.box-bar .cmp-approval{margin-inline-start:auto;display:inline-flex;align-items:center;gap:5px;font-weight:500;white-space:nowrap;flex:none}
 .box-bar .cmp-approval svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-.box-bar .cmp-approval:not([hidden]) ~ .send,.box-bar .cmp-approval:not([hidden]) ~ .cmp-voice-ctl{margin-left:0}
-@media (max-width:420px){.box-bar .cmp-approval .cmp-approval-word{display:none}.box-bar .cmp-approval{padding-left:8px;padding-right:8px}}
+.box-bar .cmp-approval:not([hidden]) ~ .send,.box-bar .cmp-approval:not([hidden]) ~ .cmp-voice-ctl{margin-inline-start:0}
+@media (max-width:420px){.box-bar .cmp-approval .cmp-approval-word{display:none}.box-bar .cmp-approval{padding-inline-start:8px;padding-inline-end:8px}}
 .cmp-model-menu{position:absolute;left:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
   background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md);font-size:13px;color:var(--ink)}
 .cmp-model-menu:empty{display:none}
@@ -104,7 +104,7 @@
 .cmp-apm-head{padding:6px 10px 4px;font-size:12px;font-weight:500;color:var(--dim)}
 .cmp-apm-list{display:grid;gap:2px}
 .cmp-apm-opt{display:grid;grid-template-columns:18px minmax(0,1fr) 16px;align-items:start;gap:12px;padding:9px 10px;border:0;border-radius:min(9px,var(--r-cap));
-  background:transparent;color:var(--ink);text-align:left;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0}
+  background:transparent;color:var(--ink);text-align:start;font:inherit;font-size:13.5px;font-weight:400;justify-content:stretch;cursor:pointer;min-height:0}
 .cmp-apm-opt:hover{background:color-mix(in srgb,var(--accent-soft) 55%,transparent)}
 .cmp-apm-opt:focus-visible{outline:2px solid var(--link);outline-offset:-2px}
 .cmp-apm-opt[aria-selected=true]{background:var(--accent-soft)}
@@ -119,7 +119,7 @@
 /* The attach menu above Attach: Upload files, From Library. */
 .cmp-attach-menu{min-width:200px;padding:4px;gap:2px}
 .cmp-attach-opt{display:flex;align-items:center;gap:10px;min-height:34px;padding:0 10px;border:0;border-radius:min(8px,var(--r-cap));background:transparent;
-  color:var(--ink);font:inherit;font-size:13.5px;font-weight:400;text-align:left;justify-content:flex-start;cursor:pointer}
+  color:var(--ink);font:inherit;font-size:13.5px;font-weight:400;text-align:start;justify-content:flex-start;cursor:pointer}
 .cmp-attach-opt:hover,.cmp-attach-opt:focus-visible{background:var(--accent-soft)}
 .cmp-attach-opt svg{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 `;

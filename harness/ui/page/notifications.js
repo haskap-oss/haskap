@@ -55,7 +55,7 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .notif-row{display:flex;gap:10px;align-items:flex-start;padding:9px 14px;cursor:pointer;position:relative}
 .notif-row:hover,.notif-row:focus-visible{background:var(--panel)}
 .notif-row[data-read=false]::after{content:"";position:absolute;right:14px;top:14px;width:7px;height:7px;border-radius:var(--r-dot,50%);background:var(--accent)}
-.notif-row .notif-text{flex:1;min-width:0;padding-right:14px}
+.notif-row .notif-text{flex:1;min-width:0;padding-inline-end:14px}
 .notif-row .notif-t{font-size:13.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
 .notif-row[data-read=true] .notif-t{font-weight:500}
 .notif-row .notif-w{font-size:12.5px;color:var(--ink);opacity:.85;margin-top:1px;overflow-wrap:anywhere}
@@ -71,7 +71,7 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .toast.notif-needs .tt,.toast.notif-needs .ts2{white-space:normal;overflow-wrap:anywhere}
 .toast .notif-acts{margin-top:9px}
 .toast .notif-acts button{min-height:28px;padding:0 11px;font-size:12.5px}
-.toast .notif-stays{font-size:11px;color:var(--faint);margin-left:auto}
+.toast .notif-stays{font-size:11px;color:var(--faint);margin-inline-start:auto}
 .toast[hidden]{display:none}
 .notif-more{align-self:flex-end;font-size:12.5px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r-pill);padding:4px 12px;
   box-shadow:var(--shadow-md);cursor:pointer;color:var(--ink);min-height:0}
@@ -91,7 +91,7 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 @media (prefers-reduced-motion:reduce){.saved-line,.notif-panel{animation:none}}
 /* Settings > Notifications. */
 .notif-kinds{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:6px}
-.notif-kinds th{text-align:left;font-size:12px;font-weight:600;color:var(--dim);padding:6px 8px;border-bottom:1px solid var(--line-soft)}
+.notif-kinds th{text-align:start;font-size:12px;font-weight:600;color:var(--dim);padding:6px 8px;border-bottom:1px solid var(--line-soft)}
 .notif-kinds th:not(:first-child),.notif-kinds td:not(:first-child){text-align:center;width:110px}
 .notif-kinds td{padding:9px 8px;border-bottom:1px solid var(--line-soft);vertical-align:middle}
 .notif-kinds td small{display:block;color:var(--dim);font-size:12px}

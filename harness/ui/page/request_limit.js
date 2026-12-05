@@ -20,7 +20,7 @@ const REQUEST_LIMIT_CSS = `
 #request-limit{align-items:center}
 @media(min-width:621px){#request-limit .set-grow{flex:0 1 250px}
   #request-limit .req-limit-ctl{flex:1 1 0;flex-direction:row-reverse}
-  #request-limit .req-limit-ctl .set-status{max-width:72px;text-align:right}}
+  #request-limit .req-limit-ctl .set-status{max-width:72px;text-align:end}}
 @media(max-width:620px){#request-limit .set-unit{display:none}
   .req-limit-ctl{flex-wrap:wrap}
   .cat-facts dd[data-part=catalog-request-limit]{grid-column:1/-1}}

@@ -14,7 +14,7 @@ const TITLE_GUTTER_CSS = `
 .main.gutter-title > .hdr > *{pointer-events:auto}
 .main.gutter-title > .hdr .title{max-width:var(--gutter-title,240px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .main.gutter-title > .hdr .title.gutter-narrow{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
-.main.gutter-title > .hdr .right{margin-left:auto}
+.main.gutter-title > .hdr .right{margin-inline-start:auto}
 }
 `;
 (() => { const s = document.createElement('style'); s.id = 'title-gutter-css'; s.textContent = TITLE_GUTTER_CSS; document.head.append(s); })();

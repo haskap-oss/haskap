@@ -51,7 +51,7 @@ const SETTINGS_KIT_CSS = `
    beside it: On or Off, following aria-checked. */
 button.set-sw{min-height:34px;padding:0 2px;flex:none;gap:8px}
 button.set-sw .switch-label{display:none}
-button.set-sw::after{content:"Off";font-size:13px;font-weight:600;color:var(--ink);min-width:2.2em;text-align:left}
+button.set-sw::after{content:"Off";font-size:13px;font-weight:600;color:var(--ink);min-width:2.2em;text-align:start}
 button.set-sw[aria-checked=true]::after{content:"On"}
 /* On | Off in words (setOnOff): the app's segmented control; the one in force is tinted and
    ringed in the accent, with a check before On, so it reads in every theme. */
@@ -65,7 +65,7 @@ button.set-sw[aria-checked=true]::after{content:"On"}
 @media(forced-colors:active){.set-seg button[aria-pressed=true]{outline:2px solid Highlight}}
 /* A fold: a row whose chevron opens long content under it. */
 .set-fold-head{display:flex;align-items:center;justify-content:flex-end;gap:10px 12px;padding:13px 20px;flex-wrap:wrap;cursor:pointer;min-width:0}
-.set-fold-toggle{display:flex;align-items:center;gap:10px;flex:1 1 200px;min-width:0;border:0;background:none;padding:0;min-height:0;text-align:left;font:inherit;color:inherit;font-weight:400;cursor:pointer;justify-content:flex-start}
+.set-fold-toggle{display:flex;align-items:center;gap:10px;flex:1 1 200px;min-width:0;border:0;background:none;padding:0;min-height:0;text-align:start;font:inherit;color:inherit;font-weight:400;cursor:pointer;justify-content:flex-start}
 .set-fold-toggle:hover:not(:disabled){background:none}
 .set-fold-toggle .set-t{flex:1 1 auto}
 /* A block of commands or a file in a Settings pop-up: it scrolls inside its own box (both ways),
@@ -93,7 +93,7 @@ pre.code.set-code{white-space:pre;overflow:auto;max-width:100%;max-height:260px;
 /* Every <details> in the page: the same chevron, no filled triangle. */
 details>summary{list-style:none}
 details>summary::-webkit-details-marker{display:none}
-details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{content:"";display:inline-block;width:12px;height:12px;margin-right:7px;vertical-align:-1px;flex:none;background:currentColor;opacity:.65;
+details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{content:"";display:inline-block;width:12px;height:12px;margin-inline-end:7px;vertical-align:-1px;flex:none;background:currentColor;opacity:.65;
   -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 3l3 3-3 3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
   mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M4.5 3l3 3-3 3' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;
   transition:transform .18s ease}
@@ -120,10 +120,10 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 .set-facts>div{display:contents}
 .set-facts dt,.set-facts dd{margin:0;padding:9px 0;border-top:1px solid var(--line-soft)}
 .set-facts>div:first-child>dt,.set-facts>div:first-child>dd{border-top:0}
-.set-facts dt{color:var(--dim);font-weight:500;padding-right:18px}
-.set-facts dd{text-align:left;overflow-wrap:anywhere;min-width:0}
+.set-facts dt{color:var(--dim);font-weight:500;padding-inline-end:18px}
+.set-facts dd{text-align:start;overflow-wrap:anywhere;min-width:0}
 @media (max-width:480px){.set-facts{grid-template-columns:minmax(0,1fr)}.set-facts dd{border-top:0;padding-top:0}}
-.set-steps{margin:0;padding-left:20px;display:grid;gap:6px}
+.set-steps{margin:0;padding-inline-start:20px;display:grid;gap:6px}
 .set-choice{display:flex;gap:8px;flex-wrap:wrap;border:0;margin:0;padding:0}
 .set-choice legend{font-size:13px;font-weight:500;padding:0;margin-bottom:6px}
 .set-choice label{border:1px solid var(--line);border-radius:min(10px,var(--r-cap));padding:7px 12px;cursor:pointer;font-size:13px;display:flex;gap:6px;align-items:center}
@@ -157,14 +157,14 @@ details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{t
 #haskap-voice-row .vc-voice-row button{min-height:34px}
 #haskap-voice-row .vc-voice-said{flex-basis:100%;font-size:12.5px;color:var(--dim)}
 #haskap-voice-row .vc-voice-said:empty{display:none}
-@media(max-width:620px){.set-fold-body{padding-left:20px}.set-row,.set-fold-head{padding-left:16px;padding-right:16px}
+@media(max-width:620px){.set-fold-body{padding-inline-start:20px}.set-row,.set-fold-head{padding-inline-start:16px;padding-inline-end:16px}
   /* A connection's row keeps its tag and switch on its line; the key under the name is cut with an ellipsis. */
   .set-fold-head:has(.set-route-label){flex-wrap:nowrap}
   .set-fold-head:has(.set-route-label) .set-fold-toggle{flex:1 1 0}
   .set-route-label .set-t .set-mono{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;overflow-wrap:normal}
   /* Turned off: "Turned off." stands in its tag's place, so the name keeps its width and the row its shape. */
   .set-fold-head:has(.set-route-off) .set-tag{display:none}
-  .set-card>.set-hd{padding-left:16px;padding-right:16px}.set-card>.set-sub{padding-left:16px;padding-right:16px}
+  .set-card>.set-hd{padding-inline-start:16px;padding-inline-end:16px}.set-card>.set-sub{padding-inline-start:16px;padding-inline-end:16px}
   .set-row.set-appearance{padding:14px 16px 16px}
   .set-pop-head{padding:14px 16px 4px}.modal.set-pop .sheet>.body{padding:8px 16px 16px}.modal.set-pop{padding:12px}}
 `;

@@ -22,7 +22,7 @@
 // as saved: no page here edits them. Nothing here makes a model request.
 const MYAGENTS_CSS = `
 .myag-pre{max-height:320px;overflow:auto;font-size:12.5px;background:var(--panel);border-radius:var(--r-box);padding:10px 12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
-.myag-preview{margin:0;padding-left:18px;font-size:14px}
+.myag-preview{margin:0;padding-inline-start:18px;font-size:14px}
 .myag-preview li{margin:2px 0}
 .sheet .problem:empty{display:none}
 `;
@@ -156,15 +156,15 @@ const AW_CSS = `
 .aw-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
 .aw-head .tabs{margin:0}
 .aw-split{display:inline-flex;position:relative}
-.aw-split > button:first-child{border-top-right-radius:0;border-bottom-right-radius:0}
-.aw-split > button.aw-more{border-top-left-radius:0;border-bottom-left-radius:0;border-left:1px solid color-mix(in srgb,var(--on-accent) 35%,transparent);padding:0 10px;min-width:0}
+.aw-split > button:first-child{border-start-end-radius:0;border-end-end-radius:0}
+.aw-split > button.aw-more{border-start-start-radius:0;border-end-start-radius:0;border-inline-start:1px solid color-mix(in srgb,var(--on-accent) 35%,transparent);padding:0 10px;min-width:0}
 .aw-split > button{height:36px;min-height:36px;margin:0}
 .aw-split > button:first-child{padding:0 14px}
 .aw-split > button.aw-more{width:34px;padding:0;display:grid;place-items:center}
 .aw-more svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s ease}
 .aw-more[aria-expanded=true] svg{transform:rotate(180deg)}
 .aw-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
-.aw-menu button{justify-content:flex-start;text-align:left;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
+.aw-menu button{justify-content:flex-start;text-align:start;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
 .aw-menu button:hover,.aw-menu button:focus-visible{background:var(--accent-soft)}
 .aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px;margin-top:14px}
 .aw-card{display:flex;flex-direction:column;gap:6px;min-width:0;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);padding:14px 16px}
@@ -181,12 +181,12 @@ const AW_CSS = `
 .aw-doc .aw-row{display:grid;grid-template-columns:12em minmax(0,1fr);gap:4px 16px;padding:10px 0;border-top:1px solid var(--line-soft);min-width:0}
 .aw-doc .aw-row > h4{margin:0;font-size:13px;font-weight:600;color:var(--dim)}
 .aw-doc .aw-row > div{min-width:0;font-size:14px;overflow-wrap:anywhere}
-.aw-doc .aw-row ul,.aw-doc .aw-row ol{margin:0;padding-left:18px;display:grid;gap:4px}
+.aw-doc .aw-row ul,.aw-doc .aw-row ol{margin:0;padding-inline-start:18px;display:grid;gap:4px}
 .aw-doc .aw-row details summary{cursor:pointer}
 .aw-doc .aw-row details p{white-space:pre-wrap;margin:6px 0 0;font-size:13px}
 .aw-doc .aw-kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:0}
 .aw-doc .aw-kv dt{color:var(--dim)} .aw-doc .aw-kv dd{margin:0}
-.aw-doc .aw-tag{font-size:11.5px;color:var(--dim);margin-left:6px}
+.aw-doc .aw-tag{font-size:11.5px;color:var(--dim);margin-inline-start:6px}
 .modal.aw-graph .sheet{width:min(1200px,100%);height:min(82vh,900px);display:flex;flex-direction:column}
 .modal.aw-graph .body{flex:1;min-height:0;display:flex}
 .aw-graph-box{flex:1;min-height:320px;min-width:0;display:flex;flex-direction:column}
@@ -209,15 +209,15 @@ const AW_CSS = `
 .aw-agent .aw-facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 22px;margin:18px 0 0;font-size:14px}
 .aw-agent .aw-facts dt{color:var(--dim)}.aw-agent .aw-facts dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .aw-agent .aw-run{display:block}.aw-agent .aw-run+.aw-run{margin-top:4px}
-.aw-agent .aw-run .gh-mark{vertical-align:-2px;margin-right:7px}
+.aw-agent .aw-run .gh-mark{vertical-align:-2px;margin-inline-end:7px}
 .aw-agent .aw-run .dim{color:var(--dim);font-size:inherit}
 .aw-agent .mono{font-family:var(--mono);font-size:13px}
-.aw-agent .aw-change{min-height:0;padding:0 2px;margin-left:4px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
+.aw-agent .aw-change{min-height:0;padding:0 2px;margin-inline-start:4px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
   text-decoration:underline;text-underline-offset:2px;cursor:pointer;vertical-align:baseline}
 .aw-agent .aw-change[aria-expanded=true]{text-decoration-thickness:2px}
 .aw-agent .aw-change:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
 .aw-maker{color:var(--link)}
-.aw-acts2 .aw-del{margin-left:auto}
+.aw-acts2 .aw-del{margin-inline-start:auto}
 /* View agent's roster: its models in order, each with a grip, Move up, Move down and Remove. */
 .aw-roster{display:grid;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .aw-roster h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
@@ -241,7 +241,7 @@ const AW_CSS = `
   background:none;color:var(--dim);font-size:16px;line-height:1;display:grid;place-items:center;cursor:pointer}
 .aw-card .aw-card-more:hover,.aw-card .aw-card-more[aria-expanded=true]{background:var(--line-soft);color:var(--ink)}
 .aw-card .aw-card-more:focus-visible{outline:2px solid var(--link);outline-offset:1px}
-.aw-card:has(.aw-card-more) h3{padding-right:30px}
+.aw-card:has(.aw-card-more) h3{padding-inline-end:30px}
 .cmp-model-menu.cmp-models.aw-model-menu{position:fixed;z-index:60;bottom:auto;max-width:calc(100vw - 16px)}
 .aw-agent .aw-acts2{display:flex;gap:8px;flex-wrap:wrap;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
 @media(max-width:620px){.aw-agent .aw-facts{gap:9px 16px}}
@@ -249,7 +249,7 @@ const AW_CSS = `
 .aw-pop .aw-joins{margin:0;padding:0;background:none;border-radius:0;font-size:13px;color:var(--link)}
 .aw-pop .aw-lead{margin:0;font-size:15.5px;color:var(--ink)}
 .aw-pop .aw-instr summary{cursor:pointer;color:var(--dim);font-size:13.5px}
-.aw-pop .aw-instr p{margin:8px 0 0;padding:4px 0 4px 12px;border-left:2px solid var(--accent-ring);white-space:pre-wrap;font-size:14px;color:var(--dim)}
+.aw-pop .aw-instr p{margin:8px 0 0;padding:4px 0 4px 12px;border-inline-start:2px solid var(--accent-ring);white-space:pre-wrap;font-size:14px;color:var(--dim)}
 .aw-pop .aw-row{grid-template-columns:190px minmax(0,1fr);gap:4px 18px;padding:12px 0}
 .aw-pop .aw-row > h4{font-size:14px;color:var(--ink)}
 .aw-pop .aw-row ul{list-style:none;padding:0;gap:6px}
@@ -276,7 +276,7 @@ const AW_CSS = `
 .aw-roster .aw-spread-pill:focus-visible{outline:2px solid var(--link);outline-offset:2px}
 .aw-tip p{margin:0}
 .aw-roster-default{margin:0;font-size:12.5px;color:var(--dim)}
-.aw-pop .aw-step-agent{min-height:0;padding:0 2px;margin-left:8px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
+.aw-pop .aw-step-agent{min-height:0;padding:0 2px;margin-inline-start:8px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
   text-decoration:underline;text-underline-offset:2px;cursor:pointer;vertical-align:baseline}
 .aw-pop .aw-step-agent:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:min(4px,var(--r-cap))}
 .aw-roster-acts{display:flex;flex-wrap:wrap;gap:8px}.aw-roster-acts > button[hidden]{display:none}
@@ -611,9 +611,9 @@ const AW_VIEWS_CSS = `
 .aw-skill-list li{display:grid;font-size:13px;min-width:0}
 .aw-skill-list b{font-weight:500;color:var(--ink);overflow-wrap:anywhere}
 .aw-skill-list span{color:var(--dim)}
-.aw-cv ul.aw-touch{margin:0;padding-left:18px;display:grid;gap:4px}
+.aw-cv ul.aw-touch{margin:0;padding-inline-start:18px;display:grid;gap:4px}
 .modal.aw-pop.aw-instructions .sheet{width:min(720px,100%)}
-.aw-instr-md{font-size:14px;max-height:min(60vh,560px);max-height:min(60dvh,560px);overflow:auto;padding-right:4px}
+.aw-instr-md{font-size:14px;max-height:min(60vh,560px);max-height:min(60dvh,560px);overflow:auto;padding-inline-end:4px}
 .aw-instr-md > .md > :first-child{margin-top:0}
 .aw-instr-md :is(h3,h4,h5,h6){margin:14px 0 6px;padding:0;border:0;font-size:15px;font-weight:600;letter-spacing:0}
 .aw-instr-md h3{font-size:17px}

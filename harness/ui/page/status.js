@@ -102,13 +102,13 @@ ${MARKS}[class]{width:12px;height:12px;background:var(--st-c);border-radius:0;
     // Activity: a row's state as its glyph, its word where the sentence does
     // not say it, and a bar in its colour for work under way or stopped.
     out += `
-.tl-what > .st-ic{margin-right:6px}
+.tl-what > .st-ic{margin-inline-end:6px}
 .tl-tag[data-st]{color:var(--st-c)}
 li.tl[data-st]{--st-c:var(--st-planned)}
 ${Object.keys(STATES).map(k => `li.tl[data-st=${k}]{--st-c:var(${STATES[k][0]})}`).join('\n')}
 li.tl:is([data-st=running],[data-st=retrying],[data-st=repeating],[data-st=paused],[data-st=waiting],[data-st=interrupted],[data-st=blocked],[data-st=failed],[data-st=warning]){box-shadow:inset 3px 0 0 var(--st-c)}
 li.tl:is([data-st=running],[data-st=retrying],[data-st=repeating]) .tl-what{color:var(--st-c)}
-.run-head .headline > .st-ic{width:16px;height:16px;margin-right:8px;vertical-align:-1px}
+.run-head .headline > .st-ic{width:16px;height:16px;margin-inline-end:8px;vertical-align:-1px}
 .activity .act-mark{${vars('planned')};border:0;width:12px;height:12px;border-radius:0;background:var(--st-c);
   -webkit-mask:var(--st-m) center/contain no-repeat;mask:var(--st-m) center/contain no-repeat}
 .activity .act.done .act-mark{${vars('completed')};background:var(--st-c)}

@@ -14,7 +14,7 @@ const RUN_HELP_CSS = `
 .est-line{margin:0;font-size:13px}.est-line[data-basis=none]{color:var(--dim)}
 .ny-card{border:1px solid var(--link);border-radius:var(--r-card);padding:12px;display:grid;gap:6px;background:var(--raised)}
 .ny-card h3{margin:0;font-size:15px;overflow-wrap:anywhere}.ny-card p{margin:0;overflow-wrap:anywhere}
-.ny-card ul{margin:0;padding-left:18px;font-size:13px;overflow-wrap:anywhere}
+.ny-card ul{margin:0;padding-inline-start:18px;font-size:13px;overflow-wrap:anywhere}
 .ny-explain{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .ny-said{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;margin:0;padding:8px 10px;background:var(--panel);border-radius:var(--r-box)}
 `;

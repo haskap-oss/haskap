@@ -45,13 +45,13 @@ const NEWPLAN_CSS = `
 .np-msgs{display:grid;gap:10px}.np-msg{border-radius:var(--r-box);padding:8px 12px;background:var(--raised);border:1px solid var(--line-soft)}
 .np-msg[data-who=person]{background:var(--panel)}.np-msg[data-who=haskap]{background:transparent;border-style:dashed;color:var(--dim);font-size:13px}
 .np-who{font-size:12px;color:var(--dim);margin-bottom:3px}
-.np-msgs > .np-msg[data-who=shared]{background:var(--raised);border:1px solid var(--line);border-left:3px solid var(--accent)}
+.np-msgs > .np-msg[data-who=shared]{background:var(--raised);border:1px solid var(--line);border-inline-start:3px solid var(--accent)}
 .np-ink-pic{display:block;max-width:100%;max-height:260px;border-radius:min(10px,var(--r-cap));border:1px solid var(--line-soft)}
 .np-deck-md{white-space:pre-wrap;font-size:12.5px;max-height:220px;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:min(8px,var(--r-cap));padding:8px}
 .np-shared-card{background:var(--panel);border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));padding:8px 10px;font-size:13px;color:var(--dim)}
 .np-q,.np-task{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
 .np-q h3,.np-task h3{margin:0;font-size:15px}
-.np-opt{display:grid;text-align:left;gap:2px;padding:8px 10px}.np-opt small{color:var(--dim)}
+.np-opt{display:grid;text-align:start;gap:2px;padding:8px 10px}.np-opt small{color:var(--dim)}
 .np-box{display:grid;gap:6px}.np-box textarea{width:100%;min-height:60px}
 .np-problem{color:var(--st-failed)}
 .np-agent{border:1px solid var(--line);border-radius:var(--r-card);padding:12px;display:grid;gap:8px;background:var(--raised)}
@@ -62,8 +62,8 @@ const NEWPLAN_CSS = `
 .np-msgs > .np-msg{justify-self:start;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
 .np-msgs > .np-msg[data-who=person]{justify-self:end;background:var(--bubble-me);border-color:transparent;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(4px,var(--r-cap)) min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=person] > .np-who{display:none}
-.np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-left:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
-.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-left:3px solid var(--st-warning)}
+.np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-inline-start:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
+.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-inline-start:3px solid var(--st-warning)}
 .np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;left:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
 .np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap-oss.svg") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
@@ -75,18 +75,18 @@ const NEWPLAN_CSS = `
    is on what. It wraps at phone width. */
 .np-here{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-sm,none)}
 .np-here-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
-.np-here-label{font-size:12px;color:var(--dim);margin-right:2px}
+.np-here-label{font-size:12px;color:var(--dim);margin-inline-end:2px}
 .np-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 4px 2px 9px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));background:var(--panel);font-size:13px;color:var(--ink);max-width:100%;min-width:0}
-.np-chip[data-agent=haskap]{padding-right:10px}
+.np-chip[data-agent=haskap]{padding-inline-end:10px}
 .np-chip > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np-chip-logo{width:16px;height:16px;flex:none;background:url("/assets/haskap-oss.svg") center/contain no-repeat}
 .np-chip-mark{display:inline-grid;place-items:center;width:18px;height:18px;flex:none;border-radius:min(50%,var(--r-cap));font-size:11px;font-weight:700;background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
 .np-chip-model{color:var(--dim);font-size:12px}
 .np-chip-x{display:inline-grid;place-items:center;min-width:24px;min-height:24px;width:24px;height:24px;padding:0;border:0;border-radius:min(50%,var(--r-cap));background:transparent;color:var(--dim);font-size:15px;line-height:1;cursor:pointer}
 .np-chip-x:hover,.np-chip-x:focus-visible{background:var(--accent-soft);color:var(--ink)}
-.np-on-what{margin-left:auto;font-size:12.5px;color:var(--dim);min-width:0;overflow-wrap:anywhere}
+.np-on-what{margin-inline-start:auto;font-size:12.5px;color:var(--dim);min-width:0;overflow-wrap:anywhere}
 /* At phone width it scrolls with the chat: kept in view it would take a quarter of the screen. */
-@media (max-width:640px){.np-on-what{margin-left:0;flex-basis:100%}.np-here{position:static}}
+@media (max-width:640px){.np-on-what{margin-inline-start:0;flex-basis:100%}.np-here{position:static}}
 /* The quiet line about an agent not used in a while: its words, then Remove and Keep. Not a
    message: nothing in it is told to Haskap or the agents. */
 .np-idle-line{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;margin:4px 0;padding:8px 12px;border:1px dashed var(--line);
@@ -103,7 +103,7 @@ const NEWPLAN_CSS = `
 .np-survey-nav button:not(:disabled):hover{background:var(--accent-soft);color:var(--link)}
 .np-survey-nav button:disabled{opacity:.35}
 .np-survey-body{display:grid;gap:2px}
-.np-survey-opt{display:flex;justify-content:flex-start;width:100%;gap:12px;align-items:center;text-align:left;min-height:42px;padding:4px 6px;border:0;border-top:1px solid var(--line-soft);border-radius:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:400;cursor:pointer}
+.np-survey-opt{display:flex;justify-content:flex-start;width:100%;gap:12px;align-items:center;text-align:start;min-height:42px;padding:4px 6px;border:0;border-top:1px solid var(--line-soft);border-radius:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:400;cursor:pointer}
 .np-survey-opt:hover,.np-survey-opt[aria-pressed=true]{background:var(--accent-soft)}
 .np-survey-opt small{display:block;color:var(--dim);font-size:12.5px}
 .np-survey-num{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:min(6px,var(--r-cap));background:var(--panel);color:var(--link);font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
@@ -127,7 +127,7 @@ const NEWPLAN_CSS = `
    live while it works, folded to one line when it ends; failures, refusals and changed files stay
    in view under the fold. */
 .np-tl{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:0 0 6px;min-width:0}
-.np-tl-head{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;flex-wrap:nowrap;min-height:30px;height:auto;padding:5px 8px 5px 4px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;font-weight:400;line-height:1.4;border-radius:min(8px,var(--r-cap));text-align:left;justify-self:start;max-width:100%;min-width:0}
+.np-tl-head{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;flex-wrap:nowrap;min-height:30px;height:auto;padding:5px 8px 5px 4px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;font-weight:400;line-height:1.4;border-radius:min(8px,var(--r-cap));text-align:start;justify-self:start;max-width:100%;min-width:0}
 .np-tl-head > .ui-chev,.np-tl-head > .st-ic,.np-tl-head > .ui-twin-mini{flex:none;margin-top:2px}
 .np-tl-head > .np-tl-words{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
 button.np-tl-head{cursor:pointer}
@@ -135,21 +135,21 @@ button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
 .np-tl-head .np-tl-t{color:var(--ink);font-weight:500}
 .np-tl-attn{color:var(--st-warning);font-weight:600}.np-tl-attn[data-tone=bad]{color:var(--st-failed)}
 .np-tl-timer{font-variant-numeric:tabular-nums;color:var(--dim);font-size:12.5px}
-.np-rail{list-style:none;margin:0 0 2px 10px;padding:0 0 0 14px;border-left:2px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
-.np-rail.np-rail-attn{border-left-color:transparent}
+.np-rail{list-style:none;margin:0 0 2px 10px;padding:0 0 0 14px;border-inline-start:2px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
+.np-rail.np-rail-attn{border-inline-start-color:transparent}
 .np-step{position:relative;min-width:0}
 .np-step > .np-mk{position:absolute;left:-22px;top:6px;width:14px;height:14px;display:grid;place-items:center;background:var(--raised)}
 .np-step > .np-mk .st-ic{width:12px;height:12px}
 .np-step > .np-mk .ui-twin-mini{width:14px;height:14px}
 .np-step > .np-mk .ui-twin-mini .ui-arc-a{width:14px;height:14px}.np-step > .np-mk .ui-twin-mini .ui-arc-b{width:9px;height:9px}
-.np-step-line{display:flex;width:100%;min-height:0;height:auto;align-items:flex-start;justify-content:flex-start;flex-wrap:nowrap;gap:6px;padding:3px 6px;margin-left:-6px;border:0;background:transparent;font:inherit;font-size:13.5px;font-weight:400;line-height:1.45;color:var(--dim);cursor:default;border-radius:min(6px,var(--r-cap));text-align:left;min-width:0}
+.np-step-line{display:flex;width:100%;min-height:0;height:auto;align-items:flex-start;justify-content:flex-start;flex-wrap:nowrap;gap:6px;padding:3px 6px;margin-inline-start:-6px;border:0;background:transparent;font:inherit;font-size:13.5px;font-weight:400;line-height:1.45;color:var(--dim);cursor:default;border-radius:min(6px,var(--r-cap));text-align:start;min-width:0}
 .np-step-line[aria-expanded]{cursor:pointer}
 .np-step-line[aria-expanded]:hover{background:var(--accent-soft)}
 .np-step-line .ui-chev{flex:none;width:12px;height:12px;margin-top:4px}
 .np-step-line .np-chev-space{width:12px;flex:none}
 .np-step[data-state=running] .np-tl-t{color:var(--link)}
 .np-line{display:block;flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
-.np-line > :is(.np-tl-m,.np-tl-names,.np-tl-timer,.np-tl-chip){margin-left:2px}
+.np-line > :is(.np-tl-m,.np-tl-names,.np-tl-timer,.np-tl-chip){margin-inline-start:2px}
 .np-line code{font-family:var(--mono);font-size:12.5px;background:var(--code);color:var(--code-ink);padding:1px 5px;border-radius:min(5px,var(--r-cap));box-decoration-break:clone;-webkit-box-decoration-break:clone}
 .np-line .np-tl-t{color:var(--ink);font-weight:500}
 .np-line .np-tl-m{color:var(--dim);font-size:12.5px}
@@ -163,11 +163,11 @@ button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
 .np-tl-chip[data-tone=deleted]{color:var(--st-failed)}
 .np-step-body{padding:2px 0 8px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;font-size:13px}
 .np-step-body p{margin:0}
-.np-step-kids{list-style:none;margin:2px 0 4px;padding:0 0 0 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:1px;border-left:1px dashed var(--line);min-width:0}
+.np-step-kids{list-style:none;margin:2px 0 4px;padding:0 0 0 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:1px;border-inline-start:1px dashed var(--line);min-width:0}
 .np-step-kids .np-step > .np-mk{left:-19px;top:6px;width:10px;height:10px}
 .np-step-kids .np-step > .np-mk .st-ic{width:9px;height:9px}
-.np-tl-refused{border-left:3px solid var(--st-warning);padding:6px 10px;background:color-mix(in srgb,var(--st-warning) 9%,transparent);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;overflow-wrap:anywhere}
-.np-tl-failed{border-left:3px solid var(--st-failed);padding:6px 10px;background:color-mix(in srgb,var(--st-failed) 8%,transparent);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;overflow-wrap:anywhere}
+.np-tl-refused{border-inline-start:3px solid var(--st-warning);padding:6px 10px;background:color-mix(in srgb,var(--st-warning) 9%,transparent);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;overflow-wrap:anywhere}
+.np-tl-failed{border-inline-start:3px solid var(--st-failed);padding:6px 10px;background:color-mix(in srgb,var(--st-failed) 8%,transparent);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;overflow-wrap:anywhere}
 .np-term{border-radius:min(8px,var(--r-cap));background:var(--code);color:var(--code-ink);font-family:var(--mono);font-size:12px;line-height:1.5;min-width:0;overflow:hidden}
 .np-term-head{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid color-mix(in srgb,var(--code-ink) 14%,transparent);flex-wrap:wrap}
 .np-term-head .np-term-cmd{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -184,7 +184,7 @@ button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
 .np-tl-rows{list-style:none;margin:0;padding:0;display:grid;gap:2px;min-width:0}
 .np-tl-rows li{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;padding:3px 0;border-bottom:1px solid var(--line-soft);min-width:0;overflow-wrap:anywhere}
 .np-tl-rows li:last-child{border-bottom:0}
-.np-tl-rows .np-tl-site{margin-left:auto;color:var(--dim);font-size:12px}
+.np-tl-rows .np-tl-site{margin-inline-start:auto;color:var(--dim);font-size:12px}
 .np-step-body .er-diff-file{margin:0}
 .np-step-body .er-diff-lines{max-height:260px;overflow:auto}
 .np-tl-changed{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin:0 0 4px 32px}
@@ -194,9 +194,9 @@ button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
 @media (max-width:640px){
   /* Haskap's and the guests' messages take the whole width (the name above says who), so a rail,
      a terminal or a diff has room. */
-  .np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest]{margin-left:0;max-width:100%}
+  .np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest]{margin-inline-start:0;max-width:100%}
   .np-msgs > .np-msg[data-who=planner]::before,.np-msgs > .np-msg[data-who=guest]::before{display:none}
-  .np-rail{margin-left:4px}.np-tl-changed{margin-left:0}}
+  .np-rail{margin-inline-start:4px}.np-tl-changed{margin-inline-start:0}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'newplan-css'; s.textContent = NEWPLAN_CSS; document.head.append(s); })();
 

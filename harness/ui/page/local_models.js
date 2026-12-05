@@ -35,7 +35,7 @@ const LOCAL_MODELS_CSS = `
 .lm-meta,.lm-sum{font-size:12.5px;color:var(--dim)}
 .lm-fit{font-size:12.5px}
 .lm-fit[data-fits=false]{color:var(--st-failed)}
-.lm-act{display:flex;align-items:center;gap:10px;flex:none;margin-left:auto}
+.lm-act{display:flex;align-items:center;gap:10px;flex:none;margin-inline-start:auto}
 .lm-act button:not(.set-link){min-height:30px;padding:0 10px;font-size:13px}
 .lm-prog{flex-basis:100%;height:6px;width:100%;accent-color:var(--accent)}
 .lm-err{flex-basis:100%;color:var(--st-failed);font-size:12.5px;margin:0}

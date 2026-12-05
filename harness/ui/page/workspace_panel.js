@@ -41,7 +41,7 @@ const WS_CSS = `
 .ws-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:center;padding:8px 10px;border:1px solid var(--line-soft);border-radius:min(10px,var(--r-cap));background:var(--raised)}
 .ws-row[data-open=true]{border-color:var(--accent-ring)}
 .ws-name{font-size:14px;overflow-wrap:anywhere;min-width:0}
-.ws-mark{display:inline-flex;align-items:center;margin-left:6px;padding:0 7px;border-radius:min(999px,var(--r-cap));border:1px solid var(--line);font-size:11.5px;line-height:18px;background:var(--panel);color:var(--dim);vertical-align:1px}
+.ws-mark{display:inline-flex;align-items:center;margin-inline-start:6px;padding:0 7px;border-radius:min(999px,var(--r-cap));border:1px solid var(--line);font-size:11.5px;line-height:18px;background:var(--panel);color:var(--dim);vertical-align:1px}
 .ws-mark[data-tone=new]{color:var(--st-completed);border-color:color-mix(in srgb,var(--st-completed) 45%,var(--line))}
 .ws-mark[data-tone=changed]{color:var(--link);border-color:var(--accent-ring)}
 .ws-mark[data-tone=deleted]{color:var(--st-failed)}
@@ -54,7 +54,7 @@ const WS_CSS = `
 .ws-gone{font-size:12.5px;color:var(--dim);overflow-wrap:anywhere;margin:0}
 .ws-turn{font-size:12px;color:var(--faint);margin:6px 0 0;text-transform:uppercase;letter-spacing:.04em}
 .ws-sec{display:grid;gap:8px;min-width:0}
-.ws-sec .np-rail{margin-left:8px}
+.ws-sec .np-rail{margin-inline-start:8px}
 .ws-change{display:grid;gap:4px;min-width:0}
 .ws-change[data-picked=true] .er-diff-file{border-color:var(--accent-ring);box-shadow:0 0 0 3px var(--accent-soft)}
 .ws-change-when{font-size:12px;color:var(--dim)}
@@ -62,7 +62,7 @@ const WS_CSS = `
 .ws-sec .np-tl-refused code{font-family:var(--mono);font-size:12.5px;overflow-wrap:anywhere}
 @media (max-width:620px){.hdr .ws-open{min-width:44px;min-height:44px;padding:0 10px;justify-content:center;gap:6px}.ws-open .ws-icon{width:17px;height:17px}
   .ws-open .ws-word,.ws-open .ws-count-word,.ws-open .ws-live-word{display:none}.ws-open .ws-count{padding:0 6px}}
-@media (max-width:560px){.ws-note{margin-left:0}.ws-row{grid-template-columns:minmax(0,1fr)}.ws-acts{grid-column:1;grid-row:auto;justify-content:flex-start}}
+@media (max-width:560px){.ws-note{margin-inline-start:0}.ws-row{grid-template-columns:minmax(0,1fr)}.ws-acts{grid-column:1;grid-row:auto;justify-content:flex-start}}
 `;
 (() => { const s = document.createElement('style'); s.id = 'workspace-panel-css'; s.textContent = WS_CSS; document.head.append(s); })();
 

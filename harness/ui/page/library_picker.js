@@ -30,7 +30,7 @@ const LIBPICK_CSS = `
 .lp-meta{font-size:12.5px;color:var(--dim)}
 .lp-empty{padding:24px 12px;text-align:center;color:var(--dim);font-size:13px}
 .lp-foot{display:flex;align-items:center;gap:8px;padding:10px 16px;border-top:1px solid var(--line-soft)}
-.lp-foot .lp-count{margin-right:auto;font-size:13px;color:var(--dim)}
+.lp-foot .lp-count{margin-inline-end:auto;font-size:13px;color:var(--dim)}
 .file.lib-chip .fstate{color:var(--dim)}
 `;
 (() => { const s = document.createElement('style'); s.id = 'library-picker-css'; s.textContent = LIBPICK_CSS; document.head.append(s); })();

@@ -39,7 +39,7 @@ const VOICE_SETTINGS_CSS = `
 .vs-name{font-weight:500}
 .vs-meta{font-size:12.5px;color:var(--dim)}
 .vs-sum{font-size:12.5px;color:var(--dim)}
-.vs-act{display:flex;align-items:center;gap:10px;flex:none;margin-left:auto}
+.vs-act{display:flex;align-items:center;gap:10px;flex:none;margin-inline-start:auto}
 .vs-act button:not(.set-link){min-height:30px;padding:0 10px;font-size:13px}
 .vs-prog{flex-basis:100%;height:6px;width:100%;accent-color:var(--accent)}
 .vs-err{flex-basis:100%;color:var(--st-failed);font-size:12.5px;margin:0}
@@ -73,7 +73,7 @@ const VOICE_SETTINGS_CSS = `
 .vs-examples-fold>summary{cursor:pointer;color:var(--dim);font-size:12.5px;width:max-content;padding:2px 0}
 .vs-examples-fold>summary:hover{color:var(--ink)}
 .vs-examples{width:100%;table-layout:fixed;border-collapse:collapse;font-size:13px;margin:6px 0 0}
-.vs-examples th{text-align:left;font-weight:600;color:var(--dim);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line-soft)}
+.vs-examples th{text-align:start;font-weight:600;color:var(--dim);font-size:12px;padding:6px 8px;border-bottom:1px solid var(--line-soft)}
 .vs-examples th:first-child{width:52%}
 .vs-examples td{padding:7px 8px;border-bottom:1px solid var(--line-soft);vertical-align:top;overflow-wrap:anywhere}
 .vs-examples td.vs-wrote{font-family:var(--mono);font-size:12.5px;color:var(--dim)}
