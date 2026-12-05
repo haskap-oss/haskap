@@ -86,13 +86,20 @@ class Turn:
     # project_context tool), what it cited, and the tool calls. Set only on the turn appended
     # after a model answered, and only when something was supplied. Absent otherwise.
     context: dict | None = None
+    # What a harness (system) turn is, as a code rather than its English opening words:
+    # "validation" (VALIDATION_FEEDBACK), "change" (CHANGE_REQUESTED), "candidate_changes"
+    # (CHANGES_REQUESTED). Absent from other turns and from turns saved before it was kept:
+    # turn_kind reads those from their text.
+    kind: str = ""
 
-    # Returns: The turn as a dict (attachments, mid and rev, and context only when there are any).
+    # Returns: The turn as a dict (attachments, mid and rev, context and kind only when there
+    #   are any).
     def to_json(self) -> dict:
         return {"who": self.who, "text": self.text, "ts": self.ts, "id": self.id,
                 **({"attachments": list(self.attachments)} if self.attachments else {}),
                 **({"mid": self.mid, "rev": self.rev} if self.mid else {}),
-                **({"context": self.context} if self.context else {})}
+                **({"context": self.context} if self.context else {}),
+                **({"kind": self.kind} if self.kind else {})}
 
 
 # One spec conversation as it exists on disk: objective, turns, status, the ticket and
@@ -436,7 +443,8 @@ def parse(text: str, *, session_id: str = "") -> Session:
                               attachments=tuple(str(a) for a in t.get("attachments") or ()),
                               mid=str(t.get("mid") or ""), rev=int(t.get("rev") or 1),
                               context=(t["context"] if isinstance(t.get("context"), dict)
-                                       and t["context"] else None)))
+                                       and t["context"] else None),
+                              kind=str(t.get("kind") or "")))
         except (KeyError, TypeError, ValueError) as exc:
             raise SessionError(f"session line {i + 1} is not a turn: {exc}") from exc
     try:
@@ -675,9 +683,26 @@ def copy_into_run(*, tickets_root: Path, ticket_path: str | Path | None,
 # Appends a turn with the current time to the session (in memory; the caller saves).
 # Inputs: context is the project context the answer it records was given (Turn.context).
 def append(session: Session, who: str, text: str, *, request_id: str = "",
-           attachments: tuple[str, ...] = (), context: dict | None = None) -> None:
+           attachments: tuple[str, ...] = (), context: dict | None = None,
+           kind: str = "") -> None:
     session.turns.append(Turn(who=who, text=text, ts=_now(), id=request_id,
-                              attachments=tuple(attachments), context=context or None))
+                              attachments=tuple(attachments), context=context or None,
+                              kind=kind))
+
+
+# Returns: What harness turn ``turn`` is ("validation", "change", "candidate_changes"), or "":
+#   its kind, else (a turn saved before kinds were kept) read from its opening words.
+def turn_kind(turn) -> str:
+    if getattr(turn, "who", "") != "system":
+        return ""
+    if getattr(turn, "kind", ""):
+        return turn.kind
+    text = str(getattr(turn, "text", "") or "")
+    for kind, opening in (("validation", VALIDATION_FEEDBACK), ("change", CHANGE_REQUESTED),
+                          ("candidate_changes", CHANGES_REQUESTED)):
+        if text.startswith(opening):
+            return kind
+    return ""
 
 
 # Returns: The stable id of the human message at turns[index]: the id it had before its first
@@ -832,7 +857,7 @@ def reopen_for_revision(session: Session, *, run_id: str, request_id: str, revis
                         "ready_status": session.status, "started": _now()}
     session.status = OPEN
     session.problems = []
-    append(session, "system", f"{CHANGES_REQUESTED} {facts_text}")
+    append(session, "system", f"{CHANGES_REQUESTED} {facts_text}", kind="candidate_changes")
     append(session, "human", feedback, request_id=turn_id or request_id)
     return session.revision
 
@@ -885,7 +910,7 @@ def reopen_for_change(session: Session, *, sha256: str, ticket_text: str,
            "ticket and setup again (the same ticket id). Ask only if the correction leaves "
            "something open that changes the outcome."
            + (("\n\n" + current_plan_block(plan)) if plan else "")
-           + "\n\n" + body.strip())
+           + "\n\n" + body.strip(), kind="change")
     return record
 
 

@@ -1950,7 +1950,7 @@
     // ---- leaving
     async leave() {
       const r = await send({op: 'leave', c: this.cid});
-      if (r && r.error && !/no call/i.test(r.error)) { this.say(r.error); }
+      if (r && r.error && r.kind !== 'no_call') { this.say(r.error); }
       this.close();
     }
     close() {

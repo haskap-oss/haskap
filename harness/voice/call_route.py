@@ -98,7 +98,7 @@ def get(path: str, query: dict, state=None):
         return None
     c = call.get(_cid(one("c")))
     if c is None:
-        return 404, {"call": None, "speech": speech.state(),
+        return 404, {"call": None, "speech": speech.state(), "kind": "no_call",
                      "error": "There is no call in this conversation now."}
     if path == "/api/voice/call":
         from harness.voice import stage
@@ -197,7 +197,8 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         return 200, c.view(0)
     c = call.get(cid)
     if c is None:
-        return 404, {"call": None, "error": "There is no call in this conversation now."}
+        return 404, {"call": None, "kind": "no_call",
+                     "error": "There is no call in this conversation now."}
     if op == "leave":
         c.leave()
         return 200, {"ended": True}

@@ -645,7 +645,7 @@ function crewOfferRow(c, o, refresh){
     // Its entry is not installed here: installing it is always your choice (or this crew's
     // plans install what they need, when you let them in Crew settings).
     w.append(el('p', null, '“' + label + '” needs ' + name + ' installed on your Haskap.'),
-      el('p', 's', o.why && !/isn.t installed/.test(o.why) ? sentence(o.why) : 'Install it to run the step here, or decline and the crew’s rule decides who runs it.'));
+      el('p', 's', 'Install it to run the step here, or decline and the crew’s rule decides who runs it.'));
     row.append(w, decline, button('Install and run', 'crew-offer-install', 'primary small', () => act('install', {}, 'Installing ' + name + '.')));
     return row;
   }

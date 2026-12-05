@@ -246,7 +246,8 @@ def _paid_words(connection: str) -> str:
 
 
 # Describes web search on one connection's Model providers card.
-# Returns: {"connection", "status", "billing", "selectable", "line", "limits" (how the
+# Returns: {"connection", "status", "billing", "selectable", "searches" (false: it has no web
+#   search at all, the line saying why), "line", "limits" (how the
 #   run's search limit is kept, routes.enforcement_rows), "check_again" (true only for
 #   a refused route)}.
 def card(connection: str, rts: Mapping | None = None) -> dict:
@@ -278,7 +279,7 @@ def card(connection: str, rts: Mapping | None = None) -> dict:
     else:
         line = f"Web search is not available: {why}."
     return {"connection": connection, "status": r.status, "billing": r.billing,
-            "selectable": r.selectable, "line": line,
+            "selectable": r.selectable, "searches": bool(r.tool), "line": line,
             # How the run's search limit is kept on it, by model
             # (``routes.ENFORCEMENT``): hard, hard while its hook answers, or
             # best effort (not used under Strict search limits).

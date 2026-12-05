@@ -949,17 +949,18 @@ class Runs:
         return can is None or eid in set(can)
 
     # Offer ``off``'s entry is not installed here: asked for, or installed at once when this
-    #   crew's plans may install what they need (crew ``doc``'s auto_install, yours).
-    def _needs_install(self, off: dict, doc: dict, why: str = "") -> None:
+    #   crew's plans may install what they need (crew ``doc``'s auto_install, yours). The
+    #   state says it (the page words it), so the offer keeps no why.
+    def _needs_install(self, off: dict, doc: dict) -> None:
         with self.mu:
             off = self._read_offer(off["step"]) or off
             if off.get("state") not in UNDECIDED and off.get("state") != "starting":
                 return
-            off.update(state="needs_install", why=why)
+            off.update(state="needs_install", why="")
             self._save_offer(off)
         name = _entry_name(off["entry"])
         self._tell(off, "status", state="needs_install",
-                   words=why or f"{name} isn't installed on their Haskap yet")
+                   words=f"{name} isn't installed on their Haskap yet")
         if doc.get("auto_install"):
             with contextlib.suppress(store.CrewsError):
                 self.install(off["step"], start=False)
@@ -1052,8 +1053,8 @@ class Runs:
         doc = self.place.crew_doc(off["crew"]) or {}
         try:
             run_id = self._start(off, doc)
-        except NeedsInstall as exc:
-            self._needs_install(off, doc, str(exc))
+        except NeedsInstall:
+            self._needs_install(off, doc)
             raise
         except Blocked as exc:
             # Something to do on this Haskap first (a sign-in, a connection): the step waits

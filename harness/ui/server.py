@@ -176,6 +176,9 @@ _FORWARDING_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto
 # forgets the token on Disconnect, and revoking it there is the owner's step.
 # https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#deleting-a-personal-access-token
 GITHUB_TOKEN_SETTINGS = "https://github.com/settings/tokens"
+# The page where Haskap's own model is chosen, by its name: the words of a sentence the page
+# makes a link (planner_options "why_link").
+AGENTS_PAGE = "Agents and workflows"
 
 # Ends proc and every process under it (run_control.end_tree): SIGTERM first, then
 # SIGKILL after grace seconds for whatever of the tree still runs, each process verified
@@ -1528,10 +1531,14 @@ class UIState:
         # latest one may be edited now (edit_target; the page offers Edit only then).
         from harness.decide import spec_session
 
+        # Each harness turn with its kind (spec_session.turn_kind, also for turns saved
+        # before kinds were kept), so the page tells them apart without reading their words.
         for i, t in enumerate(session.turns):
             if t.who == "human":
                 view["turns"][i].update(message_id=spec_session.message_id(t, i),
                                         revision=t.rev)
+            elif spec_session.turn_kind(t):
+                view["turns"][i]["kind"] = spec_session.turn_kind(t)
         # Under each Haskap reply that used other conversations of its project: which,
         # and what of them (harness.ui.project_context_view); the raw records stay on disk.
         from harness.ui import project_context_view
@@ -1753,14 +1760,16 @@ class UIState:
         return 200, {**rec, "pages": attachments.pages(self.tickets_root, att_id)}
 
     # Discards an attachment (attachments.discard).
-    # Returns: (200, {"removed"}), or (409, error) when it cannot be discarded.
+    # Returns: (200, {"removed"}), or (409, error) when it cannot be discarded: kind "missing"
+    #   when there is no such attachment (already gone), else "attachment".
     def remove_attachment(self, att_id: str) -> tuple[int, dict]:
         from harness.decide import attachments
 
         try:
             attachments.discard(self.tickets_root, att_id)
         except attachments.AttachmentError as exc:
-            return 409, {"error": str(exc), "kind": "attachment"}
+            return 409, {"error": str(exc), "kind": ("missing" if isinstance(
+                exc, attachments.NoSuchAttachment) else "attachment")}
         return 200, {"removed": att_id}
 
     # Checks that the named attachments may be sent with a message
@@ -1867,10 +1876,10 @@ class UIState:
         ready = [c["name"] for c in connections if c["available"]]
         why = ("" if selected else
                "Haskap has no model yet. "
-               + (f"{resolve._join(ready, 'and')} can run it. Choose one in Agents and workflows."
+               + (f"{resolve._join(ready, 'and')} can run it. Choose one in {AGENTS_PAGE}."
                   if ready else
                   "Nothing that can run it is connected yet: connect a plan or add an API key "
-                  "in Model providers, then choose its model in Agents and workflows.")
+                  f"in Model providers, then choose its model in {AGENTS_PAGE}.")
                if not chain
                # Every model of the chain must see images (the planner is shown attached
                # pictures itself): a chain with none says so, not each model's reason.
@@ -1883,7 +1892,11 @@ class UIState:
                                   "route": c["route"], "route_name": c["route_name"]}
                                  for c in paid],
                 "connections": connections,
-                "why": why, "allowance_usd": self.allowance_for(self.config.mode)}
+                "why": why,
+                # The words of why the page makes the link to Agents and workflows, when it
+                # names that page.
+                "why_link": AGENTS_PAGE if AGENTS_PAGE in why else "",
+                "allowance_usd": self.allowance_for(self.config.mode)}
 
 
     # Returns the conversation a run belongs to (its spec_session_linked record within the
@@ -1904,13 +1917,13 @@ class UIState:
     # the conversation is awaiting the person and nothing human was said since the refusal,
     # so a conversation that moved on is never taken back to it.
     def saved_ticket(self, session) -> tuple[str, dict] | None:
-        from harness.decide.spec_session import VALIDATION_FEEDBACK
+        from harness.decide.spec_session import turn_kind
 
         after_human = []
         for t in session.turns:
             after_human = [] if t.who == "human" else after_human + [t]
         if session.status != "awaiting_human" or not any(
-                t.who == "system" and t.text.startswith(VALIDATION_FEEDBACK) for t in after_human):
+                turn_kind(t) == "validation" for t in after_human):
             return None
         for run_id in reversed(session.run_ids or []):
             path = self.runs_root / run_id / "spans.jsonl"

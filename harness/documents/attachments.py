@@ -108,6 +108,12 @@ class AttachmentError(ValueError):
     anchor: str = ""
 
 
+# There is no such attachment (an unknown or malformed id, an unreadable record, or one not
+# the conversation's own): told apart by its class, not its words.
+class NoSuchAttachment(AttachmentError):
+    pass
+
+
 # Returns: The current UTC time in ISO 8601.
 def _now() -> str:
     return datetime.now(UTC).isoformat()
@@ -123,13 +129,13 @@ def root_of(tickets_root: Path) -> Path:
 #   conversation's own (harness.runtime.record_scope refuses and records it).
 def _dir(tickets_root: Path, att_id: str) -> Path:
     if not ID.fullmatch(att_id or ""):
-        raise AttachmentError("no such attachment")
+        raise NoSuchAttachment("no such attachment")
     # Inside a sandbox, only the conversation's own attachments: another id,
     # known or guessed, is refused and recorded (harness.runtime.record_scope).
     from harness.runtime import record_scope
 
     if not record_scope.check("attachment", att_id, tickets_root=tickets_root):
-        raise AttachmentError("no such attachment")
+        raise NoSuchAttachment("no such attachment")
     return root_of(tickets_root) / att_id
 
 
@@ -294,7 +300,7 @@ def load(tickets_root: Path, att_id: str) -> dict:
     try:
         return json.loads((d / "record.json").read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
-        raise AttachmentError("no such attachment") from exc
+        raise NoSuchAttachment("no such attachment") from exc
 
 
 # Writes the record atomically (temp file, then rename).

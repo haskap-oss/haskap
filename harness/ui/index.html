@@ -4832,9 +4832,12 @@ function routeTag(r){
   if (tierAsked(r)) return setTag('choose your plan', 'warn');
   if (r.route !== 'subscription' && r.id !== 'local') return setTag('pay per use', 'warn');
   const s = r.search || {};
-  if (s.billing === 'included' && !/^No web search/.test(s.line || '')) return setTag('search included');
+  if (s.billing === 'included' && s.searches !== false) return setTag('search included');
   return null;
 }
+// Whether connection r's status reason is just "Not connected." (availability.connection_status:
+// never connected, and not one disconnected), which its Connect row and pop-up leave unsaid.
+const saysNotConnected = r => r.state === 'not_connected' && !r.disconnected;
 // The status dot of a connection: available, a problem to put right, or off.
 function routeDot(r){
   if (r.status === 'Available') return setDot('on');
@@ -4846,7 +4849,7 @@ function connectRow(r){
   const row = el('div', 'set-row'); row.id = 'connect-row-' + r.id; row.dataset.part = 'connect-row'; row.dataset.route = r.id;
   const kind = r.id === 'local' ? 'llama.cpp, Ollama or vLLM' : r.route === 'subscription' ? 'subscription' : 'key, pay per use';
   const g = el('div', 'set-grow'); const t = el('p', 'set-t'); t.append(routeRowName(r), el('span', 'set-d', ' · ' + kind)); g.append(t);
-  if (r.status_reason && !/^Not connected/.test(r.status_reason)) g.append(el('p', 'set-d', r.status_reason));
+  if (r.status_reason && !saysNotConnected(r)) g.append(el('p', 'set-d', r.status_reason));
   const b = el('button', null, 'Connect'); b.type = 'button'; b.id = 'connect-' + r.id;
   b.setAttribute('aria-label', 'Connect ' + routeRowName(r)); b.setAttribute('aria-haspopup', 'dialog');
   b.onclick = () => openConnect(r.id);
@@ -4866,7 +4869,7 @@ async function openConnect(id){
   s.wrap.dataset.route = r.id; s.wrap.closeSettingsPop = s.close;
   if (info.what) s.body.append(el('p', null, info.what));
   const sr = r.search || {}, sub = r.route === 'subscription';
-  const search = /^No web search/.test(sr.line || '') ? 'None' : sr.billing === 'included' ? 'Included' : sr.line ? 'Paid per search' : '';
+  const search = sr.searches === false ? 'None' : sr.billing === 'included' ? 'Included' : sr.line ? 'Paid per search' : '';
   const capNow = typeof keySpendCapWords === 'function' ? keySpendCapWords() : '';
   s.body.append(setFacts([
     ['Cost', r.id === 'local' ? 'Nothing is billed' : sub ? 'Included in your plan' : 'Per token, from your account'],
@@ -4929,7 +4932,7 @@ function routeCard(r, mode){
   if (mode === 'connect') {
     const head = el('div', 'phead'); head.append(chip); if (why) head.append(why);
     // (Not connected goes without saying in its Connect pop-up; a sign-in under way is said here.)
-    if (why && /^Not connected/.test(r.status_reason || '')) why.hidden = true;
+    if (why && saysNotConnected(r)) why.hidden = true;
     c.append(head);
     c.append(...routeWarnings(r), ...(act.pre || []));
     if (row.childNodes.length) c.append(row);
@@ -6239,8 +6242,9 @@ function drawSession(s, fresh){
   const live = s.in_flight ? turns.filter(t => t.who === 'human').length - 1 : -2;
   for (const t of turns) {
     if (t.who === 'human') { run++; th.append(personMessage(s, t)); continue; }
-    if (t.who === 'system') { if (t.text.startsWith('That ticket did not pass validation:')) pendingChecks.push({ts: t.ts, problems: feedbackProblems(t)});
-      else if (t.text.startsWith('CHANGE REQUESTED.')) th.append(changeMarker(s, t)); continue; }
+    // (A harness turn's kind is a code the server gives: spec_session.turn_kind.)
+    if (t.who === 'system') { if (t.kind === 'validation') pendingChecks.push({ts: t.ts, problems: feedbackProblems(t)});
+      else if (t.kind === 'change') th.append(changeMarker(s, t)); continue; }
     const a2 = !shown.has(run) && run !== live ? (acts[run] || {}) : {};
     shown.add(run);
     const lastSpec = t === [...turns].reverse().find(x => x.who === 'spec');
@@ -6524,9 +6528,9 @@ async function downloadReport(kind, id){
     try {
       const rep = JSON.parse(await blob.text());
       const bound = rep.conversation_id;
-      if (bound !== id) throw new Error('the server sent the report of another conversation (' + bound + ')');
+      if (bound !== id) throw Object.assign(new Error('the server sent the report of another conversation (' + bound + ')'), {other: true});
       info = {removed: (rep.redaction || {}).values_removed, records: ((rep.records || {}).audit || {}).count};
-    } catch (e) { if (/^the server sent/.test(e.message)) throw e; /* not parseable here: still the file as sent */ }
+    } catch (e) { if (e.other) throw e; /* not parseable here: still the file as sent */ }
   }
   const name = 'haskap-' + kind + '-' + id + '-report.json';
   const url = URL.createObjectURL(blob); const a = document.createElement('a');
@@ -6934,12 +6938,12 @@ function updateComposerNow(){
       if (onBackup && (ps.fallback_note || ps.primary_note)) { const pn = el('span', null, ' ' + (ps.fallback_note || ps.primary_note + '.')); pn.id = 'planner-primary'; pn.dataset.part = 'planner-fallback'; line.append(pn); }
       const ta = planLimit(); if (ta) line.append(' ', ta); }
     else if (plannerOpts) {
-      // The sentence says where to go; the words "Agents and workflows" in it are the link.
-      const why = sentence(po.why || 'Haskap has no model yet.'), k = why.indexOf('Agents and workflows');
-      const a = el('a', null, k >= 0 ? 'Agents and workflows' : 'Choose it in Agents and workflows'); a.href = '#agent-profiles'; a.id = 'planner-profile-link';
+      // The sentence says where to go; the words of it the server names (why_link) are the link.
+      const why = sentence(po.why || 'Haskap has no model yet.'), lk = po.why_link || '', k = lk ? why.indexOf(lk) : -1;
+      const a = el('a', null, k >= 0 ? lk : 'Choose it in Agents and workflows'); a.href = '#agent-profiles'; a.id = 'planner-profile-link';
       // Haskap's View agent there, its model menu open.
       a.onclick = e => { e.preventDefault(); awOpenAgent('haskap', {model: true}); };
-      if (k >= 0) line.append(why.slice(0, k), a, why.slice(k + 'Agents and workflows'.length) + ' ');
+      if (k >= 0) line.append(why.slice(0, k), a, why.slice(k + lk.length) + ' ');
       else line.append(why + ' ', a);
       const ta = planLimit(); if (ta) line.append(' · ', ta);
       // Nothing connected can run it: the connection comes first.
@@ -7142,7 +7146,7 @@ function drawFiles(){
     // takes it off the draft.
     rm.onclick = async () => { rm.disabled = true;
       const res = await post('/api/attachments/' + id + '/remove', {}).catch(() => ({error: 'Could not reach Haskap.'}));
-      if (res.error && !/no such attachment/.test(res.error)) { rm.disabled = false; row.append(el('span', 'warn-note', res.error)); return; }
+      if (res.error && res.kind !== 'missing') { rm.disabled = false; row.append(el('span', 'warn-note', res.error)); return; }
       fileRecs.delete(id); const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => x !== id), cur.ack);
       drawFiles(); updateComposer(); $('#input').focus(); };
     row.append(rm);

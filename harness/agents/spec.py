@@ -37,7 +37,7 @@ from pathlib import Path
 
 from harness.agents.schemas import RevisionPlanOut, SpecOut
 from harness.config import PipelineConfig
-from harness.decide import ticket_doc, ticket_gate
+from harness.decide import spec_session, ticket_doc, ticket_gate
 from harness.decide.completeness import criterion_text
 from harness.decide.spec_guard import Refusal, refusals
 from harness.decide.spec_session import (
@@ -386,8 +386,8 @@ def preferred_of(session) -> str:
     if not wid:
         return ""
     turns = list(getattr(session, "turns", None) or [])
-    at = max((i for i, t in enumerate(turns) if t.who == "system"
-              and t.text.startswith(spec_session_marker())), default=-1)
+    at = max((i for i, t in enumerate(turns) if spec_session.turn_kind(t) == "change"),
+             default=-1)
     if at >= 0:
         asked = " ".join(t.text for t in turns[at + 1:] if t.who == "human")
         if _ASKS_WORKFLOW.search(asked):
@@ -490,8 +490,8 @@ WORKFLOW_KEYS = ("stack", "composed", "custom_workflow", "builders", "delegation
 #   latest change request (Adjust plan), else their latest message.
 def asked_since_plan(session) -> str:
     turns = list(getattr(session, "turns", None) or [])
-    at = max((i for i, t in enumerate(turns) if t.who == "system"
-              and t.text.startswith(spec_session_marker())), default=-1)
+    at = max((i for i, t in enumerate(turns) if spec_session.turn_kind(t) == "change"),
+             default=-1)
     said = [t.text for t in turns[at + 1:] if t.who == "human"] if at >= 0 else \
         [t.text for t in turns if t.who == "human"][-1:]
     return " ".join(said)
@@ -687,13 +687,6 @@ _UNCHANGED_CLAIM = re.compile(
 def without_unchanged_claim(reply: str) -> str:
     out = _UNCHANGED_CLAIM.sub("", str(reply or ""))
     return re.sub(r"\s+([.,;])", r"\1", out).replace("..", ".").strip()
-
-
-# Returns: the change request marker (harness.decide.spec_session.CHANGE_REQUESTED).
-def spec_session_marker() -> str:
-    from harness.decide import spec_session
-
-    return spec_session.CHANGE_REQUESTED
 
 
 # The most model requests a ceiling the person asked for may name (the run's own maximum).
@@ -1582,7 +1575,8 @@ async def advance(
                + "\n".join(f"- {p}" for p in problems)
                + "\nYour reply, not shown to the person: " + out.reply
                + "\nCorrect the ticket and call finish again. Ask the person only about "
-               "the task itself, never about the harness or its checks.", context=context)
+               "the task itself, never about the harness or its checks.", context=context,
+               kind="validation")
         save(session, tickets_root)
         return session
 
@@ -1655,7 +1649,8 @@ def revision_answer(session: Session, out, config: PipelineConfig, tickets_root:
         session.problems = list(problems)
         append(session, "system",
                VALIDATION_FEEDBACK + "\n" + "\n".join(f"- {p}" for p in problems)
-               + "\nCorrect the revision plan and call finish again.", context=context)
+               + "\nCorrect the revision plan and call finish again.", context=context,
+               kind="validation")
         save(session, tickets_root)
         return session
     path, sha = "", ""

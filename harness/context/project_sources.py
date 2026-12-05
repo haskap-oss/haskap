@@ -374,8 +374,7 @@ def _feedback_turns(session) -> set[int]:
 
     out = set()
     for i, t in enumerate(session.turns):
-        if t.who == "system" and (t.text.startswith(spec_session.CHANGE_REQUESTED)
-                                  or t.text.startswith(spec_session.CHANGES_REQUESTED)):
+        if spec_session.turn_kind(t) in ("change", "candidate_changes"):
             j = i + 1
             if j < len(session.turns) and session.turns[j].who == "human":
                 out.add(j)
