@@ -266,7 +266,7 @@ function crewRename(now, redraw){
     s.close(); redraw();
   };
   go.onclick = save;
-  input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); save(); } };
+  input.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); save(); } };
   setTimeout(() => { input.focus(); input.select(); }, 0);
 }
 

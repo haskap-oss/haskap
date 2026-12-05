@@ -203,7 +203,7 @@ function memoryTextPop(title, sub, initial, okWord, save){
     if (out && out.ok) { s.close(); return; }
     where.textContent = (out && out.error) || 'Not saved.';
   };
-  ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); ok.click(); } };
+  ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !imeBusy(e)) { e.preventDefault(); ok.click(); } };
   s.foot.append(c, ok);
   setTimeout(() => { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }, 0);
 }

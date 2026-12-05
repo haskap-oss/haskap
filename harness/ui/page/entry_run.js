@@ -222,7 +222,7 @@ function erChat(page, id, dock, ctlOf){
   const working = () => { const c = ctlOf(); return Object.entries((c && c.act.steps) || {}).filter(([, s]) => s.state === 'working').map(([k]) => k)[0] || ''; };
   const send = async text => {
     text = String(text || '').trim(); if (!text) return;
-    const m = /(^|\s)@([\w-]+)/.exec(text);
+    const m = /(^|\s)@([\p{L}\p{M}\p{N}_-]+)/u.exec(text);
     const r = m ? await post('/api/entry-runs/' + encodeURIComponent(id) + '/propose', {handle: m[2], text}).catch(e => reachError(e))
       : await post('/api/entry-runs/' + encodeURIComponent(id) + '/steer', {text, step: working()}).catch(e => reachError(e));
     if (!r || r.error) { said.textContent = (r && r.error) || 'Not sent.'; return; }

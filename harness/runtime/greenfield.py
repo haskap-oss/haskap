@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 
 from harness.runtime import host_git
 
-_SLUG = re.compile(r"[^a-z0-9]+")
+_SLUG = re.compile(r"[\W_]+")
 _STOP = {"a", "an", "the", "to", "for", "of", "and", "in", "on", "with",
          "that", "this", "build", "create", "make", "write", "add"}
 
@@ -34,12 +35,14 @@ _SEED = {
 
 
 # Makes a short, readable directory name from the objective text.
-# Returns: Up to four lowercase words joined by "-", with non-alphanumerics removed and
+# Returns: Up to four lowercase words (letters and digits of any language) joined by "-", the rest
+# removed and
 # common filler words and verbs (_STOP) dropped; fallback when nothing is left.
 # Not unique on purpose: the same objective maps to the same directory, so spec and run
 # against one objective reuse it.
 def slug_for(objective: str, *, fallback: str = "project") -> str:
-    words = [w for w in _SLUG.sub(" ", objective.lower()).split()
+    # (Letters of every language stay: a folder may be named "数据-分析"; accents stay too.)
+    words = [w for w in _SLUG.sub(" ", unicodedata.normalize("NFKC", objective).casefold()).split()
              if w and w not in _STOP]
     slug = "-".join(words[:4])
     return slug or fallback

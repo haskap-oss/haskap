@@ -130,7 +130,7 @@ function projSearchBox(){
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault(); if (!n) return;
       projSel = e.key === 'ArrowDown' ? (projSel + 1) % n : (projSel <= 0 ? n - 1 : projSel - 1); projMarkSel();
-    } else if (e.key === 'Enter') {
+    } else if (e.key === 'Enter' && !imeBusy(e)) {
       const r = projResults()[projSel >= 0 ? projSel : 0]; if (!r) return;
       e.preventDefault(); r.click();
     }
@@ -276,7 +276,7 @@ function projAsk(title, label, value, hint, okWord, ok){
   // Save: sends the value; the server's refusal stays in the dialog.
   const go = async () => { save.disabled = true; const r = await ok(inp.value).catch(() => ({error: 'Could not reach Haskap.'}));
     save.disabled = false; if (r && r.error) { err.textContent = r.error; err.hidden = false; return; } close(); };
-  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); go(); } };
   foot.append(cancel, save);
   setTimeout(() => { inp.focus(); inp.select(); }, 0);
 }

@@ -1664,7 +1664,7 @@ function codeStep(box, foot, o){
     tick();
   };
   restart.onclick = () => { clearTimeout(timer); o.restart(); };
-  fields.forEach(f => { f.onkeydown = e => { if (e.key === 'Enter' && !go.disabled) { e.preventDefault(); go.click(); } }; });
+  fields.forEach(f => { f.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e) && !go.disabled) { e.preventDefault(); go.click(); } }; });
   foot.append(restart, again, go);
   setTimeout(() => fields[0].focus(), 0);
 }
@@ -3098,7 +3098,7 @@ async function openGithub(opts){
       if (view.kind === 'none' && !paintSteps()) render();
     };
     go.onclick = connect;
-    inp.onkeydown = e => { if (e.key === 'Enter') connect(); };
+    inp.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e)) connect(); };
     inp.focus();
     return;
   }

@@ -1159,7 +1159,7 @@ function awRenameWorkflow(w, then){
     notifySaved('Workflow renamed: ' + w.name + '.', {part: 'workflow-rename-toast'});
     if (view.kind === 'profiles') render();
   };
-  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); go(); } };
+  save.onclick = go; inp.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e)) { e.preventDefault(); go(); } };
   foot.append(cancel, save);
   setTimeout(() => { inp.focus(); inp.select(); }, 0);
 }

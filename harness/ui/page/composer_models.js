@@ -680,7 +680,7 @@
         if (document.activeElement !== search) search.focus({preventScroll: true});
         return;
       }
-      if (e.key === 'Enter' && (e.target === search || (e.target.classList && e.target.classList.contains('cmp-mm-opt')))) {
+      if (e.key === 'Enter' && !imeBusy(e) && (e.target === search || (e.target.classList && e.target.classList.contains('cmp-mm-opt')))) {
         e.preventDefault(); pick(e.target === search ? active : e.target); return;
       }
       if (e.target !== search && e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey

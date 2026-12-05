@@ -296,12 +296,12 @@
     let mention = null;
     function closeMention() { if (mention) { uiMenuClose(mention.bar); mention = null; } }
     async function openMention() {
-      const m = /(^|\s)@([\w-]*)$/.exec(input.value.slice(0, input.selectionStart));
+      const m = /(^|\s)@([\p{L}\p{M}\p{N}_-]*)$/u.exec(input.value.slice(0, input.selectionStart));
       if (!m) { closeMention(); return; }
       const q = m[2].toLowerCase();
       const all = await (opts.mentions || defaultMentions)();
       // Typing (or a pick) may have moved on while the list was read.
-      if (!/(^|\s)@([\w-]*)$/.test(input.value.slice(0, input.selectionStart)) || document.activeElement !== input) {
+      if (!/(^|\s)@([\p{L}\p{M}\p{N}_-]*)$/u.test(input.value.slice(0, input.selectionStart)) || document.activeElement !== input) {
         closeMention(); return;
       }
       const hits = all.filter(j => handleOf(j.name).toLowerCase().startsWith(q) || String(j.handle || '').toLowerCase().startsWith(q));
@@ -329,7 +329,7 @@
     }
     function pickMention(h) {
       const pos = input.selectionStart;
-      const before = input.value.slice(0, pos).replace(/@[\w-]*$/, '@' + String(h.handle || handleOf(h.name)).toLowerCase() + ' ');
+      const before = input.value.slice(0, pos).replace(/@[\p{L}\p{M}\p{N}_-]*$/u, '@' + String(h.handle || handleOf(h.name)).toLowerCase() + ' ');
       input.value = before + input.value.slice(pos); input.focus(); input.selectionStart = input.selectionEnd = before.length;
       closeMention(); input.dispatchEvent(new Event('input', {bubbles: true}));
     }
@@ -344,7 +344,7 @@
           mention.i = (mention.i + (e.key === 'ArrowDown' ? 1 : -1) + mention.hits.length) % mention.hits.length;
           openMention(); e.preventDefault(); e.stopImmediatePropagation(); return;
         }
-        if (e.key === 'Enter' || e.key === 'Tab') { pickMention(mention.hits[mention.i]); e.preventDefault(); e.stopImmediatePropagation(); return; }
+        if ((e.key === 'Enter' && !imeBusy(e)) || e.key === 'Tab') { pickMention(mention.hits[mention.i]); e.preventDefault(); e.stopImmediatePropagation(); return; }
       }
       if (mention && e.key === 'Escape') { closeMention(); e.preventDefault(); e.stopImmediatePropagation(); return; }
       if (voiceOn && e.key === 'Escape') { endVoice(); return; }

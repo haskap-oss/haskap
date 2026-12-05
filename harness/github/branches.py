@@ -17,7 +17,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 
-from harness.runtime import host_git
+from harness.runtime import host_git, text_words
 
 # GitHub stores a branch as refs/heads/<name>, and a ref of at most 255 bytes.
 MAX_BYTES = 255 - len("refs/heads/")
@@ -52,7 +52,8 @@ def problem(name: str) -> str:
 # Returns: A short lower-case slug of text: letters and digits joined by "-",
 #   at most cap characters, cut at a word; "change" for text with none.
 def slug(text: str, cap: int = 40) -> str:
-    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    # (Accents are dropped, so "Café" gives "cafe"; a branch name stays ASCII.)
+    words = re.findall(r"[a-z0-9]+", text_words.ascii_folded(text).lower())
     out = ""
     for w in words:
         nxt = f"{out}-{w}" if out else w
@@ -87,7 +88,8 @@ TOPIC_CHARS = 24
 def topic_of(text: str) -> str:
     text = re.sub(r"^\s*[a-z]+(\([^)]*\))?!?:\s*", "", (text or "").splitlines()[0]
                   if text else "", flags=re.IGNORECASE)
-    words = [w for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in FILLER]
+    words = [w for w in re.findall(r"[a-z0-9]+", text_words.ascii_folded(text).lower())
+             if w not in FILLER]
     return slug(" ".join(words[:TOPIC_WORDS]), TOPIC_CHARS) if words else ""
 
 

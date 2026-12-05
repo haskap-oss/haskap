@@ -689,7 +689,7 @@
       const no=make('button',null,'Cancel'),yes=make('button','primary','Rename');no.type=yes.type='button';yes.id='tw-confirm-rename';
       no.onclick=()=>s.close();yes.onclick=async()=>{const name=i.value.trim();if(!name){i.focus();return;}const up=await B.yours.rename(r.id,name);s.close();
         if(up){mine=mine.map(x=>x.id===up.id?up:x);if(draft.background.item===up.id)draft.background.name=up.name;render();say('Renamed to '+up.name+'.');}};
-      i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();yes.click();}};s.foot.append(no,yes);setTimeout(()=>{i.select();i.focus();},0);
+      i.onkeydown=e=>{if(e.key==='Enter'&&!imeBusy(e)){e.preventDefault();yes.click();}};s.foot.append(no,yes);setTimeout(()=>{i.select();i.focus();},0);
     }
     // Readability: Match text to the background (on by default) and Calmer behind the
     // conversation, each with a line saying what it does; a plain warning when matching is off
@@ -711,7 +711,7 @@
       const C=A.choices(),fonts=Object.fromEntries(A.fonts().map(f=>[f.id,f.label]));
       controls.append(make('p','tw-lead',editing?'Saving changes this theme everywhere it is used on this browser.':'Your theme joins the others in Settings and is applied when you save.'));
       const wrap=make('label','tw-field'),input=make('input'),err=make('span','tw-err');wrap.append(make('span',null,'Theme name'));input.type='text';input.maxLength=40;input.id='tw-name';input.value=draft.name;input.placeholder='For example, Evening';input.setAttribute('aria-describedby','tw-name-error');err.id='tw-name-error';err.setAttribute('aria-live','polite');
-      input.oninput=()=>{draft.name=input.value;err.textContent='';input.removeAttribute('aria-invalid');};input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();save(false);}};
+      input.oninput=()=>{draft.name=input.value;err.textContent='';input.removeAttribute('aria-invalid');};input.onkeydown=e=>{if(e.key==='Enter'&&!imeBusy(e)){e.preventDefault();save(false);}};
       wrap.append(input,err);controls.append(wrap);
       const dl=make('dl','tw-summary');dl.dataset.part='theme-summary';
       const row=(k,v)=>{const d=make('div');d.append(make('dt',null,k),make('dd',null,v));dl.append(d);};
@@ -800,7 +800,7 @@
     }else{
       const row=make('div','tw-drow');input=make('textarea');send_=make('button','primary','Send');send_.type='button';
       row.append(input,send_);pop.body.append(thread,said,row);
-      send_.onclick=()=>send();input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();send();}};
+      send_.onclick=()=>send();input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!imeBusy(e)){e.preventDefault();send();}};
     }
     input.id='tw-describe';input.maxLength=400;send_.id='tw-make';
     const cancel=make('button',null,'Close');cancel.type='button';cancel.id='tw-describe-close';

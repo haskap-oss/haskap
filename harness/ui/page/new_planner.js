@@ -1044,7 +1044,7 @@ function npAskPanel(holder, pages, opts){
     const f = el('input'); f.type = 'text'; f.placeholder = 'Other: type your own answer'; f.setAttribute('aria-label', 'Other: your own answer');
     f.dataset.part = 'np-survey-other';
     if (given && given.other) f.value = given.other;
-    f.onkeydown = e => { if (e.key === 'Enter' && f.value.trim()) { e.preventDefault(); pick({other: f.value.trim()}); } };
+    f.onkeydown = e => { if (e.key === 'Enter' && !imeBusy(e) && f.value.trim()) { e.preventDefault(); pick({other: f.value.trim()}); } };
     other.append(el('span', 'np-survey-num', String((q.options || []).length + 1)), f); body.append(other);
     const n = (q.options || []).length + 1;
     const after = qs[st.i + 1];

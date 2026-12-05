@@ -33,13 +33,13 @@ import json
 import math
 import operator
 import os
-import re
 import sys
 import threading
 from collections import Counter
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
+from harness.runtime import text_words
 from harness.tool_search import library
 
 DEFAULT_K = 20
@@ -256,9 +256,11 @@ def stem(word: str) -> str:
     return word
 
 
-# Returns: The stemmed words of text, lower case, without stop words.
+# Returns: The stemmed words of text, lower case, without stop words, in any language
+#   (harness.runtime.text_words: Chinese, Japanese and Korean as pairs of characters); only
+#   English words are stemmed.
 def tokens(text: str) -> list[str]:
-    return [stem(w) for w in re.findall(r"[a-z0-9]+", text.lower()) if w not in STOP]
+    return [stem(w) if w.isascii() else w for w in text_words.words(text) if w not in STOP]
 
 
 # BM25 (Okapi) over documents' tokens, with rank_bm25's floor for common words' idf.

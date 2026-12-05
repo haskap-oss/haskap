@@ -715,17 +715,28 @@ The model:
       `ticket_gate.py`), done detection (`loop/detectors.py`), remember-this
       (`memory/__init__.py`), standing requests and stop words (`haskap_agents/standing.py`,
       `floor.py`), openings, GitHub drafts, and English stemmers in tool and project search.
-- [ ] **Search and names beyond ASCII** (S): project and tool search drop non-ASCII text
+- [x] **Search and names beyond ASCII** (S): project and tool search drop non-ASCII text
       (`[a-z0-9]+`), so Chinese, Japanese or Korean search finds nothing; project and branch
       slugs fall back to "project" or "change".
+      Done (2026-12-05): `harness/runtime/text_words.py` gives the words of any script (NFKC,
+      casefold; Chinese, Japanese and Korean as overlapping pairs of characters). Tool search,
+      the project index's fallback search and the floor's topics use it, and stem only English
+      words. A new project's folder keeps its words ("构建-数据-仪表板"). Branch names stay
+      ASCII, with accents dropped ("Café" gives "cafe"); text with no Latin letters still gives
+      "change".
 
 Typing:
 
-- [ ] **Input-method composition** (S): eight Enter handlers send without checking
+- [x] **Input-method composition** (S): eight Enter handlers send without checking
       `isComposing` (`composer.js` 347, `theme_wizard.js`, `crews.js` 261, `myagents.js`,
       `projects.js`, `new_planner.js`, `index.html` 1667 and 3101).
-- [ ] **@mentions beyond ASCII** (S): the page's `/@([\w-]*)$/` has no `u` flag, so "@José"
+      Done (2026-12-05): `page/00_ime.js` `imeBusy(e)` (isComposing, or keyCode 229), asked by
+      every Enter handler on a text field (13 of them); a test finds any new one that doesn't.
+- [x] **@mentions beyond ASCII** (S): the page's `/@([\w-]*)$/` has no `u` flag, so "@José"
       doesn't complete (the Python side is Unicode-aware); `floor.py` uses `@[A-Za-z]`.
+      Done (2026-12-05): the composer's and the run page's patterns take letters, marks and
+      digits of any script (`\p{L}\p{M}\p{N}`, `u` flag), and `floor.py`'s "@name you can go"
+      any letter.
 
 Everything else:
 

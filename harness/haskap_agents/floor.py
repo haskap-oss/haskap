@@ -35,6 +35,8 @@ import re
 import threading
 import time
 
+from harness.runtime import text_words
+
 HASKAP = "haskap"
 # The most agent replies one message of the person's gets, unless they ask for more.
 REPLY_CAP = 2
@@ -54,7 +56,7 @@ _MORE = re.compile(r"\b(?:every(?:one|body)|all of you|each of you|you all|all (
                    r"every agent|all three|all four|anyone else)\b", re.IGNORECASE)
 # The person letting agents go: "@critic you can go", "everyone can go".
 _GO = r"(?:you\s+can|you\s+may|can|may)\s+(?:go|leave)(?:\s+now)?"
-_LEAVE_ONE = re.compile(r"(?<![\w@])@([A-Za-z][\w-]*)\s*[,:]?\s*(?:thanks,?\s*|thank you,?\s*)?"
+_LEAVE_ONE = re.compile(r"(?<![\w@])@([^\W\d_][\w-]*)\s*[,:]?\s*(?:thanks,?\s*|thank you,?\s*)?"
                         + _GO + r"\b", re.IGNORECASE)
 _LEAVE_ALL = re.compile(r"\b(?:every(?:one|body)|all of you|you all|the agents)\s*,?\s*"
                         r"(?:can|may)\s+(?:all\s+)?(?:go|leave)\b|\byou\s+can\s+all\s+(?:go|leave)\b",
@@ -227,8 +229,10 @@ def order(named: list[str], joining: list[str], *, cap: int = REPLY_CAP,
 # Returns: The words of ``text`` that say something, each cut to its stem (its first five
 #   letters: "failure" and "failures" are one word, "fail" its own).
 def _stems(text: str) -> set[str]:
-    words = re.findall(r"[a-z0-9]+", str(text or "").lower())
-    return {w[:5] for w in words if len(w) >= 3 and w not in _STOP}
+    words = text_words.words(text)
+    # (Chinese, Japanese and Korean come as pairs of characters: each is a word of its own.)
+    return {w if text_words.is_cjk(w) else w[:5] for w in words
+            if (len(w) >= 3 or text_words.is_cjk(w)) and w not in _STOP}
 
 
 # Returns: Whether ``text`` is about ``topic`` (one of the topic's words is in it; "the API" is

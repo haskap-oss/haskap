@@ -40,6 +40,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.context import project_sources as ps
+from harness.runtime import text_words
 
 SCHEMA = "1"
 DIR = "context"
@@ -140,9 +141,11 @@ def _stem(word: str) -> str:
     return word
 
 
-# Returns: The stems of text (fallback search).
+# Returns: The stems of text (fallback search), in any language (harness.runtime.text_words:
+#   Chinese, Japanese and Korean as pairs of characters); only English words are stemmed.
 def _tokens(text: str) -> list[str]:
-    return [_stem(w) for w in re.findall(r"[a-z0-9]+", str(text or "").lower()) if len(w) >= 2]
+    return [_stem(w) if w.isascii() else w for w in text_words.words(text)
+            if len(w) >= 2 or text_words.is_cjk(w)]
 
 
 # Returns: The query's terms, each letters and digits only (no search syntax from any text
