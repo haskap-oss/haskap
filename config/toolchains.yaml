@@ -1061,6 +1061,28 @@ voice:
         path: LICENSE
         size: 11358
         sha256: cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30
+      # Mandarin Chinese, read by the engine itself (no phonemizer): sherpa-onnx's Chinese
+      # lexicon (made by its scripts/kokoro/v1.0/generate_lexicon_zh.py from misaki's zh G2P,
+      # Apache-2.0) beside the English one, and its rule FSTs that say phone numbers, dates and
+      # numbers as Chinese words (OfflineTtsConfig.rule_fsts; upstream's
+      # python-api-examples/test-offline-tts-kokoro-multilang-lexicon.py). Checked 2026-12-05:
+      # each file by a download at this revision against its size and sha256.
+      lexicon_zh:
+        path: lexicon-zh.txt
+        size: 2365182
+        sha256: 902bc2d20ac7c449c5ecbbbb23c89d12119c03ed5b8ed27f114f0260c9e35229
+      rules_phone_zh:
+        path: phone-zh.fst
+        size: 88630
+        sha256: 1ac2b6fa56b1442320c4de7db08353bab8963a2b57f365eebcdd3a2d3562f8d7
+      rules_date_zh:
+        path: date-zh.fst
+        size: 59154
+        sha256: eb8aa079ae3cb81d8f4404992f39d61a0cb990947512b5b8d1e54d1f6980e718
+      rules_number_zh:
+        path: number-zh.fst
+        size: 64482
+        sha256: 743f402181fcfebf76cc2f0546b71fa26476e626fbe4e460fb7b4c3a7a8bd5bd
     # Hearing when someone talks (barge-in): Silero VAD (MIT, github.com/snakers4/silero-vad),
     # the copy sherpa-onnx's own examples load.
     vad:
@@ -1118,6 +1140,14 @@ voice:
       - {id: theo, name: Theo, speaker: 25, kokoro: bm_fable, sounds: "Gentle and low, British"}
       - {id: ivy, name: Ivy, speaker: 22, kokoro: bf_isabella, sounds: "Crisp, British"}
       - {id: clara, name: Clara, speaker: 5, kokoro: af_kore, sounds: "Quiet, American"}
+      # Mandarin Chinese voices of the same voices.bin (sherpa-onnx's speaker map for
+      # kokoro-multi-lang-v1_0: 45-52 are zf_xiaobei to zm_yunyang). A sentence in Chinese is
+      # said by one of them whichever voice a member has (harness.voice.speech_driver), so it is
+      # spoken with Mandarin's sounds; they can be chosen as a member's voice too.
+      - {id: mei, name: Mei, speaker: 47, kokoro: zf_xiaoxiao, sounds: "Bright, Mandarin", lang: zh}
+      - {id: jun, name: Jun, speaker: 50, kokoro: zm_yunxi, sounds: "Calm, Mandarin", lang: zh}
+      - {id: lan, name: Lan, speaker: 46, kokoro: zf_xiaoni, sounds: "Soft, Mandarin", lang: zh}
+      - {id: kai, name: Kai, speaker: 52, kokoro: zm_yunyang, sounds: "Steady, Mandarin", lang: zh}
   # The voice call's stage (harness/voice/stage.py): Haskap's ink over what is shown (Excalidraw)
   # and its slide decks (reveal.js), installed with the call's first stage into a folder of its
   # own (not part of voice input's pins). Each is the project's own published build at the

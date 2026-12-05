@@ -80,14 +80,20 @@ def _floats(b64: str) -> list[float]:
 class Speaker:
     def __init__(self, sherpa_onnx, cfg: dict):
         self.sherpa = sherpa_onnx
+        # (Its lexicons, English's first, separated by commas as the engine takes them; and the
+        # rule FSTs that say a Chinese sentence's numbers, dates and phone numbers as words.)
         self.tts = sherpa_onnx.OfflineTts(sherpa_onnx.OfflineTtsConfig(
             model=sherpa_onnx.OfflineTtsModelConfig(
                 kokoro=sherpa_onnx.OfflineTtsKokoroModelConfig(
                     model=str(cfg["model"]), voices=str(cfg["voices"]),
                     tokens=str(cfg["tokens"]), lexicon=str(cfg["lexicon"])),
-                num_threads=max(1, min(4, int(cfg.get("threads") or 2))), debug=False)))
-        with open(cfg["lexicon"], encoding="utf-8") as fh:
+                num_threads=max(1, min(4, int(cfg.get("threads") or 2))), debug=False),
+            rule_fsts=str(cfg.get("rule_fsts") or "")))
+        # (The English words the lexicon knows, for speakable's rewriting of the others.)
+        with open(str(cfg["lexicon"]).split(",")[0], encoding="utf-8") as fh:
             self.known = {line.split(" ", 1)[0] for line in fh if line.strip()}
+        # The speaker of each other language the lexicons cover ({"zh": 47}).
+        self.by_lang = {str(k): int(v) for k, v in (cfg.get("voices_by_lang") or {}).items()}
 
     def say(self, req: dict, cancelled) -> None:
         # Beside this script (-I leaves its folder off the path).
@@ -96,7 +102,8 @@ class Speaker:
 
         rid = str(req.get("id") or "")
         g = self.sherpa.GenerationConfig()
-        g.sid = int(req.get("sid") or 0)
+        sid = int(req.get("sid") or 0)
+        g.sid = sid
         g.speed = max(0.6, min(1.6, float(req.get("speed") or 1.0)))
         stopped = False
         for n, (shown, said) in enumerate(speakable.prepare(str(req.get("text") or ""),
@@ -104,6 +111,8 @@ class Speaker:
             if rid in cancelled:
                 stopped = True
                 break
+            # (A sentence in Chinese is said by a Mandarin voice, with Mandarin's sounds.)
+            g.sid = self.by_lang.get(speakable.language_of(said), sid)
             audio = self.tts.generate(said, g)
             if rid in cancelled:
                 stopped = True

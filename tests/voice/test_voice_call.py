@@ -514,7 +514,8 @@ def test_the_speech_pins_are_complete_and_apart_from_voice_inputs():
     rows = speech.wanted()
     assert {r[1] for r in rows} == {"model.int8.onnx", "voices.bin", "tokens.txt",
                                     "lexicon-us-en.txt", "LICENSE", "silero_vad.onnx",
-                                    "smart-turn-v3.2-cpu.onnx"}
+                                    "smart-turn-v3.2-cpu.onnx", "lexicon-zh.txt",
+                                    "phone-zh.fst", "date-zh.fst", "number-zh.fst"}
     # Kokoro, the VAD and the check clip are from csukuangfj; Smart Turn is Pipecat's own model.
     assert all(r[2].startswith("https://huggingface.co/") and "/resolve/" in r[2]
                and len(r[4]) == 64 for r in rows)

@@ -10,6 +10,10 @@
 # possessive "Haskap's" the plural of its pieces, a short capitalised acronym its letters
 # ("API" becomes "a-p-i"); a word with no such pieces is spelled. Numbers become words. Each
 # sentence keeps the words shown in the captions beside the words said.
+# A sentence in Chinese (language_of) is kept as it is written: the engine reads it with its
+# Chinese lexicon, and its rule FSTs say its numbers, dates and phone numbers as Chinese words;
+# sentences end at Chinese full stops (。！？) too. A sentence in any other script is kept for
+# the engine as well (never dropped as having no Latin letters).
 
 from __future__ import annotations
 
@@ -33,6 +37,13 @@ SAY = {"haskap": "has-cap", "github": "git-hub", "json": "jay-son", "yaml": "yam
        "sql": "sequel", "oss": "o-s-s", "cli": "c-l-i", "ui": "u-i", "url": "u-r-l",
        "urls": "u-r-ls", "macos": "mac-o-s", "linux": "lin-ux", "kokoro": "kokoro"}
 _WORD = re.compile(r"[A-Za-z][A-Za-z'’]*(?:-[A-Za-z][A-Za-z'’]*)*")
+# Han characters (CJK Unified Ideographs and Extension A, and the compatibility block).
+_HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+
+
+# Returns: The language a sentence is said in: "zh" when it holds Han characters, else "en".
+def language_of(sentence: str) -> str:
+    return "zh" if _HAN.search(sentence or "") else "en"
 
 
 # Returns: n (0 to 999,999,999,999) in words ("forty-two"; "one thousand two hundred").
@@ -114,7 +125,7 @@ def plain(text: str) -> str:
         line = re.sub(r"^#{1,6}\s+", "", line)
         line = re.sub(r"^(?:[-*+•]|\d{1,3}[.)])\s+", "", line)
         line = line.replace("|", ", ")
-        if line and not re.search(r"[.!?:;,]$", line):
+        if line and not re.search(r"[.!?:;,。！？；：，、]$", line):
             line += "."
         lines.append(line)
     text = " ".join(lines)
@@ -131,7 +142,8 @@ def plain(text: str) -> str:
 #   after a one-letter initial), a short one joined to the next, a long one cut at a comma,
 #   semicolon or space before MAX_SENTENCE.
 def sentences(text: str) -> list[str]:
-    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+(?=[\"'(A-Z0-9])", text) if p.strip()]
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+(?=[\"'(0-9]|[^\W\d_a-z])|(?<=[。！？])", text)
+             if p.strip()]
     out: list[str] = []
     for p in parts:
         while len(p) > MAX_SENTENCE:
@@ -146,7 +158,9 @@ def sentences(text: str) -> list[str]:
             out.append(p)
     merged: list[str] = []
     for s in out:
-        if merged and len(merged[-1]) < MIN_SENTENCE and len(merged[-1]) + len(s) < MAX_SENTENCE:
+        # (Never two languages in one: each is said by a voice of its own language.)
+        if merged and len(merged[-1]) < MIN_SENTENCE and len(merged[-1]) + len(s) < MAX_SENTENCE \
+                and language_of(merged[-1]) == language_of(s):
             merged[-1] = merged[-1] + " " + s
         else:
             merged.append(s)
@@ -215,10 +229,13 @@ def known_form(word: str, known) -> str:
 def prepare(text: str, known=None) -> list[tuple[str, str]]:
     out = []
     for shown in sentences(plain(text)):
-        said = say_numbers(_PATH.sub("a file", shown))
+        said = _PATH.sub("a file", shown)
+        # (A Chinese sentence's numbers are the engine's rule FSTs' to say, in Chinese.)
+        if language_of(said) == "en":
+            said = say_numbers(said)
         if known is not None:
             said = _WORD.sub(lambda m: known_form(m.group(0), known), said)
         said = re.sub(r"\s+", " ", said).strip()
-        if re.search(r"[A-Za-z]", said):
+        if re.search(r"[^\W\d_]", said):
             out.append((shown, said))
     return out

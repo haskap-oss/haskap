@@ -48,6 +48,11 @@ MODEL = "model"
 VAD = "vad"
 SMART_TURN = "smart_turn"
 PARTS = ("model", "voices", "tokens", "lexicon")
+# The model's parts for another language read by the engine itself, each fetched when pinned:
+# Chinese's lexicon (beside the English one) and its rule FSTs (phone numbers, dates, numbers
+# said as Chinese words).
+LEXICONS = ("lexicon_zh",)
+RULES = ("rules_phone_zh", "rules_date_zh", "rules_number_zh")
 CHECK_SENTENCE = "Hello, this is Haskap on a call."
 # The sample rate the listener reads and voice input transcribes.
 RATE = 16000
@@ -77,6 +82,9 @@ class Voice:
     sounds: str = ""
     # Which voice source says it (VoiceSource.id): "local", the Kokoro voices on this computer.
     source: str = LOCAL
+    # The language it speaks ("en", "zh"): a sentence in another language is said by a voice
+    # of that language (speech_driver), when there is one.
+    lang: str = "en"
 
     def row(self) -> dict:
         return {"id": self.id, "name": self.name, "sounds": self.sounds, "source": self.source}
@@ -128,7 +136,8 @@ def voices(decl: dict | None = None) -> list[Voice]:
         if isinstance(v, dict) and v.get("id") and v.get("name") and isinstance(
                 v.get("speaker"), int) and all(o.id != v["id"] for o in out):
             out.append(Voice(id=str(v["id"]), name=str(v["name"]), speaker=int(v["speaker"]),
-                             kokoro=str(v.get("kokoro") or ""), sounds=str(v.get("sounds") or "")))
+                             kokoro=str(v.get("kokoro") or ""), sounds=str(v.get("sounds") or ""),
+                             lang=str(v.get("lang") or "en")))
     return out
 
 
@@ -157,7 +166,8 @@ def smart_turn(decl: dict | None = None) -> dict:
 def wanted(decl: dict | None = None) -> list[tuple[str, str, str, int, str]]:
     decl = declared() if decl is None else decl
     out = []
-    for folder, pin, parts in ((MODEL, decl, (*PARTS, "licence")),
+    extra = tuple(p for p in (*LEXICONS, *RULES) if _complete(decl, p))
+    for folder, pin, parts in ((MODEL, decl, (*PARTS, "licence", *extra)),
                                (VAD, decl.get("vad") or {}, ("model",))):
         files = pin.get("files") or {}
         for part in parts:
@@ -202,10 +212,14 @@ class Installed:
     lexicon: Path
     vad: Path
     smart_turn: Path | None = None
+    # The other languages' lexicons and rule FSTs that are pinned (LEXICONS, RULES).
+    lexicons: tuple[Path, ...] = ()
+    rule_fsts: tuple[Path, ...] = ()
 
     def files(self) -> list[Path]:
         return [self.model, self.voices, self.tokens, self.lexicon, self.vad,
-                *([self.smart_turn] if self.smart_turn is not None else [])]
+                *([self.smart_turn] if self.smart_turn is not None else []),
+                *self.lexicons, *self.rule_fsts]
 
 
 # Returns: Where the Smart Turn model is in a speech folder when one is pinned and the file is
@@ -216,6 +230,27 @@ def _smart_turn_path(home: Path, decl: dict) -> Path | None:
         return None
     path = home / SMART_TURN / Path(str(st["files"]["model"]["path"])).name
     return path if path.is_file() else None
+
+
+# Returns: {"lexicons", "rule_fsts"}: where the pinned other languages' parts are in a speech
+#   folder.
+def _more_parts(home: Path, decl: dict) -> dict:
+    files = decl.get("files") or {}
+
+    def where(parts):
+        return tuple(home / MODEL / Path(str(files[p]["path"])).name for p in parts
+                     if _complete(decl, p))
+    return {"lexicons": where(LEXICONS), "rule_fsts": where(RULES)}
+
+
+# Returns: {language: Kokoro speaker number} of the first pinned voice of each language but
+#   English: who says a sentence in that language (speech_driver).
+def _voices_by_lang() -> dict:
+    out: dict[str, int] = {}
+    for v in voices():
+        if v.lang != "en":
+            out.setdefault(v.lang, v.speaker)
+    return out
 
 
 # Returns: The installed speech of the pins, or None (files only; nothing runs).
@@ -232,7 +267,7 @@ def find() -> Installed | None:
     files = decl.get("files") or {}
     vad = ((decl.get("vad") or {}).get("files") or {}).get("model") or {}
     return Installed(home=home, vad=home / VAD / Path(str(vad.get("path"))).name,
-                     smart_turn=_smart_turn_path(home, decl),
+                     smart_turn=_smart_turn_path(home, decl), **_more_parts(home, decl),
                      **{p: home / MODEL / Path(str(files[p]["path"])).name for p in PARTS})
 
 
@@ -345,7 +380,7 @@ def _installed_at(home: Path, decl: dict) -> Installed:
     files = decl.get("files") or {}
     vad = ((decl.get("vad") or {}).get("files") or {}).get("model") or {}
     return Installed(home=home, vad=home / VAD / Path(str(vad.get("path"))).name,
-                     smart_turn=_smart_turn_path(home, decl),
+                     smart_turn=_smart_turn_path(home, decl), **_more_parts(home, decl),
                      **{p: home / MODEL / Path(str(files[p]["path"])).name for p in PARTS})
 
 
@@ -594,7 +629,14 @@ class Speaker:
         self.mu = threading.Lock()
         self.worker = Worker("speech", engine=rt.engine, shown=[inst.home, *inst.files()],
                              tts={"model": str(inst.model), "voices": str(inst.voices),
-                                  "tokens": str(inst.tokens), "lexicon": str(inst.lexicon),
+                                  "tokens": str(inst.tokens),
+                                  # (English's lexicon, then each other language's: the engine
+                                  # takes them as one list, separated by commas.)
+                                  "lexicon": ",".join(str(x) for x in (inst.lexicon,
+                                                                       *inst.lexicons)),
+                                  "rule_fsts": ",".join(str(x) for x in inst.rule_fsts),
+                                  # A sentence in Chinese: said by a Mandarin voice.
+                                  "voices_by_lang": _voices_by_lang(),
                                   "threads": 2},
                              memory_mb=int(declared().get("memory_mb") or 3072))
         self.worker.start()
