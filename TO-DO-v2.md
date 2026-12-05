@@ -77,14 +77,15 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       Done (2026-12-04): an aarch64 block may be a refusal alone (`unavailable` with its
       reason), as a darwin block may; kvm_vm already refuses such a pin
       (`toolchains.unavailable`).
-- [ ] **The full suite and /tmp** (S): a run's roots (`<temp>/haskap-tests-*`) go in /tmp, which
+- [x] **The full suite and /tmp** (S): a run's roots (`<temp>/haskap-tests-*`) go in /tmp, which
       is a 31 GB tmpfs here and is shared with other tools; on 2026-12-04 a run died at
       62 minutes with ENOSPC, and every worker stopped. Moving the roots elsewhere
       (`HASKAP_TEST_TMP=/var/tmp/...`) lengthens every path, so about 160 jail, way-out and
       browser tests fail with "AF_UNIX path too long". Either the runner gives sockets a short
       folder of their own, or it checks the free space again during the run (it checks only at
       start, 6 GB).
-- [ ] **Two Crews tests depend on the checkout's own Haskap data** (S):
+      Done (2026-12-05): the runner reads the free space again every 10 seconds (`testroot.space_check`): below 2 GB it says so once; below 0.5 GB it stops the workers with what to do and returns 3, instead of every worker failing with ENOSPC. The roots stay in /tmp, so socket paths stay short.
+- [x] **Two Crews tests depend on the checkout's own Haskap data** (S):
       `test_crews_routes.py::test_a_step_offered_to_this_haskap` and
       `test_crews_ui.py::test_a_member_sees_their_step_their_yes_and_their_crew_work` use the
       UI server's Node, whose capabilities are the real ones (`crews.capabilities.mine`: the
@@ -92,6 +93,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       in a fresh worktree the offer is "needs_install", not "asked", and both fail. Give them
       fixed capabilities.
 
+      Done (2026-12-05): both set the UI server's Node's capabilities to a fixed {"can": ["codex"]}, as the other Crews tests do.
 - [x] **rea's isomorphic-git** (S): done 2026-12-04. rea's own direct dependency
       (adapters/rea_adapter package.json and package-lock.json) had a high-severity advisory:
       arbitrary file write via a symlink when cloning a crafted repository, fixed in 1.38.8.

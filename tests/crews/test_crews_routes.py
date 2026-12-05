@@ -351,6 +351,8 @@ def test_a_step_offered_to_this_haskap(auth, sam, tmp_path, monkeypatch):
     crew_id = sam.node.start_crew(sam.conversation(), "Sam's crew")["id"]
     sam.node.bring(crew_id, me)
     server = node_mod.current()
+    # What this Haskap can run is fixed, not this checkout's installed entries.
+    monkeypatch.setattr(server, "capabilities", lambda: {"can": ["codex"], "connections": ["codex"]})
     until(lambda: server.place.crew_doc(crew_id))
     told = []
     sam.node.handlers["step.status"] = lambda peer, how, msg, body: told.append(msg) or {"t": "ok", "ok": True}

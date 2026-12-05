@@ -285,10 +285,13 @@ def test_a_crew_conversation_for_a_member(journey, tmp_path, sam):
     assert settings["mode"] == ["Ask", "Checks pass", "Full auto (off)"]
 
 
-def test_a_member_sees_their_step_their_yes_and_their_crew_work(journey, tmp_path, sam):
+def test_a_member_sees_their_step_their_yes_and_their_crew_work(journey, tmp_path, sam,
+                                                                monkeypatch):
     from harness.crews import chat, copies
 
     node = _crews_on()
+    # What this Haskap can run is fixed, not this checkout's installed entries.
+    monkeypatch.setattr(node, "capabilities", lambda: {"can": ["codex"], "connections": ["codex"]})
     _added(node, sam)
     me = node.place.my_id()
     host_cid = sam.conversation()

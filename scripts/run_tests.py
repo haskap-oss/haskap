@@ -42,6 +42,9 @@ process found by its name or command line.
 ``--prune-stale`` removes all of them now. A run refuses to start when the
 temporary directory has less than 6 GB free (``--min-free-gb``,
 ``HASKAP_TEST_MIN_FREE_GB``); ``HASKAP_TEST_TMP`` puts the roots elsewhere.
+During a run the free space is read again every 10 seconds: below 2 GB it says
+so once, and below 0.5 GB it stops the workers and returns 3, before a full disk
+fails every test at once.
 
 Each test's time is kept in ``.pytest_cache/haskap-durations.json`` (generated,
 not tracked) and orders the next run, longest first; the checked-in seed
@@ -272,7 +275,8 @@ def _call(cmd: list[str]) -> int:
 
 # Parses the options, removes stale roots, checks free space and the read
 # guard, then runs pytest serially (-n 1 or less) or in parallel.
-# Returns: 3 when the run refuses to start (free space, read guard); pytest's
+# Returns: 3 when the run refuses to start (free space, read guard) or stops
+#   because the free space ran out during it; pytest's
 #   exit status in the serial case (2 when interrupted); otherwise 0 when all
 #   passed, 1 on any failure or mismatch, 2 when interrupted, 5 when no test
 #   ran. --write-seed returns _write_seed()'s status and --prune-stale 0, before
@@ -389,9 +393,20 @@ def _parallel(opts, args: list[str], junit: str, base: Path, guard: dict) -> int
             testroot.register_process(p.pid, "worker", root)
         print(f"run_tests: {opts.n} workers; logs in {logs}/", flush=True)
         tty, last = sys.stdout.isatty(), 0.0
+        space_said: set = set()
+        last_space, out_of_space = 0.0, False
         while any(p.poll() is None for p, _ in procs):
             time.sleep(0.5)
             now = time.monotonic()
+            # The free space, again every 10 seconds: the temp directory is shared.
+            if now - last_space >= 10 and not out_of_space:
+                last_space = now
+                note, stop = testroot.space_check(base, space_said)
+                if note:
+                    print(("\n" if tty else "") + "run_tests: " + note, flush=True)
+                if stop:
+                    out_of_space = True
+                    _stop_workers(procs, pins)
             if (tty and now - last >= 1) or now - last >= 60:
                 last = now
                 n_files = len(_load(queue / "order.json").get("units", []))
@@ -406,6 +421,8 @@ def _parallel(opts, args: list[str], junit: str, base: Path, guard: dict) -> int
             print(f"run_tests: stopped {len(stopped)} process(es) the tests left running: "
                   + "; ".join(f"{pid} {head[:60]}" for pid, head in stopped), flush=True)
         rc, ok, failed = _report(procs, wall, queue, logs, junit)
+        if out_of_space:
+            rc, ok = 3, False
         outcome = "kept" if opts.keep_tmp else "passed" if ok else "failed"
         keep, ids = testroot.failing_dirs(root)
         keep_args = {"keep": keep, "failed": ids or failed}
