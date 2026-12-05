@@ -238,7 +238,8 @@ function wsShow(){
     for (const a of ch) {
       const box = el('div', 'ws-change'); box.dataset.part = 'ws-change'; box.dataset.action = a.id;
       if (p.pick === a.id) box.dataset.picked = 'true';
-      const w = (NP_TL_WORDS[a.kind] || [])[1] || T('Changed');
+      // (Its kind's words once done, with no target: page/new_planner.js NP_TL_WORDS.)
+      const w = (NP_TL_WORDS[a.kind] || [])[4] || T('Changed');
       box.append(el('span', 'ws-change-when', T('{action} by {name} at {time}', {action: w, name: a.name || 'Haskap', time: wsClock(a.t1 || a.t0)})));
       const d = npTlDiff(p.cid, a); if (d) box.append(d);
       sec.append(box);

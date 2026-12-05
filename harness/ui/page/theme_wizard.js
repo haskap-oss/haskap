@@ -37,7 +37,7 @@
 //   (page/ambient_background.js), setPop and setSwitch (page/settings_kit.js), post.
 (() => {
   'use strict';
-  const STEPS=[['style',T('Style'),T('Start from a style')],['colors',T('Colors'),T('Colors')],['shape',T('Shape'),T('Shape')],['type',T('Type'),T('Type')],['background',T('Background'),T('Background')],['name',T('Name'),T('Name and save')]];
+  const STEPS=[['style',T('Style'),T('Start from a style')],['colors',T('Colors'),T('Colors')],['shape',T('Shape'),T('Shape')],['type',T('Type{#fonts}'),T('Type{#fonts}')],['background',T('Background'),T('Background')],['name',T('Name'),T('Name and save')]];
   const COLOR_FIELDS=[['background',T('Background')],['ink',T('Text')],['accent',T('Accent'),T('Buttons, links and selection')],['panel',T('Panels'),T('Sidebar, cards and the composer')],['dim',T('Secondary text')],['border',T('Borders')]];
   const ROUNDED={cap:'9999px',card:'14px',box:'12px',ctl:'9px',pill:'999px',btn:'9px',input:'12px',composer:'19px',side:'19px',sheet:'26px',dot:'50%'};
   const ABOUT={

@@ -445,37 +445,53 @@ function npSources(m, v){
 // person's yes (a voice call's question) says "Waiting for your yes: ..." and stays in view too.
 // The voice call's Chat panel draws it compact (npTimeline's o.compact: page/voice_call.js).
 
-// Each kind of step's words: [while it runs, once done, after "Could not"].
+// Each kind of step's words, as whole sentences with {what} where its target goes (a file, a query, a
+// command), so each language puts it where its own word order does: [while it runs, once done,
+// failed] with a target, the same three without one, then its plain verb with and without a
+// target (after "Refused:").
 const NP_TL_WORDS = {
-  read: [T('Reading'), T('Read'), T('read')], list: [T('Listing'), T('Listed'), T('list')], search: [T('Searching for'), T('Searched for'), T('search for')],
-  query: [T('Querying'), T('Queried'), T('query')], archive: [T('Looking inside'), T('Looked inside'), T('look inside')],
-  write: [T('Writing'), T('Wrote'), T('write')], edit: [T('Editing'), T('Edited'), T('edit')], delete: [T('Deleting'), T('Deleted'), T('delete')],
-  copy_in: [T('Copying'), T('Copied'), T('copy')], extract: [T('Extracting'), T('Extracted'), T('extract')], run: [T('Running'), T('Ran'), T('run')],
-  give: [T('Giving the next run'), T('Gave the next run'), T('give the next run')],
-  list_entries: [T('Listing'), T('Listed'), T('list')], read_entry: [T('Reading entry'), T('Read entry'), T('read entry')],
-  search_tools: [T('Searching tools for'), T('Searched tools for'), T('search tools for')], list_agents: [T('Listing'), T('Listed'), T('list')],
-  list_machines: [T('Listing'), T('Listed'), T('list')], check_fit: [T('Checking fit of'), T('Checked fit of'), T('check fit of')],
-  library: [T('Looking in your Library for'), T('Looked in your Library for'), T('look in your Library for')],
-  memory: [T('Searching the conversation for'), T('Searched the conversation for'), T('search the conversation for')],
-  web_search: [T('Searching the web for'), T('Searched the web for'), T('search the web for')], read_page: [T('Reading'), T('Read'), T('read')],
-  quick_answer: [T('Asking GPT Researcher'), T('Asked GPT Researcher'), T('ask GPT Researcher')], deep_research: [T('Starting research on'), T('Started research on'), T('start research on')],
-  give_answer: [T('Checking its answer'), T('Checked its answer'), T('keep its answer')],
-  ask_questions: [T('Asking you'), T('Asked you'), T('ask you')], propose_task: [T('Proposing the plan'), T('Proposed the plan'), T('propose the plan')],
-  propose_workflow: [T('Proposing a workflow'), T('Proposed a workflow'), T('propose a workflow')], invite_guest: [T('Inviting'), T('Invited'), T('invite')],
-  ask_researcher: [T('Asking the Researcher'), T('Asked the Researcher'), T('ask the Researcher')],
-  propose_agent: [T('Proposing the agent'), T('Proposed the agent'), T('propose the agent')],
-  remember: [T('Remembering what you asked'), T('Remembered what you asked'), T('remember what you asked')],
-  claim_topic: [T('Claiming'), T('Claimed'), T('claim')], give_verdict: [T('Giving its verdict:'), T('Gave its verdict:'), T('give its verdict:')],
-  standing: [T('Updating your standing requests'), T('Updated your standing requests'), T('update your standing requests')],
-  show_deliverable: [T('Showing a deliverable'), T('Showed a deliverable'), T('show a deliverable')],
-  propose_change: [T('Proposing a change to the run'), T('Proposed a change to the run'), T('propose a change to the run')],
-  tell_step: [T('Passing your note to a step'), T('Passed your note to a step'), T('pass your note to a step')],
-  ask_yes: [T('Asking for your yes:'), T('Asked for your yes:'), T('ask for your yes:')]};
-// Like steps in a row shown as one: [while, done, one, many].
-// (The fifth: how many, in words: "5 files".)
-const NP_TL_GROUPS = {read: [T('Reading'), T('Read'), T('file'), T('files'), n => plural(n, T('{n} file', {n}), T('{n} files', {n}))],
-  look: [T('Looking in the catalog'), T('Looked in the catalog'), T('lookup'), T('lookups'), n => plural(n, T('{n} lookup', {n}), T('{n} lookups', {n}))],
-  web: [T('Searching the web'), T('Searched the web'), T('step'), T('steps'), n => plural(n, T('{n} step', {n}), T('{n} steps', {n}))]};
+  read: [T('Reading {what}'), T('Read {what}'), T('Could not read {what}'), T('Reading'), T('Read'), T('Could not read'), T('read {what}'), T('read')], list: [T('Listing {what}'), T('Listed {what}'), T('Could not list {what}'), T('Listing'), T('Listed'), T('Could not list'), T('list {what}'), T('list')], search: [T('Searching for {what}'), T('Searched for {what}'), T('Could not search for {what}'), T('Searching for'), T('Searched for'), T('Could not search for'), T('search for {what}'), T('search for')],
+  query: [T('Querying {what}'), T('Queried {what}'), T('Could not query {what}'), T('Querying'), T('Queried'), T('Could not query'), T('query {what}'), T('query')], archive: [T('Looking inside {what}'), T('Looked inside {what}'), T('Could not look inside {what}'), T('Looking inside'), T('Looked inside'), T('Could not look inside'), T('look inside {what}'), T('look inside')],
+  write: [T('Writing {what}'), T('Wrote {what}'), T('Could not write {what}'), T('Writing'), T('Wrote'), T('Could not write'), T('write {what}'), T('write')], edit: [T('Editing {what}'), T('Edited {what}'), T('Could not edit {what}'), T('Editing'), T('Edited'), T('Could not edit'), T('edit {what}'), T('edit')], delete: [T('Deleting {what}'), T('Deleted {what}'), T('Could not delete {what}'), T('Deleting'), T('Deleted'), T('Could not delete'), T('delete {what}'), T('delete')],
+  copy_in: [T('Copying {what}'), T('Copied {what}'), T('Could not copy {what}'), T('Copying'), T('Copied'), T('Could not copy'), T('copy {what}'), T('copy')], extract: [T('Extracting {what}'), T('Extracted {what}'), T('Could not extract {what}'), T('Extracting'), T('Extracted'), T('Could not extract'), T('extract {what}'), T('extract')], run: [T('Running {what}'), T('Ran {what}'), T('Could not run {what}'), T('Running'), T('Ran'), T('Could not run'), T('run {what}'), T('run')],
+  give: [T('Giving the next run {what}'), T('Gave the next run {what}'), T('Could not give the next run {what}'), T('Giving the next run'), T('Gave the next run'), T('Could not give the next run'), T('give the next run {what}'), T('give the next run')],
+  list_entries: [T('Listing {what}'), T('Listed {what}'), T('Could not list {what}'), T('Listing'), T('Listed'), T('Could not list'), T('list {what}'), T('list')], read_entry: [T('Reading entry {what}'), T('Read entry {what}'), T('Could not read entry {what}'), T('Reading entry'), T('Read entry'), T('Could not read entry'), T('read entry {what}'), T('read entry')],
+  search_tools: [T('Searching tools for {what}'), T('Searched tools for {what}'), T('Could not search tools for {what}'), T('Searching tools for'), T('Searched tools for'), T('Could not search tools for'), T('search tools for {what}'), T('search tools for')], list_agents: [T('Listing {what}'), T('Listed {what}'), T('Could not list {what}'), T('Listing'), T('Listed'), T('Could not list'), T('list {what}'), T('list')],
+  list_machines: [T('Listing {what}'), T('Listed {what}'), T('Could not list {what}'), T('Listing'), T('Listed'), T('Could not list'), T('list {what}'), T('list')], check_fit: [T('Checking fit of {what}'), T('Checked fit of {what}'), T('Could not check fit of {what}'), T('Checking fit of'), T('Checked fit of'), T('Could not check fit of'), T('check fit of {what}'), T('check fit of')],
+  library: [T('Looking in your Library for {what}'), T('Looked in your Library for {what}'), T('Could not look in your Library for {what}'), T('Looking in your Library for'), T('Looked in your Library for'), T('Could not look in your Library for'), T('look in your Library for {what}'), T('look in your Library for')],
+  memory: [T('Searching the conversation for {what}'), T('Searched the conversation for {what}'), T('Could not search the conversation for {what}'), T('Searching the conversation for'), T('Searched the conversation for'), T('Could not search the conversation for'), T('search the conversation for {what}'), T('search the conversation for')],
+  web_search: [T('Searching the web for {what}'), T('Searched the web for {what}'), T('Could not search the web for {what}'), T('Searching the web for'), T('Searched the web for'), T('Could not search the web for'), T('search the web for {what}'), T('search the web for')], read_page: [T('Reading {what}'), T('Read {what}'), T('Could not read {what}'), T('Reading'), T('Read'), T('Could not read'), T('read {what}'), T('read')],
+  quick_answer: [T('Asking GPT Researcher {what}'), T('Asked GPT Researcher {what}'), T('Could not ask GPT Researcher {what}'), T('Asking GPT Researcher'), T('Asked GPT Researcher'), T('Could not ask GPT Researcher'), T('ask GPT Researcher {what}'), T('ask GPT Researcher')], deep_research: [T('Starting research on {what}'), T('Started research on {what}'), T('Could not start research on {what}'), T('Starting research on'), T('Started research on'), T('Could not start research on'), T('start research on {what}'), T('start research on')],
+  give_answer: [T('Checking its answer {what}'), T('Checked its answer {what}'), T('Could not keep its answer {what}'), T('Checking its answer'), T('Checked its answer'), T('Could not keep its answer'), T('keep its answer {what}'), T('keep its answer')],
+  ask_questions: [T('Asking you {what}'), T('Asked you {what}'), T('Could not ask you {what}'), T('Asking you'), T('Asked you'), T('Could not ask you'), T('ask you {what}'), T('ask you')], propose_task: [T('Proposing the plan {what}'), T('Proposed the plan {what}'), T('Could not propose the plan {what}'), T('Proposing the plan'), T('Proposed the plan'), T('Could not propose the plan'), T('propose the plan {what}'), T('propose the plan')],
+  propose_workflow: [T('Proposing a workflow {what}'), T('Proposed a workflow {what}'), T('Could not propose a workflow {what}'), T('Proposing a workflow'), T('Proposed a workflow'), T('Could not propose a workflow'), T('propose a workflow {what}'), T('propose a workflow')], invite_guest: [T('Inviting {what}'), T('Invited {what}'), T('Could not invite {what}'), T('Inviting'), T('Invited'), T('Could not invite'), T('invite {what}'), T('invite')],
+  ask_researcher: [T('Asking the Researcher {what}'), T('Asked the Researcher {what}'), T('Could not ask the Researcher {what}'), T('Asking the Researcher'), T('Asked the Researcher'), T('Could not ask the Researcher'), T('ask the Researcher {what}'), T('ask the Researcher')],
+  propose_agent: [T('Proposing the agent {what}'), T('Proposed the agent {what}'), T('Could not propose the agent {what}'), T('Proposing the agent'), T('Proposed the agent'), T('Could not propose the agent'), T('propose the agent {what}'), T('propose the agent')],
+  remember: [T('Remembering what you asked {what}'), T('Remembered what you asked {what}'), T('Could not remember what you asked {what}'), T('Remembering what you asked'), T('Remembered what you asked'), T('Could not remember what you asked'), T('remember what you asked {what}'), T('remember what you asked')],
+  claim_topic: [T('Claiming {what}'), T('Claimed {what}'), T('Could not claim {what}'), T('Claiming'), T('Claimed'), T('Could not claim'), T('claim {what}'), T('claim')], give_verdict: [T('Giving its verdict: {what}'), T('Gave its verdict: {what}'), T('Could not give its verdict: {what}'), T('Giving its verdict:'), T('Gave its verdict:'), T('Could not give its verdict:'), T('give its verdict: {what}'), T('give its verdict:')],
+  standing: [T('Updating your standing requests {what}'), T('Updated your standing requests {what}'), T('Could not update your standing requests {what}'), T('Updating your standing requests'), T('Updated your standing requests'), T('Could not update your standing requests'), T('update your standing requests {what}'), T('update your standing requests')],
+  show_deliverable: [T('Showing a deliverable {what}'), T('Showed a deliverable {what}'), T('Could not show a deliverable {what}'), T('Showing a deliverable'), T('Showed a deliverable'), T('Could not show a deliverable'), T('show a deliverable {what}'), T('show a deliverable')],
+  propose_change: [T('Proposing a change to the run {what}'), T('Proposed a change to the run {what}'), T('Could not propose a change to the run {what}'), T('Proposing a change to the run'), T('Proposed a change to the run'), T('Could not propose a change to the run'), T('propose a change to the run {what}'), T('propose a change to the run')],
+  tell_step: [T('Passing your note to a step {what}'), T('Passed your note to a step {what}'), T('Could not pass your note to a step {what}'), T('Passing your note to a step'), T('Passed your note to a step'), T('Could not pass your note to a step'), T('pass your note to a step {what}'), T('pass your note to a step')],
+  ask_yes: [T('Asking for your yes: {what}'), T('Asked for your yes: {what}'), T('Could not ask for your yes: {what}'), T('Asking for your yes:'), T('Asked for your yes:'), T('Could not ask for your yes:'), T('ask for your yes: {what}'), T('ask for your yes:')]};
+// Like steps in a row shown as one: [while, done] as whole sentences with {count} where how many
+// goes, then how many in words ("5 files").
+const NP_TL_GROUPS = {read: [T('Reading {count}'), T('Read {count}'), n => plural(n, T('{n} file', {n}), T('{n} files', {n}))],
+  look: [T('Looking in the catalog · {count}'), T('Looked in the catalog · {count}'), n => plural(n, T('{n} lookup', {n}), T('{n} lookups', {n}))],
+  web: [T('Searching the web · {count}'), T('Searched the web · {count}'), n => plural(n, T('{n} step', {n}), T('{n} steps', {n}))]};
+// Returns: the step words of kind (NP_TL_WORDS), or a tool's own when its kind has none.
+const npTlWords = (kind, tool) => NP_TL_WORDS[kind] || [T('Using {tool} {what}', {tool}), T('Used {tool} {what}', {tool}),
+  T('Could not use {tool} {what}', {tool}), T('Using {tool}', {tool}), T('Used {tool}', {tool}), T('Could not use {tool}', {tool}),
+  T('use {tool} {what}', {tool}), T('use {tool}', {tool})];
+// Returns: a sentence of step words with its {what} as node (an element or text): its parts in
+//   order, without empty ones.
+const npTlParts = (sentence, node) => String(sentence).split('{what}').flatMap((s, i) => i ? [node, s] : [s]).filter(x => x !== '');
+// Returns: the words of step kind (tool) in state ('running', 'done', 'failed'), with target
+//   (text) where they put it, as text.
+function npTlSay(kind, tool, state, target){
+  const w = npTlWords(kind, tool), i = state === 'running' ? 0 : state === 'failed' ? 2 : 1;
+  return target ? w[i].split('{what}').join(String(target)) : w[i + 3];
+}
 // The folded line's words for each kind, for how many (n) of it there were.
 const NP_TL_SUM = {read: n => plural(n, T('read {n} file', {n}), T('read {n} files', {n})),
   search: n => n === 1 ? T('searched once') : T('searched {n} times', {n}),
@@ -546,11 +562,14 @@ const npTlChev = () => typeof uiChevron === 'function' ? uiChevron() : el('span'
 // A step waiting for the person's yes (a voice call's question) says so: "Waiting for your yes: ...".
 function npTlLine(a){
   const p = el('span', 'np-line'); p.dataset.state = a.state;
-  const w = NP_TL_WORDS[a.kind] || [T('Using {tool}', {tool: a.tool}), T('Used {tool}', {tool: a.tool}), T('use {tool}', {tool: a.tool})];
-  const verb = a.state === 'waiting' ? T('Waiting for your yes:') : a.state === 'running' ? w[0] : a.state === 'refused' ? T('Refused:')
-    : a.state === 'failed' ? (a.kind === 'run' ? T('Failed:') : T('Could not {what}', {what: w[2]})) : w[1];
-  p.append(document.createTextNode(verb + (a.target ? ' ' : '')));
-  if (a.target) p.append(a.code ? el('code', null, a.target) : el('span', 'np-tl-t', a.target));
+  const w = npTlWords(a.kind, a.tool), has = !!a.target;
+  // (One sentence, its target where the language puts it: NP_TL_WORDS.)
+  const said = a.state === 'waiting' ? (has ? T('Waiting for your yes: {what}') : T('Waiting for your yes:'))
+    : a.state === 'refused' ? (has ? T('Refused: {what}') : T('Refused:'))
+    : a.state === 'failed' ? (a.kind === 'run' ? (has ? T('Failed: {what}') : T('Failed:')) : has ? w[2] : w[5])
+    : a.state === 'running' ? (has ? w[0] : w[3]) : (has ? w[1] : w[4]);
+  const target = has ? (a.code ? el('code', null, a.target) : el('span', 'np-tl-t', a.target)) : null;
+  for (const x of npTlParts(said, target)) p.append(typeof x === 'string' ? document.createTextNode(x) : x);
   if (a.state === 'running') p.append(' ', npTimer(a.t0));
   else if (a.state !== 'waiting') {
     const d = a.diff;
@@ -662,9 +681,9 @@ function npTlGroup(g, opts){
   const key = (opts.key || '') + 'g' + g.list[0].id;
   const open = npTlOpen.has(key) ? npTlOpen.get(key) : false;
   const b = el('button', 'np-step-line'); b.type = 'button'; b.setAttribute('aria-expanded', String(open));
-  const [ing, ed, , , count] = NP_TL_GROUPS[g.g];
+  const [ing, ed, count] = NP_TL_GROUPS[g.g];
   const p = el('span', 'np-line'); p.dataset.state = going ? 'running' : 'done';
-  p.append(el('span', 'np-tl-t', (going ? ing : ed) + (g.g === 'read' ? ' ' : ' · ') + count(g.list.length)));
+  p.append(el('span', 'np-tl-t', (going ? ing : ed).split('{count}').join(count(g.list.length))));
   const names = g.list.map(a => g.g === 'read' ? String(a.target || '').split('/').pop() : String(a.target || '').replace(/^“|”$/g, '')).join(', ');
   const n = el('span', 'np-tl-names', names); n.dataset.part = 'np-tl-names'; p.append(' ', n);
   if (going) p.append(' ', npTimer(g.list[0].t0));
@@ -1351,10 +1370,10 @@ async function renderAgentConversation(cid){
 
 // The Timeline's words for Haskap's tools for reusable workflows.
 Object.assign(NP_TL_WORDS, {
-  propose_reusable_workflow: [T('Proposing a workflow'), T('Proposed a workflow'), T('propose a workflow')],
-  save_proposed_workflow: [T('Saving the workflow'), T('Saved the workflow'), T('save the workflow')],
-  list_saved_workflows: [T('Listing your workflows'), T('Listed your workflows'), T('list your workflows')],
-  read_saved_workflow: [T('Reading your workflow'), T('Read your workflow'), T('read your workflow')]});
+  propose_reusable_workflow: [T('Proposing a workflow {what}'), T('Proposed a workflow {what}'), T('Could not propose a workflow {what}'), T('Proposing a workflow'), T('Proposed a workflow'), T('Could not propose a workflow'), T('propose a workflow {what}'), T('propose a workflow')],
+  save_proposed_workflow: [T('Saving the workflow {what}'), T('Saved the workflow {what}'), T('Could not save the workflow {what}'), T('Saving the workflow'), T('Saved the workflow'), T('Could not save the workflow'), T('save the workflow {what}'), T('save the workflow')],
+  list_saved_workflows: [T('Listing your workflows {what}'), T('Listed your workflows {what}'), T('Could not list your workflows {what}'), T('Listing your workflows'), T('Listed your workflows'), T('Could not list your workflows'), T('list your workflows {what}'), T('list your workflows')],
+  read_saved_workflow: [T('Reading your workflow {what}'), T('Read your workflow {what}'), T('Could not read your workflow {what}'), T('Reading your workflow'), T('Read your workflow'), T('Could not read your workflow'), T('read your workflow {what}'), T('read your workflow')]});
 Object.assign(NP_TL_OWN, {propose_reusable_workflow: T('proposed a workflow'), save_proposed_workflow: T('saved the workflow')});
 NP_TL_LOOK.add('list_saved_workflows'); NP_TL_LOOK.add('read_saved_workflow');
 

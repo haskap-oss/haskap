@@ -718,10 +718,19 @@ Settings and the page:
       (Claude's translations: worth a native speaker's read). `tests/ui/test_page_words.py`: every
       T() is given a literal, each catalogue keeps every placeholder and tag and covers 95% of the
       texts, and a French page in Chrome.
+      Quality pass (2026-12-05; the owner: a sensible few languages supported well, not all 34):
+      the activity lines are whole sentences with their target where each language puts it
+      (`NP_TL_WORDS`, `STEP_WORD`, `tParts`), not a verb glued to a file name; a word with two
+      meanings is two texts with a hint for translators never shown (`T('Medium{#confidence}')`:
+      Background, Type, Medium, Sound, Edited); sentences split around a bold part are one
+      sentence; in the Mac app `T` shows a text's Mac wording translated (77 texts), and the
+      desktop apps' menu phrases from the server are translated (`TS`, `words.server_keys`).
+      The Mac wording itself was fixed in English too: "a macOS sandbox sandbox", code spans cut
+      so a backtick or arguments were left behind, and commands rewritten inside code blocks
+      (`platform_text.mac_text`, tested over every page text).
       Left: the Python text people see (the server's sentences, errors, notifications, crew chat
-      lines, voice errors) is still English; the other 25 languages; English-matching code that
-      now meets translated text (`deskHelp`'s desktop rewording and `platformText`'s Mac wording
-      only rewrite English; a few graph and notification lines read the server's English words).
+      lines, voice errors) is still English; a few graph and notification lines read the
+      server's English words.
 - [x] **Dates, numbers and plurals** (M): month and day names are hand-written English
       (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
       some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.
@@ -808,6 +817,13 @@ Voice:
       cutlet); through the confined speaker the Japanese sentences came back word for word.
       It adds 47 MB to the voices' download and about 253 MB on disk (UniDic lite).
       `tests/voice/test_voice_japanese.py`.
+      Left, the owner's decision: German and Korean (Kokoro has neither). Supertonic 3
+      (Supertone, 31 languages from text with no phonemizer, run by sherpa-onnx 2.0.3) is
+      licensed OpenRAIL, which config/cad/licences.yaml does not allow. Piper's Thorsten
+      (German): the high and low voices are fine-tuned from Lessac/Ryan (Lessac's dataset is
+      under a restrictive licence); the CC0-lineage medium voice (from the rdh base) is a Piper
+      1.5 model without the metadata sherpa-onnx needs, and sherpa-onnx's own copy is the older
+      Lessac-based one. Korean has no permissive voice sherpa-onnx runs.
 - [x] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
       English number words, sentence splitting after a capital), so other scripts come out
       silent.

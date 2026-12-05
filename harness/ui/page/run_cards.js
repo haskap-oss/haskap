@@ -352,16 +352,17 @@ function rcResume(v, ctx, how){
   const pr = v.progress || {}, n = pr.n || 1;
   const lead = el('p', 'rc-text');
   let words = T('Resume');
-  if (how === 'stopped') lead.append(el('b', null, T('Stopped')), T(', with its whole sandbox.') + ' '
+  if (how === 'stopped') lead.append(...tParts(T('{stopped}, with its whole sandbox.'), {stopped: el('b', null, T('Stopped'))}), ' '
     + (n > 2 ? T('Steps 1 to {last} are kept; step {n} will start again if you resume.', {last: n - 1, n})
       : n === 2 ? T('Step 1 is kept; step {n} will start again if you resume.', {n}) : T('It starts again from step 1 if you resume.')));
   else if (how === 'interrupted') {
-    lead.append(el('b', null, T('The run was cut off at step {n}', {n})), ' '
-      + (n > 2 ? T('when Haskap stopped. I still know everything we discussed and what steps 1 to {last} made.', {last: n - 1})
-        : n === 2 ? T('when Haskap stopped. I still know everything we discussed and what step 1 made.')
-        : T('when Haskap stopped. I still know everything we discussed.')));
+    // (One sentence, its bold opening where the language puts it.)
+    const cut = {cut: el('b', null, T('The run was cut off at step {n}', {n}))};
+    lead.append(...tParts(n > 2 ? T('{cut} when Haskap stopped. I still know everything we discussed and what steps 1 to {last} made.', {last: n - 1})
+      : n === 2 ? T('{cut} when Haskap stopped. I still know everything we discussed and what step 1 made.')
+        : T('{cut} when Haskap stopped. I still know everything we discussed.'), cut));
     words = T('Run step {n} again', {n});
-  } else lead.append(el('b', null, T('Paused')), ' ' + T('before step {n}. Resume it when you are ready.', {n}));
+  } else lead.append(...tParts(T('{paused} before step {n}. Resume it when you are ready.', {n}), {paused: el('b', null, T('Paused'))}));
   const row = el('div', 'rc-acts');
   const where = rcWhere(v);
   if (where) row.append(where);

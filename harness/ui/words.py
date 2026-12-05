@@ -185,11 +185,57 @@ def markup_keys(html: str) -> list[str]:
     return found
 
 
-# Returns: The {placeholders} of a text, as a sorted list (each counted).
+# Returns: The {placeholders} of a text, as a sorted list (each counted). A key's closing hint for
+#   its translators ("{#weight}": index.html T) is none.
 def placeholders(text: str) -> list[str]:
     return sorted(re.findall(r"\{(\w+)\}", text))
+
+
+# Returns: The English a key shows: itself without its closing hint ("Medium{#weight}" ->
+#   "Medium").
+def shown(key: str) -> str:
+    return re.sub(r"\{#[^}]*\}$", "", key)
 
 
 # Returns: The tags of a text (an HTML fragment's "<b>", "</b>", ...), as a sorted list.
 def tags(text: str) -> list[str]:
     return sorted(re.findall(r"</?[a-zA-Z][a-zA-Z0-9]*", text))
+
+
+# Returns: The phrases the server writes from fixed tables of its own that the page shows through
+#   TS (index.html): the desktop app's clauses and menu command names (harness.desktop_host
+#   ACTIONS and NAMES), so each catalogue translates them too.
+def server_keys() -> list[str]:
+    from harness import desktop_host
+
+    out: dict[str, None] = {}
+    for table in (desktop_host.ACTIONS, desktop_host.NAMES):
+        for phrases in table.values():
+            for phrase in phrases.values():
+                out.setdefault(phrase, None)
+    return list(out)
+
+
+# Returns: The Mac app's wording of each page text that has one (harness.ui.platform_text
+#   mac_text, the same table the page's T applies in the Mac app), so each catalogue can
+#   translate the Mac's own sentence.
+def mac_keys(keys: list[str] | None = None) -> list[str]:
+    from harness.ui import platform_text
+
+    keys = page_keys()[0] if keys is None else keys
+    out: dict[str, None] = {}
+    for k in keys:
+        m = platform_text.mac_text(k)
+        if m != k:
+            out.setdefault(m, None)
+    return list(out)
+
+
+# Returns: Every text a catalogue translates: the page's (page_keys), their Mac wordings
+#   (mac_keys) and the server's fixed phrases (server_keys), each once, in that order.
+def all_keys() -> list[str]:
+    keys = page_keys()[0]
+    out = dict.fromkeys(keys)
+    for k in (*mac_keys(keys), *server_keys()):
+        out.setdefault(k, None)
+    return list(out)

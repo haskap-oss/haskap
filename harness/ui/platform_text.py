@@ -170,6 +170,10 @@ WORDING: list[tuple[str, str]] = [
     (r"`?\./setup\.sh link`?", "Backend > Stop backend, then Backend > Start / reconnect"),
     (r"`?\./setup\.sh (?:status|stop)`?", "the Haskap app's Backend menu"),
     (r"Run `?\./setup\.sh`?\.", "Choose Backend > Start / reconnect in the Haskap app."),
+    # (A whole code span, so none of its arguments or its closing backtick is left behind.)
+    (r"Install it with `\./setup\.sh install [a-z0-9-]+`\.", f"Install it in {TOOLS_PAGE}."),
+    (r"`\./setup\.sh install [a-z0-9-]+`", f"the Install button in {TOOLS_PAGE}"),
+    (r"`\./setup\.sh[^`\n]*`", "the Haskap app (Backend > Start / reconnect)"),
     (r"`?\./setup\.sh`?", "the Haskap app (Backend > Start / reconnect)"),
     # Linux package commands mean nothing on a Mac.
     ((r" ?\((?:On )?(?:Ubuntu|Ubuntu or Debian|Debian or Ubuntu): sudo apt(?:-get)? install "
@@ -208,16 +212,21 @@ WORDING: list[tuple[str, str]] = [
     (r"Landlock read rules", "Seatbelt read rules"),
     (r"Landlock writes only", "Seatbelt writes only"),
     (r"Landlock, the environment allow-list", "Seatbelt, the environment allow-list"),
-    (r"\bbubblewrap\b", "a macOS sandbox"),
+    # (Not "bubblewrap sandbox": that names a machine's own Linux sandbox, a machine being
+    # Linux whichever computer the page is on.)
+    (r"\bbubblewrap\b(?! sandbox)", "a macOS sandbox"),
 ]
 _COMPILED = [(re.compile(p), r) for p, r in WORDING]
 
 
 def mac_text(text: str) -> str:
-    """text with every Linux-only instruction replaced by what the Mac app offers."""
-    for pattern, replacement in _COMPILED:
-        text = pattern.sub(lambda _m, r=replacement: r, text)
-    return text
+    """text with every Linux-only instruction replaced by what the Mac app offers; a fenced
+    code block (```...```) is left as it is, being what a terminal shows."""
+    parts = re.split(r"(```[\s\S]*?```)", text)
+    for i in range(0, len(parts), 2):
+        for pattern, replacement in _COMPILED:
+            parts[i] = pattern.sub(lambda _m, r=replacement: r, parts[i])
+    return "".join(parts)
 
 
 def localize(value):

@@ -295,20 +295,28 @@
     if ((a.kind === 'edit' || a.kind === 'write') && (a.files || []).length > n) n = a.files.length;
     const G = typeof NP_TL_GROUPS !== 'undefined' ? NP_TL_GROUPS : {};
     if (n > 1 && a.group && G[a.group]) {
-      const [ing, , , , count] = G[a.group];
-      return a.group === 'read' ? T('{doing} {count}', {doing: ing, count: count(n)}) : T('{doing} · {count}', {doing: ing, count: count(n)});
+      const [ing, , count] = G[a.group];
+      return ing.split('{count}').join(count(n));
     }
     if (n > 1 && (a.kind === 'edit' || a.kind === 'write')) return a.kind === 'edit' ? plural(n, T('Editing {n} file', {n}), T('Editing {n} files', {n}))
       : plural(n, T('Writing {n} file', {n}), T('Writing {n} files', {n}));
-    const w = tlWords(a.kind), target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
-    return ((w && w[0]) || (a.tool ? T('Using {tool}', {tool: a.tool}) : T('Using a tool'))) + (target ? ' ' + target : '');
+    const target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
+    // (The Timeline's own sentence, its target where the language puts it: page/new_planner.js.)
+    if (tlWords(a.kind) || a.tool) return npTlSay(a.kind, a.tool, 'running', target);
+    return target ? T('Using a tool {what}', {what: target}) : T('Using a tool');
   }
   // Returns: what a failed (or refused) step a says on its member's tile.
   function failedWords(a) {
     if (a.kind === 'run') { const [ing, bad] = commandWords(a.target); return a.state === 'refused' ? T('Refused: {what}', {what: ing}) : bad; }
-    const w = tlWords(a.kind), target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
-    const what = ((w && w[2]) || (a.tool ? T('use {tool}', {tool: a.tool}) : T('use a tool'))) + (target ? ' ' + target : '');
-    return a.state === 'refused' ? T('Refused: {what}', {what}) : T('Could not {what}', {what});
+    const target = PATHS.has(a.kind) ? shortPath(a.target) : String(a.target || '');
+    if (a.state !== 'refused') {
+      if (tlWords(a.kind) || a.tool) return npTlSay(a.kind, a.tool, 'failed', target);
+      return target ? T('Could not use a tool {what}', {what: target}) : T('Could not use a tool');
+    }
+    // (Refused: its plain verb, NP_TL_WORDS' last two.)
+    const w = tlWords(a.kind) || (a.tool ? npTlWords(a.kind, a.tool) : null);
+    const what = w ? (target ? w[6].split('{what}').join(target) : w[7]) : (target ? T('use a tool {what}', {what: target}) : T('use a tool'));
+    return T('Refused: {what}', {what});
   }
 
   // Returns: samples (Float32, mono) as 16-bit little-endian PCM bytes in base64.
@@ -1323,7 +1331,7 @@
       const head = this.head; head.textContent = '';
       const btn = (label, part, fn, title) => { const b = mk('button', null, label); b.type = 'button'; b.dataset.vc = part; b.onclick = fn; if (title) b.title = title; return b; };
       const who = mk('span');
-      if (st) who.append(mk('b', null, st.by || 'Haskap'), document.createTextNode(' ' + T('is showing: {title}', {title: st.title || ''})));
+      if (st) who.append(...tParts(T('{name} is showing: {title}', {title: st.title || ''}), {name: mk('b', null, st.by || 'Haskap')}));
       else who.append(mk('b', null, T('The board')), document.createTextNode(' · ' + T('nothing is shown; draw here')));
       head.append(who);
       const by = new Set((this.inks[this.inkKey()] || []).map(e => (e.customData && e.customData.member) || 'you'));

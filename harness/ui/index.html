@@ -1425,14 +1425,25 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // the server as window.HASKAP_WORDS; harness.ui.words): T(english, vars) is the
 // translation of that English ("Saved {name}", {name: ...}) with each {placeholder} filled, or the English itself when there
 // is none (the page as written is English). Its first argument is always a literal string, so
-// tests/ui/test_page_words.py can find every one.
+// tests/ui/test_page_words.py can find every one. An English word with two meanings on the page
+// is two texts, each ending in a hint for its translators that is never shown: T('Medium{#weight}')
+// and T('Medium{#confidence}') both show "Medium" in English.
 const WORDS = window.HASKAP_WORDS && typeof window.HASKAP_WORDS === 'object' ? window.HASKAP_WORDS : {};
 function T(text, vars){
+  // (In the Mac app, a text's Mac wording, platformText's, when the language has it translated:
+  // T.mac is that wording's table, set by noteNativeMac.)
+  if (T.mac && text in WORDS) {
+    const mac = macWords(text, T.mac);
+    if (mac !== text && typeof WORDS[mac] === 'string') text = mac;
+  }
   const own = Object.prototype.hasOwnProperty.call(WORDS, text) && typeof WORDS[text] === 'string';
-  let s = own ? WORDS[text] : text;
+  let s = own ? WORDS[text] : text.replace(/\{#[^}]*\}$/, '');
   if (vars) s = s.replace(/\{(\w+)\}/g, (m, k) => Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : m);
   return s;
 }
+// A phrase the server writes from a fixed table of its own (harness.ui.words.server_keys: the
+// desktop app's menu commands), in the language in force, or as it is.
+const TS = text => (typeof text === 'string' && Object.prototype.hasOwnProperty.call(WORDS, text) && typeof WORDS[text] === 'string') ? WORDS[text] : text;
 // The page's own markup in the language in force: an element marked data-t has its text (one
 // text, no child elements) translated, and data-t-attr="placeholder title aria-label" names the
 // attributes translated (each a key of its own). Done once, as the script starts.
@@ -1450,6 +1461,15 @@ function translateMarkup(root){
   }
 }
 translateMarkup(document);
+// Returns: a translated sentence as parts, with an element where it names one of nodes' keys
+//   ({name}: an element or text), so each language puts it where its word order does; empty text
+//   parts left out. T('{name} is showing: {title}', {title}) with {name: a bold name}.
+function tParts(text, nodes){
+  const names = Object.keys(nodes || {});
+  if (!names.length) return [text];
+  const re = new RegExp('\\{(' + names.join('|') + ')\\}');
+  return String(text).split(re).map((x, i) => i % 2 ? nodes[x] : x).filter(x => x !== '');
+}
 // (The main links' words sit beside their icons: each link's last text, in the language in force.)
 for (const [id, words] of [['nav-catalog', T('Catalog')], ['nav-profiles', T('Agents and workflows')],
   ['nav-library', T('Library')]]) $('#' + id).lastChild.nodeValue = words;
@@ -1547,10 +1567,13 @@ function noteNativeMac(x){
   const n = x && x.native_macos;
   if (!n || n.platform !== 'macos' || !Array.isArray(n.wording) || macWording) return;
   try { macWording = n.wording.map(([p, r]) => [new RegExp(p, 'g'), String(r)]); } catch (e) { macWording = []; }
+  T.mac = macWording;
 }
 const nativeMac = () => macWording !== null;
-const platformText = s => { if (!macWording || typeof s !== 'string') return s;
-  for (const [p, r] of macWording) s = s.replace(p, () => r); return s; };
+// (A fenced code block is left as it is, as harness.ui.platform_text.mac_text leaves it.)
+const macWords = (s, table) => String(s).split(/(```[\s\S]*?```)/).map((part, i) => {
+  if (i % 2) return part; for (const [p, r] of table) part = part.replace(p, () => r); return part; }).join('');
+const platformText = s => (!macWording || typeof s !== 'string') ? s : macWords(s, macWording);
 // What the Mac app offers for a new setup link (desktop/electron/main.cjs Backend menu).
 const MAC_NEW_LINK = T('In the Haskap app, choose Backend > Stop backend, then Backend > Start / reconnect. While no owner is set up, Haskap opens this page with a new setup link that works for two hours.');
 const MAC_NO_RECOVERY = T('Owner recovery (a new password, or new mail settings) is not available in the Mac app yet. Your data and settings are kept.');
@@ -1565,7 +1588,9 @@ const deskHost = () => (typeof meta === 'object' && meta && meta.desktop) || DES
 function deskSay(action, lead){
   const d = deskHost(), c = d && d.actions && d.actions[action];
   if (!c) return '';
-  return lead ? lead + '; ' + c + '.' : c.charAt(0).toUpperCase() + c.slice(1) + '.';
+  // (The server's clause in the page's language: TS.)
+  const say = TS(c);
+  return lead ? lead + '; ' + say + '.' : say.charAt(0).toUpperCase() + say.slice(1) + '.';
 }
 // A paragraph (with id) saying deskSay(action).
 function deskLine(action, id){ const p = el('p', 'desktop-action', deskSay(action)); p.id = id; return p; }
@@ -1577,9 +1602,9 @@ function deskHelp(text){
   const cap = (s, at, all) => (at === 0 || /[.!?]\s*$/.test(all.slice(0, at))) ? s.charAt(0).toUpperCase() + s.slice(1) : s;
   return text
     .replace(/`\.\/setup\.sh` on the execution computer sets it up/g, (m, at, all) => cap(n.link, at, all) + ' sets it up')
-    .replace(/`\.\/setup\.sh recover-owner`(?: there)?/g, (m, at, all) => cap(n.recover, at, all))
+    .replace(/`\.\/setup\.sh recover-owner`(?: there)?/g, (m, at, all) => cap(TS(n.recover), at, all))
     .replace(/Run the `\.\/setup\.sh install …` command the card shows/g, 'Do what the card says')
-    .replace(/`\.\/setup\.sh(?: (?:install|--restart)[^`]*)?`/g, (m, at, all) => cap(n.install, at, all));
+    .replace(/`\.\/setup\.sh(?: (?:install|--restart)[^`]*)?`/g, (m, at, all) => cap(TS(n.install), at, all));
 }
 // Draws the sign-in screen once however many requests are refused together; returns its promise.
 function showLocked(st){ return lockShown || (lockShown = drawLocked(st)); }
@@ -2855,7 +2880,7 @@ function paintSidebar(notice){
   const list = el('div');
   projDrawList(list, all, drawByDate);
   if (bg.length && !projQuery) {
-    const g = el('div', 'group', T('Background')); g.dataset.part = 'side-background';
+    const g = el('div', 'group', T('Background{#runs that go on without you}')); g.dataset.part = 'side-background';
     g.title = T('Runs Haskap started on its own: entries’ services, scheduled jobs and setup steps');
     list.append(g);
     for (const it of bg) list.append(rowFor(it));
@@ -4122,7 +4147,7 @@ function unusedKeys(r){
   for (const k of r.unused_keys || []) {
     const p = el('p', 'pline dim'); p.id = 'unused-key-' + k.route; p.dataset.part = 'unused-key';
     p.append(k.note + ' ', el('code', null, k.masked), ' ');
-    if (k.can_delete) p.append(disconnectButton({id: k.route, name: k.name}, note => refreshRoutes(r.id, note), {word: T('Delete key'), id: 'unused-key-delete-' + k.route,
+    if (k.can_delete) p.append(disconnectButton({id: k.route, name: k.name}, note => refreshRoutes(r.id, note), {word: T('Delete key'), title: T('Delete the {name} key?', {name: k.name}), id: 'unused-key-delete-' + k.route,
       title: T('Delete the saved {name} key?', {name: k.name}), text: T('Haskap removes the saved {name} key from this computer. Nothing else changes: the {route} key stays.', {name: k.name, route: r.name}),
       more: el('p', 'dim', REPLACE_NOTE), done: T('Deleted. The {name} key is no longer saved here.', {name: k.name})}));
     out.push(p);
@@ -4280,7 +4305,7 @@ function disconnectButton(r, redraw, opt){
   const o = {word: T('Disconnect'), id: 'disconnect-' + r.id, ...(opt || {})};
   const b = el('button', 'ghost', o.word); b.type = 'button'; b.id = o.id;
   b.onclick = () => {
-    const {body, foot, close} = sheet(o.title || T('{action} {name}?', {action: o.word, name: r.name}));
+    const {body, foot, close} = sheet(o.title || T('Disconnect {name}?', {name: r.name}));
     body.append(el('p', null, o.text));
     if (o.more) body.append(o.more);
     const yes = el('button', 'primary', o.word); yes.id = o.id + '-yes'; const no = el('button', null, T('Keep it'));
@@ -6019,7 +6044,7 @@ function bubble(turn, extra){
 function personMessage(s, t){
   const m = bubble({...t, files: s.attachments || {}});
   const body = m.querySelector('.body');
-  if ((t.revision || 1) > 1) { const e2 = el('div', 'state', T('Edited')); e2.dataset.part = 'edited'; body.append(e2); }
+  if ((t.revision || 1) > 1) { const e2 = el('div', 'state', T('Edited{#message}')); e2.dataset.part = 'edited'; body.append(e2); }
   return m;
 }
 const TURN_DOING = {first: T('Reading the repository and your request'), reply: T('Reading your answer'),
@@ -6030,10 +6055,12 @@ const TURN_DOING = {first: T('Reading the repository and your request'), reply: 
 // Each step has a finished word (STEP_WORD, past tense) and an under-way word (STEP_DOING, present
 // continuous), so a step reads "Listing repository files" while it runs and "Listed repository
 // files" once it is done — every state has its own words.
-const STEP_WORD = {list: T('Listed repository files'), view: T('Read'), create: T('Wrote'), str_replace: T('Edited'),
-  insert: T('Edited'), undo_edit: T('Undid an edit to')};
-const STEP_DOING = {list: T('Listing repository files'), view: T('Reading'), create: T('Writing'), str_replace: T('Editing'),
-  insert: T('Editing'), undo_edit: T('Undoing an edit to')};
+// (Each a whole sentence with {target} where the file goes, so each language puts it where its
+// word order does; "list" alone has no target.)
+const STEP_WORD = {list: T('Listed repository files'), view: T('Read {target}'), create: T('Wrote {target}'), str_replace: T('Edited {target}'),
+  insert: T('Edited {target}'), undo_edit: T('Undid an edit to {target}')};
+const STEP_DOING = {list: T('Listing repository files'), view: T('Reading {target}'), create: T('Writing {target}'), str_replace: T('Editing {target}'),
+  insert: T('Editing {target}'), undo_edit: T('Undoing an edit to {target}')};
 // One step of an agent turn's activity (listing/listed, reading/read, writing/wrote, refused...) as
 // a list item; live marks steps not yet done as going, with the under-way words.
 function stepItem(st, live){
@@ -6043,7 +6070,8 @@ function stepItem(st, live){
   const words = going ? STEP_DOING : STEP_WORD;
   const txt = st.denied ? (st.reason ? T('Refused: {target} ({reason})', {target: st.target || st.op, reason: st.reason}) : T('Refused: {target}', {target: st.target || st.op}))
     : st.op === 'list' ? (!st.target ? words.list : going ? T('Listing repository files in {target}', {target: st.target}) : T('Listed repository files in {target}', {target: st.target}))
-    : ((words[st.op] || STEP_WORD[st.op] || st.op)) + ' ' + (st.target || '');
+    : (words[st.op] || STEP_WORD[st.op]) ? (words[st.op] || STEP_WORD[st.op]).split('{target}').join(st.target || '')
+    : st.op + ' ' + (st.target || '');
   li.append(mark, el('span', null, txt)); return li;
 }
 // A task check's result, where it happened in the turn: its problems in plain words, folded, so the

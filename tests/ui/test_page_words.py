@@ -1,5 +1,5 @@
 # tests/ui/test_page_words.py
-# Purpose: Checks the page's translation layer: every T( in the page's script is given a plain English literal; each catalogue (harness/ui/words/<code>.json) translates only texts the page has, keeps each one's placeholders and tags, and covers nearly all of them; the server puts the catalogue of the language in force into the page with its lang and dir, and English is the page as written.
+# Purpose: Checks the page's translation layer: every T( in the page's script is given a plain English literal (a closing {#hint} for its translators never shown); each catalogue (harness/ui/words/<code>.json) translates only texts the page has, keeps each one's placeholders and tags, and covers nearly all of them; the server puts the catalogue of the language in force into the page with its lang and dir, and English is the page as written.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -25,7 +25,8 @@ def test_every_text_given_to_T_is_a_plain_literal():
 def test_each_catalogue_matches_the_page(code):
     if code == "none":
         pytest.skip("no catalogue yet")
-    keys = set(words.page_keys()[0])
+    # (The page's texts, their Mac wordings and the server's fixed phrases: words.all_keys.)
+    keys = set(words.all_keys())
     cat = words.catalogue(code)
     stale = sorted(set(cat) - keys)
     assert not stale, f"{code}: texts the page no longer has: {stale[:10]}"
@@ -123,3 +124,26 @@ def test_a_translated_page_shows_its_words_in_chrome(catalogue, tmp_path):
     assert got["filled"] == "Désinstallation de Aider…", got
     assert (got["zero"], got["two"]) == ("0 exécution", "2 exécutions"), got
     assert got["missing"] == "Some text with no translation", got
+
+
+# A key's closing hint for its translators is never shown, and keeps a two-meaning word's
+# translations apart; it is no placeholder.
+def test_a_hint_is_never_shown_and_is_no_placeholder():
+    assert words.shown("Medium{#confidence}") == "Medium" and words.shown("Saved {name}") == "Saved {name}"
+    assert words.placeholders("Medium{#confidence}") == []
+    keys = words.page_keys()[0]
+    assert "Medium{#confidence}" in keys and "Medium" in keys
+
+
+# The Mac app's wording of a text, and the desktop app's fixed menu phrases, are catalogue texts
+# too: the page's T looks up the Mac wording first in the Mac app, and TS the server's phrases.
+def test_mac_wordings_and_server_phrases_are_translated_texts():
+    from harness import desktop_host
+    from harness.ui import platform_text
+
+    mac = words.mac_keys()
+    assert mac and all(platform_text.mac_text(k) in mac for k in words.page_keys()[0]
+                       if platform_text.mac_text(k) != k)
+    server = words.server_keys()
+    assert desktop_host.NAMES[desktop_host.NATIVE_LINUX]["install"] in server
+    assert set(words.all_keys()) == set(words.page_keys()[0]) | set(mac) | set(server)

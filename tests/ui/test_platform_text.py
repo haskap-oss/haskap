@@ -295,3 +295,23 @@ def test_claude_card_offers_the_install_instead_of_a_dead_button():
     body = page[page.index("function claudeActions("):page.index("function claudeTerminal(")]
     assert "rt.install_action === 'install-official-cli'" in body
     assert "appInstallControl({id: 'claude-code'}" in body
+
+
+# The Mac wording of every page text reads whole: no "a macOS sandbox sandbox" (a machine's
+# bubblewrap sandbox stays one: machines are Linux), no code span cut so its closing backtick or
+# arguments are left behind, and a fenced code block (what a terminal shows) left as it is.
+def test_the_mac_wording_of_every_page_text_reads_whole():
+    from harness.ui import words
+
+    for text in words.page_keys()[0]:
+        mac = platform_text.mac_text(text)
+        if mac == text:
+            continue
+        assert "sandbox sandbox" not in mac, mac
+        assert mac.count("`") % 2 == 0, mac
+        assert not re.search(r"\(Backend > Start / reconnect\) (?:install|--help|status|stop)\b", mac), mac
+        assert re.findall(r"```[\s\S]*?```", mac) == re.findall(r"```[\s\S]*?```", text), mac
+    assert platform_text.mac_text("Install it with `./setup.sh install copilot`.") \
+        == "Install it in Settings > System > Tools on this Mac."
+    assert platform_text.mac_text("Haskap’s bubblewrap sandbox on the machine") \
+        == "Haskap’s bubblewrap sandbox on the machine"

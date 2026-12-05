@@ -297,7 +297,7 @@ function erGraph(panel, id, hooks){
 
 // The kinds the Deliverables menu shows, by Haskap's viewer.
 const ER_KINDS = [['all', T('All deliverables')], ['document', T('Documents')], ['image', T('Images')], ['video', T('Videos')],
-  ['audio', T('Sound')], ['build', T('Builds')], ['code-diff', T('Code')], ['findings', T('Findings')], ['3d-model', T('3D models')], ['download', T('Files')]];
+  ['audio', T('Sound{#audio files}')], ['build', T('Builds')], ['code-diff', T('Code')], ['findings', T('Findings')], ['3d-model', T('3D models')], ['download', T('Files')]];
 
 // One "Show: …" ⌄ menu: its choices (one picked) and its switches. onChange(value, switches).
 // Returns the element.

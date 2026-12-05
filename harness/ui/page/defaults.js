@@ -267,7 +267,7 @@ function defChain(labels, off){
 
 // The confidence words: how far Haskap's own runs on this computer back a model for this kind of
 // work (model_evidence: none, under 20 results, 20 or more). Never a claim that a model is better.
-const DEF_CONF = {none: T('Not measured yet'), low: T('Low'), medium: T('Medium')};
+const DEF_CONF = {none: T('Not measured yet'), low: T('Low'), medium: T('Medium{#confidence}')};
 
 // The agent's confidence line from its primary's local evidence: the word, then what it rests on.
 // Returns the span.
