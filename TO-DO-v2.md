@@ -433,6 +433,33 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
       `CLAUDE_CONFIG_DIR=haskap-data/state/claude-code/config
       haskap-data/toolchains/claude-code-2.1.332-linux-x64/package/claude auth login --claudeai`
       (Settings, Models, Sign in with Claude shows the same command).
+- [ ] **Every connection and every workflow, live, solo and in a crew** (L), asked for by the
+      owner (2026-12-04): whether Haskap really works on each connection it says it supports,
+      and whether each workflow's steps behave as they should on it, checked live rather than
+      against stand-ins.
+      - Connections (docs/providers.md): Claude plan, ChatGPT plan, Kimi Code, GLM Coding Plan,
+        GitHub Copilot, Anthropic API, OpenAI API, Kimi Platform API, GLM API, OpenRouter, and a
+        local model. For each: connect, the model list, a Haskap conversation, a plan, a run,
+        usage and limits read, disconnect.
+      - Every workflow: each catalog entry in a run on each connection it can use (as
+        `scripts/live_entry.py` does for one), and in a workflow of several steps:
+        - chaining: one step's outputs reach the next, parallel steps join, a step waits for
+          what it needs;
+        - interrupting: Pause, Stop and Resume at each kind of step, a run cut off when Haskap
+          quits, a new message while a step runs;
+        - out of usage mid-run (the plan-limit pause, then Try again);
+        - review and approval in each mode (Ask, Checks pass, Full auto);
+        - a changed plan mid-run.
+      - Both modes: solo (one Haskap), and in a crew of at least two Haskaps, with steps owned
+        by different people. In a crew, on top of the above: a step offered, accepted and
+        declined; Crew work in each mode; out of usage moving a step; a missing entry (both
+        rules); a step that waits too long (each choice); someone taken out, leaving, the crew
+        ended; and "Don't wait".
+      Record each result (connection x entry x check, solo or crew) in a table in
+      docs/live-testing.md, with the date and version. Extend the live scripts to drive
+      workflows and crews, rather than running thousands of combinations by hand. Needs: the
+      owner's go-ahead and accounts for each connection (plan usage and API spend: a limit per
+      connection), and a second Haskap for the crew runs (a second computer, or two on one).
 - [ ] **Codex Security Cloud** (M): whether chatgpt.com accepts Haskap's ChatGPT sign-in token
       for its Cloud API and its findings connector, and the real connector's tool list. Needs: a
       ChatGPT sign-in, and the owner's go-ahead.
