@@ -800,10 +800,15 @@ Typing:
 
 Everything else:
 
-- [ ] **The sign-in code email** (S): subject and body in the person's language, with
+- [x] **The sign-in code email** (S): subject and body in the person's language, with
       `Content-Language`.
-      Not done in the 2026-12-05 batch: it waits for the translation layer's text (a guessed
-      translation of a sign-in email would look like phishing).
+      Done (2026-12-05): every code email (sign-in, setup, recovery, password, email, Crews) is
+      in the language in force for each of the 33 languages Settings offers besides English
+      (`access/mail_words.py`), with the English original after it, word for word, so a reader
+      who doubts a translation has it beside them; the subject in both, `Content-Language:
+      <code>, en`. Plain sentences, "{minutes} min" (the same for any number), the page's names
+      (Settings, Access) in English as the page shows them. The translations are Claude's:
+      worth a native speaker's read, like the rest of the translation layer's text.
 - [ ] **The desktop app** (M): Electron menus, dialogs, tray, notifications and window titles;
       installer text (`package.json`, the Windows installer, macOS `CFBundleLocalizations`); the
       spellcheck language (`setSpellCheckerLanguages`); the startup and removal pages, including

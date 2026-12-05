@@ -138,31 +138,71 @@ def _loopback_origin(origin: str) -> bool:
 #   ordinary install on this computer, the Haskap OSS app or the page's own address (the
 #   person may use either); any other address is always named, so a page elsewhere asking for
 #   the code stands out.
-def body(code: str, *, minutes: int = 10, origin: str = "", purpose: str = "sign_in") -> str:
+# In another language of Settings, Language (lang; by default the one in force), the same message
+#   in it first (harness.access.mail_words), then the English original after a line of dashes.
+def body(code: str, *, minutes: int = 10, origin: str = "", purpose: str = "sign_in",
+         lang: str | None = None) -> str:
     desktop = _desktop_mail(origin)
     if desktop == "native":
-        where = "Enter it only in the Haskap OSS app on the Mac where you asked for it."
+        where, key = "Enter it only in the Haskap OSS app on the Mac where you asked for it.", "mac"
     elif desktop:
         # The app's own window on Linux, Windows or a Mac: the app, not a browser address.
-        where = "Enter it only in the Haskap OSS app on the computer where you asked for it."
+        where, key = ("Enter it only in the Haskap OSS app on the computer where you asked for "
+                      "it."), "app"
     elif origin and _loopback_origin(origin):
-        where = ("Enter it only in Haskap OSS on the computer where you asked for it: in the "
-                 f"Haskap OSS app, or in your browser at {origin}.")
+        where, key = ("Enter it only in Haskap OSS on the computer where you asked for it: in the "
+                      f"Haskap OSS app, or in your browser at {origin}."), "local"
     elif origin:
-        where = f"Enter it only on the Haskap OSS page at {origin}."
+        where, key = f"Enter it only on the Haskap OSS page at {origin}.", "page"
     else:
-        where = "Enter it only in Haskap OSS on the computer where you asked for it."
+        where, key = "Enter it only in Haskap OSS on the computer where you asked for it.", "here"
     name = PURPOSES.get(purpose, PURPOSES["sign_in"])
-    return (f"Your Haskap OSS {name} is {code}.\n\n"
-            f"{where} It expires in {minutes} minutes and works once.\n\n"
-            "Didn't ask for this code? Don't share it with anyone. Someone who knows your "
-            "Haskap OSS password may be trying to get in, so change your password in Haskap "
-            "OSS under Settings, Access.\n")
+    english = (f"Your Haskap OSS {name} is {code}.\n\n"
+               f"{where} It expires in {minutes} minutes and works once.\n\n"
+               "Didn't ask for this code? Don't share it with anyone. Someone who knows your "
+               "Haskap OSS password may be trying to get in, so change your password in Haskap "
+               "OSS under Settings, Access.\n")
+    w = _words(lang)
+    if w is None:
+        return english
+    named = w[purpose if purpose in PURPOSES else "sign_in"]
+    return (w["code"].format(name=named, code=code) + "\n\n"
+            + w[key].format(origin=origin) + " " + w["expires"].format(minutes=minutes) + "\n\n"
+            + w["warn"] + "\n\n" + "-" * 24 + "\n\n" + english)
 
 
-# Returns: The subject of a code email for purpose: "Haskap OSS <what the code is>".
-def subject(purpose: str = "sign_in") -> str:
-    return "Haskap OSS " + PURPOSES.get(purpose, PURPOSES["sign_in"])
+# Returns: The words of language ``lang`` (by default the one in force, harness.runtime.language)
+#   for the code email, or None for English or a language with none.
+def _words(lang: str | None) -> dict | None:
+    from harness.access import mail_words
+
+    if lang is None:
+        try:
+            from harness.runtime import language
+
+            lang = language.current()
+        except Exception:  # noqa: BLE001 - an unreadable setting: the email stays English
+            lang = "en"
+    return mail_words.words(lang)
+
+
+# Returns: The language the email is in: its code and English's ("fr, en"), or "en".
+def content_language(lang: str | None = None) -> str:
+    from harness.runtime import language
+
+    code = language.current() if lang is None else lang
+    return f"{code}, en" if _words(code) is not None else "en"
+
+
+# Returns: The subject of a code email for purpose: "Haskap OSS <what the code is>", in another
+#   language that language's subject with the English one after it.
+def subject(purpose: str = "sign_in", lang: str | None = None) -> str:
+    english = "Haskap OSS " + PURPOSES.get(purpose, PURPOSES["sign_in"])
+    w = _words(lang)
+    if w is None:
+        return english
+    return (w["subject"].format(name=w[purpose if purpose in PURPOSES else "sign_in"])
+            + " (" + english + ")")
 
 
 # Returns: The code email from sender to to, with Subject, Date and Message-ID.
@@ -175,6 +215,9 @@ def compose(to: str, code: str, *, sender: str, minutes: int = 10, origin: str =
     msg["Date"] = formatdate(localtime=True)
     msg["Message-ID"] = make_msgid(domain=(sender.rsplit("@", 1)[-1] or "localhost"))
     msg.set_content(body(code, minutes=minutes, origin=origin, purpose=purpose))
+    # The language it is written in: the person's, with the English original below it. (After
+    # set_content, which clears every Content- header set before it.)
+    msg["Content-Language"] = content_language()
     return msg
 
 
