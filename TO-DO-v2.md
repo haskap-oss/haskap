@@ -671,10 +671,11 @@ languages to support first.
 
 Settings and the page:
 
-- [ ] **A Language setting** (S): in Settings (beside the time zone's header, a request header
+- [x] **A Language setting** (S): in Settings (beside the time zone's header, a request header
       for the language), with the list of supported languages and what each covers (the page,
       voice, the model's answers). Today the only signal is the browser's `navigator.language`,
       for voice alone.
+      Done (2026-12-05): Settings, System, Language (`runtime/language.py`, `ui/language_routes.py`, `page/language.js`): Automatic (the browser's language, sent as `X-Haskap-Language` with every request) or one of 34 languages, each shown by its own name, with a line saying what it covers (agents' answers and voice input; the page, Help and docs stay English until the translation layer). Help's Settings topic names it.
 - [ ] **A translation layer** (L): message catalogues for the page (`index.html`, `page/*.js`,
       about 2,600 phrases; `greetings.js` alone about 350) and for the Python text people see
       (word tables in `host_runs.py`, `entries_routes.py`, `model_picker.py`, notifications, fix
@@ -693,10 +694,11 @@ Settings and the page:
 
 Voice:
 
-- [ ] **Speech-to-text's language** (S): from the setting, not `navigator.language`; and a bug:
+- [x] **Speech-to-text's language** (S): from the setting, not `navigator.language`; and a bug:
       `slice(0, 2)` cuts three-letter codes ("fil", Filipino, becomes "fi", Finnish) in
       `voice.js`, `voice_settings.js`, `voice_call.js`. Whisper covers about 100 languages,
       Parakeet English and 24 European ones; the Parakeet driver ignores the language.
+      Done (2026-12-05): the page sends no language; the server uses the setting (or the browser's under Automatic) by its full primary subtag, so "fil" stays Filipino (Whisper's "tl"); unknown codes fall back to auto-detection.
 - [ ] **Text-to-speech in more languages** (M): Kokoro is pinned with the US English lexicon only
       and 12 American or British voices; upstream Kokoro v1 also has Japanese, Chinese, Spanish,
       French, Hindi, Italian and Brazilian Portuguese voices. Pin their lexicons and voices.
@@ -709,8 +711,9 @@ Voice:
 
 The model:
 
-- [ ] **Answer in the person's language** (S): nothing tells the model to; add it to the prompts,
+- [x] **Answer in the person's language** (S): nothing tells the model to; add it to the prompts,
       with the setting.
+      Done (2026-12-05): `hosting.open_session` (every agent session: Haskap, guests, Researcher, recall) adds one line naming the language unless it is English: answer in it unless the person writes in another, and keep code, commands, file names and quotes as they are.
 - [ ] **Decisions made by English keywords** (M): check kinds (`decide/criterion_kind.py`,
       `ticket_gate.py`), done detection (`loop/detectors.py`), remember-this
       (`memory/__init__.py`), standing requests and stop words (`haskap_agents/standing.py`,

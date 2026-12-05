@@ -306,7 +306,7 @@ async function drawVoiceSettings(card){
       if (got.cancelled) { testNote = 'Recording discarded.'; paint(); return; }
       if (got.error) { testNote = got.error; paint(); return; }
       trying = true; paint();
-      const r = await post('/api/voice/transcribe', {op: 'transcribe', source: 'local', audio: got.audio, language: (navigator.language || '').slice(0, 2).toLowerCase()}).catch(e => ({error: String(e)}));
+      const r = await post('/api/voice/transcribe', {op: 'transcribe', source: 'local', audio: got.audio, language: ''}).catch(e => ({error: String(e)}));
       trying = false;
       if (r.error) { testNote = 'Not tested: ' + sentence(r.error); paint(); return; }
       tried = r; testNote = atLimit ? 'It stopped by itself at ' + clock(max) + ', the longest a recording can be.' : '';

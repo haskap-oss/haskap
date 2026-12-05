@@ -148,6 +148,10 @@ def open_session(ref: str, instructions: str, tools_socket, opener=None, *, plac
     why = refusal(ref)
     if why:
         raise HostUnavailable(why)
+    # Every agent answers in the person's language (Settings, System, Language; "" for English).
+    from harness.runtime import language
+
+    instructions = instructions + language.answer_line()
     route, model = split(ref)
     if through_gateway(ref):
         from harness.haskap_agents import gateway

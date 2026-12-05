@@ -289,7 +289,7 @@
       say('Turning speech into text on this computer…');
       try {
         if (samples.length < RATE * 0.25) { say('Too short to hear anything.'); return; }
-        const res = await call({op: 'transcribe', audio: base64(wav(samples)), source: 'local', language: opts.language || (navigator.language || '').slice(0, 2).toLowerCase()});
+        const res = await call({op: 'transcribe', audio: base64(wav(samples)), source: 'local', language: opts.language || ''});
         if (res.error) { say(res.error); return; }
         if (!res.text && res.unsure) {
           // Left out as a line made up in silence: said so, and offered back, never lost unseen.

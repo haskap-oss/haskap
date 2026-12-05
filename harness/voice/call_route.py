@@ -186,7 +186,9 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
             if wait is not None:
                 return wait
         try:
-            lang = str(body.get("language") or "").strip().lower()
+            from harness.runtime import language
+
+            lang = str(body.get("language") or "").strip().lower() or language.speech_code()
             c = call.start(cid, state=state, language=lang if re.fullmatch(r"[a-z]{2,3}", lang) else "")
         except AgentError as exc:
             return 404, {"error": str(exc)}

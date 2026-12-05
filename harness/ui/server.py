@@ -3453,6 +3453,11 @@ class Handler(BaseHTTPRequestHandler):
         from harness.ui import clock
 
         clock.use_zone(self.headers.get(clock.HEADER) if ok else None)
+        # (And the browser's language, for Settings, Language's Automatic: harness.runtime.language.)
+        if ok and self.headers.get("X-Haskap-Language"):
+            from harness.runtime import language
+
+            language.note_browser(self.headers.get(language.HEADER))
         return ok
 
     # Tells whether the request's Host header names a loopback host, or the remote-access
@@ -3972,6 +3977,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if crews_routes.get(self, path, query):
             return None
+        # Settings, System, Language (harness.ui.language_routes).
+        from harness.ui import language_routes
+
+        if language_routes.get(self, path, query):
+            return None
 
         if path == "/api/voice/status":
             # Whether voice input is ready here (harness.voice.route.status): a read, so a page
@@ -4455,6 +4465,10 @@ class Handler(BaseHTTPRequestHandler):
         from harness.ui import crews_routes
 
         if crews_routes.post(self, path, body):
+            return None
+        from harness.ui import language_routes
+
+        if language_routes.post(self, path, body):
             return None
 
         if path.startswith("/api/attachments/") and path.endswith("/remove"):

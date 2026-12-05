@@ -161,8 +161,12 @@ def answer(length: int, stream) -> tuple[int, dict]:
         return 429, {"error": "Another recording is being turned into text; try again in a "
                               "moment.", "kind": "voice"}
     try:
+        # (No language from the page: Settings, System, Language's, harness.runtime.language.)
+        from harness.runtime import language
+
         got = transcribe.transcribe(data, source=str(body.get("source") or "local"),
-                                    language=str(body.get("language") or ""))
+                                    language=str(body.get("language") or "")
+                                    or language.speech_code())
     except transcribe.VoiceError as exc:
         return STATUS.get(exc.kind, 500), {"error": str(exc), "kind": "voice",
                                            "reason": exc.kind}
