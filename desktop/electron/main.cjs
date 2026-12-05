@@ -66,6 +66,12 @@ function guardWindow(window,session,origin=null){
   session.setPermissionRequestHandler((contents,permission,callback,details)=>callback(policy.workspacePermission(permission,(details&&details.requestingUrl)||contents.getURL(),origin,details&&details.mediaTypes)));
   session.setPermissionCheckHandler((contents,permission,requestingOrigin,details)=>policy.workspacePermission(permission,requestingOrigin+'/',origin,details&&details.mediaType));
   session.webRequest.onBeforeRequest((details,callback)=>{const permitted=origin?policy.backendResource(details.url,origin):policy.startupURL(details.url);callback({cancel:!permitted});});
+  // The spellchecker follows Haskap's language in force (Settings, System, Language), which each JSON answer of the backend
+  // names (X-Haskap-Language-In-Force). On macOS the system's spellchecker picks the language itself.
+  if(origin&&process.platform!=='darwin')session.webRequest.onHeadersReceived((details,callback)=>{
+    try{if(policy.backendResource(details.url,origin)){const h=details.responseHeaders||{};const k=Object.keys(h).find(x=>x.toLowerCase()==='x-haskap-language-in-force');const code=k?String([].concat(h[k])[0]||''):'';
+      if(code&&code!==session._haskapSpell){session._haskapSpell=code;const langs=policy.spellLanguages(code,session.availableSpellCheckerLanguages);if(langs.length)session.setSpellCheckerLanguages(langs);}}}catch(e){/* the spellchecker stays as it was */}
+    callback({});});
   if(session._haskapDownloadHandler)session.removeListener('will-download',session._haskapDownloadHandler);
   session._haskapDownloadHandler=(event,item)=>{if(!origin||!policy.backendResource(item.getURL(),origin)){event.preventDefault();return;}item.setSaveDialogOptions({title:'Save Haskap download',defaultPath:path.basename(item.getFilename())});};session.on('will-download',session._haskapDownloadHandler);
 }

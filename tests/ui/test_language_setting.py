@@ -74,3 +74,32 @@ def test_the_voice_card_says_whether_smart_turn_knows_the_language(fresh):
     assert len(got["languages"]) == 23 and got["covered"] and got["yours"] == "French (Français)"
     language.save("fil")
     assert not route.turn_view()["covered"] and route.turn_view()["max_wait"] > 0
+
+
+# Each JSON answer names the language in force, which the desktop app's spellchecker follows
+# (desktop/electron/main.cjs); other answers (a page, a file) do not.
+def test_a_json_answer_names_the_language_in_force(fresh):
+    import io
+
+    from harness.ui import server
+
+    class Fake:
+        def __init__(self):
+            self.headers, self.wfile = {}, io.BytesIO()
+
+        def send_response(self, status):
+            self.status = status
+
+        def send_header(self, k, v):
+            self.headers[k] = v
+
+        def end_headers(self):
+            pass
+
+    language.save("pt")
+    sent = Fake()
+    server.Handler._send(sent, 200, b"{}", "application/json")
+    assert sent.headers[language.IN_FORCE] == "pt"
+    page = Fake()
+    server.Handler._send(page, 200, b"<html>", "text/html; charset=utf-8")
+    assert language.IN_FORCE not in page.headers

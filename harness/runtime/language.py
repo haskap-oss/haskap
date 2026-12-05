@@ -20,6 +20,9 @@ from harness.runtime import private_json
 
 NAME = "language.json"
 HEADER = "X-Haskap-Language"
+# The language in force (current()), on each JSON answer: the desktop app's spellchecker follows
+# it (desktop/electron/main.cjs, policy.spellLanguages).
+IN_FORCE = "X-Haskap-Language-In-Force"
 AUTO = "auto"
 # Each language offered: its code (the browser's primary subtag), its English name and its own.
 LANGUAGES: tuple[tuple[str, str, str], ...] = (

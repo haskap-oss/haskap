@@ -3572,6 +3572,12 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         if policy:
             self.send_header("Content-Security-Policy", policy)
+        if ctype.startswith("application/json"):
+            # (The language in force, for the desktop app's spellchecker.)
+            from harness.runtime import language
+
+            with contextlib.suppress(Exception):
+                self.send_header(language.IN_FORCE, language.current())
         self.end_headers()
         self.wfile.write(payload)
 

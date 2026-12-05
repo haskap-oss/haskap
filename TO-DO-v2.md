@@ -793,10 +793,12 @@ Everything else:
       installer text (`package.json`, the Windows installer, macOS `CFBundleLocalizations`); the
       spellcheck language (`setSpellCheckerLanguages`); the startup and removal pages, including
       the typed "REMOVE HASKAP DATA".
-      Not done in the 2026-12-05 batch: the spellcheck language alone looked small, but the app's
-      main process cannot read the person's Language setting yet (it lives in the backend, and the
-      workspace page has no preload to pass it); on macOS it changes nothing (Electron's
-      `setSpellCheckerLanguages` is a no-op there: the system's spellchecker picks the language).
+      Done (2026-12-05), the spellcheck language: each JSON answer names the language in force
+      (`X-Haskap-Language-In-Force`, `runtime/language.py` IN_FORCE), and the app's main process
+      sets the workspace's spellchecker from it (`policy.spellLanguages`: its own dictionary, else a
+      regional one, with American English beside it; none for a language with no dictionary). Not
+      on macOS, where Electron's `setSpellCheckerLanguages` does nothing. Menus, dialogs, installer
+      text and the startup and removal pages wait for the translation layer.
 - [ ] **Docs, Help and the catalog** (L): 27 docs (about 91k words), the Help page, catalog and
       model descriptions (`library.yaml`, `models.yaml`, profiles, `toolchains.yaml`). Licences
       stay in English.

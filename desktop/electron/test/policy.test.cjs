@@ -57,3 +57,10 @@ test('the workspace may use the microphone and the clipboard write on the backen
   assert(!p.workspacePermission('media',u,null,['audio']));assert(p.workspacePermission('clipboard-sanitized-write',u,o));
   for(const other of ['notifications','geolocation','display-capture','clipboard-read'])assert(!p.workspacePermission(other,u,o,['audio']));
 });
+test('the spellchecker follows Haskap\'s language: its own dictionary, else a regional one, with American English beside it',()=>{
+  const avail=['af','de','de-DE','en-AU','en-GB','en-US','es','es-419','fr','pt-BR','pt-PT','nb','tl'];
+  assert.deepEqual(p.spellLanguages('fr',avail),['fr','en-US']);assert.deepEqual(p.spellLanguages('pt',avail),['pt-BR','en-US']);
+  assert.deepEqual(p.spellLanguages('en',avail),['en-US']);assert.deepEqual(p.spellLanguages('fil',avail),['tl','en-US']);assert.deepEqual(p.spellLanguages('no',avail),['nb','en-US']);
+  for(const code of ['zh','ja','','x','fr-CA','../fr'])assert.deepEqual(p.spellLanguages(code,avail),[],code);assert.deepEqual(p.spellLanguages('fr',null),[]);
+  const main=fs.readFileSync(path.join(__dirname,'../main.cjs'),'utf8');assert(main.includes('x-haskap-language-in-force'));assert(main.includes("process.platform!=='darwin'"));
+});
