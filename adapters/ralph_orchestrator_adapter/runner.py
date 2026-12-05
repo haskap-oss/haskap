@@ -391,7 +391,8 @@ class _Runner:
                           # checked at exec (host_agents, injail/checked_server.py).
                           exec_check_marked=any(h.exec_check_marked for h in inside),
                           # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
-                          hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)))
+                          hosts=tuple(dict.fromkeys(x for h in inside for x in h.hosts)),
+                          http_hosts=tuple(dict.fromkeys(x for h in inside for x in h.http_hosts)))
 
     # Returns: The launch of the build program: Ralph's own code-assist hats in the working
     #   copy (writable), every hat on the agent that serves this connection, through its
@@ -461,7 +462,7 @@ class _Runner:
                           # checked at exec.
                           exec_check_marked=hosted.exec_check_marked,
                           # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
-                          hosts=hosted.hosts)
+                          hosts=hosted.hosts, http_hosts=hosted.http_hosts)
 
     # Returns: Completed with the coordinated verdict when the loop left a valid one; failed
     #   with what the program found otherwise (the loop's stop reason, a missing verdict).

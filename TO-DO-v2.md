@@ -239,7 +239,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       Left small: inline repository-settings hooks see Haskap's hooks folder as
       COPILOT_HOOK_DIR (upstream leaves it unset for them); a plugin's own `.mcp.json` is still
       read as strict JSON (not probed whether upstream takes JSONC there).
-- [ ] **OpenCode plugin packages** (S): packages by `http:`, or by ssh / `git://` on hosts other
+- [x] **OpenCode plugin packages** (S): packages by `http:`, or by ssh / `git://` on hosts other
       than github.com, gitlab.com and bitbucket.org, are named, not given; installed package
       folders stay the run's to write (each load checked again). Its preload still relies on
       Bun's undocumented `BUN_INSPECT_PRELOAD` (no documented preload reaches the compiled
@@ -247,9 +247,17 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       compiled executables). OpenCode's current `dev` installs plugins in-process with
       @npmcli/arborist (`ignoreScripts: true`); check which way the pinned version does before
       widening what is given.
-      Not done in the 2026-12-05 batch: a package fetched over plain `http:` can be changed in transit,
-      so giving it is the owner's decision; and the pinned OpenCode's own install path has to be
-      checked first (above).
+      Done (2026-12-05), with the owner's go-ahead for plain http: the pinned OpenCode 2.2.7 installs
+      a plugin package in-process with @npmcli/arborist, scripts off (packages/util/src/npm.ts
+      reify), as Haskap's install does. Given now (`injail/project_config.py`): a tarball by
+      `https:` (its host on 443) or plain `http:` on port 80 (its host also as
+      `LaunchPlan.http_hosts`, relayed by the way out one request per connection; npm sent
+      through it by `HTTP_PROXY`), npm aliases, `gist:` and `sourcehut:`, and a repository by
+      ssh, `git://` or `git+http://` on any host, installed from the same repository over https
+      (`https_of_git`, which pi's git packages share; npm's `git+ssh://git@host:path` read too).
+      Hosted sessions carry the http hosts (`Hosted.http_hosts`, each orchestrator's plan). Still
+      named: an explicit port, a user other than git, an odd path (and a private repository
+      reached by the person's ssh keys, which stay out of the run).
 
 ## 4. Machines
 

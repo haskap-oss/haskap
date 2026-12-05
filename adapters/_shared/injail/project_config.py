@@ -1455,6 +1455,7 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
     plugin_dirs: list[str] = []
     packages: list[dict] = []
     package_hosts: set[str] = set()
+    package_http_hosts: set[str] = set()
     for rel in OPENCODE_CONFIGS:
         doc, why = read_json(ws / rel)
         if why:
@@ -1538,6 +1539,8 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
                         packages.append({"spec": spec, "entry": entry,
                                          "from": opencode_install_spec(spec)})
                         package_hosts.update(hosts)
+                        if opencode_package_http_host(spec):
+                            package_http_hosts.add(opencode_package_http_host(spec))
                         continue
                     said.append(f"its plugin {spec} (" + (
                         "a built-in's removal: Haskap's set of OpenCode's own is the run's"
@@ -1561,36 +1564,42 @@ def opencode_parts(workspace, server, risk_socket: str, own=(), grant: str = "HA
     return {"agents": agents, "commands": commands, "servers": servers, "settings": settings,
             "permissions": permissions, "instructions": instructions, "plugins": plugins,
             "plugin_dirs": plugin_dirs, "packages": packages,
-            "package_hosts": sorted(package_hosts)}, said
+            "package_hosts": sorted(package_hosts),
+            "package_http_hosts": sorted(package_http_hosts)}, said
 
 
-# The git hosts that serve every repository over https as well as ssh and git://, so a package
-# named by one of those two can be fetched over https instead.
+# The path depth of a repository on the git hosts whose layout is known ("org/repo"; gitlab's
+# with subgroups, any depth from 2); a repository on any other host has a path of 2 or more.
 _HTTPS_GIT_HOSTS = {"github.com": 2, "gitlab.com": 0, "bitbucket.org": 2}
-_SSH_GIT = re.compile(r"(?:(?:git\+)?ssh://(?:git@)?(?P<h1>[^/:@\s]+)/|git://(?P<h2>[^/:@\s]+)/"
+_SSH_GIT = re.compile(r"(?:(?:git\+)?ssh://(?:git@)?(?P<h1>[^/:@\s]+)[/:](?!\d+/)"
+                      r"|git://(?P<h2>[^/:@\s]+)/|git\+http://(?P<h4>[^/:@\s]+)/"
                       r"|git@(?P<h3>[^/:@\s]+):)(?P<rest>\S+)", re.IGNORECASE)
 
 
-# Returns: (host, path, ref) of git ``url`` by ssh (ssh://[git@]host/path, git+ssh://, git@host:
-#   path) or git:// when its host is one that serves it over https too (github.com, gitlab.com,
-#   bitbucket.org; the path "org/repo", gitlab's with subgroups; ref from a "#ref" or "@ref"
-#   ending), else None: a port, another user or host, an odd path or ref is not rewritten.
-#   Both protocols are unauthenticated or key-based and need a way out Haskap does not give; the
-#   same repository over https is what npm and pi themselves fall back to for these hosts.
+# Returns: (host, path, ref) of git ``url`` by ssh (ssh://[git@]host/path, git+ssh://git@host/
+#   path or npm's git+ssh://git@host:path, git@host:path), git:// or git+http:// on any host,
+#   for the same repository over https (the path "org/repo", gitlab's with subgroups, on another
+#   host 2 parts or more; ref from a "#ref" or "@ref" ending), else None: a port, another user,
+#   an odd path or ref is not rewritten. ssh needs the person's keys, git:// and http are
+#   unencrypted, and the run's way out is https: the same repository over https is what git
+#   hosts serve (Codeberg, Gitea, Forgejo, GitLab, sourcehut alike), and a host that does not
+#   fails at the install, said.
 def https_of_git(url: str) -> tuple[str, str, str] | None:
     m = _SSH_GIT.fullmatch(url.strip())
     if not m:
         return None
-    host = (m.group("h1") or m.group("h2") or m.group("h3")).lower()
-    if host not in _HTTPS_GIT_HOSTS:
+    host = (m.group("h1") or m.group("h2") or m.group("h3") or m.group("h4")).lower()
+    if not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+",
+                        host):
         return None
-    found = re.fullmatch(r"(?P<path>[\w./-]+?)(?:[#@](?P<ref>[\w./-]+))?", m.group("rest"))
+    found = re.fullmatch(r"(?P<path>[\w./~-]+?)(?:[#@](?P<ref>[\w./-]+))?", m.group("rest"))
     if not found:
         return None
     path = found.group("path").strip("/").removesuffix(".git")
     parts = path.split("/")
-    if (len(parts) < 2 or (_HTTPS_GIT_HOSTS[host] and len(parts) != _HTTPS_GIT_HOSTS[host])
-            or any(not re.fullmatch(r"[\w.-]+", p) or p in (".", "..") for p in parts)):
+    depth = _HTTPS_GIT_HOSTS.get(host, 0)
+    if (len(parts) < 2 or (depth and len(parts) != depth)
+            or any(not re.fullmatch(r"~?[\w.-]+", p) or p in (".", "..") for p in parts)):
         return None
     ref = found.group("ref") or ""
     if ref.startswith("-"):
@@ -1612,7 +1621,12 @@ def opencode_install_spec(spec: str) -> str:
 # npm's hosted git shorthands (npm-package-arg, hosted-git-info): their https hosts, and the
 # host each fetches a commit's archive from.
 _GIT_HOSTED = {"github": ("github.com", "codeload.github.com"), "gitlab": ("gitlab.com",),
-               "bitbucket": ("bitbucket.org",)}
+               "bitbucket": ("bitbucket.org",),
+               "gist": ("gist.github.com", "codeload.github.com", "api.github.com"),
+               "sourcehut": ("git.sr.ht",)}
+# An npm alias ("name@npm:other@range"), installed from npm's registry.
+_NPM_ALIAS = re.compile(r"(?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*@npm:"
+                        r"(?:@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*(?:@[\w.^~<>=| *+-]+)?")
 
 
 # Returns: (the hosts an OpenCode plugin package ``spec`` (its "plugins" entry: an npm name and
@@ -1623,9 +1637,11 @@ _GIT_HOSTED = {"github": ("github.com", "codeload.github.com"), "gitlab": ("gitl
 def opencode_package_hosts(spec: str) -> tuple[set[str] | None, str]:
     from urllib.parse import urlsplit
 
-    if _NPM_SPEC.fullmatch(spec):
+    if _NPM_SPEC.fullmatch(spec) or _NPM_ALIAS.fullmatch(spec):
         return {"registry.npmjs.org"}, ""
-    found = re.match(r"^(github|gitlab|bitbucket):[\w.-]+/[\w.-]+(#.*)?$", spec)
+    found = (re.match(r"^(github|gitlab|bitbucket):[\w.-]+/[\w.-]+(#.*)?$", spec)
+             or re.match(r"^(gist):(?:[\w.-]+/)?[0-9a-f]+(#.*)?$", spec)
+             or re.match(r"^(sourcehut):~[\w.-]+/[\w.-]+(#.*)?$", spec))
     if found or re.match(r"^[\w.-]+/[\w.-]+(#.*)?$", spec):
         return {"registry.npmjs.org", *_GIT_HOSTED[found.group(1) if found else "github"]}, ""
     if spec.startswith("git+https://") or (spec.startswith("https://")
@@ -1635,14 +1651,44 @@ def opencode_package_hosts(spec: str) -> tuple[set[str] | None, str]:
             return {"registry.npmjs.org", host,
                     *(_GIT_HOSTED["github"][1:] if host == "github.com" else ())}, ""
     if https_of_git(spec) is not None:
-        # (By ssh or git:// on a host that serves https too: installed over https.)
+        # (By ssh, git:// or git+http://: the same repository installed over https.)
         return opencode_package_hosts(opencode_install_spec(spec))
     if re.match(r"^(?:git\+ssh://|git\+http://|git://|ssh://|git@)", spec):
-        return None, ("a git repository by a protocol other than https, or by ssh or git:// "
-                      "on a host Haskap does not know serves it over https: Haskap installs a "
-                      "package over https, through the run's way out")
-    return None, ("not an npm name and version or a git repository Haskap installs: OpenCode's "
-                  "installer reads it as neither")
+        return None, ("a git repository by ssh, git:// or http whose address Haskap cannot read "
+                      "as a repository over https (a port, a user other than git, or an odd "
+                      "path): Haskap installs a package over https, through the run's way out")
+    host = opencode_package_http_host(spec)
+    if host:
+        # (A tarball by plain http, on port 80: as OpenCode's installer fetches it.)
+        return {"registry.npmjs.org", host}, ""
+    try:
+        u = urlsplit(spec)
+        host, port = (u.hostname or "").lower(), u.port
+    except ValueError:
+        u, host, port = None, "", None
+    if u is not None and u.scheme == "https" and host and port in (None, 443):
+        # (A tarball by https: npm-package-arg's "remote".)
+        return {"registry.npmjs.org", host}, ""
+    return None, ("not an npm name and version, a tarball's https or http address (on its "
+                  "usual port) or a git repository Haskap installs: OpenCode's installer reads "
+                  "it as none of them")
+
+
+# Returns: The host an OpenCode plugin package ``spec`` that is a tarball by plain http (an
+#   http:// URL on port 80, npm-package-arg's "remote") is fetched from, else "". Plain http can
+#   be changed on its way; OpenCode's installer fetches it so all the same, and so does Haskap's
+#   (through the run's way out, port 80, public addresses only, each connection recorded).
+def opencode_package_http_host(spec: str) -> str:
+    from urllib.parse import urlsplit
+
+    try:
+        u = urlsplit(spec)
+        host, port = (u.hostname or "").lower(), u.port
+    except ValueError:
+        return ""
+    if u.scheme != "http" or not host or port not in (None, 80) or u.username or u.password:
+        return ""
+    return host
 
 
 # Returns: ``doc`` (OpenCode's configuration for the run, Haskap's) with ``parts``

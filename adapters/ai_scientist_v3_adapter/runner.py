@@ -289,7 +289,7 @@ class _Runner:
                           # The hosts its sessions' own folders' packages and URL servers are
                           # reached at (npm's registry, a git host: Hosted.hosts), as
                           # Bernstein's.
-                          hosts=tuple(hosted.hosts))
+                          hosts=tuple(hosted.hosts), http_hosts=tuple(hosted.http_hosts))
 
     # Returns: The launch of its reviewer alone (`agsci review <paper>`: its automated reviewer
     #   on the paper, its OpenAI calls on the run's tool route), the review written as

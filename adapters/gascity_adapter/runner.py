@@ -713,7 +713,7 @@ class _Runner:
                           # Haskap's checked server: every program they start checked at exec.
                           exec_check_marked=hosted.exec_check_marked,
                           # A hosted Claude Code's project MCP servers' hosts (Hosted.hosts).
-                          hosts=hosted.hosts)
+                          hosts=hosted.hosts, http_hosts=hosted.http_hosts)
 
     # Returns: Completed when every bead was done and their merged change is in the working
     #   copy; failed with the program's reason otherwise.

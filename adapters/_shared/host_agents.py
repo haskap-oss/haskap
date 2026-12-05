@@ -395,6 +395,9 @@ class Hosted:
     # which its sessions reach through the run's way out (the orchestrator's LaunchPlan.hosts,
     # its manifest's network.input_hosts: each on port 443, recorded); () for none.
     hosts: tuple[str, ...] = ()
+    # Of those, the ones also reached on port 80 by plain http (an OpenCode plugin package that
+    # is a tarball by an http:// address: the orchestrator's LaunchPlan.http_hosts); () for none.
+    http_hosts: tuple[str, ...] = ()
     # Gemini CLI, Qwen Code, GitHub Copilot CLI, pi, Codex, OpenCode: what Haskap's
     # session-start step (injail/project_session.py, which its wrapper runs first) is told to
     # give each session of its own folder's project configuration ({"host", "server", "shell",
@@ -899,6 +902,7 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                                       launcher_text(Path(binary), Path(offered)))
     spec = None
     hosts: tuple[str, ...] = ()
+    http_hosts: tuple[str, ...] = ()
     if project_mcp:
         # The MCP servers of each session's folder (its .mcp.json files), approved as the
         # orchestrator's settings approve them, each started by Haskap's checked server (its
@@ -948,6 +952,8 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
         sealed = (*sealed, *more_sealed)
         # (The hosts its sessions' packages are installed from: the orchestrator's way out.)
         hosts = tuple(dict.fromkeys((*hosts, *per_session.pop("hosts", ()))))
+        # (Of those, a plain http tarball's: port 80 too, LaunchPlan.http_hosts.)
+        http_hosts = tuple(dict.fromkeys(per_session.pop("http_hosts", ())))
         plan = dataclasses.replace(plan, ro=(*plan.ro, *more_ro))
     write_not_given(scratch, withheld)
     hosted = Hosted(host=host, command=COMMANDS[host], binary=Path(binary), flags=flags,
@@ -956,7 +962,8 @@ def prepare(ctx, host: str, bin_dir: Path, *, interactive: bool = False,
                     login_shell=login_shell,
                     exec_check_marked=plan.exec_check_marked or spec is not None
                     or per_session is not None,
-                    project_mcp=spec, hosts=hosts, project_session=per_session,
+                    project_mcp=spec, hosts=hosts, http_hosts=http_hosts,
+                    project_session=per_session,
                     withheld=tuple(withheld),
                     workdirs=dirs, elsewhere=tuple(elsewhere), own_jail=own_jail,
                     pin_model=pin_model,
@@ -1159,6 +1166,7 @@ def session_spec(ctx, host: str, flags: tuple[str, ...], env: dict, bin_dir: Pat
             extra["opencode"]["npm"] = {**npm, "root": str(scratch / "packages"),
                                         "proxy": f"http://127.0.0.1:{ctx.proxy_port}"}
             extra["hosts"] = list(parts["package_hosts"])
+            extra["http_hosts"] = list(parts.get("package_http_hosts") or ())
         # Its agents' and commands' front matter is YAML: a copy of Haskap's own reader (its
         # pure Python files) in the run's scratch, read-only, where the jail's Python has none.
         try:
