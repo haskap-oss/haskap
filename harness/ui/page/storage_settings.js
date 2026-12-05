@@ -45,14 +45,16 @@ async function drawStorageSettings(page){
   // the next free number and said in the corner notification.
   const up = await api('/api/uploads/settings').catch(() => ({ask_same_name: true}));
   const said = setStatus('same-name-status');
+  const sameSays = setSays({true: 'When an upload’s name is already in your Library, Haskap asks whether to keep both or replace.',
+    false: 'When an upload’s name is already in your Library, Haskap keeps both as “name (1)” and tells you in the corner.'}, up.ask_same_name !== false);
   const sw = setSwitch(up.ask_same_name !== false, 'Ask when a file with the same name is uploaded', async on => {
     said.textContent = 'Saving…';
     const out = await post('/api/uploads/settings', {ask_same_name: on}).catch(e => ({error: String(e)}));
     if (out.error) { said.textContent = 'Not saved: ' + out.error; return false; }
-    said.textContent = on ? 'Haskap asks before keeping both or replacing.' : 'Haskap keeps both, numbering the new one, and tells you in the corner.';
+    said.textContent = 'Saved.'; sameSays.say(on);
     return true;
   }, 'same-name-switch');
-  const upRow = setRow('Files with the same name', 'When an upload’s name is already in your Library: ask whether to keep both or replace, or always keep both as “name (1)”.', sw, said);
+  const upRow = setRow('Files with the same name', sameSays, sw, said);
   upRow.dataset.part = 'same-name-row';
   card.append(upRow);
 }

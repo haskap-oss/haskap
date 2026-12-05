@@ -551,14 +551,15 @@ async function crOpenPrRow(){
   const data = await api('/api/finish-settings').catch(e => ({error: String(e)}));
   const status = setStatus('finish-settings-status');
   if (data.error) { const row = setRow('When you approve, open a pull request', null, el('p', 'problem', 'Could not load this setting: ' + data.error)); row.id = 'finish-settings'; return row; }
+  const line = setSays({true: 'For a project on GitHub: Approve pushes the change to a branch and opens a pull request, then Haskap watches its checks.',
+    false: 'Approve keeps the change on a branch on this computer until you publish it from Deliverables.'}, data.open_pr !== false);
   const sw = setSwitch(data.open_pr !== false, 'When you approve, open a pull request', async on => {
     status.textContent = 'Saving…';
     const out = await post('/api/finish-settings', {open_pr: on}).catch(e => ({ok: false, error: String(e)}));
-    if (out.ok) { status.textContent = on ? 'Approve opens a pull request.' : 'Approve keeps the change on a branch here.'; return true; }
+    if (out.ok) { status.textContent = on ? 'Approve opens a pull request.' : 'Approve keeps the change on a branch here.'; line.say(on); return true; }
     status.textContent = 'Not saved: ' + (out.error || 'try again.'); return false;
   }, 'finish-open-pr');
-  const row = setRow('When you approve, open a pull request',
-    'For a project on GitHub: Approve pushes the change to a branch and opens a pull request, then Haskap watches its checks. Off: the change stays on a branch on this computer until you publish it from Deliverables.', sw, status);
+  const row = setRow('When you approve, open a pull request', line, sw, status);
   row.id = 'finish-settings'; row.dataset.part = 'finish-settings';
   return row;
 }

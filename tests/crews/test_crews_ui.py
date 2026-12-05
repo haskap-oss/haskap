@@ -128,9 +128,14 @@ def test_settings_crews_turns_on_adds_a_person_and_keeps_your_defaults(journey, 
             rules: [...document.querySelectorAll('#crews-defaults .set-row')].map(r => [r.querySelector('.set-t').innerText,
                      r.querySelector('[aria-pressed=true]').innerText])}""")
         _shot(page, "settings-on.png")
+        line = "return document.getElementById('crews-default-max_auto').closest('.set-row').querySelector('.set-d').innerText"
+        assert page.js(line).startswith("Steps can start on their own. Results are kept when")
         page.js("document.querySelector('#crews-default-max_auto button[data-value=full_auto]').click();"
                 " await until(() => !document.querySelector('#crews-default-max_auto[data-busy]')); return 1")
         assert rules.defaults(node.place.root)["rules"]["max_auto"] == "full_auto"
+        # The line under the rule now says what Full auto does, then the rule's note.
+        assert page.js(line) == ("Steps can start on their own and every result is kept. The most "
+                                 "anyone can choose. Each person can still choose to be asked more.")
         # Add a person: the link, then the six emoji once they open it, then They match.
         link = page.js("document.getElementById('crews-add').click();"
                        " return (await until(() => document.getElementById('crews-link'), 15000)).textContent")
@@ -157,12 +162,12 @@ def test_settings_crews_turns_on_adds_a_person_and_keeps_your_defaults(journey, 
     assert "name" in dialog["note"]
     assert "On. Only people you add can reach you." in on["row"] and "Ray Lee" in on["name"]
     assert "No one yet" in on["people"]
-    assert on["rules"] == [["Changing the plan", "People it affects"], ["Pause or stop everything", "Only the lead"],
-                           ["Bring in more people", "Anyone"], ["Move a step when someone runs out", "On"],
-                           ["Most automatic Crew work", "Checks pass"],
-                           ["When someone's Haskap doesn't have a step's entry", "Use what's installed"],
-                           ["How long a step waits for its owner", "1 hour"],
-                           ["When a step has waited that long", "Run it on the host's Haskap"]]
+    assert on["rules"] == [["Approving a new plan", "People it affects"], ["Pausing the whole crew", "Only the lead"],
+                           ["Adding people", "Anyone"], ["When someone runs out of usage", "Move their step"],
+                           ["How much runs without asking", "Checks pass"],
+                           ["When someone doesn't have the agent a step needs", "Use what's installed"],
+                           ["Time to start a step", "1 hour"],
+                           ["If they don't start it in time", "Host runs it"]]
     assert emoji["e"] == [x["emoji"] for x in joined["emoji"]] and "Sam Rivera" in emoji["text"]
     assert "Not by text message" in emoji["text"] and "[object" not in emoji["text"]
     assert "Sam Rivera is one of your people now" in added["t"] and added["people"] == ["Sam Rivera"]
@@ -218,7 +223,7 @@ def test_a_crew_conversation_for_its_host(journey, tmp_path, sam, monkeypatch):
         until(lambda: sam.crew(crew_id)["rules"]["max_auto"] == "ask")
         page.js("document.getElementById('crew-settings-done').click(); return 1")
         note = page.js("await until(() => [...document.querySelectorAll('[data-part=np-notice]')]"
-                       ".some(n => /Most automatic Crew work is now Ask/.test(n.innerText)), 15000); return 1")
+                       ".some(n => /How much runs without asking is now Ask/.test(n.innerText)), 15000); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -553,8 +558,9 @@ def test_the_host_sees_who_needs_an_install_and_who_runs_it_instead(journey, tmp
     finally:
         page.close()
     assert ("Sam Rivera’s Haskap doesn’t have Codex CLI yet: Sam Rivera is asked to install it. "
-            "The step waits up to 1 hour for them, then: run it on the host's Haskap.") in seen["card"]
+            "The step waits up to 1 hour for them. Then it runs on the host's Haskap instead, or a "
+            "teammate's if the host can't.") in seen["card"]
     assert seen["stuck"] and "Run it here instead" in seen["card"]
     assert "“Write the API” on Sam Rivera’s Haskap needs its entry installed there." in seen["row"]
-    assert "then: run it on the host's Haskap." in seen["row"] and seen["here"] is True
+    assert "Then it runs on the host's Haskap instead, or a teammate's if the host can't." in seen["row"] and seen["here"] is True
     assert _conv(cid)["task"]["version"] == 2 and "owner" not in _conv(cid)["plan"][0]

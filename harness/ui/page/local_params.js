@@ -86,10 +86,11 @@ function localParamsSection(box, adv, redraw, msg){
     tNum.value = typeof cur === 'number' ? String(cur) : '';
     tNum.hidden = mode.value !== 'set';
     mode.disabled = tNum.disabled = !think.supported;
-    mode.onchange = () => { tNum.hidden = mode.value !== 'set'; if (mode.value === 'set') tNum.focus(); };
+    const tSays = think.supported ? setSays(think.says || {}, mode.value) : null;
+    mode.onchange = () => { tNum.hidden = mode.value !== 'set'; if (tSays) tSays.say(mode.value); if (mode.value === 'set') tNum.focus(); };
     const tIn = el('div', 'lp-in'); tIn.append(mode, tNum);
-    tWrap.append(tLabel, tIn, el('p', 'lp-eff', think.supported ? think.effect
-      : 'This runtime does not read a thinking control on its OpenAI endpoint, so it stays on Auto.'));
+    const tEff = el('p', 'lp-eff'); tEff.append(tSays || 'This runtime does not read a thinking control on its OpenAI endpoint, so it stays on Auto.');
+    tWrap.append(tLabel, tIn, tEff);
     body.append(tWrap);
     inputs.thinking = () => mode.value === 'auto' ? null : mode.value === 'off' ? 'off' : tNum.value.trim();
 

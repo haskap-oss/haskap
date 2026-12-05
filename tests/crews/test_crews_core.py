@@ -71,7 +71,7 @@ def test_the_crews_most_automatic_caps_everyones_chip(mode, top, want):
 def test_change_lines_name_only_what_changed():
     old = rules.factory()
     new = {**old, "pause_all": "anyone"}
-    assert rules.change_lines(old, new) == ["Pause or stop everything is now Anyone."]
+    assert rules.change_lines(old, new) == ["Pausing the whole crew is now Anyone."]
 
 
 # ------------------------------------------------------------------ you and your people

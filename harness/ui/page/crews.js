@@ -45,7 +45,7 @@ const CREWS_CSS = `
 .crew-rule{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--line-soft)}
 .crew-rule:first-of-type{border-top:0}
 .crew-rule .set-grow p{margin:0}
-/* A rule with long choices ("Give it to someone who can run it") wraps its buttons on a narrow
+/* A rule with long choices ("Ask them to install it") wraps its buttons on a narrow
    screen, never scrolling sideways. */
 .crew-rule .set-seg,#crews-defaults .set-seg{flex:0 1 auto;flex-wrap:wrap;max-width:100%}
 .crew-rule .set-seg button,#crews-defaults .set-seg button{flex:0 1 auto;white-space:normal;text-align:center;min-height:30px}
@@ -420,20 +420,32 @@ function crewAddFailed(s, why, redraw){
 
 // The rules a crew you start begins with.
 function crewDefaultsCard(d){
-  const card = setCard('New crews start with', 'When you start a crew, it uses these. Its lead can change them for that crew alone, in Crew settings. In a crew someone else starts, theirs apply.', 'crews-defaults');
+  const card = setCard('New crews start with', 'Crews you start begin with these rules. As lead, you can change them for one crew in its Crew settings.', 'crews-defaults');
   if (d.defaults.problem) card.append(el('div', 'problem', d.defaults.problem));
   for (const rule of d.defaults.rules) {
-    const status = setStatus();
+    const status = setStatus(), line = el('span');
+    const say = crewRuleLine(rule, line);
     const seg = crewSeg(rule.name, rule.choices, rule.value, async key => {
       status.textContent = '';
       const r = await post('/api/crews/defaults', {changes: {[rule.key]: key}}).catch(err => reachError(err));
       if (!r.ok) { status.textContent = r.error || 'Not saved.'; return false; }
-      return true;
+      say(key); return true;
     });
     seg.id = 'crews-default-' + rule.key;
-    const row = setRow(rule.name, rule.line || null, seg); row.append(status); card.append(row);
+    const row = setRow(rule.name, line, seg); row.append(status); card.append(row);
   }
   return card;
+}
+
+// Fills ``line`` with what ``rule``'s chosen choice does (then the rule's note), as the line
+// under a rule says it. Returns: a function that says it again for another choice's key.
+function crewRuleLine(rule, line){
+  const say = key => {
+    const c = (rule.choices || []).find(x => x.key === key);
+    line.textContent = [c && c.says, rule.note].filter(Boolean).join(' ');
+  };
+  say(rule.value);
+  return say;
 }
 
 // ------------------------------------------------------------------ a crew's conversation
@@ -477,7 +489,7 @@ function crewStrip(cid, v, refresh){
     // Your Crew work mode here: how your Haskap takes the steps offered to it.
     const mode = (c.work_modes || []).find(m => m.key === c.work_mode);
     const chip = el('span', 'crew-chip', 'Crew work: ' + (mode ? mode.words : 'Ask')); chip.id = 'crew-mode-chip';
-    chip.title = 'How your Haskap takes the steps offered to it here. Change it in Crew settings.';
+    chip.title = (mode && mode.says ? mode.says + ' ' : '') + 'Change it in Crew settings.';
     what.append(chip);
   }
   strip.append(what);
@@ -624,10 +636,10 @@ function crewWaitRow(c, w0, refresh){
   const row = el('div', 'crew-row'); row.dataset.part = 'crew-wait'; row.id = 'crew-wait-' + w0.step; row.dataset.state = w0.state;
   const w = el('div', 'set-grow'), label = w0.label || w0.entry;
   const after = (c.rules_view || []).find(r => r.key === 'after_wait') || {};
-  const afterWords = ((after.choices || []).find(x => x.key === after.value) || {}).words || '';
+  const afterSays = ((after.choices || []).find(x => x.key === after.value) || {}).says || '';
   w.append(el('p', null, '“' + label + '” on ' + (w0.owner.name || 'its owner') + '’s Haskap ' + (CREW_WAIT_WORDS[w0.state] || 'waits for them') + '.'));
   const until = w0.until ? new Date(w0.until * 1000).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'}) : '';
-  w.append(el('p', 's', (w0.words ? sentence(w0.words) + ' ' : '') + (until ? 'It waits until ' + until + ', then: ' + afterWords.charAt(0).toLowerCase() + afterWords.slice(1) + '.' : '')));
+  w.append(el('p', 's', (w0.words ? sentence(w0.words) + ' ' : '') + (until ? 'It waits until ' + until + '. ' + (afterSays ? 'Then ' + afterSays.charAt(0).toLowerCase() + afterSays.slice(1) : '') : '')));
   row.append(w);
   const act = async (path, body, done) => {
     row.querySelectorAll('button').forEach(b => { b.disabled = true; });
@@ -744,13 +756,14 @@ function crewSettings(c, refresh){
   const status = setStatus('crew-settings-status');
   const rules = el('div');
   for (const rule of c.rules_view || []) {
-    const row = el('div', 'crew-rule'); const words = el('div', 'set-grow');
-    words.append(el('p', 'set-t', rule.name)); if (rule.line) words.append(el('p', 'set-d', rule.line));
+    const row = el('div', 'crew-rule'); const words = el('div', 'set-grow'), line = el('p', 'set-d');
+    words.append(el('p', 'set-t', rule.name), line);
+    const say = crewRuleLine(rule, line);
     const seg = crewSeg(rule.name, rule.choices, rule.value, async key => {
       status.textContent = '';
       const r = await post('/api/crews/c/' + c.id + '/rules', {changes: {[rule.key]: key}}).catch(err => reachError(err));
       if (!r.ok) { status.textContent = r.error || 'Not changed.'; return false; }
-      after(r); return true;
+      say(key); after(r); return true;
     }, !c.lead_is_you);
     seg.id = 'crew-rule-' + rule.key;
     row.append(words, seg); rules.append(row);
@@ -795,23 +808,29 @@ function crewSettings(c, refresh){
   // to the crew's most automatic.
   if (!c.host_is_you) {
     const mr = el('div', 'crew-rule'); const mw = el('div', 'set-grow');
-    mw.append(el('p', 'set-t', 'Your Crew work'), el('p', 'set-d', 'Ask: you accept each step first. Checks pass: started for you, and kept when its checks pass. Full auto: started and kept for you. Never past the crew’s most automatic.'));
+    const modeSays = Object.fromEntries((c.work_modes || []).map(m => [m.key, m.says]));
+    const modeLine = setSays(modeSays, c.work_mode, 'Never past what this crew lets run without asking.');
+    const ml = el('p', 'set-d'); ml.append(modeLine);
+    mw.append(el('p', 'set-t', 'Your Crew work'), ml);
     const seg = crewSeg('Your Crew work', (c.work_modes || []).map(m => ({key: m.key, words: m.words})), c.work_mode, async key => {
       status.textContent = '';
       const r = await post('/api/crews/c/' + c.id + '/mode', {mode: key}).catch(err => reachError(err));
       if (!r.ok) { status.textContent = r.error || 'Not changed.'; return false; }
-      after(r); return true;
+      modeLine.say(key); after(r); return true;
     });
-    for (const b of seg.children) { const m = (c.work_modes || []).find(x => x.key === b.dataset.value); if (m && !m.allowed) { b.disabled = true; b.title = 'Past this crew’s most automatic Crew work'; } }
+    for (const b of seg.children) { const m = (c.work_modes || []).find(x => x.key === b.dataset.value); if (m && !m.allowed) { b.disabled = true; b.title = 'Past what this crew lets run without asking'; } }
     seg.id = 'crew-mode';
     mr.append(mw, seg); s.body.append(mr);
     // Whether this crew's plans install the catalog entries your steps need without asking.
     const ir = el('div', 'crew-rule'); const iw = el('div', 'set-grow');
-    iw.append(el('p', 'set-t', 'Install what this crew’s steps need'), el('p', 'set-d', 'Off: you are asked each time. On: catalog entries your steps need install without asking, from the Catalog. A licence, a sign-in or a confirmation still asks you.'));
+    const instLine = setSays({true: 'Catalog entries your steps need install from the Catalog without asking. A licence, a sign-in or a confirmation still asks you.',
+      false: 'You are asked each time a step needs something installed.'}, !!c.auto_install);
+    const il = el('p', 'set-d'); il.append(instLine);
+    iw.append(el('p', 'set-t', 'Install what this crew’s steps need'), il);
     const isw = setSwitch(!!c.auto_install, 'Install what this crew’s steps need without asking', async on => {
       const r = await post('/api/crews/c/' + c.id + '/auto-install', {on}).catch(err => reachError(err));
       if (!r.ok) { status.textContent = r.error || 'Not changed.'; return false; }
-      after(r); return true;
+      instLine.say(on); after(r); return true;
     }, 'crew-auto-install');
     ir.append(iw, isw); s.body.append(ir);
   }

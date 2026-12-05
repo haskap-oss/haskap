@@ -77,6 +77,7 @@ from harness.github.auth import git_auth_env, redact
 from harness.github.client import GitHubError, merge_methods
 from harness.github.publishing import (
     MERGE_METHODS,
+    MERGE_SAYS,
     MERGE_WORDS,
     PublishRefused,
     commit_message_of,
@@ -497,7 +498,8 @@ def view(run_dir: Path, *, git_base: str = GITHUB_WEB) -> dict:
            "merged": ({"number": merged.get("number"), "method": merged.get("method"),
                        "sha": merged.get("merge_sha")} if merged else None),
            "draft": d, "text_sha256": text_sha256(d["title"], d["body"]),
-           "methods": [{"id": m, "words": MERGE_WORDS[m]} for m in MERGE_METHODS],
+           "methods": [{"id": m, "words": MERGE_WORDS[m], "says": MERGE_SAYS[m]}
+                       for m in MERGE_METHODS],
            "done": [DONE_WORDS[r["event"]] for r in records if r.get("event") in DONE_WORDS],
            "last_failure": ({k: failed.get(k) for k in ("action", "error", "kind", "recovery",
                                                         "base_head")}

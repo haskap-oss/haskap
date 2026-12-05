@@ -258,7 +258,7 @@ def test_rules_lead_and_pause_follow_the_rules(haskaps):
     sam.node.pause(crew_id, "all", True)
     until(lambda: ray.crew(crew_id)["pause"]["all"] is True)
     lines = [m["text"] for m in ray.conv(cid)["messages"] if m.get("crew_notice")]
-    assert "Ray changed the crew's rules: Pause or stop everything is now Anyone." in lines
+    assert "Ray changed the crew's rules: Pausing the whole crew is now Anyone." in lines
     assert "Sam paused everything." in lines
     ray.node.hand_over(crew_id, alex.id)
     until(lambda: alex.crew(crew_id)["lead"] == alex.id)

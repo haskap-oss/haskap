@@ -199,6 +199,17 @@ function setRow(title, desc, ...controls){
   return r;
 }
 
+// A line that says what the choice in force does, for a row whose options behave differently
+// (crew rules, switches whose On and Off do different things): ``says`` maps each choice's value
+// (a switch's: true and false) to its sentence, and ``note`` follows whatever is chosen.
+// Returns: the line (a span) with .say(value), called once the new choice is kept.
+function setSays(says, value, note){
+  const s = el('span'); s.dataset.part = 'settings-says';
+  s.say = v => { s.textContent = [says[String(v)], note].filter(Boolean).join(' '); };
+  s.say(value);
+  return s;
+}
+
 // Returns: a status dot ('on', 'warn', 'bad' or '' for off).
 function setDot(kind){ const d = el('span', 'set-dot' + (kind ? ' ' + kind : '')); d.setAttribute('aria-hidden', 'true'); return d; }
 

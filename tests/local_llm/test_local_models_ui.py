@@ -79,7 +79,7 @@ def test_connect_install_download_pick_and_remove(auth, held, tmp_path, monkeypa
         _wait(page, "document.getElementById('local-runtimes')")
         costs = page.js("return document.getElementById('local-models-costs').innerText")
         assert "disk space" in costs and "slower" in costs and "of memory" in costs
-        assert "In force: Haskap runs it for you." in page.js("return document.getElementById('local-way-now').innerText")
+        assert "Haskap installs one of its pinned runtimes" in page.js("return document.getElementById('local-way-now').innerText")
         assert page.js("return document.getElementById('local-way-haskap').getAttribute('aria-pressed')") == "true"
         assert page.js("return document.querySelector('.modal #localform-local').hidden")
         rows = _rows(page, "local-runtime")
@@ -139,7 +139,7 @@ def test_connect_install_download_pick_and_remove(auth, held, tmp_path, monkeypa
         # Your own server: today's form.
         page.click("#local-way-own")
         _wait(page, "!document.querySelector('.modal #localform-local').hidden")
-        assert "In force: your own server." in page.js("return document.getElementById('local-way-now').innerText")
+        assert "Haskap uses an OpenAI-compatible server you run" in page.js("return document.getElementById('local-way-now').innerText")
         assert not page.errors, page.errors
     finally:
         held["go"].set()

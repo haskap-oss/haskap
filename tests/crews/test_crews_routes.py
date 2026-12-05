@@ -538,7 +538,7 @@ def test_a_teammate_without_a_steps_entry_and_who_runs_it_instead(auth, sam, mon
     assert form["crew_waits"] == [{"n": 1, "entry": "codex", "entry_name": "Codex CLI",
                                    "owner": {"id": sam.id, "name": "Sam Rivera"}, "others": [],
                                    "here": False, "stuck": True, "wait": "1 hour",
-                                   "after": "Run it on the host's Haskap"}]
+                                   "after": "It runs on the host's Haskap instead, or a teammate's if the host can't."}]
     assert "you" not in form["steps"][0]["owner"]
     assert [b for b in form["blockers"] if "Codex" in b] == []
     # Run it here instead: a new version, the step this Haskap's.

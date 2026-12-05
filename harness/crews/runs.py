@@ -31,8 +31,8 @@
 # host], "accept_after": whether it starts once installed}) and base.tar, until it is sent.
 #
 # A step waits for its owner to start it (to install its entry, sign in, accept it, or come
-# back from a pause) as long as the crew's "How long a step waits for its owner" rule says;
-# then, by its "When a step has waited that long" rule, it runs on the host's Haskap, moves to
+# back from a pause) as long as the crew's "Time to start a step" rule says;
+# then, by its "If they don't start it in time" rule, it runs on the host's Haskap, moves to
 # someone whose Haskap can run it, or ends, in that order of fallback when one cannot be done.
 # Never silently: each is a line in the crew's chat.
 
@@ -429,7 +429,7 @@ class Runs:
         label = _label(req, lower=True)
         if (doc.get("rules") or {}).get("move_steps", "on") != "on":
             self._line(doc, f"{name} ran out of usage on {label}; it waits for them "
-                            "(moving steps is off in this crew).")
+                            "(this crew's rule is to wait for them).")
             return
         to = self.mover(doc, req, exclude={peer, *(sent.get("tried") or [])})
         if not to:

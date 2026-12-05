@@ -716,6 +716,10 @@ function entryRunPublish(box, v, again){
   if (p.can.merge) {
     const row = el('div', 'er-actions'); const method = el('select'); method.dataset.part = 'entry-run-publish-method'; method.setAttribute('aria-label', 'Merge method');
     for (const m of p.methods || []) { const opt = el('option', null, m.words); opt.value = m.id; method.append(opt); }
+    // (What the chosen method does, under the menu.)
+    const mSays = setSays(Object.fromEntries((p.methods || []).map(m => [m.id, m.says])), method.value);
+    const mLine = el('p', 'dim'); mLine.dataset.part = 'entry-run-publish-method-says'; mLine.append(mSays);
+    method.addEventListener('change', () => mSays.say(method.value));
     const look = el('button', 'ghost', 'Can it be merged?'); look.type = 'button'; look.dataset.publish = 'preconditions';
     const merge = el('button', 'primary', 'Merge'); merge.type = 'button'; merge.dataset.publish = 'merge'; merge.disabled = true;
     const pre = el('ul', 'er-pre'); pre.dataset.part = 'entry-run-publish-preconditions';
@@ -738,7 +742,7 @@ function entryRunPublish(box, v, again){
     };
     merge.onclick = () => { if (!confirm('Merge pull request #' + p.pr.number + ' into its base on GitHub (' + method.options[method.selectedIndex].text + ')?')) return;
       send({action: 'merge', method: method.value, head: p.final_commit, acknowledge_unknown: acks, delete_branch: delBox.checked}, [look, merge]); };
-    row.append(method, look, merge); box.append(row, del, pre);
+    row.append(method, look, merge); box.append(row, mLine, del, pre);
   }
   box.append(say);
 }

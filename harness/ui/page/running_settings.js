@@ -11,14 +11,16 @@ async function riskCheckerRow(){
     const row = setRow('Safety checks on risky downloads and commands', null, el('p', 'problem', 'Could not load the checker setting: ' + data.error));
     row.id = 'risk-checker-settings'; return row;
   }
+  // (harness/runtime/download_scope.py: Off allows commands and downloads without asking any model.)
+  const line = setSays({true: 'A checker model looks at risky commands and downloads first; it never sees fetched pages or tool output. With no checker model, they are refused.',
+    false: 'Risky commands and downloads run without being checked.'}, data.enabled !== false);
   const sw = setSwitch(data.enabled !== false, 'Safety checks', async on => {
     status.textContent = 'Saving…';
     const out = await post('/api/risk-checker', {enabled: on}).catch(e => ({ok: false, error: String(e)}));
-    if (out.ok) { status.textContent = on ? 'Safety checks are on.' : 'Safety checks are off.'; return true; }
+    if (out.ok) { status.textContent = on ? 'Safety checks are on.' : 'Safety checks are off.'; line.say(on); return true; }
     status.textContent = 'Not saved: ' + (out.error || 'try again.'); return false;
   }, 'risk-checker-enabled');
-  const row = setRow('Safety checks on risky downloads and commands',
-    'Only risky actions are checked, and the checker never sees fetched pages or tool output. With no checker model, Haskap refuses the action.', sw, status);
+  const row = setRow('Safety checks on risky downloads and commands', line, sw, status);
   row.id = 'risk-checker-settings'; row.dataset.part = 'risk-checker';
   return row;
 }

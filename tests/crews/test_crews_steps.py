@@ -156,7 +156,7 @@ def test_the_crew_note_says_who_can_run_what(haskaps, monkeypatch):
     assert "Hack-26" in note and "Ray (you, host, lead): this Haskap" in note
     assert "Sam: entries installed: coder, researcher; connections: codex." in note
     assert "Ana: their Haskap has not said what it can run yet" in note
-    assert "Changing the plan: People it affects" in note
+    assert "Approving a new plan: People it affects" in note
     # Not a crew, or a member's mirror: no note.
     assert planning.note(ray.conv(ray.conversation())) == ""
     assert planning.note(sam.conv(sam.crew(crew_id)["conversation"])) == ""
@@ -360,7 +360,7 @@ def test_with_moving_off_a_step_waits_for_its_owner(haskaps, monkeypatch, tmp_pa
 
     def said():
         sam.node.deliver()
-        return any("moving steps is off" in m["text"] for m in ray.conv(cid)["messages"])
+        return any("this crew's rule is to wait for them" in m["text"] for m in ray.conv(cid)["messages"])
     until(said)
     assert not ana.node.runs.offers(crew_id)
     assert json.loads((run.folder / "sent.json").read_text())["to"] == sam.id

@@ -55,7 +55,8 @@ function requestLimitConfirm(name, go, no){
 
 // The control: a menu (Recommended, A number, No limit, and for an entry Default, the one in Settings), its
 // number, and a status line. o: {id, label, entry, name, value (null follows), all, recommended,
-// min, max, saved(answer)}.
+// min, max, saved(answer), line (a setSays line told the choice shown: follow, recommended,
+// number or none)}.
 function requestLimitField(o){
   const box = el('div', 'set-field req-limit'); box.dataset.part = 'request-limit'; if (o.entry) box.dataset.entry = o.entry;
   const sel = el('select'); sel.id = o.id; sel.setAttribute('aria-label', o.label);
@@ -70,7 +71,7 @@ function requestLimitField(o){
   const status = setStatus(o.id + '-status');
   let now = o.value;
   const kind = v => v == null ? 'follow' : typeof v === 'number' ? 'number' : v;
-  const show = () => { sel.value = kind(now); num.value = typeof now === 'number' ? now : ''; num.hidden = unit.hidden = sel.value !== 'number'; };
+  const show = () => { sel.value = kind(now); num.value = typeof now === 'number' ? now : ''; num.hidden = unit.hidden = sel.value !== 'number'; if (o.line) o.line.say(sel.value); };
   const save = async (value, confirm) => {
     status.textContent = 'Saving…';
     const r = await post('/api/request-limit', {entry: o.entry || '', value, confirm: !!confirm}).catch(e => ({ok: false, error: String(e.message || e)}));
@@ -81,7 +82,7 @@ function requestLimitField(o){
   };
   sel.onchange = () => {
     status.textContent = '';
-    if (sel.value === 'number') { num.hidden = unit.hidden = false; num.focus(); return; }
+    if (sel.value === 'number') { num.hidden = unit.hidden = false; if (o.line) o.line.say('number'); num.focus(); return; }
     if (sel.value === 'none') { requestLimitConfirm(o.name || '', () => save('none', true), show); return; }
     save(sel.value === 'follow' ? null : sel.value);
   };
@@ -98,10 +99,15 @@ function requestLimitField(o){
 // Settings, Models (Usage and spending): the row for every entry.
 async function requestLimitRow(){
   const data = await api('/api/request-limit').catch(e => ({error: String(e)}));
-  const title = 'Model requests per run', say = 'When a run reaches this, Haskap stops it. Recommended is set for each open-source project. A number here replaces every project’s recommended limit.';
+  const title = 'Model requests per run';
   if (data.error) { const row = setRow(title, null, el('p', 'problem', 'Could not load this setting: ' + data.error)); row.id = 'request-limit'; return row; }
   const s = data.settings;
-  const row = setRow(title, say, requestLimitField({id: 'request-limit-all', label: title, value: s.all, min: s.min, max: s.max}));
+  // (A project's own choice in the Catalog wins over this one; a run's time and spending limits
+  // hold whatever is chosen: harness/runtime/request_limit.py.)
+  const line = setSays({recommended: 'Runs stop at each project’s own recommended number of model requests; a project that recommends none has no limit.',
+    number: 'Runs stop after this many model requests, unless a project has its own limit set in the Catalog.',
+    none: 'Runs may ask their model as often as they need. Time and spending limits still apply.'}, '');
+  const row = setRow(title, line, requestLimitField({id: 'request-limit-all', label: title, value: s.all, min: s.min, max: s.max, line}));
   if (s.notice) row.append(el('p', 'problem', s.notice));
   row.id = 'request-limit';
   return row;
@@ -111,17 +117,30 @@ async function requestLimitRow(){
 // (page/entry_setup.js): its name, what it limits, and its field.
 function requestLimitSetupRow(e){
   const r = el('div', 'es-acc'); const top = el('div', 'es-row'), g = el('div', 'es-grow');
-  g.append(el('b', null, 'Requests per run'), el('div', 'dim', 'How many model requests one run of ' + e.name + ' may make.'));
-  const dd = el('div', 'es-grow'); requestLimitInto(dd, e);
+  const line = requestLimitSays(e);
+  g.append(el('b', null, 'Requests per run'), el('div', 'dim', line));
+  const dd = el('div', 'es-grow'); requestLimitInto(dd, e, line);
   top.append(g); r.append(top, dd); return r;
 }
-// Puts entry e's request limit field (and what Recommended is, when more than a number) in dd.
-function requestLimitInto(dd, e){
+// Returns: the line that says what entry e's chosen request limit does (requestLimitField says
+//   it again when another is chosen).
+function requestLimitSays(e){
+  const r = e.request_limit, n = e.name;
+  const all = typeof r.all === 'number' ? r.all.toLocaleString('en-US') : requestLimitWords(r.all);
+  return setSays({follow: 'A run of ' + n + ' follows Model requests per run in Settings, Models (now ' + all + ').',
+    recommended: /^\d+$/.test(r.recommended) ? 'A run of ' + n + ' stops after ' + r.recommended + ' model requests, its recommended number.'
+      : 'A run of ' + n + ' follows its recommended limit.',
+    number: 'A run of ' + n + ' stops after this many model requests.',
+    none: 'A run of ' + n + ' may ask its model as often as it needs. Time and spending limits still apply.'}, '');
+}
+// Puts entry e's request limit field (and what Recommended is, when more than a number) in dd;
+// ``line`` (requestLimitSays) is told the choice shown.
+function requestLimitInto(dd, e, line){
   const r = e.request_limit;
   dd.dataset.part = 'catalog-request-limit';
   const short = /^\d+$/.test(r.recommended);
   dd.append(requestLimitField({id: 'request-limit-' + e.id, label: 'Model requests per run of ' + e.name, entry: e.id, name: e.name,
-    value: r.own, all: r.all, recommended: short ? r.recommended : '', min: r.min, max: r.max, saved: v => { r.own = v; }}));
+    value: r.own, all: r.all, recommended: short ? r.recommended : '', min: r.min, max: r.max, saved: v => { r.own = v; }, line}));
   // (What Recommended is, when it is more than a number: a pack's host's, each agent's turn.)
   if (!short) dd.append(el('p', 'req-limit-note', 'Recommended: ' + r.recommended + '.'));
 }

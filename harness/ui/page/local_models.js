@@ -117,7 +117,9 @@ async function localModelsPanel(box, msg, onWay){
       b.onclick = () => { if (d.way !== value) act({op: 'way', way: value}, 'Changing how the local model works…'); };
       g.append(b);
     }
-    const p = el('p', 'lm-note', d.way === 'haskap' ? 'In force: Haskap runs it for you.' : 'In force: your own server.'); p.id = 'local-way-now';
+    const p = el('p', 'lm-note', d.way === 'haskap'
+      ? 'Haskap installs one of its pinned runtimes and the model you pick, and starts the server when a request needs it.'
+      : 'Haskap uses an OpenAI-compatible server you run (llama.cpp, Ollama, vLLM), at the address you give.'); p.id = 'local-way-now';
     return [g, p];
   };
 

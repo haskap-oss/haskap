@@ -23,43 +23,75 @@ from pathlib import Path
 
 from harness.runtime import private_json
 
-# Each rule: its key, its name and line as Settings shows them, its choices (key, words) and
-# the choice a new install starts with.
+# Each rule: its key, its name as Settings shows it, its choices (key, words on the button, and
+# what that choice does: the line under the rule says the chosen one's), the choice a new
+# install starts with, and a note said after the chosen choice's line ("" for none).
+_WAIT = "Someone has {} to accept their step (and sign in or install, if needed)."
 RULES: tuple[dict, ...] = (
-    {"key": "plan_change", "name": "Changing the plan",
-     "line": "Who must say yes to a new version.",
-     "choices": (("affected", "People it affects"), ("everyone", "Everyone"),
-                 ("lead", "Only the lead")),
+    {"key": "plan_change", "name": "Approving a new plan", "note": "",
+     "choices": (("affected", "People it affects",
+                  "Only people whose steps change must say yes before the new plan starts."),
+                 ("everyone", "Everyone",
+                  "Everyone in the crew must say yes before the new plan starts."),
+                 ("lead", "Only the lead", "The lead's yes is enough to start the new plan.")),
      "default": "affected"},
-    {"key": "pause_all", "name": "Pause or stop everything",
-     "line": "Anyone can always pause their own steps.",
-     "choices": (("lead", "Only the lead"), ("anyone", "Anyone")),
+    {"key": "pause_all", "name": "Pausing the whole crew", "note": "",
+     "choices": (("lead", "Only the lead",
+                  ("Only the lead can pause or stop everyone's steps. Anyone can still pause "
+                   "their own.")),
+                 ("anyone", "Anyone", "Anyone in the crew can pause or stop everyone's steps.")),
      "default": "lead"},
-    {"key": "add_people", "name": "Bring in more people", "line": "",
-     "choices": (("lead", "Only the lead"), ("anyone", "Anyone")),
+    {"key": "add_people", "name": "Adding people", "note": "",
+     "choices": (("lead", "Only the lead", "Only the lead can bring someone new into the crew."),
+                 ("anyone", "Anyone",
+                  "Anyone in the crew can bring in people they've added on their Haskap.")),
      "default": "anyone"},
-    {"key": "move_steps", "name": "Move a step when someone runs out",
-     "line": "To a teammate whose Haskap can run it.",
-     "choices": (("on", "On"), ("off", "Off")),
+    {"key": "move_steps", "name": "When someone runs out of usage", "note": "",
+     "choices": (("on", "Move their step",
+                  "Their step goes to a teammate whose Haskap can run it."),
+                 ("off", "Wait for them", "Their step waits until they have usage again.")),
      "default": "on"},
-    {"key": "max_auto", "name": "Most automatic Crew work",
-     "line": "The furthest anyone's chip can go in the crew.",
-     "choices": (("ask", "Ask"), ("auto_checks", "Checks pass"), ("full_auto", "Full auto")),
+    {"key": "max_auto", "name": "How much runs without asking",
+     "note": "The most anyone can choose. Each person can still choose to be asked more.",
+     "choices": (("ask", "Ask",
+                  "Everyone accepts each step before it starts, and approves what it made."),
+                 ("auto_checks", "Checks pass",
+                  ("Steps can start on their own. Results are kept when Haskap's checks pass; "
+                   "if not, the person is asked.")),
+                 ("full_auto", "Full auto",
+                  "Steps can start on their own and every result is kept.")),
      "default": "auto_checks"},
-    {"key": "missing_entry", "name": "When someone's Haskap doesn't have a step's entry",
-     "line": "Use one like it that theirs has, or run it where it's installed: nobody waits.",
-     "choices": (("use", "Use what's installed"), ("install", "Ask them to install it")),
+    {"key": "missing_entry", "name": "When someone doesn't have the agent a step needs",
+     "note": "",
+     "choices": (("use", "Use what's installed",
+                  ("A similar agent they have does it, or it runs on a Haskap that has the right "
+                   "one. Nobody waits.")),
+                 ("install", "Ask them to install it",
+                  ("They are asked to install it, and the step waits for them (up to the time "
+                   "below)."))),
      "default": "use"},
-    {"key": "wait_start", "name": "How long a step waits for its owner",
-     "line": "To accept it or sign in (or install what it needs, when the crew asks).",
-     "choices": (("15m", "15 minutes"), ("1h", "1 hour"), ("4h", "4 hours"), ("1d", "1 day")),
+    {"key": "wait_start", "name": "Time to start a step", "note": "",
+     "choices": (("15m", "15 minutes", _WAIT.format("15 minutes")),
+                 ("1h", "1 hour", _WAIT.format("1 hour")),
+                 ("4h", "4 hours", _WAIT.format("4 hours")),
+                 ("1d", "1 day", _WAIT.format("1 day"))),
      "default": "1h"},
-    {"key": "after_wait", "name": "When a step has waited that long", "line": "",
-     "choices": (("here", "Run it on the host's Haskap"),
-                 ("move", "Give it to someone who can run it"), ("end", "End it")),
+    {"key": "after_wait", "name": "If they don't start it in time", "note": "",
+     "choices": (("here", "Host runs it",
+                  "It runs on the host's Haskap instead, or a teammate's if the host can't."),
+                 ("move", "Give it to a teammate",
+                  "It goes to a teammate whose Haskap can run it, or the host's if no one can."),
+                 ("end", "End it", "The step ends without running.")),
      "default": "here"},
 )
-# How long each "How long a step waits for its owner" choice is, in seconds.
+# What each Crew work mode does on your Haskap (Crew settings, Your Crew work).
+MODE_SAYS = {
+    "ask": "You accept each step offered to you before it starts, and approve what it made.",
+    "auto_checks": ("Steps offered to you start on their own. Results are kept when Haskap's "
+                    "checks pass; if not, you're asked."),
+    "full_auto": "Steps offered to you start on their own and every result is kept.",
+}
+# How long each "Time to start a step" choice is, in seconds.
 WAIT_SECONDS = {"15m": 900.0, "1h": 3600.0, "4h": 14400.0, "1d": 86400.0}
 BY_KEY = {r["key"]: r for r in RULES}
 # Crew work modes, least automatic first (the same three as the approval modes:
@@ -84,7 +116,7 @@ def checked(raw) -> tuple[dict[str, str], list[str]]:
         if rule is None:
             problems.append(f"{str(key)[:40]!r} is not a rule")
             continue
-        if value not in {c for c, _w in rule["choices"]}:
+        if value not in _keys(rule):
             problems.append(f"{rule['name']}: {str(value)[:40]!r} is not a choice, "
                             f"so it is {words(key, rule['default'])}")
             continue
@@ -92,9 +124,26 @@ def checked(raw) -> tuple[dict[str, str], list[str]]:
     return out, problems
 
 
-# Returns: The words of ``choice`` for rule ``key`` (the key itself when unknown).
+# Returns: The keys of ``rule``'s choices.
+def _keys(rule: dict) -> set[str]:
+    return {c[0] for c in rule["choices"]}
+
+
+# Returns: The words on the button of ``choice`` for rule ``key`` (the key itself when unknown).
 def words(key: str, choice: str) -> str:
-    return dict(BY_KEY[key]["choices"]).get(choice, choice) if key in BY_KEY else choice
+    for c in BY_KEY.get(key, {}).get("choices", ()):
+        if c[0] == choice:
+            return c[1]
+    return choice
+
+
+# Returns: What ``choice`` of rule ``key`` does, as the line under the rule says it ("" when
+#   unknown).
+def says(key: str, choice: str) -> str:
+    for c in BY_KEY.get(key, {}).get("choices", ()):
+        if c[0] == choice:
+            return c[2]
+    return ""
 
 
 # Returns: ``changes`` applied over ``rules``, every change checked.
@@ -107,14 +156,14 @@ def changed(rules: dict[str, str], changes) -> dict[str, str]:
         rule = BY_KEY.get(key)
         if rule is None:
             raise ValueError(f"{str(key)[:40]!r} is not a crew rule.")
-        if value not in {c for c, _w in rule["choices"]}:
+        if value not in _keys(rule):
             raise ValueError(f"{rule['name']} has no choice {str(value)[:40]!r}.")
         out[key] = value
     return out
 
 
 # Returns: The lines a change of ``old`` to ``new`` says in the crew's chat, one per rule
-#   that changed ("Changing the plan is now Everyone.").
+#   that changed ("Approving a new plan is now Everyone.").
 def change_lines(old: dict[str, str], new: dict[str, str]) -> list[str]:
     return [f"{r['name']} is now {words(r['key'], new[r['key']])}."
             for r in RULES if old.get(r["key"]) != new.get(r["key"])]
@@ -134,11 +183,11 @@ def capped(mode: str, rules: dict[str, str]) -> str:
     return MODES[min(MODES.index(m), MODES.index(t))]
 
 
-# Returns: The rules as Settings shows them: [{key, name, line, choices: [{key, words}],
-#   value}].
+# Returns: The rules as Settings shows them: [{key, name, note, choices: [{key, words, says}],
+#   value}]; the line under a rule is its chosen choice's ``says``, then its ``note``.
 def view(rules: dict[str, str]) -> list[dict]:
-    return [{"key": r["key"], "name": r["name"], "line": r["line"],
-             "choices": [{"key": c, "words": w} for c, w in r["choices"]],
+    return [{"key": r["key"], "name": r["name"], "note": r["note"],
+             "choices": [{"key": c, "words": w, "says": d} for c, w, d in r["choices"]],
              "value": rules.get(r["key"], r["default"])} for r in RULES]
 
 
