@@ -1,5 +1,7 @@
 # Security model
 
+**English** · [简体中文](security.zh-CN.md) · [Español](security.es.md) · [हिन्दी](security.hi.md) · [Português (Brasil)](security.pt-BR.md) · [Français](security.fr.md) · [日本語](security.ja.md) · [한국어](security.ko.md) · [Deutsch](security.de.md)
+
 This page says what Haskap enforces, how, and what it does not protect
 against. The code is the authority: where this page and the code disagree, the
 code is right. What was verified, and how far, is in
