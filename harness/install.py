@@ -14,8 +14,7 @@
 #     anything else), bubblewrap able to make a sandbox, and
 #     Landlock ABI MIN_CONFINEMENT or later. Installed by setup, not needed to
 #     start: Node, Codex, Kimi Code CLI, Claude Code, pnpm (the pinned
-#     toolchains), Google Chrome, the CAD tools (harness.cad.install; said
-#     ready, not installed or broken by harness.cad.runtime.preflight) and the
+#     toolchains), Google Chrome, the
 #     document readers (harness.documents.install, .runtime), tool search's model
 #     (harness.tool_search.install, .runtime; without it search matches keywords) and voice
 #     input (harness.voice: its engine and, on a fresh computer, the lightest model). Setup
@@ -53,8 +52,8 @@ DEFAULT_PORT = 8765
 PORT_RANGE = range(8765, 8800)
 START_SECONDS = 60
 TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "pnpm", "copilot")
-INSTALLABLE = (*TOOLCHAINS, "chrome", "cad", "documents", "writing", "git", "voice", "ffmpeg",
-               "incus", "ansible", "tool-search")
+INSTALLABLE = (*TOOLCHAINS, "chrome", "documents", "git", "voice", "ffmpeg", "incus", "ansible",
+               "tool-search")
 
 
 # One setup component's status as setup, the CLI and the page show it.
@@ -355,30 +354,6 @@ def _chrome() -> Component:
                      installable=here)
 
 
-# Returns: The CAD tools component (harness.cad.runtime.preflight), installed by ./setup.sh as
-#   the toolchains are: ready, or missing with what is wrong (not installed, or broken and why,
-#   or their CAD reference missing or out of date) and what to run.
-def _cad() -> Component:
-    from harness.cad import runtime as cad_runtime
-
-    pre = cad_runtime.preflight()
-    versions = pre.get("versions") or {}
-    said = pre["detail"].removeprefix("CAD tools: ")
-    ref = pre.get("reference") or {}
-    if pre["state"] == "ready" and ref.get("state") != "ready":
-        # The tools work; ./setup.sh builds their reference (harness.cad.reference).
-        said = "Ready; the CAD reference is " + str(ref.get("detail") or "").removeprefix(
-            "CAD reference: ")
-    ready = pre["state"] == "ready" and ref.get("state") == "ready"
-    return Component("cad", "CAD tools", False, "The Design a CAD part workflow",
-                     "ready" if ready else "missing",
-                     "" if ready else said[:1].upper() + said[1:],
-                     installable=True,
-                     version=" ".join(f"{k} {versions[k]}" for k in
-                                      ("build123d", "cadquery-ocp-novtk", "bd-warehouse")
-                                      if versions.get(k)))
-
-
 # Returns: The document readers component (harness.documents.runtime.preflight), installed by
 #   ./setup.sh as the toolchains are: ready, or missing with what is wrong and what to run.
 def _documents() -> Component:
@@ -393,19 +368,6 @@ def _documents() -> Component:
                      installable=True,
                      version=" ".join(f"{k} {versions[k]}" for k in ("pypdf", "openpyxl")
                                       if versions.get(k)))
-
-
-# Returns: The offline writing tools component, including all five TeX templates and both diagram tools.
-def _writing() -> Component:
-    from harness.writing import runtime as writing_runtime
-
-    available = writing_runtime.preflight()
-    return Component("writing", "Writing and diagram tools", False,
-                     "Offline LaTeX, Graphviz and Mermaid",
-                     "ready" if all(available.values()) else "missing",
-                     "" if all(available.values()) else
-                     "In the Haskap checkout, run ./setup.sh install writing.",
-                     installable=True)
 
 
 # Returns: The tool search component (harness.tool_search.runtime.preflight), installed by
@@ -442,7 +404,7 @@ def _voice() -> Component:
 # Returns: Every component, required ones first.
 def components() -> list[Component]:
     return [_platform(), _git(), _sandbox(), _landlock(), *(_toolchain(c) for c in TOOLCHAINS),
-            _chrome(), _cad(), _documents(), _writing(), _tool_search(), _voice()]
+            _chrome(), _documents(), _tool_search(), _voice()]
 
 
 # Returns: The required components that are not ready (from found, or from a
@@ -489,20 +451,19 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
                            f"({type(exc).__name__}: {str(exc)[:200]}); run ./setup.sh again to "
                            "retry it")
         return _after_claude_code(line)
-    if cid in ("kimi-code", "pnpm", "cad", "writing"):
+    if cid in ("kimi-code", "pnpm"):
         from harness.runtime import toolchains
 
         if toolchains.node() is None:
-            # The Kimi Code CLI and pnpm run on the pinned Node; the CAD tools'
-            # viewer and Mermaid (writing) are installed with its npm.
+            # The Kimi Code CLI and pnpm run on the pinned Node.
             ok, line = install_component("node")
             if not ok:
                 return False, f"{cid}: needs Node first, which did not install ({line})"
-    if cid in ("cad", "documents") and platform.system() == "Darwin":
+    if cid == "documents" and platform.system() == "Darwin":
         from harness.runtime import toolchains
 
         if toolchains.pinned_uv() is None:
-            # The Mac has no setup.sh to install the pinned uv these are installed with; an
+            # The Mac has no setup.sh to install the pinned uv they are installed with; an
             # unpinned uv on PATH (Homebrew's) is not used for them there.
             ok, line = install_component("uv")
             if not ok:

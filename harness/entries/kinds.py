@@ -10,7 +10,7 @@
 # One vocabulary for what work hands on. The built-in workflows' artifacts (_NAMES) and
 # their hand-off types (harness.loop.handoff.TYPES) are kinds here with the same ids; agent
 # steps and catalog entries add generic kinds (files, document, data, review-findings,
-# scanner findings, images, audio, video, PDFs, slide decks, games, 3D) and the CAD kinds.
+# scanner findings, images, audio, video, PDFs, slide decks, games, 3D, a CAD model).
 # Each kind names its carrier, an existing store only:
 #   candidate  files in the candidate commit (identity: commit and tree);
 #   record     JSON under the run's loop/artifacts, with its sha256;
@@ -89,19 +89,7 @@ _DECLARATIONS: dict[str, dict] = {
     "latex-source": {"media": "text/x-tex", "live": True},
     "diagram-source": {"media": "text/plain", "live": True},
     "figure-source": {"media": "application/json", "live": True},
-    "cad-source": {"media": "text/x-python", "live": True},
-    "cad-model": {"media": "model/step", "anchor": "part", "live": True,
-                  "from_": "cad-source", "follows": True},
-    "cad-assembly": {"media": "application/json", "live": True,
-                     "from_": "cad-model", "follows": True},
-    "cad-views": {"media": "image/png", "anchor": "drawing", "live": True,
-                  "from_": "cad-model", "follows": True, "element_map": "cad-views"},
-    "cad-drawing": {"media": "application/pdf", "anchor": "drawing", "live": True,
-                    "from_": "cad-model", "follows": True, "element_map": "engineering-drawing"},
-    "cad-measurements": {"media": "application/json", "live": True,
-                         "from_": "cad-model", "follows": True},
-    "cad-validation": {"media": "application/json", "live": True,
-                       "from_": "cad-model", "follows": True},
+    "cad-model": {"media": "model/step", "anchor": "part", "live": True},
     "annotations": {"media": "application/json", "live": True},
 }
 
@@ -175,7 +163,7 @@ _BUILT_IN: dict[str, tuple[str, str]] = {
     "scores": ("evidence", "haskap"),
 }
 
-# Kinds agent steps add (and the CAD kinds a CAD workflow uses).
+# Kinds agent steps and catalog entries add.
 _ADDED: tuple[Kind, ...] = (
     Kind("files", "Files", "candidate", "agent",
          "Files in the candidate, named by path or pattern."),
@@ -202,7 +190,7 @@ _ADDED: tuple[Kind, ...] = (
          "GIF or SVG).", ("png", "jpg", "jpeg", "webp", "gif", "svg"), media="image/png"),
     # A PDF a step makes as a file of its own (a catalog entry's translated or rendered
     # document), checked to start as a PDF does (check_file). Haskap's own PDFs (a paper it
-    # compiles, a CAD drawing) are their own kinds.
+    # compiles) are their own kinds.
     Kind("pdf", "PDF", "evidence", "agent",
          "A PDF document the step made, such as a translated or rendered document.",
          ("pdf",), media="application/pdf"),
@@ -231,23 +219,10 @@ _ADDED: tuple[Kind, ...] = (
     Kind("security-findings", "Security findings", "record", "agent",
          "Weaknesses the step found in the started application, each with an executable proof, "
          "as JSON."),
-    # CAD (harness.cad): the parametric source, its exact export and the assembly manifest
-    # are the candidate's files; views, measurements and the validation
-    # record are made by Haskap's CAD check from the candidate, never by an agent.
-    Kind("cad-source", "CAD source", "candidate", "agent",
-         "Editable parametric Python source that builds the model when run.", ("py",)),
+    # A CAD model a step exports (a catalog entry such as text-to-cad): a STEP file in the
+    # candidate, checked to carry the STEP header (check_file).
     Kind("cad-model", "CAD model", "candidate", "agent",
          "Exact geometry exported for interchange (STEP).", ("step", "stp")),
-    Kind("cad-assembly", "CAD assembly", "candidate", "agent",
-         "The assembly manifest: parts, hierarchy, units and placements, as JSON.", ("json",)),
-    Kind("cad-views", "Rendered views", "evidence", "haskap",
-         "Images Haskap renders from the candidate's geometry."),
-    Kind("cad-measurements", "CAD measurements", "evidence", "haskap",
-         "Volumes, areas, bounding boxes and solids Haskap measured on the candidate."),
-    Kind("cad-validation", "CAD validation", "evidence", "haskap",
-         "What Haskap's CAD check found on the candidate and its exports."),
-    Kind("cad-drawing", "Engineering drawing", "evidence", "haskap",
-         "Dimensioned views Haskap projects from the model and its parameters.", ("pdf", "svg")),
     Kind("browser-screenshots", "Screenshots", "evidence", "haskap",
          "Page screenshots and their recorded page-element boxes.", ("png",)),
     Kind("figure", "Figure", "evidence", "haskap",
@@ -265,16 +240,13 @@ _ADDED: tuple[Kind, ...] = (
     Kind("annotations", "Annotations", "record", "haskap",
          "Notes anchored to exact artifact versions, with marks, crops and resolution status."),
 )
-# The format an assembly manifest declares (harness.cad).
-CAD_ASSEMBLY_FORMAT = "haskap-cad-assembly/1"
-
 # A wanted kind that another kind also satisfies (a CAD model is files in the candidate;
 # a report is a document). Nothing else is compatible: equal kinds only.
 ACCEPTS: dict[str, frozenset[str]] = {
-    "files": frozenset({"candidate", "cad-source", "cad-model", "cad-assembly", "latex-source",
-                        "diagram-source", "figure-source", "acceptance-tests"}),
-    "candidate": frozenset({"files", "cad-source", "cad-model", "cad-assembly", "latex-source",
-                            "diagram-source", "figure-source"}),
+    "files": frozenset({"candidate", "cad-model", "latex-source", "diagram-source",
+                        "figure-source", "acceptance-tests"}),
+    "candidate": frozenset({"files", "cad-model", "latex-source", "diagram-source",
+                            "figure-source"}),
     "document": frozenset({"report", "plan", "analysis", "assessment"}),
     "data": frozenset(),
 }
@@ -328,9 +300,6 @@ def agent_output_problem(kid: str) -> str:
     if k is None:
         return f"There is no artifact kind {kid!r}. Choose one from the list."
     if k.produced_by == "haskap":
-        if kid == "cad-views":
-            return ("Haskap renders the views from the model; an agent cannot supply them. Add "
-                    "the CAD checks step.")
         return f"{k.name} come from Haskap's own checks; an agent cannot supply them."
     if k.produced_by == "task":
         return f"The {k.name.lower()} comes from the task; no step makes it."
@@ -402,11 +371,6 @@ def check_file(kid: str, path: Path) -> str:
                                            and data.get("version") == "2.1.0"
                                            and isinstance(data.get("runs"), list)):
             return f"{path.name} is not a SARIF 2.1.0 log (version 2.1.0 with runs)"
-        if kid == "cad-assembly" and not (isinstance(data, dict)
-                                          and data.get("format") == CAD_ASSEMBLY_FORMAT
-                                          and isinstance(data.get("parts"), list)
-                                          and data["parts"]):
-            return f"{path.name} is not a CAD assembly manifest ({CAD_ASSEMBLY_FORMAT} with parts)"
     return ""
 
 

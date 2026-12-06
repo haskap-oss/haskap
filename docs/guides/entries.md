@@ -1491,8 +1491,8 @@ the report, and in the pipeline each one is a reset boundary in its Material Pas
 Scholar lookups (a public API with no key) through Haskap's fetch, on the run's limits; its
 scripts that call an index themselves have no way out and say so. Not offered: cross-model
 verification (`ARS_CROSS_MODEL` stays unset: a pack's run holds one connection, and its own
-transports need keys of their own), DOCX (no Pandoc is pinned) and PDF (Haskap's tectonic is
-its writing tools' own, offline, without ARS's `apa7` class and fonts): it writes Markdown.
+transports need keys of their own), DOCX (no Pandoc is pinned) and PDF (no TeX engine with
+ARS's `apa7` class and fonts is pinned): it writes Markdown.
 
 **Scientific Skills** offers all 174 skills it imports (three more, whose licences are
 not free, are entries of their own). Their scripts run on one hash-locked scientific Python

@@ -72,7 +72,7 @@ _PLAIN_BY_EXT: dict[str, str] = {
 _RUN_KINDS_KEPT = frozenset({"report", "plan", "analysis", "assessment", "pdf", "image", "deck",
                              "word", "audio", "video", "3d-model", "document", "data",
                              "scan-findings", "latex-source", "cad-model", "diagram-source",
-                             "figure", "diagram", "paper", "cad-drawing"})
+                             "figure", "diagram", "paper"})
 
 # Where the Library is read from: (run roots, tickets root) as registered by the UI server;
 #   Haskap's own places when none were.

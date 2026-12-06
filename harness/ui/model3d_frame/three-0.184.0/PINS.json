@@ -1,5 +1,5 @@
 {
- "_comment": "harness/ui/model3d_frame/three-0.184.0/PINS.json. Purpose: what these files are and their sha256, checked by harness.ui.model_frame before any is served and by tests/ui/test_model3d_viewer.py. Each file is copied unchanged from the npm tarball below, the same three 0.184.0 that config/cad/viewer/package-lock.json pins for the CAD viewer (same integrity).",
+ "_comment": "harness/ui/model3d_frame/three-0.184.0/PINS.json. Purpose: what these files are and their sha256, checked by harness.ui.model_frame before any is served and by tests/ui/test_model3d_viewer.py. Each file is copied unchanged from the npm tarball below, whose integrity (sha512) and sha256 are pinned here.",
  "package": "three",
  "version": "0.184.0",
  "licence": "MIT",

@@ -19,11 +19,11 @@ def test_live_versions_are_idempotent_and_followers_keep_the_source_version(tmp_
     assert len(repeated["versions"]) == 2
     assert len(jsonl.read_jsonl(run / artifacts.FILE)) == 2
 
-    drawing = artifacts.record(run, name="model.pdf", kind="cad-drawing", step="render",
+    drawing = artifacts.record(run, name="model.pdf", kind="paper", step="render",
                                store="evidence:model.pdf", source_artifact=first["id"],
                                source_version=second["latest_version"], sha256="c" * 64)
     assert drawing["from"] == first["id"]
-    assert drawing["from_kind"] == "cad-model"
+    assert drawing["from_kind"] == "latex-source"
     assert drawing["latest"]["source_artifact"] == first["id"]
     assert drawing["latest"]["source_version"] == 2
 

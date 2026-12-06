@@ -72,7 +72,7 @@ CONTRIBUTING_READERS = ("research-helper", "lead-researcher")
 # Lead Builder is refused at run time, ``chain.independence_gap``).
 DUAL_READERS = ("research-helper",)
 # The writers whose families a reviewer's Backup 1 also stays outside.
-CORE_WRITERS = ("builder", "lead-builder", "documentation", "author", "illustrator")
+CORE_WRITERS = ("builder", "lead-builder", "documentation")
 # The reviewers whose family the helpers and readers leave free: a review
 # helper takes what is left (its findings carry no veto), so the reviewers'
 # family stays one and the writers keep every other.
@@ -182,13 +182,12 @@ ROLE_ORDER: dict[str, str] = {
     "research": "deep", "lead-researcher": "deep", "lead-builder": "deep",
     "reviewer-security": "deep", "reviewer-architecture": "deep", "lead-reviewer": "deep",
     "evaluator": "deep",
-    "builder": "code", "documentation": "code", "author": "code", "illustrator": "code",
-    "test-engineer": "code",
+    "builder": "code", "documentation": "code", "test-engineer": "code",
     "builder-helper": "light", "research-helper": "light", "reviewer-helper": "light",
     "coordinator": "light", "dependency-check": "light", "risk-checker": "light",
     "escalation": "light", "browser-acceptance": "vision", "visual-inspector": "vision",
     # Haskap's own capability agents (harness.catalog.custom.builtin_agents).
-    "cad-builder": "code", "cad-reviewer": "vision", "attacker": "deep",
+    "attacker": "deep",
 }
 # Haskap's work words (schemas.RequirementsOut) a custom agent may also declare, as
 # the ORDERS kind each reads as.
@@ -460,7 +459,7 @@ WORK = {"spec": "planning the task", "research": "research", "lead-researcher": 
         "reviewer-architecture": "design review", "lead-reviewer": "leading review",
         "evaluator": "independent evaluation",
         "builder": "implementation", "test-engineer": "tests", "planner": "splitting objectives",
-        "documentation": "documentation", "author": "research writing", "illustrator": "illustration",
+        "documentation": "documentation",
         "coordinator": "summaries", "browser-acceptance": "browser checks",
         "visual-inspector": "visual inspection",
         "builder-helper": "a helper's part",

@@ -94,7 +94,7 @@ NATIVE_BROWSER_REASON = ("the browser checks' sandbox needs a private network na
 # Returns why a tool may not start headless Chrome here; [] when it may. macOS: every
 # same-user control (problems("check")) and every control again under the Chrome tool policy
 # (macos_seatbelt.chrome_probe, through the run's executor inside a run); webgl: under the
-# WebGL variant (the CAD viewer). Elsewhere [] (Chrome runs in the bubblewrap view there;
+# WebGL variant. Elsewhere [] (Chrome runs in the bubblewrap view there;
 # nothing changes).
 def chrome_problems(webgl: bool = False) -> list[str]:
     if sys.platform != 'darwin':

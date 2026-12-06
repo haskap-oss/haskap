@@ -8,8 +8,8 @@ from __future__ import annotations
 from harness.workflow import artifacts
 
 ANCHORS = {"part", "drawing", "text-range", "none"}
-CHECKS = {"", "cad", "proofs", "latex", "diagram", "figure"}
-REVIEWERS = {"", "code", "cad_view"}
+CHECKS = {"", "proofs"}
+REVIEWERS = {"", "code"}
 
 
 def test_every_kind_has_valid_self_declarations():
@@ -28,31 +28,31 @@ def test_every_kind_has_valid_self_declarations():
     assert artifacts.get("annotations").produced_by == "haskap"
     assert artifacts.get("cad-model").media == "model/step"
     assert artifacts.get("cad-model").anchor == "part"
-    assert artifacts.get("cad-drawing").from_ == "cad-model"
-    assert artifacts.get("cad-drawing").follows
+    assert artifacts.get("paper").from_ == "latex-source"
+    assert artifacts.get("paper").follows
     assert artifacts.get("paper").element_map == "synctex"
 
 
 def test_view_serialises_links_and_known_formats_without_new_ui_code():
     rows = {row["id"]: row for row in artifacts.view()}
-    assert rows["cad-drawing"]["from"] == "cad-model"
-    assert rows["cad-drawing"]["viewable"]
-    assert rows["browser-screenshots"]["viewable"]
+    assert rows["paper"]["from"] == "latex-source"
     assert rows["paper"]["viewable"]
-    assert not rows["cad-source"]["viewable"], "unknown formats stay under Files"
-    assert rows["cad-model"]["check"] == "cad"
-    assert rows["cad-model"]["reviewer"] == "cad_view"
+    assert rows["browser-screenshots"]["viewable"]
+    assert rows["cad-model"]["viewable"]
+    assert not rows["diagram-source"]["viewable"], "unknown formats stay under Files"
+    assert rows["cad-model"]["check"] == "" and rows["cad-model"]["reviewer"] == ""
+    assert rows["security-findings"]["check"] == "proofs"
 
 
 def test_check_and_code_review_policy_comes_from_kinds_not_workflow_identity():
-    cad_steps = [{"mode": "write", "outputs": [{"kind": "cad-model"}]}]
-    assert artifacts.checks_for(cad_steps) == {"cad"}
-    assert not artifacts.code_review_required(cad_steps)
+    model_steps = [{"mode": "write", "outputs": [{"kind": "cad-model"}]}]
+    assert artifacts.checks_for(model_steps) == set()
+    assert not artifacts.code_review_required(model_steps)
 
     ordinary = [{"mode": "write", "outputs": [{"kind": "candidate"}]}]
     assert artifacts.code_review_required(ordinary)
-    mixed = [*cad_steps, *ordinary]
-    assert artifacts.checks_for(mixed) == {"cad"}
+    mixed = [*model_steps, *ordinary]
+    assert artifacts.checks_for(mixed) == set()
     assert artifacts.code_review_required(mixed)
 
     assert artifacts.code_review_required([{"mode": "write", "outputs": []}])

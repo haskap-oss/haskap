@@ -83,7 +83,7 @@ def test_the_curated_tiers_are_valid():
 
 
 # Checks which parts each size installs: Light the model clients and what they run on, Medium
-# also the document readers and tool search, Full also the CAD and writing tools; Google
+# also the document readers and tool search, Full every catalog entry; Google
 # Chrome (installed with sudo) only where sudo may be asked; and that the sizes grow.
 def test_each_size_installs_its_parts():
     clients = ["node", "codex", "kimi-code", "claude-code", "pnpm", "copilot"]
@@ -91,7 +91,7 @@ def test_each_size_installs_its_parts():
     assert setup_sizes.components("medium", sudo=False) == [*clients, "documents", "tool-search",
                                                             "voice"]
     assert setup_sizes.components("full", sudo=False) == [*clients, "documents", "tool-search",
-                                                          "cad", "writing", "voice"]
+                                                          "voice"]
     # Voice input: the engine and the lightest pinned model, counted as such whatever is installed.
     from harness.voice import runtime as voice
 
@@ -136,8 +136,7 @@ def _component(cid: str, state: str = "missing") -> install.Component:
 # Returns: (the components asked to install, the entry names asked to install, the progress
 #   file's last content).
 def _run_size(tmp_path, monkeypatch, size, *, ready=(), desktop=False):
-    every = ["platform", *install.TOOLCHAINS, "chrome", "cad", "documents", "writing",
-             "tool-search", "voice"]
+    every = ["platform", *install.TOOLCHAINS, "chrome", "documents", "tool-search", "voice"]
     found = [_component(c, "ready" if c in ready or c == "platform" else "missing")
              for c in every]
     asked: list[str] = []
@@ -200,15 +199,14 @@ def test_run_size_leaves_out_what_this_computer_cannot_use(tmp_path, monkeypatch
     assert {p["id"]: p["state"] for p in prog["parts"]}["voice"] == "done"
 
 
-# Checks that --size full adds the document readers, tool search, the CAD and writing tools and
-# every entry; a part already installed is kept (not installed again) and counts as done.
+# Checks that --size full adds the document readers, tool search and every entry; a part already installed is kept (not installed again) and counts as done.
 def test_run_size_full_adds_every_part_and_keeps_what_is_installed(tmp_path, monkeypatch):
     asked, entries, prog = _run_size(tmp_path, monkeypatch, "full", ready={"documents", "node"})
     assert "documents" not in asked and "node" not in asked
-    assert {"tool-search", "cad", "writing", "codex"} <= set(asked)
+    assert {"tool-search", "codex"} <= set(asked)
     assert entries == [["entry:" + i for i in setup_sizes.entry_ids("full")]]
     parts = {p["id"]: p for p in prog["parts"]}
-    assert parts["documents"]["state"] == "done" and parts["cad"]["state"] == "done"
+    assert parts["documents"]["state"] == "done" and parts["tool-search"]["state"] == "done"
 
 
 # Checks that behind the Linux desktop app nothing installed with sudo is asked for: Google

@@ -115,9 +115,8 @@ Tools are chosen in groups (`harness/catalog/enforcement.py`, `CAPABILITIES_SELE
 | Run | Run commands, Run tests |
 | Web | Web access (Haskap's web search and page reader) |
 | Project | Project context (on by default), Run records |
-| See | See images, Use the app in a browser, Look at CAD models in 3D |
+| See | See images, Use the app in a browser |
 | Documents | Read documents, Query data, Make charts |
-| CAD | Build CAD models |
 
 A tool that needs another has it too (Edit files and Run commands need Read files).
 

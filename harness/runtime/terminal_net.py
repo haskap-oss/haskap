@@ -292,9 +292,8 @@ def stricter(a: str | None, b: str | None) -> str:
 # Decides the terminal network of role's call.
 # Inputs: network is whether the calling agent has Network in commands (network_of);
 #   profile is the agent profile the call runs as.
-# Returns: NONE for documentation; else OPEN with network; without, NONE for an agent
-#   that builds CAD models (cad_terminal) and REGISTRIES for any other. The run's web search
-#   permissions and the agent's Web access never enter.
+# Returns: NONE for documentation; else OPEN with network; without, REGISTRIES. The run's
+#   web search permissions and the agent's Web access never enter.
 def decide(role: str, network: bool = False, profile: str | None = None) -> str:
     if role == "documentation":
         return NONE
@@ -304,7 +303,7 @@ def decide(role: str, network: bool = False, profile: str | None = None) -> str:
         return APP
     if network is True:
         return OPEN
-    return NONE if cad_terminal(profile) else REGISTRIES
+    return REGISTRIES
 
 
 # Tells whether profile tests a running application (its capabilities name attack_app; no
@@ -320,24 +319,6 @@ def app_terminal(profile: str | None) -> bool:
         if caps is None:
             caps = protocols.capabilities_of(profile)
         return "attack_app" in (caps or ())
-    except Exception:  # noqa: BLE001 - unreadable capabilities: the other agents' mode
-        return False
-
-
-# Tells whether profile builds CAD models (its capabilities name cad_modeling: a custom
-# agent's, or a built-in agent's by its protocol): its terminal has no package registry,
-# so no other CAD package can be installed beside Haskap's pinned CAD library. False when
-# the capabilities cannot be read.
-def cad_terminal(profile: str | None) -> bool:
-    if not profile:
-        return False
-    from harness.catalog import custom, protocols
-
-    try:
-        caps = custom.capabilities_of(profile)
-        if caps is None:
-            caps = protocols.capabilities_of(profile)
-        return "cad_modeling" in (caps or ())
     except Exception:  # noqa: BLE001 - unreadable capabilities: the other agents' mode
         return False
 

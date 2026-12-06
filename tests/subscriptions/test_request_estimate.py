@@ -29,8 +29,6 @@ STACKS = [
     ["prepare", "long-horizon", "quality-refinement", "browser-validation", "independent-review"],
     ["measured-optimization", "quality-refinement", "independent-review"],
     ["evidence-research", "long-horizon", "independent-review"],
-    ["computational-research", "illustrate"],
-    ["computational-research", "illustrate", "author-paper"],
 ]
 # Every blueprint on its own, as well (one a stack cannot hold alone is
 # left out by ``_workflows``).
@@ -406,48 +404,3 @@ def test_searches_are_counted_only_when_the_run_may_search():
     assert search_settings.save({"enabled": True})["ok"]
     assert searched(search_mode="disable") == []
     assert searched(search_mode="enable") == [part]
-
-
-# Returns the parameters of the Design a CAD part workflow (its shipped body) with its review's
-# revisions set to revisions and, when cad is False, its Builder's output an ordinary file
-# instead of CAD source (no CAD check then).
-def _cad_design(revisions: int = 2, cad: bool = True) -> dict:
-    from harness.workflow import builtin_workflows, custom_workflows
-
-    body = json.loads(json.dumps(builtin_workflows.listing()["cad-design"]["body"]))
-    body["stages"][1]["revisions"] = revisions
-    if not cad:
-        body["stages"][0]["outputs"] = [{"kind": "files", "required": True, "path": "cad/model.py",
-                                         "format": ""}]
-    return custom_workflows.to_parameters(body, _cfg(), saved={})
-
-
-# A workflow made agent by agent is counted from its own steps: each step's agent once, the
-# rounds its review may send the work back (expected at the recorded likelihood of a revision,
-# at most its revisions), the rounds Haskap's CAD check may send it back, and the final checks;
-# so the Design a CAD part workflow's allowance covers a revision of its model, and more revisions or
-# a CAD check expect more.
-def test_agent_steps_are_counted_from_their_steps_review_rounds_and_the_cad_check():
-    cfg = _cfg()
-    p = _cad_design()
-    by_slot = {}
-    for x in estimate.call_model(p):
-        by_slot.setdefault(x["slot"], []).append(x)
-    builder, reviewer = by_slot["step-s1"], by_slot["step-s2"]
-    assert not [x for x in by_slot if str(x).startswith("step-s")][2:], by_slot.keys()
-    # Low: each step once; high: the review's 2 revisions, the CAD check's 2 rounds and the final
-    # checks' 2 repairs for the Builder, the revisions and the repairs for the Reviewer.
-    assert (sum(x["low"] for x in builder), sum(x["high"] for x in builder)) == (1, 7), builder
-    assert (sum(x["low"] for x in reviewer), sum(x["high"] for x in reviewer)) == (1, 5), reviewer
-    assert {x["role"] for x in builder} == {"builder"} and {x["role"] for x in reviewer} == {"evaluator"}
-    assert 1 < sum(x["calls"] for x in reviewer) < sum(x["calls"] for x in builder) < 7
-    # A CAD candidate is judged by its CAD Reviewer and Haskap's CAD check, not the code
-    # independent reviewers, so the estimate counts neither of them.
-    assert not {"security_reviewer", "architecture_reviewer"} & {x["role"] for x in estimate.call_model(p)}
-    info = request_budget.for_new_run({"version": 4, "parameters": p}, cfg)
-    assert not info["fallback"] and info["limit"] >= 60 and info["expected"] <= info["worst_case"], info
-    exp = [estimate.expected_requests(_cad_design(n))["requests"] for n in (0, 2, 3)]
-    assert exp[0] < exp[1] < exp[2], exp
-    # The same steps writing an ordinary file (not CAD source) are a code change, which is reviewed
-    # by the independent reviewers a CAD candidate has no use for; it costs more, not less.
-    assert estimate.expected_requests(_cad_design(cad=False))["requests"] > exp[1]

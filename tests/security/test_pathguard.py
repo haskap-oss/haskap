@@ -490,15 +490,6 @@ def test_a_read_only_role_gets_no_shell():
     assert "read-only" in json.loads(out)["reason"]
 
 
-# A read-only CAD reviewer may use the 3D tool (it has no write operation), and only it: the CAD
-# tools that run source stay refused.
-def test_a_read_only_role_may_look_at_a_cad_model_and_nothing_more():
-    code, _ = _ro({"op": "view", "view": "iso"}, tool_name="haskap_cad_view")
-    assert code == 0
-    code, out = _ro({"source": "cad/model.py"}, tool_name="haskap_cad_run")
-    assert code == 2 and "read-only" in json.loads(out)["reason"]
-
-
 # Writing an ordinary file is still allowed for other roles.
 def test_writing_is_still_allowed_for_everyone_else():
     code, _ = _run({"command": "str_replace", "path": "README.md"})

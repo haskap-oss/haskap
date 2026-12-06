@@ -97,36 +97,6 @@ def _added(*files: tuple[str, list[str]]) -> Diff:
                 lines_changed=sum(len(b) for _, b in files))
 
 
-# Only the CAD exports Haskap's CAD check of this candidate made (Diff.generated, from its
-# record) are left out of the size limits, and the findings say so. The same STEP files beside
-# Haskap's manifest with no such record (a forged manifest), the manifest itself and a STEP
-# file without a manifest are counted like any file.
-def test_only_the_cad_exports_haskaps_check_made_do_not_count_against_the_diff_size(config):
-    step = ["ISO-10303-21;"] + [f"#{i}=CARTESIAN_POINT('',(0.,0.,{i}.));" for i in range(2105)]
-    manifest = ["{", ' "format": "haskap-cad-assembly/1",', ' "name": "joint"', "}"]
-    model = ["from build123d import Box", "PARTS = {'a': Box(1, 1, 1)}"]
-    d = _added(("cad/model.py", model), ("cad/exports/assembly.step", step),
-               ("cad/exports/a.step", step), ("cad/exports/assembly.json", manifest))
-    forged = evaluate(diff=d, outcome=_passing(d), check_results=_ok_checks(),
-                      human_approved=True, config=config.gate)
-    lines = next(f for f in forged.findings if f.check == "max_diff_lines")
-    assert not lines.passed and "not counted" not in lines.detail, lines.detail
-    made = d.model_copy(update={"generated": (("cad/exports/a.step", "cad/model.py"),
-                                              ("cad/exports/assembly.step", "cad/model.py"))})
-    r = evaluate(diff=made, outcome=_passing(made), check_results=_ok_checks(),
-                 human_approved=True, config=config.gate)
-    lines = next(f for f in r.findings if f.check == "max_diff_lines")
-    assert lines.passed and lines.detail.startswith("6 lines changed"), lines.detail
-    assert "4212 lines of CAD exports Haskap's CAD check made in 2 files not counted" \
-        in lines.detail
-    files = next(f for f in r.findings if f.check == "max_diff_files")
-    assert files.detail.startswith("2 files changed"), files.detail
-    hand = _added(("cad/model.py", model), ("joint.step", step))
-    r2 = evaluate(diff=hand, outcome=_passing(hand), check_results=_ok_checks(),
-                  human_approved=True, config=config.gate)
-    assert any(f.check == "max_diff_lines" for f in r2.failures)
-
-
 # Checks that one block beside a pass blocks the consensus and the gate; votes are
 # never averaged.
 def test_single_block_fails_closed_despite_a_pass(config, diff):

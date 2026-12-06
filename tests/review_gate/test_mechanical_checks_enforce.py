@@ -316,48 +316,6 @@ def test_the_tests_check_needs_a_suite_that_ran_and_passed(config, diff, suite, 
     assert ("required_check:tests" in _failed(r)) is (not ok)
 
 
-# The suite a real CAD Builder's test gave in Haskap's tests: pytest stopped collecting because
-# the test imports the CAD library (it runs only in Haskap's CAD runtime). Synthetic, of the
-# same shape.
-CAD_IMPORT_STOP = (
-    "==================================== ERRORS ====================================\n"
-    "_ ERROR collecting cad/test_model.py _\n"
-    "ImportError while importing test module '/w/cad/test_model.py'.\n"
-    "cad/model.py:4: in <module>\n    from build123d import Box\n"
-    "E   ModuleNotFoundError: No module named 'build123d'\n"
-    "=========================== short test summary info ============================\n"
-    "ERROR cad/test_model.py\n"
-    "!!!!!!!!!!!!!!!!!!!! Interrupted: 1 error during collection !!!!!!!!!!!!!!!!!!!!\n")
-
-
-# A CAD candidate whose tests can only fail importing the CAD library does not fail the tests
-# check when no criterion is shown by tests (Haskap's CAD check refuses such tests and measures
-# the model): not applicable, said why. When a criterion is shown by tests, the builder is told
-# to add tests that do not import it. Any other failure of the same suite stands.
-def test_tests_that_cannot_import_the_cad_library_do_not_block_a_cad_candidate(config, diff):
-    from harness.models import CriterionCheck, Ticket
-    from harness.pipeline import automated_checks
-
-    ticket = Ticket(id="T-1", problem="A bracket.", definition_of_done="As the criteria say.",
-                    acceptance_criteria=("The bracket has 2 holes of diameter 4.5 mm.",
-                                         "The bracket forms a Z."),
-                    criteria_checks=(CriterionCheck(id="AC1", verify_by="cad_check"),
-                                     CriterionCheck(id="AC2", verify_by="records:cad_review")))
-    stopped = {"passed": False, "runner_error": "the suite was interrupted", "exit_code": 2,
-               "output": CAD_IMPORT_STOP, "failing_tests": ("cad/test_model.py",)}
-    checks = automated_checks(_build(diff, **stopped), config.gate, ticket=ticket)
-    assert checks["tests"] is True
-    said = checks["_details"]["tests"]
-    assert said.startswith("not applicable: the candidate's tests") and "CAD library" in said
-    by_tests = ticket.model_copy(update={"criteria_checks": (
-        CriterionCheck(id="AC1", verify_by="tests"),
-        CriterionCheck(id="AC2", verify_by="records:cad_review"))})
-    checks = automated_checks(_build(diff, **stopped), config.gate, ticket=by_tests)
-    assert checks["tests"] is False and "AC1 is to be shown by tests" in checks["_details"]["tests"]
-    other = {**stopped, "output": CAD_IMPORT_STOP.replace("build123d", "requests")}
-    assert automated_checks(_build(diff, **other), config.gate, ticket=ticket)["tests"] is False
-
-
 # Checks that a required check missing from the results fails the gate.
 def test_a_required_check_with_no_result_is_refused(config, diff):
     r = _gate(config, diff, check_results={k: v for k, v in OK.items() if k != "tests"},

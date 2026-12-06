@@ -119,7 +119,7 @@ def test_declared_resolves_on_macos(monkeypatch, raw, tag, triple):
     assert mac["claude_code"]["binary_sha256"] != linux["claude_code"]["binary_sha256"]
     assert mac["python_runtime"]["sha256"] and triple in mac["python_runtime"]["url"]
     # Platform-neutral packages are the same everywhere.
-    for section in ("pnpm", "kimi_code", "git", "cad", "documents"):
+    for section in ("pnpm", "kimi_code", "git", "documents"):
         assert mac[section] == linux[section] == RAW[section], section
 
 
@@ -150,11 +150,14 @@ def test_installers_refuse_unpinned_toolchains_on_macos(monkeypatch):
     _as(monkeypatch, "arm64", "Darwin")
     monkeypatch.setattr(toolchain_install.urllib.request, "urlopen",
                         lambda *a, **k: pytest.fail("nothing may be downloaded"))
-    # Graphviz's Mac source build was run only on Apple Silicon: an Intel Mac is refused with
-    # its reason, before any download.
-    gv = toolchains.resolve(RAW["writing"]["graphviz"], "darwin-x64")
+    # A declaration whose Mac block says it is unavailable there is refused with its reason,
+    # before any download.
+    only_arm = toolchains.resolve({"version": "1", "url": "u", "darwin-arm64": {"url": "m"},
+                                   "darwin-x64": {"unavailable": "built only on Apple Silicon, "
+                                                                 "never on an Intel Mac"}},
+                                  "darwin-x64")
     with pytest.raises(toolchain_install.InstallError, match="never on an Intel Mac"):
-        toolchain_install._require_pin("Graphviz", gv)
+        toolchain_install._require_pin("Example", only_arm)
     with pytest.raises(toolchain_install.InstallError, match="pins no darwin-arm64 build"):
         toolchain_install._require_pin("Example", toolchains.resolve(
             {"version": "1", "url": "u", "aarch64": {"url": "v"}}, "darwin-arm64"))

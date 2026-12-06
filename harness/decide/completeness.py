@@ -20,15 +20,7 @@
 # Objective checks: a criterion whose whole text states a checkable fact (a file exists, a
 # module defines a function, a test file holds tests asserting named examples, a command
 # exits 0, a path is unchanged) is checked from the candidate's tree, the diff and the
-# recorded test results (harness.decide.criterion_checks, kind "objective"); a criterion
-# stating a CAD fact (a part count, a size, a hole, a clearance) is checked by Haskap's CAD
-# check of the candidate's own commit (harness.cad.check, kind "objective" too). A criterion
-# the CAD check hands to the CAD Reviewer (to_reviewer: it cannot tell the frame or the
-# feature meant) or that
-# the builder disputes (disputed) is covered only by the CAD Reviewer's statement in its 3D
-# review (basis cad_review) or, for a dispute no CAD review decides, by the person on Approve
-# (basis dispute): reviewer-supported either way, never verified. A criterion stated as
-# cad_check only is shown by the CAD check alone: tests naming it are kept and not counted.
+# recorded test results (harness.decide.criterion_checks, kind "objective").
 # Statuses: failing (a test, check, objective check or execution record naming it failed);
 # unverified (an acceptance test naming it did not run to a result on this candidate);
 # not_applicable (its stated condition does not hold on the candidate); covered (a passing
@@ -1348,20 +1340,6 @@ def evaluate_run(*, ticket, build, outcome, specialists, run_dir: Path,
         source=f"the candidate's committed tree ({getattr(build, 'candidate_id', '') or 'candidate'})")
     objective = {cid: criterion_checks.evidence_entry(cl, criterion_checks.run(cl, inputs))
                  for cid, cl in claims.items()}
-    # The CAD facts a criterion states, from Haskap's CAD check of exactly this candidate's
-    # commit (harness.cad.check; none from an earlier candidate's).
-    from harness.cad import check as cad_check
-
-    objective.update(cad_check.objective_entries(
-        Path(run_dir), getattr(build, "commit_sha", "") or "", getattr(build, "candidate_id", ""),
-        [(c.id, c.text) for c in criteria if due is None or c.id in due]))
-    # A CAD criterion the check handed to the CAD Reviewer, or one the builder disputes for the
-    # CAD Reviewer to decide: the 3D review's statement of this candidate is its evidence.
-    execution = [*execution, *(
-        {**execution_evidence.cad_review_row(Path(run_dir), build, cid), "criteria": [cid]}
-        for cid, e in objective.items()
-        if e.get("result") == "to_reviewer" or (e.get("result") == "disputed"
-                                                and e.get("decides") == "review"))]
     out = assess(criteria, source=source, markers=markers, origins=origins, results=results,
                  checks=checks, reviews=reviews, untestable=untestable, links=links,
                  tests_ran=report is not None, note=note, static=static,

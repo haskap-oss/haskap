@@ -34,7 +34,7 @@ SENTENCE = "This record was made by an unsupported development version and canno
 # held only to the compiler revision. Computational research: it chooses its stages from the
 # question (no baseline state, an analysis only when the design names one, completion when
 # every research question is answered).
-CHANGED_LOOPS = ("computational-research", "illustrate", "author-paper")
+CHANGED_LOOPS = ("computational-research",)
 
 
 # Returns: Why the run that recorded `run_start` is not this build's (another schema, its

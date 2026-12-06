@@ -1,6 +1,6 @@
 # harness/runtime/tool_paths.py
 # Purpose: Reads a path a model gives one of Haskap's own tools as a path inside the agent's working copy.
-# Used by: harness.agents.dev_tools, harness.agents.document_tools, harness.agents.cad_tools,
+# Used by: harness.agents.dev_tools, harness.agents.document_tools,
 #   harness.runtime.archive_inspect (resolve_archive, for harness.agents.archive_tool),
 #   harness.delegation.handoff (clean_scope).
 #

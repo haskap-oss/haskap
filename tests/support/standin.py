@@ -1529,48 +1529,19 @@ def switches_dir(kind: str, name: str) -> Path:
     return made
 
 
-# The CAD journeys' stand-ins (tests/support/cad_standin.py): Haskap of a CAD request,
-# the CAD Builder (real source, the real CAD tools) and the CAD Reviewer (the real 3D tool), each
-# answering only its own requests; anything else goes on to the scripts beneath.
-CAD = """
-# ---------------------------------------------------------------- cad
-from tests.support import cad_standin as _cad
-
-_base_cad = llm_mod.litellm_acompletion
-
-
-def _cad_finish(**fields):
-    return scripted_model.tool_call("finish", {"message": "done", **fields})
-
-
-async def _cad_scenario(**kw):
-    props = finish_props(kw)
-    for got in (_cad.revision_plan(kw, props, _cad_finish), _cad.planner(kw, props, _cad_finish),
-                _cad.steps_planner(kw, props, _cad_finish),
-                _cad.builder(kw, props, scripted_model.tool_call, _cad_finish),
-                _cad.reviewer(kw, props, scripted_model.tool_call, _cad_finish)):
-        if got is not None:
-            return got
-    return await _base_cad(**kw)
-
-llm_mod.litellm_acompletion = _cad_scenario
-"""
-
-
 # Writes the harness CLI with the model and GitHub stood in to <where>/scripted_harness.py.
 # Inputs: where must be inside the checkout (git-ignored): agents run in the sandbox, whose /tmp is
 #   private and whose $HOME is hidden except for what it binds, the checkout among them. scenario
-#   adds a scripted scenario ("walkthrough", "newfeature", "webapp" or "cad").
+#   adds a scripted scenario ("walkthrough", "newfeature" or "webapp").
 # Returns: the script path.
 def write_script(where: Path, scenario: str = "") -> Path:
     head, tail = SCRIPTED.format(root=str(ROOT)).split("from harness import cli\n")
     where.mkdir(parents=True, exist_ok=True)
     path = where / "scripted_harness.py"
-    # The walkthrough carries the new-feature task and the CAD stand-ins too: each answers only
-    # its own.
+    # The walkthrough carries the new-feature task too: each answers only its own.
     extra = EXTRA + ({"walkthrough": WALKTHROUGH + WALK_REVISION + NEWFEATURE + WEBAPP + LEADS
-                      + BLUEPRINT_LEADS + CAD,
-                      "newfeature": NEWFEATURE, "webapp": WEBAPP, "cad": CAD}.get(scenario, ""))
+                      + BLUEPRINT_LEADS,
+                      "newfeature": NEWFEATURE, "webapp": WEBAPP}.get(scenario, ""))
     path.write_text(head + extra + KEY_REPORT + PROXIED + "from harness import cli\n" + tail)
     return path
 

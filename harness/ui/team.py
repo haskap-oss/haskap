@@ -213,7 +213,7 @@ def entries_library() -> list[dict]:
 
 
 # Builds the Workflows page's cards of Haskap's workflows made agent by agent
-# (harness.workflow.builtin_workflows, such as Design a CAD part), listed in categories: the card's
+# (harness.workflow.builtin_workflows, such as Test security), listed in categories: the card's
 # words, the full description, the steps and checks in the Proposed plan's words
 # (harness.ui.plan_view, from the compiled steps), its agents, whether this computer has what
 # it needs (an installation component missing says so), and its record for View graph.

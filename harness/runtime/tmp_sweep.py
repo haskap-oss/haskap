@@ -1,9 +1,8 @@
 # harness/runtime/tmp_sweep.py
 # Purpose: Removes temporary trees left behind by a killed sandbox or browser session.
-# Used by: harness.runtime.sandbox, harness.specialists.browser, harness.specialists.cad_viewer.
+# Used by: harness.runtime.sandbox, harness.specialists.browser.
 # Removes temporary trees a killed process left behind: a sandboxed run's private /tmp
-# (haskap-sandbox-*), a browser session's work directory (haskap-app-*) and a model review's
-# (haskap-cad-review-*). The process that
+# (haskap-sandbox-*) and a browser session's work directory (haskap-app-*). The process that
 # makes one removes it when it ends normally, on an exception or on SIGTERM; SIGKILL, an OOM
 # kill or a power cut skips that, and sweep removes what is left when the next sandbox or
 # browser session starts.
@@ -25,7 +24,7 @@ import tempfile
 from pathlib import Path
 
 SUFFIX = ".owner"
-PREFIXES = ("haskap-sandbox-", "haskap-app-", "haskap-cad-review-")
+PREFIXES = ("haskap-sandbox-", "haskap-app-")
 SIDE_FILES = (".empty", ".passwd", ".group")
 
 

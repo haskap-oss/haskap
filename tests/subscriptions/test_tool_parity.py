@@ -5,9 +5,8 @@
 # The API path (roles.run_role) and the plan path (plan_role.run_role_on_plan, which serves
 # the agent's tools to the runtime over MCP) are called with the same arguments, as
 # sdk_stages hands both the same keyword arguments. Each case is a role as a run calls it: a
-# built-in agent of a workflow step (its calling profile on the chain entry), the CAD
-# Builder and the CAD Reviewer with its 3D viewer, Haskap with its project context
-# and delegate tool, and its repository reader. The agent each path builds is captured where
+# built-in agent of a workflow step (its calling profile on the chain entry), Haskap with its
+# project context and delegate tool, and its repository reader. The agent each path builds is captured where
 # it is built (API) or where the tool server would serve it (plan, the real ToolServer's
 # listing), so no runtime starts and nothing is sent. The one documented difference: on a
 # route that grants the runtime's own web search, Haskap's web_search is not offered beside
@@ -16,9 +15,7 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import inspect
-import json
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -43,7 +40,7 @@ class _Stop(Exception):
 
 
 # Every argument the API path takes is a named argument of the plan path too (or one it has no
-# use for): none is swallowed by its catch-all, as a CAD review's viewer once was.
+# use for): none is swallowed by its catch-all.
 def test_every_argument_of_the_api_path_reaches_the_plan_path():
     api = set(inspect.signature(roles.run_role).parameters)
     plan = set(inspect.signature(plan_role.run_role_on_plan).parameters)
@@ -59,36 +56,12 @@ def test_a_keyword_the_plan_path_does_not_name_is_rejected():
             config=None, config_path=Path("."), reply_streamm=None)
 
 
-# The review parameters of a CAD review step over a recorded CAD check of one candidate.
-def _cad_review(tmp_path: Path) -> dict:
-    from harness.agents import cad_view_tool
-    from harness.cad import check
-
-    cand = {"id": "cand-1", "commit": "a" * 40, "tree": "b" * 40}
-    rec = check.record_dir(tmp_path, cand["commit"])
-    (rec / "exports").mkdir(parents=True)
-    step = rec / "exports" / "assembly.step"
-    step.write_text("ISO-10303-21;\n")
-    sha = hashlib.sha256(step.read_bytes()).hexdigest()
-    (rec / "validation.json").write_text(json.dumps({
-        "format": check.FORMAT, "candidate": cand, "files": {"exports/assembly.step": sha},
-        "exports": [{"path": "exports/assembly.step", "kind": "cad-model", "sha256": sha}]}))
-    params = cad_view_tool.review_params(tmp_path, cand, tmp_path / "findings")
-    assert params is not None
-    return params
-
-
 # The cases: (id, role, calling profile, permissions, extra arguments, the tools that must be
 # there). The profile is the agent the chain entry runs (a workflow step's agent, the Task
 # Planner "spec", the repository reader's system helper).
 CASES = [
     ("builder", Role.BUILDER, "builder", None, {},
      {"terminal", "HaskapTestRunTool", "HaskapCodeSearchTool", "HaskapGitHistoryTool"}),
-    ("cad-builder", Role.BUILDER, "cad-builder", None, {},
-     {"terminal", "HaskapCadRunTool", "HaskapCadMeasureTool", "HaskapCadRenderTool",
-      "HaskapCadExportTool", "HaskapCadReferenceTool"}),
-    ("cad-reviewer", Role.EVALUATOR, "cad-reviewer", None, {"cad_review": "params"},
-     {"HaskapCadViewTool"}),
     ("test-engineer", Role.TEST_ENGINEER, "test-engineer", None, {}, {"HaskapTestRunTool"}),
     ("security-reviewer", Role.SECURITY_REVIEWER, "reviewer-security", None, {},
      {"terminal"}),
@@ -105,15 +78,11 @@ CASES = [
 # Builds the role's agent on the API path and on each plan route with the same arguments.
 # Returns: {"api": tool names, <route>: tool names, <route>+":served": MCP names listed}.
 def _tools(tmp_path, monkeypatch, role, profile, permissions, extra) -> dict[str, list[str]]:
-    from harness.cad import reference, runtime
     from harness.config import ModelSpec, load_config
     from harness.delegation import HELPER_NODE
     from harness.loop.schemas import StepOut
     from harness.subscription import tool_server
 
-    # The CAD tools as installed (their runtime and reference found): offered, not run.
-    monkeypatch.setattr(runtime, "find", lambda *a, **k: SimpleNamespace(versions={}))
-    monkeypatch.setattr(reference, "find", lambda *a, **k: tmp_path / "reference.db")
     got: dict[str, list[str]] = {}
     real_build = roles.build_agent
 
@@ -146,8 +115,7 @@ def _tools(tmp_path, monkeypatch, role, profile, permissions, extra) -> dict[str
     spec = ModelSpec(model="anthropic/claude-sonnet-5-5", api_key_env="ANTHROPIC_API_KEY")
     args = dict(role=role, spec=spec, message="Do the step.", response_schema=StepOut,
                 config=config, config_path=ROOT / "config/pipeline.yaml", workspace=ws,
-                permissions=permissions,
-                **{k: (_cad_review(tmp_path) if v == "params" else v) for k, v in extra.items()})
+                permissions=permissions, **extra)
     active = chain_mod.ACTIVE.set(chain_mod.Active(
         profile, 0, chain_mod.Entry("anthropic", spec.model), profile))
     node = HELPER_NODE.set((None, SimpleNamespace(profile=profile, serves="", role="helper",

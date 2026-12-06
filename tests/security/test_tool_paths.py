@@ -3,8 +3,8 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # A runtime can tell the model its working copy's absolute path, so the model names files by
-# it. The developer tools (run_tests, code_search, git_history), the Documents tools, the CAD
-# source and export folder, the archive tool and a helper's scope take such a path as the
+# it. The developer tools (run_tests, code_search, git_history), the Documents tools, the
+# archive tool and a helper's scope take such a path as the
 # relative one (harness.runtime.tool_paths.in_copy). A path outside the copy, through "..", or
 # through a link that leads out is refused, and the refusal says what is accepted.
 
@@ -127,31 +127,19 @@ def test_document_and_chart_paths_take_absolute_paths_inside_the_copy(tmp_path):
         assert isinstance(got, str) and got.startswith("!"), (raw, got)
 
 
-# The CAD source and the archive tool take an absolute path inside the copy; escapes are
-# refused before anything runs.
-def test_cad_source_and_archive_take_absolute_paths_inside_the_copy(tmp_path):
-    from harness.agents import cad_tools as ct
+# The archive tool takes an absolute path inside the copy; escapes are refused before anything
+# runs.
+def test_the_archive_tool_takes_absolute_paths_inside_the_copy(tmp_path):
     from harness.runtime import archive_inspect
 
     ws, outside = _copy(tmp_path)
-    (ws / "cad").mkdir()
-    (ws / "cad" / "model.py").write_text("PARTS = []\n")
-    (outside / "model.py").write_text("PARTS = []\n")
     (ws / "in.zip").write_bytes(b"PK\x05\x06" + b"\0" * 18)
-    place = ct._Place(str(ws), str(tmp_path / "scratch"), True)
-    assert place.source(f"{ws}/cad/model.py") == "cad/model.py"
     assert archive_inspect.resolve_archive(f"{ws}/in.zip", ws) == ws / "in.zip"
-    for raw in (str(outside / "model.py"), f"{ws}/../outside/model.py", "out/model.py",
-                "../outside/model.py"):
-        got = place.source(raw)
-        assert got.startswith("!") and "inside your working copy" in got, (raw, got)
+    for raw in (str(outside / "in.zip"), f"{ws}/../outside/in.zip", "out/in.zip",
+                "../outside/in.zip"):
         with pytest.raises(archive_inspect.ArchiveRefused, match="inside your working copy"):
-            archive_inspect.resolve_archive(raw.replace("model.py", "in.zip"), ws)
-    export = ct.CadExportExecutor(place)
-    for folder in (str(outside), f"{ws}/out", "../outside"):
-        obs = export(ct.HaskapCadExportAction(folder=folder))
-        assert obs.is_error and "inside your working copy" in obs.content[0].text, folder
-    assert sorted(p.name for p in outside.iterdir()) == ["model.py", "test_secret.py"]
+            archive_inspect.resolve_archive(raw, ws)
+    assert sorted(p.name for p in outside.iterdir()) == ["test_secret.py"]
 
 
 # A builder's helper scope named by absolute paths inside the copy is kept as relative paths.

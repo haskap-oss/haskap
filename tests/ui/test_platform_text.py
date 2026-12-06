@@ -24,13 +24,10 @@ def _help_paragraphs_with_setup_sh() -> list[str]:
 
 
 def _backend_messages() -> list[str]:
-    from harness.cad import runtime as cad_runtime
     from harness.documents import runtime as doc_runtime
     from harness.providers import connections
-    from harness.specialists import cad_viewer
 
-    return [*setup_routes.REFUSED.values(), cad_runtime.MISSING, doc_runtime.MISSING,
-            cad_viewer.NEEDS_CAD, *connections.INSTALL.values(),
+    return [*setup_routes.REFUSED.values(), doc_runtime.MISSING, *connections.INSTALL.values(),
             "There is no owner to recover: run ./setup.sh to set Haskap up.",
             ("Setup is complete: the owner signs in with their email address and password. To set "
             "a new password (or recover access), run ./setup.sh recover-owner."),
@@ -41,7 +38,7 @@ def _backend_messages() -> list[str]:
             ("the Claude subscription needs Claude Code 2.1.311 on the execution computer. Run "
             "./setup.sh install claude-code there"),
             "the Codex runtime is not installed: run `./setup.sh install codex`",
-            "CAD tools: broken (why). ./setup.sh install cad installs them again.",
+            "Document readers: broken (why). ./setup.sh install documents installs them again.",
             "./setup.sh install documents",
             "Install git (Ubuntu or Debian: sudo apt install git).",
             "Not installed yet: ./setup.sh installs it (a run that failed is retried).",
@@ -63,7 +60,7 @@ def test_mac_wording_leaves_no_linux_instruction(text):
 
 
 def test_help_paragraphs_were_found():
-    # The HELP extraction above must keep finding the provider/owner/CAD paragraphs.
+    # The HELP extraction above must keep finding the provider/owner/tools paragraphs.
     assert len(_help_paragraphs_with_setup_sh()) >= 6
 
 
@@ -239,7 +236,7 @@ def test_mac_missing_program_hints_do_not_say_choose_install_for_git_or_ssh(monk
     monkeypatch.setattr(desktop_host.sys, "platform", "darwin")
     git = capabilities.setup_hint("git")
     assert "xcode-select --install" in git and "choose Install" not in git
-    for m in ("node", "cad", "documents"):
+    for m in ("node", "documents"):
         if m in capabilities.SETUP and m in app_install.APP_COMPONENTS:
             assert "choose Install for it in Settings > System > Tools on this Mac" in \
                 capabilities.setup_hint(m)

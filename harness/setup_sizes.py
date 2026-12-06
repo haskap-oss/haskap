@@ -11,12 +11,11 @@
 #           GitHub Copilot CLI and what they run on: Node, pnpm), the catalog entries hand-picked
 #           for Light in config/install-tiers.yaml (a first taste across the catalog's shelves,
 #           each running on a model connection alone), and voice input: the speech engine with
-#           the lightest pinned model. The document readers, CAD, the writing tools and tool
-#           search are installed the first time a task needs them.
+#           the lightest pinned model. The document readers and tool search are installed
+#           the first time a task needs them.
 #   medium  Light, the entries hand-picked for Medium (the everyday workhorses across every
 #           shelf), the document readers and tool search's model. The default.
-#   full    Medium, every catalog entry, the CAD tools and the writing tools (offline LaTeX,
-#           Graphviz, Mermaid).
+#   full    Medium and every catalog entry.
 #
 # The tiers are curated, not ranked by stars: a new catalog entry ships in Full only until it is
 # added to config/install-tiers.yaml by hand (stars now only order a shelf for display). Every
@@ -50,16 +49,13 @@ PARTS = (
      ("node", "codex", "kimi-code", "claude-code", "pnpm", "copilot")),
     ("documents", "Document readers", ("documents",)),
     ("tool-search", "Tool search model", ("tool-search",)),
-    ("cad", "CAD tools", ("cad",)),
-    ("writing", "Offline LaTeX, Graphviz and Mermaid", ("writing",)),
     ("voice", "Voice input", ("voice",)),
     ("entries", "Catalog entries", ()),
 )
 SIZE_PARTS = {
     "light": ("haskap", "clients", "voice", "entries"),
     "medium": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
-    "full": ("haskap", "clients", "documents", "tool-search", "cad", "writing", "voice",
-             "entries"),
+    "full": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
 }
 # Google Chrome is a system package (apt, with sudo): installed with the model clients from a
 # terminal (./setup.sh --size), never by the desktop app, which has no sudo; outside the data
@@ -77,8 +73,6 @@ PART_BYTES = {
     "clients": 240_373_760 + 444_108_800 + 402_358_272 + 236_023_808 + 57_745_408 + 23_879_680,
     "documents": 3_428_352,
     "tool-search": 2_048_188_416,
-    "cad": 930_971_648,
-    "writing": 580_374_528,
 }
 
 # Returns: The disk space part ``pid`` takes: PART_BYTES, and for voice input its engine and check

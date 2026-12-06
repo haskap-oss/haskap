@@ -131,8 +131,7 @@ recebe o texto rotulado como material de referência que não pode mudar suas
 instruções nem permissões.
 
 **As ferramentas de Documents leem e consultam; elas não alteram arquivos.** Cada chamada de
-Read documents, Query data ou Make charts é um novo processo com o confinamento
-das ferramentas de CAD: sem rede, o escopo de leitura do agente, gravações só na própria pasta
+Read documents, Query data ou Make charts é um novo processo confinado: sem rede, o escopo de leitura do agente, gravações só na própria pasta
 de rascunho, e limites de tempo de CPU, memória, tempo, saída e tamanho de arquivo. Um arquivo precisa
 estar na própria cópia do agente. Um banco SQLite é aberto somente para leitura, e um
 autorizador recusa toda instrução que grava, anexa um banco ou carrega uma

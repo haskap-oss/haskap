@@ -31,7 +31,7 @@ STATUS_WORDS = {"open": "Open", "proposed": "Answered, not verified yet", "verif
 # What a person may accept as done for a required item.
 DONE = frozenset({"verified", "waived"})
 # Haskap's own verifiers; "haskap:check" is an objective check of the candidate (a criterion
-# checked by its own facts, such as the CAD check's measurements: harness.decide.completeness).
+# checked by its own facts: harness.decide.completeness).
 HASKAP_BY = ("haskap:tests", "haskap:measure", "haskap:records", "haskap:citations",
              "haskap:check")
 
@@ -316,8 +316,8 @@ def close_actions(ledger: dict, requirement_ids: Iterable[str]) -> list[str]:
 
 # Applies a completeness report (Report.record()) to the ticket criteria items in the
 # ledger (in focus when given): covered with Haskap's verified_by verifies; covered by a
-# reviewer's judgement or left to the person (the CAD Reviewer's 3D statement, a dispute the
-# person decides: verified_by not Haskap's) stays unverified and is the person's on Approve,
+# reviewer's judgement or left to the person (a dispute the person decides: verified_by not
+# Haskap's) stays unverified and is the person's on Approve,
 # not required of the loop on this candidate (for_person); failing fails (by haskap:tests,
 # haskap:measure or haskap:records according to its basis); anything else (unverified,
 # review_only, uncovered) is set unknown.

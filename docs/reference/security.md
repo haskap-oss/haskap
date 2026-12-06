@@ -129,10 +129,9 @@ receives its text labelled as reference material that cannot change its
 instructions or permissions.
 
 **The Documents tools read and query; they do not change files.** Each call of
-Read documents, Query data or Make charts is a new process with the CAD tools'
-confinement: no network, the agent's read scope, writes only in its own scratch
-folder, and limits on CPU time, memory, time, output and file size. A file must
-be in the agent's own copy. A SQLite database is opened read-only, and an
+Read documents, Query data or Make charts is a new confined process: no network,
+the agent's read scope, writes only in its own scratch folder, and limits on CPU
+time, memory, time, output and file size. A file must be in the agent's own copy. A SQLite database is opened read-only, and an
 authorizer refuses every statement that writes, attaches a database or loads an
 extension. Haskap writes a chart into the working copy only for an agent that
 may change files there, and the path guard judges that path as a write.

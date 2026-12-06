@@ -2292,18 +2292,6 @@ def _fmt_project_context(t: Ticket, role: str = "", config=None) -> str:
                       for c in shown))
 
 
-# Returns: Whether the builder slot builder_id runs as an agent that builds CAD models (its
-#   chain's profile, terminal_net.cad_terminal); False when it cannot be read.
-def _cad_builder(builder_id: str) -> bool:
-    from harness.agents import chain as chain_mod
-    from harness.runtime import terminal_net
-
-    try:
-        return terminal_net.cad_terminal(chain_mod.calling_profile(Role.BUILDER, builder_id))
-    except Exception:  # noqa: BLE001 - an unreadable chain is not a CAD builder
-        return False
-
-
 # Returns: The name of the agent the builder slot builder_id runs as when it works as the
 #   Documentation role (that profile, or a custom agent made from it: agent_profiles.base_of),
 #   else "", also when its chain cannot be read.
@@ -2319,29 +2307,6 @@ def _docs_builder(builder_id: str) -> str:
         return str(getattr(d, "name", "") or "") or "the Documentation agent"
     except Exception:  # noqa: BLE001 - an unreadable chain is not a documentation writer
         return ""
-
-
-# Returns: The opening of a builder's message: the ticket as builder text; for a builder of
-#   CAD models (cad) the CAD contract first and the ticket's files as the contract has them
-#   (harness.cad.check.CONTRACT, cad_ticket).
-def _builder_head(ticket: Ticket, config, *, cad: bool) -> str:
-    if not cad:
-        return f"{_fmt_ticket(ticket, 'builder', config)}\n"
-    from harness.cad import check as cad_check
-
-    told, _changes = cad_check.cad_ticket(ticket)
-    return f"{cad_check.CONTRACT}\n\n{_fmt_ticket(told, 'builder', config)}\n"
-
-
-# Returns: The end of a builder's message: where it works and what it hands in; a builder of
-#   CAD models (cad) is not asked for a test that fails without a fix (Haskap's CAD check
-#   runs its model).
-def _builder_tail(path, *, cad: bool) -> str:
-    return (f"\nWork only inside {path}. Everything left there is committed as your "
-            "candidate: keep backups and scratch files in $TMPDIR, and put back any file you "
-            "change temporarily before you finish. "
-            + ("Implement the approach." if cad else
-               "Implement the approach and add a test that fails without your fix."))
 
 
 # Formats the ticket as role-message text: problem, files, names, protected inputs, accepted
@@ -3018,9 +2983,8 @@ def make_stages(
         # builder's earlier change, re-applied where it applied cleanly.
         carry = carried.get(builder.id) if round_no == 1 and chain is None else None
 
-        cad = _cad_builder(builder.id)
         message = (
-            _builder_head(ticket, config, cad=cad)
+            f"{_fmt_ticket(ticket, 'builder', config)}\n"
             + f"ASSIGNED APPROACH ({approach.id}):\n{approach.summary}\n"
             f"Tradeoffs: {approach.tradeoffs}\n"
             + ((f"\nREQUESTED CHANGES (REVISION {chain.revision}):\n{instructions}\n"
@@ -3030,7 +2994,10 @@ def make_stages(
             + (_repair_brief(chain, _redactions(config)) if chain else "")
             + (newer_base.brief(carry) if carry else "")
             + (hooks.builder_brief(round_no) if hooks else "")
-            + _builder_tail(wt.path, cad=cad)
+            + f"\nWork only inside {wt.path}. Everything left there is committed as your "
+            "candidate: keep backups and scratch files in $TMPDIR, and put back any file you "
+            "change temporarily before you finish. Implement the approach and add a test that "
+            "fails without your fix."
         )
         # No scratch directory in the worktree: everything there is committed
         # as the candidate, so a builder's backup copy there would ship with

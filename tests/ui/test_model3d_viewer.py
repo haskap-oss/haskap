@@ -37,14 +37,13 @@ def glb() -> bytes:
     return struct.pack("<4sII", b"glTF", 2, 12 + len(body)) + body
 
 
-# The vendored files are the pinned ones, from the tarball the CAD viewer's lockfile pins, and
-# the licence is kept beside them.
+# The vendored files are the pinned ones, from the npm tarball PINS.json names, and the licence
+# is kept beside them.
 def test_the_vendored_three_files_are_the_pinned_ones():
     pins = json.loads((model_frame.FRAME / model_frame.THREE / "PINS.json").read_text())
-    lock = json.loads((ROOT / "config/cad/viewer/package-lock.json").read_text())
-    three = lock["packages"]["node_modules/three"]
-    assert (pins["version"], pins["integrity"], pins["tarball"]) == (
-        three["version"], three["integrity"], three["resolved"])
+    assert (pins["version"], pins["tarball"]) == (
+        "0.184.0", "https://registry.npmjs.org/three/-/three-0.184.0.tgz")
+    assert pins["integrity"].startswith("sha512-") and len(pins["tarball_sha256"]) == 64
     assert model_frame.altered() == []
     assert "MIT License" in (model_frame.FRAME / model_frame.THREE / "LICENSE").read_text()
     on_disk = {p.relative_to(model_frame.FRAME / model_frame.THREE).as_posix()

@@ -44,7 +44,7 @@ PROCESS_INFO_RULES = [
 
 
 # Added only to the policy of a tool that runs the signature-verified Google Chrome headless
-# (profile(chrome=True): Mermaid's Puppeteer, the CAD viewer's Playwright), never to every tool,
+# (profile(chrome=True): the browser relay), never to every tool,
 # never to a trusted outer worker. Each was found by removing it from a working policy on
 # macOS 27.0.1 (Apple Silicon, Chrome 156) and watching Chrome fail; the Sandbox log reports
 # nothing for sandbox-exec children here, so the evidence is Chrome's own output and crash
@@ -77,7 +77,7 @@ CHROME_MACH_SERVICES = (
 # Chrome's server gives a confined tool nothing; the residual effect of the register grant
 # is that a tool could occupy a future pid's name and make that one Chrome start fail.
 CHROME_RENDEZVOUS_PREFIX = "com.google.Chrome.MachPortRendezvousServer."
-# profile(chrome=CHROME_WEBGL), the CAD viewer's only: WebGL through SwiftShader (its
+# profile(chrome=CHROME_WEBGL), for a tool that draws with WebGL: WebGL through SwiftShader (its
 # --use-angle=swiftshader flags) needs IOSurface, the shared pixel buffers Chrome's GPU and
 # renderer processes exchange; without it WebGL has no context and even a screenshot fails.
 # Only that user client class: no GPU device (AGX), display or HID clients.

@@ -4,17 +4,10 @@
 #   harness.specialists.documentation, harness.ui.server.
 # A task states per criterion the evidence that shows it met (Ticket.criteria_checks, the
 # planner's criteria_evidence, `## Criteria evidence` in the ticket file): tests (product
-# behaviour); measure (a number the loop's fixed evaluator measures); cad_check (a fact of a
-# CAD model Haskap's CAD check measures on its exported geometry, harness.cad.criteria: possible
-# only in a plan whose steps write CAD source; a "measure" for such a criterion in a task with
-# no evaluator and no rubric is read as cad_check, said so; a cad_check stated for a criterion
-# whose words the check cannot read is the CAD Reviewer's, records:cad_review, never a reason
-# not to start); records:protected (named protected inputs stay unchanged); records:scope
-# (only the named files change);
+# behaviour); measure (a number the loop's fixed evaluator measures); records:protected (named
+# protected inputs stay unchanged); records:scope (only the named files change);
 # records:dependencies (no new dependency, or only approved ones); records:delegation,
 # records:review (final or each_milestone), records:replication (how the work was done);
-# records:cad_review (a visual fact of a CAD model that the CAD Reviewer states met in its 3D
-# review: reviewer-judged, possible only in a plan with a CAD review step);
 # review_only (a person's judgement: labelled, never met; the person judges it on Approve, so
 # it never keeps a plan from starting and a loop does not wait for it). `resolve` takes the
 # task's statement, else the fixed-word classification (harness.decide.criterion_kind),
@@ -29,12 +22,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from harness.decide import criterion_kind
 
 # Each kind of evidence as the part of a criterion it shows.
-_ASPECT = {"tests": "tests", "measure": "measure", "cad_check": "cad_check",
-           "records:protected": "protected",
+_ASPECT = {"tests": "tests", "measure": "measure", "records:protected": "protected",
            "records:scope": "scope", "records:delegation": "delegation",
            "records:review": "review", "records:replication": "replication",
-           "records:dependencies": "dependencies", "records:cad_review": "cad_review",
-           "review_only": "review_only"}
+           "records:dependencies": "dependencies", "review_only": "review_only"}
 
 
 # Returns: A path without surrounding whitespace and slashes.
@@ -47,22 +38,18 @@ def _norm(path: str) -> str:
 #   measure, protected, process or review_only), aspects (empty for behaviour), paths,
 #   scope_paths, scope (review: final or each_milestone; dependencies: none or approved),
 #   each, metric and evidence_path; a task-stated entry also carries classified_by,
-#   dependencies, suite, cad_check (Haskap's CAD check shows it: a behaviour criterion whose
-#   tests count only when it also states tests) and, for a measure read as cad_check (a task
-#   with no evaluator and no rubric; harness.cad.check.cad_evidence), normalised "measure";
-#   an inferred one the classifier's `said`.
+#   dependencies and suite; an inferred one the classifier's `said`.
 def resolve(ticket) -> dict[str, dict]:
-    from harness.cad import check as cad_check
     from harness.decide.completeness import criteria_of
 
     criteria, _source = criteria_of(ticket)
     protected = tuple(getattr(ticket, "protected_files", ()) or ())
     stated: dict[str, list] = {}
-    checks, normalised = cad_check.cad_evidence(ticket)
-    # Stated for the CAD check in words it cannot read: the CAD Reviewer's (cad_evidence).
-    unread = set(cad_check.unread(ticket))
-    for chk in checks:
-        stated.setdefault(str(chk.id).upper(), []).append(chk)
+    for chk in getattr(ticket, "criteria_checks", ()) or ():
+        got = stated.setdefault(str(chk.id).upper(), [])
+        if all(x.verify_by != chk.verify_by for x in got):
+            # A part stated twice is kept once (stated_problems says so).
+            got.append(chk)
     out: dict[str, dict] = {}
     for c in criteria:
         parts = stated.get(c.id)
@@ -79,7 +66,7 @@ def resolve(ticket) -> dict[str, dict]:
         review, deps = by.get("records:review"), by.get("records:dependencies")
         paths = [_norm(q) for x in parts if x.verify_by == "records:protected" for q in x.paths]
         scope_paths = [_norm(q) for x in parts if x.verify_by == "records:scope" for q in x.paths]
-        if set(aspects) <= {"tests", "cad_check"}:
+        if set(aspects) <= {"tests"}:
             kind = "behaviour"
         elif len(aspects) == 1 and aspects[0] in ("measure", "protected", "review_only"):
             kind = aspects[0]
@@ -96,10 +83,6 @@ def resolve(ticket) -> dict[str, dict]:
             "each": review is not None and review.scope == "each_milestone",
             # The whole test suite passing: Haskap's own suite run shows it.
             "suite": any(x.verify_by == "tests" and x.scope == "suite" for x in parts),
-            "cad_check": "cad_check" in aspects, "tests_count": "cad_check" not in aspects
-            or "tests" in aspects,
-            **({"normalised": "measure"} if c.id in normalised else {}),
-            **({"unread_cad": True} if c.id in unread else {}),
             "metric": next((x.metric for x in parts if x.metric), ""),
             "evidence_path": ("review_only" not in aspects
                               and ("protected" not in aspects or bool(paths))
@@ -108,8 +91,8 @@ def resolve(ticket) -> dict[str, dict]:
 
 
 # Returns: The ids of the task's criteria that tests show (their evidence, stated or inferred,
-#   includes tests), in order; [] when every criterion is shown otherwise (the CAD check, the
-#   CAD Reviewer, a measure, a record or a person).
+#   includes tests), in order; [] when every criterion is shown otherwise (a measure, a record
+#   or a person).
 def shown_by_tests(ticket) -> list[str]:
     return [cid for cid, e in resolve(ticket).items()
             if "tests" in str(e.get("verify_by") or "").split(" + ")]
@@ -119,12 +102,12 @@ def shown_by_tests(ticket) -> list[str]:
 
 # Returns: What a plan can show, as flags (loop, measures, replicates, reviews_final,
 #   reviews_each_milestone (always False: no released workflow reviews each milestone),
-#   delegation, dependency_check, milestones, cad_review, cad_check) plus measures_with (the
+#   delegation, dependency_check, milestones) plus measures_with (the
 #   task inputs a measuring loop uses: every one for a single loop, each loop's own in a plan of
 #   several). A part only a later loop shows counts as reachable.
 def capabilities(*, components: Sequence[str], workflow: str, roles: Iterable[str] = (),
-                 delegation: bool = False, inputs: Mapping[str, Sequence[str]] | None = None,
-                 cad_review: bool = False, cad_check: bool = False) -> dict:
+                 delegation: bool = False,
+                 inputs: Mapping[str, Sequence[str]] | None = None) -> dict:
     from harness.workflow import blueprints
 
     measures = replicates = loop = False
@@ -162,12 +145,7 @@ def capabilities(*, components: Sequence[str], workflow: str, roles: Iterable[st
             # final candidate (harness.loop.engine: the final judge).
             "reviews_each_milestone": False,
             "delegation": bool(delegation), "dependency_check": True,
-            "milestones": "long-horizon" in components,
-            # A review step whose reviewed writer's artifacts declare the CAD viewer.
-            "cad_review": bool(cad_review),
-            # Haskap's CAD check: after steps whose artifact kinds declare it
-            # (harness.workflow.composed._artifact_checks).
-            "cad_check": bool(cad_check)}
+            "milestones": "long-horizon" in components}
 
 
 # Returns: capabilities of a workflow definition (workflow.json), with each composed loop's
@@ -176,11 +154,8 @@ def of_definition(definition: Mapping) -> dict:
     stack = definition.get("stack") if isinstance(definition, Mapping) else None
     stack = stack if isinstance(stack, Mapping) else {}
     plan = stack.get("plan") if isinstance(stack.get("plan"), Mapping) else {}
-    from harness.workflow import artifacts, composed
     from harness.workflow.definition import workflow_kind
 
-    steps = [s for s in ((definition.get("parameters") or {}).get("steps") or ())
-             if isinstance(s, Mapping)]
     # A composed plan records the task inputs each loop uses (``ticket_inputs``,
     # on loop phases that carry ``final``); a definition without them is read as
     # every loop using both the evaluator and the rubric.
@@ -194,10 +169,7 @@ def of_definition(definition: Mapping) -> dict:
         workflow=workflow_kind(dict(definition)) if isinstance(definition, Mapping) else "",
         roles=[str(s.get("role") or "") for s in definition.get("slots") or ()
                if isinstance(s, Mapping)],
-        delegation=bool(plan.get("delegation_required")), inputs=inputs,
-        cad_review=any(s.get("mode") == "review" and "cad_view" in composed.reviewers_of(steps, s)
-                       for s in steps),
-        cad_check="cad" in artifacts.checks_for(steps))
+        delegation=bool(plan.get("delegation_required")), inputs=inputs)
 
 
 # Returns: capabilities of a planner's proposed stack as harness.workflow.stack repairs and
@@ -228,10 +200,6 @@ def problems(ticket, cap: Mapping) -> list[str]:
     protected = [_norm(p) for p in getattr(ticket, "protected_files", ()) or ()]
     evaluator = getattr(ticket, "evaluator", None) is not None or bool(getattr(ticket, "rubric", ""))
     for cid, e in resolve(ticket).items():
-        if e.get("cad_check") and not cap.get("cad_check"):
-            out.append(f"{cid} is to be shown by Haskap's CAD check, but this plan has no step "
-                       "that writes a CAD model: choose Design a CAD part, or have the criterion shown "
-                       "by tests")
         aspects = e["aspects"] or (["tests"] if e["kind"] == "behaviour" else [])
         for a in aspects:
             if a == "measure" and not (cap.get("measures") and evaluator):
@@ -263,15 +231,6 @@ def problems(ticket, cap: Mapping) -> list[str]:
             elif a == "scope" and not e.get("scope_paths"):
                 out.append(f"{cid} limits what the change may touch but names no files: name "
                            "them (records:scope paths)")
-            elif a == "cad_review" and not cap.get("cad_review") and not (
-                    e.get("unread_cad") and cap.get("cad_check")):
-                # (Words the CAD check cannot read, in a plan that writes CAD without a CAD
-                # review: the person judges it on Approve, for_plan.)
-                out.append(f"{cid} is to be judged by the CAD Reviewer's 3D review"
-                           + (" (its words take no form Haskap's CAD check reads)"
-                              if e.get("unread_cad") else "")
-                           + ", but this plan has no CAD review: choose Design a CAD part, or say what "
-                           "else shows it")
             elif a == "review" and e["each"] and not cap.get("reviews_each_milestone"):
                 out.append(f"{cid} asks for an independent review of each milestone, but "
                            + ("this plan reviews only the finished change"
@@ -291,19 +250,6 @@ def problems(ticket, cap: Mapping) -> list[str]:
                 out.append(f"{cid} asks for checkpoints, which Haskap has no record rule for: "
                            "say what shows it instead")
     return out
-
-
-# Returns: ticket as the plan with capabilities cap runs it: in a plan that writes CAD without a
-#   CAD review, each criterion stated as shown by Haskap's CAD check in words the check cannot
-#   read (harness.cad.check.unread) is the person's judgement on Approve (review_only), never a
-#   reason not to start; ticket itself otherwise.
-def for_plan(ticket, cap: Mapping):
-    from harness.cad import check as cad_check
-
-    if not cap.get("cad_check") or cap.get("cad_review") or not cad_check.unread(ticket):
-        return ticket
-    checks, _moved = cad_check.cad_evidence(ticket, unread_to="review_only")
-    return ticket.model_copy(update={"criteria_checks": checks})
 
 
 # Returns: The task's evidence entries that do not fit it: an id that is not a criterion's, the

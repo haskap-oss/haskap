@@ -57,16 +57,10 @@ class Verdict:
 
 
 # Returns a pipeline BuildResult for a loop candidate: the one the build made, or one
-# assembled from what the build recorded; its diff carries the CAD exports the engine found
-# Haskap's CAD check of this candidate made (outcome.generated, Diff.generated). ticket_id
-# is not used.
+# assembled from what the build recorded. ticket_id is not used.
 def as_build(outcome, *, ticket_id: str = ""):
-    generated = tuple(tuple(g) for g in getattr(outcome, "generated", ()) or ())
     if getattr(outcome, "build", None) is not None:
-        b = outcome.build
-        if tuple(b.diff.generated) == generated:
-            return b
-        return b.model_copy(update={"diff": b.diff.model_copy(update={"generated": generated})})
+        return outcome.build
     from harness.models import BuildResult, Diff, SuiteResults
 
     patch = outcome.patch or ""
@@ -76,7 +70,7 @@ def as_build(outcome, *, ticket_id: str = ""):
         builder_id=outcome.agent or "builder", approach_id=outcome.candidate_id,
         branch=outcome.branch or outcome.candidate_id, model=outcome.model or "",
         family=outcome.family or "", diff=Diff(patch=patch, files=tuple(outcome.files),
-                                                 lines_changed=lines, generated=generated),
+                                                 lines_changed=lines),
         test_results=SuiteResults(passed=bool(outcome.tests_passed), command="",
                                   summary=outcome.tests_summary or ""),
         worktree_path=outcome.worktree or "", candidate_id=outcome.candidate_id,
@@ -229,7 +223,7 @@ async def judge(*, ticket, outcome, audit, round_no: int, specialists=None, stag
     result = evaluate(
         diff=build.gate_diff, outcome=outcome_c,
         # Freshness against the diff the reviewers were given (the stamp review_branch
-        # puts on each verdict: denylisted paths removed, Haskap's CAD exports folded).
+        # puts on each verdict: denylisted paths removed).
         reviewed_diff=diff_for_review(build.gate_diff, gate_cfg.denylist_paths)[0],
         check_results={**{k: val for k, val in checks.items() if not k.startswith("_")},
                        **{r: ok for r, (ok, _) in required.items()}},

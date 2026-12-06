@@ -9,7 +9,7 @@
 # progress_of() what a run's records show is already done, so that only the
 # rest is counted on resume. A workflow made agent by agent is counted from its
 # own steps (_step_parts): each step once, and again for the rounds its review,
-# its repeats, Haskap's CAD check and the final checks may send the work back. Per-call figures come from recorded real-model
+# its repeats and the final checks may send the work back. Per-call figures come from recorded real-model
 # runs (RECORDED), drawn toward stated defaults where the evidence is thin.
 # No model is called; no model, network or SDK imports.
 
@@ -397,17 +397,15 @@ def call_model(params: dict, *, progress: dict | None = None, cal: dict | None =
 # blueprint): each step's agent once per visit of its step, a step with a condition at its
 # likelihood. A step is visited again for the rounds that send work back to it: a review's
 # revisions (back to the step it reviews, and every step from there to the review, at the
-# likelihood of a revision), a repeat's rounds, Haskap's CAD check's rounds (back to the step
-# that made the CAD source) and the final checks' repairs (back to the last step that changes
-# files, and every step after it), each expected at its likelihood and at most its bound. The
-# CAD check itself asks no model.
+# likelihood of a revision), a repeat's rounds and the final checks' repairs (back to the last
+# step that changes files, and every step after it), each expected at its likelihood and at
+# most its bound.
 # Returns: parts, as call_model's (blueprint b.id), with each step's slot.
 def _step_parts(b, steps: list[dict], bounds, reach: float, cal: dict) -> list[dict]:
     from harness.workflow import blueprints as bpm
     from harness.workflow import composed
 
     us = composed.units(steps)
-    names = [composed.unit_name(u) for u in us]
     at = {s["id"]: k for k, u in enumerate(us) for s in u}
     # Per unit: the rounds expected and the most rounds besides its first visit, and why.
     more: list[list] = [[0.0, 0, []] for _ in us]
@@ -428,10 +426,6 @@ def _step_parts(b, steps: list[dict], bounds, reach: float, cal: dict) -> list[d
             if isinstance(rep, dict) and rep.get("until"):
                 rounds(at.get(str(rep.get("from") or ""), k), k, likelihood("repeat", cal),
                        int(rep.get("max") or 1), "its repeats")
-        check = b.loop.states.get(names[k] + composed.CAD_SUFFIX)
-        if check is not None and check.rounds:
-            rounds(k, k, likelihood("cad_check", cal), int(check.rounds),
-                   "Haskap's CAD check")
     last = max((k for k, u in enumerate(us) if any(s.get("mode") == "write" for s in u)),
                default=None)
     repairs = max(0, int(bounds.repairs_per_requirement))

@@ -41,5 +41,5 @@ def test_empty_custom_values_follow_the_home_profile_and_catalogue_defaults():
         assert profile.interrupts in agent_settings.TRAITS["interrupts"].values
     assert cat.profile("reviewer-security").communication == agent_settings.BLIND
     assert cat.profile("reviewer-architecture").communication == agent_settings.BLIND
-    assert custom.builtin_agent("cad-reviewer").communication == agent_settings.HANDOFFS
+    assert custom.builtin_agent("attacker").communication == agent_settings.HANDOFFS
     assert agent_settings.profile_values("spec")["interrupts"] == agent_settings.ASK

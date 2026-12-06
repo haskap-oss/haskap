@@ -212,7 +212,7 @@ def machine(steps: list[dict]) -> dict:
             states[names[i]] = {"action": "parallel", "group": [s["id"] for s in u]}
         if writer and not states[names[i]].get("rounds"):
             # The unit's rounds for a missing output: the revisions of the review of
-            # its writing step, else 1 (as Haskap's CAD check takes them). A repeat's
+            # its writing step, else 1. A repeat's
             # rounds, when it has one, are its rounds.
             ids = {s["id"] for s in u}
             states[names[i]]["rounds"] = next(
@@ -235,8 +235,6 @@ def machine(steps: list[dict]) -> dict:
             states[end] = {"action": "end", "outcome": kind}
     _artifact_checks(us, names, states, steps)
     rounds_total += sum(int(st.get("rounds") or 0) for n, st in states.items()
-                        if n.endswith(CAD_SUFFIX))
-    rounds_total += sum(int(st.get("rounds") or 0) for n, st in states.items()
                         if n.endswith(PROOFS_VERIFY_SUFFIX))
     groups = [len(u) for u in us if len(u) > 1]
     from harness.loop import spec as loop_spec
@@ -246,10 +244,6 @@ def machine(steps: list[dict]) -> dict:
               "concurrency": min(loop_spec.HARD_MAX["concurrency"], max(groups or [1]))}
     return {"start": names[0], "states": states, "bounds": bounds,
             "success": ["verified"] if write else ["not blocker_open"]}
-
-
-# The suffix of Haskap's CAD check state after a writing unit.
-CAD_SUFFIX = "-cad"
 
 # Test security: the suffixes of Haskap's proofs re-run states (after the testing unit and
 # after the Builder).
@@ -306,68 +300,8 @@ def _proof_rerun(us: list[list[dict]], names: list[str], states: dict, steps: li
         {"if": "not proofs_cleared", "to": "unverified"}, *bonward]}
 
 
-# Puts Haskap's protected CAD check after every writing unit whose artifacts declare it. The
-# unit moves on only to the check; failure sends it back within its rounds, then ends unverified.
-# A disputed failure goes to the declared CAD reviewer, else onward for the person to decide.
-def _cad_checks(us: list[list[dict]], names: list[str], states: dict, steps: list[dict]) -> None:
-    from harness.workflow import artifacts
-
-    for k, u in enumerate(us):
-        if "cad" not in artifacts.checks_for(u):
-            continue
-        name = names[k]
-        ids = {s["id"] for s in u}
-        rounds = next((int(s.get("revisions") or 0) for s in steps
-                       if s.get("mode") == "review" and s.get("of") in ids), 0) or 1
-        head = states[name]["next"]
-        # The unit's own moves (blocked, failed, its repeat) stay; what moved it on goes
-        # after the check.
-        own = [t for t in head if t.get("to") in ("blocked", name)
-               or (t.get("if") or "").startswith(("not ", "step_output_missing"))]
-        onward = [t for t in head if t not in own]
-        check = name + CAD_SUFFIX
-        seen = next((s["id"] for s in steps if s.get("mode") == "review"
-                     and "cad_view" in reviewers_of(steps, s) and s.get("of") in ids), "")
-        at = next((names[j] for j, v in enumerate(us) if any(s["id"] == seen for s in v)), "")
-        disputed = ([{"if": "cad_disputed", "to": at}] if at else
-                    [{"if": "cad_disputed & " + t["if"], "to": t["to"]} if "if" in t else
-                     {"if": "cad_disputed", "to": t["else"]} for t in onward])
-        states[name]["next"] = own[:1] + disputed + own[1:] + [{"else": check}]
-        states[check] = {"action": "check", "check": "cad", "rounds": rounds, "next": [
-            {"if": "blocker_open", "to": "blocked"},
-            {"if": "not cad_check_passed & step_rounds_left", "to": name},
-            {"if": "not cad_check_passed", "to": "unverified"}, *onward]}
-
-
-# Builds an offline rendering check adapter for an artifact kind's declared check id.
-def _render_checks(check_id: str):
-    def apply(us: list[list[dict]], names: list[str], states: dict, steps: list[dict]) -> None:
-        from harness.workflow import artifacts
-
-        for k, u in enumerate(us):
-            if check_id not in artifacts.checks_for(u):
-                continue
-            name = names[k]
-            ids = {s["id"] for s in u}
-            rounds = next((int(s.get("revisions") or 0) for s in steps
-                           if s.get("mode") == "review" and s.get("of") in ids), 0) or 1
-            head = states[name]["next"]
-            own = [t for t in head if t.get("to") in ("blocked", name)
-                   or (t.get("if") or "").startswith(("not ", "step_output_missing"))]
-            onward = [t for t in head if t not in own]
-            check = name + "-" + check_id
-            states[name]["next"] = own + [{"else": check}]
-            states[check] = {"action": "check", "check": check_id, "rounds": rounds, "next": [
-                {"if": "blocker_open", "to": "blocked"},
-                {"if": "not verified & step_rounds_left", "to": name},
-                {"if": "not verified", "to": "unverified"}, *onward]}
-    return apply
-
-
 # Existing check adapters by the id artifact kinds declare. A new kind needs no compiler branch.
-CHECK_ADAPTERS = {"cad": _cad_checks, "proofs": _proof_rerun,
-                  "latex": _render_checks("latex"), "diagram": _render_checks("diagram"),
-                  "figure": _render_checks("figure")}
+CHECK_ADAPTERS = {"proofs": _proof_rerun}
 
 
 # Runs each declared check's compiler adapter, in registry order. Changes states in place.
@@ -378,14 +312,6 @@ def _artifact_checks(us: list[list[dict]], names: list[str], states: dict, steps
     for check, adapter in CHECK_ADAPTERS.items():
         if check in declared:
             adapter(us, names, states, steps)
-
-
-# Returns: The reviewer adapter ids the step review's reviewed writer declares.
-def reviewers_of(steps: list[dict], review: dict) -> set[str]:
-    from harness.workflow import artifacts
-
-    writer = next((s for s in steps if s.get("id") == review.get("of")), None)
-    return artifacts.reviewers_for([writer] if writer is not None else [])
 
 
 # Returns: What each kind of end of the machine means, for the ends it has.
@@ -403,7 +329,7 @@ def outcomes(loop: dict) -> dict[str, str]:
 #   reviews and the agent's instructions).
 def step_table(steps: list[dict]) -> dict[str, dict]:
     keys = ("id", "label", "agent", "agent_name", "mode", "inputs", "outputs", "of",
-            "instructions", "context", "cad_view")
+            "instructions", "context")
     return {s["id"]: {k: s.get(k) for k in keys if s.get(k) not in (None, "")} for s in steps}
 
 
@@ -525,7 +451,7 @@ def writer_slots(params: Any) -> list[str]:
 # The keys a step of parameters.steps may have.
 STEP_KEYS = frozenset({"id", "agent", "agent_name", "label", "mode", "assignment",
                        "instructions", "inputs", "outputs", "needs", "of", "revisions", "with",
-                       "when", "repeat", "context", "cad_view", "parameters"})
+                       "when", "repeat", "context", "parameters"})
 
 
 # Checks parameters.steps as a run takes them (whatever made them: a saved workflow, a

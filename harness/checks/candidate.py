@@ -8,7 +8,7 @@
 # Moved from harness.pipeline and harness.loop.judge unchanged, so the host's candidate checks
 # need nothing of the loop engine. The tests check of a suite that ran no test, as the task's
 # criteria decide it, stays the loop engine's (harness.pipeline.tests_without_suite, which needs
-# the task's criteria and the CAD library) and is passed in as no_suite. No model, network or
+# the task's criteria) and is passed in as no_suite. No model, network or
 # SDK imports.
 
 from __future__ import annotations

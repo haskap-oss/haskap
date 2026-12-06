@@ -510,8 +510,8 @@
   "full": {
    "name": "Full",
    "default": false,
-   "bytes": 173951544547,
-   "needs_bytes": 184092796131,
+   "bytes": 172440198371,
+   "needs_bytes": 182581449955,
    "unknown_entries": 0,
    "parts": [
     {
@@ -535,16 +535,6 @@
      "bytes": 2048188416
     },
     {
-     "id": "cad",
-     "name": "CAD tools",
-     "bytes": 930971648
-    },
-    {
-     "id": "writing",
-     "name": "Offline LaTeX, Graphviz and Mermaid",
-     "bytes": 580374528
-    },
-    {
      "id": "voice",
      "name": "Voice input",
      "bytes": 252112099
@@ -564,8 +554,6 @@
     "copilot",
     "documents",
     "tool-search",
-    "cad",
-    "writing",
     "voice"
    ],
    "entries": [

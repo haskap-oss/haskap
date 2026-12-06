@@ -493,9 +493,7 @@ class PartialReview(ExceptionGroup):
 
 
 # Runs every reviewer of one branch in parallel and returns the sealed set.
-# Each reviewer gets its own snapshot per attempt (the CAD exports Haskap's CAD
-# check of this candidate made folded to one line each, as the packet's diff
-# shows them) and the shared
+# Each reviewer gets its own snapshot per attempt and the shared
 # read-only packet, never the BuildResult. A reviewer whose model fails walks its
 # fallback chain (harness.config keeps chains within one family);
 # on_substitution is called for every step. On resume, a model the resumed run

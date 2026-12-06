@@ -12,7 +12,7 @@ from harness.record import annotations, artifacts
 def _world(tmp_path):
     model = artifacts.record(tmp_path, name="model.step", kind="cad-model", step="build",
                              store="candidate:model")
-    drawing = artifacts.record(tmp_path, name="model.pdf", kind="cad-drawing", step="render",
+    drawing = artifacts.record(tmp_path, name="model.pdf", kind="paper", step="render",
                                store="evidence:drawing", source_artifact=model["id"],
                                source_version=1)
     anchors = [{"artifact": model["id"], "version": 1, "kind": "part", "parts": ["lid"]},

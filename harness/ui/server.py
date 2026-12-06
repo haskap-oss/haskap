@@ -133,9 +133,8 @@ def _derived_versions() -> dict[str, str]:
 # The page may load only from this server: its own inline script and styles,
 # and the assets above. A font, image or request to anywhere else is refused
 # by the browser.
-# The frames it embeds are its own model viewer (harness.ui.cad_model, /cad-frame/), the 3D
-# viewer of a glTF result (harness.ui.model_frame, /model3d-frame/, sandboxed by its own policy),
-# the PDF viewer of a PDF result (harness.ui.pdf_view, /pdf-frame/, sandboxed by its own policy)
+# The frames it embeds are the 3D viewer of a glTF result (harness.ui.model_frame,
+# /model3d-frame/, sandboxed by its own policy), the PDF viewer of a PDF result (harness.ui.pdf_view, /pdf-frame/, sandboxed by its own policy)
 # and a run's web or game build (harness.ui.result_view, /result-frame/, sandboxed by its own
 # policy), and the sealed frame a background of the person's own code runs in
 # (harness.ui.background_frame, /background-frame/, sandboxed by its own policy). Audio and

@@ -2249,8 +2249,8 @@ class Gate(AuditEvent):
     passed: bool
     failures: list[str]
     findings: list[dict[str, Any]]
-    # False for a candidate with no code independent review (a CAD workflow's: its own CAD
-    # Reviewer and Haskap's CAD check judge it), whose gate has no reviewer consensus. Such
+    # False for a candidate with no code independent review, whose gate has no reviewer
+    # consensus. Such
     # a gate names the candidate it judged itself (commit and tree), as reviews otherwise do
     # (scrub_verified), so the post-run validation is bound to it.
     reviewed: bool = True

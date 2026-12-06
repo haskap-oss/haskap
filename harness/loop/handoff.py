@@ -76,21 +76,6 @@ CONTRACTS: dict[tuple[str, str], dict[str, Any]] = {
     ("computational-research", "report"): {
         "from": ("evidence-research",), "into": "design",
         "how": "the verified claims, cited, as prior work in the design's brief"},
-    ("illustrate", "measurements"): {
-        "from": ("computational-research",), "into": "draw",
-        "how": "the recorded measurements as the only data behind each figure"},
-    ("illustrate", "report"): {
-        "from": ("computational-research",), "into": "draw",
-        "how": "the study report as context for the method diagram and captions"},
-    ("author-paper", "report"): {
-        "from": ("computational-research",), "into": "write",
-        "how": "the recorded study report and its run citations as the paper's evidence"},
-    ("author-paper", "figure"): {
-        "from": ("illustrate",), "into": "write",
-        "how": "the recorded data figure and its provenance, referenced by relative path"},
-    ("author-paper", "diagram"): {
-        "from": ("illustrate",), "into": "write",
-        "how": "the rendered method diagram and its source map, referenced by relative path"},
 }
 
 # Pairs whose artifacts match but whose later loop could not verify again
@@ -530,7 +515,7 @@ def payload(*, up: Mapping, up_phase: Mapping, down: Mapping, artifacts: Sequenc
         origin = str((prior_handoff.get("from") or {}).get("blueprint") or "")
         carried_report = contract(str(down.get("blueprint") or ""), "report", origin)
         if prior_handoff.get("report") and carried_report:
-            # Evidence remains available across an intermediate illustrating phase, through
+            # Evidence remains available across an intermediate phase, through
             # the original producer's contract with this consumer.
             out["report"] = dict(prior_handoff["report"])
             out["artifacts"].append({"artifact": "report", "type": type_of("report"),

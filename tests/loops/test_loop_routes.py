@@ -40,25 +40,17 @@ from tests.support import loop_world as lw
 
 PAIRS = {("prepare", "long-horizon"), ("prepare-delegated", "long-horizon"),
          ("evidence-research", "long-horizon"), ("evidence-research", "computational-research"),
-         ("long-horizon", "quality-refinement"), ("measured-optimization", "quality-refinement"),
-         ("computational-research", "illustrate"), ("computational-research", "author-paper"),
-         ("evidence-research", "computational-research", "author-paper")}
+         ("long-horizon", "quality-refinement"), ("measured-optimization", "quality-refinement")}
 CHAINS = {("prepare", "long-horizon", "quality-refinement"),
           ("prepare-delegated", "long-horizon", "quality-refinement"),
-          ("evidence-research", "long-horizon", "quality-refinement"),
-          ("evidence-research", "computational-research", "illustrate"),
-          ("evidence-research", "computational-research", "author-paper"),
-          ("computational-research", "illustrate", "author-paper")}
+          ("evidence-research", "long-horizon", "quality-refinement")}
 # What each pair hands on, by artifact type (the plan records it).
 HANDS = {("prepare", "long-horizon"): ("plan", "document", "plan"),
          ("prepare-delegated", "long-horizon"): ("plan", "document", "plan"),
          ("evidence-research", "long-horizon"): ("report", "sourced report", "plan"),
          ("evidence-research", "computational-research"): ("report", "sourced report", "design"),
          ("long-horizon", "quality-refinement"): ("candidate", "candidate", "produce"),
-         ("measured-optimization", "quality-refinement"): ("candidate", "candidate", "produce"),
-         ("computational-research", "illustrate"): ("measurements", "evidence", "draw"),
-         ("computational-research", "author-paper"): ("report", "sourced report", "write"),
-         ("illustrate", "author-paper"): ("figure", "evidence", "write")}
+         ("measured-optimization", "quality-refinement"): ("candidate", "candidate", "produce")}
 
 
 # Returns the ids of every loop blueprint and every research phase blueprint.
@@ -93,7 +85,7 @@ def _route(c) -> tuple[str, ...]:
 
 
 # Checks that the accepted pairs and chains of three are exactly PAIRS and CHAINS,
-# the only four-workflow route is research → study → Illustrator → Author, each pair
+# no four-workflow route is accepted, each pair
 # compiles to a team, and each pair hands on what HANDS says (Improve a measured result keeps its evaluator).
 def test_the_route_table_is_exactly_the_hand_off_contracts():
     ws = _workflows()
@@ -104,7 +96,7 @@ def test_the_route_table_is_exactly_the_hand_off_contracts():
     chains = {_route(c) for t in itertools.permutations(ws, 3) if (c := _compose(list(t))).ok}
     assert chains == CHAINS
     fours = {_route(c) for t in itertools.combinations(ws, 4) if (c := _compose(list(t))).ok}
-    assert fours == {("evidence-research", "computational-research", "illustrate", "author-paper")}
+    assert fours == set()
     # Every adjacent hand-off is a contract of the hand-off module, and hands what it says.
     bps = bp.blueprints()
     for route in PAIRS:

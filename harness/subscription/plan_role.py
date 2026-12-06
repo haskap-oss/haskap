@@ -709,8 +709,7 @@ def _effort_route(provider: str) -> str:
 # Runs one role's call on the subscription ``provider``'s runtime. In order: answers
 # from the records a call the run being resumed (or its origin) finished, or one its
 # runtime recorded (``runtime_records.recover``); otherwise checks the resume scope
-# and request limit (``before_send``), builds the role's agent (with a CAD review step's 3D
-# viewer when ``cad_review`` is given), serves its tools over
+# and request limit (``before_send``), builds the role's agent, serves its tools over
 # MCP (``ToolServer``), opens a session through the broker under the subscription's
 # place gate (resuming the origin's thread where it can), and takes turns until the
 # answer validates, with one answer-only nudge, bounded retries, continuation at a
@@ -735,7 +734,7 @@ async def run_role_on_plan(
     delegation: str | None = None, permissions: str | None = None,
     research: str | None = None, on_wait=None, on_recovery=None, followup=None,
     records: str | None = None, context: str | None = None,
-    cad_review: dict | None = None, reply_stream=None, continue_origin: bool = False,
+    reply_stream=None, continue_origin: bool = False,
 ):
     from openhands.sdk import Conversation
     from openhands.sdk.event import MessageEvent
@@ -861,7 +860,7 @@ async def run_role_on_plan(
         confined=confined, browser=browser, views=views,
         llm=_placeholder_llm(sends_images(model, provider)), delegation=delegation,
         permissions=permissions,
-        research=own_research, records=records, context=context, cad_review=cad_review,
+        research=own_research, records=records, context=context,
         dev=roles.dev_settings(config), interrupt_scope=interrupt_scope)
     ws = Path(norepo.name) if norepo is not None else workspace
     conversation = Conversation(agent=agent, workspace=str(ws), max_iteration_per_run=1,

@@ -319,8 +319,7 @@ What a finished ticket needs:
   - `criteria_evidence`: for each criterion, what shows it met (`verify_by`):
     `tests` for behaviour (scope `suite` when it is the whole suite passing,
     "pytest -q passes"); `measure` for a number the evaluator measures
-    (with its `metric`); `cad_check` for a fact of a CAD model Haskap's CAD
-    check measures (Design a CAD part only); `records:protected` for inputs that stay unchanged,
+    (with its `metric`); `records:protected` for inputs that stay unchanged,
     naming them in `paths` (each listed in `protected_files`: "the benchmark,
     its data and tests stay as supplied" names the benchmark's files and
     folders); `records:scope` for "only these files change" (the files in

@@ -274,15 +274,6 @@ OPTIONS: dict[str, tuple[dict, ...]] = {
                    "part": "test-design",
                    "rule": "Only with Write tests first: a test engineer writes the "
                            "acceptance tests before anything is built."}),
-    "computational-research": (
-        {"id": "illustrate", "label": "Make figures and diagrams", "tag": "Figures",
-         "part": "illustrate",
-         "rule": "Only with Make figures and diagrams: recorded outputs become provenance-linked "
-                 "figures and method diagrams."},
-        {"id": "paper", "label": "Write a paper", "tag": "Paper",
-         "part": "author-paper",
-         "rule": "Only with Write a paper: a local LaTeX template, offline compile "
-                 "with SyncTeX, and every number traced to a recorded run."}),
     "browser-validation": ({"id": "screenshots", "label": "Check appearance", "tag": "Appearance",
                             "part": "browser-screenshots",
                             "rule": "Only with Check appearance: advisory findings at each screen "
@@ -724,7 +715,7 @@ LIBRARY = BUILTIN.parent / "library.yaml"
 #   steps_workflows: [the same, for Haskap's workflows made agent by agent]}],
 #   where limits is "" when not set and differs is {from, text} or None. An
 #   entry is a blueprint or one of Haskap's workflows made agent by agent
-#   (harness.workflow.builtin_workflows, such as Design a CAD part); workflows holds the
+#   (harness.workflow.builtin_workflows, such as Test security); workflows holds the
 #   blueprints only. A category groups workflows for reading and limits nothing
 #   about combining them.
 # Errors: Raises BlueprintError for an unreadable file, a category without an
@@ -937,7 +928,7 @@ def compose(ids: Any, steps: Any = None):
     notes += shared
     # Shared code reviewers are required only where an artifact kind declares code review.
     out.team = _team(order, workflow, notes,
-                     cad=bool(steps) and not artifacts.code_review_required(steps))
+                     no_code_review=bool(steps) and not artifacts.code_review_required(steps))
     return out
 
 
@@ -1063,7 +1054,8 @@ def later_roles_absent(params: Any) -> frozenset[str]:
 # Returns: The catalog.WorkflowTeam.
 # Errors: Raises stack.StackError when catalog.workflow_team_problems() finds
 #   any.
-def _team(order: list[Blueprint], workflow: str, notes: list[str], cad: bool = False):
+def _team(order: list[Blueprint], workflow: str, notes: list[str],
+          no_code_review: bool = False):
     from harness import catalog as cat_mod
     from harness.workflow.stack import STACK_ID, StackError
 
@@ -1100,8 +1092,8 @@ def _team(order: list[Blueprint], workflow: str, notes: list[str], cad: bool = F
         outputs=(tuple(sorted({p.artifact for b in order for p in b.outputs}))
                  if workflow == "loop" else ()))
     problems = cat_mod.workflow_team_problems(t, cat.profiles, cat.variants)
-    if cad:
-        # A CAD candidate is reviewed by its CAD Reviewer, not the code independent reviewers.
+    if no_code_review:
+        # Steps whose kinds ask for no code review have no code independent reviewers.
         problems = [p for p in problems if "independent reviewers" not in p]
     if problems:
         raise StackError("; ".join(problems))

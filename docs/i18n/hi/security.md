@@ -131,8 +131,7 @@ freeze कर देता है। कोई call सिर्फ़ उसी
 instructions या permissions नहीं बदल सकता।
 
 **Documents tools पढ़ते हैं और query करते हैं; वे फ़ाइलें नहीं बदलते।** Read documents,
-Query data या Make charts की हर call एक नई process है, CAD tools वाले
-confinement के साथ: कोई नेटवर्क नहीं, एजेंट का read scope, लिखना सिर्फ़ उसके अपने scratch
+Query data या Make charts की हर call एक नई process है, confinement के साथ: कोई नेटवर्क नहीं, एजेंट का read scope, लिखना सिर्फ़ उसके अपने scratch
 फ़ोल्डर में, और CPU time, memory, समय, output और file size पर सीमाएँ। फ़ाइल
 एजेंट की अपनी copy में होनी चाहिए। SQLite database read-only खोला जाता है, और एक
 authorizer हर उस statement को अस्वीकार करता है जो लिखता है, कोई database attach करता है या कोई

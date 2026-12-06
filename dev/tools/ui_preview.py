@@ -103,7 +103,6 @@ def workflows() -> list[dict]:
         ("independent-review", "Review a change", "Get another model's perspective before you approve.", "An independent second opinion"),
         ("evidence-research", "Research a question", "Explore sources and return an evidence-backed answer.", "Decisions that need research"),
         ("browser-validation", "Check an interface", "Exercise the UI and inspect the experience.", "Browser and visual acceptance"),
-        ("cad-design", "Design a part", "Create a parametric model and inspect it in 3D.", "Parts and small assemblies"),
     ]
     return [{"id": key, "name": name, "summary": summary, "purpose": summary,
              "best_for": best, "useful_when": best, "outcome": "A result you can inspect before deciding what to do.",

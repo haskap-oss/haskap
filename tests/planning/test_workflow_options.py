@@ -30,11 +30,11 @@ from tests.planning.test_blueprints import (  # noqa: F401 - the fixed team
 
 KEPT = {"evidence-research", "computational-research", "prepare", "implement", "diagnose-repair",
         "long-horizon", "measured-optimization", "quality-refinement", "browser-validation",
-        "independent-review", "illustrate", "author-paper"}
+        "independent-review"}
 
 
 # The workflows offered are exactly the kept ones, with Haskap's workflow made agent by agent
-# (Design a CAD part); every other blueprint is a part of one of them, and none of the removed ones
+# (Test security); every other blueprint is a part of one of them, and none of the removed ones
 # exists.
 def test_the_lineup_is_the_kept_workflows_and_their_parts():
     from harness.workflow import builtin_workflows
@@ -43,7 +43,7 @@ def test_the_lineup_is_the_kept_workflows_and_their_parts():
     assert set(bp.blueprints()) == KEPT | set(bp.PARTS)
     assert not set(bp.REMOVED) & set(bp.blueprints())
     made = set(builtin_workflows.listing())
-    assert made == {"cad-design", "security-testing"}
+    assert made == {"security-testing"}
     cats = bp.library_categories()
     assert {t["id"] for c in cats for t in c["workflows"]} == KEPT
     assert {t["id"] for c in cats for t in c["steps_workflows"]} == made
@@ -148,8 +148,6 @@ def test_an_option_without_its_workflow_is_left_out():
                in n for n in notes), notes
     ids, _ = bp.repair(["browser-screenshots"])
     assert "browser-validation" in ids and "browser-screenshots" in ids
-    for part in ("illustrate", "author-paper"):
-        assert bp.repair([part])[0] == ["computational-research", part]
     assert bp.repair(["implement-delegated"])[0] == ["implement-delegated", "independent-review"]
 
 

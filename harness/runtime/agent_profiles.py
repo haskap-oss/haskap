@@ -118,12 +118,10 @@ class ProfileDef:
 # builder-helper; research, lead-researcher, research-helper; reviewer-security,
 # reviewer-architecture, lead-reviewer, reviewer-helper.
 ORDER = ("spec", "planner", "research", "lead-researcher", "research-helper",
-         "builder", "lead-builder", "builder-helper", "documentation", "author", "illustrator",
-         "reviewer-security",
+         "builder", "lead-builder", "builder-helper", "documentation", "reviewer-security",
          "reviewer-architecture", "lead-reviewer", "reviewer-helper", "evaluator", "coordinator",
          "dependency-check", "escalation", "test-engineer", "browser-acceptance",
-         "visual-inspector",
-         "cad-builder", "cad-reviewer", "attacker")
+         "visual-inspector", "attacker")
 GROUPS = ("Planning", "Building", "Review", "Checks", "Agents", "My agents")
 
 # The model-driven agents the catalogue does not hold as team roles, each
@@ -185,7 +183,7 @@ def _derive(cat) -> tuple[ProfileDef, ...]:
     from harness.catalog import custom as custom_mod
 
     for c in custom_mod.builtin_agents().values():
-        # Haskap's own agents in the capability format (the CAD Builder and Reviewer): built-in,
+        # Haskap's own agents in the capability format (the Attacker): built-in,
         # in the section of the side they work on, ranked by their home's tables.
         home = cat.profiles.get(c.home)
         if home is None:

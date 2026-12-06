@@ -76,7 +76,6 @@ def test_every_declared_choice_has_meaning_and_phase_availability():
     assert board["available"] is True
     assert declarations["downloads"]["default"] == agent_settings.OPEN
     assert agent_settings.declared_values("documentation")["downloads"] == agent_settings.OFFLINE
-    assert agent_settings.declared_values("cad-builder")["downloads"] == agent_settings.OFFLINE
 
 
 # The per-agent Web search choice is retired: saving one is refused and writes nothing, and every
@@ -103,7 +102,7 @@ def _isolated_home(monkeypatch, tmp_path):
     return private_json.config_dir() / search_settings.NAME
 
 
-@pytest.mark.parametrize("profile_id", ["builder", "lead-builder", "cad-builder"])
+@pytest.mark.parametrize("profile_id", ["builder", "lead-builder", "attacker"])
 def test_every_available_trait_value_round_trips_for_each_agent_kind(
         monkeypatch, tmp_path, profile_id):
     path = _isolated_home(monkeypatch, tmp_path)

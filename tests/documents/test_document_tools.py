@@ -281,11 +281,39 @@ def test_charts_are_written_only_with_edit_and_are_deterministic(tmp_path):
     assert bad.is_error and "same length" in _text(bad)
 
 
+# Returns: The pids of this process's live descendants that carry a HASKAP_CHECK token (a
+#   confined run's tree); unreadable ones are left out.
+def check_processes() -> set[int]:
+    parents: dict[int, list[int]] = {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            fields = Path(f"/proc/{name}/stat").read_text().rpartition(")")[2].split()
+        except OSError:
+            continue
+        if fields[0] != "Z":
+            parents.setdefault(int(fields[1]), []).append(int(name))
+    todo, tree = [os.getpid()], set()
+    while todo:
+        for child in parents.get(todo.pop(), []):
+            if child not in tree:
+                tree.add(child)
+                todo.append(child)
+    out = set()
+    for pid in tree:
+        try:
+            env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if any(e.startswith(b"HASKAP_CHECK=") for e in env):
+            out.add(pid)
+    return out
+
+
 # An interrupt stops a running request at once with its process tree.
 @needs_landlock
 def test_an_interrupt_stops_a_running_query(tmp_path):
-    from tests.support.cad_world import check_processes
-
     _ws, _scratch, place = _place(tmp_path)
     ex = dt.DataQueryExecutor(place)
     endless = ("WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n) "

@@ -64,7 +64,7 @@ ID_RE = re.compile(r"^ca-[0-9a-f]{10}$")
 # Haskap's own agents in this record format (built-in agents, shipped in harness/catalog/agents
 # as <id>.json): listed with the built-in agents, never stored, edited or deleted; a person
 # duplicates one into My agents. Their ids are not "ca-" ids.
-BUILTIN_IDS = ("cad-builder", "cad-reviewer", "attacker")
+BUILTIN_IDS = ("attacker",)
 # Built-in agents Haskap no longer has, by id, with the name a person knew each by. Nothing maps
 # one to another agent: a saved workflow or setup that names one is refused with
 # removed_sentence. A current built-in (BUILTIN_IDS) is never treated as removed, even if its
@@ -513,15 +513,14 @@ def missing(agent: CustomAgent, host: set[str] | None) -> list[dict]:
     if host is None:
         return []
     words = {"chrome": "Chrome", "playwright": "Playwright", "bubblewrap": "bubblewrap",
-             "cad": "the CAD tools", "documents": "the document readers"}
+             "documents": "the document readers"}
     out = []
     for c in agent.capabilities:
         cap = CAPABILITIES_SELECTABLE.get(c)
         need = [n for n in (cap.host_needs if cap is not None else ()) if n not in host]
         lacking = [words.get(n, n) for n in need]
         if lacking:
-            # Each is part of the installation (the CAD tools too, harness.cad.runtime):
-            # ./setup.sh installs or repairs it.
+            # Each is part of the installation: ./setup.sh installs or repairs it.
             out.append({"capability": c, "message": f"{cap.label} needs "
                         f"{' and '.join(lacking)} on this computer. Run ./setup.sh."})
     return out
@@ -1168,7 +1167,7 @@ _BUILTIN: dict[str, CustomAgent] | None = None
 
 # Returns: Haskap's own agents in this record format ({id: CustomAgent}, BUILTIN_IDS order),
 #   read once from BUILTIN_DIR; a file that cannot be read or does not hold its own id is left
-#   out (tests/planning/test_cad_agents.py reads every one).
+#   out (tests/planning/test_builtin_step_agents.py reads every one).
 def builtin_agents() -> dict[str, CustomAgent]:
     global _BUILTIN
     if _BUILTIN is None:

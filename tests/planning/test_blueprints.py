@@ -57,8 +57,7 @@ def world(monkeypatch):
                  visual_inspector=[sel(ANTHROPIC_API, CLAUDE2)],
                  # The loop workflows' Evaluator, of a family no producer
                  # here has (builders OpenAI, research Kimi and Anthropic).
-                 evaluator=[sel(tw.GLM_CODING, tw.GLM_PLAN)],
-                 author=[sel(OPENAI_API, GPT)], illustrator=[sel(OPENAI_API, GPT2)])
+                 evaluator=[sel(tw.GLM_CODING, tw.GLM_PLAN)])
     return {"rts": rts, "cfg": tw.config()}
 
 
@@ -99,7 +98,7 @@ def test_every_blueprint_defines_its_own_work_and_no_two_are_the_same():
     # own, distinct state machines) and Fix a bug, also a loop; and the parts of a
     # workflow (its options' and Haskap's independent reviews, blueprints.PARTS).
     assert list(bps) == ["prepare", "prepare-delegated", "diagnose-repair", "evidence-research",
-                         "computational-research", "illustrate", "author-paper", "test-design", "implement",
+                         "computational-research", "test-design", "implement",
                          "implement-delegated", "measured-optimization", "implement-collaborate",
                          "long-horizon", "implement-compete",
                          "quality-refinement", "browser-validation", "browser-screenshots",

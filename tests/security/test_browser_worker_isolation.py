@@ -214,12 +214,6 @@ def test_the_checkout_dotenv_and_data_folder_are_hidden_under_another_layout(mon
     checkout, base = _inside_checkout("checkout"), _outside_home_and_tmp("xdg")
     for name in ("setup.sh", "pyproject.toml"):
         (checkout / name).write_text("")
-    registry = checkout / "config/writing/templates/registry.yaml"
-    registry.parent.mkdir(parents=True)
-    registry.write_text("[]\n")
-    lockfile = checkout / "config/writing/mermaid/package-lock.json"
-    lockfile.parent.mkdir(parents=True)
-    lockfile.write_text("{}\n")
     key, local = _marker("env"), _marker("envlocal")
     (checkout / ".env").write_text(f"ANTHROPIC_API_KEY={key}\n")
     (checkout / ".env.local").write_text(f"ZAI_API_KEY={local}\n")

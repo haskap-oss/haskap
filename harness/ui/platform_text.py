@@ -147,13 +147,13 @@ WORDING: list[tuple[str, str]] = [
     (r"`?\./setup\.sh install claude-code`?", _CLAUDE),
     (r"`?\./setup\.sh install codex`?", _CODEX),
     (r"`?\./setup\.sh install kimi-code`?", _KIMI),
-    ((r"(?:in the Haskap checkout, )?run `?\./setup\.sh install (?:cad|documents|writing|node)`? "
+    ((r"(?:in the Haskap checkout, )?run `?\./setup\.sh install (?:documents|node)`? "
      r"to repair (?:it|them)"), f"install them again in {TOOLS_PAGE}"),
-    (r"In the Haskap checkout: `?\./setup\.sh install (?:cad|documents|writing|node)`?",
+    (r"In the Haskap checkout: `?\./setup\.sh install (?:documents|node)`?",
      f"Install it in {TOOLS_PAGE}"),
-    (r"`?\./setup\.sh install (?:cad|documents|writing|node)`? installs (?:it|them) again\.?",
+    (r"`?\./setup\.sh install (?:documents|node)`? installs (?:it|them) again\.?",
      f"Install it again in {TOOLS_PAGE}."),
-    (r"`?\./setup\.sh install (?:cad|documents|writing|node)`?", f"Install in {TOOLS_PAGE}"),
+    (r"`?\./setup\.sh install (?:documents|node)`?", f"Install in {TOOLS_PAGE}"),
     ((r"in the Haskap checkout, run `?\./setup\.sh`?(?: again)? to repair (?:it|them|the "
      r"installation)"), f"install it again in {TOOLS_PAGE}"),
     (r"which `?\./setup\.sh`? installs\b", f"which the Mac app installs in {TOOLS_PAGE}"),

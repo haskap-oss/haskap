@@ -1,5 +1,5 @@
 # harness/runtime/toolchain_install.py
-# Purpose: Downloads, verifies against pinned digests, and installs the pinned toolchains (not uv), Google Chrome, the CAD tools, the document readers and Haskap's own git.
+# Purpose: Downloads, verifies against pinned digests, and installs the pinned toolchains (not uv), Google Chrome, the document readers and Haskap's own git.
 # Used by: harness.install (the `harness setup` command, which ./setup.sh hands over to).
 # Installs the toolchains config/toolchains.yaml pins (Node, Codex, Claude Code, pnpm, the
 # Kimi Code CLI) under toolchains.install_root(), and Google Chrome system-wide; uv is
@@ -23,9 +23,7 @@
 # or darwin-x64 pins with the same checks; a toolchain with no pin for this Mac is refused
 # before any download, with the reason. Google Chrome installs on a Mac from Google's universal
 # disk image, taken only when the image and the copied app carry Google's Developer ID
-# signature (team EQHXZ8M8AV) and pass notarization (install_chrome); the writing tools install
-# Tectonic (release digest) and Mermaid (npm lockfile) there, and on Apple Silicon Graphviz,
-# built from its pinned source with Kitware's sha256- and signature-checked CMake.
+# signature (team EQHXZ8M8AV) and pass notarization (install_chrome).
 # Google Chrome (Debian or Ubuntu, x86_64 or aarch64): Google's signing key must have the pinned
 # fingerprint, gpgv must report a valid signature by that primary key on the repository's
 # InRelease, the package list must match the signed index's sha256, and the .deb must match
@@ -1029,32 +1027,11 @@ def install_chrome() -> str:
     return f"Google Chrome {version} installed (checked against Google's pinned signing key)"
 
 
-# Builds and installs the CAD tools (harness.cad.install.install_cad).
-# Returns: A line for the person.
-# Errors: InstallError and the rest through harness.cad.install.install_cad.
-def install_cad() -> str:
-    from harness.cad.install import install_cad as build
-
-    return build()
-
-
 # Installs the document readers (harness.documents.install.install_documents).
 # Returns: A line for the person.
 # Errors: InstallError and the rest through harness.documents.install.install_documents.
 def install_documents() -> str:
     from harness.documents.install import install_documents as put
-
-    return put()
-
-
-# Installs the offline writing and diagram tools (harness.writing.install). On a Mac: Tectonic
-# (the release's Mac build, sha256 checked), Mermaid CLI (npm lockfile) and, on Apple Silicon,
-# Graphviz built from source (harness.writing.install._graphviz); an Intel Mac reports Graphviz
-# as unavailable.
-# Returns: A line for the person.
-# Errors: InstallError and the rest through harness.writing.install.install_writing.
-def install_writing() -> str:
-    from harness.writing.install import install_writing as put
 
     return put()
 
@@ -1177,7 +1154,7 @@ def install_ansible() -> str:
 
 INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
               "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
-              "cad": install_cad, "documents": install_documents, "writing": install_writing,
+              "documents": install_documents,
               "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg,
               "incus": install_incus, "ansible": install_ansible,
               "tool-search": install_tool_search, "copilot": install_copilot}

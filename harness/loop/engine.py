@@ -37,7 +37,6 @@ import math
 import os
 import re
 import shlex
-import shutil
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -360,10 +359,7 @@ GUARDS: dict[str, Callable[[Mapping], bool]] = {
     "step_done": lambda d: _f(d).get("step_done") is True,
     "step_failed": lambda d: bool(_f(d).get("step_failed")),
     "step_output_missing": lambda d: bool(_f(d).get("step_output_missing")),
-    "cad_check_passed": lambda d: bool((_f(d).get("cad_check") or {}).get("passed"))
-    and (_f(d).get("cad_check") or {}).get("commit")
-    == ((d.get("artifacts") or {}).get("current") or {}).get("commit"),
-    # The last unit's builder disputed the CAD check of the current candidate (steps.after).
+    # The last unit's builder disputed, with a reason, what sent its work back (steps.after).
     "cad_disputed": lambda d: bool(_f(d).get("cad_disputed"))
     and (_f(d).get("cad_dispute") or {}).get("commit")
     == ((d.get("artifacts") or {}).get("current") or {}).get("commit"),
@@ -389,9 +385,8 @@ _STEP_GUARD_SAID = {
     (False, "review_accepted"): "the review accepted the work",
     (False, "review_revise"): "the review asked for changes",
     (False, "review_cannot_verify"): "the review could not verify the work",
-    (False, "step_failed"): "a step failed", (False, "cad_check_passed"): "the CAD check passed",
+    (False, "step_failed"): "a step failed",
     (False, "step_output_missing"): "a step did not make an output it must make",
-    (True, "cad_check_passed"): "the CAD check did not pass",
     (False, "cad_disputed"): "the builder disputes, with a reason, what sent its work back",
 }
 
@@ -1849,7 +1844,7 @@ class Engine:
     async def _call(self, name: str, st: loopspec.State, *, agent: str, schema: str,
                     assignment: str, index: int = 0, kind: str = "brief",
                     images: Sequence[str] = (), commit: str = "",
-                    candidate_id: str = "", cad_review: dict | None = None) -> CallResult:
+                    candidate_id: str = "") -> CallResult:
         ref = self.phase.roles.get(agent) or AgentRef(agent, agent, "builder")
         oid = self._op(name, "call", {"agent": agent, "schema": schema, "index": index,
                                       "a": _sha(assignment)})
@@ -1897,7 +1892,7 @@ class Engine:
                     index=index, slot=label if ref.slots else "",
                     families=self._producer_families() if ref.role == "evaluator" else (),
                     images=tuple(images), commit=commit, candidate_id=candidate_id,
-                    blind=blind, needs=tuple(st.needs), cad_review=cad_review))
+                    blind=blind, needs=tuple(st.needs)))
         self._supplied(label, ref.role, res.conversation_id, given, commit=commit)
         if res.limit:
             raise _LimitStop(res.error)
@@ -1982,8 +1977,7 @@ class Engine:
     # its claims proposed and its schema's handler (_took_<schema>) applied. In a loop that
     # builds, an evaluation with no current commit is not made: a tool_defect blocker is
     # opened instead, never the base evaluated in its place.
-    async def _a_call(self, name: str, st: loopspec.State, images: Sequence[str] = (),
-                      cad_review: dict | None = None) -> None:
+    async def _a_call(self, name: str, st: loopspec.State, images: Sequence[str] = ()) -> None:
         ref = self.phase.roles.get(st.agent)
         if ref is not None and ref.role == "builder" and not st.read_only:
             # A builder's call that writes code (Computational research's design):
@@ -2015,8 +2009,7 @@ class Engine:
                                          "was evaluated")
             return
         res = await self._call(name, st, agent=st.agent, schema=schema, assignment=assignment,
-                               images=images, commit=commit, candidate_id=cid,
-                               cad_review=cad_review)
+                               images=images, commit=commit, candidate_id=cid)
         self._attempt(agent=st.agent, model=res.model, route=res.route, state=name, commit=commit,
                       strategy=schema, outcome="answered" if res.output else "failed",
                       why="" if res.output else (res.error or "no usable answer"),
@@ -2389,8 +2382,8 @@ class Engine:
     # bound is reserved and it builds under the next build number (given back on a usage
     # limit). In a candidate loop, a commit with the same tree as its base counts as an
     # abstention (_no_change); an abstaining builder is sent back once (not an agent step's
-    # builder that disputes, with a reason, what sent back a version Haskap's CAD check judged:
-    # steps.disputes_check), and in a report loop a
+    # builder that disputes, with a reason, what sent its work back: steps.disputes_check),
+    # and in a report loop a
     # second abstention opens a tool_defect blocker. Each commit becomes a candidate (_took_build), with its
     # structured answer asked when the state has a schema.
     # Errors: _BoundStop, LoopDefect and usage-limit stops through the build calls.
@@ -2523,8 +2516,7 @@ class Engine:
             # is not: its first dispute goes to the decider (steps.after).
             back = [i for i, o in enumerate(outs) if o is not None and not o.commit
                     and o.abstain_reason and not o.harness_fault
-                    and not (st.step and (steps.disputes_check(self, o.abstain_reason, name)
-                                          or steps.stands_by(self, name, o.abstain_reason)))]
+                    and not (st.step and steps.disputes_check(self, o.abstain_reason, name))]
             for i in back:
                 o = outs[i]
                 self._attempt(agent=st.agent, model=o.model, route=o.route, state=name,
@@ -2557,8 +2549,8 @@ class Engine:
                 if out.harness_fault:
                     self._blocker("tool_defect", f"Haskap defect: {out.harness_fault}")
                 elif st.step and out.abstain_reason:
-                    # An agent step's reason for committing nothing (a dispute of Haskap's
-                    # CAD check, steps.after).
+                    # An agent step's reason for committing nothing (a dispute of what sent
+                    # its work back, steps.after).
                     self.facts.setdefault("abstained", {})[st.step] = out.abstain_reason[:1200]
                 self._attempt(agent=st.agent, model=out.model, route=out.route, state=name,
                               inputs_fingerprint=out.__dict__.get("_fp", ""),
@@ -3141,12 +3133,6 @@ class Engine:
                 ledger.unknown(self.doc["ledger"], rid, note="no candidate to judge")
             self.facts["verified"] = False
             return
-        # The CAD exports Haskap's CAD check of exactly this candidate made, from its record
-        # (cad.check.generated_for): only these are folded for its checks and left out of the
-        # gate's size limits; every other file is shown and counted.
-        from harness.cad import check as cad_check
-
-        out.generated = cad_check.generated_for(self.run_dir, self.repo, out.commit)
         # A repeat skip stops new attempts only: the existing artifact (the best,
         # or the latest) is always judged.
         oid = self._op(name, "judge", {"c": cid, "final": final})
@@ -3575,9 +3561,7 @@ class Engine:
     #   target and its re-verified median meets it. With a protected rubric (R- items): True
     #   when an earlier version missed a threshold and every R- item is verified, or when
     #   every one is verified and cid was confirmed by a separate evaluation; else False.
-    #   With Haskap's CAD check of exactly this candidate (facts.cad_check of the current
-    #   commit): whether it passed, or failed only on criteria the builder disputes that the
-    #   CAD Reviewer judged met or the person decides (steps.dispute_settled). None otherwise.
+    #   None otherwise.
     def _measured_efficacy(self, cid: str) -> tuple[bool, str] | None:
         if repair.applies(self):
             # Haskap's own fail-to-pass run of the regression check.
@@ -3617,22 +3601,6 @@ class Engine:
             return False, ("not shown by the protected rubric: "
                            + ("a threshold is unmet" if not met else "not confirmed by a separate "
                               "evaluation"))
-        cad = self.facts.get("cad_check") or {}
-        cur = self.doc["artifacts"].get("current") or {}
-        if cad.get("commit") and cad.get("commit") == cur.get("commit") \
-                and cur.get("candidate_id") == cid:
-            # A CAD model shows its change the way it was asked to: Haskap ran this
-            # candidate's source afresh, re-opened its export and measured it against the
-            # task's CAD criteria (harness.cad.check). That stands for revert-and-rerun.
-            ok = bool(cad.get("passed"))
-            if not ok:
-                settled = steps.dispute_settled(self, str(cur.get("commit") or ""))
-                if settled:
-                    return True, settled
-            return ok, ("Haskap's CAD check: this candidate's source, run afresh, builds its "
-                        "parts, its export re-opens and the task's CAD criteria hold on the "
-                        "measured geometry" if ok else
-                        "not shown by Haskap's CAD check of this candidate")
         return None
 
     # Turns Haskap's own measurements into check rows for the criteria whose text names what
@@ -4844,187 +4812,6 @@ class Engine:
         if asyncio.iscoroutine(r):
             await r
         self._process_items()
-
-    # The cad check: Haskap's own CAD check of the current candidate (harness.cad.check:
-    # its source run afresh, exported, reopened, measured and rendered, bound to its commit
-    # and tree), in a worker thread. Keeps what failed for the builder's next brief; the CAD
-    # tools missing on this computer is a missing_capability blocker.
-    async def _c_cad(self, name, st) -> None:
-        from harness.cad import check as cad_check
-
-        rec = await asyncio.to_thread(cad_check.for_engine, self)
-        state_ = str(rec.get("state") or "")
-        if state_ == "unavailable":
-            from harness.cad import runtime as cad_runtime
-
-            self._blocker("missing_capability", cad_runtime.MISSING.rstrip(".")
-                          + (f" ({rec['detail']})" if rec.get("detail") else ""))
-        failed = [f"{c.get('label') or c.get('id')}: {c.get('detail') or 'failed'}"
-                  for c in rec.get("checks") or () if c.get("ok") is False]
-        failed += [f"{k}: {v.get('detail') or 'failed'}"
-                   for k, v in (rec.get("criteria") or {}).items()
-                   if isinstance(v, dict) and v.get("result") == "failed"]
-        if state_ == "error" and rec.get("error"):
-            failed.append(str(rec["error"]))
-        self.facts.setdefault("cad_check", {})["failed"] = failed[:12]
-        self._progress(f"CAD check {state_ or 'done'} on "
-                       f"{str((rec.get('candidate') or {}).get('commit') or '')[:12]}")
-
-    # Returns the writing state whose declared source a render check verifies.
-    def _render_base(self, name: str, st) -> tuple[str, str]:
-        source_kind = {"latex": "latex-source", "diagram": "diagram-source",
-                       "figure": "figure-source"}[st.check]
-        base = next((state_name for state_name, state_ in self.spec.states.items()
-                     if any(o.get("kind") == source_kind
-                            for o in steps.info(self, state_).get("outputs") or ())),
-                    name.removesuffix("-" + st.check))
-        return base, source_kind
-
-    # Renders Author or Illustrator sources and records each output as a follower of its source.
-    # A figure reads only Haskap's staged recorded outputs; a paper's numbers come from the same
-    # records, and its handed figures are materialized from digest-checked snapshots.
-    def _render_artifacts(self, name: str, st) -> None:
-        from harness.record import artifacts as artifact_records
-        from harness.workflow import artifacts as kinds_mod
-
-        check_id = st.check
-        base, source_kind = self._render_base(name, st)
-        info = steps.info(self, self.spec.states[base])
-        cur = self.doc["artifacts"].get("current") or {}
-        commit = str(cur.get("commit") or "")
-        tree = self._tree_at(commit)
-        source_row = next((a for a in reversed(artifact_records.listing(self.run_dir))
-                           if a.get("kind") == source_kind and
-                           (not commit or (a.get("latest") or {}).get("commit") == commit)), None)
-        if source_row is None:
-            raise ValueError(f"no recorded {source_kind} is bound to this step")
-        source_version = int(source_row.get("latest_version") or 1)
-        out_dir = self.run_dir / "loop" / "render" / f"{self._visit(name)}-{base}"
-        recorded_dir, values = self._recorded(out_dir / handoff.RECORDED_DIR)
-        if check_id == "latex":
-            from harness.writing import latex
-
-            if (getattr(self, "handed", {}) or {}).get("rendered"):
-                try:
-                    handoff.materialize(self.handed, tree, dirs=self._dirs())
-                except ValueError as exc:
-                    raise latex.RenderError(str(exc)) from exc
-            entry = str(info.get("entry") or next((o.get("path") for o in info.get("outputs") or ()
-                                                   if o.get("kind") == source_kind and o.get("path")),
-                                                  "main.tex"))
-            result = latex.compile_document(tree, entry=entry, template=str(info.get("template") or ""),
-                                            recorded=values, out_dir=out_dir)
-            outputs = [(result["pdf"], "paper")]
-        elif check_id == "diagram":
-            from harness.writing import diagrams
-
-            path = next((o.get("path") for o in info.get("outputs") or ()
-                         if o.get("kind") == source_kind and o.get("path")), "")
-            result = diagrams.render(tree / path, out_dir=out_dir)
-            outputs = [(result["svg"], "diagram"), (result["pdf"], "diagram")]
-        else:
-            from harness.writing import figures
-
-            path = next((o.get("path") for o in info.get("outputs") or ()
-                         if o.get("kind") == source_kind and o.get("path")), "")
-            figure_spec = json.loads((tree / path).read_text(encoding="utf-8"))
-            data_ref = str(figure_spec.get("data") or figure_spec.get("source") or "")
-            data_path = recorded_dir / data_ref
-            try:
-                data_path.resolve().relative_to(recorded_dir.resolve())
-            except ValueError:
-                raise figures.RenderError(
-                    f"{path} must name its data in the recorded runs ({handoff.RECORDED_DIR}/), "
-                    "never a file of its own") from None
-            if not data_ref or not data_path.is_file():
-                raise figures.RenderError(f"{path} names no recorded run output ({data_ref or 'no data'})")
-            result = figures.render(figure_spec, data_dir=recorded_dir, out_dir=out_dir)
-            outputs = [(result["svg"], "figure"), (result["pdf"], "figure")]
-        for path, kind in outputs:
-            artifact_records.record(
-                self.run_dir, name=path.name, kind=kind, step=base, store=str(path.relative_to(self.run_dir)),
-                agent="Haskap", commit=commit, tree=self._tree_sha(commit),
-                source_artifact=source_row["id"], source_version=source_version,
-                elements=result["elements"], final=True)
-        self.facts.setdefault("render_provenance", {})[base] = result["provenance"]
-        failed = self.facts.get("render_failed")
-        sid = getattr(self.spec.states[base], "step", "") or base
-        if isinstance(failed, dict):
-            failed.pop(sid, None)
-        self.facts["verified"] = True
-        self._progress(f"{kinds_mod.words(source_kind)} rendered offline")
-
-    # Stages this phase's own and handed measurements as measurements.json and each run's kept
-    # outputs under recorded/<measurement id>/. JSON rows get their run identities from Haskap's
-    # record, not from the writer. Returns the staging directory and every value it holds.
-    def _recorded(self, where: Path) -> tuple[Path, list]:
-        own = handoff.measurements_of(self.doc, self.run_dir)
-        handed = getattr(self, "handed", {}) or {}
-        runs = {m["measurement_id"]: m for m in [*(handed.get("measurements") or ()), *own]}
-        if where.exists():
-            shutil.rmtree(where)
-        where.mkdir(parents=True)
-        rows, values = [], []
-        dirs = self._dirs() if hasattr(self, "_dirs") else [self.run_dir]
-        for mid, m in runs.items():
-            run_id = str(m.get("run_id") or mid)
-            rows.append({"measurement_id": mid, "run_id": run_id, "purpose": m.get("purpose"),
-                         "seed": m.get("seed"), "exit_code": m.get("exit_code"),
-                         **(m.get("metrics") or {})})
-            for f in m.get("outputs") or ():
-                rel = Path(str(f.get("path") or ""))
-                if not str(rel) or rel.is_absolute() or ".." in rel.parts \
-                        or Path(mid).name != mid or mid in ("", ".", ".."):
-                    continue
-                src = None
-                for directory in dirs:
-                    candidate = Path(directory) / rel
-                    if candidate.is_file() and not candidate.is_symlink():
-                        src = candidate
-                        break
-                if src is None:
-                    continue
-                dest = where / mid / rel.name
-                dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(src, dest)
-                if dest.suffix != ".json":
-                    continue
-                try:
-                    data = json.loads(dest.read_text(encoding="utf-8"))
-                except (OSError, ValueError):
-                    continue
-                values.append(data)
-                listed = data if isinstance(data, list) else next(
-                    (data[k] for k in ("rows", "results", "measurements", "metrics")
-                     if isinstance(data, dict) and isinstance(data.get(k), list)), None)
-                for row in listed or ():
-                    if isinstance(row, dict):
-                        row.setdefault("measurement_id", mid)
-                        row.setdefault("run_id", run_id)
-                dest.write_text(json.dumps(data))
-        (where / handoff.MEASUREMENTS_FILE).write_text(json.dumps({"rows": rows}, indent=1))
-        return where, [rows, *values]
-
-    # A declared render failure leaves the version unverified and gives the writer its reason.
-    def _c_render(self, name, st) -> None:
-        try:
-            self._render_artifacts(name, st)
-        except (ValueError, OSError) as exc:
-            base, _source_kind = self._render_base(name, st)
-            base_st = self.spec.states.get(base)
-            sid = getattr(base_st, "step", "") or base
-            cur = self.doc["artifacts"].get("current") or {}
-            self.facts["verified"] = False
-            self.facts.setdefault("render_failed", {})[sid] = {
-                "check": st.check, "commit": str(cur.get("commit") or ""), "why": str(exc)[:1200]}
-            self._progress(f"{st.check} check failed: {str(exc)[:200]}")
-
-    # Author: offline LaTeX compile with figure and numeric provenance.
-    _c_latex = _c_render
-    # Illustrator: offline Graphviz or Mermaid rendering with source elements.
-    _c_diagram = _c_render
-    # Illustrator: recorded-data figures with per-point provenance.
-    _c_figure = _c_render
 
     # The proofs re-run (security testing, harness.workflow.composed._proof_rerun): Haskap
     # starts a fresh sealed copy of the application (harness.specialists.proofs, on the Step-1

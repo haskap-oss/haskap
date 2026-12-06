@@ -28,11 +28,6 @@ MAX_WORDS = 170
 LONG = 120
 
 
-# Haskap's CAD check in a plan's checks line (harness.cad.check, the loop engine's "cad" check),
-#   said "the CAD check of each candidate (its source run again, exported, measured)".
-CAD_CHECK = "cad-check"
-
-
 # Returns: The Proposed plan's words for agent steps (harness.workflow.composed steps), one line
 #   each with its rules: "<agent>: <assignment>"; a review "<agent> reviews step N (<agent>):
 #   <assignment> Sends it back at most n times."; a step run alongside another "At the same
@@ -174,12 +169,8 @@ def _steps(params: dict, ids: list[str], defined: list[str]) -> dict:
         out = []
         for bid in compiled.components:
             if bid == composed.COMPONENT and agent_steps:
-                # Agent steps: each step by its agent, and Haskap's own steps in the machine
-                # (the CAD check after a step that makes a CAD model) in the checks line.
+                # Agent steps: each step by its agent.
                 out += _agent_step_words(agent_steps)
-                if any(st.get("action") == "check" and st.get("check") == "cad"
-                       for st in composed.machine(agent_steps)["states"].values()):
-                    gates.append(CAD_CHECK)
                 continue
             b = bp.blueprints().get(bid)
             if b is None:
@@ -209,65 +200,12 @@ def _steps(params: dict, ids: list[str], defined: list[str]) -> dict:
             seen.add(s["text"])
             kept.append(s)
     gates += [g for g in defined if g in bp.GATES and g not in gates]
-    if CAD_CHECK in gates:
-        # Right after the task check: it runs on every candidate, before any review.
-        rest = [g for g in gates if g != CAD_CHECK]
-        gates = [*rest[:1], CAD_CHECK, *rest[1:]]
     labels = []
     for g in dict.fromkeys(gates):
-        if g == CAD_CHECK:
-            labels.append(tr("the CAD check of each candidate (its source run again, exported, "
-                             "measured)"))
-            continue
         label = bp.GATES[g]["label"][:1].lower() + bp.GATES[g]["label"][1:]
         labels.append(tr("{check} when needed", check=label) if g in sometimes else label)
     checks = tr("Haskap adds: {checks}.", checks=", ".join(labels)) if labels else ""
     return {"steps": kept, "checks": checks}
-
-
-# Returns: What shows each acceptance criterion of a CAD plan (a definition whose agent steps
-#   write CAD source), in one sentence for the plan card: the criteria Haskap's CAD check
-#   measures (their words take a form harness.cad.criteria reads), those the CAD Reviewer
-#   judges in 3D (records:cad_review, and those stated for the CAD check in words it cannot
-#   read, said so: harness.cad.check.unread; the person's on Approve in a plan without a CAD
-#   review) and the rest; "" for any other plan or no ticket.
-def cad_evidence(definition: dict | None, ticket) -> str:
-    from harness.cad import check as cad_check
-    from harness.cad import criteria as cad_criteria
-    from harness.decide.completeness import criteria_of
-    from harness.workflow import artifacts, composed
-
-    params = (definition or {}).get("parameters") if isinstance(definition, dict) else None
-    steps = composed.steps_of(params if isinstance(params, dict) else {})
-    if ticket is None or not any("cad" in artifacts.checks_for([s]) for s in steps):
-        return ""
-    unread = cad_check.unread(ticket)
-    # Without a CAD review in the plan, the person judges those on Approve (criteria_plan.for_plan).
-    looked = any(s.get("mode") == "review" and s.get("cad_view") for s in steps)
-    judged = {str(c.id).upper() for c in getattr(ticket, "criteria_checks", ()) or ()
-              if c.verify_by == "records:cad_review"} | (set(unread) if looked else set())
-    measured, reviewer, rest = [], [], []
-    for c in criteria_of(ticket)[0]:
-        if c.id in judged or c.id not in unread:
-            (reviewer if c.id in judged else measured if cad_criteria.parse(c.text)
-             else rest).append(c.id)
-    ids = ", ".join(unread)
-    unread_words = tr_n(
-        len(unread), "{ids} was to be shown by Haskap's CAD check, but its words take no form "
-        "the check reads, so the CAD Reviewer judges it instead.", "{ids} were to be shown by "
-        "Haskap's CAD check, but their words take no form the check reads, so the CAD Reviewer "
-        "judges them instead.", ids=ids) if looked else tr_n(
-        len(unread), "{ids} was to be shown by Haskap's CAD check, but its words take no form "
-        "the check reads, so you judge it on Approve instead.", "{ids} were to be shown by "
-        "Haskap's CAD check, but their words take no form the check reads, so you judge them on "
-        "Approve instead.", ids=ids)
-    parts = [tr("Haskap's CAD check measures {ids}.", ids=", ".join(measured)) if measured else
-             tr("Haskap's CAD check measures none of the criteria as worded."),
-             *([tr("The CAD Reviewer judges {ids} in 3D (reviewer-judged).",
-                   ids=", ".join(reviewer))] if reviewer else []),
-             *([unread_words] if unread else []),
-             *([tr("Tests or reviews show {ids}.", ids=", ".join(rest))] if rest else [])]
-    return " ".join(parts)
 
 
 # Returns: The paid API routes a definition can use, as sorted (route, model) pairs: each

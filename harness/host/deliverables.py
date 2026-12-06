@@ -22,10 +22,8 @@ from pathlib import Path
 # How Haskap shows each output kind on the run page; a kind not named is only downloaded.
 VIEW = {
     **dict.fromkeys(("report", "document", "plan", "analysis", "assessment", "milestones",
-                     "revision", "preregistration", "pdf", "paper", "cad-drawing", "deck",
-                     "task"), "document"),
-    **dict.fromkeys(("image", "figure", "diagram", "browser-screenshots", "cad-views"),
-                    "image"),
+                     "revision", "preregistration", "pdf", "paper", "deck", "task"), "document"),
+    **dict.fromkeys(("image", "figure", "diagram", "browser-screenshots"), "image"),
     "video": "video", "audio": "audio", "game-build": "build",
     **dict.fromkeys(("scan-findings", "findings", "review-findings", "security-findings",
                      "verdict", "visual-findings"), "findings"),

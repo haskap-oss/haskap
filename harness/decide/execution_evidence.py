@@ -108,8 +108,7 @@ def _belongs(builder: str, lead: str) -> bool:
 #   protected inputs. Without kinds, delegation is linked by the criterion's wording and no
 #   other row is built.
 # Returns: Rows {name, criteria, aspect, passed, detail, facts}: delegation first, then
-#   reviews (per `each` setting), protected inputs, scope, dependencies, replication and the
-#   CAD Reviewer's statements.
+#   reviews (per `each` setting), protected inputs, scope, dependencies and replication.
 def evaluate(criteria: Sequence, *, run_dir: Path, ticket_id: str, build,
              round_no: int, audit: Sequence[Mapping] | None = None,
              kinds: Mapping[str, Mapping] | None = None,
@@ -142,43 +141,7 @@ def evaluate(criteria: Sequence, *, run_dir: Path, ticket_id: str, build,
         if "replication" in (k.get("aspects") or ()):
             rows.append({**replication_row(audit, ticket_id=ticket_id, build=build),
                          "criteria": [c.id]})
-        if "cad_review" in (k.get("aspects") or ()):
-            rows.append({**cad_review_row(run_dir, build, c.id), "criteria": [c.id]})
     return rows
-
-
-CAD_REVIEW_NAME = "The CAD Reviewer's 3D review"
-
-
-# Reports whether the CAD Reviewer's 3D review of this candidate states criterion cid met (its
-# criteria_met, kept with the review in the loop's state, harness.loop.steps.took_review).
-# The candidate is its commit (build.commit_sha): a loop's build result keeps the build's own
-# candidate id, not the loop's, so the id finds the loop's row only when no commit is given.
-# Returns: A row: passed True when a review of the candidate's commit names it met, else None
-#   (no CAD review of it recorded, or one that did not state it: not shown either way).
-def cad_review_row(run_dir: Path, build, cid: str) -> dict:
-    from harness.loop import state as loop_state
-
-    try:
-        doc = loop_state.latest(Path(run_dir)) or {}
-    except Exception:  # noqa: BLE001 - unreadable state: nothing recorded
-        doc = {}
-    cand = str(getattr(build, "candidate_id", "") or "")
-    commit = str(getattr(build, "commit_sha", "") or "") or next(
-        (str(c.get("commit") or "") for c in doc.get("candidates") or ()
-         if c.get("candidate_id") == cand), "")
-    recs = [r for r in ((doc.get("artifacts") or {}).get("steps") or {}).values()
-            if isinstance(r, dict) and "criteria_met" in r and r.get("verdict")
-            and commit and r.get("commit") == commit]
-    if not recs:
-        return {"name": CAD_REVIEW_NAME, "aspect": "cad_review", "passed": None,
-                "detail": "no CAD review of this candidate is recorded", "facts": []}
-    met = [r for r in recs if cid in (r.get("criteria_met") or ())]
-    who = str((met or recs)[-1].get("label") or "the CAD Reviewer")
-    return {"name": CAD_REVIEW_NAME, "aspect": "cad_review", "passed": True if met else None,
-            "detail": (f"{who} stated it met in its 3D review of {commit[:12]} (reviewer-judged)"
-                       if met else f"{who} reviewed {commit[:12]} in 3D and did not state it met"),
-            "facts": [f"{r.get('label')}: {r.get('verdict')}" for r in recs]}
 
 
 # Returns: [the delegation row] for the linked criteria when the plan requires delegation

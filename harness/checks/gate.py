@@ -342,72 +342,6 @@ def reviewer_findings(outcome: ConsensusOutcome) -> list[GateFinding]:
             analysis]
 
 
-# Returns: A "diff --git a/<p> b/<p>" line's b-side path; "" for any other line.
-def _diff_path(line: str) -> str:
-    return line.rsplit(" b/", 1)[-1] if line.startswith("diff --git ") and " b/" in line else ""
-
-
-# The one rule for the CAD exports a patch may show as generated: only those Haskap's CAD check
-# of this candidate made (generated, Diff.generated: harness.cad.check.verified_exports, the
-# check's record bound to the candidate's commit and tree, each file's blob the one the check
-# found the same as its own export). Any other file, a manifest or a STEP file beside one
-# included, is shown in full and counted.
-# Returns: {path: (lines added and removed, the model source)} of each such export with
-#   changed lines in the patch; {} when none.
-def _cad_bound(patch: str, generated: Mapping[str, str]) -> dict[str, tuple[int, str]]:
-    if not generated:
-        return {}
-    per: dict[str, int] = {}
-    cur = ""
-    for line in str(patch or "").splitlines():
-        if line.startswith("diff --git "):
-            cur = _diff_path(line)
-            per[cur] = 0
-        elif cur and not line.startswith(("+++", "---")) and line[:1] in ("+", "-"):
-            per[cur] += 1
-    return {p: (n, str(generated[p])) for p, n in per.items() if n and p in generated}
-
-
-# Returns: {path: lines added and removed} of the CAD exports Haskap's CAD check of this
-#   candidate made, in a patch (_cad_bound). {} when none.
-def cad_exports(patch: str, generated: Mapping[str, str]) -> dict[str, int]:
-    return {p: n for p, (n, _source) in _cad_bound(patch, generated).items()}
-
-
-# Returns: {path: the one line a reader is shown in place of its text} for each export
-#   _cad_bound gives: "<path>: the same file Haskap's CAD check of this candidate exported from
-#   <source> (apart from the time stamp in its header); N lines, not shown".
-def cad_export_notes(patch: str, generated: Mapping[str, str]) -> dict[str, str]:
-    return {p: f"{p}: the same file Haskap's CAD check of this candidate exported from "
-               f"{source or 'the model source'} (apart from the time stamp in its header); "
-               f"{n} line{'' if n == 1 else 's'}, not shown"
-            for p, (n, source) in _cad_bound(patch, generated).items()}
-
-
-# Returns: (patch with each export cad_export_notes names folded: its hunks replaced by its note
-#   line under the file's own header lines; the notes). The patch unchanged with {} when it
-#   holds none.
-def fold_cad_exports(patch: str, generated: Mapping[str, str]) -> tuple[str, dict[str, str]]:
-    notes = cad_export_notes(patch, generated)
-    if not notes:
-        return patch, {}
-    out: list[str] = []
-    note = ""
-    for line in str(patch).splitlines(keepends=True):
-        if line.startswith("diff --git "):
-            note = notes.get(_diff_path(line.rstrip("\n")), "")
-            out.append(line)
-        elif not note:
-            out.append(line)
-        elif line.startswith(("@@", "Binary files ", "GIT binary patch")):
-            if note != "shown":
-                out.append(note + "\n")
-                note = "shown"
-        elif note != "shown":
-            out.append(line)
-    return "".join(out), notes
-
-
 # Runs every gate rule; all are evaluated even after a failure so the escalation summary
 #   can report everything at once.
 # Inputs: diff is the full candidate diff (what would ship); outcome the joined verdicts;
@@ -508,29 +442,21 @@ def evaluate(
                 detail=(f"{len(extra)} changed file{'' if len(extra) == 1 else 's'} the task "
                         f"does not list: {shown}")))
 
-    # 3. Diff size: what a person reads. The CAD exports Haskap's CAD check of this candidate
-    # made (cad_exports: Diff.generated, from the check's record) are not counted, said.
-    exports = cad_exports(diff.patch, dict(diff.generated))
-    file_count = len(diff.files) - len(exports)
-    lines = diff.lines_changed - sum(exports.values())
-    not_counted = (f"; {sum(exports.values())} lines of CAD exports Haskap's CAD check made in "
-                   f"{len(exports)} file{'' if len(exports) == 1 else 's'} not counted"
-                   if exports else "")
+    # 3. Diff size: what a person reads.
+    file_count = len(diff.files)
+    lines = diff.lines_changed
     findings.append(
         GateFinding(
             check="max_diff_files",
             passed=file_count <= config.max_diff_files,
-            detail=f"{file_count} files changed (limit {config.max_diff_files}){not_counted}",
+            detail=f"{file_count} files changed (limit {config.max_diff_files})",
         )
     )
     findings.append(
         GateFinding(
             check="max_diff_lines",
             passed=lines <= config.max_diff_lines,
-            detail=(
-                f"{lines} lines changed "
-                f"(limit {config.max_diff_lines}){not_counted}"
-            ),
+            detail=f"{lines} lines changed (limit {config.max_diff_lines})",
         )
     )
 
@@ -541,9 +467,8 @@ def evaluate(
     # outcome. Every other check asks about the full diff, because that is
     # what would ship. Defaults to `diff`, so a caller that does not know
     # about the distinction gets the stricter comparison.
-    # A workflow with no code independent review (a CAD workflow: its candidate is a
-    # parametric model its own CAD Reviewer judges in 3D and Haskap's CAD check measures)
-    # has no verdicts to be fresh and no reviewer coverage or consensus to check.
+    # A workflow with no code independent review has no verdicts to be fresh and no reviewer
+    # coverage or consensus to check.
     if review_expected:
         judged = reviewed_diff or diff
         # `diff_sha256` is the verdict's identity sha (the reviewable diff before

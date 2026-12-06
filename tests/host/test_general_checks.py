@@ -366,10 +366,11 @@ def test_no_kind_declares_a_special_check_any_more():
 
     assert not hasattr(artifacts.Kind, "check") or "check" not in artifacts.Kind.__dataclass_fields__
     assert {k.reviewer for k in artifacts.kinds().values()} <= {"", "code"}
-    # The loop engine still finds its own until it goes.
-    steps = [{"mode": "write", "outputs": [{"kind": "cad-model"}, {"kind": "paper"}]}]
-    assert artifacts.checks_for(steps) == {"cad", "latex"}
-    assert artifacts.reviewers_for(steps) == {"cad_view"}
+    # The loop engine still finds its own until it goes: only the proofs re-run is left.
+    steps = [{"mode": "write", "outputs": [{"kind": "cad-model"}, {"kind": "paper"},
+                                           {"kind": "security-findings"}]}]
+    assert artifacts.checks_for(steps) == {"proofs"}
+    assert artifacts.reviewers_for(steps) == set()
 
 
 def test_a_rehosted_turn_is_given_the_requests_pictures():

@@ -69,17 +69,12 @@ class CriterionEvidenceOut(BaseModel):
     """How one acceptance criterion is shown met (harness.models.CriterionCheck)."""
 
     id: str = Field(description="The criterion's id: AC1 for the first, AC2 for the next ...")
-    verify_by: Literal["tests", "measure", "cad_check", "records:protected", "records:scope",
+    verify_by: Literal["tests", "measure", "records:protected", "records:scope",
                        "records:dependencies", "records:delegation", "records:review",
-                       "records:replication", "records:cad_review", "review_only"] = Field(
+                       "records:replication", "review_only"] = Field(
         description="What shows it met. tests: product behaviour, by the acceptance tests "
                     "and the builders' tests. measure: a number the evaluator measures (name "
-                    "it in metric; only with an evaluator or a rubric). cad_check: in a CAD "
-                    "design plan, a fact of the model Haskap's CAD check measures on its "
-                    "exported geometry (the number of parts, a part's holes, size, height, "
-                    "length, width, depth, thickness or diameter, the clearance between two parts, two "
-                    "parts that do not overlap, a part's volume, every part a valid solid); "
-                    "never measure for these. records:protected: named protected inputs stay unchanged "
+                    "it in metric; only with an evaluator or a rubric). records:protected: named protected inputs stay unchanged "
                     "(list them in paths; each must be in protected_files). records:scope: "
                     "the change touches only the files or folders in paths (\"only README.md "
                     "changes\"). "
@@ -88,11 +83,7 @@ class CriterionEvidenceOut(BaseModel):
                     "was delegated as the plan requires. records:review: independent review "
                     "(scope final for the finished change, each_milestone only when the plan "
                     "reviews every milestone). records:replication: results replicated by the "
-                    "plan's replication step. records:cad_review: in a Design a CAD part plan, a "
-                    "visual fact of the model (a shape, a feature's form) that only the CAD "
-                    "Reviewer's 3D review can show; it counts only when the reviewer states it "
-                    "met, and is shown as reviewer-judged, not measured. review_only: the last "
-                    "choice, for a matter of taste no test, record or reviewer can check (\"the "
+                    "plan's replication step. review_only: the last choice, for a matter of taste no test, record or reviewer can check (\"the "
                     "wording reads well\"); the person judges it on Approve and Haskap never "
                     "counts it met. A fact in a file (a typo fixed, a link removed, a heading "
                     "present) is tests: a test that reads the file shows it.")

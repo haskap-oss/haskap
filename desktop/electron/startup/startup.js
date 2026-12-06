@@ -103,12 +103,12 @@ function sizeWords(id){
   return{
     light:{line:T('Try Haskap. The model clients, {count} catalog entries hand-picked across the shelves that run on a model connection alone, what Haskap’s own agents need, and voice input.',{count:picked}),
       has:[T('Haskap and its sandbox'),T('The model clients: Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI'),T('The {count} catalog entries hand-picked across the shelves that run on a model connection alone',{count:picked}),...needed,T('{count} catalog entries in all (about {size})',{count:entries,size:all}),voice],
-      not:[T('Document readers, CAD and writing tools: installed the first time a task needs them'),T('Tool search model: keyword search until it is installed')]},
+      not:[T('Document readers: installed the first time a task needs them'),T('Tool search model: keyword search until it is installed')]},
     medium:{line:T('Everyday use. {count} everyday catalog entries across the shelves, the document readers and tool search.',{count:picked}),
       has:[T('Everything in Light'),T('The {count} everyday catalog entries (with those Haskap’s own agents need, {total} entries, about {size})',{count:picked,total:entries,size:all}),T('Document readers (PDF and Excel)'),T('Tool search model (about {size}, runs on this computer)',{size:size(part('tool-search'))})],
-      not:[T('CAD and offline LaTeX: installed the first time a task needs them')]},
+      not:[]},
     full:{line:T('Everything. Every catalog entry and every optional tool.'),
-      has:[T('Everything in Medium'),T('All {count} catalog entries (about {size})',{count:entries,size:all}),T('CAD tools, offline LaTeX, Graphviz and Mermaid')],not:[]}
+      has:[T('Everything in Medium'),T('All {count} catalog entries (about {size})',{count:entries,size:all})],not:[]}
   }[id];
 }
 // A part's name from install_sizes.json in the language ("Catalog entries (58)" with its count).

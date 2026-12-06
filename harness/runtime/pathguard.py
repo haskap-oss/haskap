@@ -100,13 +100,6 @@ RECORDS_TOOL_NAME = "run_records"
 # (harness.runtime.record_scope), so it opens no path either; its query is words, never a
 # path to judge.
 PROJECT_CONTEXT_TOOL_NAME = "project_context"
-# The CAD Reviewer's 3D tool (harness.agents.cad_view_tool): views and measures a checked copy of
-# the candidate's export in confined processes, and has no write operation; its arguments name
-# views, parts and measurements, never a path.
-CAD_VIEW_TOOL_NAME = "haskap_cad_view"
-# The CAD reference tool (harness.agents.cad_reference_tool): reads only the CAD tools' own
-# reference index; its query and entry id are words looked up there, never a path.
-CAD_REFERENCE_TOOL_NAME = "haskap_cad_reference"
 # The developer tools that only read (harness.agents.dev_tools): code_search and git_history
 # change nothing; only their path names a place, judged as a read, and their other fields
 # (a pattern, a commit) are never paths.
@@ -1301,10 +1294,8 @@ def _decide(argv: list[str] | None = None) -> int:
     # Which addresses they may reach is the fetch guard's decision
     # (harness.research.fetch), and what a search may cost the ledger's.
     # The same for project_context: it reads only the project's index,
-    # through the supervisor, which decides what the conversation may see;
-    # and for the CAD reference, which reads only the installed reference.
-    if str(event.get("tool_name") or "") in WEB_TOOLS | {PROJECT_CONTEXT_TOOL_NAME,
-                                                         CAD_REFERENCE_TOOL_NAME}:
+    # through the supervisor, which decides what the conversation may see.
+    if str(event.get("tool_name") or "") in WEB_TOOLS | {PROJECT_CONTEXT_TOOL_NAME}:
         print(json.dumps({"decision": "allow"}))
         _record(event, "allow")
         return 0
@@ -1319,8 +1310,7 @@ def _decide(argv: list[str] | None = None) -> int:
         # the harness runs with this role's permissions or fewer.
         if tool and tool not in ("finish", "think", "str_replace_editor",
                                  "file_editor", "delegate", ARCHIVE_TOOL_NAME,
-                                 RECORDS_TOOL_NAME, PROJECT_CONTEXT_TOOL_NAME,
-                                 CAD_VIEW_TOOL_NAME, *DEV_READ_TOOL_NAMES,
+                                 RECORDS_TOOL_NAME, PROJECT_CONTEXT_TOOL_NAME, *DEV_READ_TOOL_NAMES,
                                  *DOC_READ_TOOL_NAMES):
             reason = (f"{tool!r} is not available to a read-only role")
             print(json.dumps({"decision": "deny", "reason": reason}))

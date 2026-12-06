@@ -189,9 +189,8 @@ def test_a_gate_that_evaluated_every_rule_is_clean(shipped):
     assert postrun.check_limits_evaluated(shipped, _gate_findings(shipped)) == []
 
 
-# Checks that a gate recorded as having no code review (a CAD candidate, judged by its own CAD
-# Reviewer and Haskap's CAD check) is not asked for reviewer consensus, and that a reviewed one
-# still is.
+# Checks that a gate recorded as having no code review is not asked for reviewer consensus, and
+# that a reviewed one still is.
 def test_an_unreviewed_gate_needs_no_reviewer_consensus(shipped):
     audit = _gate_findings(shipped, omit={"reviewer_consensus"})
     assert postrun.check_limits_evaluated(shipped, [{**audit[0], "reviewed": False}]) == []

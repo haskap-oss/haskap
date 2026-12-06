@@ -263,13 +263,13 @@ class NativeComponents(_Env):
             self.assertEqual(install.install_component("codex"), (False, "codex: refused: x"))
         c.assert_called_once()
 
-    def test_writing_installs_node_first(self):
+    def test_pnpm_installs_node_first(self):
         calls = []
         with patch.dict(toolchain_install.INSTALLERS, {"node": lambda: calls.append("node") or "n",
-                                                       "writing": lambda: calls.append("writing") or "w"}), \
+                                                       "pnpm": lambda: calls.append("pnpm") or "p"}), \
                 patch("harness.runtime.toolchains.node", return_value=None):
-            self.assertEqual(install.install_component("writing"), (True, "w"))
-        self.assertEqual(calls, ["node", "writing"])
+            self.assertEqual(install.install_component("pnpm"), (True, "p"))
+        self.assertEqual(calls, ["node", "pnpm"])
 
     def test_voice_installs_from_the_page_and_brings_its_pinned_uv_on_a_mac(self):
         from harness.voice import install as voice_install
@@ -328,7 +328,7 @@ class NativeComponents(_Env):
 
         self.assertIn(f"Claude Code {native_claude.SUPPORTED_VERSION}", platform_text.INSTALL["claude-code"][1])
         self.assertIn(f"Codex {native_codex.VERSION}", platform_text.INSTALL["codex"][1])
-        for text in (platform_text.mac_text("CAD tools: broken. ./setup.sh install cad installs them again."),
+        for text in (platform_text.mac_text("Document readers: broken. ./setup.sh install documents installs them again."),
                      platform_text.INSTALL["kimi-code"][1]):
             self.assertIn("Tools on this Mac", text)
             self.assertNotIn("cannot install", text)

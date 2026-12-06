@@ -1,6 +1,7 @@
 # harness/record/artifacts.py
 # Purpose: Records viewable artifacts, their versions and source links in an append-only run journal.
-# Used by: harness.loop.steps, harness.cad.check, harness.ui.preview, and person review.
+# Used by: harness.loop.steps, harness.loop.engine, harness.loop.handoff, harness.pipeline,
+#   harness.decide.archive, and person review.
 
 from __future__ import annotations
 

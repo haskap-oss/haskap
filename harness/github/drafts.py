@@ -287,14 +287,9 @@ def _reviews(verdicts: Sequence[Mapping]) -> list[dict]:
 
 
 # Returns a bounded, deterministic summary of the diff: each file's patch in path order, at
-# most FILE_CHARS each and DIFF_CHARS in all, with a line saying how much was left out. The
-# CAD exports Haskap's CAD check of this candidate made (generated: {path: model source},
-# harness.cad.check.verified_exports) are one line each (harness.decide.gate.fold_cad_exports).
-def diff_digest(patch: str, files: Sequence[Mapping],
-                generated: Mapping[str, str] | None = None) -> str:
-    from harness.checks.gate import fold_cad_exports
-
-    parts = re.split(r"(?m)^(?=diff --git )", fold_cad_exports(patch or "", generated or {})[0])
+# most FILE_CHARS each and DIFF_CHARS in all, with a line saying how much was left out.
+def diff_digest(patch: str, files: Sequence[Mapping]) -> str:
+    parts = re.split(r"(?m)^(?=diff --git )", patch or "")
     chunks = [p for p in parts if p.strip()]
     out, used = [], 0
     for chunk in chunks:
@@ -341,8 +336,7 @@ def _executed(records: Sequence[Mapping] | None, commit: str) -> list[dict]:
 
 
 # Returns the facts a draft is made from, from the gated candidate c (harness.github.publish
-# .Candidate), its diff (publish.candidate_diff; its "generated" exports are folded in the
-# digest), when given the run's evidence record (its
+# .Candidate), its diff (publish.candidate_diff), when given the run's evidence record (its
 # "criteria" with evidence states) and the provenance records of the checks executed on it
 # (check_provenance.of_candidate).
 # Returns: {run_id, candidate {id, commit, tree, branch, base_sha, diff_sha256}, ticket
@@ -367,8 +361,7 @@ def facts_of(c, diff: Mapping, evidence: Mapping | None = None,
                    "done": (c.definition_of_done or "")[:2000]},
         "files": files, "lines": lines,
         "small": len(files) <= SMALL_FILES and lines <= SMALL_LINES,
-        "digest": diff_digest(str(diff.get("patch") or ""), files,
-                              dict(diff.get("generated") or {})),
+        "digest": diff_digest(str(diff.get("patch") or ""), files),
         "checks": checks,
         "tests_passed": any(x["check"] == "tests" for x in checks),
         "executed": _executed(executed, c.commit or str(diff.get("tip") or "")),

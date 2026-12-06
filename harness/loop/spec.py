@@ -81,9 +81,9 @@ GUARDS: frozenset[str] = BOUND_GUARDS | frozenset({
     # an invalid one
     "review_accepted", "review_revise", "review_cannot_verify", "step_done", "step_failed",
     "step_output_missing",
-    # Haskap's CAD check (harness.cad.check) passed on the current candidate; the last
-    # unit's builder disputed its failure with a reason, committing nothing
-    "cad_check_passed", "cad_disputed",
+    # the last unit's builder disputed, with a reason, what sent its work back, committing
+    # nothing
+    "cad_disputed",
     # Test security (harness.specialists.proofs): the last proofs re-run reproduced at
     # least one finding on a fresh started copy; the last proofs re-run reproduced none on
     # the current candidate (so the proven weaknesses are fixed)
@@ -97,12 +97,8 @@ CHECKS: frozenset[str] = frozenset({
     "milestone_coverage", "milestone_checkpoint", "diagnose",
     # diagnose and repair (harness.loop.repair)
     "reproduction", "repair_verdict",
-    # Haskap's CAD check of the current candidate (harness.cad.check)
-    "cad",
     # Test security: Haskap re-runs each proof on a fresh started copy (harness.specialists.proofs)
     "proofs",
-    # Author and Illustrator: offline rendering and provenance.
-    "latex", "diagram", "figure",
 })
 
 # Output schemas a loop role answers in (harness.loop.schemas.SCHEMAS).

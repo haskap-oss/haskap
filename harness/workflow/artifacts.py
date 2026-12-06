@@ -20,7 +20,6 @@ from harness.entries.kinds import (  # noqa: F401 - re-exported for the loop eng
     _MAGIC,
     _NAMES,
     ACCEPTS,
-    CAD_ASSEMBLY_FORMAT,
     KINDS,
     VIEWER_FORMATS,
     Kind,
@@ -62,17 +61,12 @@ def view() -> list[dict]:
 # on every kind (the file is what it says, a reviewer of another model family, quotes for
 # reports, re-measuring; harness.checks) and takes anything specialist from the catalog as
 # an entry run as a check. These go when the loop engine does.
-LOOP_ENGINE_CHECKS: dict[str, str] = {
-    "security-findings": "proofs", "figure": "figure", "figure-source": "figure",
-    "diagram": "diagram", "diagram-source": "diagram", "paper": "latex",
-    "latex-source": "latex", "cad-source": "cad", "cad-model": "cad",
-    "cad-assembly": "cad", "cad-measurements": "cad", "cad-validation": "cad"}
-LOOP_ENGINE_REVIEWERS: dict[str, str] = {
-    "cad-source": "cad_view", "cad-model": "cad_view", "cad-assembly": "cad_view"}
+LOOP_ENGINE_CHECKS: dict[str, str] = {"security-findings": "proofs"}
+LOOP_ENGINE_REVIEWERS: dict[str, str] = {}
 
 
-# Returns: The loop engine's checks needed by steps (LOOP_ENGINE_CHECKS: CAD and proof
-# checks, rendering checks). Read by the loop engine only. Checks are artifact-driven, not
+# Returns: The loop engine's checks needed by steps (LOOP_ENGINE_CHECKS: the proofs
+# re-run). Read by the loop engine only. Checks are artifact-driven, not
 # write-mode-driven: a read-only Attacker's findings need proof.
 def checks_for(steps: list[dict]) -> set[str]:
     out = set()
@@ -88,8 +82,8 @@ def checks_for(steps: list[dict]) -> set[str]:
     return out
 
 
-# Returns: Whether shared code review applies. CAD-only outputs use their declared reviewer;
-# mixed work gets each declared check, including code review where a kind asks for it.
+# Returns: Whether shared code review applies: a writing step with no outputs, or one with a
+# kind that asks for it.
 def code_review_required(steps: list[dict]) -> bool:
     for s in steps:
         if not isinstance(s, dict) or s.get("mode") != "write":

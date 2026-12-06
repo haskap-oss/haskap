@@ -1,19 +1,18 @@
 # harness/workflow/builtin_workflows.py
-# Purpose: Haskap's own workflows made agent by agent (Design a CAD part): their records, whether this computer can run them, and their lines for Haskap.
+# Purpose: Haskap's own workflows made agent by agent (Test security): their records, whether this computer can run them, and their lines for Haskap.
 # Used by: harness.ui.server (setup),
 #   harness.workflow.custom_workflows (to_parameters), harness.workflow.composed (name_of),
 #   harness.workflow.v4 (snapshot_problems), harness.ui.plan_view (workflow_words),
-#   tests/planning/test_cad_agents.py.
+#   tests/planning/test_builtin_step_agents.py.
 #
 # A built-in composed workflow is an ordinary workflow body in the custom workflow format
 # (harness.workflow.custom_workflows: stages of type "agent"), shipped in
 # harness/catalog/workflows/<id>.json with the host programs it needs. It runs exactly as a
 # person's own workflow of the same steps does: custom_workflows.validate, then
 # custom_workflows.to_parameters, on the loop engine. Nothing here runs anything or grants
-# anything; Haskap's own steps (the CAD check, the final checks, approval) are the compiler's
-# and the engine's, never the record's. Its host programs are part of every installation
-# (./setup.sh installs the CAD tools); when one is missing or broken
-# the workflow is listed with that and refused before Start.
+# anything; Haskap's own steps (the proofs re-run, the final checks, approval) are the
+# compiler's and the engine's, never the record's. A host program it needs that is missing or
+# broken would list the workflow with that and refuse it before Start; none needs one now.
 
 from __future__ import annotations
 
@@ -28,7 +27,7 @@ _CACHE: dict[str, dict] | None = None
 
 # Returns: Every built-in composed workflow by id: {"id", "version", "name", "description",
 #   "needs", "body"} as shipped; a file that cannot be read, or is not of FORMAT, is left out
-#   (tests/planning/test_cad_agents.py reads every one).
+#   (tests/planning/test_builtin_step_agents.py reads every one).
 def listing() -> dict[str, dict]:
     global _CACHE
     if _CACHE is None:
@@ -64,24 +63,11 @@ def of(params) -> dict | None:
     return get(cw.get("id"))
 
 
-# Returns: Whether this computer has what wid needs: {"ok": bool, "why": "" or the missing
-#   component's MISSING sentence}. The CAD tools (harness.cad.runtime) by their preflight,
-#   without starting them.
+# Returns: Whether this computer has what wid needs: {"ok": bool, "why": "" or why not}. No
+#   built-in workflow needs a host program of its own, so only an unknown wid is refused.
 def availability(wid: str) -> dict:
-    w = get(wid)
-    if w is None:
+    if get(wid) is None:
         return {"ok": False, "why": f"Haskap has no workflow {wid}."}
-    for need in w["needs"]:
-        if need != "cad":
-            continue
-        from harness.cad import runtime
-
-        try:
-            state = runtime.preflight(probe=False)["state"]
-        except Exception:  # noqa: BLE001 - unreadable tools are missing tools
-            state = "broken"
-        if state != "ready":
-            return {"ok": False, "why": runtime.MISSING}
     return {"ok": True, "why": ""}
 
 

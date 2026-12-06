@@ -23,8 +23,8 @@
 # This script installs what is missing on this computer (system packages
 # with apt and sudo, on Debian and Ubuntu), makes Haskap's own Python environment
 # (.venv, with a pinned uv it downloads and checks), then hands over to
-# `harness setup`, which installs the runtimes, Google Chrome, the CAD
-# tools and, where this computer's git is too old, Haskap's own git, and
+# `harness setup`, which installs the runtimes, Google Chrome, the document
+# readers and, where this computer's git is too old, Haskap's own git, and
 # starts Haskap (harness/setup_cli.py). sudo is used for system packages and for
 # Incus's one-time setup (initialising it, the incus group) only.
 set -euo pipefail
@@ -55,10 +55,9 @@ sign-in codes from that Gmail account); a code emailed to you finishes it.
 Run again before that is done, it continues the unfinished setup. Afterwards
 it opens the sign-in page.
 System packages and Incus (which runs steps in instances of their own) are
-installed with sudo, which asks for your password once. The
-first run also downloads the pinned CAD wheels and viewer, which takes a few
-minutes. Run it again at any time: finished steps are kept, and a part that is
-missing or damaged is installed again.
+installed with sudo, which asks for your password once. Run it again at any
+time: finished steps are kept, and a part that is missing or damaged is
+installed again.
 Catalog entries (the open-source projects Haskap plans with): setup installs
 the most popular ones (by their GitHub stars) and those Haskap's own agents
 need, saying how many and their total size first; entries already installed
@@ -80,12 +79,11 @@ Commands:
                      password for the owner after a code emailed to the owner
                      (it can also repair the mail settings)
   install NAME...    install one part again: node, codex, kimi-code, claude-code, pnpm,
-                     copilot (the model clients), chrome, cad (the CAD tools),
-                     documents (the document readers), writing (offline LaTeX,
-                     Graphviz and Mermaid), tool-search (the search model for the
-                     catalog's skills), voice (the speech engine for voice input),
-                     ffmpeg, git (Haskap's own git, built where this computer's is
-                     too old), incus and ansible (for machines)
+                     copilot (the model clients), chrome, documents (the document
+                     readers), tool-search (the search model for the catalog's
+                     skills), voice (the speech engine for voice input), ffmpeg,
+                     git (Haskap's own git, built where this computer's is too old),
+                     incus and ansible (for machines)
                      (claude-code --wait SECONDS: first wait for its running sessions)
                      entry:<id> (one catalog entry, exactly as pinned; harness entries list
                      names them), entries:popular (the ones setup installs),
@@ -103,8 +101,7 @@ Options (with no command):
                                agents need, and voice input with its lightest speech model
                        medium  also the popular catalog entries, the document readers and
                                tool search
-                       full    every catalog entry, also the CAD tools, offline LaTeX,
-                               Graphviz and Mermaid
+                       full    every catalog entry
                      config/install_sizes.json says each one's size. Without --size, setup
                      installs every tool, the popular catalog entries and those Haskap's
                      own agents need.

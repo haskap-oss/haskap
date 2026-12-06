@@ -4,8 +4,8 @@
 # Used by: pytest (scripts/run_tests.py collects it; opt-in, see below).
 #
 # setup.sh downloads uv, Python, every package in requirements.lock, Node, Codex,
-# the Kimi Code CLI and Claude Code, and builds the CAD tools from their pinned
-# sources; only the system packages and Google Chrome come from this computer. Opt in with HASKAP_FRESH_INSTALL_TESTS=1: it takes
+# the Kimi Code CLI and Claude Code, and the document readers; only the system packages and
+# Google Chrome come from this computer. Opt in with HASKAP_FRESH_INSTALL_TESTS=1: it takes
 # several minutes and some hundreds of megabytes. Nothing signs in to anything and
 # no model is called.
 
@@ -36,7 +36,7 @@ pytestmark = [
     pytest.mark.skipif(os.environ.get("HASKAP_FRESH_INSTALL_TESTS") != "1",
                        reason="needs the network: "
                               "downloads uv, Python, every locked package, Node, Codex, the Kimi Code CLI and Claude Code"
-                              " and builds the CAD tools (several minutes, hundreds of MB): set HASKAP_FRESH_INSTALL_TESTS=1"),
+                              " (several minutes, hundreds of MB): set HASKAP_FRESH_INSTALL_TESTS=1"),
 ]
 
 
@@ -111,7 +111,7 @@ def test_a_fresh_clone_installs_everything_and_a_rerun_finds_it_done(tmp_path):
         assert "Python packages: installing from requirements.lock" in first
         for part in (f"Node {_pinned('node')} installed", f"Codex {_pinned('codex')} installed",
                      f"Kimi Code CLI {_pinned('kimi_code')} installed",
-                     f"Claude Code {_pinned('claude_code')} installed", "CAD tools installed at"):
+                     f"Claude Code {_pinned('claude_code')} installed"):
             assert part in first, part
         assert "!!" not in first, "nothing failed to install"
         assert "#setup=" in first

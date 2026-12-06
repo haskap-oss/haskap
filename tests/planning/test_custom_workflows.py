@@ -533,10 +533,9 @@ def test_each_agent_step_rule_says_what_to_do(team, monkeypatch):
          "stages[0].inputs[0].from",
          ("The task gives the checked task and the repository's files; a plan must come from "
           "an earlier step.")),
-        (_steps(_step("s1", "builder", outputs=[{"kind": "cad-views"}])),
+        (_steps(_step("s1", "builder", outputs=[{"kind": "browser-screenshots"}])),
          "stages[0].outputs[0]",
-         ("Haskap renders the views from the model; an agent cannot supply them. Add the CAD "
-          "checks step.")),
+         "Screenshots come from Haskap's own checks; an agent cannot supply them."),
         (_steps(_step("s1", "research", outputs=[{"kind": "cad-model"}])),
          "stages[0].outputs[0]",
          ("Research cannot change files, so it cannot make a CAD model. Turn on Edit files for "

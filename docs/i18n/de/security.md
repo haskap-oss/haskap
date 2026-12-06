@@ -131,7 +131,7 @@ erhält ihren Text als Referenzmaterial gekennzeichnet, das seine
 Anweisungen oder Berechtigungen nicht ändern kann.
 
 **Die Documents-Werkzeuge lesen und fragen ab; sie ändern keine Dateien.** Jeder Aufruf von
-Read documents, Query data oder Make charts ist ein neuer Prozess mit der Einschränkung der CAD-Werkzeuge:
+Read documents, Query data oder Make charts ist ein neuer, eingeschränkter Prozess:
 kein Netzwerk, der Lesebereich des Agenten, Schreiben nur in seinem eigenen Scratch-Ordner
 und Limits für CPU-Zeit, Speicher, Laufzeit, Ausgabe und Dateigröße. Eine Datei muss
 in der eigenen Kopie des Agenten liegen. Eine SQLite-Datenbank wird nur lesend geöffnet, und ein

@@ -41,7 +41,7 @@ def test_revised_approval_resolves_the_parent_send_back_notes(tmp_path):
 def test_revision_facts_keep_every_annotation_anchor(tmp_path):
     model = artifacts.record(tmp_path, name="model.step", kind="cad-model", step="build",
                              store="candidate:model.step")
-    drawing = artifacts.record(tmp_path, name="drawing.pdf", kind="cad-drawing", step="draw",
+    drawing = artifacts.record(tmp_path, name="drawing.pdf", kind="paper", step="draw",
                                store="evidence:drawing.pdf", source_artifact=model["id"],
                                source_version=1)
     anchors = [{"artifact": model["id"], "version": 1, "kind": "part", "parts": ["lid"]},

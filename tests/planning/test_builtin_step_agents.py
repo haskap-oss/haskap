@@ -44,7 +44,7 @@ def test_the_investigator_and_data_analyst_are_gone(team):
     from harness.runtime import context_strategy, profile_defaults, role_setup
     from harness.ui import team as team_view
 
-    assert set(custom.BUILTIN_IDS) == {"cad-builder", "cad-reviewer", "attacker"}
+    assert set(custom.BUILTIN_IDS) == {"attacker"}
     assert not set(GONE_AGENTS) & (set(custom.builtin_agents()) | set(ap.BY_ID)
                                    | set(ap.ORDER) | set(profile_defaults.ROLE_ORDER)
                                    | set(role_setup.TIERS) | set(context_strategy.KIND))

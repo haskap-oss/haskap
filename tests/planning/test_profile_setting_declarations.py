@@ -16,9 +16,7 @@ def test_every_profile_web_search_default_is_declared_in_its_home_catalogue_entr
         assert search_settings.role_default(definition.id) == declared
     assert agent_settings.declared_web_search("reviewer-security") == search_settings.OFF
     assert agent_settings.declared_web_search("reviewer-architecture") == search_settings.OFF
-    assert agent_settings.declared_web_search("cad-reviewer") == search_settings.OFF
 
 
-def test_cad_builder_keeps_its_existing_question_capability():
-    assert agent_settings.profile_values("cad-builder")["interrupts"] == "asks"
+def test_the_builder_does_not_ask_questions_by_default():
     assert agent_settings.profile_values("builder")["interrupts"] == "silent"

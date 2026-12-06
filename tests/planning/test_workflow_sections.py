@@ -2,8 +2,8 @@
 # Purpose: Checks that the Workflows page's categories come from one catalogue file,
 #   harness/catalog/library.yaml, and that the API, Help and docs say the same.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The file groups the workflow blueprints and Haskap's workflows made agent by agent (Design a CAD part)
-# into the page's categories and gives each card a one-sentence summary, what it is best for and,
+# The file groups the workflow blueprints and Haskap's workflows made agent by agent (Test
+# security) into the page's categories and gives each card a one-sentence summary, what it is best for and,
 # where they help, its limits and how it differs from a similar workflow. It is presentation
 # only: every one appears in it exactly once, in one category; an entry that names neither is
 # refused; the blueprints' own files (hashed
@@ -48,7 +48,7 @@ def test_every_blueprint_is_in_exactly_one_category():
     assert sorted(listed) == sorted([*bp.selectable(), *builtin_workflows.listing()]), \
         "each workflow and each workflow made agent by agent once, and nothing else"
     assert not set(listed) & set(bp.PARTS)
-    assert "cad-design" in listed, "Design a CAD part is a workflow of the catalogue"
+    assert "security-testing" in listed, "Test security is a workflow of the catalogue"
     loaded = bp.library_categories()
     assert [c["id"] for c in loaded] == [c["id"] for c in _raw()["categories"]]
     assert [t["id"] for c in loaded for t in c["workflows"]] == [x for x in listed

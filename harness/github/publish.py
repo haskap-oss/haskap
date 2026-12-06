@@ -517,11 +517,9 @@ def any_candidate(run_dir: Path, branch: str, where: Locations) -> Candidate:
 # tree.
 # Returns: A dict with branch, base, tip, patch, files, diff_sha256, tree,
 #   matches_run (hash equal to the recorded one and no mismatch) and mismatch
-#   when not_verified() finds one; with cad_run (the run's folder), generated:
-#   {path: model source} of the CAD exports Haskap's CAD check of the tip made
-#   (harness.cad.check.verified_exports, read in the clean room), when any.
+#   when not_verified() finds one.
 # Errors: Raises PublishRefused ("missing_branch") when the diff cannot be read.
-def _diff_in(room: Path, c: Candidate, tip_sha: str, cad_run: Path | None = None) -> dict:
+def _diff_in(room: Path, c: Candidate, tip_sha: str) -> dict:
     from harness.review import tree_binding
     from harness.runtime import git_ops
 
@@ -540,17 +538,10 @@ def _diff_in(room: Path, c: Candidate, tip_sha: str, cad_run: Path | None = None
             files.append({"path": parts[2], "added": parts[0], "removed": parts[1]})
     sha, tree = d.sha256, tree_binding.tree_of(room, tip_sha)
     mismatch = not_verified(c, tip_sha, tree)
-    generated: dict[str, str] = {}
-    if cad_run is not None:
-        from harness.cad import check as cad_check
-
-        generated = cad_check.verified_exports(Path(cad_run), tip_sha, tree,
-                                               lambda *args: clean_git(room, *args))
     return {"branch": c.branch, "base_sha": c.base_sha, "tip": tip_sha, "patch": d.patch,
             "files": files, "diff_sha256": sha, "tree": tree,
             "matches_run": sha == c.diff_sha256 and not mismatch,
             **({"mismatch": mismatch} if mismatch else {}),
-            **({"generated": generated} if generated else {}),
             **({"built_in": c.built_in, "commit": c.commit, "candidate_id": c.candidate_id}
                if c.built_in else {})}
 
@@ -578,14 +569,13 @@ def _room(c: Candidate):
 
 
 # Returns: The diff a person approves: base to the candidate branch's head
-#   (_diff_in(); with cad_run, the run's folder, the CAD exports its CAD check
-#   made); matches_run says whether it is what the run recorded.
+#   (_diff_in()); matches_run says whether it is what the run recorded.
 # Errors: Raises PublishRefused ("missing_branch") when the branch is no longer
 #   in the working copy; _room() and _diff_in() refusals.
-def candidate_diff(c: Candidate, cad_run: Path | None = None) -> dict:
+def candidate_diff(c: Candidate) -> dict:
     try:
         with _room(c) as (room, tip):
-            return _diff_in(room, c, tip, cad_run)
+            return _diff_in(room, c, tip)
     except MissingCandidate:
         raise PublishRefused(f"the candidate branch {c.branch} is no longer in the working copy",
                              kind="missing_branch",

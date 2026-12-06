@@ -49,9 +49,8 @@ choose:
    10 most popular catalog entries that need only a model connection, the
    entries Haskap's own agents need, and voice input with its lightest speech
    model; Medium adds the popular catalog
-   entries, the document readers and tool search; Full adds every catalog entry,
-   the CAD tools, offline LaTeX, Graphviz and Mermaid. A size that did not
-   finish continues when the app starts again. **Install more…** in the
+   entries, the document readers and tool search; Full adds every catalog
+   entry. A size that did not finish continues when the app starts again. **Install more…** in the
    **Backend** menu installs a larger size later.
 3. Set up the owner in the window that opens ([access.md](access.md#first-run)).
 

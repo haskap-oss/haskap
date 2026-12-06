@@ -91,6 +91,7 @@ def composer(page) -> dict:
     return page.js("""await until(() => document.getElementById('planner-line') && document.getElementById('planner-line').innerText.trim());
         const l = document.getElementById('planner-line');
         return {line: l.innerText.trim(), send: document.getElementById('send').disabled,
+                mode: document.getElementById('send').dataset.mode,
                 link: !!document.getElementById('planner-profile-link'),
                 providers: !!document.getElementById('planner-providers-link'),
                 wide: document.documentElement.scrollWidth, win: innerWidth}""")
@@ -146,7 +147,7 @@ def test_a_person_with_only_a_plan_saves_the_task_planner_on_it_and_sends_a_firs
         # can run it and where to go.
         before = composer(page)
         shot(page, f"planner-plan-1-no-task-planner-{size}.png")
-        assert before["send"] is True and before["link"] is True
+        assert (before["send"] is True or before["mode"] == "voice") and before["link"] is True
         # The line is the server's own account (unconfigured; the plan is what can run it).
         po = api(ui, "GET", "/api/planner")[1]
         assert po["selected"] is None and po["why"] and [c["route"] for c in po["connections"] if c["available"]] == ["chatgpt"]
@@ -239,7 +240,7 @@ def test_with_nothing_connected_the_composer_says_to_connect_a_model_first(plan_
         shot(page, "planner-plan-8-nothing-connected-desktop.png")
     finally:
         page.close()
-    assert got["send"] is True and got["providers"] is True
+    assert (got["send"] is True or got["mode"] == "voice") and got["providers"] is True
     po = api(ui, "GET", "/api/planner")[1]
     assert po["selected"] is None and po["why"] and not any(c["available"] for c in po["connections"]), po
     assert got["line"].startswith(po["why"].split("Agents and workflows")[0].strip()), (got, po["why"])
@@ -344,7 +345,9 @@ def test_a_saved_task_planner_whose_plan_is_at_a_known_limit_is_said_before_the_
         phone_layout.at_phone(page, "a known limit before the first message", ("#send",), restore=SIZES[size])
     finally:
         page.close()
-    assert got["send"] is True and got["link"] is True
+    # Send is disabled; with the box empty the round button may be Voice instead once voice has
+    # loaded (page/composer.js), which only fills the box and sends nothing.
+    assert (got["send"] is True or got["mode"] == "voice") and got["link"] is True, got
     po = api(ui, "GET", "/api/planner")[1]
     assert po["selected"] is None and po["why"] and po["chain"], po
     assert got["line"].startswith(po["why"].split(":")[0].strip()) and "usage limit" in got["line"], (got, po["why"])

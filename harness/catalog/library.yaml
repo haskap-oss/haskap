@@ -1,8 +1,8 @@
 # How the Workflows page groups and introduces the workflow blueprints in
-# blueprints/ and Haskap's workflows made agent by agent (catalog/workflows/,
-# such as Design a CAD part): the categories in order, each with a title and a
-# one-sentence blurb, and for each workflow, under exactly one category, a
-# short summary of what it does, what it is best for, its distinctive limits (optional) and,
+# blueprints/ and Haskap's workflows made agent by agent (catalog/workflows/):
+# the categories in order, each with a title and a one-sentence blurb, and for
+# each workflow, under exactly one category, a short summary of what it does,
+# what it is best for, its distinctive limits (optional) and,
 # where a sibling is easy to confuse with it, how it differs (optional).
 #
 # Presentation only. No blueprint file, id, sha256, saved plan or run reads
@@ -62,13 +62,6 @@ categories:
         differs:
           from: implement
           text: parts are built in order, each verified before the next, not side by side in one round.
-      - id: cad-design
-        summary: A CAD Builder writes parametric source, Haskap's CAD check runs and measures it, and a CAD Reviewer inspects the model in a viewer.
-        best_for: A part, an enclosure or an assembly whose dimensions, parts and fits you can state.
-        limits: Says nothing of strength, manufacturability or a process.
-        differs:
-          from: implement
-          text: it makes a CAD model with named parts and STEP exports, checked by measurement.
   - id: improve
     title: Improve
     blurb: Make work measurably better against a fixed evaluator or a rubric, keeping the best verified version.
@@ -105,13 +98,3 @@ categories:
         differs:
           from: browser-validation
           text: it tests for weaknesses and fixes the proven ones, not acceptance criteria in a browser.
-  - id: write
-    title: Write
-    blurb: Turn recorded results into provenance-linked figures, diagrams, papers and reports.
-    workflows:
-      - id: illustrate
-        summary: Renders method diagrams and publication-quality figures from recorded run outputs, with source and data maps.
-        best_for: A recorded result that needs a diagram, chart, confusion matrix or other figure.
-      - id: author-paper
-        summary: Compiles a paper or standalone report from recorded results and figures in a local LaTeX template.
-        best_for: A study or result that needs a standalone paper with traceable numbers and citations.

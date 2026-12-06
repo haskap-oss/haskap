@@ -157,7 +157,7 @@ référence qui ne peut modifier ni ses instructions ni ses permissions.
 
 **Les outils Documents lisent et interrogent ; ils ne modifient pas de
 fichiers.** Chaque appel de Read documents, Query data ou Make charts est un
-nouveau processus soumis au même confinement que les outils CAO : pas de
+nouveau processus confiné : pas de
 réseau, la portée de lecture de l'agent, des écritures uniquement dans son
 propre dossier temporaire, et des limites de temps CPU, de mémoire, de durée,
 de sortie et de taille de fichier. Un fichier doit se trouver dans la copie

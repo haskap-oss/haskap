@@ -31,11 +31,7 @@ CHECK_WORDS = {
     "diagnose": "Why progress stalled",
     "reproduction": "The reproduction fails on the original version, or the symptom is not reproduced",
     "repair_verdict": "Fails before, passes after, every passing test still passes, no test weakened",
-    "cad": "The CAD source run afresh, exported, reopened, measured and rendered",
     "proofs": "Each proof re-run on a fresh started copy; only the ones that still exploit go on",
-    "latex": "Paper compiled offline with SyncTeX; numbers and figures checked against recorded runs",
-    "diagram": "Diagram rendered with its source map",
-    "figure": "Figure rendered with recorded data and provenance",
 }
 
 
@@ -73,8 +69,7 @@ GUARD_WORDS = {
     "review_cannot_verify": "the review cannot verify", "step_done": "the step is finished",
     "step_failed": "a step failed", "step_rounds_left": "rounds left",
     "step_output_missing": "an output it must make is missing",
-    "cad_check_passed": "the CAD check passed",
-    "cad_disputed": "the builder disputes the CAD check",
+    "cad_disputed": "the builder disputes what sent its work back",
 }
 
 

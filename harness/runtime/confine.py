@@ -317,7 +317,8 @@ PASSED_ENV = frozenset({
     "PS1", "PS2", "PAGER", "GIT_PAGER", "AI_AGENT", "LD_LIBRARY_PATH", "TMUX", "TMUX_PANE",
     "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", "PYTHONDONTWRITEBYTECODE",
     "PYTHONUNBUFFERED", "PYTHONHASHSEED", "VIRTUAL_ENV",
-    # Bounded numerical runtimes (CAD and measurements): no credentials, only thread counts.
+    # Bounded numerical runtimes (measurements, the confined drivers): no credentials, only
+    # thread counts.
     "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
     # The run's own Python environment (harness.runtime.run_python): uv's
     # cache, index and network settings for installs into it. An index URL

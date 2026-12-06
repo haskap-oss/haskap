@@ -217,9 +217,9 @@ class EvaluatorSpec(BaseModel):
         return self
 
 
-VerifyBy = Literal["tests", "measure", "cad_check", "records:protected", "records:scope",
+VerifyBy = Literal["tests", "measure", "records:protected", "records:scope",
                    "records:dependencies", "records:delegation", "records:review",
-                   "records:replication", "records:cad_review", "review_only"]
+                   "records:replication", "review_only"]
 # The scopes a kind of evidence takes: the whole test suite (tests: suite, its
 # target, shown by Haskap's own suite run); a review of the final candidate or of
 # each milestone's; no new dependency at all, or only ones the dependency
@@ -407,12 +407,6 @@ class Diff(BaseModel):
     patch: str
     files: tuple[str, ...]
     lines_changed: int
-    # The CAD exports in this diff that Haskap's CAD check of the candidate made:
-    # ((path, model source), ...) from the check's record bound to the candidate's
-    # commit and tree (harness.cad.check.generated_for), never from the patch text.
-    # Only these are shown to reviewers as one line and left out of the size limits
-    # (harness.decide.gate.cad_exports); () shows and counts every file.
-    generated: tuple[tuple[str, str], ...] = ()
 
     # Returns: The SHA-256 of the patch text (UTF-8).
     @property

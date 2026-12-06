@@ -686,8 +686,8 @@ class BrowserService:
         self._serve()
 
     # Returns: macOS: the browser's own temporary folder (made), its HOME, TMPDIR and working
-    #   directory, as the Mac's other Chrome tools have theirs (Mermaid's Puppeteer, the CAD
-    #   viewer: confine.environment and cwd in their scratch folder). A working directory outside
+    #   directory, as the Mac's other confined tools have theirs (confine.environment and cwd in
+    #   their scratch folder). A working directory outside
     #   every grant makes the shell fail getcwd ("cannot access parent directories").
     def mac_scratch(self) -> Path:
         scratch = self.dir / "t"

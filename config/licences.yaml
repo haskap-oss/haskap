@@ -27,7 +27,6 @@ upstream_separate:
 exceptions:
   - GCC-exception-3.0
   - GCC-exception-3.1
-  - OCCT-exception-1.0
 strong_with_exception:
   GPL-3.0-only:
     - GCC-exception-3.0
@@ -45,12 +44,10 @@ aliases:
   zlib/libpng License: Zlib
   Mozilla Public License 2.0 (MPL 2.0): MPL-2.0
 native_allow:
-  - libTK*
   - libgfortran*
   - libquadmath*
   - "*openblas*"
-native_block:
-  - libocc*
+native_block: []
 text_identifiers:
   Apache-2.0:
     - Apache License
@@ -63,5 +60,4 @@ text_exceptions:
   - GNU LESSER GENERAL PUBLIC LICENSE
   - Mozilla Public License
   - SIL OPEN FONT LICENSE
-  - Open CASCADE Technology
   - Eclipse Public License

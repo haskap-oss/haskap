@@ -2,8 +2,7 @@
 # Purpose: The loop engine's agent steps: their briefs, the run-time check of what each step hands on, review verdicts and parallel groups.
 # Used by: harness.loop.engine.
 #
-# A person's steps run as one generated loop phase (harness.workflow.composed);
-# Author and Illustrator use the same step table in their built-in phases. The table
+# A person's steps run as one generated loop phase (harness.workflow.composed). The table
 # (Phase.steps) says what each step is given and must hand on. This module is bound into
 # the Engine (as harness.loop.repair is):
 #   * assignment_words: the step's brief adds the agent's instructions (framed:
@@ -18,26 +17,16 @@
 #     artifacts.steps.<id> with its sha256 and the commit and tree it is in. A
 #     work step's required file missing or invalid in its commit sends the step
 #     round again within its rounds (step_output_missing), its brief saying what
-#     is missing ("This step must write cad/model.py; it wrote lamp.py."); any
+#     is missing ("This step must write src/app.py; it wrote main.py."); any
 #     other required output missing fails the step with one sentence naming it.
 #     A question for the person opens a missing_context blocker.
 #   * took_review (StepReviewOut): the verdict, findings and change requests;
 #     a step that needs image input answered by a model that is not sent images
 #     is refused (a text-only fallback never completes a visual review).
-#   * A builder that commits nothing after Haskap's CAD check failed on its last
-#     version, saying why, disputes the check (after: cad_disputed): the dispute is
-#     kept beside the check's record (harness.cad.check.record_dispute) and the work
-#     goes to the step that reviews it in 3D, whose brief lists the disputed
-#     criteria with the reason; with no such step, the person decides on Approve.
-#     The builder never settles it: the check's failure stands unless the CAD
-#     Reviewer states the criterion met (dispute_settled). A builder that commits
-#     nothing, saying why, after its last version passed the CAD check disputes what
-#     else sent it back (the final checks, a review's changes): the work goes on with
-#     that version to its 3D review, else to Haskap's final checks, which judge it
-#     again; it never ends the run as blocked. In a unit without a CAD check, a builder
-#     that commits nothing, saying why, on a current candidate disputes what sent its
-#     work back in the same way: the work goes on with that version to the step that
-#     reviews it, else to Haskap's final checks and the person on Approve.
+#   * A builder that commits nothing, saying why, on a current candidate disputes what
+#     sent its work back (after: cad_disputed): the work goes on with that version to the
+#     step that reviews it, else to Haskap's final checks and the person on Approve; it
+#     never ends the run as blocked.
 #   * An independent reviewer's block at Haskap's final checks that sent the current version
 #     back (final_sent) is never disputed to a step's reviewer: the builder addresses it in
 #     its next round. Only
@@ -57,7 +46,6 @@ import contextlib
 import contextvars
 import hashlib
 import json
-import re
 from pathlib import Path
 
 from harness.workflow import artifacts as kinds_mod
@@ -101,26 +89,9 @@ def take_answer(e) -> None:
     e._write(f"answered:{sid}")
 
 
-# Built-in agent steps use the same table as a person's composed steps. The loop machine
-# holds their state ids; these declarations hold the file and renderer metadata the strict
-# machine schema deliberately does not carry.
-BUILT_IN_STEPS: dict[str, dict[str, dict]] = {
-    "illustrate": {
-        "draw": {
-            "label": "Illustrator", "agent": "illustrator", "agent_name": "Illustrator",
-            "mode": "write",
-            "outputs": [{"kind": "diagram-source", "path": "method.mmd"},
-                        {"kind": "figure-source", "path": "figure.json"}],
-        },
-    },
-    "author-paper": {
-        "write": {
-            "label": "Author", "agent": "author", "agent_name": "Author", "mode": "write",
-            "outputs": [{"kind": "latex-source", "path": "main.tex"}],
-            "entry": "main.tex", "template": "ieee",
-        },
-    },
-}
+# Built-in agent steps by blueprint, in the same table as a person's composed steps: none
+# now; a built-in phase without a step table of its own has none.
+BUILT_IN_STEPS: dict[str, dict[str, dict]] = {}
 
 
 # Returns: A raw phase's explicit step table, else its built-in declaration, copied so one
@@ -136,14 +107,6 @@ def for_phase(raw) -> dict:
 # Returns: The step table entry of state st ({} when it is not a step).
 def info(e, st) -> dict:
     return dict((getattr(e.phase, "steps", None) or {}).get(st.step) or {})
-
-
-# Returns: True when the writer that review names declares reviewer adapter kind.
-def _has_reviewer(e, review: dict, kind: str) -> bool:
-    from harness.workflow import composed
-
-    steps_ = getattr(e.phase, "steps", None) or {}
-    return kind in composed.reviewers_of(list(steps_.values()), review)
 
 
 # Returns: How a step is named in sentences: its label, else its agent's name, else its id.
@@ -168,7 +131,7 @@ def before(e, sids) -> None:
 
 # Sums up a unit after its steps ran: step_failed when any step failed (a blocker says
 # why: no usable answer, nothing committed, an output missing from an answer) unless a
-# writing step committed nothing to dispute Haskap's failed CAD check with a reason
+# writing step committed nothing to dispute what sent its work back, with a reason
 # (cad_disputed, facts.cad_dispute: _dispute),
 # step_output_missing when a work step's commit lacks a required file or holds an invalid
 # one (facts.output_missing: the sentences), step_done when every step says its work is
@@ -180,7 +143,7 @@ def after(e, name: str, sts) -> None:
     for sid, st in sts:
         r = res.setdefault(sid, {"said": False})
         if st.action == "build" and not r.get("said") and not (e.facts.get("built") or 0):
-            told = "" if _cad_unit(e, name) else _told_missing(e, sid)
+            told = _told_missing(e, sid)
             if told and str((e.facts.get("abstained") or {}).get(sid) or "").strip():
                 # Haskap's check of what the current version hands on found an output
                 # missing: that stands; the step goes round again or ends unmet.
@@ -191,12 +154,6 @@ def after(e, name: str, sts) -> None:
             if dispute is not None:
                 r["disputed"] = dispute["reason"]
                 disputes.append(dispute)
-                continue
-            stands = _stands_by(e, name, sid)
-            if stands:
-                # Its current version goes on to Haskap's CAD check, which has not checked it.
-                r["stands_by"] = stands
-                e.facts["built"] = 1
                 continue
             why = _last_why(e, sid)
             r["failed"] = f"{label(e, sid)} committed nothing" + (f" ({why})" if why else "")
@@ -237,17 +194,13 @@ _NO_REASON = frozenset({"no change was needed", "the commit changed nothing"})
 
 
 # Returns: True when a writing step's builder that committed nothing, saying reason, disputes
-#   what sent its work back, on the current candidate: a reason of its own, and Haskap's CAD
-#   check of that candidate either failed on its criteria alone (harness.cad.check.disputable)
-#   or passed (then it disputes what else sent the work back: the final checks, a review's
-#   changes). Nothing is written. The engine does not send such a builder back (its first
-#   stated dispute counts): a failure stands until the CAD Reviewer, Haskap's final checks of
-#   that candidate or the person decides it (dispute_settled). In a unit without a CAD check
-#   (build state name given, _cad_unit), the dispute counts at once when a review or the final
-#   checks sent the work back (_sent_back) and no output is missing from the current version.
+#   what sent its work back, on the current candidate: a reason of its own, and either
+#   Haskap's final checks sent it back (final_sent: only a block the same reviewer made at the
+#   last two final checks counts), or, for build state name, a review or the final checks
+#   sent it back (_sent_back) and no output is missing from the current version. Nothing is
+#   written. The engine does not send such a builder back.
 def disputes_check(e, reason: str, name: str = "") -> bool:
     reason = str(reason or "").strip()
-    cad = e.facts.get("cad_check") or {}
     cur = str((e.doc["artifacts"].get("current") or {}).get("commit") or "")
     if not reason or reason.lower() in _NO_REASON or not cur:
         return False
@@ -256,31 +209,10 @@ def disputes_check(e, reason: str, name: str = "") -> bool:
         # Haskap's final checks sent this version back: addressed, unless the same reviewer
         # blocked twice (then the person decides the dispute).
         return bool(sent)
-    if name and not _cad_unit(e, name):
-        sid = getattr(e.spec.states.get(name), "step", "") or name
-        return bool(_sent_back(e, sid)) and not _told_missing(e, sid)
-    if cad.get("commit") != cur:
+    if not name:
         return False
-    if cad.get("passed"):
-        return True
-    from harness.cad import check as cad_check
-
-    return cad_check.disputable(e.run_dir, cur)
-
-
-# Returns: The unit state that runs build state name: the parallel state whose group holds it,
-#   else name itself.
-def _unit(e, name: str) -> str:
-    return next((n for n, st in e.spec.states.items()
-                 if st.action == "parallel" and name in (st.group or ())), name)
-
-
-# Returns: True when Haskap's CAD check follows the unit of build state name
-#   (harness.workflow.composed._artifact_checks).
-def _cad_unit(e, name: str) -> bool:
-    from harness.workflow.composed import CAD_SUFFIX
-
-    return _unit(e, name) + CAD_SUFFIX in e.spec.states
+    sid = getattr(e.spec.states.get(name), "step", "") or name
+    return bool(_sent_back(e, sid)) and not _told_missing(e, sid)
 
 
 # Returns: The sentences of the outputs Haskap found missing or invalid in the current version
@@ -307,17 +239,13 @@ def _sent_back(e, sid: str) -> list[str]:
 
 
 # Keeps a writing step's dispute: its builder committed nothing, saying why (facts.abstained),
-# on a current candidate (disputes_check). When Haskap's CAD check failed on its criteria alone,
-# the dispute is kept beside the check's record (harness.cad.check.record_dispute); when the
-# check passed, the builder disputes what else sent the work back (_sent_back), kept in the
-# loop's facts (after: cad_dispute, with "of"). Who decides: the step that reviews its work in
-# 3D ("review"), else the person ("person"), after Haskap's final checks of that candidate.
-# In a unit without a CAD check (_cad_unit), any reason of its own on a current candidate is a
-# dispute of what sent the work back (the engine sent a builder that abstained with nothing
-# sent back once already): kept in the loop's facts; the step that reviews it decides
-# ("review"), else the person after Haskap's final checks ("person").
-# Returns: The dispute kept, else None (no reason, no current candidate, the check is of another
-#   commit, or something other than its criteria failed).
+# on a current candidate. A block the same independent reviewer made at the last two final
+# checks goes to the person (judge.to_person). Otherwise any reason of its own on a current
+# candidate of build state name is a dispute of what sent the work back (the engine sent a
+# builder that abstained with nothing sent back once already): kept in the loop's facts
+# (after: cad_dispute, with "of"); the step that reviews it decides ("review"), else the
+# person after Haskap's final checks ("person").
+# Returns: The dispute kept, else None (no reason, no current candidate, or no state named).
 def _dispute(e, sid: str, name: str = "") -> dict | None:
     reason = str((e.facts.get("abstained") or {}).get(sid) or "").strip()
     cur = str((e.doc["artifacts"].get("current") or {}).get("commit") or "")
@@ -330,25 +258,13 @@ def _dispute(e, sid: str, name: str = "") -> dict | None:
                 "of": [f"{r}: {f[:300]}" for r, f in sent.items()],
                 "review": {r: {"finding": f[:600], "reason": reason[:600]}
                            for r, f in sent.items()}}
-    if name and not _cad_unit(e, name):
-        if not reason or reason.lower() in _NO_REASON or not cur:
-            return None
-        steps_ = getattr(e.phase, "steps", None) or {}
-        to = "review" if any(i.get("mode") == "review" and i.get("of") == sid
-                             for i in steps_.values()) else "person"
-        return {"criteria": [], "reason": reason[:1200], "by": label(e, sid), "to": to,
-                "of": _sent_back(e, sid)}
-    if not disputes_check(e, reason):
+    if not name or not reason or reason.lower() in _NO_REASON or not cur:
         return None
-    from harness.cad import check as cad_check
-
     steps_ = getattr(e.phase, "steps", None) or {}
-    to = "review" if any(i.get("mode") == "review" and _has_reviewer(e, i, "cad_view")
-                         and i.get("of") == sid for i in steps_.values()) else "person"
-    if (e.facts.get("cad_check") or {}).get("passed"):
-        return {"criteria": [], "reason": reason[:1200], "by": label(e, sid), "to": to,
-                "of": _sent_back(e, sid)}
-    return cad_check.record_dispute(e.run_dir, cur, reason=reason, by=label(e, sid), to=to)
+    to = "review" if any(i.get("mode") == "review" and i.get("of") == sid
+                         for i in steps_.values()) else "person"
+    return {"criteria": [], "reason": reason[:1200], "by": label(e, sid), "to": to,
+            "of": _sent_back(e, sid)}
 
 
 # How many final checks with reviews the loop keeps (note_final).
@@ -407,30 +323,6 @@ def _kept_review(e, st) -> bool:
         return False
     _results(e)[st.step] = {"said": True, "verdict": "accept", "kept": True}
     return True
-
-
-# Returns: The reason a writing step's builder gave for committing nothing when it stands by
-#   the current version and Haskap's CAD check after the step (state name + "-cad") has not
-#   checked that version yet (a run paused between its build and the check, resumed by an
-#   earlier version's state): the version goes on to the check, never "committed nothing". ""
-#   otherwise.
-def _stands_by(e, name: str, sid: str) -> str:
-    return stands_by(e, name, str((e.facts.get("abstained") or {}).get(sid) or ""))
-
-
-# Returns: reason (bounded) when a builder of build state name that committed nothing saying it
-#   stands by the current version, which Haskap's CAD check after the state has not checked
-#   (_stands_by); "" otherwise. The engine does not send such a builder back.
-def stands_by(e, name: str, reason: str) -> str:
-    from harness.workflow.composed import CAD_SUFFIX
-
-    reason = str(reason or "").strip()
-    cur = str((e.doc["artifacts"].get("current") or {}).get("commit") or "")
-    if not reason or reason.lower() in _NO_REASON or not cur \
-            or name + CAD_SUFFIX not in e.spec.states \
-            or (e.facts.get("cad_check") or {}).get("commit") == cur:
-        return ""
-    return reason[:1200]
 
 
 # Returns: Why the last attempt of a step's agent ended as it did ("" when not recorded).
@@ -503,35 +395,12 @@ def _shared(e, sts):
             ledger.close_batch(batch)
 
 
-# The review action of an agent step: a read-only call on the current candidate. A step
-# whose reviewed writer's artifacts declare cad_view is given the 3D viewer bound to Haskap's
-# CAD check of exactly that candidate (harness.agents.cad_view_tool.review_params,
-# its captures in its own folder under loop/); with no such check result the step does not
-# run as a visual review: it fails, blocked, and no model is asked.
+# The review action of an agent step: a read-only call on the current candidate, unless it
+# keeps its verdict (_kept_review).
 async def act_review(e, name: str, st) -> None:
-    i = info(e, st)
     if _kept_review(e, st):
         return
-    if not _has_reviewer(e, i, "cad_view"):
-        await e._a_call(name, st)
-        return
-    cur = e.doc["artifacts"].get("current") or {}
-    commit = str(cur.get("commit") or "")
-    params = None
-    if commit:
-        from harness.agents import cad_view_tool
-
-        folder = e.run_dir / "loop" / "cad-reviews" / f"{st.step}-{e.iteration}-{e._visit(name)}"
-        folder.mkdir(parents=True, exist_ok=True)
-        params = cad_view_tool.review_params(
-            e.run_dir, {"id": cur.get("candidate_id", ""), "commit": commit,
-                        "tree": e._tree_sha(commit)}, folder)
-    if params is None:
-        why = f"{label(e, st.step)} cannot review: no CAD check result for this candidate"
-        _results(e).setdefault(st.step, {})["failed"] = why
-        e._blocker("missing_capability", why)
-        return
-    await e._a_call(name, st, cad_review=params)
+    await e._a_call(name, st)
 
 
 # ------------------------------------------------------------------ briefs
@@ -637,40 +506,6 @@ def assignment_words(e, name: str, st) -> list[str]:
         out.append("HASKAP CHECKED WHAT YOUR LAST VERSION HANDS ON, AND AN OUTPUT IT MUST MAKE "
                    "IS MISSING OR INVALID; make a new version with it:\n"
                    + "\n".join(f"- {x}" for x in told["lines"]))
-    cad = e.facts.get("cad_check") or {}
-    if i.get("mode") == "write" and cad and not cad.get("passed") and cad.get("commit") == cur:
-        # Sent back by Haskap's CAD check of its last version.
-        out.append("HASKAP'S CAD CHECK FAILED ON YOUR LAST VERSION; make a new version that "
-                   "passes it:\n" + ("\n".join(f"- {x}" for x in cad.get("failed") or ())
-                                      or f"- {cad.get('state') or 'failed'}"))
-    rendered = (e.facts.get("render_failed") or {}).get(st.step) or {}
-    if i.get("mode") == "write" and rendered and rendered.get("commit") == cur:
-        out.append(f"HASKAP'S {str(rendered.get('check')).upper()} CHECK FAILED ON YOUR LAST "
-                   "VERSION; make a new version that passes it:\n- " + str(rendered.get("why")))
-    if i.get("mode") == "write" and "latex" in kinds_mod.checks_for([i]):
-        from harness.writing import latex
-
-        need = f" This step requires the {i['template']} template." if i.get("template") else ""
-        out.append("LATEX TEMPLATES (local, offline; Haskap identifies the template by your "
-                   "\\documentclass and compiles your own file, never a substitute):\n"
-                   + latex.templates_words() + need)
-    judge = cad_criteria(e) if i.get("mode") == "review" and _has_reviewer(e, i, "cad_view") else []
-    if judge:
-        # The criteria only this review can show: judged from the model, said in criteria_met.
-        from harness.decide.completeness import criteria_of
-
-        text = {c.id: c.text for c in criteria_of(e.ticket)[0]}
-        why = _handed(e)
-        out.append("CRITERIA YOUR 3D REVIEW JUDGES (no measurement shows them; name each one the "
-                   "model shows met in criteria_met, with a finding saying what showed it, and "
-                   "ask for a change for one it does not):\n"
-                   + "\n".join(f"- {c}: {text.get(c, '')}"
-                                + (f" ({why[c]})" if c in why else "") for c in judge))
-        if not blind and any(w.startswith(DISPUTED_WORD) for w in why.values()):
-            out.append("THE BUILDER DISPUTES HASKAP'S CAD CHECK: it committed nothing and says "
-                       "the model already meets the criteria marked disputed above. You decide "
-                       "each in 3D, measuring the model yourself: Haskap's finding stands unless "
-                       "you state the criterion met; if the builder is wrong, ask for the change.")
     dis = e.facts.get("cad_dispute") or {}
     if not blind and i.get("mode") == "review" and dis.get("commit") == cur \
             and not dis.get("criteria") \
@@ -933,9 +768,6 @@ def took_review(e, name: str, st, res, out: dict) -> None:
         "label": who, "state": name, "of": of, "verdict": out.get("verdict"),
         "commit": str(cur.get("commit") or ""), "findings": list(out.get("findings") or ())[:20],
         "change_requests": list(out.get("change_requests") or ())[:20],
-        # The criteria given to this review that it states met (cad_criteria), on this
-        # candidate's commit: reviewer-judged evidence (harness.decide.execution_evidence).
-        "criteria_met": stated_met(out, cad_criteria(e)) if _has_reviewer(e, i, "cad_view") else [],
         "outputs": [{"kind": "review-findings", "text": json.dumps(
             {k: out.get(k) for k in ("verdict", "findings", "change_requests")})[:INPUT_CHARS]}],
         "iteration": e.iteration, "visit": e._visit(name)}
@@ -946,91 +778,22 @@ def took_review(e, name: str, st, res, out: dict) -> None:
             "findings": list(out.get("findings") or ())[:20]}
 
 
-# Returns: The ids among given (the criteria a CAD review's brief gives it to judge) that its
-#   answer out states met, in its order: each id its criteria_met names ("AC4", or "AC4: the
-#   flange is rectangular"), and, in an accepting review, each its completion.claims_done names
-#   (an accepting reviewer that claims a criterion done states it met).
-def stated_met(out: dict, given) -> list[str]:
-    allowed = set(given)
-    said = [*(out.get("criteria_met") or ()),
-            *(((out.get("completion") or {}).get("claims_done") or ())
-              if out.get("verdict") == "accept" else ())]
-    found = [m.upper() for x in said for m in re.findall(r"\b[A-Za-z]+\d+\b", str(x))]
-    return [c for c in dict.fromkeys(found) if c in allowed]
-
-
-# Returns: The ids of the task's criteria the CAD Reviewer's 3D review judges, in order: those
-#   only it shows (criteria evidence records:cad_review, or stated for Haskap's CAD check in
-#   words it cannot read: harness.cad.check.unread), then those Haskap's CAD check of the
-#   current candidate handed to it or the builder disputes (_handed).
-def cad_criteria(e) -> list[str]:
-    from harness.cad import check as cad_check
-
-    return list(dict.fromkeys([*(str(c.id).upper() for c in getattr(e.ticket, "criteria_checks",
-                                                                    ()) or ()
-                                 if c.verify_by == "records:cad_review"),
-                               *cad_check.unread(e.ticket), *_handed(e)]))
-
-
-# How a criterion the builder disputes is marked in the CAD review's brief.
+# How a version the builder stands by is marked in a phase's ending.
 DISPUTED_WORD = "disputed by the builder"
-
-
-# Returns: {criterion id: why the CAD Reviewer judges it} for the current candidate's CAD check
-#   (harness.cad.check): one it handed to the reviewer (to_reviewer: the check cannot tell
-#   which frame or feature it means, with why) and
-#   one the builder disputes for the reviewer to decide; {} with no such check.
-def _handed(e) -> dict[str, str]:
-    from harness.cad import check as cad_check
-
-    commit = str((e.doc["artifacts"].get("current") or {}).get("commit") or "")
-    rec = cad_check.bound(Path(e.run_dir), commit) if commit else None
-    if rec is None:
-        return {}
-    crit = rec.get("criteria") or {}
-    out = {cid: "Haskap's CAD check handed it to you: " + str(c.get("detail") or "")[:400]
-           for cid, c in crit.items() if c.get("result") == "to_reviewer"}
-    d = cad_check.dispute_of(Path(e.run_dir), commit) or {}
-    if d.get("to") == "review":
-        for cid in d.get("criteria") or ():
-            out[cid] = (f"{DISPUTED_WORD}: \"{str(d.get('reason') or '')[:400]}\"; Haskap's CAD "
-                        f"check found it not met: {str((crit.get(cid) or {}).get('detail') or '')[:300]}")
-    return out
-
-
-# Returns: The words of a settled dispute of Haskap's CAD check of commit (the check failed
-#   only on criteria the builder disputes): the CAD Reviewer stated each met in a 3D review of
-#   that commit, or no CAD review decides it and the person does on Approve; "" when there is
-#   no dispute or it is not settled.
-def dispute_settled(e, commit: str) -> str:
-    from harness.cad import check as cad_check
-
-    d = cad_check.dispute_of(Path(e.run_dir), commit) if commit else None
-    if not d:
-        return ""
-    ids = list(d.get("criteria") or ())
-    head = (f"Haskap's CAD check of this candidate failed only on {', '.join(ids)}, "
-            f"{DISPUTED_WORD} ({str(d.get('reason') or '')[:200]})")
-    if d.get("to") != "review":
-        return head + "; no CAD review decides it, so you decide on Approve"
-    met = {c for r in (e.doc["artifacts"].get("steps") or {}).values()
-           if isinstance(r, dict) and r.get("commit") == commit for c in r.get("criteria_met") or ()}
-    return (head + "; the CAD Reviewer judged them met in its 3D review (reviewer-judged)"
-            if ids and set(ids) <= met else "")
 
 
 # ------------------------------------------------------------------ outcome and report
 
-# The head of a steps phase's ending where a review could not verify the work or Haskap's
-# CAD check never passed (the machine's "unverified" end): its loop_outcome detail starts
+# The head of a steps phase's ending where a review could not verify the work (the machine's
+# "unverified" end): its loop_outcome detail starts
 # with it and a colon, and the run page says it in place of "Blocked outside the work"
 # (harness.ui.check_words.ending).
 UNVERIFIED_WORD = "Not verified"
 
 
 # Returns: Why a steps phase that reached its "unverified" end could not verify the work, in
-#   a sentence: the reviewer's own reason for cannot_verify, or the CAD check that still
-#   failed; "" for any other end (the final checks say their own words).
+#   a sentence: the reviewer's own reason for cannot_verify, or the final checks that still
+#   failed on a version the builder stands by; "" for any other end (the final checks say their own words).
 def _unverified_why(e) -> str:
     if not getattr(e.phase, "steps", None) or (e.doc or {}).get("workflow", {}).get(
             "state") != "unverified":
@@ -1039,21 +802,13 @@ def _unverified_why(e) -> str:
     if rev.get("verdict") == "cannot_verify":
         recs = [(sid, r) for sid, r in (e.doc["artifacts"].get("steps") or {}).items()
                 if r.get("verdict") == "cannot_verify"]
-        sid, rec = next(((sid, r) for sid, r in recs if r.get("state") == rev.get("state")),
-                        recs[-1] if recs else ("", {}))
+        _sid, rec = next(((sid, r) for sid, r in recs if r.get("state") == rev.get("state")),
+                         recs[-1] if recs else ("", {}))
         why = "; ".join(str(f.get("claim") or "").strip() for f in rec.get("findings") or ()
                         if str(f.get("claim") or "").strip())[:600] \
             or "; ".join(str(x) for x in rec.get("change_requests") or ())[:600] \
             or "it gave no reason"
-        review = (getattr(e.phase, "steps", None) or {}).get(sid, {})
-        what = "the model" if _has_reviewer(e, review, "cad_view") else "the work"
-        return f"The reviewer could not verify {what}: {why.rstrip('.')}."
-    cad = e.facts.get("cad_check") or {}
-    if cad and not cad.get("passed"):
-        failed = "; ".join(str(x) for x in cad.get("failed") or ())[:600] \
-            or str(cad.get("state") or "failed")
-        return ("Haskap's CAD check still did not pass on the last version when its rounds "
-                f"were used up: {failed.rstrip('.')}.")
+        return f"The reviewer could not verify the work: {why.rstrip('.')}."
     dis = e.facts.get("cad_dispute") or {}
     cur = str((e.doc["artifacts"].get("current") or {}).get("commit") or "")
     if dis.get("reason") and not dis.get("criteria") and dis.get("commit") == cur \

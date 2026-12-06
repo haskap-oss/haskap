@@ -3,7 +3,8 @@
 #   agents, the result checks, memory, extraction, the adapters, and the shared providers,
 #   documents, runtime, records, plans and GitHub code) to needing nothing of the old system
 #   that is to be deleted: the loop engine (harness.loop), harness.pipeline, harness.workflow,
-#   harness.specialists, harness.delegation, harness.writing, harness.cad and harness.agents.
+#   harness.specialists, harness.delegation and harness.agents. harness.writing and harness.cad
+#   are gone already and stay gone (GONE keeps them).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Every import of every module in those packages is read from its source: `import x`,
@@ -39,7 +40,7 @@ SHARED = ("harness/providers", "harness/documents", "harness/runtime", "harness/
           "harness/subscription", "harness/github")
 # The earlier names of the modules the new system uses that moved out of the old packages (each
 # a re-export kept for the old system): read nowhere in the checked files, by any package.
-MOVED = ("harness.loop.journal", "harness.agents.output_allowance", "harness.cad.licences",
+MOVED = ("harness.loop.journal", "harness.agents.output_allowance",
          "harness.decide.environment", "harness.decide.checks.deps",
          "harness.decide.checks.secrets", "harness.decide.checks.dependency_status",
          *(f"harness.decide.{m}" for m in ("gate", "efficacy", "exit_codes", "runner_end",
@@ -85,8 +86,6 @@ _RUN_BUILD = ("whether a loop run was made by this build (its definition, bluepr
               "spec), deleted with the loop engine")
 _LOOP_DEF = ("a loop run's definition (its approvals, download rows, a newer base, "
              "its request budget), deleted with the loop engine")
-_TOOLCHAINS = ("the CAD and writing tools' runtimes and installers, deleted with harness.cad and "
-               "harness.writing")
 _ISOLATION = "the specialists' npm registry for an isolated process; goes with harness.specialists"
 _TAKE_UP = ("taking up a loop role's answer a plan runtime recorded (resume lineage, its "
             "schemas), deleted with the loop engine")
@@ -107,7 +106,6 @@ KNOWN = {
     ("harness/github/drafts.py", "harness.workflow.agents"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.workflow.definition"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.workflow.v4"): _LOOP_PUBLISH,
-    ("harness/github/publish.py", "harness.cad.check"): _LOOP_PUBLISH,
     ("harness/github/publish.py", "harness.workflow.definition"): _LOOP_PUBLISH,
     ("harness/providers/search/routes.py", "harness.agents.chain"): _TEAM,
     ("harness/providers/search/search_policy.py", "harness.agents.chain"): _TEAM,
@@ -145,10 +143,6 @@ KNOWN = {
     ("harness/runtime/download_scope.py", "harness.workflow.composed"): _LOOP_DEF,
     ("harness/runtime/newer_base.py", "harness.workflow.definition"): _LOOP_DEF,
     ("harness/runtime/run_python.py", "harness.workflow.composed"): _LOOP_DEF,
-    ("harness/runtime/toolchain_install.py", "harness.cad.install"): _TOOLCHAINS,
-    ("harness/runtime/toolchain_install.py", "harness.writing.install"): _TOOLCHAINS,
-    ("harness/runtime/toolchains.py", "harness.cad.runtime"): _TOOLCHAINS,
-    ("harness/runtime/toolchains.py", "harness.writing.runtime"): _TOOLCHAINS,
     ("harness/runtime/isolation.py", "harness.specialists.deps"): _ISOLATION,
     ("harness/record/resume_identity.py", "harness.agents.resume_lineage"): _RESUME,
     ("harness/record/resume_identity.py", "harness.agents.resume_notes"): _RESUME,

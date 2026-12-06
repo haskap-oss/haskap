@@ -506,8 +506,6 @@ ALLOWED_TOOLS = frozenset({
     "FinishTool", "HaskapFileEditorTool", "terminal", "task_tracker", "HaskapBrowserTool",
     "HaskapCloserViewTool", "HaskapDelegateTool", "HaskapWebSearchTool", "HaskapFetchUrlTool",
     "HaskapArchiveTool", "HaskapRunRecordsTool", "HaskapProjectContextTool",
-    "HaskapCadViewTool", "HaskapCadRunTool", "HaskapCadExportTool", "HaskapCadMeasureTool",
-    "HaskapCadRenderTool", "HaskapCadReferenceTool",
     "HaskapTestRunTool", "HaskapCodeSearchTool", "HaskapGitHistoryTool",
     "HaskapDocumentReadTool", "HaskapDataQueryTool", "HaskapChartTool", "HaskapBoardTool",
     "HaskapNotifyPersonTool", "HaskapAskPersonTool", "HaskapRequestApprovalTool",
@@ -706,9 +704,7 @@ def builtin_document_tools(role: Role, *, delegation: str | None = None,
 #   browser tool, web tools, finish. READ_ONLY_ROLES: editor (view only, by the guard),
 #   archive reader, extras, finish. Others: confined terminal, editor, archive reader,
 #   task tracker, extras, finish. DOCS_ONLY_ROLES lose the task tracker and archive reader.
-#   cad_review adds the 3D CAD viewer for a reviewing or read-only role (a CAD review step);
-#   a custom agent with Build CAD models gets the CAD tools in a role that has a terminal;
-#   one with Search code or Read git history gets those in a role that has the file viewer,
+#   A custom agent with Search code or Read git history gets those in a role that has the file viewer,
 #   and one with Run tests gets the test runner in a role that has a terminal
 #   (harness.agents.dev_tools), as does a built-in profile whose tools list them
 #   (builtin_dev_tools); one with Read documents, Query data or Make charts gets
@@ -746,7 +742,6 @@ def build_agent(
     instructions: str | None = None,
     records: str | None = None,
     context: str | None = None,
-    cad_review: dict | None = None,
     dev: dict | None = None,
     board_scope: dict | None = None,
     interrupt_scope: dict | None = None,
@@ -898,18 +893,6 @@ def build_agent(
             *delegate,
             finish,
         ]
-    if caps is not None and "cad_modeling" in caps and TerminalTool.name in {t.name for t in tools}:
-        # The CAD tools (harness.agents.cad_tools) for a custom agent with Build CAD models,
-        # in a role that works in its own copy (a writer, a reviewer, a helper that is not a
-        # reader). Each run is its own confined process; only a writer with Edit files may
-        # export into its working copy. None when the CAD tools are not installed: Start
-        # refuses such a step first (host_needs "cad").
-        from harness.agents import cad_tools
-
-        reviews = role in REVIEWER_ROLES or (role is Role.HELPER and permissions == "reviewer")
-        tools = [*tools[:-1], *cad_tools.tool_specs(
-            workspace=writable[0] if writable else scratch, scratch=scratch,
-            can_write=edits and not reviews), tools[-1]]
     docs = set(caps or ()) & {"read_documents", "query_data", "make_charts"}
     doc_note = ""
     if caps is None:
@@ -931,15 +914,6 @@ def build_agent(
         tools = [*tools[:-1], *document_tools.tool_specs(
             docs, workspace="", scratch=scratch, can_write=edits and bool(writable) and not reads,
             attached=attached), tools[-1]]
-    if cad_review and (role in REVIEWER_ROLES or role in READ_ONLY_ROLES):
-        # A CAD review step's 3D viewer over the submitted candidate's checked export
-        # (harness.agents.cad_view_tool): view state and measurements only, for a reviewing
-        # or read-only role, never one that writes the candidate. Kept below only for a
-        # custom agent with Look at CAD models.
-        from harness.agents.cad_view_tool import CAD_VIEW_TOOL
-
-        tools = [*tools[:-1], sdk(Tool, name=CAD_VIEW_TOOL, params={"review": cad_review}),
-                 tools[-1]]
     dev_names = (capability_mask(caps) if caps is not None
                  else builtin_dev_tools(role, delegation=delegation, permissions=permissions))
     if dev_names:
@@ -1173,7 +1147,7 @@ def _replay[T: BaseModel](finish_tool, origin: Path, own: Path) -> T | None:
 
 # Context manager yielding origin unchanged, after importing every module that defines a
 # Haskap tool's action (browser, closer view, archive, run records, project context,
-# delegate, web, CAD, documents, developer tools) so the SDK can deserialize events that name those kinds. The confined
+# delegate, web, documents, developer tools) so the SDK can deserialize events that name those kinds. The confined
 # terminal and file editor record the SDK's own action kinds, so their modules (which
 # replace the SDK's tools in its registry when imported) are not imported here.
 @contextlib.contextmanager
@@ -1184,9 +1158,6 @@ def _readable(origin: Path):
     import harness.agents.archive_tool
     import harness.agents.board_tool
     import harness.agents.browser_tool
-    import harness.agents.cad_reference_tool
-    import harness.agents.cad_tools
-    import harness.agents.cad_view_tool
     import harness.agents.closer_view_tool
     import harness.agents.dev_tools
     import harness.agents.document_tools
@@ -1580,7 +1551,6 @@ async def run_role[T: BaseModel](
     reply_stream: Any = None,
     continue_origin: bool = False,
     followup: Callable[[Any], str | None] | None = None,
-    cad_review: dict | None = None,
 ) -> tuple[T | None, Conversation]:
     usage_id = usage_id or f"{role.value}"
     reads_only = role in READ_ONLY_ROLES or (role is Role.HELPER and permissions == "reader")
@@ -1646,7 +1616,7 @@ async def run_role[T: BaseModel](
             confined=confined, browser=browser, views=views,
             delegation=delegation, permissions=permissions, research=research,
             stream=streaming, instructions=role_instructions(role, config), records=records,
-            context=context, cad_review=cad_review, dev=dev_settings(config),
+            context=context, dev=dev_settings(config),
             board_scope=board_scope, interrupt_scope=interrupt_scope,
             download_scope=download_scope,
         )

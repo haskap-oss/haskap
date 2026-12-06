@@ -354,9 +354,6 @@ REVIEWED = {
     # _mac_tool() runs Apple's own system tools (codesign, spctl, hdiutil) with the
     # installer's environment; argv is fixed commands plus a pinned download path.
     ("harness/runtime/toolchain_install.py", "_mac_tool"),
-    # _foreign_libraries() runs /usr/bin/otool -L on a verified binary: a system
-    # tool, fixed path, no untrusted input and no environment the tool reads.
-    ("harness/writing/install.py", "_foreign_libraries"),
     # run_turn() starts the Seatbelt-jailed Claude CLI with the command and env
     # self._command() built (its own minimal policy env; no inherited credentials).
     ("harness/subscription/claude_runtime.py", "run_turn"),
@@ -369,9 +366,6 @@ REVIEWED = {
     # chat_catalog() reads the pinned Codex CLI's bundled model list with the
     # caller's fixed allowlist env; nothing is inherited.
     ("harness/subscription/native_codex.py", "chat_catalog"),
-    # _render_mac() renders diagrams under confine with confine.environment()'s
-    # literal PATH/LANG allowlist for the sandboxed child.
-    ("harness/writing/diagrams.py", "_render_mac"),
     # environment() is an allowlist (USER, LOGNAME, LANG, LC_ALL, TMPDIR and fixed switches).
     ("harness/subscription/native_claude.py", "installed"),
     # run() is the saved machine's side of a remote entry run (standard library only, no

@@ -119,10 +119,6 @@ TIERS: dict[str, Tier] = {
                           "every statement from the code and checks commands and links.",
                           ("documentation-rule", "live-quota-readings", "claude-usage",
                            "claude-effort-api", "chatgpt-selection")),
-    "author": Tier("standard", "standard", "Standalone writing from recorded results and figures.",
-                   ("claude-usage", "chatgpt-selection")),
-    "illustrator": Tier("standard", "standard", "Diagram and figure construction from recorded data.",
-                        ("claude-usage", "chatgpt-selection")),
     "planner": Tier("standard", "standard", "Splits an objective into tasks.",
                     ("chatgpt-selection",)),
     "browser-acceptance": Tier("standard", "standard", "Tries the application against the "
@@ -143,12 +139,6 @@ TIERS: dict[str, Tier] = {
                          "structured check.", ("claude-usage", "chatgpt-selection")),
     "escalation": Tier("light", "light", "Explains in a few lines why a run needs a decision.",
                        ("claude-usage", "chatgpt-selection")),
-    "cad-builder": Tier("standard", "standard", "Builds a CAD model as parametric source and tests "
-                        "it with the CAD tools: ordinary implementation.",
-                        ("claude-usage", "chatgpt-selection")),
-    "cad-reviewer": Tier("deep", "deep", "Reviews a CAD model in 3D against every requirement; "
-                         "its findings can send the work back; needs image input.",
-                         ("claude-usage", "chatgpt-selection")),
     "attacker": Tier("deep", "deep", "Finds and proves one class of weakness in the started "
                      "application: careful reasoning over the code and the running copy.",
                      ("claude-usage", "chatgpt-selection")),

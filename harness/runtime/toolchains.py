@@ -639,9 +639,8 @@ def on_path(env: dict[str, str]) -> dict[str, str]:
 # Mounts the installed toolchains read-only in a sandbox through binds.add_ro.
 # Side effects: Adds Node's home when node() is installed, pnpm's home when pnpm_too and
 # pnpm() (only with Node), uv: the pinned uv's whole folder, or else the uv found on PATH
-# as that one file, the CAD tools' folder when installed (harness.cad.runtime.bind), the
-# document readers' folder when installed (harness.documents.runtime.bind) and Haskap's own
-# git's folder when setup built one (harness.runtime.own_git), and on a Mac the verified
+# as that one file, the document readers' folder when installed
+# (harness.documents.runtime.bind) and Haskap's own git's folder when setup built one (harness.runtime.own_git), and on a Mac the verified
 # Google Chrome bundle (host_view.mac_chrome).
 # Codex, Claude Code and the Kimi Code CLI are never bound here.
 def bind(binds, pnpm_too: bool = False) -> None:
@@ -656,19 +655,11 @@ def bind(binds, pnpm_too: bool = False) -> None:
         decl = declared().get("uv") or {}
         home = uv_home_dir(decl)
         binds.add_ro(home if u.is_relative_to(home) else u)
-    # The CAD tools, when installed: their own Python runs a model's source (harness.cad).
-    from harness.cad import runtime as cad_runtime
-
-    cad_runtime.bind(binds)
     # The document readers, when installed: the Documents tools read PDF and Excel files with
     # them (harness.documents).
     from harness.documents import runtime as doc_runtime
 
     doc_runtime.bind(binds)
-    # The offline writing and diagram tools, when installed (harness.writing).
-    from harness.writing import runtime as writing_runtime
-
-    writing_runtime.bind(binds.add_ro)
     # Haskap's own git, when setup built one (harness.runtime.own_git): Haskap's git calls in
     # the sandbox run it.
     from harness.runtime import own_git
@@ -678,7 +669,7 @@ def bind(binds, pnpm_too: bool = False) -> None:
         binds.add_ro(git.parent.parent)
     # On a Mac, the signature-verified Google Chrome bundle, read-only (host_view.mac_chrome:
     # the native sandbox's counterpart of Linux's /opt/google/chrome), so a tool started in the
-    # sandbox (Mermaid's Puppeteer, harness.writing.diagrams) can read and exec it. Linux shows
+    # sandbox (a browser a program drives) can read and exec it. Linux shows
     # Chrome through host_view.view instead; nothing changes there.
     if is_darwin():
         from harness.runtime import host_view

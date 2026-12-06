@@ -1,7 +1,7 @@
 # harness/machines/capabilities.py
 # Purpose: What this PC can give the agents' profiles and the measurement runs (bubblewrap,
-#   git, python3, Chrome, Playwright, Docker, Node, the CAD tools, the document readers, the
-#   offline TeX engine and diagram tools), and what to do for one it lacks.
+#   git, python3, Chrome, Playwright, Docker, Node, the document readers), and what to do for
+#   one it lacks.
 # Used by: harness.compute.resources, harness.ui.server (Settings, Machines), tests.
 
 from __future__ import annotations
@@ -23,10 +23,7 @@ CAPABILITIES = {
     "playwright": [],     # a Python package: checked by import
     "docker": ["docker"],
     "node": ["node"],     # here: the version config/toolchains.yaml declares
-    "cad": [],            # here: Haskap's CAD tools, by their preflight
     "documents": [],      # here: Haskap's document readers, by their preflight
-    "tectonic": [],       # here: Haskap's offline TeX engine and template cache
-    "diagrams": [],       # here: Haskap's offline Graphviz and Mermaid tools
 }
 SETUP = {
     "bubblewrap": N_("Install bubblewrap (Ubuntu: sudo apt install bubblewrap)."),
@@ -38,23 +35,16 @@ SETUP = {
     "docker": N_("Install Docker Engine and add your user to the docker group."),
     "node": N_("In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, "
                "checked against the sha256 in config/toolchains.yaml)."),
-    "cad": N_("The CAD tools are missing from this installation: in the Haskap checkout, run "
-              "./setup.sh to repair it."),
     "documents": N_("The document readers are missing from this installation: in the Haskap "
                     "checkout, run ./setup.sh to repair it."),
-    "tectonic": N_("The offline TeX engine or templates are missing: in the Haskap checkout, run "
-                   "./setup.sh install writing to repair them."),
-    "diagrams": N_("The offline diagram tools are missing: in the Haskap checkout, run "
-                   "./setup.sh install writing to repair them."),
 }
 
 
 # Returns the CAPABILITIES this computer has: bubblewrap when the sandbox is available,
 # git, python3 and docker on PATH, Google Chrome on PATH or at /opt/google/chrome/chrome
 # (on a Mac: only the signature-verified Chrome, toolchain_install.resolve_chrome_app),
-# the playwright package importable, Node from Haskap's toolchains, and the CAD tools and the
-# document readers when their preflights (harness.cad.runtime, harness.documents.runtime,
-# without starting them) say they are ready.
+# the playwright package importable, Node from Haskap's toolchains, and the document readers
+# when their preflight (harness.documents.runtime, without starting them) says they are ready.
 def local_capabilities() -> set[str]:
     import importlib.util
 
@@ -82,14 +72,6 @@ def local_capabilities() -> set[str]:
         caps.add("playwright")
     if toolchains.node():
         caps.add("node")
-    from harness.cad import runtime as cad_runtime
-
-    try:
-        ready = cad_runtime.preflight(probe=False)["state"] == "ready"
-    except Exception:  # noqa: BLE001 - unreadable CAD tools are missing ones
-        ready = False
-    if ready:
-        caps.add("cad")
     from harness.documents import runtime as doc_runtime
 
     try:
@@ -98,13 +80,6 @@ def local_capabilities() -> set[str]:
         readers = False
     if readers:
         caps.add("documents")
-    from harness.writing import runtime as writing_runtime
-
-    available = writing_runtime.preflight()
-    if available["tectonic"]:
-        caps.add("tectonic")
-    if available["diagrams"]:
-        caps.add("diagrams")
     return caps
 
 

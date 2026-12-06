@@ -42,12 +42,6 @@ TOOLS: dict[str, str] = {
     "project_context": "Searches, or reads one item of, what other conversations of the same "
                        "project said and found, from Haskap's local index. Changes nothing "
                        "and never searches the web.",
-    "cad_view": "Shows the submitted CAD model in a 3D viewer (views, parts, sections, "
-                "picking) and measures it exactly with the CAD kernel; it cannot change the "
-                "model.",
-    "cad_modeling": "Runs, measures, renders and exports CAD models from Python source in its "
-                    "working copy with the CAD tools, each run a new confined process, and "
-                    "looks things up in the local CAD reference.",
     "test_runner": "Runs the repository's tests, or some of them, confined, and reports counts "
                    "and each failure's place. Its own run, never Haskap's check.",
     "code_search": "Searches the code in its copy for text or a regular expression. Changes "
@@ -69,8 +63,8 @@ TOOL_LABELS: dict[str, str] = {
     "terminal": "Terminal", "task_list": "task list", "browser": "Browser",
     "closer_view": "Closer views of its screenshots", "web_search": "Web search",
     "fetch_url": "web page reader", "run_records": "the run's own records",
-    "project_context": "project context", "cad_view": "the 3D CAD viewer",
-    "cad_modeling": "the CAD tools", "test_runner": "test runner", "code_search": "code search",
+    "project_context": "project context", "test_runner": "test runner",
+    "code_search": "code search",
     "git_history": "git history", "documents": "document reader", "data_query": "data queries",
     "charts": "charts",
 }
@@ -200,18 +194,6 @@ EXECUTORS: dict[str, Executor] = {
                                "run_commands"}),
         authority=frozenset({"produces"}), host_needs=frozenset({"bubblewrap", "git"}),
         web_when_allowed=True),
-    "writing.author": Executor(
-        role="builder", stage="build", environment="worktree",
-        tools=_AGENT_TOOLS | _DEV_READ_TOOLS,
-        permissions=frozenset({"read_task", "read_repository", "write_worktree", "run_commands"}),
-        authority=frozenset({"produces"}), host_needs=frozenset({"bubblewrap", "git", "tectonic"}),
-        web_when_allowed=True),
-    "writing.illustrator": Executor(
-        role="builder", stage="build", environment="worktree",
-        tools=_AGENT_TOOLS | _DEV_READ_TOOLS | frozenset({"charts"}),
-        permissions=frozenset({"read_task", "read_repository", "write_worktree", "run_commands"}),
-        authority=frozenset({"produces"}),
-        host_needs=frozenset({"bubblewrap", "git", "diagrams"}), web_when_allowed=True),
     "pipeline.review.security": Executor(
         role="security_reviewer", stage="review", environment="snapshot",
         tools=_AGENT_TOOLS | _DEV_READ_TOOLS,
@@ -414,10 +396,6 @@ def restrictions(executor: Executor, tools: frozenset[str], *,
                                "no run records, and its brief holds no earlier scores or "
                                "findings.", "the loop engine (harness.loop.engine, "
                                "harness.loop.calls, harness.context.brief)"))
-    if "cad_view" in tools:
-        out.append(Restriction("Views and measures only the checked export of the candidate it "
-                               "reviews; it cannot change the model.",
-                               "the CAD view tool (harness.agents.cad_view_tool)"))
     if "run_records" in tools:
         out.append(Restriction("Reads only this run's own records and those of the runs it "
                                "continues; credentials, request logs and other runs are refused.",
@@ -471,9 +449,6 @@ REGISTRY_NAMES: dict[str, tuple[str, ...]] = {
     "browser": ("HaskapBrowserTool",), "closer_view": ("HaskapCloserViewTool",),
     "web_search": ("HaskapWebSearchTool",), "fetch_url": ("HaskapFetchUrlTool",),
     "run_records": ("HaskapRunRecordsTool",), "project_context": ("HaskapProjectContextTool",),
-    "cad_view": ("HaskapCadViewTool",),
-    "cad_modeling": ("HaskapCadRunTool", "HaskapCadExportTool", "HaskapCadMeasureTool",
-                     "HaskapCadRenderTool", "HaskapCadReferenceTool"),
     "test_runner": ("HaskapTestRunTool",), "code_search": ("HaskapCodeSearchTool",),
     "git_history": ("HaskapGitHistoryTool",),
     "documents": ("HaskapDocumentReadTool",), "data_query": ("HaskapDataQueryTool",),
@@ -503,7 +478,7 @@ class Capability:
 
 
 # The groups a page lists capabilities under, in order.
-CAPABILITY_GROUPS = ("Read", "Change", "Run", "Web", "Project", "See", "Documents", "CAD")
+CAPABILITY_GROUPS = ("Read", "Change", "Run", "Web", "Project", "See", "Documents")
 
 # What a custom agent may be given, by id (closed vocabulary). A capability is only ever
 # narrowed by the step it fills and by the run (harness.catalog.protocols,
@@ -570,15 +545,6 @@ CAPABILITIES_SELECTABLE: dict[str, Capability] = {
         "fresh browser.", ("browser",),
         "bubblewrap --unshare-net and a fresh browser profile (harness.specialists.browser)",
         requires=("see_images",), host_needs=("chrome", "playwright")),
-    # Given only in a review step of a CAD candidate whose CAD check result is bound to the
-    # submitted commit (harness.agents.cad_view_tool.review_params).
-    "cad_view": Capability(
-        "See", "Look at CAD models in 3D", "Views and measures the submitted CAD model; it "
-        "cannot change it.", ("cad_view",),
-        "the CAD check's export of the candidate, copied and its digest checked; the viewer "
-        "and the kernel run confined without network, writing only their own scratch; the "
-        "tool has no write operation (harness.agents.cad_view_tool)",
-        requires=("see_images",), host_needs=("cad", "chrome"), needs_model=("vision",)),
     "read_documents": Capability(
         "Documents", "Read documents", "Reads PDF, Word and spreadsheet files in its copy.",
         ("documents",), "a new confined process for each call: no network, writes nothing, "
@@ -597,14 +563,6 @@ CAPABILITIES_SELECTABLE: dict[str, Capability] = {
         "drawn in a confined process with nothing writable but its scratch, then written to "
         "the path it names inside its own copy (harness.agents.document_tools)",
         requires=("edit_files",)),
-    "cad_modeling": Capability(
-        "CAD", "Build CAD models", "Runs, measures, renders and exports CAD models from Python "
-        "source, with a local CAD reference.", ("cad_modeling",),
-        "a new confined process for each run: no network, writes only its export folder in the "
-        "working copy (with Edit files) and its scratch, Haskap's data and the home folder "
-        "hidden, CPU, memory, time and output limits, the whole process tree stopped "
-        "(harness.cad.confined); the reference tool only reads the CAD tools' own index "
-        "(harness.agents.cad_reference_tool)", requires=("read_files",), host_needs=("cad",)),
     "attack_app": Capability(
         "Run", "Probe the started app", "Lets its commands reach only the copy of the "
         "application Haskap started on this computer, to test it for weaknesses.", (),

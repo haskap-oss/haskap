@@ -442,8 +442,7 @@ class StepFindingOut(BaseModel):
 
 
 # A review step's verdict on the work it reviews: accept, revise (with the changes asked)
-# or cannot_verify (with why); a CAD review also names the criteria its look at the model
-# shows met (criteria_met: Haskap counts them as reviewer-judged, harness.decide.completeness).
+# or cannot_verify (with why).
 class StepReviewOut(_Worker):
     verdict: Literal["accept", "revise", "cannot_verify"] = Field(
         description="accept: the work meets its assignment; revise: it must change (say how "
@@ -451,12 +450,6 @@ class StepReviewOut(_Worker):
                     "finding).")
     findings: list[StepFindingOut] = Field(default_factory=list)
     change_requests: list[str] = Field(default_factory=list)
-    criteria_met: list[str] = Field(
-        default_factory=list,
-        description="The ids (AC1, AC2, ...) of the acceptance criteria your brief gives you to "
-                    "judge that the model you looked at shows met. Name one only when you "
-                    "checked it in the viewer, and say in a finding what showed it. Empty when "
-                    "your brief gives you none.")
 
 
 SCHEMAS: dict[str, type[BaseModel]] = {

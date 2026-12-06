@@ -111,7 +111,7 @@ def test_the_installer_refuses_a_tree_outside_the_policy_and_installs_a_clean_on
     assert found is not None and found.home == runtime.home_dir()
     assert next(c for c in setup.components() if c.id == "documents").state == "ready"
     notices = json.loads((found.home / "licences" / "notices.json").read_text())
-    assert notices["policy"] == "config/cad/licences.yaml" and notices["components"]
+    assert notices["policy"] == "config/licences.yaml" and notices["components"]
 
     class Binds:
         def __init__(self):

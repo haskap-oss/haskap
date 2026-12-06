@@ -37,12 +37,11 @@ Two commands give a first overview, on the execution computer, in the checkout:
 | "Haskap stopped while starting" or "Haskap did not answer on port N within 60 seconds" | The message shows the last lines of the log, or names it. Read `haskap-data/state/ui-<port>.log`. |
 | "Interrupted. Run ./setup.sh again" | Setup was stopped. Run it again: it continues where it stopped. |
 
-A runtime, Google Chrome or the CAD tools that fail to install (a dropped connection, a digest or signature that does not match, a build that fails) are marked `!!` and do not stop setup. Everything that does not need them works. Run `./setup.sh` again to retry, or `./setup.sh install NAME` for one part. Nothing is marked installed unless it matched its pinned digest or signature.
+A runtime, Google Chrome or the document readers that fail to install (a dropped connection, a digest or signature that does not match, a build that fails) are marked `!!` and do not stop setup. Everything that does not need them works. Run `./setup.sh` again to retry, or `./setup.sh install NAME` for one part. Nothing is marked installed unless it matched its pinned digest or signature.
 
-| CAD tools message | Cause and action |
+| Document readers message | Cause and action |
 |---|---|
-| "The CAD tools are missing from this installation: run ./setup.sh to repair it." | The CAD tools are not installed or are damaged. Run `./setup.sh` (or `./setup.sh install cad`): it installs the hash-pinned build123d/OCP wheels and viewer again. `./setup.sh status` says which and why. |
-| "refused: the CAD tools would hold parts outside the licence policy" | The scan found an item outside `config/cad/licences.yaml`: plain GPL/AGPL, an unknown licence or an unknown native library. Unmodified upstream permissive, weak-copyleft, OFL and declared runtime-exception components are allowed as the policy describes. Nothing is marked installed. The message names the item; check `git status` for changed pins or policy, then restore the reviewed declaration or add a deliberate, reviewed pin and licence entry. |
+| "refused: the document readers would hold parts outside the declared licence policy" | The scan found an item outside `config/licences.yaml`: plain GPL/AGPL, an unknown licence or a compiled library. Nothing is marked installed. The message names the item; check `git status` for changed pins or policy, then restore the reviewed declaration. |
 | "The PDF reader is not installed here" or "The spreadsheet reader is not installed here" (Read documents) | The document readers are not installed or are damaged. Run `./setup.sh` (or `./setup.sh install documents`). Word, OpenDocument and CSV files, Query data and Make charts work without them. |
 
 ### Running Haskap
@@ -165,7 +164,7 @@ Run these on the execution computer, in the checkout.
 | `./setup.sh link` | A new setup link for the running Haskap (first run only) |
 | `./setup.sh recover-owner` | A recovery link: a new password for the owner after a code emailed to the owner (it can also repair the mail settings) |
 | `./setup.sh check [--json]` | Only check this computer; installs nothing and never asks for sudo |
-| `./setup.sh install NAME...` | Install one part again: `node`, `codex`, `kimi-code`, `claude-code`, `pnpm`, `copilot`, `chrome`, `cad`, `documents`, `writing`, `tool-search`, `voice`, `ffmpeg`, `git`, `incus`, `ansible`, `entry:<id>`, `entries:popular`, `entries:all` (`./setup.sh install claude-code --wait 600` first waits up to 600 seconds for its running sessions) |
+| `./setup.sh install NAME...` | Install one part again: `node`, `codex`, `kimi-code`, `claude-code`, `pnpm`, `copilot`, `chrome`, `documents`, `tool-search`, `voice`, `ffmpeg`, `git`, `incus`, `ansible`, `entry:<id>`, `entries:popular`, `entries:all` (`./setup.sh install claude-code --wait 600` first waits up to 600 seconds for its running sessions) |
 | `./setup.sh --help` | Every command and option |
 
 Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start` (install only), `--required-only` (install only what Haskap cannot start without: no catalog entry), `--size light|medium|full` (install exactly one size), `--restart` (restart a running Haskap for this checkout when it is idle). Once `.venv` exists, these commands run `.venv/bin/harness setup`.

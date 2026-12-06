@@ -1,8 +1,0 @@
-{
-  "name": "haskap-offline-writing",
-  "private": true,
-  "dependencies": {
-    "@mermaid-js/mermaid-cli": "12.2.0",
-    "puppeteer": "25.18.1"
-  }
-}

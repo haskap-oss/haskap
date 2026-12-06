@@ -380,7 +380,7 @@ def _custom():
 
 
 # Returns: The custom agent record for an id, or None; a built-in capability agent shipped
-#   with Haskap (custom.builtin_agent, such as the CAD Builder) for an id that is not "ca-".
+#   with Haskap (custom.builtin_agent, such as the Attacker) for an id that is not "ca-".
 def _agent(cid: str):
     if not isinstance(cid, str):
         return None
@@ -1752,12 +1752,6 @@ def compile_steps(body: WorkflowBody) -> list[dict]:
         if a is not None and "project_context" not in caps:
             # Its project context switch is off: the step's brief has none.
             step["context"] = False
-        if s.do == "review" and "cad_view" in caps:
-            # It looks at the CAD model in 3D: the viewer bound to Haskap's CAD check, and
-            # only models that read images.
-            step["cad_view"] = True
-            if "vision" not in step["needs"]:
-                step["needs"].append("vision")
         if s.do == "review":
             step.update(of=s.of, revisions=s.revisions)
         if s.with_:

@@ -76,9 +76,6 @@ class CallRequest:
     # What the step needs of a model beyond its profile (vision for a visual review): every
     # chain entry, backup and retry of the call is held to it (chain.EXTRA_NEEDS).
     needs: tuple[str, ...] = ()
-    # A CAD review step's 3D viewer tool parameters (harness.agents.cad_view_tool.
-    # review_params), bound to the candidate it reviews; None for any other call.
-    cad_review: dict | None = None
 
 
 # The answer of one role call and who gave it, or its error. harness_fault marks a
@@ -165,10 +162,6 @@ class BuildOutcome:
     # For a candidate taken up without its BuildResult (a resumed run): what its build
     # record says of its efficacy check and its base (taken_up_candidate.RECORDED).
     recorded: dict[str, Any] = field(default_factory=dict)
-    # The CAD exports Haskap's CAD check of this candidate made, ((path, model source), ...),
-    # set by the engine from the check's record before the candidate is judged
-    # (harness.cad.check.generated_for); the judge's diff carries them (Diff.generated).
-    generated: tuple[tuple[str, str], ...] = ()
 
 
 # The interface the engine needs of agents: call, build, has_commit and batch.
@@ -464,8 +457,6 @@ class SdkAgents:
             # input answers it, backups and retries included.
             tokens.append((chain_mod.EXTRA_NEEDS, chain_mod.EXTRA_NEEDS.set(needs)))
         extra = {"images": [Path(p) for p in req.images]} if req.images else {}
-        if req.cad_review:
-            extra["cad_review"] = dict(req.cad_review)
         from harness.review import tree_binding as _tb
 
         try:

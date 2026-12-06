@@ -2,7 +2,7 @@
 # Purpose: Checks each agent's terminal Downloads mode, independent of web search, and its start record.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The Documentation role and built-in CAD Builder are Offline by declaration. Other agents
+# The Documentation role is Offline by declaration. Other agents
 # default to Open; Registries and explicit Offline still narrow the terminal. A helper never
 # gets more than its lead. The production path is sdk_stages.run_traced_role under the run's
 # per-agent chain. Stand-in accounts and scripted answers only.
@@ -83,38 +83,6 @@ def test_a_builders_terminal_follows_its_downloads(
                 "mirror.example.org:443"} == set(hosts)
     else:
         assert hosts == []
-    assert given == [mode], given
-
-
-# The built-in CAD Builder is Offline by declaration; a custom agent can choose Open explicitly.
-@pytest.mark.parametrize("custom_agent,mode", [
-    (False, terminal_net.NONE),
-    (True, terminal_net.OPEN),
-], ids=["builtin-cad-builder", "custom-cad-open"])
-def test_a_cad_builders_terminal_follows_its_declared_downloads(
-        tmp_path, config, monkeypatch, apis, given, custom_agent, mode):  # noqa: F811
-    from harness.catalog import custom
-    from harness.runtime import provider_keys
-    from tests.support import provider_standin
-
-    provider_keys.save("anthropic", provider_standin.GOOD["anthropic"])
-    apis.default = {"anthropic": {"tool": "finish", "args": BUILT}}
-    profile = custom.create({"name": "My CAD builder", "template": "builder",
-                             "capabilities": ["read_files", "edit_files", "run_commands",
-                                              "cad_modeling"]}).id if custom_agent else "cad-builder"
-    object.__setattr__(config, "effective_agent_settings",
-                       {"builder": {"downloads": mode, "interrupts": "silent"}})
-    w = _world(tmp_path, config, monkeypatch, "builder", profile,
-               ("anthropic", MODEL_OF["anthropic"]))
-    tok = research_run.RESEARCH.set(_kept("off", False, False, sp.PROFILE_OFF))
-    try:
-        w.call("builder", role=Role.BUILDER, schema=BuilderOut, message="Do the part.",
-               stage="build", workspace=_copy(tmp_path))
-    finally:
-        research_run.RESEARCH.reset(tok)
-    started = w.events("role_started")
-    assert [(e["role"], e["terminal_network"]) for e in started] == [("builder", mode)]
-    assert started[0]["terminal_hosts"] == []
     assert given == [mode], given
 
 
@@ -213,4 +181,3 @@ def test_downloads_is_saved_frozen_and_shown_with_the_other_agent_settings(tmp_p
     views = {v["id"]: v for v in state.agent_profiles()["profiles"]}
     assert views["builder"]["profile_settings"]["downloads"] == "open"
     assert views["documentation"]["setting_defaults"]["downloads"] == "offline"
-    assert views["cad-builder"]["setting_defaults"]["downloads"] == "offline"

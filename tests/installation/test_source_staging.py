@@ -63,8 +63,8 @@ def test_missing_backend_files_are_refused(tmp_path):
 
 
 @pytest.mark.parametrize("name", [
-    "setup.sh", "harness/runtime/confined_shell", "config/writing/template.tex",
-    "config/writing/compatibility.patch", "tests/fixtures/change.diff",
+    "setup.sh", "harness/runtime/confined_shell", "config/templates/template.tex",
+    "config/compatibility.patch", "tests/fixtures/change.diff",
     "harness/ui/assets/site.webmanifest", "Makefile", ".gitignore", ".upstream-sha",
     "vendor/build.spec", "vendor/prompt.j2", "desktop/Dockerfile",
 ])
@@ -86,8 +86,8 @@ def test_staging_does_not_normalize_binary_bytes(tmp_path, name):
 
 def test_lf_and_legacy_windows_checkouts_have_the_same_package_revision(tmp_path):
     names = [source for source, _ in stage_runtime.BACKEND_STAGING]
-    names += ["harness/runtime/confined_shell", "config/writing/template.tex",
-              "config/writing/compatibility.patch", "Makefile"]
+    names += ["harness/runtime/confined_shell", "config/templates/template.tex",
+              "config/compatibility.patch", "Makefile"]
     revisions = []
     for label, newline in [("linux", b"\n"), ("windows", b"\r\n")]:
         root = tmp_path / label

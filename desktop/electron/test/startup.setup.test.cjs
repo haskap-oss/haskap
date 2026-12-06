@@ -79,7 +79,7 @@ test('the three sizes: Medium is the default, each says its size from install_si
   assert.match(text(options[1]),new RegExp(picked+' everyday catalog entries across the shelves'));
   assert.match(text(options[2]),/Fits: 200 GB free on this computer\./);
   const install=buttonNamed(ui.el.flow,'Install Medium (about '+gb(OFFER.sizes.medium.bytes)+')');assert(install,'the button names the size and its bytes');
-  const box=byClass(ui.el.flow,'what')[0];assert.match(text(box),/Medium includes/);assert.match(text(box),/Not included/);
+  const box=byClass(ui.el.flow,'what')[0];assert.match(text(box),/Medium includes/);assert.equal(box.children.some(c=>text(c)==='Not included'),false,'Medium leaves out only catalog entries, said by its count');
   assert.match(text(box),new RegExp('Which catalog entries \\('+OFFER.sizes.medium.entries.length+'\\)'));
   assert.match(text(box),/Claude Code \(non-free\)/,'non-free entries are labelled where they are listed');
   assert.match(text(ui.el.flow),/Some entries are labelled non-free/);

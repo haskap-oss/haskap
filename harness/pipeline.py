@@ -1141,23 +1141,10 @@ def automated_checks(build: BuildResult, gate: GateConfig,
     return _candidate.automated_checks(build, gate, changes, no_suite=no_suite)
 
 
-# Tells whether a suite stopped only because its tests could not import Haskap's CAD library
-# (pytest interrupted at collection, every collection error a ModuleNotFoundError of it): such
-# tests can never run where Haskap runs tests (harness.cad.check.cad_free_tests).
-def cad_import_only(results) -> bool:
-    from harness.cad.check import PINNED
-
-    out = str(getattr(results, "output", "") or "")
-    errors = out.count("ERROR collecting")
-    return bool(results.runner_error) and not results.passed and errors > 0 \
-        and out.count(f"No module named '{PINNED}") >= errors and "\nFAILED " not in out
-
-
-# Decides the tests check of a candidate whose suite ran no test: it collected none, its tests
-# could only fail importing the CAD library (cad_import_only), or its command could not start
-# and the candidate's commit holds no test file (efficacy.is_test_file).
-# The task's criteria decide (criteria_plan.shown_by_tests): when tests show none of them (the
-# CAD check, the CAD Reviewer, a measure or a record shows each), tests are not applicable;
+# Decides the tests check of a candidate whose suite ran no test: it collected none, or its
+# command could not start and the candidate's commit holds no test file (efficacy.is_test_file).
+# The task's criteria decide (criteria_plan.shown_by_tests): when tests show none of them (a
+# reviewer, a measure or a record shows each), tests are not applicable;
 # else the builder adds the tests the criteria are shown by. Never Haskap's to answer.
 # Returns: (passed, detail), the detail "not applicable: ..." when passed; None when the suite
 #   ran tests or test files are there (the usual check stands).
@@ -1168,21 +1155,18 @@ def tests_without_suite(build: BuildResult, ticket) -> tuple[bool, str] | None:
     t = build.test_results
     if t.passed and not t.collected_nothing:
         return None
-    cad_only = cad_import_only(t)
-    if not t.collected_nothing and not cad_only:
+    if not t.collected_nothing:
         tree = Path(build.worktree_path or "/nonexistent")
         if not t.runner_error or not build.commit_sha or not tree.is_dir() \
                 or base_has_tests(tree, build.commit_sha):
             return None
     command = f" ({t.command})" if t.command else ""
-    has = ("the candidate's tests" + command + " cannot run here: they import the CAD library, "
-           "which runs only in Haskap's CAD runtime (Haskap's CAD check measures the model and "
-           "refuses such tests)") if cad_only else "the candidate has no tests" + command
+    has = "the candidate has no tests" + command
     wanted = criteria_plan.shown_by_tests(ticket)
     if completeness.criteria_of(ticket)[0] and not wanted:
         return True, ("not applicable: " + has + ", and no "
-                      "criterion of the task is shown by tests (Haskap's CAD check, the CAD "
-                      "Reviewer, a measurement or Haskap's records show them)")
+                      "criterion of the task is shown by tests (a reviewer, a measurement or "
+                      "Haskap's records show them)")
     return False, (has + ", and "
                    + (", ".join(wanted) + (" is" if len(wanted) == 1 else " are")
                       + " to be shown by tests" if wanted else "the task is shown by tests")
