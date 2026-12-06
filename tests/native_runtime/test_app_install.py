@@ -417,7 +417,9 @@ class Routes(unittest.TestCase):
     def setUpClass(cls):
         tree = ast.parse((ROOT / "harness/ui/server.py").read_text())
         methods = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name in ("do_GET", "_do_post")]
-        namespace = {"urlparse": urlparse, "parse_qs": parse_qs}
+        # (server.py's own: its person-facing words.)
+        from harness.ui.words import tr, tr_n
+        namespace = {"urlparse": urlparse, "parse_qs": parse_qs, "tr": tr, "tr_n": tr_n}
         # Runs server.py's own route methods, parsed from its source, to test them in isolation.
         exec(compile(ast.Module(body=methods, type_ignores=[]), "<actual server routes>", "exec"), namespace)  # noqa: S102
         cls.methods = namespace

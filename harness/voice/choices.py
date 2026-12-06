@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from harness.runtime import private_json, toolchains
+from harness.ui.words import tr
 from harness.voice import runtime
 
 # The id of the model the pins name (voice.model): the default where one is installed already;
@@ -169,9 +170,10 @@ def saved() -> dict:
 def set_chosen(cid: str) -> None:
     c = find(cid)
     if c is None:
-        raise ChoiceError(f"{cid!r} is not one of the speech models Haskap offers.")
+        raise ChoiceError(tr("{name} is not one of the speech models Haskap offers.",
+                             name=repr(cid)))
     if not installed(c):
-        raise ChoiceError(f"{c.name} is not installed.")
+        raise ChoiceError(tr("{name} is not installed.", name=c.name))
     with private_json.locked("voice.lock"):
         # The file's other settings (Haskap's voice on a call, harness.voice.speech) are kept.
         doc = {k: v for k, v in saved().items() if k != "failed"}
@@ -199,16 +201,16 @@ def in_use(decl: dict | None = None) -> tuple[Choice | None, str]:
     chosen = next((c for c in cat if c.id == cid), None)
     if chosen is None or chosen.default:
         return default, ("" if chosen is not None or not doc.get("model") else
-                         "The speech model you chose is no longer offered, so Haskap uses "
-                         f"{default.name if default else 'the default'}.")
+                         tr("The speech model you chose is no longer offered, so Haskap uses "
+                            "{default}.", default=default.name if default else tr("the default")))
     failed = doc.get("failed") if isinstance(doc.get("failed"), dict) else {}
+    instead = default.name if default else tr("the default")
     if failed.get("model") == chosen.id:
-        return default, (f"{chosen.name} could not be loaded, so Haskap uses "
-                         f"{default.name if default else 'the default'}. Choose it again to "
-                         "try once more.")
+        return default, tr("{name} could not be loaded, so Haskap uses {default}. Choose it again "
+                           "to try once more.", name=chosen.name, default=instead)
     if not installed(chosen):
-        return default, (f"{chosen.name} is not installed any more, so Haskap uses "
-                         f"{default.name if default else 'the default'}.")
+        return default, tr("{name} is not installed any more, so Haskap uses {default}.",
+                           name=chosen.name, default=instead)
     return chosen, ""
 
 
@@ -258,10 +260,11 @@ def install_choice(cid: str, progress=None) -> str:
 
     c = find(cid)
     if c is None:
-        raise ChoiceError(f"{cid!r} is not one of the speech models Haskap offers.")
+        raise ChoiceError(tr("{name} is not one of the speech models Haskap offers.",
+                             name=repr(cid)))
     if c.default:
-        raise ChoiceError(f"{c.name} is installed with voice input itself "
-                          f"({runtime.install_clause()}).")
+        raise ChoiceError(tr("{name} is installed with voice input itself ({how}).",
+                             name=c.name, how=runtime.install_clause()))
     rt = runtime.find()
     if rt is None:
         raise InstallError("refused: voice input itself is not installed; "
@@ -350,17 +353,21 @@ def engine_size() -> int:
 def start_download(cid: str) -> dict:
     c = find(cid)
     if c is None:
-        raise ChoiceError(f"{cid!r} is not one of the speech models Haskap offers.")
+        raise ChoiceError(tr("{name} is not one of the speech models Haskap offers.",
+                             name=repr(cid)))
     if installed(c):
-        raise ChoiceError(f"{c.name} is downloaded already.")
+        raise ChoiceError(tr("{name} is downloaded already.", name=c.name))
     engine = runtime.find() is None
     total = (engine_size() if engine else 0) + (0 if c.default else c.size)
     with _LOCK:
         busy = [k for k, v in _INSTALLS.items() if v.get("state") == "installing"]
         if busy and busy != [cid]:
             other = find(busy[0])
-            raise ChoiceError(f"{other.name if other else 'Another speech model'} is being "
-                              "downloaded; wait for it to finish, or cancel it.")
+            raise ChoiceError(
+                tr("{name} is being downloaded; wait for it to finish, or cancel it.",
+                   name=other.name) if other
+                else tr("Another speech model is being downloaded; wait for it to finish, or "
+                        "cancel it."))
         if busy:
             return dict(_INSTALLS[cid])
         _INSTALLS[cid] = {"state": "installing", "done": 0, "total": total, "error": "",
@@ -410,7 +417,7 @@ def cancel(cid: str) -> dict:
         st = _INSTALLS.get(cid)
         if not st or st.get("state") != "installing" or cid not in _CANCELS:
             name = c.name if c else repr(cid)
-            raise ChoiceError(f"{name} is not being downloaded.")
+            raise ChoiceError(tr("{name} is not being downloaded.", name=name))
         _CANCELS[cid].set()
         st["cancelling"] = True
         return dict(st)
@@ -420,8 +427,8 @@ def cancel(cid: str) -> dict:
 def _plain(exc: Exception) -> str:
     text = str(exc).removeprefix("refused: ")
     if type(exc).__name__ in ("URLError", "TimeoutError", "ConnectionError") or "urlopen" in text:
-        return "It could not be downloaded. Check the internet connection and try again."
-    return (text[:1].upper() + text[1:])[:400] or "It could not be installed."
+        return tr("It could not be downloaded. Check the internet connection and try again.")
+    return (text[:1].upper() + text[1:])[:400] or tr("It could not be installed.")
 
 
 # Picks a downloaded model: it is the one in use from then on.
@@ -430,12 +437,15 @@ def _plain(exc: Exception) -> str:
 def choose(cid: str) -> dict:
     c = find(cid)
     if c is None:
-        raise ChoiceError(f"{cid!r} is not one of the speech models Haskap offers.")
+        raise ChoiceError(tr("{name} is not one of the speech models Haskap offers.",
+                             name=repr(cid)))
     if not installed(c):
         st = installs().get(cid) or {}
         if st.get("state") == "installing":
-            raise ChoiceError(f"{c.name} is still downloading; pick it once it is downloaded.")
-        raise ChoiceError(f"{c.name} is not downloaded. Download it first, then pick it.")
+            raise ChoiceError(tr("{name} is still downloading; pick it once it is downloaded.",
+                                 name=c.name))
+        raise ChoiceError(tr("{name} is not downloaded. Download it first, then pick it.",
+                             name=c.name))
     set_chosen(cid)
     with _LOCK:
         if (_INSTALLS.get(cid) or {}).get("state") == "failed":
@@ -449,15 +459,17 @@ def choose(cid: str) -> dict:
 def remove(cid: str) -> None:
     c = find(cid)
     if c is None:
-        raise ChoiceError(f"{cid!r} is not one of the speech models Haskap offers.")
+        raise ChoiceError(tr("{name} is not one of the speech models Haskap offers.",
+                             name=repr(cid)))
     if c.default:
-        raise ChoiceError(f"{c.name} is Haskap's default and stays installed.")
+        raise ChoiceError(tr("{name} is Haskap's default and stays installed.", name=c.name))
     with _LOCK:
         if (_INSTALLS.get(cid) or {}).get("state") == "installing":
-            raise ChoiceError(f"{c.name} is being downloaded; cancel it instead.")
+            raise ChoiceError(tr("{name} is being downloaded; cancel it instead.", name=c.name))
     cur, _ = in_use()
     if cur is not None and cur.id == cid:
-        raise ChoiceError(f"{c.name} is in use. Pick another model first, then delete it.")
+        raise ChoiceError(tr("{name} is in use. Pick another model first, then delete it.",
+                             name=c.name))
     with _LOCK:
         _INSTALLS.pop(cid, None)
     root = toolchains.install_root()
@@ -479,7 +491,11 @@ def remove(cid: str) -> None:
 _CHECKS: dict[tuple, dict] = {}
 # Where Settings shows the speech models (the page's address).
 SETTINGS_ADDRESS = "#settings/look/voice"
-NONE_WORDS = ("No speech model is downloaded yet. Download one in Settings, Voice and look, and "
+
+
+# Returns: What the microphone says when no speech model is downloaded.
+def _none_words() -> str:
+    return tr("No speech model is downloaded yet. Download one in Settings, Voice and look, and "
               "it runs on this computer.")
 
 
@@ -491,13 +507,14 @@ def check_files(c: Choice, model: runtime.Model) -> str:
         path = getattr(model, part, None)
         try:
             if path is None or not Path(path).is_file():
-                return f"its {part} file is missing"
+                return tr("its {part} file is missing", part=part)
             if Path(path).stat().st_size != int(pin["size"]):
-                return f"its {part} file is not the pinned size"
+                return tr("its {part} file is not the pinned size", part=part)
             if runtime._checked_digest(Path(path)) != str(pin["sha256"]).lower():
-                return f"its {part} file is not the pinned one"
+                return tr("its {part} file is not the pinned one", part=part)
         except OSError as exc:
-            return f"its {part} file cannot be read ({exc.strerror or exc})"
+            return tr("its {part} file cannot be read ({error})", part=part,
+                      error=exc.strerror or exc)
     return ""
 
 
@@ -521,7 +538,7 @@ def _start_check(key: tuple, c: Choice, model: runtime.Model) -> None:
         try:
             why = check_files(c, model)
         except Exception as exc:  # noqa: BLE001 - a check that breaks is a failed check
-            why = f"it could not be checked ({exc})"
+            why = tr("it could not be checked ({error})", error=exc)
         with _LOCK:
             _CHECKS[key] = {"state": "bad" if why else "ok", "error": why}
 
@@ -542,19 +559,22 @@ def readiness() -> dict:
         if going is not None:
             c = find(going[0])
             pct = int(100 * int(going[1].get("done") or 0) / max(1, int(going[1].get("total") or 1)))
-            name = c.name if c else "the speech model"
+            name = c.name if c else tr("the speech model")
             return {"state": "preparing", "model": name, "settings": SETTINGS_ADDRESS,
-                    "detail": f"Getting voice ready… ({name} is downloading, {min(pct, 100)}%)"}
+                    "detail": tr("Getting voice ready… ({name} is downloading, {percent}%)",
+                                 name=name, percent=min(pct, 100))}
         why = runtime.cannot_run()
         return {"state": "none", "model": "", "settings": SETTINGS_ADDRESS,
-                "detail": f"Voice input cannot run here: {why}." if why else NONE_WORDS}
+                "detail": tr("Voice input cannot run here: {why}.", why=why) if why
+                else _none_words()}
     try:
         own = runtime.owner_model()
     except runtime.OwnerModelError as exc:
         return {"state": "none", "model": "", "settings": SETTINGS_ADDRESS,
-                "detail": f"Your own speech model is not used: {exc}."}
+                "detail": tr("Your own speech model is not used: {error}.", error=exc)}
     if own is not None:
-        return {"state": "ready", "model": own.name, "detail": "Voice: ready.", "settings": ""}
+        return {"state": "ready", "model": own.name, "detail": tr("Voice: ready."),
+                "settings": ""}
     for _ in range(3):
         cur, _notice = in_use()
         if cur is None:
@@ -563,7 +583,7 @@ def readiness() -> dict:
         key = _check_key(cur, model)
         with _LOCK:
             st = dict(_CHECKS.get(key) or {}) if key is not None else {
-                "state": "bad", "error": "a file of it is missing"}
+                "state": "bad", "error": tr("a file of it is missing")}
             if key is not None and not st:
                 _CHECKS[key] = {"state": "checking", "error": ""}
         if key is not None and not st:
@@ -571,15 +591,16 @@ def readiness() -> dict:
             st = {"state": "checking"}
         if st["state"] == "checking":
             return {"state": "preparing", "model": cur.name, "settings": "",
-                    "detail": f"Getting voice ready… (checking {cur.name})"}
+                    "detail": tr("Getting voice ready… (checking {name})", name=cur.name)}
         if st["state"] == "ok":
-            return {"state": "ready", "model": cur.name, "detail": "Voice: ready.", "settings": ""}
+            return {"state": "ready", "model": cur.name, "detail": tr("Voice: ready."),
+                    "settings": ""}
         if cur.default:
             return {"state": "none", "model": cur.name, "settings": SETTINGS_ADDRESS,
-                    "detail": f"{cur.name} cannot be used: {st.get('error')}. "
-                              + runtime.how_to_install("again")}
+                    "detail": tr("{name} cannot be used: {error}. {fix}", name=cur.name,
+                                 error=st.get("error"), fix=runtime.how_to_install("again"))}
         mark_failed(cur.id, f"{cur.name} is not the pinned model: {st.get('error')}")
-    return {"state": "none", "model": "", "detail": NONE_WORDS, "settings": SETTINGS_ADDRESS}
+    return {"state": "none", "model": "", "detail": _none_words(), "settings": SETTINGS_ADDRESS}
 
 
 # ---------------------------------------------------------------- what Settings shows

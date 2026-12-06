@@ -199,23 +199,27 @@ def background_instructions() -> str:
 #   length is never refused.
 # Errors: ThemeError naming the first thing that is not allowed.
 def shader_text(text) -> str:
+    from harness.ui.words import tr
+
     if not isinstance(text, str) or not text.strip():
-        raise ThemeError("its background shader was not text")
+        raise ThemeError(tr("its background shader was not text"))
     src = text.strip("\n\r ")
     if any((ord(ch) < 32 and ch not in "\t\n\r") or ord(ch) == 127 for ch in src):
-        raise ThemeError("its background shader held control characters")
+        raise ThemeError(tr("its background shader held control characters"))
     code = re.sub(r"//[^\n]*|/\*.*?\*/", "", src, flags=re.DOTALL)
     if not re.search(r"\bvoid\s+main\s*\(", code) and not re.search(r"\bmainImage\s*\(", code):
-        raise ThemeError("its background shader had no main function")
+        raise ThemeError(tr("its background shader had no main function"))
     if re.search(r"^\s*#\s*(version|extension|include)\b", code, re.MULTILINE):
-        raise ThemeError("its background shader used a #version, #extension or #include line")
+        raise ThemeError(tr("its background shader used a #version, #extension or #include line"))
     if re.search(r"\b(sampler2D|samplerCube|texture2D|textureCube|texture)\s*[\(\w]", code):
-        raise ThemeError("its background shader read a texture, and a background has none")
+        raise ThemeError(tr("its background shader read a texture, and a background has none"))
     if re.search(r"mouse|touch", code, re.IGNORECASE):
-        raise ThemeError("its background shader reacted to the mouse, and a background never does")
+        raise ThemeError(tr("its background shader reacted to the mouse, and a background never "
+                            "does"))
     for name in NOISE_NAMES:
         if re.search(rf"\b(?:float|vec[234]|void)\s+{name}\s*\(", code):
-            raise ThemeError(f"its background shader defined {name}, which Haskap already gives it")
+            raise ThemeError(tr("its background shader defined {name}, which Haskap already "
+                                "gives it", name=name))
     return src
 
 
@@ -223,16 +227,19 @@ def shader_text(text) -> str:
 #   the model did not.
 # Errors: ThemeError naming the first thing that is not allowed.
 def background_of(doc, fallback: str = "") -> dict:
+    from harness.ui.words import tr
+
     if not isinstance(doc, dict):
-        raise ThemeError("its background was not an object")
+        raise ThemeError(tr("its background was not an object"))
     if extra := set(doc) - {"name", "shader"}:
-        raise ThemeError(f"its background added keys Haskap does not use: {', '.join(sorted(extra))}")
+        raise ThemeError(tr("its background added keys Haskap does not use: {keys}",
+                            keys=", ".join(sorted(extra))))
     if "shader" not in doc:
-        raise ThemeError("its background left out shader")
+        raise ThemeError(tr("its background left out shader"))
     name = doc.get("name", fallback)
     name = " ".join(name.split()) if isinstance(name, str) else ""
     if not name or len(name) > MAX_NAME or any(ord(ch) < 32 or ord(ch) == 127 for ch in name):
-        raise ThemeError("its background name was not a short text")
+        raise ThemeError(tr("its background name was not a short text"))
     return {"name": name, "source": shader_text(doc["shader"])}
 
 
@@ -290,12 +297,16 @@ def readable(fg: str, grounds: list[str], target: float = 4.5) -> str:
 # Fixes the palette ``p`` of scheme ``label`` in place so every text pair reads at 4.5 to 1.
 # Returns: what was fixed, each in plain words.
 def fix_contrast(p: dict, label: str) -> list[str]:
+    from harness.ui.words import tr
+
     fixed = []
-    for key, grounds, what in (("ink", ("background", "panel"), "text"),
-                               ("dim", ("background",), "secondary text")):
+    for key, grounds in (("ink", ("background", "panel")), ("dim", ("background",))):
         new = readable(p[key], [p[g] for g in grounds])
         if new != p[key]:
-            fixed.append(f"{label} {what} {p[key]} → {new}")
+            fixed.append(tr("{scheme} text {old} → {new}", scheme=label, old=p[key], new=new)
+                         if key == "ink" else
+                         tr("{scheme} secondary text {old} → {new}", scheme=label, old=p[key],
+                            new=new))
             p[key] = new
     accent = p["accent"]
     if contrast(accent, p["background"]) < 4.5 or contrast(on_accent(accent), accent) < 4.5:
@@ -308,7 +319,8 @@ def fix_contrast(p: dict, label: str) -> list[str]:
             else:
                 continue
             break
-        fixed.append(f"{label} accent {p['accent']} → {accent}")
+        fixed.append(tr("{scheme} accent {old} → {new}", scheme=label, old=p["accent"],
+                        new=accent))
         p["accent"] = accent
     return fixed
 
@@ -317,6 +329,8 @@ def fix_contrast(p: dict, label: str) -> list[str]:
 #   code fence or prose around it.
 # Errors: ThemeError when there is none.
 def _json_of(answer: str) -> dict:
+    from harness.ui.words import tr
+
     text = answer.strip()
     fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
     if fence:
@@ -327,9 +341,9 @@ def _json_of(answer: str) -> dict:
     try:
         doc = json.loads(text)
     except ValueError:
-        raise ThemeError("the answer was not JSON") from None
+        raise ThemeError(tr("the answer was not JSON")) from None
     if not isinstance(doc, dict):
-        raise ThemeError("the answer was not one JSON object")
+        raise ThemeError(tr("the answer was not one JSON object"))
     return doc
 
 
@@ -339,47 +353,55 @@ def _json_of(answer: str) -> dict:
 #   {effect: "shader", name, source} for one written for the theme.
 # Errors: ThemeError naming the first thing that is not allowed.
 def parse(answer: str) -> tuple[dict, list[str]]:
+    from harness.ui.words import tr
+
     doc = _json_of(answer)
     keys = set(doc)
     if missing := REQUIRED - keys:
-        raise ThemeError(f"it left out {', '.join(sorted(missing))}")
+        raise ThemeError(tr("it left out {keys}", keys=", ".join(sorted(missing))))
     if extra := keys - REQUIRED:
-        raise ThemeError(f"it added keys Haskap does not use: {', '.join(sorted(extra))}")
+        raise ThemeError(tr("it added keys Haskap does not use: {keys}",
+                            keys=", ".join(sorted(extra))))
     name = doc["name"]
     if not isinstance(name, str) or not name.strip() or len(name.strip()) > 40:
-        raise ThemeError("its name was not a short text")
+        raise ThemeError(tr("its name was not a short text"))
     colors = {}
     for scheme in ("light", "dark"):
         pal = doc[scheme]
         if not isinstance(pal, dict) or set(pal) != set(COLORS):
-            raise ThemeError(f"its {scheme} colours were not exactly {', '.join(COLORS)}")
+            raise ThemeError(tr("its {scheme} colours were not exactly {keys}", scheme=scheme,
+                                keys=", ".join(COLORS)))
         for k, v in pal.items():
             if not isinstance(v, str) or not HEX.match(v):
-                raise ThemeError(f"its {scheme} {k} was not a #RRGGBB colour")
+                raise ThemeError(tr("its {scheme} {key} was not a #RRGGBB colour", scheme=scheme,
+                                    key=k))
         colors[scheme] = {k: pal[k].upper() for k in COLORS}
     if _lum(colors["light"]["background"]) < 0.35:
-        raise ThemeError("its light colours had a dark background")
+        raise ThemeError(tr("its light colours had a dark background"))
     if _lum(colors["dark"]["background"]) > 0.2:
-        raise ThemeError("its dark colours had a light background")
+        raise ThemeError(tr("its dark colours had a light background"))
     for key, allowed in (("material", MATERIALS), ("corners", CORNERS), ("borders", BORDERS),
                          ("shadows", SHADOWS), ("density", DENSITY), ("background", EFFECTS)):
         if key == "background" and isinstance(doc[key], dict):
             continue
         if not isinstance(doc[key], str) or doc[key] not in allowed:
-            raise ThemeError(f"its {key} {doc[key]!r} is not one of {', '.join(allowed)}")
+            raise ThemeError(tr("its {key} {value} is not one of {choices}", key=key,
+                                value=repr(doc[key]), choices=", ".join(allowed)))
     fonts = font_ids()
     for key in ("body_font", "heading_font"):
         if doc[key] not in fonts:
             # Joined, not str.replace: the UI's read-only AST test takes any .replace() call
             # for Path.replace.
-            raise ThemeError(f"its {' '.join(key.split('_'))} {doc[key]!r} is not a bundled font")
+            raise ThemeError(tr("its {key} {value} is not a bundled font",
+                                key=" ".join(key.split("_")), value=repr(doc[key])))
     if doc["heading_weight"] not in WEIGHTS or isinstance(doc["heading_weight"], bool):
-        raise ThemeError("its heading weight was not 400, 500, 600, 700 or 800")
+        raise ThemeError(tr("its heading weight was not 400, 500, 600, 700 or 800"))
     if isinstance(doc["background"], dict):
         background = {"effect": "shader", **background_of(doc["background"], name.strip())}
     else:
         background = {"effect": doc["background"]}
-    fixed = fix_contrast(colors["light"], "Light") + fix_contrast(colors["dark"], "Dark")
+    fixed = fix_contrast(colors["light"], tr("Light{#colour scheme}")) \
+        + fix_contrast(colors["dark"], tr("Dark{#colour scheme}"))
     theme = {"name": name.strip(), "colors": colors,
              "style": {"material": doc["material"], "corners": doc["corners"],
                        "borders": doc["borders"], "shadows": doc["shadows"]},
@@ -394,6 +416,7 @@ def parse(answer: str) -> tuple[dict, list[str]]:
 #   connection is used as chosen (a connection that cannot answer fails the request plainly).
 def connection(state) -> tuple[str, str]:
     from harness import providers
+    from harness.ui.words import tr
 
     try:
         opts = state.planner_options()
@@ -401,7 +424,7 @@ def connection(state) -> tuple[str, str]:
         opts = None
     selected = opts.get("selected") if isinstance(opts, dict) else None
     if not isinstance(selected, dict) or not selected.get("route") or not selected.get("model"):
-        return "", "Haskap has no model yet."
+        return "", tr("Haskap has no model yet.")
     model = providers.split(str(selected["model"]))[1] or str(selected["model"])
     return f"{selected['route']}/{model}", ""
 
@@ -422,11 +445,12 @@ def _ask(state, user: str, system: str, *, post=None) -> tuple[int, dict]:
     from harness.haskap_agents import gateway
     from harness.record.budget import BudgetExceeded, Ledger
     from harness.runtime import proxy
+    from harness.ui.words import tr
 
     ref, why = connection(state)
     if not ref:
-        return 409, {"error": f"{why} Connect a model in Settings, Models, and Haskap can make "
-                              "themes for you.", "models": True}
+        return 409, {"error": tr("{why} Connect a model in Settings, Models, and Haskap can make "
+                                 "themes for you.", why=why), "models": True}
     run_id = "theme-" + secrets.token_hex(6)
     # A request carrying a long shader may spend more, in proportion to its length (a shader is
     # never refused for it), but never more than a planning conversation may.
@@ -438,8 +462,8 @@ def _ask(state, user: str, system: str, *, post=None) -> tuple[int, dict]:
             try:
                 ledger.admit(call_id=call_id, stage=STAGE, role=ROLE, model=ref)
             except BudgetExceeded as exc:
-                return 502, {"error": f"Its spending limit does not cover a request: {exc}",
-                             "model": ref}
+                return 502, {"error": tr("Its spending limit does not cover a request: {error}",
+                                         error=exc), "model": ref}
             try:
                 answer, meta = review.ask(
                     state=p.state, base_url=p.base_url, model=ref, call_id=call_id,
@@ -449,8 +473,9 @@ def _ask(state, user: str, system: str, *, post=None) -> tuple[int, dict]:
             finally:
                 ledger.settle(call_id, cost=0.0, tokens=0, outcome="theme")
     except review.ReviewError as exc:
-        return 502, {"error": "The request failed: "
-                              + "the ".join(str(exc).split("the reviewer's ")) + ".", "model": ref}
+        return 502, {"error": tr("The request failed: {error}.",
+                                 error="the ".join(str(exc).split("the reviewer's "))),
+                     "model": ref}
     return 0, {"answer": answer, "model": ref, "request_id": str(meta.get("request_id") or "")}
 
 
@@ -470,9 +495,11 @@ def _current(source) -> str:
 # Inputs: post, a stand-in for the proxy's HTTP request (tests).
 # Returns: (status, body) as the endpoint answers (the module's header).
 def make(state, description, *, shader: str = "", post=None) -> tuple[int, dict]:
+    from harness.ui.words import tr
+
     words = _words(description, MAX_DESCRIPTION)
     if not words:
-        return 400, {"error": "Describe the theme you want first."}
+        return 400, {"error": tr("Describe the theme you want first.")}
     status, got = _ask(state, f"Make a theme for: {words}" + _current(shader), instructions(), post=post)
     if status:
         return status, got
@@ -484,14 +511,16 @@ def make(state, description, *, shader: str = "", post=None) -> tuple[int, dict]
         try:
             background = parse_background(got["answer"])
         except ThemeError as exc:
-            return 422, {"error": f"The answer was not a background Haskap can use: {exc}. Try "
-                                  "again, perhaps with a different description.", "model": got["model"]}
+            return 422, {"error": tr("The answer was not a background Haskap can use: {error}. "
+                                     "Try again, perhaps with a different description.",
+                                     error=exc), "model": got["model"]}
         return 200, {"background": background, "model": got["model"], "request_id": got["request_id"]}
     try:
         theme, fixed = parse(got["answer"])
     except ThemeError as exc:
-        return 422, {"error": f"The answer was not a theme Haskap can use: {exc}. Try again, "
-                              "perhaps with a different description.", "model": got["model"]}
+        return 422, {"error": tr("The answer was not a theme Haskap can use: {error}. Try "
+                                 "again, perhaps with a different description.", error=exc),
+                     "model": got["model"]}
     return 200, {"theme": theme, "model": got["model"], "fixed": fixed,
                  "request_id": got["request_id"]}
 
@@ -503,12 +532,14 @@ def make(state, description, *, shader: str = "", post=None) -> tuple[int, dict]
 # with the same look. A shader's length is never refused.
 # Returns: (status, body) as the endpoint answers (the module's header).
 def fix(state, description, shader, error, *, reason: str = "", ms=0, post=None) -> tuple[int, dict]:
+    from harness.ui.words import tr
+
     words = _words(description, MAX_DESCRIPTION)
     src = shader.strip() if isinstance(shader, str) else ""
     why = str(error or "").strip()[:MAX_ERROR]
     reason = reason if reason in OPTIMIZE else ""
     if not src or not (why or reason):
-        return 400, {"error": "A fix needs the shader and what went wrong with it."}
+        return 400, {"error": tr("A fix needs the shader and what went wrong with it.")}
     if reason:
         ms = float(ms) if isinstance(ms, (int, float)) and not isinstance(ms, bool) and 0 < ms < 1e5 else 0.0
         cost = f"{len(src)} characters" + (f", {ms:g} ms per frame" if ms else "")
@@ -527,17 +558,19 @@ def fix(state, description, shader, error, *, reason: str = "", ms=0, post=None)
     try:
         background = parse_background(got["answer"])
     except ThemeError as exc:
-        return 422, {"error": f"The answer was not a background Haskap can use: {exc}.",
-                     "model": got["model"]}
+        return 422, {"error": tr("The answer was not a background Haskap can use: {error}.",
+                                 error=exc), "model": got["model"]}
     return 200, {"background": background, "model": got["model"], "request_id": got["request_id"]}
 
 
 # Answers the POSTs this module owns. Returns: True when it answered.
 def post(handler, path: str, body) -> bool:
+    from harness.ui.words import tr
+
     if path not in ("/api/appearance/describe", "/api/appearance/describe/fix"):
         return False
     if not isinstance(body, dict):
-        handler._json(400, {"error": "The request could not be read."})
+        handler._json(400, {"error": tr("The request could not be read.")})
         return True
     shader = body.get("shader") if isinstance(body.get("shader"), str) else ""
     if path.endswith("/fix"):

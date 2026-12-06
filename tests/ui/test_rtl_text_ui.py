@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 @pytest.mark.skipif(not browser.CHROME, reason="Chrome is not installed")
 def test_right_to_left_text_runs_and_aligns_its_own_way(tmp_path):
     page_html = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
-    styles = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", page_html, re.S))
+    styles = "\n".join(re.findall(r"<style[^>]*>(.*?)</style>", page_html, re.DOTALL))
     doc = tmp_path / "rtl.html"
     doc.write_text(f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <style>{styles}</style><style>body{{width:600px;margin:0}} .md{{width:600px}}</style></head>

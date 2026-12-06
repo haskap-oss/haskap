@@ -77,6 +77,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.ui.words import tr, tr_n
+
 # A host run id this page accepts: never a dot first (no "." or ".." folder).
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 # Where this window keeps what it started, under the host runs folder.
@@ -843,20 +845,69 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
 
 # ------------------------------------------------------------------ a run's page
 
-# What each kind of ending is called.
-END_WORDS = {"completed": "Finished", "target_unmet": "Ended without what you asked for",
-             "external_blocker": "Could not go on", "resources_exhausted": "Ran out of steps"}
-# What each step of the one-step workflow is called; other workflows' steps by their own id.
-STEP_WORDS = {"run": "the entry", "check": "Haskap's checks", "approve": "your decision"}
+# Returns: What each kind of ending is called ("" for one not named here).
+def end_words(kind: str) -> str:
+    if kind == "completed":
+        return tr("Finished")
+    if kind == "target_unmet":
+        return tr("Ended without what you asked for")
+    if kind == "external_blocker":
+        return tr("Could not go on")
+    if kind == "resources_exhausted":
+        return tr("Ran out of steps")
+    return ""
 
 
-# What each use of a revoked grant is called, and why it ended (adapter_grant_revoked).
-GRANT_USE_WORDS = {"model": "its model access", "second_connection":
-                   "its second connection's model access",
-                   "safety_check": "a safety check's model access",
-                   "review": "a review's model access", "search": "its web search access"}
-GRANT_END_WORDS = {"finished": "it finished", "stopped": "it was stopped",
-                   "failed": "it failed", "expired": "the access had expired"}
+# Returns: What each step of the one-step workflow is called; other workflows' steps by their
+#   own id.
+# Returns: a status, outcome or decision code of a record ("completed", "failed", "approve",
+#   "approved", ...) as the word a sentence shows for it, in the person's language; any other
+#   code as it is. English shows each code itself.
+def _code_words(code):
+    c = str(code or "")
+    words = {
+        "completed": lambda: tr("completed{#a run or step ended}"),
+        "failed": lambda: tr("failed{#a run or step ended}"),
+        "stopped": lambda: tr("stopped{#a run or step ended}"),
+        "passed": lambda: tr("passed{#a check}"),
+        "blocked": lambda: tr("blocked{#a step}"),
+        "approve": lambda: tr("approve{#a person's decision}"),
+        "revise": lambda: tr("revise{#a person's decision}"),
+        "reject": lambda: tr("reject{#a person's decision}"),
+        "review": lambda: tr("review{#a person's decision}"),
+        "approved": lambda: tr("approved{#an approval mode's decision}"),
+        "asked": lambda: tr("asked{#an approval mode's decision}"),
+    }
+    # (Any other code exactly as the record has it, as before.)
+    return words[c]() if c in words else code
+
+def _step_words(node: str) -> str:
+    if node == "run":
+        return tr("the entry")
+    if node == "check":
+        return tr("Haskap's checks")
+    if node == "approve":
+        return tr("your decision")
+    return node
+
+
+# Returns: What a use of a revoked grant is called (adapter_grant_revoked).
+def _grant_use_words(use: str) -> str:
+    return {"model": lambda: tr("its model access"),
+            "second_connection": lambda: tr("its second connection's model access"),
+            "safety_check": lambda: tr("a safety check's model access"),
+            "review": lambda: tr("a review's model access"),
+            "search": lambda: tr("its web search access")}.get(use, lambda: tr("its access"))()
+
+
+# Returns: Why a revoked grant ended, in words (adapter_grant_revoked).
+def _grant_end_words(use: str, why: str) -> str:
+    if use == "safety_check" and why == "finished":
+        return tr("it was answered")
+    return {"finished": lambda: tr("it finished"), "stopped": lambda: tr("it was stopped"),
+            "failed": lambda: tr("it failed"),
+            "expired": lambda: tr("the access had expired")}.get(
+        why, lambda: why or tr("it ended"))()
 
 
 # Returns: A revoked grant (an adapter_grant_revoked record) in the person's words: what it
@@ -866,18 +917,26 @@ def grant_words(r: dict) -> str:
     n = n if isinstance(n, int) else 0
     use = str(r.get("use") or "")
     why = str(r.get("reason") or "")
-    ended = ("it was answered" if use == "safety_check" and why == "finished"
-             else GRANT_END_WORDS.get(why, why or "it ended"))
-    return (f"Haskap withdrew {GRANT_USE_WORDS.get(use, 'its access')} for "
-            f"{r.get('entry_id')} ({r.get('grant_id')}) after {n} request"
-            f"{'s' if n != 1 else ''}, because {ended}.")
+    return tr_n(n, "Haskap withdrew {use} for {entry} ({grant}) after {n} request, because "
+                "{ended}.", "Haskap withdrew {use} for {entry} ({grant}) after {n} requests, "
+                "because {ended}.", use=_grant_use_words(use), entry=r.get("entry_id"),
+                grant=r.get("grant_id"), ended=_grant_end_words(use, why))
 
 
-# What each of Haskap's general checks is called on the run page, and how it can end.
-CHECK_LABELS = {"review": "Review by another model family", "quotes": "Quotations",
-                "findings": "Check step", "measure": "Measured again"}
-CHECK_STATUS = {"passed": "Passed", "failed": "Did not pass", "blocked": "Did not pass",
-                "not_reviewed": "Not reviewed"}
+# Returns: What each of Haskap's general checks is called on the run page.
+def _check_label(check: str) -> str:
+    return {"review": lambda: tr("Review by another model family"),
+            "quotes": lambda: tr("Quotations"), "findings": lambda: tr("Check step"),
+            "measure": lambda: tr("Measured again")}.get(check, lambda: check)()
+
+
+# Returns: How one of Haskap's general checks ended, in words.
+def _check_status(status: str) -> str:
+    return {"passed": lambda: tr("Passed"), "failed": lambda: tr("Did not pass"),
+            "blocked": lambda: tr("Did not pass"),
+            "not_reviewed": lambda: tr("Not reviewed")}.get(status, lambda: status)()
+
+
 CHECK_ITEMS = 5
 
 
@@ -891,21 +950,29 @@ def result_check_view(r: dict) -> dict:
     if check == "review":
         lines = [str(i["finding"]) for i in items if i.get("finding")]
     elif check == "quotes":
-        lines = [f"\"{str(i.get('quote'))[:160]}\" (cited: {i.get('source')}): {i.get('why')}"
+        lines = [tr("\"{quote}\" (cited: {source}): {why}", quote=str(i.get("quote"))[:160],
+                    source=i.get("source"), why=i.get("why"))
                  for i in items]
     elif check == "findings":
-        lines = [f"{i.get('level')} {i.get('rule') or '(no rule)'}"
-                 + (f" at {i.get('where')}" if i.get("where") else "")
-                 + (f": {str(i.get('message'))[:200]}" if i.get("message") else "")
-                 for i in items]
+        lines = [_finding_line(i) for i in items]
     else:
         lines = []
     return {"node": str(r.get("node") or ""), "check": check,
-            "label": CHECK_LABELS.get(check, check), "status": status,
-            "status_words": CHECK_STATUS.get(status, status),
+            "label": _check_label(check), "status": status,
+            "status_words": _check_status(status),
             "detail": str(r.get("detail") or "")[:1200], "model": str(r.get("model") or ""),
             "items": [x[:400] for x in lines[:CHECK_ITEMS]],
             "more": max(0, len(lines) - CHECK_ITEMS)}
+
+
+# Returns: A scanner finding of a check step in words: "<level> <rule> at <where>: <message>".
+def _finding_line(i: dict) -> str:
+    out = f"{i.get('level')} {i.get('rule') or tr('(no rule)')}"
+    if i.get("where"):
+        out = tr("{finding} at {where}", finding=out, where=i.get("where"))
+    if i.get("message"):
+        out = tr("{finding}: {message}", finding=out, message=str(i.get("message"))[:200])
+    return out
 
 
 # Returns: The run's general checks of its results (host_result_check records), the latest
@@ -929,81 +996,73 @@ def result_checks_of(folder: Path) -> list[dict]:
 def event_words(r: dict, calls_model: bool = True) -> str:
     ev = r.get("event")
     node = str(r.get("node") or "")
-    step = STEP_WORDS.get(node, node)
     if ev == "run_start":
-        return "The run was set up."
+        return tr("The run was set up.")
     if ev == "host_started":
-        return "Resumed." if r.get("resumed") else "Started."
+        return tr("Resumed.") if r.get("resumed") else tr("Started.")
     if ev == "adapter_started":
         model = str(r.get("model") or "")
         both = [c for c in r.get("connections") or () if isinstance(c, dict)]
         if both and calls_model:
             # Two connections: which agent used which.
-            return (f"{r.get('entry_id')} started in its sandbox, on "
-                    + " and ".join(f"{c.get('model')}" + (f" ({c.get('agent')})"
-                                                          if c.get("agent") else "")
-                                   for c in both) + ".")
-        return (f"{r.get('entry_id')} started in its sandbox"
-                + (f", on {model}" if model and calls_model else "") + ".")
+            on = [f"{c.get('model')}" + (f" ({c.get('agent')})" if c.get("agent") else "")
+                  for c in both]
+            models = on[0]
+            for x in on[1:]:
+                models = tr("{one} and {other}", one=models, other=x)
+            return tr("{entry} started in its sandbox, on {models}.", entry=r.get("entry_id"),
+                      models=models)
+        if model and calls_model:
+            return tr("{entry} started in its sandbox, on {model}.", entry=r.get("entry_id"),
+                      model=model)
+        return tr("{entry} started in its sandbox.", entry=r.get("entry_id"))
     if ev == "adapter_control":
-        c = r.get("control")
-        if c == "browser_approval":
-            return (f"Its browser was stopped before {_ACTION_WORDS.get(str(r.get('action')), 'an action')}"
-                    f" on {str(r.get('url') or '')[:300]}; it waits for your approval.")
-        if c in ("presigned_left", "wire_withheld") and r.get("reason"):
-            # A presigned URL it wrote on a machine, not signed again here, or a password the
-            # key gate did not give a server: already in words.
-            return str(r.get("reason"))[:800]
-        if c == "model_cache" and r.get("reason"):
-            # Its model cache: what was checked, deleted and recorded, already in words.
-            return str(r.get("reason"))[:800]
-        if c == "pause" and r.get("reason"):
-            # Held for a reason of its own (a question waiting for your answer).
-            return f"Held inside the entry: {str(r.get('reason'))[:300]}."
-        if c == "browser_answer":
-            return (f"You {'approved' if r.get('decision') == 'approve' else 'declined'} "
-                    f"{_ACTION_WORDS.get(str(r.get('action')), 'the action')} on "
-                    f"{str(r.get('url') or '')[:300]}.")
-        words = {"pause": "Paused inside the entry.", "resume": "Resumed inside the entry.",
-                 "stop": "Haskap stopped the entry", "gate_refused":
-                 "Haskap refused a connection it tried to make",
-                 "browser_limit": "Its browser reached the run's page-visit limit",
-                 "hosts_reached": "It connected to the hosts of its own",
-                 "hosts_allowed": "Its way out allows the hosts its run was given",
-                 "web_reached": "It read public web pages from these sites",
-                 "web_limit": "It reached the run's web limit"
-                 }.get(str(c), f"Control: {c}")
-        why = str(r.get("reason") or "")
-        return words if words.endswith(".") else words + (f": {why}." if why else ".")
+        return _control_words(r)
     if ev == "adapter_question":
         q, st = str(r.get("question") or "")[:300], r.get("status")
         if st == "asked":
-            return f"{r.get('entry_id')} asked you: “{q}” It waits for your answer."
+            return tr("{entry} asked you: “{question}” It waits for your answer.",
+                      entry=r.get("entry_id"), question=q)
         if st == "answered":
-            return f"You answered “{q}”: “{str(r.get('answer') or '')[:300]}”."
-        return (f"No answer came to “{q}”" if st == "unanswered"
-                else f"Its question “{q}” was withdrawn") + (
-            f": {str(r.get('why') or '')[:300]}." if r.get("why") else ".")
+            return tr("You answered “{question}”: “{answer}”.", question=q,
+                      answer=str(r.get("answer") or "")[:300])
+        why = str(r.get("why") or "")[:300]
+        if st == "unanswered":
+            return tr("No answer came to “{question}”: {why}.", question=q, why=why) \
+                if r.get("why") else tr("No answer came to “{question}”.", question=q)
+        return tr("Its question “{question}” was withdrawn: {why}.", question=q, why=why) \
+            if r.get("why") else tr("Its question “{question}” was withdrawn.", question=q)
     if ev == "adapter_finished":
         n = len(r.get("outputs") or [])
         probs = r.get("problems") or []
-        return (f"{r.get('entry_id')} ended {r.get('status')}: {str(r.get('detail') or '')[:400]}"
-                + f" ({n} deliverable{'s' if n != 1 else ''}"
-                + (f"; {len(probs)} problem{'s' if len(probs) != 1 else ''}" if probs else "")
-                + ").")
+        counts = tr_n(n, "{n} deliverable", "{n} deliverables")
+        if probs:
+            counts = tr("{deliverables}; {problems}", deliverables=counts,
+                        problems=tr_n(len(probs), "{n} problem", "{n} problems"))
+        return tr("{entry} ended {status}: {detail} ({counts}).", entry=r.get("entry_id"),
+                  status=_code_words(r.get("status")), detail=str(r.get("detail") or "")[:400],
+                  counts=counts)
     if ev == "adapter_grant_revoked":
         return grant_words(r)
     if ev == "host_step":
         detail = str(r.get("detail") or "")[:600]
         if r.get("node_type") == "check":
-            return ("Haskap's checks passed" if r.get("outcome") == "passed"
-                    else "Haskap's checks did not pass") + (f": {detail}." if detail else ".")
+            if r.get("outcome") == "passed":
+                return tr("Haskap's checks passed: {detail}.", detail=detail) if detail \
+                    else tr("Haskap's checks passed.")
+            return tr("Haskap's checks did not pass: {detail}.", detail=detail) if detail \
+                else tr("Haskap's checks did not pass.")
         if r.get("node_type") == "person":
-            return f"Decision: {r.get('outcome')}" + (f" ({detail})." if detail else ".")
+            return tr("Decision: {outcome} ({detail}).", outcome=_code_words(r.get("outcome")),
+                      detail=detail) if detail \
+                else tr("Decision: {outcome}.", outcome=_code_words(r.get("outcome")))
         if r.get("node_type") == "end" or r.get("outcome") == "completed":
             # (An entry's own ending is said by its adapter_finished event.)
             return ""
-        return f"Step {step} ended {r.get('outcome')}" + (f": {detail}." if detail else ".")
+        return tr("Step {step} ended {outcome}: {detail}.", step=_step_words(node),
+                  outcome=_code_words(r.get("outcome")), detail=detail) if detail \
+            else tr("Step {step} ended {outcome}.", step=_step_words(node),
+                    outcome=_code_words(r.get("outcome")))
     if ev == "host_step_moved":
         # A step its model declined (its safety rules): moved, or stopped (harness.host.refusals).
         return str(r.get("words") or "")[:600]
@@ -1013,26 +1072,79 @@ def event_words(r: dict, calls_model: bool = True) -> str:
     if ev == "host_paused":
         reason = r.get("reason")
         if reason == "person":
-            return f"Waiting for your decision: {r.get('question') or 'approve, revise or reject'}"
+            return tr("Waiting for your decision: {question}",
+                      question=r.get("question") or tr("approve, revise or reject"))
         if reason == "budget":
-            return f"Paused at its spending limit before {step}: {r.get('question')}"
+            return tr("Paused at its spending limit before {step}: {question}",
+                      step=_step_words(node), question=r.get("question"))
         if reason == "machine":
-            return f"Paused before {step}, which its machine cannot take: {r.get('question')}"
-        return f"Paused by you before {step}."
+            return tr("Paused before {step}, which its machine cannot take: {question}",
+                      step=_step_words(node), question=r.get("question"))
+        return tr("Paused by you before {step}.", step=_step_words(node))
     if ev == "host_ended":
-        return (f"{END_WORDS.get(str(r.get('kind')), str(r.get('kind')))}: "
-                f"{str(r.get('detail') or '')[:600]}")
+        kind = str(r.get("kind"))
+        return tr("{ending}: {detail}", ending=end_words(kind) or kind,
+                  detail=str(r.get("detail") or "")[:600])
     if ev == "approval_mode_applied":
-        return f"Your approval mode {r.get('decision')}: {str(r.get('reason') or '')[:400]}"
+        return tr("Your approval mode {decision}: {reason}", decision=_code_words(r.get("decision")),
+                  reason=str(r.get("reason") or "")[:400])
     if ev == "host_applied":
-        return f"The change was put on branch {r.get('branch')} of {r.get('repo')}."
+        return tr("The change was put on branch {branch} of {repo}.", branch=r.get("branch"),
+                  repo=r.get("repo"))
     if ev == "host_published":
-        return {"push": f"You pushed branch {r.get('branch')} to {r.get('repo')}.",
-                "open_pr": f"You opened pull request #{r.get('number')} on {r.get('repo')}.",
-                "mark_ready": f"You marked pull request #{r.get('number')} ready for review.",
-                "merge": f"You merged pull request #{r.get('number')} ({r.get('method')})."
-                }.get(str(r.get("action")), "")
+        act = str(r.get("action"))
+        if act == "push":
+            return tr("You pushed branch {branch} to {repo}.", branch=r.get("branch"),
+                      repo=r.get("repo"))
+        if act == "open_pr":
+            return tr("You opened pull request #{number} on {repo}.", number=r.get("number"),
+                      repo=r.get("repo"))
+        if act == "mark_ready":
+            return tr("You marked pull request #{number} ready for review.",
+                      number=r.get("number"))
+        if act == "merge":
+            return tr("You merged pull request #{number} ({method}).", number=r.get("number"),
+                      method=r.get("method"))
+        return ""
     return ""
+
+
+# Returns: An adapter_control record (Haskap's control of a running entry) in words.
+def _control_words(r: dict) -> str:
+    c = r.get("control")
+    url = str(r.get("url") or "")[:300]
+    if c == "browser_approval":
+        return tr("Its browser was stopped before {action} on {url}; it waits for your approval.",
+                  action=_action_words(str(r.get("action")), tr("an action")), url=url)
+    if c in ("presigned_left", "wire_withheld") and r.get("reason"):
+        # A presigned URL it wrote on a machine, not signed again here, or a password the
+        # key gate did not give a server: already in words.
+        return str(r.get("reason"))[:800]
+    if c == "model_cache" and r.get("reason"):
+        # Its model cache: what was checked, deleted and recorded, already in words.
+        return str(r.get("reason"))[:800]
+    if c == "pause" and r.get("reason"):
+        # Held for a reason of its own (a question waiting for your answer).
+        return tr("Held inside the entry: {reason}.", reason=str(r.get("reason"))[:300])
+    if c == "browser_answer":
+        what = _action_words(str(r.get("action")), tr("the action"))
+        return tr("You approved {action} on {url}.", action=what, url=url) \
+            if r.get("decision") == "approve" \
+            else tr("You declined {action} on {url}.", action=what, url=url)
+    if c == "pause":
+        return tr("Paused inside the entry.")
+    if c == "resume":
+        return tr("Resumed inside the entry.")
+    what = {"stop": lambda: tr("Haskap stopped the entry"),
+            "gate_refused": lambda: tr("Haskap refused a connection it tried to make"),
+            "browser_limit": lambda: tr("Its browser reached the run's page-visit limit"),
+            "hosts_reached": lambda: tr("It connected to the hosts of its own"),
+            "hosts_allowed": lambda: tr("Its way out allows the hosts its run was given"),
+            "web_reached": lambda: tr("It read public web pages from these sites"),
+            "web_limit": lambda: tr("It reached the run's web limit")}.get(
+        str(c), lambda: tr("Control: {control}", control=c))()
+    why = str(r.get("reason") or "")
+    return tr("{what}: {why}.", what=what, why=why) if why else tr("{what}.", what=what)
 
 
 # Returns: The run's live previews now (harness.ui.previews.of_run).
@@ -1104,7 +1216,15 @@ def paid_search_of(folder: Path) -> dict | None:
     return search_service.paid_total(search_service.searches(folder))
 
 
-_ACTION_WORDS = {"login": "a login", "payment": "a payment", "purchase": "a purchase"}
+# Returns: What a browser action waiting for approval is called, else ``other``.
+def _action_words(action: str, other: str) -> str:
+    if action == "login":
+        return tr("a login")
+    if action == "payment":
+        return tr("a payment")
+    if action == "purchase":
+        return tr("a purchase")
+    return other
 
 
 # Returns: The pages the run's entries' browsers visited and what else their relay recorded,
@@ -1173,7 +1293,7 @@ def asking_of(folder: Path) -> list[dict]:
             (k for k, s in enumerate(steps, 1) if entry and s.get("entry") == entry), 0)
         s = steps[n - 1] if n else {}
         name = ((_entry_view(entry)["entry"] or {}).get("name") if entry else "") or \
-            str(s.get("label") or s.get("agent") or "") or "The run"
+            str(s.get("label") or s.get("agent") or "") or tr("The run")
         out.append({"id": str(q.get("id") or ""), "question": str(q.get("question") or ""),
                     "choices": [{"label": str(c.get("label") or ""),
                                  "detail": str(c.get("detail") or "")}
@@ -1225,7 +1345,7 @@ def _refused(state, run_id: str) -> str:
     if got is None or got[0].poll() != 2:
         return ""
     lines = [x for x in _output_tail(state, run_id, 1200).splitlines() if x.strip()]
-    return lines[-1][:600] if lines else "Haskap could not do that."
+    return lines[-1][:600] if lines else tr("Haskap could not do that.")
 
 
 # Returns: The last chars characters of what the run's process printed ("" when none).
@@ -1267,14 +1387,14 @@ def _entry_node(wf) -> dict:
 def view(state, run_id: str) -> tuple[int, dict]:
 
     if not RUN_ID.match(run_id or ""):
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     folder = root_of(state) / run_id
     started = _read(_ui_dir(state, run_id) / "started.json")
     desc = _describe(folder) if folder.is_dir() and not folder.is_symlink() else None
     busy = _busy(run_id)
     if desc is None:
         if not isinstance(started, dict) or started.get("prepared") is False:
-            return 404, {"error": "There is no such run."}
+            return 404, {"error": tr("There is no such run.")}
         state_now = "starting" if busy else "not_started"
         out = {"run_id": run_id, "state": state_now, "status": {}, "events": [],
                "output": "" if busy else _output_tail(state, run_id), "busy": busy,
@@ -1308,7 +1428,7 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "started": desc.get("started", ""), "applied": desc.get("applied"),
            "question": str(status.get("question") or ""), "reason": reason,
            "detail": str(status.get("detail") or ""), "outcome": str(status.get("outcome") or ""),
-           "outcome_words": END_WORDS.get(str(status.get("outcome") or ""), ""),
+           "outcome_words": end_words(str(status.get("outcome") or "")),
            "approval_mode": status.get("approval_mode") or {},
            "not_reviewed": str(status.get("not_reviewed") or ""),
            "pause_asked": (folder / "pause.json").exists(),
@@ -1411,8 +1531,8 @@ def _publish_view(state, folder: Path) -> dict | None:
     try:
         return publish.view(folder, git_base=_git_base(state))
     except Exception as exc:  # noqa: BLE001 - the run page still shows; publishing says why
-        return {"github": False, "why": f"Haskap could not read this run's publishing "
-                                        f"({type(exc).__name__})",
+        return {"github": False, "why": tr("Haskap could not read this run's publishing "
+                                           "({error})", error=type(exc).__name__),
                 "can": dict.fromkeys(publish.ACTIONS, False)}
 
 
@@ -1618,17 +1738,17 @@ def decide(state, run_id: str, body: dict) -> tuple[int, dict]:
         return code, v
     decision = (body or {}).get("decision") if isinstance(body, dict) else None
     if decision not in ("approve", "revise", "reject"):
-        return 400, {"error": "Choose approve, ask for changes, or reject."}
+        return 400, {"error": tr("Choose approve, ask for changes, or reject.")}
     note = (body or {}).get("note")
     note = note.strip()[:MAX_NOTE] if isinstance(note, str) else ""
     if decision == "revise" and not note:
-        return 400, {"error": "Say what to change."}
+        return 400, {"error": tr("Say what to change.")}
     if not v["can"]["decide"]:
-        return 409, {"error": "This run is not waiting for your decision now."}
+        return 409, {"error": tr("This run is not waiting for your decision now.")}
     with _LOCK:
         again = ("decide" in {k for r, k in _STARTING if r == run_id}) or _alive(run_id, "decide")
     if again:
-        return 409, {"error": "Haskap is still acting on your last choice for this run."}
+        return 409, {"error": tr("Haskap is still acting on your last choice for this run.")}
     _decided(state, run_id, decision, note)
     if decision == "approve":
         # Approve on the run's last decision opens its pull request once the change is on its
@@ -1640,7 +1760,7 @@ def decide(state, run_id: str, body: dict) -> tuple[int, dict]:
         _spawn(state, run_id, _host_argv(state, "resume", run_id, "--decision", decision,
                                          "--note", note), "decide")
     except AlreadyRunning:
-        return 409, {"error": "Haskap is still acting on your last choice for this run."}
+        return 409, {"error": tr("Haskap is still acting on your last choice for this run.")}
     return 202, {"ok": True}
 
 
@@ -1664,17 +1784,17 @@ def approve_action(state, run_id: str, body: dict) -> tuple[int, dict]:
     if code != 200:
         return code, v
     if not v.get("browser_approval"):
-        return 409, {"error": "This run's browser is not waiting for your approval."}
+        return 409, {"error": tr("This run's browser is not waiting for your approval.")}
     decision = str((body or {}).get("decision") or "") if isinstance(body, dict) else ""
     try:
         browser_approval.answer(root_of(state) / run_id, str((body or {}).get("id") or ""),
                                 decision, by="owner")
     except ValueError as exc:
         return 400, {"error": str(exc)}
-    return 200, {"ok": True, "words": ("Approved: the browser goes on with it."
+    return 200, {"ok": True, "words": (tr("Approved: the browser goes on with it.")
                                        if decision == "approve"
-                                       else "Declined: nothing was sent, and the browser goes on "
-                                            "without it.")}
+                                       else tr("Declined: nothing was sent, and the browser goes "
+                                               "on without it."))}
 
 
 # Answers a question the run's entry asked you (POST /api/entry-runs/<id>/answer, body {"id",
@@ -1691,18 +1811,18 @@ def answer_question(state, run_id: str, body: dict) -> tuple[int, dict]:
     body = body if isinstance(body, dict) else {}
     qid = str(body.get("id") or "")
     if not any(q["id"] == qid for q in v.get("asking") or ()):
-        return 409, {"error": "This run is not waiting for an answer to that question."}
+        return 409, {"error": tr("This run is not waiting for an answer to that question.")}
     choice = body.get("choice")
     if choice is not None and (isinstance(choice, bool) or not isinstance(choice, int)):
-        return 400, {"error": "Choose one of the question's choices."}
+        return 400, {"error": tr("Choose one of the question's choices.")}
     try:
         ask_person.answer(root_of(state) / run_id, qid, str(body.get("answer") or ""), choice,
                           by="owner")
     except ValueError as exc:
         why = str(exc)
         return 400, {"error": why[:1].upper() + why[1:] + "."}
-    return 200, {"ok": True, "words": ("Sent. It goes on when you resume the run."
-                                       if v.get("pause_asked") else "Sent. It goes on now.")}
+    return 200, {"ok": True, "words": (tr("Sent. It goes on when you resume the run.")
+                                       if v.get("pause_asked") else tr("Sent. It goes on now."))}
 
 
 # Asks a running run to pause before its next step (POST /api/entry-runs/<id>/pause), the
@@ -1715,9 +1835,9 @@ def pause(state, run_id: str) -> tuple[int, dict]:
     if code != 200:
         return code, v
     if not v["can"]["pause"]:
-        return 409, {"error": "This run is not running now."}
+        return 409, {"error": tr("This run is not running now.")}
     pause_request.request_pause(root_of(state) / run_id)
-    return 200, {"ok": True, "words": "It pauses when the step running now ends."}
+    return 200, {"ok": True, "words": tr("It pauses when the step running now ends.")}
 
 
 # Resumes a paused, interrupted or stopped run (POST /api/entry-runs/<id>/resume), with a new
@@ -1728,7 +1848,7 @@ def resume(state, run_id: str, body: dict) -> tuple[int, dict]:
     if code != 200:
         return code, v
     if not v["can"]["resume"]:
-        return 409, {"error": "This run cannot be resumed now."}
+        return 409, {"error": tr("This run cannot be resumed now.")}
     given = (body or {}).get("max_usd") if isinstance(body, dict) else None
     extra: list[str] = []
     if given not in (None, ""):
@@ -1745,7 +1865,7 @@ def resume(state, run_id: str, body: dict) -> tuple[int, dict]:
     try:
         _spawn(state, run_id, _host_argv(state, "resume", run_id, *extra), "resume")
     except AlreadyRunning:
-        return 409, {"error": "Haskap is already resuming this run."}
+        return 409, {"error": tr("Haskap is already resuming this run.")}
     return 202, {"ok": True}
 
 
@@ -1809,20 +1929,21 @@ def stop(state, run_id: str) -> tuple[int, dict]:
     if code != 200:
         return code, v
     if not v["can"]["stop"]:
-        return 409, {"error": "This run is not running now."}
+        return 409, {"error": tr("This run is not running now.")}
 
     pid = (_describe(root_of(state) / run_id) or {}).get("pid")
     ident = run_control.identify(int(pid)) if pid else None
     if ident is None or not _drives(int(pid), run_id):
-        return 409, {"error": "The process running it could not be identified, so nothing "
-                              "was stopped."}
+        return 409, {"error": tr("The process running it could not be identified, so nothing "
+                                 "was stopped.")}
     # Once only, whichever window asks: the first Stop of this process (its pid and start time)
     # takes the claim, made atomically beside the run, and ends its tree; a Stop while that is
     # still ending sends nothing and says so.
     from harness.host import graph
 
     if not graph.claim(_ui_dir(state, run_id) / f"stopping-{ident.pid}-{ident.start}"):
-        return 200, {"ok": True, "already_stopping": True, "words": "It is already stopping."}
+        return 200, {"ok": True, "already_stopping": True,
+                     "words": tr("It is already stopping.")}
     _write(_ui_dir(state, run_id) / "stopped.json", {"at": time.time(), "pid": int(pid)})
     threading.Thread(target=run_control.end_tree, args=(ident,),
                      kwargs={"deadline": time.time() + 10, "leader": True},
@@ -1841,7 +1962,7 @@ def publish_status(state, run_id: str, method: str = "") -> tuple[int, dict]:
 
     folder = run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     out = {"publish": _publish_view(state, folder), "live": None, "live_error": ""}
     if (out["publish"] or {}).get("pr"):
         try:
@@ -1864,30 +1985,32 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
 
     folder = run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     with _LOCK:
         again = ("decide" in {k for r, k in _STARTING if r == run_id}) or _alive(run_id, "decide")
     if again:
-        return 409, {"error": "Haskap is still acting on your last choice for this run."}
+        return 409, {"error": tr("Haskap is still acting on your last choice for this run.")}
     try:
         client = state._client()
         token, _source = load_token()
     except (GitHubError, TokenPlacementError) as exc:
         return 409, {"error": str(exc), "kind": getattr(exc, "kind", "auth"),
-                     "recovery": getattr(exc, "recovery", "") or "connect GitHub, then retry"}
+                     "recovery": getattr(exc, "recovery", "") or tr("connect GitHub, then retry")}
     if not token:
-        return 409, {"error": "GitHub is not connected.", "kind": "auth",
-                     "recovery": "connect GitHub (Choose a repository → Connect GitHub)"}
+        return 409, {"error": tr("GitHub is not connected."), "kind": "auth",
+                     "recovery": tr("connect GitHub (Choose a repository → Connect GitHub)")}
     try:
         res = publish.act(folder, body if isinstance(body, dict) else {}, client=client,
                           token=token, git_base=_git_base(state), by="the person")
     except GitHubError as exc:
         return (400 if exc.kind == "input" else 409), {
             "error": str(exc), "kind": exc.kind, "recovery": exc.recovery}
-    words = {"push": "Pushed to GitHub.", "open_pr": "The pull request is open.",
-             "mark_ready": "It is ready for review.", "merge": "Merged."}[res["action"]]
-    return 200, {"ok": True, "words": words + (" (already done)" if res["repeated"] else ""),
-                 "publish": res["view"]}
+    act = res["action"]
+    words = tr("Pushed to GitHub.") if act == "push" else tr("The pull request is open.") \
+        if act == "open_pr" else tr("It is ready for review.") if act == "mark_ready" \
+        else tr("Merged.") if act == "merge" else {}[act]
+    return 200, {"ok": True, "words": tr("{done} (already done)", done=words)
+                 if res["repeated"] else words, "publish": res["view"]}
 
 
 # ------------------------------------------------------------------ routes
@@ -1912,7 +2035,7 @@ def _doing_now(lines: list[dict], ev: dict) -> None:
     if ev.get("kind") != "model" or ev.get("safety"):
         lines.append({"text": str(ev.get("text") or "")})
         return
-    model = str(ev.get("model") or "").split("/", 1)[-1] or "the model"
+    model = str(ev.get("model") or "").split("/", 1)[-1] or tr("the model")
     last = lines[-1] if lines and lines[-1].get("model") == model else None
     if last is None:
         last = {"model": model, "n": 0, "tin": 0, "tout": 0, "refused": False}
@@ -1927,10 +2050,12 @@ def _doing_now(lines: list[dict], ev: dict) -> None:
 def _doing_line(x: dict) -> str:
     if "model" not in x:
         return x["text"]
-    out = f"Asking {x['model']} · {x['n']} request{'s' if x['n'] != 1 else ''}"
+    out = tr_n(x["n"], "Asking {model} · {n} request", "Asking {model} · {n} requests",
+               model=x["model"])
     if x["tin"] or x["tout"]:
-        out += f" · {x['tin']:,} tokens in, {x['tout']:,} out"
-    return out + (" · the last one was refused" if x["refused"] else "")
+        out = tr("{doing} · {tokens_in} tokens in, {tokens_out} out", doing=out,
+                 tokens_in=f"{x['tin']:,}", tokens_out=f"{x['tout']:,}")
+    return tr("{doing} · the last one was refused", doing=out) if x["refused"] else out
 
 
 # Returns: (status, GET /api/entry-runs/<id>/graph): the run's workflow drawn as its plan was
@@ -1948,10 +2073,10 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
 
     folder = run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     wf = _read(folder / "host" / "workflow.json")
     if not isinstance(wf, dict):
-        return 404, {"error": "This run has no workflow yet."}
+        return 404, {"error": tr("This run has no workflow yet.")}
     live = signals.collect(folder)
     states: dict[str, str] = {}
     try:
@@ -1985,10 +2110,12 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
         if own and step.get("current") == own or nid == "wf:" + node:
             lines = recent.get(node, [])[-5:]
             if lines:
-                n["detail"] = "What it is doing now:\n" + "\n".join(map(_doing_line, lines))
+                n["detail"] = tr("What it is doing now:") + "\n" + "\n".join(
+                    map(_doing_line, lines))
             d = made.get(node)
             if d and d["items"]:
-                n["result"] = (f"{len(d['items'])} {d['kind_name'].lower()} so far" if d["set"]
+                n["result"] = (tr("{n} {kind} so far", n=len(d["items"]),
+                                  kind=d["kind_name"].lower()) if d["set"]
                                else f"{d['name']}: {d['items'][-1]['name']}")
     for grp in g.get("groups") or []:
         node = grp["id"].split(":", 1)[1]
@@ -2009,8 +2136,9 @@ def run_graph(state, run_id: str) -> tuple[int, dict]:
 
 
 def entryrun_words(st: str) -> str:
-    return {"running": "Running", "waiting": "Waiting for you", "paused": "Paused",
-            "ended": "Ended", "stopped": "Stopped"}.get(st, st.title())
+    return {"running": lambda: tr("Running"), "waiting": lambda: tr("Waiting for you"),
+            "paused": lambda: tr("Paused"), "ended": lambda: tr("Ended"),
+            "stopped": lambda: tr("Stopped")}.get(st, st.title)()
 
 
 # The run's proposals (harness.ui.run_changes): Haskap's to put an agent in after a step, to move
@@ -2037,7 +2165,7 @@ def propose(state, run_id: str, body: dict) -> tuple[int, dict]:
 
     folder = run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     body = body if isinstance(body, dict) else {}
     kind = str(body.get("kind") or "agent")
     agent = None
@@ -2047,7 +2175,7 @@ def propose(state, run_id: str, body: dict) -> tuple[int, dict]:
                       if handle in (a["handle"].lower(), a["id"].lower(), a["name"].lower())),
                      None)
         if agent is None:
-            return 400, {"error": f"There is no agent @{handle} to put in."}
+            return 400, {"error": tr("There is no agent @{handle} to put in.", handle=handle)}
     working = [k for k, s in signals.collect(folder)["steps"].items() if s["state"] == "working"]
     try:
         rec = run_changes.propose(folder, kind, step=str(body.get("step") or ""), agent=agent,
@@ -2071,7 +2199,7 @@ def answer_proposal(state, run_id: str, body: dict) -> tuple[int, dict]:
 
     folder = run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     body = body if isinstance(body, dict) else {}
     try:
         rec = run_changes.answer(folder, str(body.get("id") or ""),
@@ -2100,7 +2228,7 @@ def live(state, run_id: str, after: str = "") -> tuple[int, dict]:
 
     folder = run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     out = signals.stream(folder, after)
     out["state"] = (_describe(folder) or {}).get("state", "")
     return 200, out
@@ -2112,7 +2240,7 @@ def deliverables(state, run_id: str) -> tuple[int, dict]:
 
     folder = run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     out = dv.of_run(folder)
     # Each item's result number, for the Results viewers (GET /api/run/<id>/result?n=).
     from harness.ui import result_view
@@ -2133,7 +2261,7 @@ def change(state, run_id: str) -> tuple[int, dict]:
 
     folder = run_dir(state, run_id)
     if folder is None:
-        return 404, {"error": "There is no such run."}
+        return 404, {"error": tr("There is no such run.")}
     return 200, dv.change_of(folder)
 
 
@@ -2207,7 +2335,7 @@ def hold(state, run_id: str, body: dict) -> tuple[int, dict]:
     body = body if isinstance(body, dict) else {}
     on = body.get("on") is not False
     if on and v["state"] != "running":
-        return 409, {"error": "This run is not running now."}
+        return 409, {"error": tr("This run is not running now.")}
     try:
         steering.hold(root_of(state) / run_id, str(body.get("step") or ""), on, by="person")
     except ValueError as exc:
@@ -2241,7 +2369,7 @@ def get(handler, path: str, query: dict) -> bool:
     if m and m.group(2) in ("propose", "proposal"):
         folder = run_dir(handler.state, m.group(1))
         handler._json(*((200, {"proposals": _proposals(folder)}) if folder is not None
-                        else (404, {"error": "There is no such run."})))
+                        else (404, {"error": tr("There is no such run.")})))
         return True
     if m and m.group(2) == "publish":
         got = query.get("method") if isinstance(query, dict) else ""
@@ -2278,7 +2406,7 @@ def post(handler, path: str, body: dict) -> bool:
         elif act == "proposal":
             handler._json(*answer_proposal(handler.state, rid, body))
         elif act in ("live", "deliverables", "change", "graph"):
-            handler._json(405, {"error": "Read it with GET."})
+            handler._json(405, {"error": tr("Read it with GET.")})
         else:
             handler._json(*stop(handler.state, rid))
         return True

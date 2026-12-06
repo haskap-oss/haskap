@@ -36,6 +36,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
+from harness.ui.words import tr
+
 # The workflow nodes that are steps with details of their own.
 STEP_KINDS = ("entry", "extracted", "agent")
 # How long the past runs' times and a plan's usage reading are kept before they are read again.
@@ -245,12 +247,12 @@ def plan_limit(route: str) -> dict | None:
 #   (Incus)" for its Incus, else its label on Settings, Machines (its id when it has none).
 def machine_name(mid: str) -> str:
     if not mid or mid == "local":
-        return "This computer"
+        return tr("This computer")
     try:
         from harness.machines import registry
 
         if mid == registry.LOCAL_ID:
-            return "This computer (Incus)"
+            return tr("This computer (Incus)")
         found = next((m for m in registry.load() if m.get("id") == mid), None)
     except Exception:  # noqa: BLE001 - unreadable settings: its id is shown
         found = None
@@ -288,9 +290,10 @@ def billing(ref: str) -> str:
     return estimate.billing_of(ref) if ref else ""
 
 
-# What the step is doing now, said of the tool it used last.
-_NOW = {"search": "searching the web", "fetch": "reading a web page",
-        "browser": "using its browser"}
+# Returns: What the step is doing now, said of the tool it used last (``tool``).
+def _now(tool: str) -> str:
+    return {"search": tr("searching the web"), "fetch": tr("reading a web page"),
+            "browser": tr("using its browser")}.get(tool) or tr("running {tool}", tool=tool)
 
 
 # ------------------------------------------------------------------ the steps
@@ -352,15 +355,16 @@ def _progress(nid: str, step_live: dict, makes: list[dict], own_labels: dict[str
               working: bool) -> str:
     for d in makes:
         if d["in_progress"] and d["expected"]:
-            return f"{d['count']} of {d['expected']} {d['name']} made"
+            return tr("{count} of {expected} {name} made", count=d["count"],
+                      expected=d["expected"], name=d["name"])
     own = step_live.get("own") or {}
     if own_labels:
         done = sum(1 for k in own_labels if own.get(k) == "completed")
-        text = f"{done} of {len(own_labels)} steps done"
         cur = step_live.get("current") or ""
         if working and cur in own_labels:
-            text += f", now {own_labels[cur]}"
-        return text
+            return tr("{done} of {total} steps done, now {step}", done=done,
+                      total=len(own_labels), step=own_labels[cur])
+        return tr("{done} of {total} steps done", done=done, total=len(own_labels))
     return ""
 
 
@@ -447,10 +451,11 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
             tool = str(tools[-1]["tool"]) if tools and working else ""
             using = {"name": m.name, "version": m.upstream.tag or m.upstream.commit[:12],
                      "progress": _progress(nid, step_live, makes, own_labels, working),
-                     "now": (_NOW.get(tool) or f"running {tool}") if tool else ""}
+                     "now": _now(tool) if tool else ""}
         agent = ""
         if n.get("type") == "extracted":
-            agent = f"{n.get('agent')}, from {m.name}" if m is not None else str(n.get("agent"))
+            agent = tr("{agent}, from {name}", agent=n.get("agent"), name=m.name) \
+                if m is not None else str(n.get("agent"))
         elif n.get("type") == "agent":
             agent = str(n.get("label") or n.get("agent") or "")
         elif m is not None and calls:
@@ -476,11 +481,12 @@ def add(g: dict, *, folder: Path, wf: dict, audit: list[dict], live: dict, state
             "limit": plan_limit(route) if working and bill == "plan" else None,
             "using": using, "makes": makes}
         # What it takes: your request, and what each earlier step it uses made.
-        takes = ["Your request"]
+        takes = [tr("Your request")]
         for i in n.get("inputs") or []:
             src = by_id.get(i)
             if src is not None and src.get("type") in STEP_KINDS:
-                takes.append(f"What “{_name(src, _manifest(str(src.get('entry') or '')))}” made")
+                takes.append(tr("What “{name}” made",
+                                name=_name(src, _manifest(str(src.get("entry") or "")))))
         views[nid]["takes"] = takes
     for c in g.get("nodes") or []:
         cid_ = str(c.get("id") or "")

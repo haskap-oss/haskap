@@ -18,17 +18,22 @@ from harness.research import search_policy as sp
 ALLOWED, NOT_NEEDED, OFF = "allowed", "not_needed", "off"
 
 # Why it may search, or why not, in a few words after "Allowed:" or "Off:".
-_WHY = {
-    sp.RUN_ENABLED: "enabled for this run",
-    sp.PROFILE_ON: "its profile has web search On",
-    sp.OVERRIDE: "its profile has web search Off; you allowed it for this run",
-    sp.AUTO_TASK: "Auto, this task can use current information from the web",
-    sp.GLOBAL_OFF: "web search is turned off in Settings",
-    sp.RUN_OFF: "disabled for this run",
-    sp.PROFILE_OFF: "its profile has web search Off",
-    sp.PARENT_DENIED: "the agent it helps may not search",
-    sp.NO_WEB_TOOLS: "the agent does not have Web access",
-}
+# Returns: the words for reason in the language in force, or "" for an unknown reason.
+def _why(reason: str) -> str:
+    from harness.ui.words import tr
+
+    words = {
+        sp.RUN_ENABLED: lambda: tr("enabled for this run"),
+        sp.PROFILE_ON: lambda: tr("its profile has web search On"),
+        sp.OVERRIDE: lambda: tr("its profile has web search Off; you allowed it for this run"),
+        sp.AUTO_TASK: lambda: tr("Auto, this task can use current information from the web"),
+        sp.GLOBAL_OFF: lambda: tr("web search is turned off in Settings"),
+        sp.RUN_OFF: lambda: tr("disabled for this run"),
+        sp.PROFILE_OFF: lambda: tr("its profile has web search Off"),
+        sp.PARENT_DENIED: lambda: tr("the agent it helps may not search"),
+        sp.NO_WEB_TOOLS: lambda: tr("the agent does not have Web access"),
+    }.get(reason)
+    return words() if words else ""
 
 
 # Words one agent's row of the kept search record.
@@ -36,17 +41,21 @@ _WHY = {
 #   needs no search; the Dependency check's line says it searches when a dependency is
 #   added or upgraded) or "off"; line says it with the reason, without the route.
 def of(row: Mapping) -> dict:
+    from harness.ui.words import tr
+
     reason = str(row.get("reason") or "")
     if row.get("search"):
-        why = _WHY.get(reason, "")
-        return {"state": ALLOWED, "line": "Allowed" + (": " + why if why else "") + "."}
+        why = _why(reason)
+        return {"state": ALLOWED,
+                "line": tr("Allowed: {why}.", why=why) if why else tr("Allowed.")}
     if reason == sp.AUTO_NOT_NEEDED:
         # The Dependency check's Auto decides at its call (search_policy.dependency_auto).
         dep = str(row.get("profile") or "").split("@")[0] == "dependency-check"
-        return {"state": NOT_NEEDED, "line": "Not needed for this task (Auto)"
-                + ("; it searches when the change adds or upgrades a dependency." if dep else ".")}
-    why = _WHY.get(reason, "")
-    return {"state": OFF, "line": "Off" + (": " + why if why else "") + "."}
+        return {"state": NOT_NEEDED, "line": tr(
+            "Not needed for this task (Auto); it searches when the change adds or upgrades a "
+            "dependency.") if dep else tr("Not needed for this task (Auto).")}
+    why = _why(reason)
+    return {"state": OFF, "line": tr("Off: {why}.", why=why) if why else tr("Off.")}
 
 
 # Words a run's agents' search permissions in one line: how many may search, how many
@@ -55,8 +64,10 @@ def of(row: Mapping) -> dict:
 # Returns: a fixed "No agent searches: ..." line when enabled is false (the global
 #   switch) or mode is search_policy.DISABLE; "" when no row is left to count.
 def summary(rows: Sequence[Mapping], *, mode: str = sp.PROFILE) -> str:
+    from harness.ui.words import tr, tr_n
+
     if mode == sp.DISABLE:
-        return "No agent searches: web search is disabled for this run."
+        return tr("No agent searches: web search is disabled for this run.")
     rows = [r for r in rows if r.get("search") or not r.get("helper")]
     if not rows:
         return ""
@@ -67,21 +78,24 @@ def summary(rows: Sequence[Mapping], *, mode: str = sp.PROFILE) -> str:
         kinds[k].append(r)
         if k == OFF:
             (by_profile if r.get("reason") == sp.PROFILE_OFF else other).append(r)
-
-    # Returns "<count> agent" or "<count> agents".
-    def n(count: int) -> str:
-        return f"{count} agent" + ("" if count == 1 else "s")
     parts = []
     if kinds[ALLOWED]:
-        parts.append("Search allowed for " + n(len(kinds[ALLOWED])))
+        parts.append(tr_n(len(kinds[ALLOWED]), "Search allowed for {n} agent",
+                          "Search allowed for {n} agents"))
     if kinds[NOT_NEEDED]:
-        parts.append(("not needed" if parts else "Search not needed") + " for this task for "
-                     + n(len(kinds[NOT_NEEDED])) + " (Auto)")
+        count = len(kinds[NOT_NEEDED])
+        parts.append(tr_n(count, "not needed for this task for {n} agent (Auto)",
+                          "not needed for this task for {n} agents (Auto)") if parts
+                     else tr_n(count, "Search not needed for this task for {n} agent (Auto)",
+                               "Search not needed for this task for {n} agents (Auto)"))
     if not parts:
-        parts.append("No agent searches")
+        parts.append(tr("No agent searches"))
     if by_profile:
-        parts.append("off by profile: " + ", ".join(str(r.get("name") or r.get("agent")) for r in by_profile))
+        parts.append(tr("off by profile: {names}", names=", ".join(
+            str(r.get("name") or r.get("agent")) for r in by_profile)))
     if other:
-        parts.append("off: " + ", ".join(f"{r.get('name') or r.get('agent')} ({_WHY.get(str(r.get('reason')), 'not allowed')})"
-                                         for r in other))
+        parts.append(tr("off: {names}", names=", ".join(
+            tr("{name} ({why})", name=r.get("name") or r.get("agent"),
+               why=_why(str(r.get("reason"))) or tr("not allowed"))
+            for r in other)))
     return "; ".join(parts) + "."

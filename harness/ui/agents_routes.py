@@ -108,6 +108,8 @@ import secrets
 import threading
 import time
 
+from harness.ui.words import tr
+
 _log = logging.getLogger(__name__)
 _ID = re.compile(r"^planner-[0-9a-f]{16}$")
 _JOB = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
@@ -318,7 +320,7 @@ def start_from(state, body: dict):
     ack = body.get("acknowledge_partial") or []
     if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) \
             or not isinstance(ack, list):
-        return None, None, None, (400, {"error": "The attached files could not be read."})
+        return None, None, None, (400, {"error": tr("The attached files could not be read.")})
     sid = str(body.get("from_session") or "").strip()
     edit_of = str(body.get("edit_of") or "").strip()
     if ids:
@@ -328,8 +330,9 @@ def start_from(state, body: dict):
             except attachments.AttachmentError as exc:
                 return None, None, None, (422, {"error": str(exc), "kind": "attachment"})
             if any(r.get("session_id") != sid for r in recs):
-                return None, None, None, (422, {"error": "An edit keeps only the files its message "
-                                                         "was sent with.", "kind": "attachment"})
+                return None, None, None, (422, {
+                    "error": tr("An edit keeps only the files its message was sent with."),
+                    "kind": "attachment"})
             err = None
         else:
             recs, err = state._sendable(ids, ack)
@@ -356,8 +359,9 @@ def start_from(state, body: dict):
 
         rec = cw.get(wid)
         if rec is None or not rec.enabled:
-            return None, None, None, (409, {"error": "That workflow cannot be used: it was "
-                                                     "deleted or turned off.", "kind": "workflow"})
+            return None, None, None, (409, {
+                "error": tr("That workflow cannot be used: it was deleted or turned off."),
+                "kind": "workflow"})
         steps = []
         for st in rec.stages:
             if getattr(st, "type", "") == "agent":
@@ -370,8 +374,8 @@ def start_from(state, body: dict):
     if sid:
         continues = earlier_conversation(state, sid, before=edit_of)
         if continues is None:
-            return None, None, None, (404, {"error": "That conversation could not be read, or "
-                                                     "it has no such message."})
+            return None, None, None, (404, {
+                "error": tr("That conversation could not be read, or it has no such message.")})
     return files, workflow, continues, None
 
 
@@ -443,8 +447,8 @@ def _busy(cid: str):
     if status != 200:
         return status, v
     if v.get("speaking"):
-        return 409, {"error": "Someone is speaking in this conversation; wait for them to finish.",
-                     "kind": "busy"}
+        return 409, {"error": tr("Someone is speaking in this conversation; wait for them to "
+                                 "finish."), "kind": "busy"}
     return None
 
 
@@ -507,20 +511,20 @@ def get(handler, path: str, query: dict) -> bool:
     if m:
         with _MU:
             j = dict(_JOBS.get(m.group(1)) or {}) if _JOB.match(m.group(1)) else {}
-        handler._json(200 if j else 404, j or {"error": "no such job"})
+        handler._json(200 if j else 404, j or {"error": tr("no such job")})
         return True
     m = re.match(r"^/api/agents/c/([^/]+)(/workflow)?$", path)
     if m:
         cid = m.group(1)
         if not _ID.match(cid):
-            handler._json(404, {"error": "no such conversation"})
+            handler._json(404, {"error": tr("no such conversation")})
             return True
         status, v = view(cid)
         if not m.group(2) or status != 200:
             handler._json(status, v)
             return True
         if not v.get("workflow"):
-            handler._json(404, {"error": "This conversation has no workflow yet."})
+            handler._json(404, {"error": tr("This conversation has no workflow yet.")})
             return True
         import json
 
@@ -551,8 +555,8 @@ def removed_guest_in(text: str) -> str:
     for n in names:
         g = groupchat.find(n)
         if g is not None and g.id in gone:
-            return (f"You deleted the {g.name}, so it cannot join. Restore it from Trash "
-                    "(Settings, System, Trash) to invite it.")
+            return tr("You deleted the {name}, so it cannot join. Restore it from Trash "
+                      "(Settings, System, Trash) to invite it.", name=g.name)
     return ""
 
 
@@ -574,19 +578,19 @@ def agent_views_get(handler, path: str, query: dict) -> bool:
     m = re.match(r"^/api/agents/c/([^/]+)/agent-details$", path)
     if m:
         if not _ID.match(m.group(1)):
-            handler._json(404, {"error": "no such conversation"})
+            handler._json(404, {"error": tr("no such conversation")})
             return True
         status, v = view(m.group(1))
         if status != 200:
             handler._json(status, v)
             return True
         got = agent_details.of_proposal(v.get("agent") or {})
-        handler._json(200 if got else 404, got or {"error": "Haskap has not proposed an agent here."})
+        handler._json(200 if got else 404, got or {"error": tr("Haskap has not proposed an agent here.")})
         return True
     m = re.match(r"^/api/agents/([A-Za-z0-9][A-Za-z0-9_.-]{0,80})/details$", path)
     if m and m.group(1) not in ("c", "job"):
         got = agent_details.details(m.group(1))
-        handler._json(200 if got else 404, got or {"error": "There is no such agent."})
+        handler._json(200 if got else 404, got or {"error": tr("There is no such agent.")})
         return True
     return False
 
@@ -602,15 +606,15 @@ def agent_mention_post(handler, path: str, body: dict) -> bool:
     from harness.catalog import custom
 
     if not isinstance(body.get("on"), bool):
-        handler._json(400, {"ok": False, "error": "Say whether it is available to @mention."})
+        handler._json(400, {"ok": False, "error": tr("Say whether it is available to @mention.")})
         return True
     try:
         a = custom.set_mention(m.group(1), body["on"])
     except KeyError:
-        handler._json(404, {"ok": False, "error": "Only an agent of yours can be changed here."})
+        handler._json(404, {"ok": False, "error": tr("Only an agent of yours can be changed here.")})
         return True
     except OSError:
-        handler._json(500, {"ok": False, "error": "Your agent could not be saved."})
+        handler._json(500, {"ok": False, "error": tr("Your agent could not be saved.")})
         return True
     # (The composer's @ list reads its agents again: page/composer.js.)
     handler._json(200, {"ok": True, "on": a.mention})
@@ -632,7 +636,7 @@ def call_conversation(state, body: dict) -> tuple[int, dict]:
 
     conn = str(body.get("connection") or "").strip()
     if not conn:
-        return 400, {"error": "Choose Haskap’s model first.", "kind": "no_planner"}
+        return 400, {"error": tr("Choose Haskap’s model first."), "kind": "no_planner"}
     rid = str(body.get("request_id") or "").strip()[:128]
     with _CALL_MU:
         with _MU:
@@ -704,18 +708,18 @@ def _mirror_post(handler, path: str, body: dict) -> bool:
     if m.group(2) == "say":
         text = body.get("text") if isinstance(body.get("text"), str) else ""
         if not text.strip():
-            handler._json(400, {"error": "Say something."})
+            handler._json(400, {"error": tr("Say something.")})
             return True
         if body.get("attachments"):
-            handler._json(409, {"error": "Files go to Haskap on the crew host's computer: send "
-                                         "them from there, or describe them here.",
+            handler._json(409, {"error": tr("Files go to Haskap on the crew host's computer: "
+                                            "send them from there, or describe them here."),
                                 "kind": "crew"})
             return True
         handler._json(*crews_routes.say_in_mirror(crew, text.strip()))
         return True
     host = next((x["name"] for x in crew.get("members") or [] if x["id"] == crew.get("host")),
-                "the host")
-    handler._json(409, {"error": crews_routes.MIRROR_REFUSAL.format(name=crew["name"], host=host),
+                tr("the host"))
+    handler._json(409, {"error": crews_routes.mirror_refusal(crew["name"], host),
                         "kind": "crew"})
     return True
 
@@ -751,7 +755,7 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     if path == "/api/agents/planner":
         if not text("request") or not text("connection"):
-            handler._json(400, {"error": "Say what you want done, and choose a connection."})
+            handler._json(400, {"error": tr("Say what you want done, and choose a connection.")})
             return True
         req, conn, spoken = text("request"), text("connection"), body.get("spoken") is True
         rid = text("request_id")[:128]
@@ -861,12 +865,12 @@ def post(handler, path: str, body: dict) -> bool:
         from harness.haskap_agents import spread
 
         if not isinstance(body.get("on"), bool):
-            handler._json(400, {"ok": False, "error": "Say whether Spread models is on."})
+            handler._json(400, {"ok": False, "error": tr("Say whether Spread models is on.")})
             return True
         try:
             got = spread.set_all(body["on"])
         except OSError:
-            handler._json(500, {"ok": False, "error": "Your settings could not be saved."})
+            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
             return True
         handler._json(200, {"ok": True, "spread": got})
         return True
@@ -876,7 +880,7 @@ def post(handler, path: str, body: dict) -> bool:
         from harness.haskap_agents import spread
 
         if not isinstance(body.get("on"), bool):
-            handler._json(400, {"ok": False, "error": "Say whether this agent spreads."})
+            handler._json(400, {"ok": False, "error": tr("Say whether this agent spreads.")})
             return True
         try:
             spread.set_takes_part(m.group(1), body["on"])
@@ -884,7 +888,7 @@ def post(handler, path: str, body: dict) -> bool:
             handler._json(400, {"ok": False, "error": str(exc)})
             return True
         except OSError:
-            handler._json(500, {"ok": False, "error": "Your settings could not be saved."})
+            handler._json(500, {"ok": False, "error": tr("Your settings could not be saved.")})
             return True
         handler._json(200, {"ok": True, "on": spread.takes_part(m.group(1)),
                             "spread": spread.state()})
@@ -911,7 +915,7 @@ def post(handler, path: str, body: dict) -> bool:
         return False
     cid, action = m.groups()
     if not _ID.match(cid):
-        handler._json(404, {"error": "no such conversation"})
+        handler._json(404, {"error": tr("no such conversation")})
         return True
     if action == "library-remove":
         # A Library item the person removes from the conversation's next run (allowed while
@@ -931,7 +935,7 @@ def post(handler, path: str, body: dict) -> bool:
         with _MU:
             starting = cid in _STARTING
         if not conversation.request_stop(cid, starting=starting):
-            handler._json(409, {"error": "No turn is running in this conversation.",
+            handler._json(409, {"error": tr("No turn is running in this conversation."),
                                 "kind": "not_running"})
             return True
         handler._json(202, {"stopping": True})
@@ -965,7 +969,7 @@ def post(handler, path: str, body: dict) -> bool:
         status, v = view(cid)
         found = next((c for c in v.get("cards") or [] if c.get("id") == card), None)
         if found is None or not found.get("failed") or found.get("retried"):
-            handler._json(400, {"error": "There is no guest's turn to retry here.",
+            handler._json(400, {"error": tr("There is no guest's turn to retry here."),
                                 "kind": "agent"})
             return True
         _background(lambda: groupchat.retry(cid, card), cid=cid)
@@ -976,9 +980,9 @@ def post(handler, path: str, body: dict) -> bool:
         stop = v.get("stop") or {}
         if not stop.get("prompt") or (action == "approve-more" and stop.get("kind") not in (
                 "planning_requests", "planning_spend")):
-            handler._json(400, {"error": "There is no stopped turn to retry here." if
+            handler._json(400, {"error": tr("There is no stopped turn to retry here.") if
                                 action == "retry" else
-                                "This conversation is not paused at its model requests.",
+                                tr("This conversation is not paused at its model requests."),
                                 "kind": "agent"})
             return True
         fn = planner.retry if action == "retry" else planner.approve_more
@@ -988,7 +992,7 @@ def post(handler, path: str, body: dict) -> bool:
     if action == "say":
         said, spoken = text("text"), body.get("spoken") is True
         if not said:
-            handler._json(400, {"error": "Say something."})
+            handler._json(400, {"error": tr("Say something.")})
             return True
         files, _w, _c, err = start_from(handler.state, {
             "attachments": body.get("attachments") or [],
@@ -1023,7 +1027,7 @@ def post(handler, path: str, body: dict) -> bool:
     if action == "answer":
         choice = body.get("choice")
         if not isinstance(choice, int) or isinstance(choice, bool):
-            handler._json(400, {"error": "Choose one of the options."})
+            handler._json(400, {"error": tr("Choose one of the options.")})
             return True
         note = text("note")
         _background(lambda: planner.answer(cid, choice, note), cid=cid)
@@ -1033,7 +1037,7 @@ def post(handler, path: str, body: dict) -> bool:
         status, v = view(cid)
         s = (v.get("surveys") or [None])[-1] if status == 200 else None
         if not isinstance(s, dict) or s.get("answers") is not None or s.get("rejected"):
-            handler._json(400, {"error": "No questions are waiting for answers.",
+            handler._json(400, {"error": tr("No questions are waiting for answers."),
                                 "kind": "agent"})
             return True
         if action == "survey":
@@ -1043,8 +1047,8 @@ def post(handler, path: str, body: dict) -> bool:
                                               and not isinstance(a.get("choice"), bool))
                                              or str(a.get("other") or "").strip())
                     for a in answers):
-                handler._json(400, {"error": "Answer every question: one of its options, or "
-                                             "your own words."})
+                handler._json(400, {"error": tr("Answer every question: one of its options, "
+                                                "or your own words.")})
                 return True
             _background(lambda: groupchat.answer_survey(cid, answers), cid=cid)
         else:
@@ -1054,7 +1058,7 @@ def post(handler, path: str, body: dict) -> bool:
     if action == "save-agent":
         version = body.get("version")
         if not isinstance(version, int) or isinstance(version, bool):
-            handler._json(400, {"error": "Say which version of the agent you read."})
+            handler._json(400, {"error": tr("Say which version of the agent you read.")})
             return True
         try:
             handler._json(200, planner.save_agent(cid, version))

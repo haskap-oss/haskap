@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import json
 
+from harness.ui.words import tr
+
 # The largest request body read: an import file of custom_workflows.MAX_FILE_BYTES and its
 # envelope.
 MAX_READ = 320 * 1024
@@ -51,8 +53,8 @@ def read_body(headers, rfile) -> dict:
 #   path or method.
 def answer(state, method: str, path: str, body: dict) -> tuple[int, dict]:
     if body.get(_TOO_LARGE):
-        return 413, {"ok": False, "error": "The request is too large.",
-                     "problems": ["The file is larger than 256 KB."]}
+        return 413, {"ok": False, "error": tr("The request is too large."),
+                     "problems": [tr("The file is larger than 256 KB.")]}
     parts = [p for p in path.split("/") if p]
     try:
         if parts[:2] != ["api", "custom"] or len(parts) < 3:
@@ -129,8 +131,8 @@ def _agents(state, method: str, rest: list[str], body: dict) -> tuple[int, dict]
             custom.delete(cid)
         except custom.AgentInUse as exc:
             names = list(getattr(exc, "names", []) or [])
-            return 409, {"ok": False, "used_by": names, "error": (
-                f"Used by {', '.join(names)}. Remove it there first, or disable it.")}
+            return 409, {"ok": False, "used_by": names, "error": tr(
+                "Used by {names}. Remove it there first, or disable it.", names=", ".join(names))}
         return 200, {"ok": True}
     if len(rest) == 2 and method == "POST":
         cid, action = rest
@@ -212,7 +214,7 @@ def _import(state, body: dict) -> tuple[int, dict]:
     parsed = cw.parse_import(doc)
     if not parsed["ok"]:
         return 422, {"ok": False, "problems": parsed["problems"]
-                     or ["The file is not a Haskap workflow or agent."]}
+                     or [tr("The file is not a Haskap workflow or agent.")]}
     if parsed["kind"] == "agent":
         if body.get("confirm") is not True:
             from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
@@ -220,16 +222,16 @@ def _import(state, body: dict) -> tuple[int, dict]:
             fields = parsed.get("agent") or {}
             chosen = [c for c in fields.get("capabilities") or () if c in caps]
             # The skills it keeps (from skill packs installed here), and each it leaves out.
-            skills = [f"{s['skill']} skill" for s in fields.get("skills") or ()
+            skills = [tr("{name} skill", name=s["skill"]) for s in fields.get("skills") or ()
                       if isinstance(s, dict)]
             return 200, {"ok": True, "preview": {
                 "kind": "agent", "name": fields.get("name", ""),
                 "agents": [{"name": fields.get("name", ""), "capabilities": chosen,
                             "can": [caps[c].label for c in chosen] + skills}],
-                "lines": [("It gets no model, Web search Off, project context Off, and no "
-                           "Web access, and Downloads set to Package registries."),
+                "lines": [tr("It gets no model, Web search Off, project context Off, and no "
+                             "Web access, and Downloads set to Package registries."),
                           *(parsed.get("left_out") or []),
-                          "Nothing runs until you use it in a task."]}}
+                          tr("Nothing runs until you use it in a task.")]}}
         try:
             a = custom.import_agent(_freely_named(doc))
         except custom.AgentRefused as exc:
@@ -238,5 +240,5 @@ def _import(state, body: dict) -> tuple[int, dict]:
         view = _agent_view(state, a.id)
         return 200, {"ok": True, "agent": view, "agents": [view]}
     # A workflow file: the earlier Workflows page that kept them is gone, so none is imported.
-    return 422, {"ok": False, "problems": [("Workflows are not imported here any more: this "
-                                            "file holds a workflow, not an agent.")]}
+    return 422, {"ok": False, "problems": [tr("Workflows are not imported here any more: this "
+                                              "file holds a workflow, not an agent.")]}

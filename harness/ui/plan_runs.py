@@ -52,6 +52,7 @@ import time
 from harness.entries import manifest as manifest_mod
 from harness.record import library_inputs
 from harness.ui import host_runs
+from harness.ui.words import tr, tr_n
 
 _PLAN = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/(plan|start|licence-forget)$")
 
@@ -69,7 +70,7 @@ def catalog_connection(selected) -> dict:
     from harness.haskap_agents import hosting
 
     if not isinstance(selected, dict) or not selected.get("route") or not selected.get("model"):
-        return {"connection": "", "why": "Haskap has no model yet."}
+        return {"connection": "", "why": tr("Haskap has no model yet.")}
     route = str(selected["route"])
     model = providers.split(str(selected["model"]))[1] or str(selected["model"])
     ref = f"{route}/{model}"
@@ -126,8 +127,8 @@ def crew_yes_blocker(v: dict, version: int) -> str:
 
     rule = crew_rules.words("plan_change", (rec.get("rules") or {}).get("plan_change",
                                                                          "affected"))
-    return (f"Waiting for a yes from {_and(waiting)} (this crew's rule for approving a new plan: "
-            f"{rule}).")
+    return tr("Waiting for a yes from {names} (this crew's rule for approving a new plan: "
+              "{rule}).", names=_and(waiting), rule=rule)
 
 
 # Returns: This Haskap's person's id when conversation view ``v`` is a crew open here, else "".
@@ -172,7 +173,8 @@ def crew_installs(v: dict, plan: list[dict]) -> dict:
 
 
 def _and(names: list[str]) -> str:
-    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+    return names[0] if len(names) == 1 else tr("{items} and {last}",
+                                               items=", ".join(names[:-1]), last=names[-1])
 
 
 # Returns: Why a plan cannot start while step entry ``name`` is not installed, in the person's
@@ -182,15 +184,17 @@ def install_blocker(name: str, job: dict | None, size: dict) -> str:
     state = (job or {}).get("state")
     if state == "installing":
         pct = job.get("percent")
-        return (f"Installing {name}…" + (f" {pct}%" if pct is not None else "")
-                + ". Start run waits for it.")
+        return tr("Installing {name}… {percent}%. Start run waits for it.", name=name,
+                  percent=pct) if pct is not None else \
+            tr("Installing {name}…. Start run waits for it.", name=name)
     if state == "queued":
-        return f"Waiting to install {name}. Start run waits for it."
+        return tr("Waiting to install {name}. Start run waits for it.", name=name)
     if state == "failed":
-        said = str(job.get("error") or f"{name} could not be installed.").strip()
-        return said + ("" if said.endswith(".") else ".") + " Try again on its step."
-    words = (size or {}).get("words") or "size not known"
-    return f"{name} isn't installed yet ({words}). Install it on its step to start."
+        said = str(job.get("error") or tr("{name} could not be installed.", name=name)).strip()
+        return said + ("" if said.endswith(".") else ".") + " " + tr("Try again on its step.")
+    words = (size or {}).get("words") or tr("size not known")
+    return tr("{name} isn't installed yet ({size}). Install it on its step to start.",
+              name=name, size=words)
 
 
 # Returns: Whether the person's saved agent ``ref`` ({"id", "version"}), at that version, may
@@ -265,12 +269,12 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
         if version is not None and version != int((v.get("task") or {}).get("version") or 0):
             v, earlier = planner.plan_version(cid, version), True
             if v is None:
-                return 404, {"error": "That version of the plan is not kept."}
+                return 404, {"error": tr("That version of the plan is not kept.")}
     except conversation.AgentError:
-        return 404, {"error": "There is no such conversation with Haskap."}
+        return 404, {"error": tr("There is no such conversation with Haskap.")}
     task, plan = v.get("task"), v.get("plan") or []
     if not task or not plan:
-        return 409, {"error": "Haskap has not proposed a plan yet."}
+        return 409, {"error": tr("Haskap has not proposed a plan yet.")}
     from harness.entries import vendor_signins
 
     good, bad = entries_routes._entries()
@@ -286,8 +290,9 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             from harness.entries import leftovers
 
             why = bad.get(s["entry"], leftovers.gone(s["entry"]) if s["entry"] in leftovers.RETIRED
-                          else "it is not in the catalog")
-            blockers.append(f"Step {s['n']} names {s['entry']}, which cannot be used: {why[:300]}")
+                          else tr("it is not in the catalog"))
+            blockers.append(tr("Step {n} names {entry}, which cannot be used: {why}", n=s["n"],
+                               entry=s["entry"], why=why[:300]))
             if earlier:
                 # An earlier version's card keeps its step, as it was proposed.
                 steps.append({"n": s["n"], "entry": s["entry"], "name": s["entry"],
@@ -315,7 +320,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             mine = {**{k: mine.get(k) for k in ("id", "version", "name")},
                     **({"missing": why_mine} if why_mine else {})}
             if why_mine:
-                blockers.append(f"Step {s['n']}: {why_mine}")
+                blockers.append(tr("Step {n}: {why}", n=s["n"], why=why_mine))
         # A step of a plan made before its entry was replaced (Android SDK by Android Skills): the
         # entry it runs as now, its credit that entry's, and what it was called.
         was = str(s.get("was_entry") or "")
@@ -398,8 +403,9 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
             for m2, offered2 in models:
                 mine = next((x for x in offered2 if x["ref"] == c["ref"]), None)
                 if mine is None or not mine["works"]:
-                    row.update(works=False, why=f"{m2.name}: "
-                               + ((mine or {}).get("why") or "it cannot use this connection"))
+                    row.update(works=False, why=tr(
+                        "{name}: {why}", name=m2.name, why=(mine or {}).get("why")
+                        or tr("it cannot use this connection")))
                     break
             connections.append(row)
     working = [c["ref"] for c in connections if c["works"]]
@@ -409,9 +415,9 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
         any(x["ref"] == c["ref"] and x["works"] for x in o) for _m2, o in twos)] if twos else []
     compute = compute_of_plan(manifests)
     if needs_model and not working:
-        blockers.append("None of your connections can run every step of this plan: connect one "
-                        "they work on in Settings, Models, or ask Haskap for another "
-                        "plan.")
+        blockers.append(tr("None of your connections can run every step of this plan: connect "
+                           "one they work on in Settings, Models, or ask Haskap for another "
+                           "plan."))
     # An entry whose licence limits its use (free for non-commercial use only) starts only
     # once the person said the work is within it (harness.haskap_agents.planner).
     blockers += planner.licence_blockers(v)
@@ -426,10 +432,11 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     if remembered is None:
         remembered = planner.licence_remembered(v)
     if v.get("speaking"):
-        blockers.append("Haskap is still answering: wait for it to finish.")
+        blockers.append(tr("Haskap is still answering: wait for it to finish."))
     if manifests and not any(c["startable"] for c in compute):
-        blockers.append("It cannot run on this computer or on a machine: "
-                        + (compute[0]["why"] if compute else "no step can run here").rstrip(".") + ".")
+        blockers.append(tr("It cannot run on this computer or on a machine: {why}.",
+                           why=(compute[0]["why"] if compute
+                                else tr("no step can run here")).rstrip(".")))
     # The project the conversation was started on, while it is there; else the one chosen now.
     started_on = v.get("project") if isinstance(v.get("project"), dict) else None
     from pathlib import Path
@@ -441,26 +448,31 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     first = steps[0] if steps else {}
     works_on = []
     if first.get("documents"):
-        works_on.append({"id": "documents", "name": "Documents you attach",
-                         "text": "Copied into its working folder; your files are never changed.",
+        works_on.append({"id": "documents", "name": tr("Documents you attach"),
+                         "text": tr("Copied into its working folder; your files are never "
+                                    "changed."),
                          "available": True, "why": ""})
     if any(s["workspace"] != "none" for s in steps):
-        works_on.append({"id": "project", "name": (f"Your project ({project['name']})" if project
-                                                   else "Your project"),
-                         "text": ("It works on a copy. A change it makes is put on a branch of "
-                                  "your project only after Haskap's checks pass and you approve."
+        works_on.append({"id": "project",
+                         "name": (tr("Your project ({name})", name=project["name"]) if project
+                                  else tr("Your project")),
+                         "text": (tr("It works on a copy. A change it makes is put on a branch "
+                                     "of your project only after Haskap's checks pass and you "
+                                     "approve.")
                                   if code else
-                                  "It reads a copy; your project is never changed."),
+                                  tr("It reads a copy; your project is never changed.")),
                          "available": project is not None,
-                         "why": "" if project else "Choose a project first (the project picker "
-                                                   "at the top)."})
+                         "why": "" if project else tr("Choose a project first (the project "
+                                                      "picker at the top).")})
     if code:
-        works_on.append({"id": "empty", "name": "New empty project", "available": True, "why": "",
-                         "text": "A new empty project of its own; your other projects are "
-                                 "never touched."})
+        works_on.append({"id": "empty", "name": tr("New empty project"), "available": True,
+                         "why": "",
+                         "text": tr("A new empty project of its own; your other projects are "
+                                    "never touched.")})
     if not code:
-        works_on.append({"id": "nothing", "name": "Nothing else", "available": True, "why": "",
-                         "text": "Only the task: each step works in a folder of its own."})
+        works_on.append({"id": "nothing", "name": tr("Nothing else"), "available": True,
+                         "why": "",
+                         "text": tr("Only the task: each step works in a folder of its own.")})
     version = int(task.get("version") or 0)
     workflows = []
     own = own_workflow(v)
@@ -469,24 +481,26 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
 
         missing = sorted(planner_mod.entries_of(own) - {s["entry"] for s in steps})
         turns = any(n.get("type") == "agent" for n in own.get("nodes") or [])
-        why = ("Made for an earlier version of the plan: ask Haskap to make it again."
+        why = (tr("Made for an earlier version of the plan: ask Haskap to make it again.")
                if v.get("workflow_task_version") != version else
-               "It uses " + ", ".join(missing) + ", which the plan's steps do not: ask Haskap "
-               "to change it." if missing else
-               "It has a host agent's turn, but no step of the plan calls a model, so there is "
-               "no connection to run it on: ask Haskap to change it."
+               tr("It uses {entries}, which the plan's steps do not: ask Haskap to change it.",
+                  entries=", ".join(missing)) if missing else
+               tr("It has a host agent's turn, but no step of the plan calls a model, so there "
+                  "is no connection to run it on: ask Haskap to change it.")
                if turns and not needs_model else "")
         # (A plan from a saved workflow of the person's runs on that workflow: "Your workflow".)
         mine = isinstance(v.get("from_workflow"), dict) \
             and str(v.get("workflow_notes") or "").startswith("From your workflow")
-        workflows.append({"id": "haskap", "name": (f"Your workflow: {own.get('name') or ''}" if mine
-                                                   else f"Haskap's workflow: {own.get('name') or ''}")
+        named = own.get("name") or ""
+        workflows.append({"id": "haskap",
+                          "name": (tr("Your workflow: {name}", name=named) if mine
+                                   else tr("Haskap's workflow: {name}", name=named))
                           .rstrip(": "), "version": version, "current": not why,
                           "text": why or str(v.get("workflow_notes") or "")
-                          or "The workflow Haskap made for this plan.", "workflow": own})
-    workflows.append({"id": "plan", "name": "The plan's steps in order", "version": version,
+                          or tr("The workflow Haskap made for this plan."), "workflow": own})
+    workflows.append({"id": "plan", "name": tr("The plan's steps in order"), "version": version,
                       "current": True,
-                      "text": "Each step in order, then Haskap's checks, then your decision.",
+                      "text": tr("Each step in order, then Haskap's checks, then your decision."),
                       "workflow": workflow_of_plan(
                           task, plan, shared=any(s["workspace"] != "none" for s in steps),
                           code=code, memory=memory_texts(v))})
@@ -512,8 +526,9 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     # Connect in place. The optional ones are listed on one quiet line.
     needed = accounts_missing(s["entry"] for s in steps if not s.get("owner"))
     for n in needed:
-        blockers.append(f"Connect {', '.join(a['name'] for a in n['accounts'])} first: "
-                        f"{n['name']} needs it.")
+        blockers.append(tr("Connect {accounts} first: {name} needs it.",
+                           accounts=", ".join(a["name"] for a in n["accounts"]),
+                           name=n["name"]))
     for node in workflows[-1]["workflow"].get("nodes") or []:
         e = good.get(str(node.get("entry") or "")) if node.get("type") == "entry" \
             and not node.get("crew") else None
@@ -659,7 +674,8 @@ def task_accounts_missing(e, point: str, task: str) -> list[dict]:
         if a is None or a["connected"] or any(x["account"]["id"] == account_id for x in out):
             continue
         out.append({"account": a, "for": what,
-                    "words": f"Connect {a['name']} first: {m.name} needs it for {what}."})
+                    "words": tr("Connect {account} first: {name} needs it for {what}.",
+                                account=a["name"], name=m.name, what=what)})
     return out
 
 
@@ -685,8 +701,11 @@ def outside_limit(steps: list[dict], needed: list[dict]) -> dict:
     if not rows:
         return {"rows": [], "words": ""}
     names = [r["account_name"] for r in rows]
-    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    words = f"{said} {'is' if len(names) == 1 else 'are'} {accounts.BILLED_WORDS}."
+    # (accounts.BILLED_WORDS, "billed to your account, outside your spending limit", in a
+    # whole sentence.)
+    words = tr_n(len(names), "{names} is billed to your account, outside your spending limit.",
+                 "{names} are billed to your account, outside your spending limit.",
+                 names=_and(names))
     return {"rows": rows, "words": words[:1].upper() + words[1:]}
 
 
@@ -742,24 +761,27 @@ def _setup_line(chosen: dict, connections: list[dict], compute: list[dict],
     # has, on its provider's name ("Anthropic"), as is one without a connection name.
     on = lambda x: (x["route_name"] if x.get("connection") == "api_key"
                     else x.get("connection_name") or x["route_name"])
-    parts = [(f"{c['model']} on {on(c)}" if c else chosen["model"]) if needs_model else "No model"]
+    parts = [(tr("{model} on {connection}", model=c["model"], connection=on(c)) if c
+              else chosen["model"]) if needs_model else tr("No model")]
     two = next((x for x in connections if x["ref"] == chosen.get("second_model")), None)
     if two is not None:
-        parts[0] += f" and {two['model']} on {on(two)}"
+        parts[0] = tr("{first} and {second}", first=parts[0], second=tr(
+            "{model} on {connection}", model=two["model"], connection=on(two)))
     where = next((x for x in compute if x["id"] == chosen["compute"]), None)
     parts.append(where["name"] if where else "This PC")
     works = next((o for o in works_on if o["id"] == chosen["works_on"]), None)
     if works is not None:
-        parts.append({"project": "works on a copy of your project",
-                      "documents": "works on documents you attach",
-                      "empty": "works in a new empty project",
-                      "nothing": "works only on the task"}.get(works["id"], works["name"]))
-    parts.append(f"up to ${chosen['max_usd']:.2f}")
+        parts.append({"project": tr("works on a copy of your project"),
+                      "documents": tr("works on documents you attach"),
+                      "empty": tr("works in a new empty project"),
+                      "nothing": tr("works only on the task")}.get(works["id"], works["name"]))
+    parts.append(tr("up to ${amount}", amount=f"{chosen['max_usd']:.2f}"))
     # (A step that searches the web when no plan can, on a key: said before it starts.)
     bills = host_runs.search_bills(manifests) if manifests else ""
     if bills:
         parts.append(bills)
-    return " · ".join(parts) + (" · from your answers" if chosen["from_answers"] else "")
+    return " · ".join(parts) + (" · " + tr("from your answers") if chosen["from_answers"]
+                                else "")
 
 
 # Returns: What the start form says of project memory for planner conversation view ``v``:
@@ -807,8 +829,8 @@ def compute_of_plan(manifests) -> list[dict]:
             mine = places.get(c["id"])
             if mine is None or not mine.get("available"):
                 startable = False
-                why = why or (f"{m.name}: " + ((mine or {}).get("why")
-                                               or "it cannot run there"))
+                why = why or tr("{name}: {why}", name=m.name, why=(mine or {}).get("why")
+                                or tr("it cannot run there"))
         out.append({"id": c["id"], "kind": c["kind"], "name": c["name"],
                     "startable": startable and c["kind"] in ("this_pc", "machine"),
                     "why": why or c.get("why") or "", "note": c.get("note", "")})
@@ -827,7 +849,7 @@ def compute_of_plan(manifests) -> list[dict]:
 #   run (host_runs), starts `harness host run`, and records the run on the conversation.
 def start(state, cid: str, body: dict) -> tuple[int, dict]:
     if not isinstance(body, dict):
-        return 400, {"error": "The request could not be read."}
+        return 400, {"error": tr("The request could not be read.")}
     # One start at a time for a conversation: a second request (another request id, the voice
     # call's approval, a retry) waits, then finds the run the first one started.
     with _start_lock(cid):
@@ -884,16 +906,17 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
     if status != 200:
         return status, form
     if body.get("task_version") != form["task_version"]:
-        return 409, {"error": "The plan changed since you read it. Read the new plan, then "
-                              "start again.", "kind": "stale"}
+        return 409, {"error": tr("The plan changed since you read it. Read the new plan, then "
+                                 "start again."), "kind": "stale"}
     if form["blockers"]:
         return 409, {"error": form["blockers"][0]}
     # A dual-use entry's confirmation: the person's own tick for this run, never assumed.
     ticked = body.get("confirmed") if isinstance(body.get("confirmed"), list) else []
     unconfirmed = [c for c in form["confirm"] if c["entry"] not in ticked]
     if unconfirmed:
-        return 409, {"error": f"Tick the confirmation for {unconfirmed[0]['name']} first: "
-                              f"{unconfirmed[0]['text']}", "kind": "confirm"}
+        return 409, {"error": tr("Tick the confirmation for {name} first: {text}",
+                                 name=unconfirmed[0]["name"], text=unconfirmed[0]["text"]),
+                     "kind": "confirm"}
     # What Haskap's questions set up (form["setup"]) unless the request says otherwise.
     setup = form["setup"]
     body = {"model": setup["model"], "second_model": setup["second_model"],
@@ -905,45 +928,45 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
         model = str(body.get("model") or "")
         pick = next((c for c in form["connections"] if c["ref"] == model), None)
         if pick is None:
-            return 400, {"error": "Choose one of your connections."}
+            return 400, {"error": tr("Choose one of your connections.")}
         if not pick["works"]:
-            return 400, {"error": f"This plan does not work on {pick['route_name']}: "
-                                  f"{pick['why']}"}
+            return 400, {"error": tr("This plan does not work on {route}: {why}",
+                                     route=pick["route_name"], why=pick["why"])}
     second = str(body.get("second_model") or "")
     if second:
         two = next((c for c in form["connections"] if c["ref"] == second), None)
         if not form.get("second_connection"):
-            return 400, {"error": "No step of this plan takes a second connection."}
+            return 400, {"error": tr("No step of this plan takes a second connection.")}
         if two is None or second not in form["second_connections"]:
-            return 400, {"error": "Choose one of your connections that "
-                                  + ", ".join(form["second_steps"])
-                                  + " works on as the second."}
+            return 400, {"error": tr("Choose one of your connections that {steps} works on as "
+                                     "the second.", steps=", ".join(form["second_steps"]))}
         if pick is not None and two["route"] == pick["route"]:
-            return 400, {"error": "Choose a second connection other than the first."}
+            return 400, {"error": tr("Choose a second connection other than the first.")}
     compute = str(body.get("compute") or "local")
     where = next((c for c in form["compute"] if c["id"] == compute), None)
     if where is None or not where["startable"]:
-        return 400, {"error": (where or {}).get("why") or "Choose where it runs."}
+        return 400, {"error": (where or {}).get("why") or tr("Choose where it runs.")}
     works = str(body.get("works_on") or "")
     option = next((o for o in form["works_on"] if o["id"] == works), None)
     if option is None or not option["available"]:
-        return 400, {"error": (option or {}).get("why") or "Choose what it works on."}
+        return 400, {"error": (option or {}).get("why") or tr("Choose what it works on.")}
     docs = body.get("documents") or []
     if not isinstance(docs, list) or not all(isinstance(d, str) for d in docs):
-        return 400, {"error": "The documents could not be read."}
+        return 400, {"error": tr("The documents could not be read.")}
     if docs and works != "documents":
-        return 400, {"error": "Documents are only given when it works on documents you attach."}
+        return 400, {"error": tr("Documents are only given when it works on documents you "
+                                 "attach.")}
     if works == "documents" and not docs:
-        return 400, {"error": "Attach at least one document."}
+        return 400, {"error": tr("Attach at least one document.")}
     if len(docs) > host_runs.MAX_DOCUMENTS:
-        return 400, {"error": f"Attach at most {host_runs.MAX_DOCUMENTS} documents."}
+        return 400, {"error": tr("Attach at most {n} documents.", n=host_runs.MAX_DOCUMENTS)}
     usd, why = host_runs._usd(body.get("max_usd"))
     if usd is None:
         return 400, {"error": why}
     which = str(body.get("workflow") or "plan")
     chosen = next((w for w in form["workflows"] if w["id"] == which), None)
     if chosen is None:
-        return 400, {"error": "Choose the plan's steps, or Haskap's own workflow for it."}
+        return 400, {"error": tr("Choose the plan's steps, or Haskap's own workflow for it.")}
     if not chosen["current"]:
         return 409, {"error": chosen["text"], "kind": "stale"}
     from harness.haskap_agents import catalog_view
@@ -996,14 +1019,17 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
         parsed = hw.parse(wf)
         problems = catalog_view.workflow_problems(parsed)
         if problems:
-            return 422, {"error": "The workflow cannot run: " + "; ".join(problems)}
+            return 422, {"error": tr("The workflow cannot run: {problems}",
+                                     problems="; ".join(problems))}
         host_runs._write(ui / "workflow.json", wf)
     except hw.HostWorkflowError as exc:
-        return 422, {"error": "The workflow cannot run: " + "; ".join(exc.problems)}
+        return 422, {"error": tr("The workflow cannot run: {problems}",
+                                 problems="; ".join(exc.problems))}
     except ValueError as exc:
         return 422, {"error": str(exc)}
     except OSError as exc:
-        return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
+        return 500, {"error": tr("The run could not be prepared: {error}.",
+                                 error=type(exc).__name__)}
     goal = (form["title"] or form["goal"]).splitlines()[0][:200]
     # The modifiers Haskap attached from the answers and the plan (harness.host.modifiers: a
     # step the plan places on a machine goes on that step's node of the workflow that runs),
@@ -1056,7 +1082,7 @@ def get(handler, path: str, query: dict) -> bool:
     if query.get("version"):
         raw = str(query["version"][0])
         if not re.fullmatch(r"[0-9]{1,6}", raw):
-            handler._json(400, {"error": "The plan's version is a number."})
+            handler._json(400, {"error": tr("The plan's version is a number.")})
             return True
         version = int(raw)
     handler._json(*plan_form(handler.state, m.group(1), version))
@@ -1072,12 +1098,12 @@ def licence_forget(cid: str, body: dict) -> tuple[int, dict]:
 
     entry = str((body or {}).get("entry") or "").strip() if isinstance(body, dict) else ""
     if not entry:
-        return 400, {"error": "Name the entry whose remembered answer to forget."}
+        return 400, {"error": tr("Name the entry whose remembered answer to forget.")}
     try:
         v = planner.forget_licence(cid, entry)
     except conversation.AgentError as exc:
         missing = "cannot be read" in str(exc) or "is not a" in str(exc)
-        return (404, {"error": "There is no such conversation with Haskap."}) if missing \
+        return (404, {"error": tr("There is no such conversation with Haskap.")}) if missing \
             else (400, {"error": str(exc)[:1].upper() + str(exc)[1:] + "."})
     return 200, {"ok": True, "licence_remembered": v.get("licence_remembered") or []}
 

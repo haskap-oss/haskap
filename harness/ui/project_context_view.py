@@ -33,16 +33,20 @@ _KNOWLEDGE_PATH = re.compile(r"^/api/project/([A-Za-z0-9_-]{1,64})/knowledge$")
 # Returns: index_state as one line for the page: {"state": "ready"|"building"|"unavailable",
 #   "text"}: "Ready", "Indexing 340 of 1,000 sources" or "Not available: <problem>".
 def readiness(index_state: dict | None) -> dict:
+    from harness.ui.words import tr
+
     s = index_state if isinstance(index_state, dict) else {}
     if s.get("problem"):
-        return {"state": "unavailable", "text": f"Not available: {s['problem']}"}
+        return {"state": "unavailable",
+                "text": tr("Not available: {problem}", problem=s["problem"])}
     if s.get("building") or not s.get("ready"):
         done, known = int(s.get("indexed") or 0), int(s.get("known") or 0)
         if known:
             return {"state": "building",
-                    "text": f"Indexing {min(done, known):,} of {known:,} sources"}
-        return {"state": "building", "text": "Indexing"}
-    return {"state": "ready", "text": "Ready"}
+                    "text": tr("Indexing {done} of {n} sources",
+                               done=f"{min(done, known):,}", n=f"{known:,}")}
+        return {"state": "building", "text": tr("Indexing")}
+    return {"state": "ready", "text": tr("Ready")}
 
 
 # Returns: the index's state, from the server's Indexer when it runs, else from the index file.
@@ -60,8 +64,11 @@ def _index_state(state) -> dict:
         finally:
             idx.close()
     except Exception as exc:  # noqa: BLE001 - the page says it is not available
+        from harness.ui.words import tr
+
         return {"ready": False, "indexed": 0, "known": 0, "building": False,
-                "problem": f"the index could not be read ({type(exc).__name__})"}
+                "problem": tr("the index could not be read ({error})",
+                              error=type(exc).__name__)}
 
 
 # Answers GET /api/project/<pid>/context; any other path gives None.
@@ -71,18 +78,19 @@ def answer_get(state, path: str, query: dict):
     if not m:
         return None
     from harness.decide import conversations
+    from harness.ui.words import tr
 
     pid = m.group(1)
     data = conversations.read_all(state.tickets_root)
     project = (data.get("projects") or {}).get(pid)
     if not project:
-        return 404, {"error": "There is no such project.", "kind": "not_found"}
+        return 404, {"error": tr("There is no such project."), "kind": "not_found"}
     group = (query.get("group") or [""])[0]
     group = group if group in GROUPS else None
     try:
         offset = max(0, int((query.get("offset") or ["0"])[0] or 0))
     except ValueError:
-        return 400, {"error": "offset is a whole number", "kind": "input"}
+        return 400, {"error": tr("offset is a whole number"), "kind": "input"}
     removed = (query.get("removed") or [""])[0] in ("1", "true")
     index_state = _index_state(state)
     from harness.context import project_context
@@ -98,7 +106,8 @@ def answer_get(state, path: str, query: dict):
             idx.close()
     except Exception as exc:  # noqa: BLE001 - the sheet says what is missing
         knowledge = {"project_id": pid, "project_name": project.get("name", ""), "groups": {},
-                     "problem": f"The project knowledge could not be read ({type(exc).__name__})."}
+                     "problem": tr("The project knowledge could not be read ({error}).",
+                                   error=type(exc).__name__)}
     return 200, {"ok": True, "project": {"id": pid, "name": project.get("name", "")},
                  "share_context": project.get("share_context", True) is not False,
                  "index": index_state, "readiness": readiness(index_state),
@@ -114,24 +123,25 @@ def answer_post(state, path: str, body: dict):
     if not m:
         return None
     from harness.decide import conversations, project_knowledge
+    from harness.ui.words import tr
 
     pid = m.group(1)
     key, action = body.get("key"), body.get("action")
     text = body.get("text") if isinstance(body.get("text"), str) else ""
     if not isinstance(key, str) or not key or len(key) > KEY_MAX:
-        return 400, {"error": "Say which item to change.", "kind": "input"}
+        return 400, {"error": tr("Say which item to change."), "kind": "input"}
     if action not in ACTIONS:
-        return 400, {"error": "Choose correct, exclude, outdated, remove or restore.",
+        return 400, {"error": tr("Choose correct, exclude, outdated, remove or restore."),
                      "kind": "input"}
     text = text.strip()
     if action == "correct" and not text:
-        return 400, {"error": "Write the corrected text first.", "kind": "input"}
+        return 400, {"error": tr("Write the corrected text first."), "kind": "input"}
     if len(text) > TEXT_MAX:
-        return 400, {"error": f"Keep the correction under {TEXT_MAX} characters.",
+        return 400, {"error": tr("Keep the correction under {n} characters.", n=TEXT_MAX),
                      "kind": "input"}
     data = conversations.read_all(state.tickets_root)
     if pid not in (data.get("projects") or {}):
-        return 404, {"error": "There is no such project.", "kind": "not_found"}
+        return 404, {"error": tr("There is no such project."), "kind": "not_found"}
     from harness.context import project_context
 
     try:
@@ -142,7 +152,8 @@ def answer_post(state, path: str, body: dict):
         kept = ((project_knowledge.read(state.tickets_root).get("overrides") or {})
                 .get(key) or {})
         if not (action == "restore" and kept.get("project_id") == pid):
-            return 404, {"error": "This item is not in this project now.", "kind": "not_found"}
+            return 404, {"error": tr("This item is not in this project now."),
+                         "kind": "not_found"}
     try:
         if action == "restore":
             project_knowledge.clear(state.tickets_root, key)
@@ -153,13 +164,17 @@ def answer_post(state, path: str, body: dict):
     except ValueError as exc:
         return 400, {"error": str(exc), "kind": "input"}
     except OSError as exc:
-        return 500, {"error": f"The change could not be saved: {exc.strerror or exc}"}
+        return 500, {"error": tr("The change could not be saved: {error}",
+                                 error=exc.strerror or exc)}
     return 200, {"ok": True, "key": key, "override": rec if isinstance(rec, dict) else None}
 
 
 # Returns: "Used context from N project conversations." (1: "conversation").
 def used_label(n: int) -> str:
-    return f"Used context from {n} project conversation{'' if n == 1 else 's'}."
+    from harness.ui.words import tr_n
+
+    return tr_n(n, "Used context from {n} project conversation.",
+                "Used context from {n} project conversations.")
 
 
 # Returns: what source conversation cid is now, for a reply that used it while it was in
@@ -188,6 +203,8 @@ def _now(cid: str, pid: str, items: list[dict], records: dict, projects: dict,
 #   "now", "items": [{"ref", "kind_label", "status_label", "text", "why", "via", "current"}]}]},
 #   or None when nothing was supplied.
 def reply_view(records: list[dict], store: dict, deleted: set[str]) -> dict | None:
+    from harness.ui.words import tr
+
     seen: set[tuple[str, str]] = set()
     by_conv: dict[str, dict] = {}
     pid = ""
@@ -220,7 +237,8 @@ def reply_view(records: list[dict], store: dict, deleted: set[str]) -> dict | No
                     "status_label": str(one.get("status_label") or it.get("status_label")
                                         or it.get("status") or ""),
                     "text": str(it.get("text") or ""),
-                    "why": ("Shares the words " + ", ".join(terms) + ".") if terms else reason,
+                    "why": tr("Shares the words {words}.", words=", ".join(terms))
+                    if terms else reason,
                     "via": "tool" if it.get("via") == "tool" else "prompt",
                     "current": it.get("current") is not False,
                     "ts": str(one.get("ts") or it.get("ts") or "")})
@@ -232,13 +250,13 @@ def reply_view(records: list[dict], store: dict, deleted: set[str]) -> dict | No
     for cid, src in by_conv.items():
         now = _now(cid, pid, src["items"], records_now, projects, deleted)
         rec = records_now.get(cid) or {}
-        title = rec.get("title") or src["title"] or ("A run" if src["kind"] == "run"
-                                                      else "A conversation")
+        title = rec.get("title") or src["title"] or (tr("A run") if src["kind"] == "run"
+                                                      else tr("A conversation"))
         items = src["items"]
         if now == "deleted":
             # Deleted permanently: what was sent stays in this conversation's own file, but the
             # page no longer shows its excerpt or its title (made from the person's words).
-            title = "A deleted conversation"
+            title = tr("A deleted conversation")
             items = [{**i, "text": ""} for i in items]
         sources.append({"conversation_id": cid, "title": title,
                         "link": "" if now == "deleted" else

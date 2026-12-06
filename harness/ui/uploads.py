@@ -22,7 +22,7 @@ import hashlib
 import json
 from pathlib import Path
 
-SAME = "That file is already in your Library."
+from harness.ui.words import tr
 
 
 # Returns: The Library's items (harness.record.library.index) for ``state``'s places.
@@ -94,16 +94,17 @@ def answer(state, length: int, stream) -> tuple[int, dict]:
 
     limits = state.config.attachments.limits()
     if length <= 0:
-        return 400, {"error": "The file is empty.", "kind": "attachment"}
+        return 400, {"error": tr("The file is empty."), "kind": "attachment"}
     if length > limits.max_bytes * 4 // 3 + 4096:
-        return 413, {"error": "The file is too large to attach: "
-                              + attachments.supported_sentence(limits), "kind": "attachment"}
+        return 413, {"error": tr("The file is too large to attach: {supported}",
+                                 supported=attachments.supported_sentence(limits)),
+                     "kind": "attachment"}
     try:
         body = json.loads(stream.read(length))
         name = str(body.get("name") or "")
         data = base64.b64decode(str(body.get("data") or ""), validate=True)
     except (ValueError, binascii.Error, AttributeError):
-        return 400, {"error": "The upload could not be read.", "kind": "attachment"}
+        return 400, {"error": tr("The upload could not be read."), "kind": "attachment"}
     choice = str(body.get("duplicate") or "ask")
     if choice not in ("ask", "keep_both", "replace"):
         choice = "ask"
@@ -122,13 +123,14 @@ def answer(state, length: int, stream) -> tuple[int, dict]:
         same = next((r for r in rows if r.get("sha256") == sha), None)
         if same is not None:
             unsent = _unsent(state.tickets_root, sha)
-            return 200, {"same": True, "message": SAME, "item": _chip(same),
+            return 200, {"same": True, "message": tr("That file is already in your Library."),
+                         "item": _chip(same),
                          "attachment": unsent[0] if unsent else None}
         dups = [r for r in rows if str(r.get("name") or "").lower() == clean.lower()]
         ask = same_name.ask_on_upload()
         if dups and ask and choice == "ask":
             return 409, {"duplicate": True, "name": clean, "kind": "duplicate",
-                         "message": f"“{clean}” is already in your Library.",
+                         "message": tr("“{name}” is already in your Library.", name=clean),
                          "keep_both_name": same_name.free_name(clean, [r.get("name") or ""
                                                                       for r in rows]),
                          "existing": _chip(dups[0])}
@@ -165,7 +167,7 @@ def same_names(state, body: dict) -> tuple[int, dict]:
 
     names = body.get("names") if isinstance(body, dict) else None
     if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
-        return 400, {"error": "Give the files' names.", "kind": "input"}
+        return 400, {"error": tr("Give the files' names."), "kind": "input"}
     try:
         have = {str(r.get("name") or "").lower() for r in _rows(state)}
     except Exception:  # noqa: BLE001 - nothing known to be taken

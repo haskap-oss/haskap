@@ -19,11 +19,15 @@ import copy
 import hashlib
 import json
 
-# The outcomes of a move as its words say them on the graph.
-_WHEN = {"completed": "", "passed": "If it passes", "failed": "If it fails",
-         "accept": "If you accept", "revise": "If you ask for changes",
-         "reject": "If you reject", "stopped": "If it is stopped",
-         "cannot_verify": "If it cannot be checked"}
+from harness.ui.words import tr, tr_n
+
+
+# Returns: The outcome ``x`` of a move as its words say it on the graph (x itself when unknown).
+def _when(x: str) -> str:
+    return {"completed": "", "passed": tr("If it passes"), "failed": tr("If it fails"),
+            "accept": tr("If you accept"), "revise": tr("If you ask for changes"),
+            "reject": tr("If you reject"), "stopped": tr("If it is stopped"),
+            "cannot_verify": tr("If it cannot be checked")}.get(x, x)
 
 
 # Returns: A card of the workflow (graph.js's node shape) with ``fields``.
@@ -60,10 +64,13 @@ def _order(wf: dict) -> list[str]:
 # Returns: The words on a move of the workflow: its outcomes in words, and how many times at
 #   most when it is bounded.
 def _words(e: dict) -> str:
-    whens = [w for w in (_WHEN.get(x, x) for x in e.get("when") or []) if w]
-    text = " or ".join(whens)
+    whens = [w for w in (_when(x) for x in e.get("when") or []) if w]
+    text = whens[0] if whens else ""
+    for w in whens[1:]:
+        text = tr("{first} or {then}", first=text, then=w)
     if e.get("max"):
-        text += (", " if text else "") + f"at most {e['max']} {'time' if e['max'] == 1 else 'times'}"
+        text = tr_n(e["max"], "{when}, at most {n} time", "{when}, at most {n} times", when=text) \
+            if text else tr_n(e["max"], "at most {n} time", "at most {n} times")
     return text
 
 
@@ -81,11 +88,6 @@ def _entry_graph(entry: str, point: str):
         return None, e
 
 
-# The second line of a step done by one of the person's saved agents, and of one that is gone.
-YOUR_AGENT = "Your agent"
-MISSING = "Your agent · missing"
-
-
 # Returns: (the card's label, its row's label, its other fields) for a step done by the person's
 #   saved agent ``ref`` ({"id", "version", "name"}) in node ``n``: its name and "Your agent" (the
 #   step's own words as its assignment, beside the agent's version); for one a step cannot use
@@ -94,16 +96,18 @@ MISSING = "Your agent · missing"
 def _saved_agent_card(ref: dict, n: dict) -> tuple[str, str, dict]:
     from harness.host import saved_agents
 
-    name = str(ref.get("name") or n.get("label") or "Your agent")
+    # (The second line of a step done by one of the person's saved agents, and of one that is
+    # gone: "Your agent", "Your agent · missing".)
+    name = str(ref.get("name") or n.get("label") or tr("Your agent"))
     version = int(ref.get("version") or 0)
     why = saved_agents.problem(str(ref.get("id") or ""), version, name)
-    out = {"line": MISSING if why else YOUR_AGENT,
-           "sub": f"Your agent, version {version}" if version else YOUR_AGENT,
+    out = {"line": tr("Your agent · missing") if why else tr("Your agent"),
+           "sub": tr("Your agent, version {n}", n=version) if version else tr("Your agent"),
            "saved_agent": {"id": str(ref.get("id") or ""), "version": version, "name": name,
                            **({"missing": why} if why else {})}}
     if why:
-        out.update(state="blocked", detail=why, result="Missing")
-    return name, "Your agent", out
+        out.update(state="blocked", detail=why, result=tr("Missing"))
+    return name, tr("Your agent"), out
 
 
 # Returns: The graph object of host workflow ``wf`` (haskap-host/1, as data) for graph.js: rows,
@@ -129,8 +133,10 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
         edges.append({"id": eid, "from": a, "to": b, "kind": kind, "state": "planned",
                       "label": label, "inject": []})
 
-    nodes.append(_card(id="wf:uses", kind="io", label="Your request", row=row("wf:row:uses", "Uses"),
-                       order=0, line="From your conversation", state="completed" if states else "planned"))
+    nodes.append(_card(id="wf:uses", kind="io", label=tr("Your request"),
+                       row=row("wf:row:uses", tr("Uses")), order=0,
+                       line=tr("From your conversation"),
+                       state="completed" if states else "planned"))
     for nid in _order(wf):
         n = byid[nid]
         order += 1
@@ -182,17 +188,21 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
                 credit = " · ".join(x for x in (c.upstream.tag or c.upstream.commit[:12],
                                                 areas.licence_line(c) if c.upstream.licence
                                                 else "",
-                                                "checks" if n.get("check") else "run unmodified") if x)
+                                                tr("checks{#what the entry's step does}")
+                                                if n.get("check") else tr("run unmodified"))
+                                  if x)
                 groups.append({"id": "grp:" + nid, "label": c.name, "summary": credit,
                                "state": state, "rows": [pre + r["id"] for r in own_rows],
                                "nodes": [pre + x["id"] for x in own], "kind": "entry",
-                               "rowLabel": "Checks with an entry" if n.get("check") else "Entry",
+                               "rowLabel": tr("Checks with an entry") if n.get("check")
+                               else tr("Entry"),
                                "shared": ""})
                 ends[nid] = {"firsts": firsts, "lasts": lasts}
                 continue
         # One card: a host agent's turn, an extracted agent, an entry with no drawn graph,
         # Haskap's checks, your decision.
-        label, line, card_kind, rlabel = n.get("label") or n.get("entry") or nid, "", "agent", "Step"
+        label, line, card_kind, rlabel = (n.get("label") or n.get("entry") or nid, "", "agent",
+                                          tr("Step"))
         mine = n.get("saved_agent") if kind == "agent" else None
         extra: dict = {}
         if isinstance(mine, dict):
@@ -204,16 +214,18 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
             if extra.get("state"):
                 state = extra.pop("state")
         elif kind == "agent":
-            line, rlabel = f"A turn of {n.get('agent')}", "Host agent"
+            line, rlabel = tr("A turn of {agent}", agent=n.get("agent")), tr("Host agent")
         elif kind == "extracted":
-            line, rlabel = f"{n.get('entry')}'s agent {n.get('agent')}", "Agent"
+            line = tr("{entry}'s agent {agent}", entry=n.get("entry"), agent=n.get("agent"))
+            rlabel = tr("Agent")
         elif kind == "entry":
-            line, card_kind, rlabel = f"{n.get('entry')} · {n.get('entry_point')}", "tool", "Entry"
+            line, card_kind, rlabel = f"{n.get('entry')} · {n.get('entry_point')}", "tool", \
+                tr("Entry")
         elif kind == "check":
-            label, card_kind, rlabel = "Results checked", "check", "Haskap checks"
-            line = "Haskap's checks of what the steps made"
+            label, card_kind, rlabel = tr("Results checked"), "check", tr("Haskap checks")
+            line = tr("Haskap's checks of what the steps made")
         elif kind == "person":
-            label, card_kind, rlabel = "Your decision", "human", "Your decision"
+            label, card_kind, rlabel = tr("Your decision"), "human", tr("Your decision")
             line = n.get("question") or ""
         cid = "wf:" + nid
         from harness.record import library_inputs
@@ -225,8 +237,9 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
                            **({"takes": library_inputs.takes_words(n["library"])}
                               if n.get("library") else {}), **extra))
         ends[nid] = {"firsts": [cid], "lasts": [cid]}
-    nodes.append(_card(id="wf:out", kind="io", label="Deliverables", line="Checked, for your decision",
-                       row=row("wf:row:out", "Deliverables"), order=(order + 1) * 100))
+    nodes.append(_card(id="wf:out", kind="io", label=tr("Deliverables"),
+                       line=tr("Checked, for your decision"),
+                       row=row("wf:row:out", tr("Deliverables")), order=(order + 1) * 100))
     first = ends.get(wf.get("start"))
     for a in ["wf:uses"]:
         for b in (first or {}).get("firsts", []):
@@ -247,7 +260,7 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
             for y in ends[b]["firsts"]:
                 edge(x, y, "revision" if back else "handoff", _words(e))
     base = template or {"run": {"id": "plan", "status": "planned", "phase": "planned",
-                                "label": "Planned", "running": False, "started": "", "ended": "",
+                                "label": tr("Planned"), "running": False, "started": "", "ended": "",
                                 "working": 0, "team": True, "state": "planned",
                                 "current_round": 0, "fault": None, "incomplete": []},
                         "states": {}, "available": [], "standing": None, "schema": 1}
@@ -255,7 +268,7 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
     digest = hashlib.sha256(json.dumps(body, sort_keys=True).encode()).hexdigest()[:12]
     live = bool(states)
     run = {**copy.deepcopy(base["run"]), "id": "plan-" + digest,
-           **({"status": "running", "phase": "running", "label": "Running", "running": True,
+           **({"status": "running", "phase": "running", "label": tr("Running"), "running": True,
                "state": "running", "preview": False} if live else {"preview": True})}
     return {"run_id": "plan-" + digest, "schema": base.get("schema", 1), "version": "plan:" + digest,
             "run": run, "states": base.get("states", {}), "available": [], "standing": None,

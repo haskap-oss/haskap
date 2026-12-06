@@ -55,6 +55,7 @@ from urllib.parse import unquote
 
 from harness.entries import tiers
 from harness.entries.tiers import risk_tier
+from harness.ui.words import tr, tr_n
 
 # Each kind of connection, in the person's words.
 CONNECTION_WORDS = {"api_key": "API key", "openrouter": "OpenRouter", "local": "Local model",
@@ -424,11 +425,12 @@ def install_block(m) -> dict:
     here = install.platform_key()
     if here not in m.platforms:
         words = PLATFORM_WORDS.get(here, here)
-        return {"install_block": f"Not available on {words} yet",
-                "install_block_why": f"Haskap can't run {m.name} on {words} yet."}
+        return {"install_block": tr("Not available on {platform} yet", platform=words),
+                "install_block_why": tr("Haskap can't run {name} on {platform} yet.",
+                                        name=m.name, platform=words)}
     for need, why in _blocking(m)[:1]:
         what = needs._WHAT.get(need, need)
-        return {"install_block": f"Needs {what}, which this computer can't give",
+        return {"install_block": tr("Needs {what}, which this computer can't give", what=what),
                 "install_block_why": f"{m.name} {why}."}
     return {"install_block": "", "install_block_why": ""}
 
@@ -439,7 +441,7 @@ def install_block(m) -> dict:
 def works_best(m) -> list[dict]:
     out = []
     if m.compute.gpu == "optional":
-        out.append({"kind": "gpu", "text": "Uses a GPU when there is one; slower without"})
+        out.append({"kind": "gpu", "text": tr("Uses a GPU when there is one; slower without")})
     pack = m.pack
     for c in (pack.companions if pack is not None else ()):
         from harness.entries import licence_accept, registry
@@ -448,15 +450,18 @@ def works_best(m) -> list[dict]:
         # (One used for one feature is that feature's optional line: companion_needs.)
         if other is None or pack.companion_uses.get(c):
             continue
-        accept = (" with its licence accepted"
-                  if licence_accept.holder(other).manifest.install.accept else "")
-        out.append({"kind": "companion", "entry": other.id, "name": other.manifest.name,
-                    "text": f"The {other.manifest.name} entry, installed{accept}"})
+        name = other.manifest.name
+        text = (tr("The {name} entry, installed with its licence accepted", name=name)
+                if licence_accept.holder(other).manifest.install.accept
+                else tr("The {name} entry, installed", name=name))
+        out.append({"kind": "companion", "entry": other.id, "name": name, "text": text})
     tools = m.optional_tools
     if tools is not None:
         names = list(tools.names)
-        listed = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " or " + names[-1]
-        out.append({"kind": "tools", "text": f"Your own {listed}, where installed. "
+        listed = names[0] if len(names) == 1 else tr("{list} or {last}",
+                                                     list=", ".join(names[:-1]), last=names[-1])
+        out.append({"kind": "tools",
+                    "text": tr("Your own {programs}, where installed.", programs=listed) + " "
                     + " ".join(tools.without.split()), "how": " ".join(tools.how.split())})
     return out
 
@@ -473,7 +478,8 @@ def _terms_name(held) -> str:
 
     lic = str(getattr(getattr(held.manifest, "upstream", None), "licence", "") or "")
     named = areas.shown(lic) if lic else ""
-    return f"the {named}" if named and named != lic else f"the {held.manifest.name} licence"
+    return tr("the {terms}", terms=named) if named and named != lic \
+        else tr("the {name} licence", name=held.manifest.name)
 
 
 #   id, linked to its card), "companion" (its name).
@@ -492,14 +498,20 @@ def companion_needs(m) -> list[dict]:
         met = (all(install.own_installed(x) is not None for x in given)
                and licence_accept.accepted(other))
         name = other.manifest.name
+        # (Its terms by their own name: the Steam Subscriber Agreement, Unity's Terms of
+        # Service, the Android SDK License.)
+        text = (tr("{use} needs {name}, installed with {terms} accepted", use=use, name=name,
+                   terms=_terms_name(held)) if asks
+                else tr("{use} needs {name}, installed", use=use, name=name))
+        brought = ""
+        for x in given:
+            brought = tr("{list} and {last}", list=brought, last=x.manifest.name) if brought \
+                else x.manifest.name
         out.append({"kind": "companion", "entry": other.id, "companion": name,
-                    "text": f"{use} needs {name}, installed"
-                    # (Its terms by their own name: the Steam Subscriber Agreement, Unity's
-                    # Terms of Service, the Android SDK License.)
-                    + (f" with {_terms_name(held)} accepted" if asks else ""),
-                    "without": f"{m.name} works without it", "accounts": [], "met": met,
-                    "state": "", "setup": "",
-                    "done": f"✓ {use}: {' and '.join(x.manifest.name for x in given)} installed"
+                    "text": text,
+                    "without": tr("{name} works without it", name=m.name), "accounts": [],
+                    "met": met, "state": "", "setup": "",
+                    "done": tr("✓ {use}: {names} installed", use=use, names=brought)
                     if met else ""})
     return out
 
@@ -514,10 +526,12 @@ def billed_words(m) -> str:
              if i in accounts.ACCOUNTS and accounts.ACCOUNTS[i].billed]
     if not names:
         return ""
-    said = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    one = len(names) == 1
-    return (f"{said} {'is' if one else 'are'} {accounts.BILLED_WORDS}, when it uses "
-            f"{'it' if one else 'them'}.")
+    said = names[0] if len(names) == 1 else tr("{list} and {last}", list=", ".join(names[:-1]),
+                                               last=names[-1])
+    # (accounts.BILLED_WORDS, said in the whole sentence.)
+    return tr_n(len(names), "{names} is billed to your account, outside your spending limit, "
+                "when it uses it.", "{names} are billed to your account, outside your spending "
+                "limit, when it uses them.", names=said)
 
 
 # Returns: {"title", "accepted", "name" (whose licence it is: the vendor program's the entry needs,
@@ -597,17 +611,19 @@ def graph_page(entry_id: str, point: str = "") -> tuple[int, dict]:
 
     good, bad = _entries()
     if entry_id in bad:
-        return 422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"}
+        return 422, {"error": tr("This entry could not be read: {why}",
+                                 why=bad[entry_id][:300])}
     e = good.get(entry_id)
     if e is None:
-        return 404, {"error": "There is no such entry in the catalog."}
+        return 404, {"error": tr("There is no such entry in the catalog.")}
     m = e.manifest
     if m.graph is None:
-        return 404, {"error": "Its graph is not drawn yet."}
+        return 404, {"error": tr("Its graph is not drawn yet.")}
     try:
         g = entry_graph.graph_object(m, point)
     except KeyError:
-        return 400, {"error": f"{m.name} has no entry point called {point[:80]!r}."}
+        return 400, {"error": tr("{name} has no entry point called {point}.", name=m.name,
+                                 point=repr(point[:80]))}
     drawn = point or m.entry_points[0].id
     return 200, {**g, "entry_point": drawn,
                  "entry_points": [{"id": p.id, "summary": " ".join(p.summary.split()),
@@ -624,12 +640,13 @@ def compute_of(m) -> list[dict]:
     if _protocol(m) == "none":
         # No connection to check against: the compute and sandbox rules alone.
         missing = [n for n in m.sandbox.needs if n not in support.AVAILABLE_NEEDS]
-        local_why = ("Its adapter does not run it on this computer." if not m.compute.local
-                     else f"It needs {', '.join(missing)}, which is not built yet." if missing
+        local_why = (tr("Its adapter does not run it on this computer.") if not m.compute.local
+                     else tr("It needs {needs}, which is not built yet.",
+                             needs=", ".join(missing)) if missing
                      else "")
-        machine_why = ("Its adapter does not run it on a machine." if not m.compute.machine
+        machine_why = (tr("Its adapter does not run it on a machine.") if not m.compute.machine
                       else "" if "machine" in support.AVAILABLE_COMPUTE
-                      else "Running a whole entry on a machine is not built yet.")
+                      else tr("Running a whole entry on a machine is not built yet."))
     else:
         refusals = {c: support.refusal(m, c, "local") for c in support.CONNECTIONS}
         working = [c for c, why in refusals.items() if not why]
@@ -637,16 +654,16 @@ def compute_of(m) -> list[dict]:
         # such as the virtual display), that reason is the one said, not a vaguer one.
         reasons = set(refusals.values())
         local_why = ("" if working else next(iter(reasons)).rstrip(".") + "."
-                     if len(reasons) == 1 else "It does not work on any connection here yet.")
+                     if len(reasons) == 1 else tr("It does not work on any connection here yet."))
         # The support rules' own reason, on a connection it works on here.
         machine_why = (support.refusal(m, working[0], "machine") if working
-                      else "It does not work on any connection here yet.")
-    local = {"id": "local", "kind": "this_pc", "name": "This PC", "available": not local_why,
+                      else tr("It does not work on any connection here yet."))
+    local = {"id": "local", "kind": "this_pc", "name": tr("This PC"), "available": not local_why,
              "why": local_why}
     if m.compute.gpu == "required":
-        local["note"] = "Needs a GPU: Haskap checks this computer has one when the run starts."
+        local["note"] = tr("Needs a GPU: Haskap checks this computer has one when the run starts.")
     elif m.compute.gpu == "optional":
-        local["note"] = "Uses a GPU when there is one; slower without."
+        local["note"] = tr("Uses a GPU when there is one; slower without.")
     machines = []
     try:
         from harness.compute import resources, settings
@@ -654,7 +671,7 @@ def compute_of(m) -> list[dict]:
 
         if incus.local_socket() is not None:
             machines.append({"id": "this-pc", "kind": "machine",
-                             "name": "This PC, in an Incus instance",
+                             "name": tr("This PC, in an Incus instance"),
                              "available": not machine_why, "why": machine_why})
         for r in resources.list_resources(settings.defaults()):
             if r.get("id") == "local":
@@ -664,14 +681,15 @@ def compute_of(m) -> list[dict]:
                     "name": str(r.get("label") or r.get("name") or r.get("id")),
                     "available": not why, "why": why}
             if m.compute.gpu == "required" and not r.get("gpu_present"):
-                item.update(available=False, why="It needs a GPU, and that machine has none.")
+                item.update(available=False,
+                            why=tr("It needs a GPU, and that machine has none."))
             machines.append(item)
     except Exception:  # noqa: BLE001 - the machines are listed when they can be read
         machines = []
     if not machines:
-        machines.append({"id": "machine", "kind": "machine", "name": "A machine",
-                         "available": False, "why": machine_why or "No machine is added.",
-                         "note": "Add one in Settings, Machines."})
+        machines.append({"id": "machine", "kind": "machine", "name": tr("A machine"),
+                         "available": False, "why": machine_why or tr("No machine is added."),
+                         "note": tr("Add one in Settings, Machines.")})
     return [local, *machines]
 
 
@@ -722,12 +740,13 @@ def graph_of(m) -> list[dict]:
 def entry_page(entry_id: str) -> tuple[int, dict]:
     good, bad = _entries()
     if entry_id in bad:
-        return 422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"}
+        return 422, {"error": tr("This entry could not be read: {why}",
+                                 why=bad[entry_id][:300])}
     from harness.entries import registry
 
     e = good.get(registry.current(entry_id))
     if e is None:
-        return 404, {"error": "There is no such entry in the catalog."}
+        return 404, {"error": tr("There is no such entry in the catalog.")}
     from harness.entries import kinds as artifacts
     from harness.entries import support
 
@@ -765,14 +784,14 @@ def _save_request_limit(handler, body) -> tuple[int, dict]:
     if handler._caller().sandboxed:
         return 403, {"ok": False, "error": "not for a sandboxed process"}
     if not isinstance(body, dict) or "value" not in body:
-        return 400, {"ok": False, "error": "Send the limit as an object with its value."}
+        return 400, {"ok": False, "error": tr("Send the limit as an object with its value.")}
     eid = body.get("entry") or ""
     if eid:
         e = _entries()[0].get(eid) if isinstance(eid, str) else None
         if e is None:
-            return 404, {"ok": False, "error": "There is no such entry in the catalog."}
+            return 404, {"ok": False, "error": tr("There is no such entry in the catalog.")}
         if request_limit_of(e.manifest) is None:
-            return 422, {"ok": False, "error": f"{e.manifest.name} calls no model."}
+            return 422, {"ok": False, "error": tr("{name} calls no model.", name=e.manifest.name)}
     out = request_limit.save(body["value"], entry=eid, confirmed=body.get("confirm") is True)
     if out["ok"] and eid:
         out["request_limit"] = request_limit_of(e.manifest)
@@ -892,14 +911,14 @@ def get(handler, path: str, query: dict) -> bool:
     if m:
         eid = unquote(m.group(1))
         if not _ENTRY.match(eid):
-            handler._json(404, {"error": "There is no such entry in the catalog."})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
         handler._json(*graph_page(eid, (query.get("entry_point") or [""])[0]))
         return True
     if path.startswith("/api/catalog/"):
         eid = unquote(path[len("/api/catalog/"):])
         if not _ENTRY.match(eid):
-            handler._json(404, {"error": "There is no such entry in the catalog."})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
         handler._json(*entry_page(eid))
         return True
@@ -925,7 +944,7 @@ def get(handler, path: str, query: dict) -> bool:
             n = int((query.get("n") or [""])[0])
             k = int((query.get("s") or ["0"])[0])
         except ValueError:
-            handler._json(400, {"error": "Say which result (n) and slide (s)."})
+            handler._json(400, {"error": tr("Say which result (n) and slide (s).")})
             return True
         if m.group(2) == "result-slides":
             handler._json(*result_view.slides_of(run_dir, n))
@@ -950,7 +969,7 @@ def get(handler, path: str, query: dict) -> bool:
         try:
             n = int((query.get("n") or [""])[0])
         except ValueError:
-            handler._json(400, {"error": "Say which result (n)."})
+            handler._json(400, {"error": tr("Say which result (n).")})
             return True
         status, data, ctype, _name = result_view.file_of(run_dir, n)
         if status != 200:
@@ -975,7 +994,7 @@ def post(handler, path: str, body: dict) -> bool:
 
         eid = unquote(m.group(1))
         if not _ENTRY.match(eid):
-            handler._json(404, {"error": "There is no such entry in the catalog."})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
         # One this computer cannot run (its platform, a display, container or browser it
         # cannot give) is refused before anything downloads, as its card says.
@@ -1003,7 +1022,7 @@ def post(handler, path: str, body: dict) -> bool:
 
         eid = unquote(m.group(1))
         if not _ENTRY.match(eid):
-            handler._json(404, {"error": "There is no such entry in the catalog."})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
         handler._json(*install_queue.uninstall(eid, runs_using(handler.state, eid)))
         return True
@@ -1032,7 +1051,7 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         n = body.get("n") if isinstance(body, dict) else None
         if not isinstance(n, int) or isinstance(n, bool):
-            handler._json(400, {"error": "Say which result (n)."})
+            handler._json(400, {"error": tr("Say which result (n).")})
             return True
         handler._json(*result_view.frame_for(run_dir, n))
         return True
@@ -1051,7 +1070,7 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         port = body.get("port") if isinstance(body, dict) else None
         if not isinstance(port, int) or isinstance(port, bool):
-            handler._json(400, {"error": "Say which port."})
+            handler._json(400, {"error": tr("Say which port.")})
             return True
         if m.group(2):
             handler._json(200, {"closed": previews.close_preview(port)})

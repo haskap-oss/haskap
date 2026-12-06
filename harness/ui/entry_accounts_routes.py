@@ -31,6 +31,8 @@ from __future__ import annotations
 
 import re
 
+from harness.ui.words import tr
+
 _ONE = re.compile(r"^/api/entry-accounts/([a-z0-9][a-z0-9-]{0,40})(/disconnect|/oauth)?$")
 CALLBACK = "/api/entry-accounts/oauth/callback"
 
@@ -52,7 +54,7 @@ def _signin_entry(handler, entry_id: str):
 
     e = registry.get(entry_id)
     if e is None or e.manifest.pack is None or e.manifest.pack.account is None:
-        handler._json(404, {"error": "It has no account of its own to sign in to."})
+        handler._json(404, {"error": tr("It has no account of its own to sign in to.")})
         return None
     return e
 
@@ -134,7 +136,7 @@ def post(handler, path: str, body: dict) -> bool:
         try:
             url = mcp_oauth.start(account_id, _origin(handler) + CALLBACK)
         except (mcp_oauth.OAuthError, OSError) as exc:
-            handler._json(400, {"error": f"Could not start the sign-in: {exc}"})
+            handler._json(400, {"error": tr("Could not start the sign-in: {error}", error=exc)})
             return True
         handler._json(200, {"url": url})
         return True
@@ -166,12 +168,13 @@ def _callback(handler, query: dict) -> None:
     said = (query.get("error_description") or query.get("error") or [""])[0]
     try:
         if not code:
-            raise mcp_oauth.OAuthError(said or "the service sent no sign-in code")
+            raise mcp_oauth.OAuthError(said or tr("the service sent no sign-in code"))
         account_id = mcp_oauth.finish(state, code)
-        words = f"Signed in to {accounts.ACCOUNTS[account_id].name}. You can close this tab."
+        words = tr("Signed in to {name}. You can close this tab.",
+                   name=accounts.ACCOUNTS[account_id].name)
         status = 200
     except (mcp_oauth.OAuthError, OSError) as exc:
-        words, status = f"The sign-in did not finish: {exc}", 400
+        words, status = tr("The sign-in did not finish: {error}", error=exc), 400
     page = ("<!doctype html><meta charset=utf-8><title>Haskap</title>"
             "<body style=\"font:16px system-ui;margin:3em\"><p>" + html.escape(words) + "</p>")
     handler._send(status, page.encode("utf-8"), "text/html; charset=utf-8",

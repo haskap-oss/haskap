@@ -31,6 +31,7 @@ from datetime import datetime
 from pathlib import Path
 
 from harness.decide import conversations as conv
+from harness.ui.words import tr
 
 KINDS = ("first", "attempt", "revision", "continued", "resumed")
 # The run part of the breadcrumb of a conversation turn's record (Haskap writing a task).
@@ -102,19 +103,20 @@ def task_title(f: dict) -> str:
 def relation_words(rel: dict) -> str:
     kind = rel.get("kind")
     if kind == "revision":
-        return f"Revision {rel['revision']}" if rel.get("revision") else "Revision"
+        return tr("Revision {n}", n=rel["revision"]) if rel.get("revision") else tr("Revision")
     if kind == "continued":
         n = rel.get("from_run_number")
-        return f"Continued from Run {n}" if n else "Continued from the earlier run"
+        return tr("Continued from Run {n}", n=n) if n \
+            else tr("Continued from the earlier run")
     if kind == "attempt":
-        return "New attempt"
+        return tr("New attempt")
     return ""
 
 
 # Returns: The label of run number n with relation rel: "Run 3 · Revision 2", "Run 1".
 def label_of(n: int, rel: dict) -> str:
     words = relation_words(rel)
-    return f"Run {n}" + (f" · {words}" if words else "")
+    return tr("Run {n} · {words}", n=n, words=words) if words else tr("Run {n}", n=n)
 
 
 # Names every run of facts (facts_of) against the conversations whose header lines are heads
@@ -217,9 +219,9 @@ def make_titler(recs: dict, auto: Callable[[str], str],
             target = (run_owner(of.get("id", "")) or of.get("id", "")) \
                 if of.get("kind") == "run" else of.get("id", "")
             base = title(target, depth + 1) if target and target != cid else ""
-            if base and base != UNTITLED:
-                return f'Changes to "{base}"'
-        return r.get("title") or auto(cid) or UNTITLED
+            if base and base != tr("Untitled conversation"):
+                return tr('Changes to "{title}"', title=base)
+        return r.get("title") or auto(cid) or tr("Untitled conversation")
     return title
 
 

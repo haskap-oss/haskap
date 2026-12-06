@@ -52,8 +52,8 @@ _CONV_POST = re.compile(r"^/api/conversation/([A-Za-z0-9_-]{1,64})/(rename|move)
 _RUN_POST = re.compile(r"^/api/run/([A-Za-z0-9_.-]{1,80})/(.+)$")
 # The run writes a run of a conversation in Trash still takes: stopping it is never refused.
 RUN_FREE = frozenset({"stop"})
-IN_TRASH = "This conversation is in Trash."
-RESTORE_TODO = "Restore it from Trash to continue."
+# (The refusal of a write to a conversation in Trash is answer_post's: "This conversation is in
+# Trash. Restore it from Trash to continue.")
 
 
 # Returns: One row per run folder (harness.record.run_dirs), with what Trash reads of it:
@@ -201,6 +201,7 @@ def _planner_runs(sid: str) -> list[str]:
 #   going (starting, running, waiting for you, paused).
 def _planner_blockers(state, sid: str) -> list[dict]:
     from harness.haskap_agents import conversation
+    from harness.ui.words import tr
 
     out = ct.blockers([], turn_running=conversation._lock(sid).locked())
     mine = set(_planner_runs(sid))
@@ -216,8 +217,8 @@ def _planner_blockers(state, sid: str) -> list[dict]:
         if r.get("run_id") in mine and r.get("state") in ("starting", "running", "waiting",
                                                             "paused"):
             out.append({"state": "running", "run_id": r["run_id"],
-                        "words": "A run started from this conversation is still going.",
-                        "todo": "Stop it, or let it finish."})
+                        "words": tr("A run started from this conversation is still going."),
+                        "todo": tr("Stop it, or let it finish.")})
     return out
 
 
@@ -226,11 +227,12 @@ def _planner_blockers(state, sid: str) -> list[dict]:
 #   clarification, else a concise one from its request or its run's task).
 def _title(state, sid: str) -> str:
     from harness.ui import run_naming
+    from harness.ui.words import tr
 
     if planner_conv(sid):
         doc = _planner_doc(sid)
         return ((doc.get("task") or {}).get("title") or (doc.get("workflow") or {}).get("name")
-                or str(doc.get("request") or "")[:80] or "Conversation with Haskap")
+                or str(doc.get("request") or "")[:80] or tr("Conversation with Haskap"))
     try:
         return run_naming.conversation_title(state, sid)
     except Exception:  # noqa: BLE001 - a title, never a reason an action fails
@@ -245,6 +247,7 @@ def _title(state, sid: str) -> str:
 def run_hold(state, run_id: str) -> dict | None:
     from harness.decide import conversations
     from harness.ui import run_naming
+    from harness.ui.words import tr
 
     root = state.tickets_root
     hidden = ct.hidden_sessions(root)
@@ -261,15 +264,20 @@ def run_hold(state, run_id: str) -> dict | None:
     if not cid:
         return None
     kind = "run" if cid == run_id else "session"
-    what = "This run" if kind == "run" else "This run's conversation"
     if cid in ct.deleted_ids(root) and not conversations.get(root, cid).get("trashed_at"):
         return {"state": "deleted", "conversation_id": cid, "title": "", "kind": kind,
-                "error": f"{what} was deleted permanently, so nothing more can be done with "
-                         "this run: it cannot be approved, published or continued. Its record "
-                         "stays readable."}
+                "error": tr("This run was deleted permanently, so nothing more can be done with "
+                            "this run: it cannot be approved, published or continued. Its "
+                            "record stays readable.") if kind == "run" else
+                tr("This run's conversation was deleted permanently, so nothing more can be "
+                   "done with this run: it cannot be approved, published or continued. Its "
+                   "record stays readable.")}
     return {"state": "trashed", "conversation_id": cid, "title": _title(state, cid),
             "kind": kind,
-            "error": f"{what} is in Trash. Restore it to approve, publish or continue this run."}
+            "error": tr("This run is in Trash. Restore it to approve, publish or continue this "
+                        "run.") if kind == "run" else
+            tr("This run's conversation is in Trash. Restore it to approve, publish or "
+               "continue this run.")}
 
 
 # Returns: The store's settings with this module's in force (conversation_trash.settings_of).
@@ -302,6 +310,8 @@ def touch(state, sid: str, now=None) -> None:
 #   "label"}], as the Trash journal recorded them and the run list names them) or "missing"
 #   (error: the store's words), "session_id"}.
 def gone_view(state, sid: str, error: str) -> dict:
+    from harness.ui.words import tr
+
     root = state.tickets_root
     if sid not in ct.deleted_ids(root):
         return {"error": error, "kind": "missing", "session_id": sid}
@@ -319,8 +329,8 @@ def gone_view(state, sid: str, error: str) -> dict:
     # A conversation turn's record (writing the task) is no run of it: name_runs leaves it out.
     runs = [{"run_id": r, "label": (names.get(r) or {}).get("display_label") or ""} for r in ids
             if not names or r in names]
-    return {"error": "This conversation was deleted permanently. Its messages and attached "
-                     "files are gone; its runs and their records are kept.",
+    return {"error": tr("This conversation was deleted permanently. Its messages and attached "
+                        "files are gone; its runs and their records are kept."),
             "kind": "deleted", "session_id": sid, "runs": runs}
 
 
@@ -337,32 +347,36 @@ def gone_view(state, sid: str, error: str) -> dict:
 def trash(state, sid: str, *, by: str = ct.BY_YOU, dont_ask=None, now=None,
           rows: list[dict] | None = None) -> tuple[int, dict]:
     from harness.decide import conversations
+    from harness.ui.words import tr
 
     now = now or ct.now_utc()
     root = state.tickets_root
     if sid in ct.deleted_ids(root):
-        return 404, {"error": "This conversation was deleted permanently.", "kind": "missing"}
+        return 404, {"error": tr("This conversation was deleted permanently."),
+                     "kind": "missing"}
     session, exists = _session(state, sid)
     kind = ("session" if exists else "planner" if planner_conv(sid)
             else "run" if loose_run(state, sid) else "")
     if not kind:
-        return 404, {"error": f"No conversation {sid}.", "kind": "missing"}
+        return 404, {"error": tr("No conversation {id}.", id=sid), "kind": "missing"}
     rec = conversations.get(root, sid)
     if rec.get("trashed_at"):
         return 200, _trashed_answer(state, sid, rec, already=True)
     try:
         rows = run_rows(state) if rows is None else rows
     except Exception as exc:  # noqa: BLE001 - nothing is moved while the runs cannot be read
-        return 503, {"error": "The runs could not be read, so nothing was moved to Trash: "
-                              f"{type(exc).__name__}.", "kind": "state"}
+        return 503, {"error": tr("The runs could not be read, so nothing was moved to Trash: "
+                                 "{error}.", error=type(exc).__name__), "kind": "state"}
     with state._conv_lock:
         session, _exists = _session(state, sid)
         every = (_planner_blockers(state, sid) if kind == "planner"
                  else blockers_of(state, sid, session, rows))
         found = ct.blocking(every, automatic=by == ct.BY_CLEANUP)
         if found:
-            return 409, {"error": f"This {'run' if kind == 'run' else 'conversation'} cannot be "
-                                  "deleted now. " + ct.blocked_words(found),
+            return 409, {"error": tr("This run cannot be deleted now. {why}",
+                                     why=ct.blocked_words(found)) if kind == "run" else
+                         tr("This conversation cannot be deleted now. {why}",
+                            why=ct.blocked_words(found)),
                          "kind": "blocked", "blockers": found}
         rec = conversations.update(root, sid, kind=kind, trashed_at=ct.stamp(now))
         mine = (_planner_runs(sid) if kind == "planner" else
@@ -394,16 +408,17 @@ def _trashed_answer(state, sid: str, rec: dict, already: bool = False) -> dict:
 #   it does not exist or was deleted permanently.
 def restore(state, sid: str, *, now=None) -> tuple[int, dict]:
     from harness.decide import conversations
+    from harness.ui.words import tr
 
     now = now or ct.now_utc()
     root = state.tickets_root
     if sid in ct.deleted_ids(root):
-        return 404, {"error": "This conversation was deleted permanently. It cannot be "
-                              "restored.", "kind": "missing"}
+        return 404, {"error": tr("This conversation was deleted permanently. It cannot be "
+                                 "restored."), "kind": "missing"}
     _session_obj, exists = _session(state, sid)
     kind = conversations.get(root, sid).get("kind") or "session"
     if not exists and not (kind == "run" and loose_run(state, sid)) and not planner_conv(sid):
-        return 404, {"error": f"No conversation {sid}.", "kind": "missing"}
+        return 404, {"error": tr("No conversation {id}.", id=sid), "kind": "missing"}
     with state._conv_lock:
         rec = conversations.get(root, sid)
         if not rec.get("trashed_at"):
@@ -423,11 +438,12 @@ def restore(state, sid: str, *, now=None) -> tuple[int, dict]:
 def purge(state, sid: str, *, confirm=False, by: str = ct.BY_YOU, now=None,
           rows: list[dict] | None = None) -> tuple[int, dict]:
     from harness.decide import conversations
+    from harness.ui.words import tr
 
     now = now or ct.now_utc()
     root = state.tickets_root
     if confirm is not True:
-        return 400, {"error": "Permanent deletion needs your confirmation.", "kind": "input"}
+        return 400, {"error": tr("Permanent deletion needs your confirmation."), "kind": "input"}
     if sid in ct.deleted_ids(root):
         return 200, {"deleted": True, "id": sid, "already": True, "removed": {},
                      "kept_runs": []}
@@ -436,16 +452,16 @@ def purge(state, sid: str, *, confirm=False, by: str = ct.BY_YOU, now=None,
         and loose_run(state, sid)
     planner = not exists and planner_conv(sid)
     if not exists and not run_entry and not planner:
-        return 404, {"error": f"No conversation {sid}.", "kind": "missing"}
-    not_in_trash = (409, {"error": "Only a conversation in Trash can be deleted permanently. "
-                                   "Move it to Trash first.", "kind": "state"})
+        return 404, {"error": tr("No conversation {id}.", id=sid), "kind": "missing"}
+    not_in_trash = (409, {"error": tr("Only a conversation in Trash can be deleted permanently. "
+                                      "Move it to Trash first."), "kind": "state"})
     if not conversations.get(root, sid).get("trashed_at"):
         return not_in_trash
     try:
         rows = run_rows(state) if rows is None else rows
     except Exception as exc:  # noqa: BLE001 - nothing is deleted while the runs cannot be read
-        return 503, {"error": "The runs could not be read, so nothing was deleted: "
-                              f"{type(exc).__name__}.", "kind": "state"}
+        return 503, {"error": tr("The runs could not be read, so nothing was deleted: {error}.",
+                                 error=type(exc).__name__), "kind": "state"}
     with state._conv_lock:
         if not conversations.get(root, sid).get("trashed_at"):
             return not_in_trash
@@ -454,8 +470,8 @@ def purge(state, sid: str, *, confirm=False, by: str = ct.BY_YOU, now=None,
                  else blockers_of(state, sid, session, rows))
         found = ct.blocking(every, automatic=False)
         if found:
-            return 409, {"error": "This conversation cannot be deleted permanently now. "
-                                  + ct.blocked_words(found),
+            return 409, {"error": tr("This conversation cannot be deleted permanently now. {why}",
+                                     why=ct.blocked_words(found)),
                          "kind": "blocked", "blockers": found}
         kept = (_planner_runs(sid) if planner else
                 [r.get("run_id") for r in rows_of(sid, rows, getattr(session, "run_ids", ()))])
@@ -526,13 +542,14 @@ def _forget_context(root, sid: str, runs: list[str]) -> None:
 # Returns: (200, {"id", "pinned"}); 400 for a value that is not true or false; 404 for none.
 def pin(state, sid: str, pinned, *, now=None) -> tuple[int, dict]:
     from harness.decide import conversations
+    from harness.ui.words import tr
 
     if not isinstance(pinned, bool):
-        return 400, {"error": "pinned must be true or false.", "kind": "input"}
+        return 400, {"error": tr("pinned must be true or false."), "kind": "input"}
     _s, exists = _session(state, sid)
     planner = not exists and planner_conv(sid)
     if not (exists or planner) or sid in ct.deleted_ids(state.tickets_root):
-        return 404, {"error": f"No conversation {sid}.", "kind": "missing"}
+        return 404, {"error": tr("No conversation {id}.", id=sid), "kind": "missing"}
     conversations.update(state.tickets_root, sid, kind="planner" if planner else "session",
                          pinned=pinned, last_activity=ct.stamp(now or ct.now_utc()))
     return 200, {"id": sid, "pinned": pinned}
@@ -584,6 +601,8 @@ def eligible(state, days: int, now, rows: list[dict] | None = None) -> list[str]
 # Returns: (200, {"days", "count", "words"}): what automatic cleanup of days would move to
 #   Trash now; 400 for days that cannot be used.
 def preview(state, days, *, now=None) -> tuple[int, dict]:
+    from harness.ui.words import tr, tr_n
+
     try:
         d = ct.days_of(days)
     except ct.TrashError as exc:
@@ -591,11 +610,11 @@ def preview(state, days, *, now=None) -> tuple[int, dict]:
     try:
         n = len(eligible(state, d, now or ct.now_utc()))
     except Exception as exc:  # noqa: BLE001 - a preview that cannot be made says so
-        return 503, {"error": f"The preview could not be made: {type(exc).__name__}.",
-                     "kind": "state"}
-    words = ("No conversations would be moved to Trash." if n == 0 else
-             "1 conversation would be moved to Trash." if n == 1 else
-             f"{n} conversations would be moved to Trash.")
+        return 503, {"error": tr("The preview could not be made: {error}.",
+                                 error=type(exc).__name__), "kind": "state"}
+    words = (tr("No conversations would be moved to Trash.") if n == 0 else
+             tr_n(n, "{n} conversation would be moved to Trash.",
+                  "{n} conversations would be moved to Trash."))
     return 200, {"days": d, "count": n, "words": words}
 
 
@@ -713,6 +732,7 @@ def answer_get(state, path: str, query: dict):
 # Returns: (status, body), or None when the request goes on to the server's own route.
 def answer_post(state, path: str, body: dict):
     from harness.decide import conversations
+    from harness.ui.words import tr
 
     if path == "/api/conversation-settings":
         return save_settings(state, body)
@@ -728,7 +748,8 @@ def answer_post(state, path: str, body: dict):
         if action == "pin":
             return pin(state, sid, body.get("pinned"))
         if conversations.get(state.tickets_root, sid).get("trashed_at"):
-            return 409, {"error": f"{IN_TRASH} {RESTORE_TODO}", "kind": "trashed"}
+            return 409, {"error": tr("This conversation is in Trash. Restore it from Trash to "
+                                     "continue."), "kind": "trashed"}
         if action in TOUCH_ACTIONS:
             touch(state, sid)
         return None
@@ -736,7 +757,8 @@ def answer_post(state, path: str, body: dict):
     if m:
         cid = m.group(1)
         if conversations.get(state.tickets_root, cid).get("trashed_at"):
-            return 409, {"error": f"{IN_TRASH} {RESTORE_TODO}", "kind": "trashed"}
+            return 409, {"error": tr("This conversation is in Trash. Restore it from Trash to "
+                                     "continue."), "kind": "trashed"}
         touch(state, cid)
         return None
     m = _RUN_POST.match(path)
@@ -761,7 +783,9 @@ def ticket_refusal(state, ticket_path: str) -> str:
     except (spec_session.SessionError, OSError):
         sid = ""
     if sid and conversations.get(state.tickets_root, sid).get("trashed_at"):
-        return "This task's conversation is in Trash. Restore it to run the task."
+        from harness.ui.words import tr
+
+        return tr("This task's conversation is in Trash. Restore it to run the task.")
     return ""
 
 

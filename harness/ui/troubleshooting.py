@@ -24,6 +24,8 @@ from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 
+from harness.ui.words import tr
+
 REPORT_VERSION = 2
 
 # A connection (an adapter id) as a person names it. Static words, not state.
@@ -46,28 +48,32 @@ PLAN_RUNTIME_ROUTE = {"claude-code": "claude-code", "openai": "chatgpt", "chatgp
                       "glm-coding": "glm-coding", "kimi-code": "kimi-code",
                       "kimi-code-signin": "kimi-code", "copilot": "copilot"}
 
-# Why a connection could not take the work (a failure kind, as classified).
-KIND_WORDS = {
-    "allowance_exhausted": "the usage allowance was reached",
-    "usage_limit": "the usage limit was reached",
-    "rate_limited": "requests stayed rate-limited",
-    "rate_limit": "requests stayed rate-limited",
-    "rate_limit_unknown": "a rate limit of an unknown kind persisted",
-    "auth_expired": "the credentials were refused",
-    "model_unsupported": "the connection does not offer this model",
-    "permission_refused": "the connection refused permission",
-    "provider_outage": "the provider's service failed",
-    "connection_ambiguous": "the connection was interrupted",
-    "role_failed": "the agent's own work failed",
-    "request_bound": "the agent used all the requests it was allowed",
-    "allowance_insufficient": "the API spending limit left could not take the call",
-    "allowance_used": "the API spending limit was used up",
-    "plan_limit": "a usage limit was reached",
-    "not_admitted": "the API spending limit did not admit the calls",
-    "route_unavailable": "the connection could not be used",
-    "constraint": "a check ruled the entry out",
-    "credentials_refused": "no connection in the agent's chain could be used",
-}
+# Returns: Why a connection could not take the work, {failure kind (as classified): words}, in
+#   the language in force (also as the module's KIND_WORDS).
+def kind_words() -> dict[str, str]:
+    return {
+        "allowance_exhausted": tr("the usage allowance was reached"),
+        "usage_limit": tr("the usage limit was reached"),
+        "rate_limited": tr("requests stayed rate-limited"),
+        "rate_limit": tr("requests stayed rate-limited"),
+        "rate_limit_unknown": tr("a rate limit of an unknown kind persisted"),
+        "auth_expired": tr("the credentials were refused"),
+        "model_unsupported": tr("the connection does not offer this model"),
+        "permission_refused": tr("the connection refused permission"),
+        "provider_outage": tr("the provider's service failed"),
+        "connection_ambiguous": tr("the connection was interrupted"),
+        "role_failed": tr("the agent's own work failed"),
+        "request_bound": tr("the agent used all the requests it was allowed"),
+        "allowance_insufficient": tr("the API spending limit left could not take the call"),
+        "allowance_used": tr("the API spending limit was used up"),
+        "plan_limit": tr("a usage limit was reached"),
+        "not_admitted": tr("the API spending limit did not admit the calls"),
+        "route_unavailable": tr("the connection could not be used"),
+        "constraint": tr("a check ruled the entry out"),
+        "credentials_refused": tr("no connection in the agent's chain could be used"),
+    }
+
+
 # Returns v as text (JSON when not a string, "" for None), cut to cap characters.
 def _s(v: Any, cap: int = 600) -> str:
     return "" if v is None else (v if isinstance(v, str) else json.dumps(v, default=str))[:cap]
@@ -143,14 +149,26 @@ def _spaced(value: Any) -> str:
     return re.sub(r"_", " ", _s(value))
 
 
-# What the page and the report say is removed, once, so the claim is one
-# sentence in one place and matches what ``harness.record.redaction`` does.
-REDACTION_CLAIM = (
-    "Provider keys, sign-in tokens and links, emailed codes, session ids and authorization headers are removed "
-    "from this report: by their recognisable shapes, by the name of the field that holds them, and, for any key "
-    "this computer holds, wherever its exact value appears. A secret that has none of these, such as a password "
-    "written in prose or inside your project's own files, cannot be found by shape: read the report before you "
-    "share it.")
+# Returns: What the page and the report say is removed, once, so the claim is one sentence in
+#   one place and matches what ``harness.record.redaction`` does; in the language in force (also
+#   as the module's REDACTION_CLAIM).
+def redaction_claim() -> str:
+    return tr(
+        "Provider keys, sign-in tokens and links, emailed codes, session ids and authorization "
+        "headers are removed from this report: by their recognisable shapes, by the name of the "
+        "field that holds them, and, for any key this computer holds, wherever its exact value "
+        "appears. A secret that has none of these, such as a password written in prose or inside "
+        "your project's own files, cannot be found by shape: read the report before you share it.")
+
+
+# Returns: REDACTION_CLAIM (redaction_claim) and KIND_WORDS (kind_words), read in the language in
+#   force each time they are asked for.
+def __getattr__(name: str) -> Any:
+    if name == "REDACTION_CLAIM":
+        return redaction_claim()
+    if name == "KIND_WORDS":
+        return kind_words()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # Lists the pictures attached to a conversation (never the picture itself), each shown to the
@@ -184,7 +202,8 @@ def build_session(view: dict, *, session: Any = None, tickets_root: Path | None 
     failed = None
     if _s(turn.get("state")) in ("failed", "interrupted") or turn.get("error"):
         failed = {"state": _s(turn.get("state")), "failure": _s(turn.get("failure")),
-                  "failure_plain": KIND_WORDS.get(_s(turn.get("failure")), _spaced(turn.get("failure"))),
+                  "failure_plain": kind_words().get(_s(turn.get("failure")),
+                                                    _spaced(turn.get("failure"))),
                   "provider": _s(turn.get("provider")), "provider_name": connection_of(_s(turn.get("provider"))),
                   "message": _s(turn.get("error")),
                   "detail": _s(turn.get("detail"), 800), "recovery": _s(turn.get("recovery")),
@@ -193,11 +212,20 @@ def build_session(view: dict, *, session: Any = None, tickets_root: Path | None 
     status = _s(view.get("status"))
     allowance = planner.get("allowance_usd")
     if not planner:
-        gaps.append("This conversation recorded no model or route for Haskap when it opened; none is "
-                    "shown, and no allowance.")
+        gaps.append(tr("This conversation recorded no model or route for Haskap when it "
+                       "opened; none is shown, and no allowance."))
     running = bool(view.get("in_flight"))
-    headline = (f"The agent's last turn {failed['state'] or 'failed'}: {failed['message'] or failed['failure_plain']}"
-                if failed else ("The agent is working on a turn." if running else f"Conversation status: {status or 'unknown'}."))
+    if failed:
+        what = failed["message"] or failed["failure_plain"]
+        headline = (tr("The agent's last turn failed: {what}", what=what)
+                    if failed["state"] in ("", "failed") else
+                    tr("The agent's last turn interrupted: {what}", what=what)
+                    if failed["state"] == "interrupted" else
+                    tr("The agent's last turn {state}: {what}", state=failed["state"], what=what))
+    else:
+        headline = (tr("The agent is working on a turn.") if running
+                    else tr("Conversation status: {status}.",
+                            status=status or tr("unknown{#status}")))
     return {
         "conversation_id": _s(view.get("session_id")),
         "summary": {
@@ -212,7 +240,8 @@ def build_session(view: dict, *, session: Any = None, tickets_root: Path | None 
                 "spent_usd": view.get("spend_usd"), "allowance_usd": allowance,
                 # The part of spent_usd held for requests whose usage was not reported.
                 "unreported_usd": view.get("spend_unreported_usd") or None,
-                "allowance_source": "recorded when the conversation opened" if allowance is not None else "",
+                "allowance_source": tr("recorded when the conversation opened")
+                if allowance is not None else "",
                 "spend_is": "calculated from token counts at pinned prices, not a provider invoice"}.items()
                 if v not in (None, "")},
             "vision": {"pictures": images}, "runs": list(runs), "turns": {
@@ -258,14 +287,16 @@ def unreadable_session(ident: str, why: str, path: Path) -> dict:
     return {"conversation_id": ident,
             "binding": {"requested": ident, "record": _s(header.get("session_id")) or "unreadable",
                         "ok": not header.get("session_id") or header.get("session_id") == ident},
-            "summary": {"headline": "This conversation's record cannot be opened by this version.",
+            "summary": {"headline": tr("This conversation's record cannot be opened by this "
+                                       "version."),
                         "status": _s(header.get("status")), "running": False,
                         "last_turn_failure": None, "vision": {"pictures": []},
                         "runs": [{"run_id": r} for r in _list(header.get("run_ids"))],
                         "spending": {"spent_usd": header.get("spend_usd")} if header.get("spend_usd") is not None else {},
                         "recovery": {},
-                        "gaps": [(f"The conversation file is not readable here: {why}. Only its header "
-                                  "fields are shown; the file is untouched.")]},
+                        "gaps": [tr("The conversation file is not readable here: {why}. Only "
+                                    "its header fields are shown; the file is untouched.",
+                                    why=why)]},
             "evidence": [{"file": path.name, "present": size is not None, "bytes": size,
                           "sha256": sha256_of(path) if size is not None else ""}],
             "unreadable": why, "header": header}

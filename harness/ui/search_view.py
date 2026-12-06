@@ -31,7 +31,6 @@ ADAPTER = {routes.CHATGPT: "ChatGPT plan", routes.CLAUDE: "Claude subscription",
            "anthropic": "Anthropic API", "glm": "GLM API", "openrouter": "OpenRouter API",
            "gemini": "Gemini API", "qwen": "Qwen API", "copilot": "GitHub Copilot",
            "local": "Local model"}
-PAID_LINE = "Paid: Kimi Platform API, counts against this run's API spending cap."
 
 
 # Returns text with whitespace collapsed, capitalised and ending in one full stop ("" stays "").
@@ -40,20 +39,23 @@ def _sentence(text: str) -> str:
     return text[:1].upper() + text[1:] + "." if text else ""
 
 
-# Returns one short line on what a search on route is billed to: PAID_LINE for Kimi Platform, the
+# Returns one short line on what a search on route is billed to: that it is paid (counting
+# against the run's API spending cap) for Kimi Platform, the
 # key and its price for another API key, "" for a route with no search tool, else the plan it is included in (with
 # the route's billing note unless note is false) or the route's own billing words.
 def billing_line(route: routes.SearchRoute, *, note: bool = True) -> str:
+    from harness.ui.words import tr
+
     if route.billing == routes.API:
-        return PAID_LINE if route.connection == routes.KIMI_PLATFORM \
-            else _sentence(route.billing_words)
+        return tr("Paid: Kimi Platform API, counts against this run's API spending cap.") \
+            if route.connection == routes.KIMI_PLATFORM else _sentence(route.billing_words)
     if not route.tool:
         return ""
     plan = PLAN.get(route.connection)
     if not plan:
         return _sentence(route.billing_words)
     # Kimi Code: what a search past the membership's limit may be charged to.
-    return " ".join(x for x in (f"Included in your {plan} usage.",
+    return " ".join(x for x in (tr("Included in your {plan} usage.", plan=plan),
                                 route.billing_note if note else "") if x)
 
 
@@ -76,16 +78,23 @@ def route_rows(rts: Mapping | None = None) -> list[dict]:
 # Returns why an agent on connection does not search by itself: the adapter by name and
 # the record's own reason (or that its paid search runs only when selected for a run).
 def limitation(connection: str, own: routes.SearchRoute) -> str:
+    from harness.ui.words import tr
+
     adapter = ADAPTER.get(connection, connection)
     if own.billing == routes.API and own.status == routes.AVAILABLE:
-        return (f"Haskap's {adapter} adapter does not search on its own: its search is paid "
-                "per search, and runs only when "
-                + ("you select it for a run." if connection == routes.KIMI_PLATFORM else
-                   "no connected plan can search and Paid web search is on."))
-    why = (own.reason or "it has no search Haskap can use").rstrip(".")
+        if connection == routes.KIMI_PLATFORM:
+            return tr("Haskap's {adapter} adapter does not search on its own: its search is paid "
+                      "per search, and runs only when you select it for a run.", adapter=adapter)
+        return tr("Haskap's {adapter} adapter does not search on its own: its search is paid "
+                  "per search, and runs only when no connected plan can search and Paid web "
+                  "search is on.", adapter=adapter)
+    # (The record's own reason is English: one already naming Haskap's adapter is said as is.)
+    why = own.reason.rstrip(".") if own.reason else ""
     if why.startswith("Haskap's"):
         return f"{why[:1].upper()}{why[1:]}."
-    return f"Haskap's {adapter} adapter cannot search here: {why}."
+    if not own.reason:
+        why = tr("it has no search Haskap can use")
+    return tr("Haskap's {adapter} adapter cannot search here: {why}.", adapter=adapter, why=why)
 
 
 # Describes what an agent on connection can do for search by itself (routes.role_view).
@@ -120,13 +129,17 @@ def _starts_on(entries, rts: Mapping) -> str:
 # box: the route chosen for this run, its own connection's, the saved fallback or
 # Automatic with the route picked, or "no search route" when it gets none.
 def route_words(res: routes.Resolution, sel: routes.Selection) -> str:
+    from harness.ui.words import tr
+
     if res.route is None or not res.ok:
-        return "no search route"
+        return tr("no search route")
     if sel.connection:
         return res.route.name
     if res.via == routes.OWN:
-        return f"its own connection, {res.route.name}"
-    return f"{'your fallback' if sel.default else 'Automatic'} → {res.route.name}"
+        return tr("its own connection, {name}", name=res.route.name)
+    if sel.default:
+        return tr("your fallback → {name}", name=res.route.name)
+    return tr("Automatic → {name}", name=res.route.name)
 
 
 # Builds the Search connection box's "now" line from the same resolutions as the agent cards.
@@ -135,15 +148,19 @@ def route_words(res: routes.Resolution, sel: routes.Selection) -> str:
 # Returns: {"line", "routed" (true when every counted agent has a route), "billing" (the
 #   billing line when they all share one route, else "")}.
 def connection(agents: list[dict], policy: Mapping | None, rts: Mapping) -> dict:
+    from harness.ui.words import tr
+
     may = {r["agent"] for r in (policy or {}).get("agents") or () if r.get("search")}
     rows = [a for a in agents if policy is None or a["agent"] in may]
     if not rows:
         return {"line": "", "routed": False, "billing": ""}
     words = list(dict.fromkeys(a["route_words"] for a in rows))
     if len(words) == 1:
-        line = (f"{rows[0]['name']}: " if len(rows) == 1 else "Each agent that may search: ") + words[0]
+        line = tr("{name}: {route}", name=rows[0]["name"], route=words[0]) if len(rows) == 1 \
+            else tr("Each agent that may search: {route}", route=words[0])
     else:
-        line = "; ".join(f"{a['name']}: {a['route_words']}" for a in rows)
+        line = "; ".join(tr("{name}: {route}", name=a["name"], route=a["route_words"])
+                         for a in rows)
     routed = all(a["resolution"]["ok"] for a in rows)
     shared = {(a["resolution"].get("route") or {}).get("id") for a in rows}
     bill = ""
@@ -164,6 +181,7 @@ def connection(agents: list[dict], policy: Mapping | None, rts: Mapping) -> dict
 def team(params: Mapping | None, rts: Mapping | None = None) -> dict:
     from harness.agents import chain
     from harness.research import run as research_run
+    from harness.ui.words import tr
 
     if rts is None:
         from harness.providers import accounts
@@ -191,17 +209,19 @@ def team(params: Mapping | None, rts: Mapping | None = None) -> dict:
             continue
         conn = _starts_on(c.entries, rts)
         if sel.off:
-            res = routes.Resolution(None, refusal="web search is off for this run")
+            res = routes.Resolution(None, refusal=tr("web search is off for this run"))
         else:
             res = routes.resolve(conn, selected=sel.connection or None, paid_approved=approved,
                                  cap_usd=cap, rts=rts, default=sel.default or None)
         if res.route is not None and res.ok:
-            line = f"Searches through {res.route.name}. {billing_line(res.route)}"
+            line = tr("Searches through {name}.", name=res.route.name) + " " \
+                + billing_line(res.route)
         elif res.route is None and sel.connection == routes.KIMI_PLATFORM and not sel.off \
                 and routes.route_for(routes.KIMI_PLATFORM, rts).available:
             # Selected and connected; waiting only for the run's spending approval.
             paid = routes.route_for(routes.KIMI_PLATFORM, rts)
-            line = f"Searches through {paid.name} once you set the run's API spending limit."
+            line = tr("Searches through {name} once you set the run's API spending limit.",
+                      name=paid.name)
         else:
             line = _sentence(res.refusal)
         agents.append({"agent": aid, "name": c.name, "connection": conn,
@@ -240,9 +260,10 @@ def team(params: Mapping | None, rts: Mapping | None = None) -> dict:
 # Returns: What web search on API key ``connection`` costs and when it is used, in words.
 def _paid_words(connection: str) -> str:
     from harness.providers.search import key_search
+    from harness.ui.words import tr
 
-    return (f"{key_search.words(connection)}, billed to this key, used only when no connected plan "
-            "can search and Paid web search is on")
+    return tr("{search}, billed to this key, used only when no connected plan can search and "
+              "Paid web search is on", search=key_search.words(connection))
 
 
 # Describes web search on one connection's Model providers card.
@@ -251,6 +272,8 @@ def _paid_words(connection: str) -> str:
 #   run's search limit is kept, routes.enforcement_rows), "check_again" (true only for
 #   a refused route)}.
 def card(connection: str, rts: Mapping | None = None) -> dict:
+    from harness.ui.words import tr
+
     r = routes.route_for(connection, rts)
     # (without the billing note: the card's one Warning already says what use past the
     # plan may be charged to, harness.providers.connections.WARNINGS)
@@ -258,26 +281,27 @@ def card(connection: str, rts: Mapping | None = None) -> dict:
     bill = bill[:1].lower() + bill[1:]
     why = (r.reason or "").strip().rstrip(".")
     if not r.tool:
-        line = f"No web search: {why}."
+        line = tr("No web search: {why}.", why=why)
     elif r.billing == routes.API and r.status == routes.AVAILABLE:
-        line = f"Web search: {_paid_words(connection)}."
+        line = tr("Web search: {search}.", search=_paid_words(connection))
     elif r.available:
-        line = f"Web search: {bill}"
+        line = tr("Web search: {billing}", billing=bill)
         if r.billing == routes.INCLUDED and not r.confirmed_at:
             # Offered by the runtime; whether the provider lets this sign-in
             # search is known only once a search goes through.
-            line += " Not yet confirmed for this sign-in."
+            line += " " + tr("Not yet confirmed for this sign-in.")
         # (No "Search limit" note: web search has no search limit, 2026-11-20.)
     elif r.status == routes.DISCONNECTED:
-        line = (f"Web search, once connected: {bill}" if r.billing == routes.INCLUDED else
-                f"Web search, once connected: {_paid_words(connection)}.")
+        line = (tr("Web search, once connected: {billing}", billing=bill)
+                if r.billing == routes.INCLUDED else
+                tr("Web search, once connected: {search}.", search=_paid_words(connection)))
     elif r.status == routes.DISABLED:
-        line = "Web search: not used while this connection is turned off."
+        line = tr("Web search: not used while this connection is turned off.")
     elif r.status == routes.REFUSED:
-        line = f"Web search is not available: {why}." + (
-            " Check again sends one search." if r.billing == routes.INCLUDED else "")
+        line = tr("Web search is not available: {why}.", why=why) + (
+            " " + tr("Check again sends one search.") if r.billing == routes.INCLUDED else "")
     else:
-        line = f"Web search is not available: {why}."
+        line = tr("Web search is not available: {why}.", why=why)
     return {"connection": connection, "status": r.status, "billing": r.billing,
             "selectable": r.selectable, "searches": bool(r.tool), "line": line,
             # How the run's search limit is kept on it, by model

@@ -17,6 +17,8 @@ import math
 import re
 from typing import Any
 
+from harness.ui.words import tr, tr_n
+
 # The step ids that are Haskap's own (its gates) or an agent it runs only at the edges of a run
 # (the escalation summary): said in the one "Haskap adds" line, not as steps.
 EDGE_STEPS = frozenset({"escalate", "rounds", "loop"})
@@ -26,9 +28,9 @@ MAX_WORDS = 170
 LONG = 120
 
 
-# Haskap's CAD check in a plan's checks line (harness.cad.check, the loop engine's "cad" check).
+# Haskap's CAD check in a plan's checks line (harness.cad.check, the loop engine's "cad" check),
+#   said "the CAD check of each candidate (its source run again, exported, measured)".
 CAD_CHECK = "cad-check"
-CAD_CHECK_WORDS = "the CAD check of each candidate (its source run again, exported, measured)"
 
 
 # Returns: The Proposed plan's words for agent steps (harness.workflow.composed steps), one line
@@ -49,23 +51,34 @@ def _agent_step_words(steps: list[dict]) -> list[dict]:
         if s.get("mode") == "review":
             of = by_id.get(s.get("of")) or {}
             n = int(s.get("revisions") or 0)
-            text = (f"{who} reviews step {num.get(s.get('of'), '?')}"
-                    + (f" ({of.get('agent_name')})" if of.get("agent_name") else "")
-                    + (f": {what}" if what else "."))
+            step, agent = num.get(s.get("of"), "?"), of.get("agent_name")
+            if agent:
+                text = tr("{who} reviews step {step} ({agent}): {what}", who=who, step=step,
+                          agent=agent, what=what) if what else \
+                    tr("{who} reviews step {step} ({agent}).", who=who, step=step, agent=agent)
+            else:
+                text = tr("{who} reviews step {step}: {what}", who=who, step=step, what=what) \
+                    if what else tr("{who} reviews step {step}.", who=who, step=step)
             if n:
-                rules.append(f"Sends it back at most {n} time{'s' if n != 1 else ''}.")
+                rules.append(tr_n(n, "Sends it back at most {n} time.",
+                                  "Sends it back at most {n} times."))
         else:
-            text = f"{who}: {what}" if what else who
+            text = tr("{who}: {what}", who=who, what=what) if what else who
         if s.get("with") in num:
-            rules.append(f"At the same time as step {num[s['with']]}.")
+            rules.append(tr("At the same time as step {step}.", step=num[s["with"]]))
         rep = s.get("repeat") if isinstance(s.get("repeat"), dict) else None
         if rep and rep.get("until"):
             cond = composed.CONDITIONS.get(str(rep["until"]), str(rep["until"]))
             cond = cond.removeprefix("When ")
             n = int(rep.get("max") or 1)
             back = rep.get("from") if rep.get("from") in num and rep.get("from") != s.get("id") else ""
-            rules.append(f"Repeats{f' from step {num[back]}' if back else ''} until "
-                         f"{cond[:1].lower() + cond[1:]}, at most {n} more time{'s' if n != 1 else ''}.")
+            cond = cond[:1].lower() + cond[1:]
+            rules.append(
+                tr_n(n, "Repeats from step {step} until {condition}, at most {n} more time.",
+                     "Repeats from step {step} until {condition}, at most {n} more times.",
+                     step=num[back], condition=cond) if back else
+                tr_n(n, "Repeats until {condition}, at most {n} more time.",
+                     "Repeats until {condition}, at most {n} more times.", condition=cond))
         out.append({"id": f"{composed.COMPONENT}:{s.get('id')}",
                     "text": " ".join([text, *rules]),
                     "when": composed.CONDITIONS.get(str(s.get("when") or ""), "")})
@@ -177,7 +190,8 @@ def _steps(params: dict, ids: list[str], defined: list[str]) -> dict:
                         continue
                     who, _, what = st["words"].partition(": ")
                     out.append({"id": f"{bid}:{st['id']}", "when": "",
-                                "text": who + ": " + _short(what, colon=True) if what
+                                "text": tr("{who}: {what}", who=who,
+                                           what=_short(what, colon=True)) if what
                                 else _short(who)})
             else:
                 # Its agents' steps; the coordinator's feedback for another round belongs
@@ -199,10 +213,15 @@ def _steps(params: dict, ids: list[str], defined: list[str]) -> dict:
         # Right after the task check: it runs on every candidate, before any review.
         rest = [g for g in gates if g != CAD_CHECK]
         gates = [*rest[:1], CAD_CHECK, *rest[1:]]
-    labels = [CAD_CHECK_WORDS if g == CAD_CHECK else
-              bp.GATES[g]["label"][:1].lower() + bp.GATES[g]["label"][1:]
-              + (" when needed" if g in sometimes else "") for g in dict.fromkeys(gates)]
-    checks = ("Haskap adds: " + ", ".join(labels) + ".") if labels else ""
+    labels = []
+    for g in dict.fromkeys(gates):
+        if g == CAD_CHECK:
+            labels.append(tr("the CAD check of each candidate (its source run again, exported, "
+                             "measured)"))
+            continue
+        label = bp.GATES[g]["label"][:1].lower() + bp.GATES[g]["label"][1:]
+        labels.append(tr("{check} when needed", check=label) if g in sometimes else label)
+    checks = tr("Haskap adds: {checks}.", checks=", ".join(labels)) if labels else ""
     return {"steps": kept, "checks": checks}
 
 
@@ -232,18 +251,22 @@ def cad_evidence(definition: dict | None, ticket) -> str:
         if c.id in judged or c.id not in unread:
             (reviewer if c.id in judged else measured if cad_criteria.parse(c.text)
              else rest).append(c.id)
-    who = "the CAD Reviewer judges" if looked else "you judge"
-    parts = [f"Haskap's CAD check measures {', '.join(measured)}." if measured else
-             "Haskap's CAD check measures none of the criteria as worded.",
-             *([f"The CAD Reviewer judges {', '.join(reviewer)} in 3D (reviewer-judged)."]
-               if reviewer else []),
-             *([f"{', '.join(unread)} {'was' if len(unread) == 1 else 'were'} to be shown by "
-                "Haskap's CAD check, but "
-                + ("its words take" if len(unread) == 1 else "their words take")
-                + f" no form the check reads, so {who} "
-                + ("it" if len(unread) == 1 else "them")
-                + (" instead." if looked else " on Approve instead.")] if unread else []),
-             *([f"Tests or reviews show {', '.join(rest)}."] if rest else [])]
+    ids = ", ".join(unread)
+    unread_words = tr_n(
+        len(unread), "{ids} was to be shown by Haskap's CAD check, but its words take no form "
+        "the check reads, so the CAD Reviewer judges it instead.", "{ids} were to be shown by "
+        "Haskap's CAD check, but their words take no form the check reads, so the CAD Reviewer "
+        "judges them instead.", ids=ids) if looked else tr_n(
+        len(unread), "{ids} was to be shown by Haskap's CAD check, but its words take no form "
+        "the check reads, so you judge it on Approve instead.", "{ids} were to be shown by "
+        "Haskap's CAD check, but their words take no form the check reads, so you judge them on "
+        "Approve instead.", ids=ids)
+    parts = [tr("Haskap's CAD check measures {ids}.", ids=", ".join(measured)) if measured else
+             tr("Haskap's CAD check measures none of the criteria as worded."),
+             *([tr("The CAD Reviewer judges {ids} in 3D (reviewer-judged).",
+                   ids=", ".join(reviewer))] if reviewer else []),
+             *([unread_words] if unread else []),
+             *([tr("Tests or reviews show {ids}.", ids=", ".join(rest))] if rest else [])]
     return " ".join(parts)
 
 
@@ -285,9 +308,9 @@ def search_line(search: dict | None) -> str:
         on = not s.get("off")
     if on:
         line = str((s.get("connection") or {}).get("line") or "").strip()
-        return "Web search: on" + (". " + line if line else ".")
+        return tr("Web search: on. {line}", line=line) if line else tr("Web search: on.")
     if s.get("required"):
-        return "Web search: needed for this task."
+        return tr("Web search: needed for this task.")
     return ""
 
 
@@ -397,7 +420,7 @@ def workflow_words(definition: dict | None) -> str:
         return own["name"]
     cw = params.get("custom_workflow") if isinstance(params.get("custom_workflow"), dict) else {}
     if cw.get("name") and not cw.get("builtin"):
-        return "My workflow: " + str(cw["name"])
+        return tr("My workflow: {name}", name=str(cw["name"]))
     shown = stack_mod.names(params)
     return ", ".join(shown.get(str(x), str(x)) for x in params.get("stack") or [])
 

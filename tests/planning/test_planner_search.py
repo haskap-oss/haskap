@@ -381,7 +381,9 @@ def test_the_conversation_shows_each_search_as_one_line_from_the_turns_record(tm
         {"query": "pydantic 3", "results": 0, "route": "", "ok": False,
          "reason": "this run's search limit (2) is used up"}]
     page = (ROOT / "harness/ui/index.html").read_text()
-    assert "'Searched: ' + q.query" in page and "searches: a2.searches" in page
+    # (One sentence for translation, with the query and its count in it: harness.ui.words.)
+    assert "T('Searched: {query} ({n} result)', {query: q.query, n})" in page \
+        and "searches: a2.searches" in page
 
 
 # The evidence block lists at most MAX_SOURCES pages and strips markup from listing titles; an

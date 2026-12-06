@@ -42,6 +42,8 @@ import binascii
 import json
 import re
 
+from harness.ui.words import tr
+
 # The largest request: a few seconds of microphone, base64-encoded, and the JSON around it.
 MAX_BODY = 512 * 1024
 
@@ -59,7 +61,7 @@ def ready() -> tuple[int, dict] | None:
         st = speech.state()
     if st["state"] == "installing":
         return 202, {"speech": st}
-    return 409, {"error": st.get("detail") or "Voice calls cannot start here.", "speech": st}
+    return 409, {"error": st.get("detail") or tr("Voice calls cannot start here."), "speech": st}
 
 
 def _guests():
@@ -99,7 +101,7 @@ def get(path: str, query: dict, state=None):
     c = call.get(_cid(one("c")))
     if c is None:
         return 404, {"call": None, "speech": speech.state(), "kind": "no_call",
-                     "error": "There is no call in this conversation now."}
+                     "error": tr("There is no call in this conversation now.")}
     if path == "/api/voice/call":
         from harness.voice import stage
 
@@ -114,23 +116,23 @@ def get(path: str, query: dict, state=None):
         except ValueError:
             got = None
         if got is None:
-            return 404, {"error": "That clip is gone."}
+            return 404, {"error": tr("That clip is gone.")}
         return 200, speech.wav(got[1], got[0]), "audio/wav"
     from harness.voice import call_tools
 
     st = c.stage or {}
     if st.get("kind") != "file" or not st.get("image"):
-        return 404, {"error": "No picture is on the stage."}
+        return 404, {"error": tr("No picture is on the stage.")}
     f = call_tools.library_file(state or c.state, str(st.get("file") or ""))
     ctype = call_tools.IMAGES.get(str((f or {}).get("label") or ""))
     if f is None or ctype is None:
-        return 404, {"error": "That picture is not in the Library any more."}
+        return 404, {"error": tr("That picture is not in the Library any more.")}
     try:
         from pathlib import Path
 
         data = Path(f["path"]).read_bytes()
     except OSError:
-        return 404, {"error": "That picture cannot be read."}
+        return 404, {"error": tr("That picture cannot be read.")}
     return 200, data, ctype
 
 
@@ -142,19 +144,20 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
     from harness.voice.worker import WorkerError
 
     if length <= 0 or length > MAX_BODY:
-        return 413 if length > 0 else 400, {"error": "The request could not be read."}
+        return 413 if length > 0 else 400, {"error": tr("The request could not be read.")}
     try:
         body = json.loads(stream.read(length))
         if not isinstance(body, dict):
             raise TypeError("not an object")
     except (ValueError, TypeError):
-        return 400, {"error": "The request could not be read."}
+        return 400, {"error": tr("The request could not be read.")}
     op = str(body.get("op") or "")
     if path == "/api/voice/voices":
         if op in ("haskap_voice", "member_voice"):
             mid = "haskap" if op == "haskap_voice" else str(body.get("member") or "")
             if mid != "haskap" and mid not in {g.id for g in _guests()}:
-                return 400, {"error": "Choose Haskap or one of the agents that join conversations."}
+                return 400, {"error": tr("Choose Haskap or one of the agents that join "
+                                         "conversations.")}
             try:
                 v = speech.set_member_voice(mid, str(body.get("voice") or ""),
                                             str(body.get("source") or speech.LOCAL))
@@ -166,20 +169,20 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         if op == "listen":
             v = speech.voice(str(body.get("voice") or ""))
             if v is None:
-                return 400, {"error": "Choose one of the voices."}
+                return 400, {"error": tr("Choose one of the voices.")}
             wait = ready()
             if wait is not None:
                 return wait
             try:
                 rate, pcm = speech.sample(v)
             except WorkerError as exc:
-                return 500, {"error": f"It could not be said: {exc}"}
+                return 500, {"error": tr("It could not be said: {error}", error=exc)}
             return 200, {"audio": base64.b64encode(speech.wav(pcm, rate)).decode(),
                          "voice": v.id}
-        return 400, {"error": "Unknown request."}
+        return 400, {"error": tr("Unknown request.")}
     cid = _cid(body.get("c"))
     if not cid:
-        return 404, {"error": "No such conversation."}
+        return 404, {"error": tr("No such conversation.")}
     if op == "start":
         if call.get(cid) is None:
             wait = ready()
@@ -193,12 +196,12 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         except AgentError as exc:
             return 404, {"error": str(exc)}
         except WorkerError as exc:
-            return 500, {"error": f"The call could not start: {exc}"}
+            return 500, {"error": tr("The call could not start: {error}", error=exc)}
         return 200, c.view(0)
     c = call.get(cid)
     if c is None:
         return 404, {"call": None, "kind": "no_call",
-                     "error": "There is no call in this conversation now."}
+                     "error": tr("There is no call in this conversation now.")}
     if op == "leave":
         c.leave()
         return 200, {"ended": True}
@@ -206,18 +209,18 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         try:
             pcm = base64.b64decode(str(body.get("pcm") or ""), validate=True)
         except (ValueError, binascii.Error):
-            return 400, {"error": "The microphone's sound could not be read."}
+            return 400, {"error": tr("The microphone's sound could not be read.")}
         try:
             return 200, c.hear(pcm, int(body.get("playing") or 0), int(body.get("played") or 0))
         except (WorkerError, ValueError, TypeError) as exc:
-            return 500, {"error": f"The call could not hear you: {exc}"}
+            return 500, {"error": tr("The call could not hear you: {error}", error=exc)}
     if op == "played":
         c.hear(b"", 0, int(body.get("played") or 0))
         return 200, {"ok": True}
     if op == "typed":
         text = str(body.get("text") or "").strip()
         if not text:
-            return 400, {"error": "Type something."}
+            return 400, {"error": tr("Type something.")}
         c.typed(text[:8000])
         return 202, {"accepted": True}
     if op == "mute":
@@ -229,16 +232,16 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
 
         g = groupchat.find(str(body.get("guest") or ""))
         if g is None or agent_trash.guest_removed(g.id):
-            return 400, {"error": "Choose one of the agents that join conversations."}
+            return 400, {"error": tr("Choose one of the agents that join conversations.")}
         if not c.invite(g.id):
-            return 409, {"error": f"{g.name} could not join."}
+            return 409, {"error": tr("{name} could not join.", name=g.name)}
         return 200, c.view(10 ** 9)
     if op == "remove":
         from harness.haskap_agents import groupchat
 
         g = groupchat.find(str(body.get("guest") or ""))
         if g is None or not c.remove(g.id):
-            return 409, {"error": "That member is not on the call."}
+            return 409, {"error": tr("That member is not on the call.")}
         return 200, c.view(10 ** 9)
     if op == "stage_tools":
         # The stage was shown for the first time: its tools install (in the background).
@@ -254,7 +257,7 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         except (TypeError, ValueError):
             n = 0
         if not c.page(n, "You"):
-            return 409, {"error": "No deck is shown."}
+            return 409, {"error": tr("No deck is shown.")}
         return 200, {"slide": c.slide}
     if op == "ink":
         try:
@@ -266,6 +269,6 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         return c.decide(str(body.get("request") or ""), body.get("approve") is True, state)
     if op == "confirm":
         if not c.confirm(str(body.get("id") or ""), body.get("yes") is True):
-            return 409, {"error": "That was answered already."}
+            return 409, {"error": tr("That was answered already.")}
         return 202, {"accepted": True}
-    return 400, {"error": "Unknown request."}
+    return 400, {"error": tr("Unknown request.")}

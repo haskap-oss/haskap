@@ -106,11 +106,28 @@ KIND_VIEWERS = {"files": "diff", "candidate": "diff", "report": "markdown",
                 "paper": "document", "cad-model": "model3d", "3d-model": "model3d",
                 "game-build": "web", "image": "image", "pdf": "document", "audio": "audio",
                 "video": "video", "deck": "slides", "word": "download"}
-# What each viewer is called on the page.
+# What each viewer is called on the page, in English (viewer_name says it in the page's language).
 VIEWER_WORDS = {"markdown": "Report", "text": "Text", "table": "Table", "diff": "Code change",
                 "json": "Data", "findings": "Findings", "image": "Image", "audio": "Audio",
                 "video": "Video", "slides": "Slide deck", "document": "Document",
                 "model3d": "3D model", "web": "Web or game build", "download": "File"}
+
+
+
+# Returns: What viewer is called on the page (VIEWER_WORDS) in the language in force; "File" for
+#   a viewer it does not know.
+def viewer_name(viewer: str) -> str:
+    from harness.ui.words import tr
+
+    words = {"markdown": lambda: tr("Report"), "text": lambda: tr("Text"),
+             "table": lambda: tr("Table"), "diff": lambda: tr("Code change"),
+             "json": lambda: tr("Data"), "findings": lambda: tr("Findings"),
+             "image": lambda: tr("Image"), "audio": lambda: tr("Audio"),
+             "video": lambda: tr("Video"), "slides": lambda: tr("Slide deck"),
+             "document": lambda: tr("Document"), "model3d": lambda: tr("3D model"),
+             "web": lambda: tr("Web or game build"), "download": lambda: tr("File")}
+    return words.get(viewer, words["download"])()
+
 
 # Frame tokens: token -> (run directory, the folder served, expiry, the one file served when
 # only one is: a single HTML file directly in the run folder).
@@ -226,7 +243,7 @@ def results(run_dir: Path) -> list[dict]:
         out.append({"n": n, "entry": o["entry"], "entry_point": o["entry_point"],
                     "name": o["name"], "kind": o["kind"],
                     "kind_name": kind.name if kind is not None else o["kind"],
-                    "viewer": viewer, "viewer_name": VIEWER_WORDS.get(viewer, "File"),
+                    "viewer": viewer, "viewer_name": viewer_name(viewer),
                     "file": found.name if found is not None else "", "size": size,
                     "inside": found is not None, "present": present, "intact": intact,
                     "problems": o["problems"]})
@@ -237,24 +254,26 @@ def results(run_dir: Path) -> list[dict]:
 #   the file itself when it is inside the run folder, still matches its recorded digest and is
 #   at most MAX_BYTES. A folder output is not served here (a web build opens in a frame).
 def file_of(run_dir: Path, n: int) -> tuple[int, bytes | dict, str, str]:
+    from harness.ui.words import tr
+
     outs = recorded(run_dir)
     if not 0 <= n < len(outs):
-        return 404, {"error": "This run recorded no such result."}, "", ""
+        return 404, {"error": tr("This run recorded no such result.")}, "", ""
     o = outs[n]
     found = _inside(run_dir, o["path"])
     if found is None:
-        return 404, {"error": "This result is not inside the run's folder, so it is not "
-                              "served."}, "", ""
+        return 404, {"error": tr("This result is not inside the run's folder, so it is not "
+                                 "served.")}, "", ""
     if not found.is_file():
-        return 404, {"error": "This result is not a file here any more."
-                     if not found.exists() else "This result is a folder: open it in its "
-                                                 "viewer."}, "", ""
+        return 404, {"error": tr("This result is not a file here any more.")
+                     if not found.exists() else tr("This result is a folder: open it in its "
+                                                    "viewer.")}, "", ""
     if found.stat().st_size > MAX_BYTES:
-        return 413, {"error": "This result is larger than Haskap shows on the page."}, "", ""
+        return 413, {"error": tr("This result is larger than Haskap shows on the page.")}, "", ""
     data = found.read_bytes()
     if o["sha256"] and hashlib.sha256(data).hexdigest() != o["sha256"]:
-        return 409, {"error": "This result changed after the run recorded it, so it is not "
-                              "shown."}, "", ""
+        return 409, {"error": tr("This result changed after the run recorded it, so it is not "
+                                 "shown.")}, "", ""
     ctype = SUFFIXES.get(found.suffix.lower(), ("", "application/octet-stream"))[1]
     return 200, data, ctype, found.name
 
@@ -262,30 +281,28 @@ def file_of(run_dir: Path, n: int) -> tuple[int, bytes | dict, str, str]:
 # The folder of a run where its decks' slide pictures are kept, one folder per deck version
 # (its sha256), made the first time the page asks (harness.documents.decks).
 PREVIEWS = "slide-previews"
-# What the page says of the pictures.
-PREVIEW_NOTE = ("Haskap's own preview of each slide: its layout, colours, shapes, pictures "
-                "and words, not PowerPoint's exact drawing. Download the deck to see it as "
-                "made.")
 
 
 # Returns: (status, the deck file or an error dict, its recorded sha256) for output n of
 #   run_dir when it is a slide deck (.pptx) inside the run folder, still as recorded and at
 #   most MAX_BYTES.
 def _deck(run_dir: Path, n: int) -> tuple[int, Path | dict, str]:
+    from harness.ui.words import tr
+
     outs = recorded(run_dir)
     if not 0 <= n < len(outs):
-        return 404, {"error": "This run recorded no such result."}, ""
+        return 404, {"error": tr("This run recorded no such result.")}, ""
     found = _inside(run_dir, outs[n]["path"])
     if found is None or not found.is_file():
-        return 404, {"error": "This result is not a file in the run's folder."}, ""
+        return 404, {"error": tr("This result is not a file in the run's folder.")}, ""
     if found.suffix.lower() != ".pptx":
-        return 409, {"error": "This result is not a PowerPoint deck."}, ""
+        return 409, {"error": tr("This result is not a PowerPoint deck.")}, ""
     if found.stat().st_size > MAX_BYTES:
-        return 413, {"error": "This deck is larger than Haskap shows on the page."}, ""
+        return 413, {"error": tr("This deck is larger than Haskap shows on the page.")}, ""
     sha = _digest(found)
     if outs[n]["sha256"] and sha != outs[n]["sha256"]:
-        return 409, {"error": "This result changed after the run recorded it, so it is not "
-                              "shown."}, ""
+        return 409, {"error": tr("This result changed after the run recorded it, so it is not "
+                                 "shown.")}, ""
     return 200, found, sha
 
 
@@ -294,16 +311,20 @@ def _deck(run_dir: Path, n: int) -> tuple[int, Path | dict, str]:
 #   light preview, confined, once per deck version; or (status, {"error"}).
 def slides_of(run_dir: Path, n: int) -> tuple[int, dict]:
     from harness.documents import decks
+    from harness.ui.words import tr
 
     status, found, sha = _deck(run_dir, n)
     if status != 200:
         return status, found
     got = decks.preview(found, Path(run_dir) / PREVIEWS / sha)
     if not got.get("ok"):
-        return 422, {"error": str(got.get("error") or "Its slides could not be drawn.")}
+        return 422, {"error": str(got.get("error") or tr("Its slides could not be drawn."))}
+    # (What the page says of the pictures.)
+    note = tr("Haskap's own preview of each slide: its layout, colours, shapes, pictures and "
+              "words, not PowerPoint's exact drawing. Download the deck to see it as made.")
     return 200, {"slides": [{"n": s["n"], "text": s.get("text", "")} for s in got["slides"]],
                  "count": got.get("count"), "width": got.get("width"),
-                 "height": got.get("height"), "note": PREVIEW_NOTE}
+                 "height": got.get("height"), "note": note}
 
 
 # Returns: (status, PNG bytes or an error dict) of slide k (from 1) of output n's preview,
@@ -314,17 +335,19 @@ def slide_picture(run_dir: Path, n: int, k: int) -> tuple[int, bytes | dict]:
         return status, found
     import json
 
+    from harness.ui.words import tr
+
     folder = Path(run_dir) / PREVIEWS / sha
     try:
         made = json.loads((folder / "slides.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return 404, {"error": "This deck's slides are not drawn yet."}
+        return 404, {"error": tr("This deck's slides are not drawn yet.")}
     files = {s.get("n"): s.get("file") for s in made.get("slides") or []
              if isinstance(s, dict)}
     name = files.get(k)
     if made.get("sha256") != sha or not isinstance(name, str) \
             or not re.fullmatch(r"slide-[0-9]{2,3}\.png", name) or not (folder / name).is_file():
-        return 404, {"error": "This deck has no such slide picture."}
+        return 404, {"error": tr("This deck has no such slide picture.")}
     return 200, (folder / name).read_bytes()
 
 
@@ -332,18 +355,20 @@ def slide_picture(run_dir: Path, n: int, k: int) -> tuple[int, bytes | dict]:
 #   index.html, or one HTML file).
 # Returns: (200, {"url"}) or (404|409, {"error"}).
 def frame_for(run_dir: Path, n: int) -> tuple[int, dict]:
+    from harness.ui.words import tr
+
     outs = recorded(run_dir)
     if not 0 <= n < len(outs):
-        return 404, {"error": "This run recorded no such result."}
+        return 404, {"error": tr("This run recorded no such result.")}
     found = _inside(run_dir, outs[n]["path"])
     if found is None or not found.exists():
-        return 404, {"error": "This result is not in the run's folder."}
+        return 404, {"error": tr("This result is not in the run's folder.")}
     if viewer_of(found, outs[n]["kind"]) != "web":
-        return 409, {"error": "This result is not a web or game build."}
+        return 409, {"error": tr("This result is not a web or game build.")}
     if found.is_file():
         if outs[n]["sha256"] and _digest(found) != outs[n]["sha256"]:
-            return 409, {"error": "This result changed after the run recorded it, so it is "
-                                  "not opened."}
+            return 409, {"error": tr("This result changed after the run recorded it, so it is "
+                                     "not opened.")}
         root, start = found.parent, found.name
     else:
         root, start = found, "index.html"

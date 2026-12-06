@@ -29,19 +29,34 @@ from harness import desktop_host
 from harness.access import config, mail_presets, owner, passwords
 from harness.access import setup as access_setup
 from harness.access.login import LoginError
+from harness.ui.words import tr
 
 SETUP_HEADER = "X-Haskap-Setup"
 PURPOSE = {access_setup.FIRST_RUN: "enroll", access_setup.RECOVER: "recover"}
 
 
+# The refusals, by reason, in English (the Mac wording and tests read them); the page gets them in
+# its language (_refused_text, the same sentences).
 REFUSED = {
     "no_link": "Open the setup link that ./setup.sh printed on the computer that runs Haskap.",
-    "setup_closed": ("This setup link is not valid any more: it expired, it was replaced by a "
-                     "newer one, or setup is complete. On the computer that runs Haskap, run "
-                     "./setup.sh again for a new link."),
-    "remote": ("Setup works only in a browser on the computer that runs Haskap, or through an "
-               "SSH tunnel to it."),
+    "remote": ("Setup works only in a browser on the computer that runs Haskap, or through an SSH "
+               "tunnel to it."),
+    "setup_closed": ("This setup link is not valid any more: it expired, it was replaced by a newer "
+                     "one, or setup is complete. On the computer that runs Haskap, run ./setup.sh "
+                     "again for a new link."),
 }
+
+
+# Returns the sentence for the refusal reason (a REFUSED key), in the page's language.
+def _refused_text(reason: str) -> str:
+    if reason == "no_link":
+        return tr("Open the setup link that ./setup.sh printed on the computer that runs Haskap.")
+    if reason == "remote":
+        return tr("Setup works only in a browser on the computer that runs Haskap, or through an "
+                  "SSH tunnel to it.")
+    return tr("This setup link is not valid any more: it expired, it was replaced by a newer one, "
+              "or setup is complete. On the computer that runs Haskap, run ./setup.sh again for a "
+              "new link.")
 
 
 # The same refusals behind a desktop app (harness.desktop_host), whose user has no
@@ -50,15 +65,15 @@ def _desktop_refused(reason: str) -> str | None:
     if desktop_host.kind() is None or reason == "remote":
         return None
     if reason == "no_link":
-        return desktop_host.say("", "link", "This page needs a setup link")
-    return desktop_host.say("", "link", "This setup link is not valid any more: it expired, it was "
-                                        "replaced by a newer one, or setup is complete")
+        return desktop_host.say("", "link", tr("This page needs a setup link"))
+    return desktop_host.say("", "link", tr("This setup link is not valid any more: it expired, it "
+                                           "was replaced by a newer one, or setup is complete"))
 
 
 # Returns the 403 answer for reason (a REFUSED key; any other key reads as setup_closed).
 def refused(reason: str = "setup_closed") -> tuple[int, dict]:
     reason_key = reason if reason in REFUSED else "setup_closed"
-    text = _desktop_refused(reason_key) or REFUSED[reason_key]
+    text = _desktop_refused(reason_key) or _refused_text(reason_key)
     return 403, {"error": text, "reason": reason}
 
 
@@ -170,22 +185,23 @@ def submit(mode: str, token: str, body: dict, *, client: str, origin: str) -> tu
     if mode == access_setup.FIRST_RUN:
         email = config.normalise_email(str(body.get("email") or d.get("email") or ""))
         if not config.valid_email(email):
-            return 400, {"error": "Enter your Gmail or Google Workspace address.",
+            return 400, {"error": tr("Enter your Gmail or Google Workspace address."),
                          "reason": "email", "field": "email"}
         target, new_email = email, ""
     else:
         if current is None:
             # The recovery link was checked while an owner existed; the
             # owner record is gone now, so there is nothing to recover.
-            return 409, {"error": desktop_host.say("There is no owner to recover: run ./setup.sh "
-                                                   "to set Haskap up.", "link",
-                                                   "There is no owner to recover"),
+            return 409, {"error": desktop_host.say(tr("There is no owner to recover: run "
+                                                      "./setup.sh to set Haskap up."), "link",
+                                                   tr("There is no owner to recover")),
                          "reason": "mode"}
         email = current.email
         new_email = config.normalise_email(str(body.get("new_email") or ""))
         if new_email and not config.valid_email(new_email):
-            return 400, {"error": "Enter the new address in full, or leave it empty to keep the "
-                                  "owner's address.", "reason": "email", "field": "new_email"}
+            return 400, {"error": tr("Enter the new address in full, or leave it empty to keep "
+                                     "the owner's address."),
+                         "reason": "email", "field": "new_email"}
         if new_email.lower() == email.lower():
             new_email = ""
         target = new_email or email
@@ -198,8 +214,9 @@ def submit(mode: str, token: str, body: dict, *, client: str, origin: str) -> tu
     elif d.get("password"):
         hashed = str(d["password"])
     else:
-        return 400, {"error": f"Choose a password of at least {passwords.MIN_LENGTH} "
-                              "characters.", "reason": "password", "field": "password"}
+        return 400, {"error": tr("Choose a password of at least {n} characters.",
+                                 n=passwords.MIN_LENGTH),
+                     "reason": "password", "field": "password"}
     m = body.get("mail")
     gmail, app_password = False, ""
     if isinstance(m, dict) and m:
@@ -219,7 +236,7 @@ def submit(mode: str, token: str, body: dict, *, client: str, origin: str) -> tu
                          "field": "app_password"}
         if not app_password and not config.gmail_saved_for(email):
             access_setup.save_draft(token, email=email, new_email=new_email, password=hashed)
-            return 400, {"error": "Paste the Gmail app password Google created for Haskap.",
+            return 400, {"error": tr("Paste the Gmail app password Google created for Haskap."),
                          "reason": "mail", "field": "app_password", "kept": True}
     access_setup.save_draft(token, email=email, new_email=new_email, password=hashed)
     # The advanced part's settings are checked, not saved: the first code is sent with
@@ -234,7 +251,8 @@ def submit(mode: str, token: str, body: dict, *, client: str, origin: str) -> tu
         except config.ConfigError as exc:
             return 400, {"error": _sentence(str(exc)), "reason": "mail", "field": "mail"}
     if not gmail and advanced is None and not config.mail_ready():
-        return 400, {"error": "Enter how Haskap sends email: " + " ".join(config.mail_problems()),
+        return 400, {"error": tr("Enter how Haskap sends email: {problems}",
+                                 problems=" ".join(config.mail_problems())),
                      "reason": "mail", "field": "mail"}
     role = "owner" if mode == access_setup.RECOVER and not new_email else "new"
     try:
@@ -285,7 +303,7 @@ def verify(mode: str, token: str, body: dict, *, client: str,
         return exc.status, exc.body()
     d = access_setup.draft(token)
     if not d.get("password"):
-        return 409, {"error": "This setup page lost what was entered. Enter it again.",
+        return 409, {"error": tr("This setup page lost what was entered. Enter it again."),
                      "reason": "draft"}
     access = web.default()
     try:
@@ -295,8 +313,8 @@ def verify(mode: str, token: str, body: dict, *, client: str,
         else:
             current = owner.load()
             if current is None or owner.subject(current) != c.subject:
-                raise owner.OwnerError("The owner changed while this was in progress; nothing "
-                                       "was changed.")
+                raise owner.OwnerError(tr("The owner changed while this was in progress; "
+                                          "nothing was changed."))
             done = owner.update(current, password_hash=str(d["password"]),
                                 email=c.targets[0].to if d.get("new_email") else None)
             # Recovery: every browser signs in again with the new password.
@@ -314,6 +332,6 @@ def verify(mode: str, token: str, body: dict, *, client: str,
 def _sentence(text: str) -> str:
     text = text.strip()
     if not text:
-        return "That did not work."
+        return tr("That did not work.")
     text = text[0].upper() + text[1:]
     return text if text.endswith((".", "!", "?")) else text + "."

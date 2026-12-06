@@ -28,7 +28,7 @@ def _run(browser: str, in_force: str, cases: str) -> list:
     start = page.index("// Money as a person reads it")
     end = page.index("// A fragment from a record", start)
     helpers = page[start:end]
-    when = re.search(r"function whenText\(iso\)\{.*?\n\}\n", page, re.S).group(0)
+    when = re.search(r"function whenText\(iso\)\{.*?\n\}\n", page, re.DOTALL).group(0)
     script = (f"const VIEWER_LANG = {json.dumps(browser)};\n{helpers}\n{when}\n"
               f"noteInForce({{headers: {{get: () => {json.dumps(in_force)}}}}});\n"
               f"console.log(JSON.stringify([{cases}]));")

@@ -70,6 +70,7 @@ from harness.record import events
 from harness.record.jsonl import read_text_safely
 from harness.runtime import child_reaper
 from harness.runtime.run_env import subprocess_env
+from harness.ui.words import tr, tr_n
 
 # The connections whose web search Check again is in progress (one at a time
 # per connection: ``UIState.search_check_again``).
@@ -860,7 +861,8 @@ class UIState:
         with self._lock:
             a = self._attempts.get(attempt_id)
         if a is None:
-            return {"status": "unknown", "message": "No sign-in with that id is in progress."}
+            return {"status": "unknown",
+                    "message": tr("No sign-in with that id is in progress.")}
         out = a.view()
         if out["status"] == "done":
             out["account"] = store.public("openai")
@@ -881,7 +883,7 @@ class UIState:
                 for a in self._attempts.values():
                     if a.status == "pending":
                         a.close()
-                        a.status, a.message = "failed", "Replaced by a newer sign-in."
+                        a.status, a.message = "failed", tr("Replaced by a newer sign-in.")
                 attempt = openai_signin.Attempt(another_account=bool(body.get("another_account")),
                                                 app_port=app_port)
                 self._attempts[attempt.id] = attempt
@@ -920,12 +922,12 @@ class UIState:
         try:
             token, source = load_token()
         except TokenPlacementError as exc:
-            raise GitHubError("a GitHub token is in a file the agents can read",
+            raise GitHubError(tr("a GitHub token is in a file the agents can read"),
                               kind="token_placement", recovery=str(exc)) from None
         if not token and source == "disconnected":
-            raise GitHubError("GitHub is disconnected", kind="disconnected",
-                              recovery="connect GitHub again (Choose a repository → Connect "
-                                       "GitHub); local clones and runs are kept")
+            raise GitHubError(tr("GitHub is disconnected"), kind="disconnected",
+                              recovery=tr("connect GitHub again (Choose a repository → Connect "
+                                          "GitHub); local clones and runs are kept"))
         # Live: each request re-checks the token is still the connected one.
         return GitHubClient(token or "", api=self.github_api, transport=self.github_transport,
                             live=True)
@@ -941,7 +943,7 @@ class UIState:
             token, source = load_token()
         except TokenPlacementError as exc:
             return {"connected": False, "source": "refused", "kind": "token_placement",
-                    "error": "a GitHub token is in a file the agents can read",
+                    "error": tr("a GitHub token is in a file the agents can read"),
                     "recovery": str(exc)}
         if not token:
             from harness.github import auth
@@ -952,8 +954,8 @@ class UIState:
                         # Haskap forgot the token; revoking it is a step on
                         # GitHub (auth.forget_token says why it is not sent).
                         "revoke_url": GITHUB_TOKEN_SETTINGS} if gone is not None else {}),
-                    "next": "paste a GitHub token with Contents and Pull requests "
-                            "read/write access for the repositories you want to work on"}
+                    "next": tr("paste a GitHub token with Contents and Pull requests "
+                               "read/write access for the repositories you want to work on")}
         try:
             viewer = self._client().viewer()
         except GitHubError as exc:
@@ -961,8 +963,8 @@ class UIState:
         scopes = viewer.scopes
         warning = ""
         if scopes is not None and "repo" not in scopes and "public_repo" not in scopes:
-            warning = ("this token has no `repo` scope, so it cannot push branches or "
-                       "open pull requests; create one with the `repo` scope")
+            warning = tr("this token has no `repo` scope, so it cannot push branches or "
+                         "open pull requests; create one with the `repo` scope")
         return {"connected": True, "source": source, "login": viewer.login,
                 "name": viewer.name, "scopes": list(scopes) if scopes is not None else None,
                 "warning": warning,
@@ -981,9 +983,9 @@ class UIState:
 
         token = (token or "").strip()
         if not auth.looks_like_token(token):
-            return {"connected": False, "error": "that does not look like a GitHub token",
-                    "recovery": "copy the whole token from GitHub → Settings → Developer "
-                                "settings → Personal access tokens", "kind": "input"}
+            return {"connected": False, "error": tr("that does not look like a GitHub token"),
+                    "recovery": tr("copy the whole token from GitHub → Settings → Developer "
+                                   "settings → Personal access tokens"), "kind": "input"}
         # The token file must not sit anywhere the agent sandbox mounts, or
         # storing it there would hand it to every agent.
         from harness.runtime import sandbox as sb
@@ -999,10 +1001,10 @@ class UIState:
                    if (where == p or where.is_relative_to(p)) and sb.shown_inside(binds, where)]
         if exposed:
             return {"connected": False, "kind": "token_placement",
-                    "error": f"the token file {where} would be inside {exposed[0]}, which "
-                             "agents can read",
-                    "recovery": "unset HASKAP_HOME, or point it outside the harness "
-                                "checkout, copies, runs and clones"}
+                    "error": tr("the token file {path} would be inside {folder}, which "
+                                "agents can read", path=where, folder=exposed[0]),
+                    "recovery": tr("unset HASKAP_HOME, or point it outside the harness "
+                                   "checkout, copies, runs and clones")}
         try:
             GitHubClient(token, api=self.github_api, transport=self.github_transport).viewer()
         except GitHubError as exc:
@@ -1067,8 +1069,9 @@ class UIState:
         from harness.github.remote import is_full_name
 
         if not is_full_name(full_name):
-            return {"ok": False, "error": f"not a repository name: {full_name!r}",
-                    "recovery": "pick a repository from the list", "kind": "input"}
+            return {"ok": False, "error": tr("not a repository name: {name}",
+                                             name=repr(full_name)),
+                    "recovery": tr("pick a repository from the list"), "kind": "input"}
         from harness.github.access import report
 
         try:
@@ -1281,7 +1284,7 @@ class UIState:
                                               "grace": self.TURN_STOP_GRACE})
                 return 202, {**view, "stopping": True}
         if proc is None or proc.poll() is not None:
-            return 409, {"error": "Nothing is running in this conversation.",
+            return 409, {"error": tr("Nothing is running in this conversation."),
                          "kind": "not_running", "session": view}
         with self._lock:
             self._turn_stops.add(sid)
@@ -1427,9 +1430,9 @@ class UIState:
                 return op
             if rec.get("process") or rec.get("done"):
                 op.update(state="interrupted", liveness=operations.LOST,
-                          error="the agent's turn ended without recording an answer "
-                                "(the Haskap window running it was closed or restarted)",
-                          recovery="Try again. Nothing from the interrupted turn was saved.")
+                          error=tr("the agent's turn ended without recording an answer "
+                                   "(the Haskap window running it was closed or restarted)"),
+                          recovery=tr("Try again. Nothing from the interrupted turn was saved."))
                 return op
         if beat is not None:
             live = operations.liveness(heartbeat_age=beat["age"], heartbeat_ended=beat["ended"])
@@ -1440,9 +1443,9 @@ class UIState:
             op["liveness"] = operations.LIVE     # its child has not started recording yet
             return op
         op.update(state="interrupted", liveness=operations.LOST,
-                  error="the agent's turn ended without recording an answer "
-                        "(the Haskap server may have been restarted during it)",
-                  recovery="Try again. Nothing from the interrupted turn was saved.")
+                  error=tr("the agent's turn ended without recording an answer "
+                           "(the Haskap server may have been restarted during it)"),
+                  recovery=tr("Try again. Nothing from the interrupted turn was saved."))
         return op
 
     # Returns (each file operation the guard saw one agent turn attempt, with what was
@@ -1706,7 +1709,7 @@ class UIState:
                 try:
                     r = attachments.load(self.tickets_root, att_id)
                 except attachments.AttachmentError:
-                    out[att_id] = {"name": "(missing)", "state": "failed"}
+                    out[att_id] = {"name": tr("(missing)"), "state": "failed"}
                     continue
                 out[att_id] = {k: r.get(k) for k in ("name", "kind", "page_count", "state",
                                                      "unreadable", "sha256")}
@@ -1788,7 +1791,8 @@ class UIState:
         except attachments.AttachmentError as exc:
             return None, (422, {"error": str(exc), "kind": "attachment",
                                 **({"anchor": exc.anchor} if getattr(exc, "anchor", "") else {}),
-                                "recovery": "Your message and files are kept; nothing was sent."})
+                                "recovery": tr("Your message and files are kept; nothing was "
+                                               "sent.")})
 
     # Binds the checked attachments to the session's latest turn (attachments.bind).
     def _bind(self, recs, session) -> None:
@@ -1875,17 +1879,19 @@ class UIState:
                 row["reason"] = o["reason"]
         connections = list(seen.values())
         ready = [c["name"] for c in connections if c["available"]]
+        page = tr("Agents and workflows")
         why = ("" if selected else
-               "Haskap has no model yet. "
-               + (f"{resolve._join(ready, 'and')} can run it. Choose one in {AGENTS_PAGE}."
-                  if ready else
-                  "Nothing that can run it is connected yet: connect a plan or add an API key "
-                  f"in Model providers, then choose its model in {AGENTS_PAGE}.")
+               (tr("Haskap has no model yet. {names} can run it. Choose one in {page}.",
+                   names=resolve._join(ready, 'and'), page=page)
+                if ready else
+                tr("Haskap has no model yet. Nothing that can run it is connected yet: connect "
+                   "a plan or add an API key in Model providers, then choose its model in "
+                   "{page}.", page=page))
                if not chain
                # Every model of the chain must see images (the planner is shown attached
                # pictures itself): a chain with none says so, not each model's reason.
                else spec_mod.NO_VISION if not any(spec_mod.sees_images(c) for c in chain)
-               else f"Haskap cannot run now: {chain[0]['reason']}")
+               else tr("Haskap cannot run now: {reason}", reason=chain[0]['reason']))
         return {"configured": cfg is not None, "profile": "spec", "anchor": "#agent-profiles",
                 "chain": chain, "selected": selected,
                 "status": {k: v for k, v in status.items() if k != "entries"},
@@ -1896,7 +1902,7 @@ class UIState:
                 "why": why,
                 # The words of why the page makes the link to Agents and workflows, when it
                 # names that page.
-                "why_link": AGENTS_PAGE if AGENTS_PAGE in why else "",
+                "why_link": page if page in why else "",
                 "allowance_usd": self.allowance_for(self.config.mode)}
 
 
@@ -1959,17 +1965,17 @@ class UIState:
         command = override or found["command"]
         source = "override" if override else found["source"]
         out = {"command": command, "source": source, "detected": found,
-               "evidence": found["evidence"], "scope": "the whole repository"}
+               "evidence": found["evidence"], "scope": tr("the whole repository")}
         from harness.agents import spec as spec_mod
 
         if session.recommendation and not spec_mod.recommendation_changes(session.recommendation):
             # A plan that changes no files (a report, research): no suite verifies it.
             return {**out, "status": "not_needed",
-                    "detail": "This plan changes no files, so no tests run for it."}
+                    "detail": tr("This plan changes no files, so no tests run for it.")}
         if not command:
             return {**out, "status": "unsupported",
-                    "detail": "Nothing in this repository names a test runner Haskap "
-                              "recognises. Set the command its tests run with."}
+                    "detail": tr("Nothing in this repository names a test runner Haskap "
+                                 "recognises. Set the command its tests run with.")}
         import re as _re
         words = shlex.split(command)
         while words and _re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*=.*", words[0]):
@@ -1981,11 +1987,13 @@ class UIState:
         tests = facts(repo, command)["test_files"]
         if not tests:
             return {**out, "status": "no_tests_yet",
-                    "detail": "No tests exist yet. The tests the task creates must run "
-                              "with this command."}
+                    "detail": tr("No tests exist yet. The tests the task creates must run "
+                                 "with this command.")}
         return {**out, "status": "ready",
-                "detail": f"{tests} test file{'' if tests == 1 else 's'} found. Failures are reported per "
-                          "candidate after the run."}
+                "detail": tr_n(tests, "{n} test file found. Failures are reported per "
+                                      "candidate after the run.",
+                               "{n} test files found. Failures are reported per "
+                               "candidate after the run.")}
 
     # Overrides how a conversation's task is verified ("" clears the override), saved on the
     # conversation, which the run reads; when the conversation is about the UI's current
@@ -2001,7 +2009,7 @@ class UIState:
             if command and not shlex.split(command):
                 raise ValueError("empty")
         except ValueError:
-            return 400, {"error": "That command does not parse as a shell command.",
+            return 400, {"error": tr("That command does not parse as a shell command."),
                          "kind": "input"}
         with self._conv_lock:
             try:
@@ -2053,7 +2061,8 @@ class UIState:
                 return 404, {"error": str(exc)}
             _ids, refs = attachments.session_references(self.tickets_root, session)
             if page not in refs.get(file, []):
-                return 400, {"error": f"You did not refer to {file} p. {page} in this conversation.",
+                return 400, {"error": tr("You did not refer to {file} p. {page} in this "
+                                         "conversation.", file=file, page=page),
                              "kind": "input"}
             session.excluded_references.append({"file": file, "page": page,
                                                 "ts": spec_session._now()})
@@ -2080,10 +2089,11 @@ class UIState:
                 return 404, {"error": str(exc)}
             view = self.session_view(session)
             if view["in_flight"]:
-                return 409, {"error": "Haskap is working.", "kind": "busy", "session": view}
+                return 409, {"error": tr("Haskap is working."), "kind": "busy", "session": view}
             found = self.saved_ticket(session)
             if found is None:
-                return 409, {"error": "There is no saved task to check again.", "session": view}
+                return 409, {"error": tr("There is no saved task to check again."),
+                             "session": view}
             run_id, raw = found
             out = SpecOut.model_validate(raw)
             repo = Path(session.repo_path or self.config.repo_path)
@@ -2095,7 +2105,7 @@ class UIState:
                                         criteria="acceptance_criteria" in raw["ticket"])
             dropped = spec_mod.reference_problems(session, self.tickets_root, ticket, out.notes)
             if outcome.refusals or outcome.ticket_problems or dropped:
-                return 422, {"error": "The saved task still does not pass the task check.",
+                return 422, {"error": tr("The saved task still does not pass the task check."),
                              "problems": list(outcome.ticket_problems) + dropped
                              + [r.detail for r in outcome.refusals], "session": view}
             notes = spec_mod.accepted_notes(session, self.tickets_root, ticket, out.notes)
@@ -2297,8 +2307,8 @@ class UIState:
             chain = [e["route"] for e in (cfg.chain() if cfg else [])]
         if chain is not None and pid not in chain:
             return 409, {"ok": False, "granted": False, "limit": accounts.limit_of(pid),
-                         "error": "That connection is not in this agent's chain, so trying it "
-                                  "again would change nothing here."}
+                         "error": tr("That connection is not in this agent's chain, so "
+                                     "trying it again would change nothing here.")}
         # ``model``: an API key's refusal of that one model (``api_limits``).
         got = accounts.grant_retry(pid, model=str(body.get("model") or ""))
         return (200 if got["ok"] else 409), {**got, "route": self.route_view(pid)}
@@ -2376,7 +2386,7 @@ class UIState:
                 elif action == "signin/disconnect":
                     out = accounts.disconnect("kimi-code")
                     if not out.get("removed"):
-                        return {"ok": False, "error": out.get("error") or "Not signed out.",
+                        return {"ok": False, "error": out.get("error") or tr("Not signed out."),
                                 "signin": self.kimi_signin_view()}
                 elif action == "signin/models":
                     out = {"models": kimi_signin.refresh_models()}
@@ -2446,7 +2456,7 @@ class UIState:
             elif action == "signin/disconnect":
                 out = accounts.disconnect("claude-code")
                 if not out.get("removed"):
-                    return {"ok": False, "error": out.get("error") or "Not signed out.",
+                    return {"ok": False, "error": out.get("error") or tr("Not signed out."),
                             "signin": self.claude_signin_view()}
             elif action == "signin/status":
                 out = claude_signin.status(connect=body.get("connect") is True)
@@ -2494,7 +2504,7 @@ class UIState:
             elif action == "signin/disconnect":
                 out = accounts.disconnect("copilot")
                 if not out.get("removed"):
-                    return {"ok": False, "error": out.get("error") or "Not signed out.",
+                    return {"ok": False, "error": out.get("error") or tr("Not signed out."),
                             "signin": self.copilot_signin_view()}
             elif action == "signin/refresh":
                 out = {"account": copilot_signin.refresh()}
@@ -2506,7 +2516,7 @@ class UIState:
         except copilot_cli.RpcError as exc:
             return {"ok": False, "error": str(exc)[:300], "signin": self.copilot_signin_view()}
         if out.get("status") in ("failed", "expired", "cancelled") and action == "signin/start":
-            return {"ok": False, "error": out.get("message") or "The sign-in did not start.",
+            return {"ok": False, "error": out.get("message") or tr("The sign-in did not start."),
                     **out, "signin": self.copilot_signin_view()}
         return {"ok": True, **out, "signin": self.copilot_signin_view()}
 
@@ -2728,7 +2738,7 @@ class UIState:
             backups = []
         if not isinstance(backups, list) or not isinstance(body.get("primary"), dict) or \
                 not all(isinstance(b, dict) for b in backups):
-            problems = [{"slot": "primary", "message": "Choose a primary model."}]
+            problems = [{"slot": "primary", "message": tr("Choose a primary model.")}]
             return 422, {"ok": False, "error": problems[0]["message"], "problems": problems}
         try:
             agent_profiles.save(profile_id, body["primary"], backups)
@@ -2800,7 +2810,7 @@ class UIState:
             expected = body.get("digest") if isinstance(body.get("digest"), str) else None
             if not expected:
                 # Never applied unseen: the page shows the preview first.
-                return 400, {"ok": False, "error": "Preview the recommended setup first."}
+                return 400, {"ok": False, "error": tr("Preview the recommended setup first.")}
             try:
                 out = profile_defaults.apply(by="ui", include=include, skip=skip, expected=expected)
             except agent_profiles.SelectionRefused as exc:
@@ -2844,13 +2854,13 @@ class UIState:
 
         conn = body.get("connection") if isinstance(body, dict) else None
         if not isinstance(conn, str) or conn not in routes.SUBSCRIPTION_ROUTES:
-            return 422, {"ok": False, "error": "choose a subscription connection to check"}
+            return 422, {"ok": False, "error": tr("choose a subscription connection to check")}
         if routes.route_for(conn).status != routes.REFUSED:
-            return 409, {"ok": False, "error": "this connection's search was not refused; "
-                                               "nothing was sent"}
+            return 409, {"ok": False, "error": tr("this connection's search was not refused; "
+                                                  "nothing was sent")}
         with _SEARCH_CHECKS_LOCK:
             if conn in _SEARCH_CHECKS:
-                return 409, {"ok": False, "error": "a check of this connection is running"}
+                return 409, {"ok": False, "error": tr("a check of this connection is running")}
             _SEARCH_CHECKS.add(conn)
         try:
             out = refusals.check_again(conn, session=session)
@@ -2952,10 +2962,10 @@ class UIState:
             except spec_session.UnsupportedSession:
                 # Made by an unsupported development version: nothing of it is read.
                 if ts.session_file(self.tickets_root, ident) is None:
-                    return 404, {"error": f"no such conversation: {ident}"}
+                    return 404, {"error": tr("no such conversation: {id}", id=ident)}
                 return 200, {**base, "session_id": ident, "summary": None, "unsupported": True,
-                             "error": ("This conversation was made by an unsupported development "
-                                       "version and cannot be shown.")}
+                             "error": tr("This conversation was made by an unsupported "
+                                         "development version and cannot be shown.")}
             except spec_session.SessionError as exc:
                 found_file = ts.session_file(self.tickets_root, ident)
                 if found_file is None:
@@ -3002,8 +3012,8 @@ class UIState:
                     "problems": [{"check": "path", "detail": str(exc), "fix": ""}]}
         if not repo.is_dir():
             return {"path": str(repo), "ok": False, "exists": False,
-                    "problems": [{"check": "path", "detail": "no such directory",
-                                  "fix": "pick a directory that exists"}]}
+                    "problems": [{"check": "path", "detail": tr("no such directory"),
+                                  "fix": tr("pick a directory that exists")}]}
         command = test_command or self.test_command_override or self.config.test_command
         # Git only, here: probing the runner executes the target's own code,
         # and this process holds the GitHub token.
@@ -3070,9 +3080,9 @@ class UIState:
             return None
         out = {"path": doc["path"], "restored": False, "why": ""}
         if self.target_args:
-            out["why"] = "this window was started with its own repository"
+            out["why"] = tr("this window was started with its own repository")
         elif doc.get("github") and not self._github_token_kept():
-            out["why"] = "GitHub is not connected"
+            out["why"] = tr("GitHub is not connected")
         else:
             found = self.set_target(doc["path"], str(doc.get("test_command") or ""),
                                     remember=False)
@@ -3080,7 +3090,7 @@ class UIState:
                 out["restored"] = True
             else:
                 out["why"] = "; ".join(p["detail"] for p in found.get("problems") or []) \
-                    or "it can no longer be chosen"
+                    or tr("it can no longer be chosen")
         self.target_restore = out
         return out
 
@@ -3172,9 +3182,9 @@ _EDIT_REFUSALS = {
 # Returns why the path guard refused a read, in a few words.
 def _refusal_words(reason: str) -> str:
     if reason.startswith("path escapes the sandbox"):
-        return "outside the repository"
+        return tr("outside the repository")
     if "may hold credentials" in reason:
-        return "may hold credentials"
+        return tr("may hold credentials")
     return reason.split(".")[0][:120]
 
 
@@ -3209,11 +3219,11 @@ def _spec_run_ending(run_dir: Path) -> dict | None:
             continue
         out = {"state": state, "ended": e.get("ts", "")}
         if state == "failed":
-            out.update(error=str(e.get("detail") or e.get("reason") or "the turn failed"),
-                       recovery="Try again.")
+            out.update(error=str(e.get("detail") or e.get("reason") or tr("the turn failed")),
+                       recovery=tr("Try again."))
         if state == "interrupted":
-            out.update(error="the turn was stopped before the agent answered",
-                       recovery="Try again.")
+            out.update(error=tr("the turn was stopped before the agent answered"),
+                       recovery=tr("Try again."))
         return out
     return None
 
@@ -3250,7 +3260,7 @@ def _planner_stop(line: str) -> dict | None:
 def _at(epoch) -> str:
     from harness.ui import clock
 
-    return clock.text(epoch, "at %H:%M", "on %d %b at %H:%M")
+    return clock.text(epoch, tr("at %H:%M"), tr("on %d %b at %H:%M"))
 
 
 # Words a turn a plan stopped as the page shows it: what stopped it in one sentence
@@ -3268,12 +3278,13 @@ def _plan_stop_failure(view: dict) -> dict:
     rows = [r for r in view.get("entries") or [] if isinstance(r, dict)]
     plans = [r for r in rows if r.get("route_kind") == "subscription"]
     lead = plans[0] if plans else (rows[0] if rows else {})
-    name = str(lead.get("route_name") or "The plan")
+    name = str(lead.get("route_name") or tr("The plan"))
     stop = str(view.get("stop") or "unavailable")
     reset = view.get("reset_at")
     others = [r for r in rows if r is not lead]
     tail = ("" if not others else
-            " " + "; ".join(f"{r.get('route_name')}: {_sentence(r.get('reason') or 'could not take over')}"
+            " " + "; ".join(f"{r.get('route_name')}: "
+                            f"{_sentence(r.get('reason') or tr('could not take over'))}"
                             for r in others[:3]))
     detail = scrub("; ".join(f"{r.get('route_name')} {r.get('model')}: {r.get('reason')}"
                              for r in rows) or str(view.get("reason") or ""))
@@ -3291,40 +3302,44 @@ def _plan_stop_failure(view: dict) -> dict:
     def out(kind: str, error: str, recovery: str) -> dict:
         if approval:
             names = " or ".join(f"{r.get('route_name')}" for r in approval)
-            recovery = (f"{names} can take over, billed per token, if you allow paid backups "
-                        f"for this conversation. " + recovery)
+            recovery = tr("{names} can take over, billed per token, if you allow paid backups "
+                          "for this conversation.", names=names) + " " + recovery
         return {"failure": kind, "provider": lead.get("route") or "", "detail": detail,
                 "error": error, "recovery": recovery,
                 "stop": {**carry, **({"approval": approval} if approval else {})}}
-    backup = ("add a backup model for " + who + " in Agents and workflows")
     if stop == "plan_limit":
         if not reset:
             # No time to wait for: only a person's Try again lets it take one
             # attempt (``accounts.grant_retry``), and the page offers it from
             # the limit as it stands then (``limit_help``).
-            return out("plan_limit", f"{Who} could not answer: {name} has reached its "
-                                     f"usage limit.{tail}",
-                       f"{name} did not say when it resets. Choose Try again when you are "
-                       f"ready: it allows one attempt and retries this saved message. Or {backup}.")
-        return out("plan_limit", f"{Who} could not answer: {name} has reached its usage "
-                                 f"limit.{tail}",
-                   f"It resets {_at(reset)}. Retry this saved message after the limit resets, "
-                   f"or {backup}.")
+            return out("plan_limit", tr("{who} could not answer: {name} has reached its "
+                                        "usage limit.", who=Who, name=name) + tail,
+                       tr("{name} did not say when it resets. Choose Try again when you are "
+                          "ready: it allows one attempt and retries this saved message. Or add "
+                          "a backup model for {who} in Agents and workflows.",
+                          name=name, who=who))
+        return out("plan_limit", tr("{who} could not answer: {name} has reached its "
+                                    "usage limit.", who=Who, name=name) + tail,
+                   tr("It resets {when}. Retry this saved message after the limit resets, "
+                      "or add a backup model for {who} in Agents and workflows.",
+                      when=_at(reset), who=who))
     if stop == "plan_auth":
-        return out("plan_auth", f"{Who} could not answer: {name} needs to be signed in "
-                                f"again.{tail}",
-                   f"Reconnect {name} in Model providers, then retry this saved message.")
+        return out("plan_auth", tr("{who} could not answer: {name} needs to be signed in "
+                                   "again.", who=Who, name=name) + tail,
+                   tr("Reconnect {name} in Model providers, then retry this saved message.",
+                      name=name))
     if stop == "plan_interrupted":
-        return out("plan_interrupted", f"{Who} could not answer: the connection to {name} "
-                                       "was interrupted.",
-                   "Retry this saved message. Nothing the turn started was lost: your message "
-                   "is kept and nothing was billed per token.")
-    reasons = "; ".join(f"{r.get('route_name')}: {_sentence(r.get('reason') or 'is not usable')}"
+        return out("plan_interrupted", tr("{who} could not answer: the connection to {name} "
+                                          "was interrupted.", who=Who, name=name),
+                   tr("Retry this saved message. Nothing the turn started was lost: your "
+                      "message is kept and nothing was billed per token."))
+    reasons = "; ".join(f"{r.get('route_name')}: "
+                        f"{_sentence(r.get('reason') or tr('is not usable'))}"
                         for r in rows[:4]) or _sentence(str(view.get("reason") or ""))
     return out("planner_unavailable",
-               f"No model saved for {who} can answer now. {reasons}".strip(),
-               f"Reconnect it in Model providers, or choose other models for {who} in "
-               "Agents and workflows, then retry this saved message.")
+               (tr("No model saved for {who} can answer now.", who=who) + f" {reasons}").strip(),
+               tr("Reconnect it in Model providers, or choose other models for {who} in "
+                  "Agents and workflows, then retry this saved message.", who=who))
 
 
 # Classifies a failed turn for the page from the last line of its stderr: the stop markers
@@ -3359,20 +3374,22 @@ def classify_turn_failure(code: int, err: str, session, allowance: float | None)
             pz = {}
         used, lim = pz.get("used"), pz.get("limit")
         return {"failure": "planning_requests", "provider": "", "detail": last,
-                "error": f"Paused before sending: this conversation used its planning requests "
-                         f"({used} of {lim} model requests).",
-                "recovery": f"Nothing more was sent. Approve the larger budget to allow "
-                            f"{pz.get('new_limit')} in all and retry your saved message, or keep "
-                            "it stopped."}
+                "error": tr("Paused before sending: this conversation used its planning "
+                            "requests ({used} of {limit} model requests).", used=used, limit=lim),
+                "recovery": tr("Nothing more was sent. Approve the larger budget to allow "
+                               "{limit} in all and retry your saved message, or keep it "
+                               "stopped.", limit=pz.get('new_limit'))}
 
     if code == 5 and last.startswith(PlannerStop.CALL_LIMIT):
         n = last[len(PlannerStop.CALL_LIMIT):].strip()
         return {"failure": "call_limit", "provider": "", "detail": last,
-                "error": f"Haskap stopped this turn after {n} model "
-                         f"call{'' if n == '1' else 's'}, the most one message may take "
-                         f"(HASKAP_PLANNER_MAX_CALLS={n}).",
-                "recovery": "Nothing more was sent. Try again lets Haskap continue "
-                            "(a new model call); or answer below."}
+                "error": (tr("Haskap stopped this turn after {n} model call, the most one "
+                             "message may take (HASKAP_PLANNER_MAX_CALLS={n}).", n=n)
+                          if n == "1" else
+                          tr("Haskap stopped this turn after {n} model calls, the most one "
+                             "message may take (HASKAP_PLANNER_MAX_CALLS={n}).", n=n)),
+                "recovery": tr("Nothing more was sent. Try again lets Haskap continue "
+                               "(a new model call); or answer below.")}
 
     detail = scrub(last)
     low = last.lower()
@@ -3383,53 +3400,57 @@ def classify_turn_failure(code: int, err: str, session, allowance: float | None)
     if not prov:
         model = str(getattr(getattr(session, "spec_model", None), "model", "") or "")
         prov = model.split("/")[0] if "/" in model else ""
-    name = _PROVIDER_NAME.get(prov, "The model provider")
+    name = _PROVIDER_NAME.get(prov) or tr("The model provider")
 
     # Returns one classified failure dict.
     def out(kind: str, error: str, recovery: str) -> dict:
         return {"failure": kind, "provider": prov, "detail": detail, "error": error,
                 "recovery": recovery}
     if code == 124:
-        return out("timeout", "The agent's turn took too long and was stopped.",
-                    "Reload in a minute to see anything it saved, then retry this saved message.")
+        return out("timeout", tr("The agent's turn took too long and was stopped."),
+                    tr("Reload in a minute to see anything it saved, then retry this saved "
+                       "message."))
     if "BudgetExceeded" in last or "spend ceiling" in last or "ceiling" in low:
-        cap = f"${allowance:.2f}" if allowance is not None else "its limit"
+        cap = f"${allowance:.2f}" if allowance is not None else tr("its limit")
+        mode = getattr(session, 'mode', '') or tr("this{#mode}")
         if "cannot start" in low:
             # Refused at admission (harness.record.budget): the call's worst
             # case does not fit what is left, and nothing was sent.
-            return out("allowance", f"This conversation's API spending limit ({cap} in "
-                                    f"{getattr(session, 'mode', '') or 'this'} mode) is too small "
-                                    "for Haskap's next call on this model. Nothing was sent.",
-                        "Start a new conversation with a larger API spending limit, or choose a "
-                        "cheaper model for Haskap.")
-        return out("allowance", f"This conversation has used its API spending limit ({cap} in "
-                                f"{getattr(session, 'mode', '') or 'this'} mode).",
-                    "Nothing more can be spent here. Start a new conversation if the task needs more.")
+            return out("allowance", tr("This conversation's API spending limit ({cap} in "
+                                       "{mode} mode) is too small for Haskap's next call on "
+                                       "this model. Nothing was sent.", cap=cap, mode=mode),
+                        tr("Start a new conversation with a larger API spending limit, or "
+                           "choose a cheaper model for Haskap."))
+        return out("allowance", tr("This conversation has used its API spending limit ({cap} "
+                                   "in {mode} mode).", cap=cap, mode=mode),
+                    tr("Nothing more can be spent here. Start a new conversation if the task "
+                       "needs more."))
     if "authenticationerror" in low or "authentication_error" in low or re.search(r"\b401\b", low) \
             or "invalid x-api-key" in low or "api key is invalid" in low or "incorrect api key" in low \
             or "refused the key" in low or "rejected the key" in low:
         # The last two are how a saved chain says it ran out because a
         # connection refused its key (harness.agents.chain), which is this
         # failure whatever the provider's own wording was.
-        return out("auth", f"{name} rejected the API key.",
-                    (f"Update the {name} API key, then retry this saved message."
-                              if prov in _PROVIDER_NAME else
-                              "Update the API key, then retry this saved message."))
+        return out("auth", tr("{name} rejected the API key.", name=name),
+                    (tr("Update the {name} API key, then retry this saved message.", name=name)
+                     if prov in _PROVIDER_NAME else
+                     tr("Update the API key, then retry this saved message.")))
     if "ratelimiterror" in low or "rate_limit" in low or re.search(r"\b429\b", low):
-        return out("rate_limit", f"{name} is limiting requests from this key.",
-                    "Wait a few minutes, then retry this saved message.")
+        return out("rate_limit", tr("{name} is limiting requests from this key.", name=name),
+                    tr("Wait a few minutes, then retry this saved message."))
     if any(k in low for k in ("serviceunavailable", "internalservererror", "overloaded",
                               "apiconnectionerror", "503", "502", "529", "service unavailable")):
-        return out("provider_unavailable", f"{name} did not answer.",
-                    "Retry this saved message; if it keeps failing, the provider may be down.")
+        return out("provider_unavailable", tr("{name} did not answer.", name=name),
+                    tr("Retry this saved message; if it keeps failing, the provider may be "
+                       "down."))
     if "timeout" in low:
-        return out("timeout", f"{name} took too long to answer.",
-                    "Retry this saved message.")
+        return out("timeout", tr("{name} took too long to answer.", name=name),
+                    tr("Retry this saved message."))
     # Nothing recognised it: what the process said last, bounded and redacted, and
     # how it exited, so the record itself says what went wrong (one line rarely
     # does: a traceback's last line, a log line written after the turn).
     detail = scrub(f"exit {code}: " + "\n".join(lines[-15:]))[-1900:]
-    return out("failed", "The agent's turn failed.", recovery="Retry this saved message.")
+    return out("failed", tr("The agent's turn failed."), recovery=tr("Retry this saved message."))
 
 
 # Returns: The request's Content-Length, 0 when it is missing, not a number or negative.
@@ -3551,9 +3572,9 @@ class Handler(BaseHTTPRequestHandler):
         if not self.headers.get("X-Forwarded-For"):
             return ""
         if not self.state.remote.enabled:
-            return "this request came through a proxy, and remote access is not enabled"
+            return tr("this request came through a proxy, and remote access is not enabled")
         if (self.headers.get("X-Forwarded-Proto") or "").lower() != "https":
-            return "a key can be entered from another computer only over HTTPS"
+            return tr("a key can be entered from another computer only over HTTPS")
         return ""
 
     # Sends payload with status and the headers every answer carries (no framing, no
@@ -3594,8 +3615,9 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 left -= len(chunk)
         self.close_connection = True
-        self._json(413, {"error": f"That is too large to send in one message (the limit is "
-                                  f"{limit // 1024} KB). Attach it as a file or shorten it."})
+        self._json(413, {"error": tr("That is too large to send in one message (the limit is "
+                                     "{n} KB). Attach it as a file or shorten it.",
+                                     n=limit // 1024)})
 
     # Sends obj as a JSON answer with status.
     def _json(self, status: int, obj) -> None:
@@ -3665,7 +3687,7 @@ class Handler(BaseHTTPRequestHandler):
     def _locked(self) -> bool:
         if self.state.authorised(self._session_header(), client=self._client()):
             return False
-        self._json(401, {"error": "Sign in to use Haskap.", "locked": True})
+        self._json(401, {"error": tr("Sign in to use Haskap."), "locked": True})
         return True
 
     # Answers the setup routes (harness.ui.setup_routes) only with a setup grant from a
@@ -4037,7 +4059,8 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/system/checks":
             if not self._is_local():
-                return self._json(403, {"error": "System checks are available on the execution computer only."})
+                return self._json(403, {"error": tr("System checks are available on the "
+                                                        "execution computer only.")})
             from harness.runtime import system_checks
             return self._json(200, system_checks.snapshot())
 
@@ -4242,7 +4265,8 @@ class Handler(BaseHTTPRequestHandler):
             if not app_install.available():
                 return self._json(404, {"error": "not found"})
             if not self._is_local():
-                return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
+                return self._json(403, {"error": tr("Installs are available in the Haskap app on "
+                                                        "this Mac only.")})
             return self._json(200, app_install.snapshot())
 
         if path == "/api/access":
@@ -4333,7 +4357,7 @@ class Handler(BaseHTTPRequestHandler):
                 if session.designer:
                     # A conversation with the earlier Designer: old records get no viewer.
                     raise spec_session.SessionError(
-                        "that conversation was with the earlier Designer, which is gone")
+                        tr("that conversation was with the earlier Designer, which is gone"))
                 return self._json(200, self.state.session_view(session))
             except spec_session.SessionError as exc:
                 # Deleted permanently, or never there: said so, with the runs it kept
@@ -4399,18 +4423,21 @@ class Handler(BaseHTTPRequestHandler):
             return None
         if path == "/api/system/checks":
             if not self._is_local():
-                return self._json(403, {"error": "System checks are available on the execution computer only."})
+                return self._json(403, {"error": tr("System checks are available on the "
+                                                        "execution computer only.")})
             body = self._body()
             from harness.runtime import system_checks
             try:
                 return self._json(*system_checks.start(body.get("kind", "")))
             except (ValueError, TypeError):
-                return self._json(400, {"error": "Choose installation checks or the full test suite."})
+                return self._json(400, {"error": tr("Choose installation checks or the full "
+                                                    "test suite.")})
         if path == "/api/install":
             # The native Mac app's in-app install of one component (harness.runtime.app_install):
             # a component id only, run by the backend, refused while runs or turns are under way.
             if not self._is_local():
-                return self._json(403, {"error": "Installs are available in the Haskap app on this Mac only."})
+                return self._json(403, {"error": tr("Installs are available in the Haskap app on "
+                                                        "this Mac only.")})
             body = self._body()
             from harness.runtime import app_install
             cid = body.get("component") if isinstance(body, dict) else None
@@ -4418,12 +4445,14 @@ class Handler(BaseHTTPRequestHandler):
                                                  busy=self.state.work_under_way()))
         if path == "/api/system/removal-helper":
             if not self._is_local():
-                return self._json(403, {"error": "Download removal instructions on the execution computer."})
+                return self._json(403, {"error": tr("Download removal instructions on the "
+                                                    "execution computer.")})
             # A source download only. The backend cannot uninstall its desktop
             # host through the VM and never executes this helper.
             helper = HERE.parents[1] / "desktop/uninstall.py"
             if not helper.is_file():
-                return self._json(404, {"error": "This installation does not include the removal helper."})
+                return self._json(404, {"error": tr("This installation does not include the "
+                                                    "removal helper.")})
             return self._json(200, {"filename": "haskap-uninstall.py", "source": helper.read_text()})
         if path == "/api/attachments":
             # JSON like every other write (the same-site rule above depends on
@@ -4605,8 +4634,9 @@ class Handler(BaseHTTPRequestHandler):
                        access.change_resend(current, body, client=self._client()))
                 return self._json(res.status, {"ok": res.status == 200, **res.body})
             if action in ("enable", "disable", "check", "gateway") and not self._is_local():
-                return self._json(403, {"error": "only a browser on the execution computer, "
-                                                 "connected directly, can change remote access"})
+                return self._json(403, {"error": tr("only a browser on the execution computer, "
+                                                    "connected directly, can change remote "
+                                                    "access")})
             if action == "enable":
                 from harness.runtime import desktop_host
 
@@ -4628,14 +4658,18 @@ class Handler(BaseHTTPRequestHandler):
             if action == "check":
                 r = self.state.remote
                 if not r.enabled:
-                    return self._json(200, {"ok": False, "detail": "Browser access from other devices is off."})
+                    return self._json(200, {"ok": False,
+                                            "detail": tr("Browser access from other devices is "
+                                                         "off.")})
                 return self._json(200, remote_access.check_gateway(
                     r.origin, str(body.get("ca_file") or "")))
             if action == "gateway":
                 # Saves the gateway's Caddyfile; a file the person edited is left as it is.
                 r = self.state.remote
                 if not r.enabled:
-                    return self._json(200, {"ok": False, "detail": "Browser access from other devices is off."})
+                    return self._json(200, {"ok": False,
+                                            "detail": tr("Browser access from other devices is "
+                                                         "off.")})
                 return self._json(200, remote_access.save_caddyfile(r.origin, getattr(self.state, "port", 8765)))
             return self._json(404, {"error": "no such action"})
 
@@ -4665,8 +4699,8 @@ class Handler(BaseHTTPRequestHandler):
             rest = path[len("/api/machines/"):].split("/")
             mid, act = ("", rest[0]) if len(rest) == 1 else (rest + [""])[:2]
             if not self._is_local():
-                return self._json(403, {"error": "only a browser on this PC, connected directly, "
-                                                 "can change the machines"})
+                return self._json(403, {"error": tr("only a browser on this PC, connected "
+                                                    "directly, can change the machines")})
             return self._json(200, self.state.machine_action(mid, act, body))
 
         if path in ("/api/providers/kimi-code/usage/refresh",
@@ -4775,9 +4809,9 @@ class Handler(BaseHTTPRequestHandler):
             if action == "openai/connect" and not self._is_local():
                 # OpenAI returns to 127.0.0.1 on the computer that started the
                 # sign-in: a browser elsewhere would land on its own address.
-                return self._json(403, {"error": "connect from a browser on the execution "
-                                                 "computer: OpenAI returns to this computer's "
-                                                 "own address after sign-in"})
+                return self._json(403, {"error": tr("connect from a browser on the execution "
+                                                    "computer: OpenAI returns to this "
+                                                    "computer's own address after sign-in")})
             return self._json(200, self.state.subscription_action(
                 action, body, port=self.server.server_address[1]))
 

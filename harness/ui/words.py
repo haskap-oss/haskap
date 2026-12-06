@@ -239,3 +239,121 @@ def all_keys() -> list[str]:
     for k in (*mac_keys(keys), *server_keys()):
         out.setdefault(k, None)
     return list(out)
+
+
+# ---------------------------------------------------------------- the server's own words
+#
+# Text the server writes for the person (errors, statuses, reasons the page shows) is written
+# tr("English {name}", name=...) (from harness.ui.words import tr): the translation from the server catalogue of the language in
+# force (harness/ui/words/server/<code>.json, {English: translation}; read by the server only,
+# never put into the page), its {placeholders} filled; the English itself when there is none. Its
+# first argument is a literal string, so tests/ui/test_server_words.py finds every one
+# (server_keys_tr). Text given to a model, written to a log or kept as a code is never tr()'s.
+SERVER = WORDS / "server"
+_SERVER_CACHE: dict[str, tuple[float, dict[str, str]]] = {}
+_HINT = re.compile(r"\{#[^}]*\}$")
+
+
+# Returns: The server catalogue of code ({} for English or none), read again when it changes.
+def server_catalogue(code: str) -> dict[str, str]:
+    if not code or code == "en" or not re.fullmatch(r"[A-Za-z0-9-]+", code):
+        return {}
+    path = SERVER / f"{code}.json"
+    try:
+        stamp = path.stat().st_mtime
+    except OSError:
+        return {}
+    with _LOCK:
+        hit = _SERVER_CACHE.get(code)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    got = {str(k): v for k, v in raw.items() if isinstance(v, str) and v} \
+        if isinstance(raw, dict) else {}
+    with _LOCK:
+        _SERVER_CACHE[code] = (stamp, got)
+    return got
+
+
+# Returns: text (English, a literal) in the language in force (harness.runtime.language), with
+#   each {placeholder} filled from values; in the Mac app, its Mac wording's translation when the
+#   catalogue has it (harness.ui.platform_text). English, or a text with no translation, is the
+#   English (without a closing {#hint} for translators).
+def tr(text: str, /, **values) -> str:
+    try:
+        from harness.runtime import language
+
+        code = language.current()
+    except Exception:  # noqa: BLE001 - English as written
+        code = "en"
+    cat = server_catalogue(code)
+    out = None
+    if cat:
+        from harness.ui import platform_text
+
+        if platform_text.native_mac():
+            out = cat.get(platform_text.mac_text(text))
+        out = out or cat.get(text)
+    if out is None:
+        out = _HINT.sub("", text)
+    if values:
+        out = re.sub(r"\{(\w+)\}", lambda m: str(values[m.group(1)])
+                     if m.group(1) in values else m.group(0), out)
+    return out
+
+
+# Returns: (keys, problems): every English text the server gives tr(...) (harness/**/*.py), and
+#   where a tr( is not given a plain string literal ("path:line").
+def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
+    import ast
+
+    root = root or HERE.parent
+    keys: dict[str, None] = {}
+    problems = []
+    for f in sorted(root.rglob("*.py")):
+        text = f.read_text(encoding="utf-8")
+        if "tr(" not in text and "tr_n(" not in text:
+            continue
+        try:
+            tree = ast.parse(text)
+        except SyntaxError:
+            continue
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            fn = node.func
+            if not (isinstance(fn, ast.Name) and fn.id in ("tr", "tr_n")):
+                continue
+            # (tr's text is its first argument; tr_n's, its second and third: one and other.)
+            args = node.args[:1] if fn.id == "tr" else node.args[1:3]
+            for arg in args or [None]:
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    keys.setdefault(arg.value, None)
+                else:
+                    problems.append(f"{f.relative_to(root.parent)}:{node.lineno}")
+    return list(keys), problems
+
+
+# The languages whose "one" form covers 0 as well as 1 (CLDR: French, Portuguese, Hindi), and those
+# with no "one" form at all (Chinese, Japanese, Korean); any other uses "one" for 1 alone.
+_ONE_WITH_ZERO = frozenset({"fr", "pt", "hi"})
+_NO_ONE = frozenset({"zh", "ja", "ko"})
+
+
+# Returns: tr(one, n=n, **values) when n takes the "one" form in the language in force, else
+#   tr(other, n=n, **values): both whole phrases with {n} in them ("{n} file", "{n} files").
+def tr_n(n: int, one: str, other: str, /, **values) -> str:
+    try:
+        from harness.runtime import language
+
+        code = language.current() if server_catalogue(language.current()) else "en"
+    except Exception:  # noqa: BLE001 - English as written
+        code = "en"
+    count = abs(int(n))
+    is_one = (count in (0, 1)) if code in _ONE_WITH_ZERO else False if code in _NO_ONE else count == 1
+    # (Its texts are its caller's literals, found by server_keys_tr as tr_n's arguments.)
+    pick = tr
+    return pick(one if is_one else other, **{"n": n, **values})

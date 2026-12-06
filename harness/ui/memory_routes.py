@@ -33,6 +33,8 @@ import re
 import time
 from pathlib import Path
 
+from harness.ui.words import tr
+
 _FACT = re.compile(r"^/api/memory/facts/([0-9]{1,12})(?:/(delete|confirm))?$")
 _CONV = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/memory$")
 # A page of projects: 25 unless asked otherwise, never more than 200.
@@ -191,7 +193,7 @@ def get(handler, path: str, query: dict) -> bool:
         try:
             off, lim = int(arg("offset", "0")), int(arg("limit", str(PAGE)))
         except ValueError:
-            handler._json(400, {"error": "Give the page as whole numbers."})
+            handler._json(400, {"error": tr("Give the page as whole numbers.")})
             return True
         handler._json(200, projects_page(handler.state, arg("q"), arg("sort", "recent"), off, lim))
         return True
@@ -200,7 +202,7 @@ def get(handler, path: str, query: dict) -> bool:
     asked = arg("project")
     key = _project(handler.state, asked)
     if asked and not key:
-        handler._json(404, {"error": "Haskap knows no such project."})
+        handler._json(404, {"error": tr("Haskap knows no such project.")})
         return True
     handler._json(200, page(handler.state, key))
     return True
@@ -214,12 +216,12 @@ def _save_settings(state, body: dict) -> tuple[int, dict]:
     if body.get("project"):
         project = _project(state, str(body["project"]))
         if not project:
-            return 400, {"ok": False, "error": "Choose a project first."}
+            return 400, {"ok": False, "error": tr("Choose a project first.")}
     share = body.get("share")
     choice = body.get("share_choice")
     if choice is not None:
         if choice not in ms.SHARE_CHOICES:
-            return 400, {"ok": False, "error": "Choose one of the ready-made choices."}
+            return 400, {"ok": False, "error": tr("Choose one of the ready-made choices.")}
         share = ms.share_of(choice, ms.current()["kinds"])
     out = ms.save(on=body.get("on"), project=project, left_out=body.get("left_out"),
                   kinds=body.get("kinds"), share=share)
@@ -238,7 +240,7 @@ def post(handler, path: str, body: dict) -> bool:
         from harness.haskap_agents import conversation, planner
 
         if not isinstance(body.get("use"), bool):
-            handler._json(400, {"error": "Say whether to use memory."})
+            handler._json(400, {"error": tr("Say whether to use memory.")})
             return True
         try:
             v = planner.set_memory(m.group(1), body["use"])
@@ -261,13 +263,13 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     if path == "/api/memory/forget":
         if body.get("confirm") is not True:
-            handler._json(400, {"error": "Confirm that memory is to be forgotten."})
+            handler._json(400, {"error": tr("Confirm that memory is to be forgotten.")})
             return True
         project = None
         if body.get("project"):
             project = _project(handler.state, str(body["project"]))
             if not project:
-                handler._json(404, {"error": "Haskap knows no such project."})
+                handler._json(404, {"error": tr("Haskap knows no such project.")})
                 return True
         n = memory.forget(project)
         handler._json(200, {"ok": True, "forgotten": n, "at": time.time()})
@@ -279,7 +281,7 @@ def post(handler, path: str, body: dict) -> bool:
     try:
         if action == "delete":
             if not memory.delete(fid):
-                handler._json(404, {"error": "There is no such fact."})
+                handler._json(404, {"error": tr("There is no such fact.")})
                 return True
             handler._json(200, {"ok": True})
             return True

@@ -18,6 +18,7 @@ import threading
 from pathlib import Path
 
 from harness.decide import conversations as conv
+from harness.ui.words import tr
 
 # run dir -> (bytes read, facts, state): the audit log is read on from where the last read
 # ended, so a growing log costs only its new lines.
@@ -359,7 +360,8 @@ def post(state, path: str, body: dict):
     except conv.ConversationError as exc:
         return 422, {"ok": False, "error": str(exc)}
     except OSError as exc:
-        return 500, {"ok": False, "error": f"The change could not be saved: {exc.strerror or exc}"}
+        return 500, {"ok": False, "error": tr("The change could not be saved: {error}",
+                                              error=exc.strerror or exc)}
     return None
 
 

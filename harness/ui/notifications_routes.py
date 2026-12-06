@@ -31,23 +31,50 @@ import threading
 import time
 from pathlib import Path
 
+from harness.ui.words import tr
+
 # The least time between two reads of the sources, unless one is asked for (scan=1).
 MIN_GAP = 2.0
 _SCAN = threading.Lock()
 _LAST = [0.0]
 
-# What each pull request phase says.
-PR_WORDS = {"ready": ("done", "#{n} is ready to merge"),
-            "merged": ("done", "#{n} was merged"),
-            "failed": ("failed", "#{n} failed a check"),
-            "changes": ("failed", "#{n}: {who} asked for changes"),
-            "conflict": ("failed", "#{n} has a merge conflict")}
-# What each kind of service notice is (harness.entries.services NOTIFY).
-SERVICE_EVENTS = {"answering": ("done", "{name} is answering"), "off": ("done", "{name} is off"),
-                  "stopped": ("failed", "{name} stopped"), "failing": ("failed", "{name} keeps failing"),
-                  "limit": ("failed", "{name} reached its spending limit"),
-                  "skipped": ("failed", "A scheduled job was skipped"),
-                  "asking": ("question", "A question for you")}
+# What event each pull request phase is.
+PR_WORDS = {"ready": "done", "merged": "done", "failed": "failed", "changes": "failed",
+            "conflict": "failed"}
+# What event each kind of service notice is (harness.entries.services NOTIFY).
+SERVICE_EVENTS = {"answering": "done", "off": "done", "stopped": "failed", "failing": "failed",
+                  "limit": "failed", "skipped": "failed", "asking": "question"}
+
+
+# Returns: The title of pull request number n's phase (a PR_WORDS key); who asked for changes.
+def _pr_title(phase: str, n, who: str) -> str:
+    if phase == "ready":
+        return tr("#{n} is ready to merge", n=n)
+    if phase == "merged":
+        return tr("#{n} was merged", n=n)
+    if phase == "failed":
+        return tr("#{n} failed a check", n=n)
+    if phase == "changes":
+        return (tr("#{n}: {who} asked for changes", n=n, who=who) if who
+                else tr("#{n}: a reviewer asked for changes", n=n))
+    return tr("#{n} has a merge conflict", n=n)
+
+
+# Returns: The title of a service notice of kind (a SERVICE_EVENTS key) for the service name.
+def _service_title(kind: str, name: str) -> str:
+    if kind == "answering":
+        return tr("{name} is answering", name=name)
+    if kind == "off":
+        return tr("{name} is off", name=name)
+    if kind == "stopped":
+        return tr("{name} stopped", name=name)
+    if kind == "failing":
+        return tr("{name} keeps failing", name=name)
+    if kind == "limit":
+        return tr("{name} reached its spending limit", name=name)
+    if kind == "skipped":
+        return tr("A scheduled job was skipped")
+    return tr("A question for you")
 LIVE = ("running", "starting", "waiting", "paused")
 
 
@@ -68,7 +95,7 @@ def _planner() -> dict | None:
         if not cid:
             continue
         speaking = bool(r.get("speaking"))
-        out[cid] = {"title": str(r.get("title") or "Conversation with Haskap"),
+        out[cid] = {"title": str(r.get("title") or tr("Conversation with Haskap")),
                     "speaking": speaking, "stop": str(r.get("stop") or ""),
                     "asking": r.get("state") == "asking" and not speaking and not r.get("stop"),
                     "runs": [str(x.get("run_id") or "") for x in r.get("runs") or []]}
@@ -88,7 +115,7 @@ def _sessions(state) -> dict | None:
                 row["session_id"], row.get("operation"), row.get("run_ids") or [],
                 answered=server._answered(row.get("status", ""), bool(row.get("awaiting_human")),
                                           row.get("last_turn_ts", ""), row.get("operation")))
-            out[row["session_id"]] = {"title": str(row.get("objective") or "Conversation"),
+            out[row["session_id"]] = {"title": str(row.get("objective") or tr("Conversation")),
                                       "running": bool(op and op.get("state") == "running")}
         return out
     except Exception:  # noqa: BLE001 - not read now: kept as last seen
@@ -124,10 +151,12 @@ def _runs(state) -> dict | None:
             if st == "running":
                 asked = host_runs.asking_of(folder)
                 if asked:
-                    row["question"] = str(asked[0].get("question") or "") or "It asks a question."
+                    row["question"] = (str(asked[0].get("question") or "")
+                                       or tr("It asks a question."))
                 b = host_runs.browser_approval_of(folder)
                 if b:
-                    row["browser"] = str(b.get("question") or "") or "Its browser waits for your approval."
+                    row["browser"] = (str(b.get("question") or "")
+                                      or tr("Its browser waits for your approval."))
             row["pr"] = run_finish.listing_pr(folder)
             out[r["run_id"]] = row
         return out
@@ -188,16 +217,17 @@ def _say_planner(out: _Out, before: dict | None, now: dict) -> None:
         common = {"open": {"kind": "planner", "id": cid}, "conversation": cid, "part": "turn-toast"}
         key = f"planner:{cid}:ask"
         if c["asking"] and (b is None or not b.get("asking")):
-            out.add("question", "A question for you", "Haskap is waiting for your answer.", where,
-                    key=key, action="Answer", **common)
+            out.add("question", tr("A question for you"), tr("Haskap is waiting for your answer."),
+                    where, key=key, action=tr("Answer"), **common)
         elif not c["asking"] and b and b.get("asking"):
             out.resolves.add(key)
         if first or b is None or not b.get("speaking") or c["speaking"] or c["asking"]:
             continue
         if c["stop"]:
-            out.add("done", "Haskap’s turn stopped", c["title"], "Conversation", bad=True, **common)
+            out.add("done", tr("Haskap’s turn stopped"), c["title"], tr("Conversation"), bad=True,
+                    **common)
         else:
-            out.add("done", "Haskap answered", c["title"], "Conversation", **common)
+            out.add("done", tr("Haskap answered"), c["title"], tr("Conversation"), **common)
 
 
 # Says the older conversations' answers.
@@ -207,7 +237,7 @@ def _say_sessions(out: _Out, before: dict | None, now: dict) -> None:
     for sid, s in now.items():
         b = before.get(sid)
         if b and b.get("running") and not s["running"]:
-            out.add("done", "Haskap answered", s["title"], "Conversation",
+            out.add("done", tr("Haskap answered"), s["title"], tr("Conversation"),
                     open={"kind": "session", "id": sid}, conversation=sid, part="turn-toast")
 
 
@@ -219,16 +249,16 @@ def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
     for rid, r in now.items():
         b = before.get(rid)
         cid, ctitle = _conv_of(planner, rid)
-        name = r["entry_name"] or r["entry"] or "An extra"
+        name = r["entry_name"] or r["entry"] or tr("An extra")
         if cid:
             where = "Conversation · " + ctitle
         elif r["purpose"] == "scheduled":
-            where = f"Catalog · {name} · scheduled job"
+            where = tr("Catalog · {name} · scheduled job", name=name)
         elif r["purpose"]:
-            where = f"Catalog · {name}"
+            where = tr("Catalog · {name}", name=name)
         else:
-            where = "Run"
-        goal = r["goal"] or (name if r["purpose"] else "The run")
+            where = tr("Run{#a run}")
+        goal = r["goal"] or (name if r["purpose"] else tr("The run"))
         part = "service-toast" if r["purpose"] == "service" else "run-toast"
         common = {"open": {"kind": "entryrun", "id": rid}, "conversation": cid, "run": rid}
 
@@ -241,40 +271,50 @@ def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
 
         bb = b or {}
         need(r["state"] == "waiting", bb.get("state") == "waiting", f"run:{rid}:decide",
-             "approval", "Approval needed", f"{goal}: the run waits for your decision.", "Review")
+             "approval", tr("Approval needed"),
+             tr("{goal}: the run waits for your decision.", goal=goal), tr("Review"))
         # (A service's spending limit is said by the service's own notice.)
         budget = r["state"] == "paused" and r["reason"] == "budget" and r["purpose"] != "service"
         need(budget, bb.get("state") == "paused" and bb.get("reason") == "budget",
-             f"run:{rid}:budget", "approval", "Approval needed",
-             f"{goal}: paused at its spending limit.", "Review")
-        asks = (f"{name} is waiting for your answer: {r['question']}" if r["purpose"] and r["question"]
+             f"run:{rid}:budget", "approval", tr("Approval needed"),
+             tr("{goal}: paused at its spending limit.", goal=goal), tr("Review"))
+        asks = (tr("{name} is waiting for your answer: {question}", name=name,
+                   question=r["question"]) if r["purpose"] and r["question"]
                 else r["question"] or "")
         need(bool(r["question"]), bool(bb.get("question")), f"run:{rid}:ask", "question",
-             "A question for you", asks, "Answer")
+             tr("A question for you"), asks, tr("Answer"))
         need(bool(r["browser"]), bool(bb.get("browser")), f"run:{rid}:browser", "approval",
-             "Approval needed", r["browser"] or "", "Review")
+             tr("Approval needed"), r["browser"] or "", tr("Review"))
         if first or b is None:
             continue
         # Its end, said once, when it was live at the last read (a service's or a setup step's
         # end is said by the service's own notices or its page).
         if b.get("state") in LIVE and r["state"] not in LIVE and r["purpose"] not in ("service", "setup"):
-            label = "A scheduled job" if r["purpose"] == "scheduled" else "The run"
+            job = r["purpose"] == "scheduled"
             if r["state"] == "ended" and r["outcome"] == "completed":
                 if r["purpose"] != "scheduled":
-                    out.add("done", "Run finished", goal, where, part=part, **common)
+                    out.add("done", tr("Run finished"), goal, where, part=part, **common)
             elif r["state"] == "ended" and r["outcome"] != "rejected":
-                out.add("failed", f"{label} failed", f"{goal}: it ended without finishing.", where,
-                        action="Open the run", part=part, key=f"run:{rid}:end", **common)
+                title = tr("A scheduled job failed") if job else tr("The run failed")
+                out.add("failed", title, tr("{goal}: it ended without finishing.", goal=goal),
+                        where, action=tr("Open the run"), part=part, key=f"run:{rid}:end",
+                        **common)
             elif r["state"] in ("interrupted", "not_started"):
-                said = "stopped unexpectedly" if r["state"] == "interrupted" else "did not start"
-                out.add("failed", f"{label} {said}", goal, where, action="Open the run", part=part,
+                if r["state"] == "interrupted":
+                    title = (tr("A scheduled job stopped unexpectedly") if job
+                             else tr("The run stopped unexpectedly"))
+                else:
+                    title = (tr("A scheduled job did not start") if job
+                             else tr("The run did not start"))
+                out.add("failed", title, goal, where, action=tr("Open the run"), part=part,
                         key=f"run:{rid}:end", **common)
         p, bp = r.get("pr") or {}, bb.get("pr") or {}
         if p.get("phase") and p.get("phase") != bp.get("phase") and p["phase"] in PR_WORDS:
-            event, title = PR_WORDS[p["phase"]]
+            event = PR_WORDS[p["phase"]]
             words = (p.get("check") or "") if p["phase"] == "failed" else (ctitle or goal)
-            out.add(event, title.format(n=p.get("number"), who=p.get("who") or "a reviewer"),
-                    words or ctitle or goal, where, action="Open the run" if event == "failed" else "",
+            out.add(event, _pr_title(p["phase"], p.get("number"), p.get("who") or ""),
+                    words or ctitle or goal, where,
+                    action=tr("Open the run") if event == "failed" else "",
                     part="pr-toast", key=f"run:{rid}:pr:{p['phase']}" if event == "failed" else "",
                     **common)
 
@@ -285,15 +325,18 @@ def _say_services(out: _Out, notices: list[dict]) -> None:
         kind = str(n.get("kind") or "")
         if kind not in SERVICE_EVENTS:
             continue
-        event, title = SERVICE_EVENTS[kind]
+        event = SERVICE_EVENTS[kind]
         name = str(n.get("name") or n.get("entry_name") or n.get("entry") or "")
         cron = n.get("point") == "cron"
-        where = "Catalog · " + str(n.get("entry_name") or name) + (" · scheduled jobs" if cron else "")
+        place = str(n.get("entry_name") or name)
+        where = (tr("Catalog · {name} · scheduled jobs", name=place) if cron
+                 else tr("Catalog · {name}", name=place))
         run = str(n.get("run") or "")
         asking = kind == "asking" and run
-        out.add(event, title.format(name=name), str(n.get("words") or ""), where,
+        out.add(event, _service_title(kind, name), str(n.get("words") or ""), where,
                 open={"kind": "entryrun", "id": run} if asking else {"kind": "catalog", "id": str(n.get("entry") or "")},
-                run=run, part="service-toast", action="Answer" if asking else ("Open" if event != "done" else ""),
+                run=run, part="service-toast",
+                action=tr("Answer") if asking else (tr("Open") if event != "done" else ""),
                 key=f"run:{run}:ask" if asking else "")
 
 
@@ -303,10 +346,12 @@ def _say_crew_invites(out: _Out, before: dict | None, now: dict) -> None:
     before = before or {}
     for cid, row in now.items():
         if cid not in before:
-            out.add("question", "Asked to join a crew",
-                    f"{row['host_name'] or 'Someone'} asked you to join {row['name']}.", "Crews",
+            words = (tr("{who} asked you to join {crew}.", who=row["host_name"], crew=row["name"])
+                     if row["host_name"]
+                     else tr("Someone asked you to join {crew}.", crew=row["name"]))
+            out.add("question", tr("Asked to join a crew"), words, tr("Crews"),
                     open={"kind": "settings", "id": "crews"}, key=f"crew-invite:{cid}",
-                    action="Answer", part="crew-invite-toast")
+                    action=tr("Answer"), part="crew-invite-toast")
     for cid in before:
         if cid not in now:
             out.resolves.add(f"crew-invite:{cid}")
@@ -407,21 +452,21 @@ def post(handler, path: str, body: dict) -> bool:
         else:
             ids = _ids(body)
             if ids is None:
-                handler._json(400, {"error": "Say which notifications to mark read."})
+                handler._json(400, {"error": tr("Say which notifications to mark read.")})
                 return True
             if not notifications.mark_read(ids):
-                handler._json(404, {"error": "There is no such notification."})
+                handler._json(404, {"error": tr("There is no such notification.")})
                 return True
         handler._json(200, _full({"ok": True}))
         return True
     if what in ("act", "dismiss"):
         iid = _one(body)
         if iid is None:
-            handler._json(400, {"error": "Say which notification."})
+            handler._json(400, {"error": tr("Say which notification.")})
             return True
         found = notifications.act(iid) if what == "act" else notifications.dismiss(iid)
         if not found:
-            handler._json(404, {"error": "There is no such notification."})
+            handler._json(404, {"error": tr("There is no such notification.")})
             return True
         handler._json(200, _full({"ok": True}))
         return True
@@ -433,5 +478,5 @@ def post(handler, path: str, body: dict) -> bool:
         got = notifications.save_settings(body)
         handler._json(200 if got["ok"] else 400, got)
         return True
-    handler._json(404, {"error": "There is no such notifications action."})
+    handler._json(404, {"error": tr("There is no such notifications action.")})
     return True

@@ -22,6 +22,8 @@ import secrets
 import time
 from pathlib import Path
 
+from harness.ui.words import tr
+
 PROPOSALS = "proposals.json"
 KINDS = ("agent", "machine", "model")
 # The steps a change may touch: a catalog entry's, an extracted agent's or a host agent's turn.
@@ -213,16 +215,16 @@ def answer(folder: Path, pid: str, decision: str) -> dict:
     props = proposals(folder)
     rec = next((p for p in props if p.get("id") == str(pid or "")), None)
     if rec is None or rec.get("status") != "open":
-        raise Refused("There is no such proposal waiting.")
+        raise Refused(tr("There is no such proposal waiting."))
     if decision not in ("approve", "not_now"):
-        raise Refused("Apply it, or not now.")
+        raise Refused(tr("Apply it, or not now."))
     kind = rec.get("kind") or "agent"
     if decision == "not_now":
         rec.update(status="not_now", decided_at=time.time())
     else:
         if (runs.describe(folder) or {}).get("state") == "running":
-            raise Refused("It changes the run while it is paused or waiting for you: pause it "
-                          "first, then apply.", 409)
+            raise Refused(tr("It changes the run while it is paused or waiting for you: pause "
+                             "it first, then apply."), 409)
         step = rec.get("after") if kind == "agent" else rec.get("step")
         if step in ran(folder) and kind != "agent":
             rec.update(status="refused", decided_at=time.time(),

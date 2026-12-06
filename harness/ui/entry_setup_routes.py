@@ -53,6 +53,8 @@ from __future__ import annotations
 
 import re
 
+from harness.ui.words import tr
+
 _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|kept-item|"
                     r"kept/forget|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
                     r"extras/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})|"
@@ -78,7 +80,7 @@ def _entry(handler, entry_id: str, part: str = ""):
             and licence_accept.holder(e).manifest.install.accept is not None:
         return e
     if e is None or not setup._installed(e):
-        handler._json(404, {"error": "It is not installed here."})
+        handler._json(404, {"error": tr("It is not installed here.")})
         return None
     return e
 
@@ -128,7 +130,7 @@ def get(handler, path: str, query: dict) -> bool:
 
             e = registry.get(one)
             if e is None or not e.manifest.sandbox.home or not setup._installed(e):
-                handler._json(404, {"error": "It is not installed here."})
+                handler._json(404, {"error": tr("It is not installed here.")})
                 return True
             handler._json(200, {"entries": [setup.kept(e)]})
             return True
@@ -226,7 +228,7 @@ def post(handler, path: str, body: dict) -> bool:
     if part == "cache/clear":
         # Its model cache emptied (harness.entries.entry_cache), never while a run of it uses it.
         if body.get("confirm") is not True:
-            handler._json(400, {"error": "Confirm clearing its model cache."})
+            handler._json(400, {"error": tr("Confirm clearing its model cache.")})
             return True
         try:
             handler._json(200, {"cache": setup.clear_cache(e, running=running)})
@@ -235,7 +237,7 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     if part == "home/delete":
         if body.get("confirm") is not True:
-            handler._json(400, {"error": "Confirm deleting what it keeps."})
+            handler._json(400, {"error": tr("Confirm deleting what it keeps.")})
             return True
         try:
             handler._json(200, {"deleted": setup.delete_home(e, running=running)})
@@ -259,8 +261,8 @@ def post(handler, path: str, body: dict) -> bool:
             return True
         model = str(body.get("model") or "") or schedules._model_for(handler.state, e.id)
         if not model:
-            handler._json(409, {"error": "None of your connections can run it now: connect one "
-                                         "in Settings, Models."})
+            handler._json(409, {"error": tr("None of your connections can run it now: connect "
+                                            "one in Settings, Models.")})
             return True
         status, got = host_runs.start(handler.state, e.id, {
             "entry_point": setup.EXTRAS_POINT, "task": request, "model": model,
@@ -273,18 +275,20 @@ def post(handler, path: str, body: dict) -> bool:
         return True
     p = _point(e, m.group(4) or "")
     if p is None:
-        handler._json(404, {"error": f"{e.manifest.name} has no service called "
-                                     f"{m.group(4)!r}."})
+        handler._json(404, {"error": tr("{name} has no service called {service}.",
+                                        name=e.manifest.name, service=repr(m.group(4)))})
+        return True
+    if "on" in body and not isinstance(body["on"], bool):
+        handler._json(400, {"error": tr("Say whether it is on or off.")})
+        return True
+    if "on" not in body and "max_usd" not in body:
+        handler._json(400, {"error": tr("Say what to change: on, or the spending limit.")})
         return True
     try:
         if "on" in body:
-            if not isinstance(body["on"], bool):
-                raise ValueError("say whether it is on or off")
             st = services.turn(handler.state, e, p, body["on"])
-        elif "max_usd" in body:
-            st = services.set_limit(handler.state, e, p, body["max_usd"])
         else:
-            raise ValueError("say what to change: on, or the spending limit")
+            st = services.set_limit(handler.state, e, p, body["max_usd"])
     except ValueError as exc:
         handler._json(400, {"error": _sentence(exc)})
         return True
@@ -302,12 +306,14 @@ def _post_jobs(handler, m, body: dict) -> bool:
         return True
     point = next((p for p in e.manifest.entry_points if getattr(p, "scheduled", False)), None)
     if point is None:
-        handler._json(404, {"error": f"{e.manifest.name} keeps no scheduled jobs."})
+        handler._json(404, {"error": tr("{name} keeps no scheduled jobs.",
+                                        name=e.manifest.name)})
+        return True
+    if m.group(6) is not None and not isinstance(body.get("on"), bool):
+        handler._json(404, {"error": tr("Say whether the job is on or off.")})
         return True
     try:
         if m.group(6) is not None:
-            if not isinstance(body.get("on"), bool):
-                raise ValueError("say whether the job is on or off")
             schedules.turn_job(e, m.group(6), body["on"])
         else:
             services.save_choice(e.id, point.id, max_usd=body.get("max_usd"))

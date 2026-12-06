@@ -728,9 +728,19 @@ Settings and the page:
       The Mac wording itself was fixed in English too: "a macOS sandbox sandbox", code spans cut
       so a backtick or arguments were left behind, and commands rewritten inside code blocks
       (`platform_text.mac_text`, tested over every page text).
-      Left: the Python text people see (the server's sentences, errors, notifications, crew chat
-      lines, voice errors) is still English; a few graph and notification lines read the
-      server's English words.
+      The server's own words (2026-12-05): `tr("English {name}", name=…)` and `tr_n` (plurals by
+      each language's rule) in harness/ui/words.py give the person-facing sentences the server
+      writes in the language in force, from server catalogues read by the server only
+      (`harness/ui/words/server/<code>.json`, 1,184 texts each, the eight page languages; the
+      Mac app's wording too). 1,149 texts across harness/ui (runs, routes, catalog entries,
+      plans, agents, conversations, crews, models), notifications, needs-you cards and voice
+      errors. Never translated: text given to a model, logs, records matched later, codes, and
+      text sent to another Haskap or to GitHub. `tests/ui/test_server_words.py`.
+      Left: text that reaches both a model and the page (run_changes refusals, steer_folder,
+      start errors that also reach the researcher, crews and services) stays English until the
+      server can give each its own words; text stored when it happens (notifications) stays in
+      the language of that moment; a few page lines still read the server's English words
+      (notifications' "Conversation · " prefix).
 - [x] **Dates, numbers and plurals** (M): month and day names are hand-written English
       (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
       some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.

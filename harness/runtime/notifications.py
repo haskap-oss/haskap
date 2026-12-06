@@ -26,6 +26,7 @@ import secrets
 import time
 
 from harness.runtime import private_json
+from harness.ui.words import tr
 
 NAME = "notifications.json"
 SETTINGS_NAME = "notification-settings.json"
@@ -270,31 +271,34 @@ def settings() -> dict:
             if isinstance(doc[k], bool):
                 out[k] = doc[k]
             else:
-                problems.append(f"the saved {k} switch could not be read, so it is off")
+                problems.append(tr("the saved {name} switch could not be read, so it is off",
+                                   name=k))
     if "tone" in doc:
         if doc["tone"] in TONES:
             out["tone"] = doc["tone"]
         elif doc["tone"] not in OLD_TONES:
-            problems.append("the saved sound could not be read, so Soft ping is used")
+            problems.append(tr("the saved sound could not be read, so Soft ping is used"))
     kinds = doc.get("kinds") if isinstance(doc.get("kinds"), dict) else {}
     for k in out["kinds"]:
         if k in kinds:
             if isinstance(kinds[k], bool):
                 out["kinds"][k] = kinds[k]
             else:
-                problems.append(f"the saved choice for {k} could not be read, so its default is used")
+                problems.append(tr("the saved choice for {name} could not be read, so its "
+                                   "default is used", name=k))
     quiet = doc.get("quiet") if isinstance(doc.get("quiet"), dict) else {}
     if "on" in quiet:
         if isinstance(quiet["on"], bool):
             out["quiet"]["on"] = quiet["on"]
         else:
-            problems.append("the saved quiet hours switch could not be read, so it is off")
+            problems.append(tr("the saved quiet hours switch could not be read, so it is off"))
     for k in ("from", "to"):
         if k in quiet:
             if isinstance(quiet[k], str) and _TIME.match(quiet[k]):
                 out["quiet"][k] = quiet[k]
             else:
-                problems.append(f"the saved quiet hours time could not be read, so {out['quiet'][k]} is used")
+                problems.append(tr("the saved quiet hours time could not be read, so {time} is "
+                                   "used", time=out["quiet"][k]))
     out["problems"] = problems
     return out
 
@@ -304,28 +308,30 @@ def settings() -> dict:
 #   take, with nothing written. Side effects: holds the lock; rewrites the settings file.
 def save_settings(changes) -> dict:
     if not isinstance(changes, dict) or not changes:
-        return {"ok": False, "error": "Nothing to save."}
+        return {"ok": False, "error": tr("Nothing to save.")}
     unknown = set(changes) - set(DEFAULT_SETTINGS)
     if unknown:
-        return {"ok": False, "error": "Haskap has no notification setting called "
-                                      + ", ".join(sorted(unknown)) + "."}
+        return {"ok": False, "error": tr("Haskap has no notification setting called {names}.",
+                                         names=", ".join(sorted(unknown)))}
     for k in ("system", "sound", "tray"):
         if k in changes and not isinstance(changes[k], bool):
-            return {"ok": False, "error": "A switch is either on or off."}
+            return {"ok": False, "error": tr("A switch is either on or off.")}
     if "tone" in changes and changes["tone"] not in TONES:
-        return {"ok": False, "error": "Haskap has no notification sound called that."}
+        return {"ok": False, "error": tr("Haskap has no notification sound called that.")}
     kinds = changes.get("kinds", {})
     if not isinstance(kinds, dict) or set(kinds) - set(DEFAULT_SETTINGS["kinds"]) \
             or not all(isinstance(v, bool) for v in kinds.values()):
-        return {"ok": False, "error": "Each kind of event either sends a notification or not."}
+        return {"ok": False, "error": tr("Each kind of event either sends a notification "
+                                         "or not.")}
     quiet = changes.get("quiet", {})
     if not isinstance(quiet, dict) or set(quiet) - {"on", "from", "to"}:
-        return {"ok": False, "error": "Quiet hours have a switch and two times."}
+        return {"ok": False, "error": tr("Quiet hours have a switch and two times.")}
     if "on" in quiet and not isinstance(quiet["on"], bool):
-        return {"ok": False, "error": "Quiet hours are either on or off."}
+        return {"ok": False, "error": tr("Quiet hours are either on or off.")}
     for k in ("from", "to"):
         if k in quiet and not (isinstance(quiet[k], str) and _TIME.match(quiet[k])):
-            return {"ok": False, "error": "Give a time as hours and minutes, such as 22:00."}
+            return {"ok": False, "error": tr("Give a time as hours and minutes, such as "
+                                             "22:00.")}
     with private_json.locked(LOCK):
         now = settings()
         now.pop("problems", None)
