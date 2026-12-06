@@ -646,7 +646,9 @@ def accounts_missing(entry_ids, required: bool = True) -> list[dict]:
         missing = [a for a in accounts.uses(e.manifest)
                    if not a["connected"] and a["required"] == required]
         if missing:
-            out.append({"entry": e.id, "name": e.manifest.name, "accounts": missing})
+            # (Its accounts' words in the person's language: harness.entries.accounts.shown.)
+            out.append({"entry": e.id, "name": e.manifest.name,
+                        "accounts": accounts.shown(missing)})
     return out
 
 

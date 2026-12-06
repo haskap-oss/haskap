@@ -42,6 +42,7 @@ import binascii
 import json
 import re
 
+from harness.runtime.language import shown
 from harness.ui.words import tr
 
 # The largest request: a few seconds of microphone, base64-encoded, and the JSON around it.
@@ -92,7 +93,7 @@ def get(path: str, query: dict, state=None):
                      # Each guest's own voice setting, when one is saved ({member, source, voice}).
                      "members": [speech.member_choice(g.id) for g in _guests()
                                  if speech.member_choice(g.id)["voice"]],
-                     "sources": [{"id": src.id, "name": src.name, "why": src.refusal(),
+                     "sources": [{"id": src.id, "name": src.name, "why": shown(src.refusal()),
                                   "voices": [v.row() for v in src.voices()]}
                                  for src in speech.SOURCES.values()],
                      "speech": speech.state(),

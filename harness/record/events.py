@@ -3357,6 +3357,9 @@ class HostStep(AuditEvent):
     status: str
     outcome: str
     detail: str = ""
+    # detail as a saying (harness.ui.words.saying), when Haskap said it (a refused start): the
+    # run page shows it in the person's language; detail stays its English.
+    detail_say: dict | None = None
     next: str = ""
     taken_up: bool = False
     outputs: list[dict[str, str]] = Field(default_factory=list)

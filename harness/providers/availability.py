@@ -23,8 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from harness import providers
-from harness.runtime.language import kept
-from harness.ui.words import saying, saying_text
+from harness.runtime.language import kept, shown
+from harness.ui.words import SaidStr, saying, saying_text
 
 # A choice that cannot work for this role whatever is connected.
 INCOMPATIBLE = frozenset({"capability", "route_mismatch", "unknown_model",
@@ -37,6 +37,9 @@ NEEDS_CONNECTION = frozenset({"not_connected", "not_permitted", "rejected", "exp
 # account's plan tier.
 NEEDS_TIER = frozenset({"tier_unknown"})
 WORDS = {"tool_calls": "tool calls", "vision": "image input", "text": "text"}
+# The same words as sayings, so a sentence that names them is said in the person's language.
+WORDS_SAID = {"tool_calls": saying("tool calls"), "vision": saying("image input"),
+              "text": saying("text")}
 
 
 # The first sentence of a longer explanation, capitalised and ending with a full stop. One
@@ -57,15 +60,26 @@ def _short(text: str) -> str:
 
 
 # Why a model cannot take a role: the role's name, what it needs, and that this model
-# does not offer it. Only said where a role is chosen.
+# does not offer it. Only said where a role is chosen. Kept as its English with its saying
+# (language.kept): models and a workflow's resolve read the English; the page says it in the
+# person's language (language.shown).
 def _lacks(profile: str, lacking: list[str]) -> str:
     from harness.runtime.agent_profiles import BY_ID
 
     d = BY_ID.get(profile)
-    what = " and ".join(WORDS.get(c, c) for c in lacking)
+    said = [WORDS_SAID.get(c) or c for c in lacking]
+    what = said[0]
+    for w in said[1:]:
+        what = saying("{a} and {b}", a=what, b=w)
     plural = len(lacking) > 1 or lacking[0] == "tool_calls"
-    return (f"{d.name if d is not None else 'This role'} needs {what}; this model does not offer "
-            f"{'them' if plural else 'it'}.")
+    if d is None:
+        return kept(saying("This role needs {what}; this model does not offer them.", what=what)
+                    if plural else
+                    saying("This role needs {what}; this model does not offer it.", what=what))
+    return kept(saying("{role} needs {what}; this model does not offer them.", role=d.name,
+                       what=what) if plural else
+                saying("{role} needs {what}; this model does not offer it.", role=d.name,
+                       what=what))
 
 
 # An ``of`` answer: available, state word, kind, reason (only when unavailable), and
@@ -647,19 +661,21 @@ def entry_check(sel: dict, index: int, *, profile: str = "", needs=None, rts=Non
         from harness.providers.search import routes as search_routes
 
         if why := search_routes.entry_refusal(ctx.search_params or {}, route_id, model, rts=rts):
-            return refuse("search", "search", f"This task needs web search, and this model "
-                                              f"cannot search here: {why.rstrip('.')}.")
+            return refuse("search", "search", kept(saying(
+                "This task needs web search, and this model cannot search here: {why}.",
+                why=why.rstrip("."))))
     if ctx.need_tokens:
         from harness.catalog import capabilities
 
         window = capabilities.window(route_id, model)
         if window and ctx.need_tokens > window:
-            return refuse("context", "context_limited",
-                          f"The task needs about {ctx.need_tokens // 1000}K tokens of context; "
-                          f"this model has {window // 1000}K here.")
+            return refuse("context", "context_limited", kept(saying(
+                "The task needs about {need}K tokens of context; this model has {have}K here.",
+                need=ctx.need_tokens // 1000, have=window // 1000)))
     if out["family"] and out["family"] in ctx.avoid_families:
-        return refuse("independence", "independence",
-                      f"{out['family']} wrote part of this candidate, so it cannot review it.")
+        return refuse("independence", "independence", kept(saying(
+            "{family} wrote part of this candidate, so it cannot review it.",
+            family=out["family"])))
     return out
 
 
@@ -708,6 +724,41 @@ def _brief(reason: str, kind: str) -> str:
     return (t[:1].lower() + t[1:]) if t and not t[:2].isupper() else t or "unavailable"
 
 
+# Returns: english (as it has always been written) keeping ``said`` as its saying (a
+#   harness.ui.words.SaidStr): for a sentence whose words in English are worked out from
+#   another (a reason made a lower-case clause), what a model or a test reads stays that
+#   English, and the page says ``said`` in the person's language (language.shown).
+def _kept_as(english: str, said: dict) -> str:
+    out = SaidStr(english)
+    out.say = said
+    return out
+
+
+# Returns: The primary entry's note ("Primary: <label> is unavailable: <why>"), kept with its
+#   saying: in the person's language the reason is said whole (its own saying when it has one).
+def _primary_note(p: dict) -> str:
+    english = f"Primary: {p['label']} is unavailable: {_brief(p['reason'], p['kind'])}"
+    if p["kind"] == "not_permitted":
+        return kept(saying("Primary: {label} is unavailable: turned off", label=p["label"]))
+    why = _here(p["reason"])
+    return _kept_as(english, saying("Primary: {label} is unavailable. {why}", label=p["label"],
+                                    why=getattr(why, "say", None) or (
+                                        str(why).strip() or saying("Unavailable."))))
+
+
+# Returns: page form of value: each text in it kept with its saying (language.kept) in the
+#   person's language (language.shown), in dicts, lists and tuples all the way down; anything
+#   else as it is. For a route's answer to the page, never for what a model reads.
+def page_form(value):
+    if isinstance(value, dict):
+        return {k: page_form(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [page_form(v) for v in value]
+    if isinstance(getattr(value, "say", None), dict):
+        return shown(value)
+    return value
+
+
 # A connection's short name in a sentence: "Claude", "ChatGPT", "GLM Coding Plan".
 def _who(route: str) -> str:
     a = providers.adapter(route)
@@ -721,22 +772,36 @@ def _who(route: str) -> str:
 # Why a conversation runs on a backup and on which model, in one plain sentence for the
 # composer: "Claude isn't connected, so this uses GPT-6.1 Sol." ``primary`` and ``used``
 # are ``agent_status`` entries (the first, and the one chosen).
+# Kept as its English with its saying (language.kept): the page says it in the person's
+# language (language.shown).
 def fallback_note(primary: dict, used: dict) -> str:
-    who, model = _who(primary.get("route") or ""), used.get("name") or "a backup model"
+    who = _who(primary.get("route") or "")
+    model = used.get("name") or saying("a backup model")
     kind = primary.get("kind")
     if kind in ("not_connected", "rejected", "other_method"):
-        why = f"{who} isn't connected"
+        said = saying("{who} isn't connected, so this uses {model}.", who=who, model=model)
     elif kind == "expired":
-        why = f"{who}'s sign-in has ended"
+        said = saying("{who}'s sign-in has ended, so this uses {model}.", who=who, model=model)
     elif kind == "not_installed":
-        why = f"{who} isn't installed"
+        said = saying("{who} isn't installed, so this uses {model}.", who=who, model=model)
     elif kind == "not_permitted":
-        why = f"{who} is turned off"
+        said = saying("{who} is turned off, so this uses {model}.", who=who, model=model)
     elif kind == "limited":
-        why = f"{who} is at its usage limit"
+        said = saying("{who} is at its usage limit, so this uses {model}.", who=who, model=model)
     else:
-        why = f"{primary.get('name') or who} can't be used now"
-    return f"{why}, so this uses {model}."
+        said = saying("{who} can't be used now, so this uses {model}.",
+                      who=primary.get("name") or who, model=model)
+    return kept(said)
+
+
+# Returns: An entry of an agent's list as a saying ("Builder’s backup 1", "this agent’s
+#   primary"): its agent's label (or "this agent") and its slot (``index``: 0 the primary).
+def _slot_of(agent_label: str, index: int) -> dict:
+    if agent_label:
+        return (saying("{agent}’s primary", agent=agent_label) if index == 0 else
+                saying("{agent}’s backup {n}", agent=agent_label, n=index))
+    return (saying("this agent’s primary") if index == 0 else
+            saying("this agent’s backup {n}", n=index))
 
 
 # A model family as the setup page names it.
@@ -792,8 +857,9 @@ def agent_status(profile: str, chain: list[dict], context: Context | None = None
         for i, e in enumerate(entries):
             if e["available"] and ctx.candidates and all(fams[i] in w for _, w in ctx.candidates):
                 e.update(available=False, check="independence", kind="independence",
-                         reason=f"A {_FAMILY_WORDS.get(fams[i], fams[i])} model wrote the "
-                                "candidate, so this one cannot review it.")
+                         reason=kept(saying("A {family} model wrote the candidate, so this one "
+                                            "cannot review it.",
+                                            family=_FAMILY_WORDS.get(fams[i], fams[i]))))
         if ctx.where != "run":
             # Before anything is written the builders' families are planned, not
             # authors: said as independence from them, and who reviews instead.
@@ -812,12 +878,18 @@ def agent_status(profile: str, chain: list[dict], context: Context | None = None
                            else ", ".join(names[:-1]) + " and " + names[-1])
                     later = next((j for j in range(i + 1, len(entries))
                                   if entries[j]["available"]), None)
-                    mine = (f"{ctx.agent_label}’s {e['slot']}" if ctx.agent_label
-                            else f"this agent’s {e['slot']}")
-                    e["reason"] = (f"{who} ({fam}) {'shares' if len(names) == 1 else 'share'} "
-                                   f"a model family with {mine}; "
-                                   + (f"backup {later} will review." if later
-                                      else "no other model in its list can review."))
+                    mine = _slot_of(ctx.agent_label, i)
+                    v = {"who": who, "family": fam, "mine": mine}
+                    one = len(names) == 1
+                    e["reason"] = kept(
+                        (saying("{who} ({family}) shares a model family with {mine}; backup "
+                                "{n} will review.", n=later, **v) if one else
+                         saying("{who} ({family}) share a model family with {mine}; backup {n} "
+                                "will review.", n=later, **v)) if later else
+                        (saying("{who} ({family}) shares a model family with {mine}; no other "
+                                "model in its list can review.", **v) if one else
+                         saying("{who} ({family}) share a model family with {mine}; no other "
+                                "model in its list can review.", **v)))
         idx = per[0]["index"] if per and all(p["index"] is not None for p in per) else (
             None if per else next((i for i, e in enumerate(entries) if e["available"]), None))
     else:
@@ -829,44 +901,51 @@ def agent_status(profile: str, chain: list[dict], context: Context | None = None
                  "entries": entries, "note": "", "primary_note": "", "fallback_note": "",
                  "caveat": "",
                  "independence": "", "reason": "", "per_candidate": per}
+    # (Its sentences are kept as their English with their saying, language.kept: models, a
+    # workflow's resolve and the tests read the English; the page says them in the person's
+    # language, page_form.)
     if entries and not entries[0]["available"]:
-        p = entries[0]
-        out["primary_note"] = f"Primary: {p['label']} is unavailable: {_brief(p['reason'], p['kind'])}"
+        out["primary_note"] = _primary_note(entries[0])
     if reviewer and ctx.candidates is None and entries:
-        out["independence"] = ("Independence from the models that build the change is checked "
-                               "at Start.")
+        out["independence"] = kept(saying("Independence from the models that build the change "
+                                          "is checked at Start."))
     if idx is None:
         if not entries:
-            out["reason"] = "No model is chosen."
+            out["reason"] = kept(saying("No model is chosen."))
         elif all(e["kind"] == "not_permitted" for e in entries):
-            out["reason"] = ("Every connection in its list is turned off." if len(entries) > 1
-                             else "Its connection is turned off.")
+            out["reason"] = kept(saying("Every connection in its list is turned off.")
+                                 if len(entries) > 1 else
+                                 saying("Its connection is turned off."))
         elif per and any(p["index"] is None for p in per):
             lost = [p["candidate"] for p in per if p["index"] is None]
-            out["reason"] = (f"No model in its list is outside the families that wrote "
-                             f"{' and '.join(lost)}.")
+            out["reason"] = kept(saying("No model in its list is outside the families that "
+                                        "wrote {names}.", names=" and ".join(lost)))
         elif len(entries) == 1:
-            out["reason"] = _short(_here(entries[0]["reason"])) or "It cannot be used now."
+            out["reason"] = (_short(_here(entries[0]["reason"]))
+                             or kept(saying("It cannot be used now.")))
         else:
-            out["reason"] = "None of its choices can be used now."
-        out["summary"] = f"Unavailable: {out['reason']}"
+            out["reason"] = kept(saying("None of its choices can be used now."))
+        out["summary"] = kept(saying("Unavailable: {reason}", reason=getattr(
+            out["reason"], "say", None) or out["reason"]))
         return out
     e = entries[idx]
     out.update(slot=e["slot"], route=e["route"], model=e["model"])
     if idx > 0:
-        out["note"] = f"Using backup {idx}: {e['label']}"
+        out["note"] = kept(saying("Using backup {n}: {label}", n=idx, label=e["label"]))
         out["fallback_note"] = fallback_note(entries[0], e)
     if per and len({p["index"] for p in per}) > 1:
-        out["note"] = "; ".join(
-            f"Reviews {p['candidate']} on " + ("its primary" if p["index"] == 0 else
-                                                f"backup {p['index']}: "
-                                                f"{entries[p['index']]['label']}")
-            for p in per)
+        out["note"] = kept(_joined([
+            saying("Reviews {candidate} on its primary", candidate=p["candidate"])
+            if p["index"] == 0 else
+            saying("Reviews {candidate} on backup {n}: {label}", candidate=p["candidate"],
+                   n=p["index"], label=entries[p["index"]]["label"])
+            for p in per]))
     if e["pending"] == "spending":
-        out["caveat"] = (f"Backup {idx} is a paid API route: it needs the run’s API spending "
-                         "limit.")
-    out["summary"] = "Available" + (f" (backup {idx} is a paid API route: it needs the run’s API "
-                                    "spending limit)" if e["pending"] else "")
+        out["caveat"] = kept(saying("Backup {n} is a paid API route: it needs the run’s API "
+                                    "spending limit.", n=idx))
+    out["summary"] = (kept(saying("Available (backup {n} is a paid API route: it needs the run’s "
+                                  "API spending limit)", n=idx)) if e["pending"] else
+                      kept(saying("Available")))
     return out
 
 

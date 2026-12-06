@@ -90,6 +90,18 @@ _CHATTER = re.compile(
     r"^\W*(?:ok(?:ay)?|sure|thanks?(?: you)?|got it|understood|noted|great|done|alright|"
     r"measured|right|i will|i'll|i am going to|i'm going to|let me|i can|i would|i'd|"
     r"we will|we'll|will do)\b", re.IGNORECASE)
+# The same in the other languages Haskap answers in (its agents answer in the person's language:
+# harness.runtime.language): Latin-letter openings end at a word's end; Chinese, Japanese, Korean
+# and Hindi ones are matched as they are written.
+_CHATTER_OTHER = re.compile(
+    r"^\W*(?:(?:ok(?:ay)?|klar|alles klar|danke|verstanden|notiert|erledigt|ich werde|ich kann|"
+    r"lass mich|wir werden|mach ich|d'accord|d’accord|merci|compris|noté|très bien|parfait|"
+    r"je vais|je peux|laissez-moi|nous allons|vale|de acuerdo|gracias|entendido|anotado|perfecto|"
+    r"hecho|voy a|puedo|déjame|vamos a|certo|obrigad[oa]|perfeito|feito|vou|posso|deixe-me|"
+    r"vamos)(?=\W|$)|はい|了解|わかりました|分かりました|承知しました|かしこまりました|"
+    r"ありがとう|好的|明白|收到|了解|谢谢|没问题|我会|我将|我来|让我|네|알겠습니다|좋습니다|좋아요|"
+    r"감사합니다|확인했습니다|ठीक है|ज़रूर|धन्यवाद|समझ गया|समझ गई|मैं करूँगा|मैं करूंगा)",
+    re.IGNORECASE)
 # The fewest words of an agent's own account (a reply, a concern, a builder's account) that make
 # it an item; any item needs at least MIN_ITEM_WORDS.
 MIN_ACCOUNT_WORDS = 6
@@ -287,10 +299,12 @@ def _word_count(text: str) -> int:
 
 
 # Returns: True when an agent's own words carry substance: at least min_words words, and not a
-#   short acknowledgement or stated intention (_CHATTER).
+#   short acknowledgement or stated intention (_CHATTER, _CHATTER_OTHER: in any of the
+#   languages Haskap answers in).
 def substantive(text: str, min_words: int = MIN_ACCOUNT_WORDS) -> bool:
     n = _word_count(text)
-    return n >= min_words and not (_CHATTER.search(str(text)) and n < _CHATTER_WORDS)
+    chatter = _CHATTER.search(str(text)) or _CHATTER_OTHER.search(str(text))
+    return n >= min_words and not (chatter and n < _CHATTER_WORDS)
 
 
 # Keeps items in order, without a key twice and without a text of fewer than MIN_ITEM_WORDS

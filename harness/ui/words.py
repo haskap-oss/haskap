@@ -443,9 +443,12 @@ def catalog_text(text) -> str:
 
 
 # Returns: Every text of the catalog's entries that catalog_text translates (summaries, outcomes,
-#   ways of working, risk reasons, the reasons of what they don't support), from the entries in the checkout, each once.
+#   ways of working, risk reasons, the reasons of what they don't support, what each account it
+#   declares is used for), from the entries in the checkout, and the texts of the third-party
+#   accounts they use (harness.entries.accounts.person_texts: names that are words, what each
+#   does, field labels, setup steps), each once.
 def catalog_keys() -> list[str]:
-    from harness.entries import registry
+    from harness.entries import accounts, registry
 
     out: dict[str, None] = {}
     for eid in registry.listed():
@@ -454,10 +457,13 @@ def catalog_keys() -> list[str]:
         except Exception:  # noqa: BLE001, S112 - an entry that does not load shows nothing
             continue
         for t in [m.summary, getattr(m, "outcome", ""), *(p.summary for p in m.entry_points),
-                  *m.risk.reasons, *(x.reason for x in m.exceptions)]:
+                  *m.risk.reasons, *(x.reason for x in m.exceptions),
+                  *(u.why for u in (getattr(m, "account_use", None) or {}).values())]:
             t = " ".join(str(t or "").split())
             if t:
                 out.setdefault(t, None)
+    for t in accounts.person_texts():
+        out.setdefault(t, None)
     return list(out)
 
 
@@ -536,9 +542,12 @@ def saying_text(s, english: bool = False, _depth: int = 0) -> str:
     return tr_known(s["t"], **values)
 
 
-# The crews refusals that keep their words as a saying (harness.crews.store).
+# The crews refusals that keep their words as a saying (harness.crews.store), and an entry's
+#   Setup's (harness.entries.setup.SetupRefused), and the machines' (harness.machines.registry
+#   .MachineError).
 _SAYS_ERRORS = frozenset({"CrewsError", "CrewRefused", "CrewWrong", "NeedsInstall", "Blocked",
-                          "ChangeRefused", "NoteRefused"})
+                          "ChangeRefused", "NoteRefused", "SetupRefused", "MachineError",
+                          "NotAccepted", "EntryRefused", "Busy"})
 
 
 # Returns: (keys, problems): every English text the server gives tr(...), tr_n(...), N_(...)

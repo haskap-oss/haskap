@@ -53,7 +53,7 @@ from __future__ import annotations
 
 import re
 
-from harness.ui.words import tr
+from harness.ui.words import said_error_text, tr
 
 _ENTRY = re.compile(r"^/api/entries/([a-z0-9][a-z0-9-]{1,62})/(setup|home-file|kept-item|"
                     r"kept/forget|home/delete|cache/clear|extras|licence/accept|schedule-limit|"
@@ -111,7 +111,12 @@ def _point(e, point: str):
                  and getattr(p, "service", False)), None)
 
 
+# Returns: Error ``exc`` as the page shows it: one kept as a saying (harness.entries.setup
+#   .SetupRefused) in the person's language as it is; any other as a sentence (its first letter
+#   capital, one full stop).
 def _sentence(exc: Exception) -> str:
+    if isinstance(getattr(exc, "say", None), dict):
+        return said_error_text(exc)
     text = str(exc).strip()
     return (text[:1].upper() + text[1:]).rstrip(".") + "."
 
@@ -183,7 +188,7 @@ def get(handler, path: str, query: dict) -> bool:
     try:
         handler._json(200, {"path": rel, "text": setup.home_file(e, rel)})
     except ValueError as exc:
-        handler._json(404, {"error": str(exc)})
+        handler._json(404, {"error": said_error_text(exc)})
     return True
 
 
@@ -209,7 +214,7 @@ def post(handler, path: str, body: dict) -> bool:
             got = setup.answer_optional(e, m.group(7), body.get("on") is True,
                                         str(body.get("sha256") or ""))
         except ValueError as exc:
-            handler._json(400, {"error": str(exc)})
+            handler._json(400, {"error": said_error_text(exc)})
             return True
         handler._json(200, {"optional": got})
         return True
@@ -219,7 +224,7 @@ def post(handler, path: str, body: dict) -> bool:
         try:
             got = setup.accept_licence(e, str(body.get("sha256") or ""))
         except ValueError as exc:
-            handler._json(400, {"error": str(exc)})
+            handler._json(400, {"error": said_error_text(exc)})
             return True
         handler._json(200, {"licence": got})
         return True
@@ -257,7 +262,7 @@ def post(handler, path: str, body: dict) -> bool:
         try:
             plan = setup.add_extra(e, request)
         except ValueError as exc:
-            handler._json(400, {"error": str(exc)})
+            handler._json(400, {"error": said_error_text(exc)})
             return True
         model = str(body.get("model") or "") or schedules._model_for(handler.state, e.id)
         if not model:

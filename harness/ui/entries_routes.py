@@ -55,6 +55,7 @@ from urllib.parse import unquote
 
 from harness.entries import tiers
 from harness.entries.tiers import risk_tier
+from harness.runtime.language import shown
 from harness.ui.words import N_, catalog_text, tr, tr_known, tr_n, translator
 
 # Each kind of connection, in the person's words.
@@ -226,8 +227,9 @@ def _signin_of(e) -> dict | None:
 
 
 # Returns: For each kind of connection, whether m works on it on this computer: [{"id", "name",
-#   "works", "why" ("" when it works), "how", "search" (search_of, or None for an entry that
-#   does not search)}]; [] for an entry that calls no model.
+#   "works", "why" ("" when it works; the support rules' reason in the person's language),
+#   "how", "search" (search_of, or None for an entry that does not search)}]; [] for an entry
+#   that calls no model.
 def support_of(m) -> list[dict]:
     from harness.entries import support
 
@@ -253,7 +255,7 @@ def support_of(m) -> list[dict]:
         words = (tr("Through its host agent ({hosts})", hosts=hosts) if route == "host"
                  else tr_known(ROUTE_WORDS.get(how, "")) if how in ROUTE_WORDS else "")
         out.append({"id": c, "name": tr_known(CONNECTION_WORDS.get(c, c)), "works": not why,
-                    "why": why,
+                    "why": shown(why),
                     "how": words, "search": search_of(m, c, rts) if searches else None})
     return out
 
@@ -285,6 +287,7 @@ def card(e) -> dict:
         packs,
         search_service,
         services,
+        sizes,
     )
     from harness.haskap_agents.catalog_view import pinned_url
     from harness.ui import catalog_needs
@@ -337,7 +340,7 @@ def card(e) -> dict:
             "works_best": works_best(m),
             "installed": installed, "install_command": f"harness entries install {m.id}",
             "removable": install.removable(e),
-            "size": st["size"], "install": st["job"] if not installed else None,
+            "size": sizes.shown(st["size"]), "install": st["job"] if not installed else None,
             "support": sup, "needs_model": _protocol(m) != "none",
             # Its images: who pays for them, or what to connect (None: it makes none).
             "images": images_of(m),
@@ -385,7 +388,8 @@ _NEED_SEEN: dict[str, tuple[float, str]] = {}
 
 # Returns: Why this computer cannot give sandbox need ``need``, when installing an entry would
 #   not change that ("" otherwise): a missing Xvfb that the entry's install brings, or a
-#   container image its install fetches, is not a reason to turn Install off.
+#   container image its install fetches, is not a reason to turn Install off. Its English
+#   (matched here by its words), keeping its saying (harness.entries.needs.problem).
 def _need_blocks(need: str) -> str:
     import time
 
@@ -414,11 +418,12 @@ def _blocking(m) -> list[tuple[str, str]]:
 
 
 # Returns: The words of each need of ``m``'s sandbox this computer cannot give ("a virtual
-#   display"), for its card's "Needs ..." badge; [] when it can give them all.
+#   display"), in the person's language, for its card's "Needs ..." badge; [] when it can give
+#   them all.
 def cannot_give(m) -> list[str]:
     from harness.entries import needs
 
-    return [needs._WHAT.get(n, n) for n, _why in _blocking(m)]
+    return [tr_known(needs._WHAT[n]) if n in needs._WHAT else n for n, _why in _blocking(m)]
 
 
 # Returns: {"install_block" (why Install is off here, short: "Not available on Mac (Apple
@@ -436,9 +441,9 @@ def install_block(m) -> dict:
                 "install_block_why": tr("Haskap can't run {name} on {platform} yet.",
                                         name=m.name, platform=words)}
     for need, why in _blocking(m)[:1]:
-        what = needs._WHAT.get(need, need)
+        what = tr_known(needs._WHAT[need]) if need in needs._WHAT else need
         return {"install_block": tr("Needs {what}, which this computer can't give", what=what),
-                "install_block_why": f"{m.name} {why}."}
+                "install_block_why": tr("{name} {why}.", name=m.name, why=shown(why))}
     return {"install_block": "", "install_block_why": ""}
 
 
@@ -595,7 +600,7 @@ def catalog() -> dict:
                         "count": len(on),
                         "groups": groups,
                         "entries": [i for g in groups for i in g["entries"]]})
-    left = [{**x, "size": sizes.words(x["bytes"])} for x in leftovers.found()]
+    left = [{**x, "size": shown(sizes.words(x["bytes"]))} for x in leftovers.found()]
     from harness.entries import registry
 
     try:
@@ -660,11 +665,12 @@ def compute_of(m) -> list[dict]:
         working = [c for c, why in refusals.items() if not why]
         # When every connection refuses it for the same reason (a piece this computer lacks,
         # such as the virtual display), that reason is the one said, not a vaguer one.
+        # (Each reason is its English kept with its saying: said in the person's language.)
         reasons = set(refusals.values())
-        local_why = ("" if working else next(iter(reasons)).rstrip(".") + "."
+        local_why = ("" if working else shown(next(iter(reasons))).rstrip(".") + "."
                      if len(reasons) == 1 else tr("It does not work on any connection here yet."))
         # The support rules' own reason, on a connection it works on here.
-        machine_why = (support.refusal(m, working[0], "machine") if working
+        machine_why = (shown(support.refusal(m, working[0], "machine")) if working
                       else tr("It does not work on any connection here yet."))
     local = {"id": "local", "kind": "this_pc", "name": tr("This PC"), "available": not local_why,
              "why": local_why}
@@ -684,7 +690,7 @@ def compute_of(m) -> list[dict]:
         for r in resources.list_resources(settings.defaults()):
             if r.get("id") == "local":
                 continue
-            why = machine_why or placement.problem(str(r.get("id")))
+            why = machine_why or shown(placement.problem(str(r.get("id"))))
             item = {"id": str(r.get("id")), "kind": "machine",
                     "name": str(r.get("label") or r.get("name") or r.get("id")),
                     "available": not why, "why": why}
@@ -1042,7 +1048,11 @@ def post(handler, path: str, body: dict) -> bool:
         if not _ENTRY.match(eid):
             handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
-        handler._json(*install_queue.uninstall(eid, runs_using(handler.state, eid)))
+        status, out = install_queue.uninstall(eid, runs_using(handler.state, eid))
+        from harness.entries import sizes
+
+        handler._json(status, {**out, "size": sizes.shown(out["size"])} if "size" in out
+                      else out)
         return True
     m = re.match(r"^/api/catalog/([^/]+)/remove-leftover$", path)
     if m:

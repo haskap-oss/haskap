@@ -81,7 +81,9 @@ def amount(n: int) -> str:
 #   known), "words" ("about 2.1 GB", or "" when not known), "known", "measured" (the date),
 #   "basis" ("measured": an installed copy; "earlier-pin": an earlier pin of it; "unknown"),
 #   "why" (when it is not known), "frees" (what uninstalling its installation frees, in
-#   words: its installation's part when measured, else its whole size; "" when not known)}.
+#   words: its installation's part when measured, else its whole size; "" when not known)};
+#   its words and why are their English, keeping their saying (language.kept), which the page
+#   shows in the person's language (shown()).
 #   The vendor programs it needs (manifest pack.requires: Google's Android SDK) are counted in;
 #   ``here``: without those installed on this computer already, which Install does not fetch.
 def estimate(entry_id: str, here: bool = False) -> dict:
@@ -102,7 +104,8 @@ def estimate(entry_id: str, here: bool = False) -> dict:
            "measured": str(d.get("measured") or ""), "basis": str(row.get("basis") or "unknown"),
            "frees": words(own if own else n)}
     if n is None:
-        out["why"] = str(row.get("why") or "Its size has not been measured yet.")
+        out["why"] = str(row.get("why") or "") or kept(saying("Its size has not been measured "
+                                                             "yet."))
     # Its GPU environments (install.environments with gpu: nvidia), installed only on a
     # computer with an NVIDIA GPU: their size beside the size above ("gpu_bytes", "gpu_words"),
     # and whether this computer would get them ("gpu_here", counted in by ``needed``).
@@ -110,6 +113,17 @@ def estimate(entry_id: str, here: bool = False) -> dict:
     if gpu:
         out.update(gpu_bytes=gpu, gpu_words=words(gpu), gpu_here=_nvidia_here())
     return out
+
+
+# Returns: An estimate (estimate()) as the page shows it: its words, why and GPU words in the
+#   person's language (harness.runtime.language.shown); anything else (None) as it is.
+def shown(est):
+    from harness.runtime import language
+
+    if not isinstance(est, dict):
+        return est
+    return {k: language.shown(v) if k in ("words", "frees", "why", "gpu_words") else v
+            for k, v in est.items()}
 
 
 # Returns: Whether this computer has an NVIDIA GPU (harness.entries.install.nvidia_here).

@@ -33,8 +33,10 @@ import urllib.parse
 import uuid
 from pathlib import Path
 
+from harness.runtime.language import kept
 from harness.runtime.run_env import subprocess_env
 from harness.subscription import claude_code as cc
+from harness.ui.words import saying
 
 ROUTE = "claude-code"
 ATTEMPT_SECONDS = 600
@@ -602,31 +604,43 @@ def disconnect() -> dict:
 # sign-in, in words (``claude_code.SUBSCRIPTION_METHOD``).
 METHOD_WORDS = {"api_key": "an API key", "api_key_helper": "an API key helper",
                 "oauth_token": "a long-lived token", "third_party": "a cloud provider's credentials"}
+# The same words as sayings, so a sentence that names the method is said in the person's
+# language (harness.ui.words.saying).
+METHOD_SAID = {"api_key": saying("an API key"), "api_key_helper": saying("an API key helper"),
+               "oauth_token": saying("a long-lived token"),
+               "third_party": saying("a cloud provider's credentials")}
 
 
-# Why a Claude Code sign-in that is not a Claude subscription cannot be used here.
+# Why a Claude Code sign-in that is not a Claude subscription cannot be used here, kept as
+# its English with its saying (language.kept): the page says it in the person's language.
 def _other_method_message(rec: dict) -> str:
-    how = METHOD_WORDS.get(str(rec.get("auth_method") or ""), "another method")
-    return (f"Claude Code is signed in with {how}, not a Claude account. This route uses only a "
-            "Claude sign-in: sign out, then choose Sign in with Claude. For API billing, use the "
-            "Anthropic API route.")
+    how = METHOD_SAID.get(str(rec.get("auth_method") or ""), saying("another method"))
+    return kept(saying("Claude Code is signed in with {how}, not a Claude account. This route "
+                       "uses only a Claude sign-in: sign out, then choose Sign in with Claude. "
+                       "For API billing, use the Anthropic API route.", how=how))
 
 
 # Why a run cannot use the Claude subscription now (not installed, not signed in,
-# ended, another method), or "".
+# ended, another method), or "". Kept as its English with its saying (language.kept): what
+# a run, a model or a chain's words read is the English; the page says it in the person's
+# language (language.shown).
 def run_refusal() -> str:
     rec = account()
     if cc.installed() is None:
         from harness.subscription import native_claude
         if native_claude.enabled():
-            return f"The native Claude workflow adapter requires Claude Code {cc.pinned_version()} installed and signed in on this Mac."
-        return (f"the Claude subscription needs Claude Code {cc.pinned_version()} on the "
-                "execution computer. Run ./setup.sh install claude-code there")
+            return kept(saying("The native Claude workflow adapter requires Claude Code "
+                               "{version} installed and signed in on this Mac.",
+                               version=cc.pinned_version()))
+        return kept(saying("the Claude subscription needs Claude Code {version} on the "
+                           "execution computer. Run ./setup.sh install claude-code there",
+                           version=cc.pinned_version()))
     if rec is None:
-        return "no Claude account is signed in. Choose Sign in with Claude in Settings, Models"
+        return kept(saying("no Claude account is signed in. Choose Sign in with Claude in "
+                           "Settings, Models"))
     if rec.get("state") == "expired":
-        return ("Claude ended the sign-in. Choose Sign in with Claude again in Settings, Model "
-                "providers")
+        return kept(saying("Claude ended the sign-in. Choose Sign in with Claude again in "
+                           "Settings, Model providers"))
     if rec.get("state") == "other_method":
         return _other_method_message(rec)
     return ""

@@ -135,7 +135,10 @@ class VoiceSource:
     def voices(self) -> list[Voice]:
         return []
 
-    # Returns: Why it cannot be used now ("" when it can): not signed in, not installed, ...
+    # Returns: Why it cannot be used now ("" when it can): not signed in, not installed, ...;
+    #   its English, kept with its saying (harness.runtime.language.kept) when it is to be said
+    #   in the person's language: the call's notice and the voices route show it with
+    #   language.shown, and code that tests it reads the English.
     def refusal(self) -> str:
         return ""
 

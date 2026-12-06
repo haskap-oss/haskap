@@ -22,6 +22,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
+from harness.entries.refusals import EntryRefused
 from harness.ui.words import saying
 
 # How often the run-control loop asks.
@@ -287,5 +288,5 @@ def turn_job(entry, job_id: str, on: bool) -> str:
     home = setup.home_path(entry)
     fn = getattr(setup._adapter_module(entry), "home_turn_job", None) if home else None
     if fn is None:
-        raise ValueError("it keeps no scheduled jobs here")
+        raise EntryRefused("it keeps no scheduled jobs here")
     return str(fn(home, str(job_id or ""), bool(on)))

@@ -103,8 +103,7 @@ def here_refusal(m: EntryManifest, connection: str, compute: str = "local",
         if not why:
             return ""
         reasons.append(why)
-    return f"{m.name} runs on {' or '.join(h.manifest.name for h in found)}: " \
-        + "; ".join(reasons)
+    return _runs_on(m, found, reasons)
 
 
 def _support():
@@ -125,8 +124,32 @@ def _joined(m: EntryManifest, connection: str, compute: str, base: Path | None, 
         if not got:
             return ""
         reasons.append(got)
-    return f"{m.name} runs on {' or '.join(h.manifest.name for h in found)}: " \
-        + "; ".join(reasons)
+    return _runs_on(m, found, reasons)
+
+
+# Returns: "<pack> runs on <host> or <host>: <reason>; <reason>", its English keeping its saying
+#   (harness.runtime.language.kept), each host's reason a part of it (said in the person's
+#   language too when kept with its saying).
+def _runs_on(m: EntryManifest, found, reasons) -> str:
+    from harness.runtime.language import kept
+    from harness.ui.words import saying
+
+    # (Two or three, the most a pack has, are one saying each: a saying is said at most five
+    # parts deep, and a host's reason may have parts of its own.)
+    names = [h.manifest.name for h in found]
+    if len(names) == 2:
+        hosts_said = saying("{a} or {b}", a=names[0], b=names[1])
+    elif len(names) == 3:
+        hosts_said = saying("{a} or {b} or {c}", a=names[0], b=names[1], c=names[2])
+    else:
+        hosts_said = " or ".join(names)
+    if len(reasons) == 3:
+        why = saying("{a}; {b}; {c}", a=reasons[0], b=reasons[1], c=reasons[2])
+    else:
+        why = reasons[0] if reasons else ""
+        for r in reasons[1:]:
+            why = saying("{a}; {b}", a=why, b=r)
+    return kept(saying("{name} runs on {hosts}: {why}", name=m.name, hosts=hosts_said, why=why))
 
 
 # Returns: The host that runs ``pack`` on ``connection`` with ``model`` ("route/model") on

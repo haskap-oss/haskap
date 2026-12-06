@@ -64,6 +64,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from harness.runtime import language
 from harness.ui.words import N_, known_saying, saying, saying_text, tr
 
 # How long after a clip's own length a member still counts as speaking when the page did not
@@ -1061,7 +1062,9 @@ class Call:
         if src in self.speakers:
             return self.speakers[src]
         source = speech.SOURCES.get(src)
-        why = tr("it is not available here") if source is None else source.refusal()
+        # (A source's refusal may be kept with its saying: said here in the person's language.)
+        why = (tr("it is not available here") if source is None
+               else language.shown(source.refusal()))
         if not why:
             try:
                 self.speakers[src] = source.open()

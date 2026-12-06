@@ -253,7 +253,7 @@ def _status(r, hosting: str = "") -> dict:
     if st.get("available") and r.switch:
         if hosting:
             return {"usable": False, "kind": "hosting", "words": tr("can’t run Haskap here"),
-                    "reason": hosting, "reset_at": None}
+                    "reason": _language().shown(hosting), "reset_at": None}
         return {"usable": True, "kind": "", "words": "", "reason": "", "reset_at": None}
     state = r.state if r.switch else "not_permitted"
     reset = (r.limit or {}).get("reset_at") if state == "limited" else None
@@ -381,8 +381,10 @@ def _section(w: dict, rts, *, cached: bool, refresh: bool, profile: str = PROFIL
             name = name.removesuffix(tail)
         if not name or name == row.get("id") or "/" in name:
             name = pretty(str(row.get("id") or row["model"]))
+        # (A reason kept English with its saying is shown in the person's language.)
         rows.append({**row, "name": name, "route": rid, "maker": maker(rid, row),
-                     "available": a["available"], "reason": a["reason"], "kind": a["kind"],
+                     "available": a["available"], "reason": _language().shown(a["reason"]),
+                     "kind": a["kind"],
                      "tag": "" if a["available"] else _tag(a["kind"])})
     p = plan_names.plan(rid)
     out = {"route": rid, "kind": w["kind"], "name": p["name"], "short": p["short"],
@@ -508,7 +510,8 @@ def _fallback(rts, current: dict, cid: str) -> str:
                 providers.split(str(current.get("model") or ""))[1]) != (
                     st["route"], providers.split(str(st["model"] or ""))[1]):
         return ""
-    return st["fallback_note"]
+    # (Kept English with its saying: shown in the person's language.)
+    return _language().shown(st["fallback_note"])
 
 
 # Returns: (status, POST /api/composer/model's answer).
@@ -532,7 +535,8 @@ def choose(body: dict) -> tuple[int, dict]:
     a = availability.of({"route": rid, "model": model}, ap.BY_ID[PROFILE].needs,
                         profile=PROFILE, rts=rts)
     if not a["available"]:
-        return 400, {"error": a["reason"] or tr("Haskap cannot use this model now.")}
+        return 400, {"error": _language().shown(a["reason"])
+                     or tr("Haskap cannot use this model now.")}
     cfg = ap.get(PROFILE)
     backups = [b for b in (cfg.backups if cfg else []) if (b["route"], b["model"]) != (rid, model)]
     try:

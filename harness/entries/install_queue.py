@@ -80,7 +80,7 @@ class Installs:
     # Returns: The job of ``entry_id`` as the page shows it, or None: {"entry", "name", "state"
     #   (queued, installing, installed, failed), "phase", "percent" (None when not known),
     #   "error", "error_en", "position" (its place in the queue, 1 next), "size" (sizes.estimate's
-    #   words)}. Its phase and error are in the person's language; error_en is the error's
+    #   words)}. Its phase, error and size are in the person's language; error_en is the error's
     #   English (what a model or another Haskap is told).
     def view(self, entry_id: str) -> dict | None:
         with self.mu:
@@ -90,7 +90,7 @@ class Installs:
             out = {k: j[k] for k in ("entry", "name", "state", "phase", "percent", "error",
                                      "size", "line")}
             out.update(phase=_phase(j["phase"]), error=shown(j["error"]),
-                       error_en=str(j["error"] or ""))
+                       error_en=str(j["error"] or ""), size=shown(j["size"]))
             waiting = [i for i in self.order if self.jobs[i]["state"] == QUEUED]
             out["position"] = waiting.index(entry_id) + 1 if entry_id in waiting else 0
             return out

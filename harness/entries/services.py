@@ -33,6 +33,7 @@ import threading
 import time
 from pathlib import Path
 
+from harness.entries.refusals import EntryRefused
 from harness.ui.words import saying, saying_text, tr
 
 NAME = "entry-services.json"
@@ -94,15 +95,15 @@ def save_choice(entry_id: str, point: str, *, on=None, max_usd=None) -> dict:
     from harness.runtime import private_json
 
     if on is not None and not isinstance(on, bool):
-        raise ValueError("say whether it is on or off")
+        raise EntryRefused("say whether it is on or off")
     if max_usd is not None:
         try:
             max_usd = float(max_usd)
         except (TypeError, ValueError):
-            raise ValueError("give the spending limit as a number of US dollars") from None
+            raise EntryRefused("give the spending limit as a number of US dollars") from None
         if not 0 < max_usd <= MAX_USD:
-            raise ValueError(f"the spending limit must be more than $0 and at most "
-                             f"${MAX_USD:.0f}")
+            raise EntryRefused("the spending limit must be more than $0 and at most ${most}",
+                               most=f"{MAX_USD:.0f}")
     with private_json.locked(LOCK):
         doc = _settings_doc()
         services = doc.get("services") if isinstance(doc.get("services"), dict) else {}
@@ -212,7 +213,7 @@ def _platform(name: str) -> str:
     # Its account's name without what it is ("Telegram bot", "Slack app", "SMS (Twilio)"),
     # whole otherwise ("Google Chat", "Microsoft Teams", "WhatsApp Business").
     short = re.sub(r"\s*\([^)]*\)", "", name).strip()
-    return re.sub(r"\s+(bot|app|account)$", "", short, flags=re.I).strip() or name
+    return re.sub(r"\s+(bot|app|account)$", "", short, flags=re.IGNORECASE).strip() or name
 
 
 # Returns: ``items`` listed with ``last``, or, past four, the first three and how many more

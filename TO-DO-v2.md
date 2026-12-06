@@ -1009,3 +1009,30 @@ Everything else:
       teammates' messages translated for each reader.
 - [ ] **Tests** (M): about 1,380 assertions check exact English text, and about 102 Playwright
       text selectors; test against message codes or the English catalogue.
+
+Can't be done on this PC (each needs a machine, an account or a person):
+
+- [ ] **A native speaker's read of each language** (M): the eight languages' catalogues (the
+      page's `harness/ui/words/<code>.json`, the server's `server/<code>.json`, the catalog's
+      `catalog/<code>.json`, the desktop app's `desktop/electron/words/<code>.json`) and the
+      voice call's yes/no and command word lists (`voice/call_actions.py`) are Claude's
+      translations, each checked once by an editor pass. Needs: a native speaker of each
+      language, German and Korean first (their call voices are new).
+- [ ] **Crew messages translated by a real model** (S): `harness/crews/translate.py` is tested
+      with a stand-in session only. Needs: a crew on two Haskaps set to different languages, a
+      connected plan or key on the reader's side, and a look at real translations (code kept,
+      "Show original", a burst as one request, the spending limit).
+- [ ] **German and Korean call voices on a Mac and on Linux ARM** (S): Supertonic 3 is installed
+      and heard only on Linux x86-64; the same pinned engine and archive should run on
+      darwin-arm64/x86_64 and linux-aarch64. Needs: those machines, accepting the licence in
+      Settings and listening to Greta and Soyeon there.
+- [ ] **The translated desktop app, launched** (S): its menus, tray, dialogs, startup and removal
+      pages are tested with stand-ins (`desktop/electron/test/words.test.cjs`); this checkout has
+      no Electron binary. Needs: a built .deb (the owner's go-ahead) or the Mac app, started with
+      the system in German or Japanese, then the language switched in Settings.
+- [ ] **The Windows installer in Hindi** (S): electron-builder's NSIS installer has no Hindi;
+      the other seven languages come with it. Needs: a Hindi NSIS language file of our own, and
+      a Windows machine to see it (native Windows is experimental).
+- [ ] **A crew across two languages, live** (S): with **Two computers on different networks**
+      above, two people each in their own language: the crew's lines, refusals and step reasons
+      in each one's language on each side.

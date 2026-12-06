@@ -9,6 +9,9 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
+from harness.runtime.language import kept
+from harness.ui.words import N_, known_saying, saying
+
 # What a capability needs on a host, as programs on its PATH.
 CAPABILITIES = {
     "bubblewrap": ["bwrap"],
@@ -26,23 +29,23 @@ CAPABILITIES = {
     "diagrams": [],       # here: Haskap's offline Graphviz and Mermaid tools
 }
 SETUP = {
-    "bubblewrap": "Install bubblewrap (Ubuntu: sudo apt install bubblewrap).",
-    "git": "Install git (Ubuntu: sudo apt install git).",
-    "python3": "Install Python 3.12 or later.",
-    "chrome": "Install Google Chrome (google.com/chrome) on this host; Chromium does not do.",
-    "playwright": "In the Haskap checkout: ./setup.sh (Playwright is one of Haskap's "
-                  "Python packages; it uses the installed Chrome and downloads no browser).",
-    "docker": "Install Docker Engine and add your user to the docker group.",
-    "node": "In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, "
-            "checked against the sha256 in config/toolchains.yaml).",
-    "cad": "The CAD tools are missing from this installation: in the Haskap checkout, run "
-           "./setup.sh to repair it.",
-    "documents": "The document readers are missing from this installation: in the Haskap "
-                 "checkout, run ./setup.sh to repair it.",
-    "tectonic": "The offline TeX engine or templates are missing: in the Haskap checkout, run "
-                "./setup.sh install writing to repair them.",
-    "diagrams": "The offline diagram tools are missing: in the Haskap checkout, run "
-                "./setup.sh install writing to repair them.",
+    "bubblewrap": N_("Install bubblewrap (Ubuntu: sudo apt install bubblewrap)."),
+    "git": N_("Install git (Ubuntu: sudo apt install git)."),
+    "python3": N_("Install Python 3.12 or later."),
+    "chrome": N_("Install Google Chrome (google.com/chrome) on this host; Chromium does not do."),
+    "playwright": N_("In the Haskap checkout: ./setup.sh (Playwright is one of Haskap's "
+                     "Python packages; it uses the installed Chrome and downloads no browser)."),
+    "docker": N_("Install Docker Engine and add your user to the docker group."),
+    "node": N_("In the Haskap checkout: ./setup.sh install node (Node from nodejs.org, "
+               "checked against the sha256 in config/toolchains.yaml)."),
+    "cad": N_("The CAD tools are missing from this installation: in the Haskap checkout, run "
+              "./setup.sh to repair it."),
+    "documents": N_("The document readers are missing from this installation: in the Haskap "
+                    "checkout, run ./setup.sh to repair it."),
+    "tectonic": N_("The offline TeX engine or templates are missing: in the Haskap checkout, run "
+                   "./setup.sh install writing to repair them."),
+    "diagrams": N_("The offline diagram tools are missing: in the Haskap checkout, run "
+                   "./setup.sh install writing to repair them."),
 }
 
 
@@ -105,13 +108,14 @@ def local_capabilities() -> set[str]:
     return caps
 
 
-# Returns SETUP's hint for capability m ("" when none). Behind a desktop app
+# Returns SETUP's hint for capability m ("" when none): its English, keeping its saying
+# (language.kept) for the Machines page, which says it in the person's language. Behind a desktop app
 # (harness.desktop_host), whose user has no checkout or apt to run, a hint that names
 # ./setup.sh or sudo apt says which app menu action installs m instead.
 def setup_hint(m: str) -> str:
     from harness import desktop_host
 
-    text = SETUP.get(m, "")
+    text = kept(known_saying(SETUP[m])) if m in SETUP else ""
     if desktop_host.kind() is None or not desktop_host.names_command(text):
         return text
     if desktop_host.kind() == desktop_host.NATIVE_MACOS:
@@ -120,12 +124,13 @@ def setup_hint(m: str) -> str:
         from harness.runtime import app_install
 
         if m == "git":
-            return ("git is missing from this Mac: install Apple's command-line tools by "
-                    "running xcode-select --install in Terminal (it needs no administrator "
-                    "password), then check again.")
+            return kept(saying("git is missing from this Mac: install Apple's command-line tools "
+                               "by running xcode-select --install in Terminal (it needs no "
+                               "administrator password), then check again."))
         if m not in app_install.APP_COMPONENTS:
-            return f"{m} is missing from this Mac, and the Mac app cannot install it yet."
-    return desktop_host.say(text, "install", f"{m} is missing from the backend")
+            return kept(saying("{m} is missing from this Mac, and the Mac app cannot install it "
+                               "yet.", m=m))
+    return desktop_host.say(text, "install", kept(saying("{m} is missing from the backend", m=m)))
 
 
 # Returns: This PC's capabilities for the Machines page: the ones it has, which of ``needs`` it

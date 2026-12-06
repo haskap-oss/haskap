@@ -103,7 +103,8 @@ def needed(folder: Path | None, entry_id: str, texts: list[str]) -> list[dict]:
         ids = list(getattr(m, "accounts", ()) or ())
         said = (words + "\n" + "\n".join(refused)).lower()
         for row in accounts.status(ids) if ids else []:
+            # (Matched by its English name, then shown in the person's language.)
             if not row["connected"] and (row["name"].lower() in said or
                                          f"{row['id']} account" in said):
-                out.append({"kind": "account", "account": row})
+                out.append({"kind": "account", "account": accounts.shown([row])[0]})
     return out

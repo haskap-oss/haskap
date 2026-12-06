@@ -14,13 +14,18 @@ from datetime import datetime
 from pathlib import Path
 
 from harness.providers.quota import QuotaError
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 ENDPOINTS = (("account.getQuota and account.getCurrentAuth on Haskap's own GitHub Copilot CLI "
               "(its SDK server, `copilot --headless --stdio`); the CLI asks GitHub for the "
               "signed-in account"),)
+# (Its text kept as its English with its saying, language.kept: the card says it in the
+# person's language, quota.page_view.)
 LIMITATION = {
-    "text": ("GitHub reports Copilot's usage for the whole account: your other Copilot apps (an "
-             "editor, github.com) use the same premium requests or AI credits."),
+    "text": kept(saying("GitHub reports Copilot's usage for the whole account: your other "
+                        "Copilot apps (an editor, github.com) use the same premium requests or "
+                        "AI credits.")),
     "url": "https://github.com/settings/billing",
 }
 # A reading of the account this recent is not read again.
@@ -50,16 +55,17 @@ def read(*, cwd: Path | None = None, timeout: float = 45.0) -> dict:
     from harness.subscription import copilot_cli, copilot_signin
 
     if copilot_signin.account() is None:
-        raise QuotaError("no_reading", "Sign in to GitHub Copilot first.")
+        raise QuotaError("no_reading", saying("Sign in to GitHub Copilot first."))
     try:
         # (A reading the sign-in or a refresh made in the last half minute is used as it is.)
         if time.time() - float((copilot_signin.account() or {}).get("read_at") or 0) > FRESH_S:
             copilot_signin.refresh()
     except (copilot_cli.Unavailable, copilot_cli.RpcError) as exc:
-        raise QuotaError("failed", f"The GitHub Copilot CLI could not be read: {str(exc)[:200]}") from None
+        raise QuotaError("failed", saying("The GitHub Copilot CLI could not be read: {error}",
+                                          error=str(exc)[:200])) from None
     rec = copilot_signin.account() or {}
     if rec.get("state") == "expired":
-        raise QuotaError("expired", "The GitHub Copilot sign-in has ended; sign in again.")
+        raise QuotaError("expired", saying("The GitHub Copilot sign-in has ended; sign in again."))
     credits = rec.get("billing") == "ai_credits"
     windows, balances, settings, notes = [], [], [], []
     for qid, q in sorted((rec.get("quota") or {}).items()):

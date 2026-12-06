@@ -29,6 +29,7 @@ from harness import desktop_host
 from harness.access import config, mail_presets, owner, passwords
 from harness.access import setup as access_setup
 from harness.access.login import LoginError
+from harness.runtime.language import shown
 from harness.ui.words import tr
 
 SETUP_HEADER = "X-Haskap-Setup"
@@ -73,7 +74,7 @@ def _desktop_refused(reason: str) -> str | None:
 # Returns the 403 answer for reason (a REFUSED key; any other key reads as setup_closed).
 def refused(reason: str = "setup_closed") -> tuple[int, dict]:
     reason_key = reason if reason in REFUSED else "setup_closed"
-    text = _desktop_refused(reason_key) or _refused_text(reason_key)
+    text = shown(_desktop_refused(reason_key)) or _refused_text(reason_key)
     return 403, {"error": text, "reason": reason}
 
 
@@ -192,9 +193,9 @@ def submit(mode: str, token: str, body: dict, *, client: str, origin: str) -> tu
         if current is None:
             # The recovery link was checked while an owner existed; the
             # owner record is gone now, so there is nothing to recover.
-            return 409, {"error": desktop_host.say(tr("There is no owner to recover: run "
-                                                      "./setup.sh to set Haskap up."), "link",
-                                                   tr("There is no owner to recover")),
+            return 409, {"error": shown(desktop_host.say(
+                             tr("There is no owner to recover: run ./setup.sh to set Haskap "
+                                "up."), "link", tr("There is no owner to recover"))),
                          "reason": "mode"}
         email = current.email
         new_email = config.normalise_email(str(body.get("new_email") or ""))

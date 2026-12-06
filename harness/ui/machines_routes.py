@@ -30,12 +30,19 @@ def answer(state, needs: list[str] = ()) -> dict:
     from harness import catalog as cat_mod
     from harness.compute import resources, settings
     from harness.machines import capabilities, join, registry
+    from harness.runtime.language import shown
+    from harness.ui.words import tr_known
 
     here = join.this_pc()
     here.update(capabilities.here(list(needs)))
     here.update(_this_pc_more())
-    machines = [resources.machine_resource(m, limits=settings.defaults())
-                for m in registry.load()]
+    # (Its words in the person's language: each kept with its saying, harness.runtime.language.)
+    here["detail"] = shown(here.get("detail"))
+    here["setup"] = {k: shown(v) for k, v in (here.get("setup") or {}).items()}
+    if here.get("label") == "This PC":
+        here["label"] = tr_known("This PC")
+    machines = [{**resources.machine_resource(m, limits=settings.defaults()),
+                 "detail": registry.detail_shown(m)} for m in registry.load()]
     uses: dict[str, list[str]] = {}
     try:
         for p in cat_mod.catalog().profiles.values():
@@ -82,11 +89,13 @@ def _this_pc_more() -> dict:
 
 
 # Applies ``action`` with ``body`` to machine ``mid`` ("" for adding one).
-# Returns: {"ok": True, ...} or {"ok": False, "error"} in plain words.
+# Returns: {"ok": True, ...} or {"ok": False, "error"} in plain words, in the person's language
+#   (a MachineError keeps its saying: said_error_text).
 def action(state, mid: str, act: str, body: dict) -> dict:
     from harness.compute import settings
     from harness.machines import join, registry
-    from harness.ui.words import tr
+    from harness.runtime.language import shown
+    from harness.ui.words import said_error_text, tr
 
     try:
         if mid == LINUX_VM:
@@ -138,9 +147,9 @@ def action(state, mid: str, act: str, body: dict) -> dict:
             # The machine's removal and every write it makes are harness.machines.join's.
             from harness.machines.join import remove as remove_machine
 
-            return {"ok": True, "said": remove_machine(mid)}
+            return {"ok": True, "said": shown(remove_machine(mid))}
     except (MachineError, ValueError, TypeError, OSError) as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": said_error_text(exc)}
     return {"ok": False, "error": tr("Choose add, check or remove.")}
 
 
@@ -149,6 +158,7 @@ def action(state, mid: str, act: str, body: dict) -> dict:
 # Mac's limits; applied the next time it starts), "stop" and "remove".
 def _linux_vm(act: str, body: dict) -> dict:
     from harness.machines import local_vm
+    from harness.runtime.language import shown
     from harness.ui.words import tr
 
     if sys.platform != "darwin":
@@ -156,7 +166,8 @@ def _linux_vm(act: str, body: dict) -> dict:
     if act == "set-up":
         why = local_vm.unavailable()
         if why:
-            return {"ok": False, "error": tr("The Linux VM cannot be set up: {why}.", why=why)}
+            return {"ok": False, "error": tr("The Linux VM cannot be set up: {why}.",
+                                             why=shown(why))}
         if body.get("confirm") is not True:
             return {"ok": False, "error": tr("Setting up the Linux VM downloads Debian and "
                                              "Haskap's Linux tools; confirm it first.")}
@@ -179,6 +190,7 @@ def _linux_vm(act: str, body: dict) -> dict:
 # harness.machines.kvm_vm.
 def _pc_vm(act: str, body: dict) -> dict:
     from harness.machines import kvm_vm
+    from harness.runtime.language import shown
     from harness.ui.words import tr
 
     if not sys.platform.startswith("linux"):
@@ -187,7 +199,7 @@ def _pc_vm(act: str, body: dict) -> dict:
         why = kvm_vm.unavailable()
         if why:
             return {"ok": False,
-                    "error": tr("This PC's Linux VM cannot be set up: {why}.", why=why)}
+                    "error": tr("This PC's Linux VM cannot be set up: {why}.", why=shown(why))}
         if body.get("confirm") is not True:
             return {"ok": False, "error": tr("Setting up this PC's Linux VM downloads Debian; "
                                              "confirm it first.")}
@@ -210,8 +222,9 @@ def _port(body: dict) -> int:
 
 
 # Returns: A machine as the page shows it (no secret is ever in a record; this keeps the page to
-#   what it draws).
+#   what it draws), its line in the person's language (registry.detail_shown).
 def _public(m: dict) -> dict:
     from harness.compute import resources
+    from harness.machines import registry
 
-    return resources.machine_resource(m)
+    return {**resources.machine_resource(m), "detail": registry.detail_shown(m)}

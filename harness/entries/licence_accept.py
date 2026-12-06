@@ -22,11 +22,13 @@ import os
 from pathlib import Path
 
 from harness import paths
+from harness.ui.words import Said
 
 FOLDER = "entry-licences"
 
 
-class NotAccepted(ValueError):
+# (Kept as its saying: str() its English, the Setup page shows it in the person's language.)
+class NotAccepted(Said, ValueError):
     pass
 
 
@@ -54,7 +56,7 @@ def text(entry) -> str:
     entry = holder(entry)
     acc = entry.manifest.install.accept
     if acc is None or entry.source_dir is None:
-        raise NotAccepted(f"{entry.manifest.name} has no licence to accept")
+        raise NotAccepted("{name} has no licence to accept", name=entry.manifest.name)
     f = Path(entry.source_dir) / acc.file
     from harness.entries import upstream
 
@@ -64,15 +66,17 @@ def text(entry) -> str:
         try:
             upstream.restore_from(Path(entry.source_dir))
         except Exception as exc:
-            raise NotAccepted(f"{entry.manifest.name}'s licence text could not be fetched "
-                              f"({str(exc)[:200]}); open its Setup again to try again") from exc
+            raise NotAccepted("{name}'s licence text could not be fetched ({error}); open its "
+                              "Setup again to try again", name=entry.manifest.name,
+                              error=str(exc)[:200]) from exc
     try:
         data = f.read_bytes()
     except OSError as exc:
-        raise NotAccepted(f"{entry.manifest.name}'s licence text is not here yet ({exc}); "
-                          "its pinned source is fetched first") from exc
+        raise NotAccepted("{name}'s licence text is not here yet ({error}); its pinned source "
+                          "is fetched first", name=entry.manifest.name, error=str(exc)) from exc
     if hashlib.sha256(data).hexdigest() != acc.sha256:
-        raise NotAccepted(f"{entry.manifest.name}'s licence text is not the pinned text")
+        raise NotAccepted("{name}'s licence text is not the pinned text",
+                          name=entry.manifest.name)
     return data.decode("utf-8")
 
 
@@ -103,10 +107,12 @@ def require(entry) -> None:
         return
     acc = holder(entry).manifest.install.accept
     again = record(entry) is not None
-    raise NotAccepted(
-        f"{entry.manifest.name} is installed only once you accept {acc.title}"
-        + (" again: it changed since you accepted it" if again else "")
-        + ". Read it and accept it in its Setup, in the Catalog.")
+    if again:
+        raise NotAccepted("{name} is installed only once you accept {title} again: it changed "
+                          "since you accepted it. Read it and accept it in its Setup, in the "
+                          "Catalog.", name=entry.manifest.name, title=acc.title)
+    raise NotAccepted("{name} is installed only once you accept {title}. Read it and accept it "
+                      "in its Setup, in the Catalog.", name=entry.manifest.name, title=acc.title)
 
 
 # Returns: What the entry's Setup shows of its licence, or None when it has none to accept:
@@ -140,7 +146,7 @@ def accept(entry, sha256: str, who: str = "") -> dict:
     entry = holder(entry)
     acc = entry.manifest.install.accept
     if acc is None:
-        raise NotAccepted(f"{entry.manifest.name} has no licence to accept")
+        raise NotAccepted("{name} has no licence to accept", name=entry.manifest.name)
     text(entry)
     if sha256 != acc.sha256:
         raise NotAccepted("That is not the licence text pinned now: reopen its Setup and read "

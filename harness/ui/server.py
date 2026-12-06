@@ -70,7 +70,7 @@ from harness.record import events
 from harness.record.jsonl import read_text_safely
 from harness.runtime import child_reaper, language
 from harness.runtime.run_env import subprocess_env
-from harness.ui.words import tr, tr_n
+from harness.ui.words import said_error_text, tr, tr_n
 
 # The connections whose web search Check again is in progress (one at a time
 # per connection: ``UIState.search_check_again``).
@@ -1891,7 +1891,8 @@ class UIState:
                # Every model of the chain must see images (the planner is shown attached
                # pictures itself): a chain with none says so, not each model's reason.
                else spec_mod.NO_VISION if not any(spec_mod.sees_images(c) for c in chain)
-               else tr("Haskap cannot run now: {reason}", reason=chain[0]['reason']))
+               else tr("Haskap cannot run now: {reason}",
+                       reason=language.shown(chain[0]['reason'])))
         return {"configured": cfg is not None, "profile": "spec", "anchor": "#agent-profiles",
                 "chain": chain, "selected": selected,
                 "status": {k: v for k, v in status.items() if k != "entries"},
@@ -2347,9 +2348,10 @@ class UIState:
             else:
                 quota.set_tier(pid, str(body.get("tier") or ""), cwd=Path.cwd())
         except quota.QuotaError as exc:
-            error = str(exc)
-        out = {"ok": not error, "quota": quota.view(pid, cwd=Path.cwd()) if pid in quota.ROUTES
-               else None, "route": self.route_view(pid)}
+            # (Kept as its saying: in the person's language.)
+            error = said_error_text(exc)
+        out = {"ok": not error, "quota": quota.page_view(quota.view(pid, cwd=Path.cwd()))
+               if pid in quota.ROUTES else None, "route": self.route_view(pid)}
         if dedup is not None:
             out["deduplicated"] = dedup
         if error:
@@ -2407,7 +2409,8 @@ class UIState:
                 try:
                     quota.refresh("kimi-code", cwd=Path.cwd())
                 except quota.QuotaError as exc:
-                    raise ku.UsageError(exc.code, str(exc)) from None
+                    # (Kept as its saying: the page's words in the person's language.)
+                    raise ku.UsageError(exc.code, said_error_text(exc)) from None
         except ku.UsageError as exc:
             error = str(exc)
         from harness.providers import connections
@@ -2431,7 +2434,8 @@ class UIState:
             # Sign-in is Claude Code's own, in a terminal on the execution
             # computer (docs/models/providers-policy.md#claude-sign-in-relayed-through-haskaps-page):
             # the page shows the command.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+            out.update(relay=False, relay_reason=language.shown(why),
+                       terminal=claude_signin.terminal_command(),
                        terminal_where=claude_signin.terminal_where())
         return out
 
@@ -2468,6 +2472,10 @@ class UIState:
             return {"ok": False, "error": str(exc), "signin": self.claude_signin_view()}
         if action in ("signin/code", "signin/status") and not out.get("error"):
             self.fill_profile_defaults()
+        # (Words kept English with their saying, a restriction's reason, in the person's
+        # language.)
+        out = {k: language.shown(v) if k in ("error", "message") and v else v
+               for k, v in out.items()}
         return {"ok": not out.get("error"), **out, "signin": self.claude_signin_view()}
 
     # Returns the Claude sign-in in progress, polled by the page.
@@ -2717,7 +2725,11 @@ class UIState:
             chain = [x for x in [sv.get("primary"), *(sv.get("backups") or [])] if x]
             v["context_management"] = context_strategy.profile_view(v["id"], chain, ctx)
         from harness.catalog import agent_settings
+        from harness.providers import availability
 
+        # (Each agent's status and its entries' reasons, kept English with their sayings
+        # (availability.agent_status), in the person's language: availability.page_form.)
+        views = availability.page_form(views)
         return {"profiles": views, "groups": groups, "connections": connections.connections(rts),
                 "setting_choices": agent_settings.declarations(),
                 # Every chain's positions: a primary and up to five backups.
@@ -2746,7 +2758,10 @@ class UIState:
             agent_profiles.save(profile_id, body["primary"], backups)
         except agent_profiles.SelectionRefused as exc:
             return 422, {"ok": False, "error": str(exc), "problems": exc.problems}
-        return 200, {"ok": True, "profile": agent_profiles.view(profile_id)}
+        from harness.providers import availability
+
+        return 200, {"ok": True,
+                     "profile": availability.page_form(agent_profiles.view(profile_id))}
 
     # ---- Default setup (harness.runtime.profile_defaults) -----------------
     #
@@ -3179,6 +3194,20 @@ _EDIT_REFUSALS = {
                      "cannot change."),
                     "Start a new conversation, or use Request changes on the run."),
 }
+
+
+# Returns: planner_options' answer as the page shows it: its connections' and its agent
+#   status's reasons and notes kept with their sayings (harness.providers.availability
+#   .agent_status) in the person's language (availability.page_form); the primary's note
+#   without a closing full stop, which the page adds.
+def _planner_page_form(opts: dict) -> dict:
+    from harness.providers import availability
+
+    out = availability.page_form(opts)
+    status = out.get("status")
+    if isinstance(status, dict) and status.get("primary_note"):
+        status["primary_note"] = str(status["primary_note"]).rstrip(".。")
+    return out
 
 
 # Returns why the path guard refused a read, in a few words.
@@ -4234,6 +4263,7 @@ class Handler(BaseHTTPRequestHandler):
             opts = self.state.planner_options()
             if isinstance(opts, dict):
                 opts = {**opts, "catalog": plan_runs.catalog_connection(opts.get("selected"))}
+                opts = _planner_page_form(opts)
             return self._json(200, opts)
 
         if path == "/api/library":

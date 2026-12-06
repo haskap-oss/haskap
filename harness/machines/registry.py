@@ -34,6 +34,7 @@ import uuid
 from pathlib import Path
 
 from harness.machines import incus
+from harness.ui.words import Said
 
 LOCAL_ID = "this-pc"
 # How long a join code may wait for its machine.
@@ -44,8 +45,36 @@ _IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 _USER = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
 
 
-class MachineError(ValueError):
-    pass
+# A machine's refusal, kept as its saying (harness.ui.words.Said): str() its English (what a log,
+#   a model or code reads), said_error_text(exc) the person's language (the Machines page). A
+#   text or value kept with its saying (a SaidStr: language.kept) is said in that language too.
+class MachineError(Said, ValueError):
+    def __init__(self, text="", /, **values):
+        super().__init__(_said(text), **{k: _said(v) for k, v in values.items()})
+
+
+# Returns: v's saying when it keeps one (a SaidStr), else v as it is.
+def _said(v):
+    say = getattr(v, "say", None)
+    return say if isinstance(say, dict) else v
+
+
+# Returns: A machine record's line (its "detail") with its saying: {"detail": its English,
+#   "detail_say": the saying of text kept with one (language.kept), else None}; the Machines
+#   page shows it in the person's language (detail_shown).
+def detail(text) -> dict:
+    say = getattr(text, "say", None)
+    return {"detail": str(text or ""), "detail_say": say if isinstance(say, dict) else None}
+
+
+# Returns: Record ``m``'s line as the person reads it: its saying in their language when it
+#   keeps one (detail), else its English as it is.
+def detail_shown(m) -> str:
+    from harness.ui.words import saying_text
+
+    say = (m or {}).get("detail_say")
+    return (saying_text(say) or str(m.get("detail") or "")) if isinstance(say, dict) \
+        else str((m or {}).get("detail") or "")
 
 
 # Returns: The registry's path.
@@ -100,7 +129,7 @@ def get(key: str) -> dict:
             return m
     named = [m for m in ms if str(m.get("label", "")).casefold() == str(key).casefold()]
     if len(named) != 1:
-        raise MachineError(f"no machine named {key!r}")
+        raise MachineError("no machine named {key}", key=repr(key))
     return named[0]
 
 
@@ -172,7 +201,7 @@ def update(mid: str, change) -> dict:
             if m.get("id") == mid:
                 change(m)
                 return dict(m)
-    raise MachineError(f"no machine named {mid!r}")
+    raise MachineError("no machine named {key}", key=repr(mid))
 
 
 # Removes machine ``mid`` from the registry.
@@ -182,7 +211,7 @@ def remove(mid: str) -> dict:
         for i, m in enumerate(data["machines"]):
             if m.get("id") == mid:
                 return data["machines"].pop(i)
-    raise MachineError(f"no machine named {mid!r}")
+    raise MachineError("no machine named {key}", key=repr(mid))
 
 
 # ---------------------------------------------------------------- one-time join codes

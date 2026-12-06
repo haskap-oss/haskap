@@ -35,7 +35,9 @@ from pathlib import Path
 
 from harness import providers
 from harness.paths import codex_home, is_loopback, local_only
+from harness.runtime.language import kept
 from harness.subscription import classify, codex_runtime, openai_signin, store
+from harness.ui.words import saying
 
 # The plan path's provider for Kimi Code on Kimi sign-in: the pinned Kimi
 # Code CLI in ACP mode (harness.subscription.kimi_runtime).
@@ -86,10 +88,14 @@ def _plan_places() -> int:
 
 # A plan session that could not open or take a turn, carrying its ``Failure``.
 class PlanSessionError(RuntimeError):
-    # Keeps the failure; the message is its detail or label.
+    # Keeps the failure; the message is its detail or label. A detail kept with its saying
+    # (language.kept: a refusal of ``_route_refusal``'s) keeps it as ``say``, so the page
+    # says it in the person's language (harness.ui.words.said_error_text).
     def __init__(self, failure: classify.Failure):
         super().__init__(failure.detail or failure.label)
         self.failure = failure
+        if isinstance(getattr(failure.detail, "say", None), dict):
+            self.say = failure.detail.say
 
 
 # One role's session with a plan runtime, in this process. Holds the runtime
@@ -1509,7 +1515,9 @@ def _key_fingerprints(via: str) -> dict[str, str]:
 
 # Why a subscription connection cannot run a session now (a ``route_policy``
 # restriction on its runtime way in, its runtime not installed, or its sign-in or key
-# record), or "".
+# record), or "". Kept as its English with its saying (language.kept): the run, its chain
+# (``chain.with_refusals`` reads its words) and the logs read the English; the page says it
+# in the person's language (language.shown).
 def _route_refusal(route: str) -> str:
     from harness.providers import route_policy
 
@@ -1519,13 +1527,13 @@ def _route_refusal(route: str) -> str:
         from harness.subscription import native_codex
 
         if native_codex.enabled():
-            return "" if native_codex.installed() is not None else (
-                f"the verified native Codex {native_codex.VERSION} runtime is not installed "
-                "on this Mac")
+            return "" if native_codex.installed() is not None else kept(saying(
+                "the verified native Codex {version} runtime is not installed on this Mac",
+                version=native_codex.VERSION))
         from harness.runtime import toolchains
 
-        return "" if toolchains.codex() is not None else (
-            "the Codex runtime is not installed on the execution computer")
+        return "" if toolchains.codex() is not None else kept(saying(
+            "the Codex runtime is not installed on the execution computer"))
     if route == "claude-code":
         from harness.subscription import claude_signin
 

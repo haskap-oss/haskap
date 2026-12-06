@@ -150,9 +150,9 @@ def input_name(point, kind: str, wanted: str = "") -> str:
     raise ValueError(f"{point.id} takes no folder of {artifacts.words(kind) if kind else 'files'}")
 
 
-def _refused(detail: str, cause: str) -> dict:
+def _refused(detail: str, cause: str, say: dict | None = None) -> dict:
     return {"status": "failed", "detail": detail, "outputs": [], "problems": [],
-            "blocker": cause}
+            "blocker": cause, **({"detail_say": say} if say else {})}
 
 
 # Runs ``entry_point`` of ``entry`` in ``workspace`` for a run: its outputs, scratch and
@@ -304,7 +304,8 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
             **({"as_check": True} if as_check else {}),
             steering=mailbox, timeout_s=timeout_s, cap=cap, stops=tuple(stops))
     except entry_run.EntryRefused as exc:
-        return _refused(str(exc), "environment")
+        # Its English for the run's record and models; its saying for the run page.
+        return _refused(str(exc), "environment", exc.say)
     finally:
         if ledger is not None:
             ledger.settle(call_id, cost=0.0, tokens=0, outcome="entry")

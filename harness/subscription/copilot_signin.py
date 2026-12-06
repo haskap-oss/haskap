@@ -31,7 +31,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from harness.paths import copilot_home
+from harness.runtime.language import kept
 from harness.subscription import copilot_cli as cli
+from harness.ui.words import saying
 
 ROUTE = "copilot"
 STATUSES = ("pending", "authenticated", "failed", "expired", "cancelled")
@@ -425,13 +427,16 @@ def disconnect() -> dict:
 
 
 # Returns: Why a run cannot use the Copilot sign-in now (none, ended, or the CLI not runnable
-#   here), or "".
+#   here), or "": kept as its English with its saying (language.kept), which the page says
+#   in the person's language (language.shown).
 def run_refusal() -> str:
     rec = account()
     if rec is None:
-        return "no GitHub account is signed in to GitHub Copilot. Sign in in Settings, Models"
+        return kept(saying("no GitHub account is signed in to GitHub Copilot. Sign in in "
+                           "Settings, Models"))
     if rec.get("state") == "expired":
-        return "the GitHub Copilot sign-in has ended. Sign in again in Settings, Models"
+        return kept(saying("the GitHub Copilot sign-in has ended. Sign in again in Settings, "
+                           "Models"))
     return cli.refusal()
 
 

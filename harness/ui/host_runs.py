@@ -77,6 +77,7 @@ import threading
 import time
 from pathlib import Path
 
+from harness.runtime import language
 from harness.ui.words import said_error_text, saying, saying_text, tr, tr_known, tr_n
 
 # A host run id this page accepts: never a dot first (no "." or ".." folder).
@@ -227,7 +228,8 @@ def connections_for(m) -> list[dict]:
                         "model": model, "connection": conn,
                         "connection_name": tr_known(entries_routes.CONNECTION_WORDS.get(conn,
                                                                                         conn)),
-                        "works": not why, "why": why})
+                        # (The support rules' reason, in the person's language.)
+                        "works": not why, "why": language.shown(why)})
     return out
 
 
@@ -1057,7 +1059,9 @@ def event_words(r: dict, calls_model: bool = True) -> str:
     if ev == "adapter_grant_revoked":
         return grant_words(r)
     if ev == "host_step":
-        detail = str(r.get("detail") or "")[:600]
+        detail = (saying_text(r["detail_say"]) if isinstance(r.get("detail_say"), dict)
+                  else "") or str(r.get("detail") or "")
+        detail = detail[:600]
         if r.get("node_type") == "check":
             if r.get("outcome") == "passed":
                 return tr("Haskap's checks passed: {detail}.", detail=detail) if detail \

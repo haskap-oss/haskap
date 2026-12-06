@@ -42,6 +42,8 @@ from harness.entries import remote
 from harness.machines import registry, setup, tunnel
 from harness.machines.registry import MachineError
 from harness.runtime import no_core
+from harness.runtime.language import kept
+from harness.ui.words import N_, known_saying, saying
 
 KIND = "ssh"
 # The unprivileged user steps run as there (made by prepare_ssh.sh).
@@ -55,10 +57,10 @@ PLAYBOOK = setup.SHARED / "setup_ssh.yml"
 # What `harness machines add` is given for this kind (said in a sudo-password refusal).
 FLAG = " --without-incus"
 # Said wherever a container-style rental comes up.
-RENTALS = ("Container-style GPU rentals (RunPod pods, Vast.ai, Modal and the like) give a Docker "
-           "container, not a machine: no systemd, and usually no user namespaces for bubblewrap, "
-           "so Haskap cannot keep a step in its sandbox there and does not support them. Rent a "
-           "VM or a bare-metal machine instead (Lambda, Hetzner, a cloud's GPU VM).")
+RENTALS = N_("Container-style GPU rentals (RunPod pods, Vast.ai, Modal and the like) give a "
+             "Docker container, not a machine: no systemd, and usually no user namespaces for "
+             "bubblewrap, so Haskap cannot keep a step in its sandbox there and does not support "
+             "them. Rent a VM or a bare-metal machine instead (Lambda, Hetzner, a cloud's GPU VM).")
 
 # The first look, over SSH: whether systemd booted it (its /run/systemd/system, sd_booted's
 # test), the name of PID 1, and what says it is a container (Docker's and Podman's marker
@@ -87,41 +89,58 @@ def read_look(text: str) -> dict:
 
 
 # Returns: Why a machine whose first look is ``look`` is a container Haskap cannot use ("" when
-#   systemd booted it).
+#   systemd booted it): its English, keeping its saying (language.kept) for the page.
 def container_refusal(look: dict) -> str:
     pid1 = look.get("pid1") or ""
     if look.get("systemd") == "yes":
         return ""
-    what = f" (a {look['container']} container)" if look.get("container") else ""
-    return (f"That machine runs no systemd: its first process is {pid1 or 'unknown'}{what}, "
-            "so it is a container, not a machine of its own: neither Incus nor a step's memory "
-            "limit (a systemd scope) can work there. " + RENTALS)
+    if look.get("container"):
+        return kept(saying("That machine runs no systemd: its first process is {pid1} (a {kind} "
+                           "container), so it is a container, not a machine of its own: neither "
+                           "Incus nor a step's memory limit (a systemd scope) can work there. "
+                           "{rentals}", pid1=pid1 or "unknown", kind=look["container"],
+                           rentals=known_saying(RENTALS)))
+    return kept(saying("That machine runs no systemd: its first process is {pid1}, so it is a "
+                       "container, not a machine of its own: neither Incus nor a step's memory "
+                       "limit (a systemd scope) can work there. {rentals}",
+                       pid1=pid1 or "unknown", rentals=known_saying(RENTALS)))
 
 
 # Returns: Why the machine cannot take steps, from its first look ``look`` and remote's probe
-#   ``probe`` ("" when it can), in plain words.
+#   ``probe`` ("" when it can), in plain words: its English, keeping its saying (language.kept).
 def problem(look: dict, probe: dict) -> str:
     why = container_refusal(look)
     if why:
         return why
     if not probe.get("bwrap"):
-        return ("That machine has no bubblewrap (bwrap) for Haskap's user; set it up again.")
+        return kept(saying("That machine has no bubblewrap (bwrap) for Haskap's user; set it up "
+                           "again."))
     if not probe.get("bwrap_works"):
         said = str(probe.get("bwrap_problem") or "").removeprefix(
             "bubblewrap cannot start a sandbox here: ")[:200]
-        return ("Bubblewrap cannot start a sandbox on that machine"
-                + (f" ({said})" if said else "")
-                + ": its kernel or its security settings refuse the user namespaces the sandbox "
-                "needs, as most containers do. Haskap does not run steps outside its sandbox "
-                "and does not change those settings. " + RENTALS)
+        if said:
+            return kept(saying("Bubblewrap cannot start a sandbox on that machine ({said}): its "
+                               "kernel or its security settings refuse the user namespaces the "
+                               "sandbox needs, as most containers do. Haskap does not run steps "
+                               "outside its sandbox and does not change those settings. {rentals}",
+                               said=said, rentals=known_saying(RENTALS)))
+        return kept(saying("Bubblewrap cannot start a sandbox on that machine: its kernel or its "
+                           "security settings refuse the user namespaces the sandbox needs, as "
+                           "most containers do. Haskap does not run steps outside its sandbox and "
+                           "does not change those settings. {rentals}",
+                           rentals=known_saying(RENTALS)))
     if not probe.get("scope"):
-        return ("That machine's systemd user manager cannot hold a step to a memory limit"
-                + (f" ({probe['scope_problem']})" if probe.get("scope_problem") else "")
-                + "; set it up again (it keeps Haskap's user's manager running).")
+        if probe.get("scope_problem"):
+            return kept(saying("That machine's systemd user manager cannot hold a step to a "
+                               "memory limit ({why}); set it up again (it keeps Haskap's user's "
+                               "manager running).", why=str(probe["scope_problem"])))
+        return kept(saying("That machine's systemd user manager cannot hold a step to a memory "
+                           "limit; set it up again (it keeps Haskap's user's manager running)."))
     if not probe.get("system_python"):
-        return "That machine has no /usr/bin/python3 (the sandbox's way out runs on it)."
+        return kept(saying("That machine has no /usr/bin/python3 (the sandbox's way out runs on "
+                           "it)."))
     if not probe.get("tar_filter"):
-        return "That machine's python3 is too old to unpack archives safely."
+        return kept(saying("That machine's python3 is too old to unpack archives safely."))
     return ""
 
 
@@ -228,7 +247,8 @@ def _probe(m: dict) -> dict:
 
 # Reads machine ``m`` now, logged in as STEPS_USER: its first look, its facts and remote's
 # probe.
-# Returns: (state "ready" or "unreachable", detail in plain words, facts).
+# Returns: (state "ready" or "unreachable", detail in plain words (its English, keeping its
+#   saying when it has one: language.kept, or the MachineError's), facts).
 def read(m: dict, *, ssh_run=tunnel.run, prober=None) -> tuple[str, str, dict]:
     from harness.machines import inventory, join
 
@@ -241,15 +261,16 @@ def read(m: dict, *, ssh_run=tunnel.run, prober=None) -> tuple[str, str, dict]:
                                     join._facts(json.loads(p.stdout.strip().splitlines()[-1])))
         probe = {} if container_refusal(look) else (prober or _probe)(m)
     except (MachineError, remote.RemoteRefused, ValueError, IndexError) as exc:
-        return "unreachable", str(exc), facts
+        say = getattr(exc, "say", None)
+        return "unreachable", kept(say) if isinstance(say, dict) else str(exc), facts
     facts["sandbox"] = {"bwrap": bool(probe.get("bwrap_works")),
                         "memory_limit": bool(probe.get("scope"))}
     why = problem(look, probe)
     if why:
         return "unreachable", why, facts
-    return "ready", ("Ready. Steps and measurements run here in Haskap's bubblewrap sandbox, "
-                     "without Incus. A paused step is held where it is, not snapshotted (there is no "
-                     "instance to snapshot)."), facts
+    return "ready", kept(saying("Ready. Steps and measurements run here in Haskap's bubblewrap "
+                                "sandbox, without Incus. A paused step is held where it is, not "
+                                "snapshotted (there is no instance to snapshot).")), facts
 
 
 def _drop_keys(host: str, port: int) -> None:
@@ -293,10 +314,10 @@ def add(label: str, owner: str, host: str, port: int = 22, *, ask_sudo: bool = F
         state, detail, facts = read(record, ssh_run=ssh_run, prober=prober)
         if state != "ready":
             if prepared:
-                detail += (" (A new machine takes a few minutes to finish its first boot: "
-                           "try again soon.)")
+                raise MachineError("{why} (A new machine takes a few minutes to finish its first "
+                                   "boot: try again soon.)", why=detail)
             raise MachineError(detail)
-        return registry.add({**record, "state": state, "detail": detail, "facts": facts,
+        return registry.add({**record, "state": state, **registry.detail(detail), "facts": facts,
                              "checked": time.time()})
     except Exception:
         _drop_keys(host, port)
@@ -309,21 +330,22 @@ def check(m: dict, *, ssh_run=tunnel.run, prober=None) -> dict:
     state, detail, facts = read(m, ssh_run=ssh_run, prober=prober)
 
     def change(r: dict) -> None:
-        r.update(state=state, detail=detail, facts=facts, checked=time.time())
+        r.update(state=state, **registry.detail(detail), facts=facts, checked=time.time())
 
     return registry.update(m["id"], change)
 
 
 # Removes machine ``m``: its record and its pinned host keys.
-# Returns: A line for the person.
+# Returns: A line for the person: its English, keeping its saying (language.kept).
 def remove(m: dict) -> str:
     registry.remove(m["id"])
     ssh = m.get("ssh") or {}
     if ssh:
         _drop_keys(str(ssh["host"]), int(ssh["port"]))
-    return (f"{m.get('label') or m['id']} was removed. Haskap's user there stays until you "
-            f"remove it: sudo loginctl disable-linger {STEPS_USER}, then sudo userdel -r "
-            f"{STEPS_USER}, then sudo rm {KEYS_DIR}/{STEPS_USER} {SSHD_DROP_IN}.")
+    return kept(saying("{name} was removed. Haskap's user there stays until you remove it: sudo "
+                       "loginctl disable-linger {user}, then sudo userdel -r {user}, then sudo rm "
+                       "{keys}/{user} {drop_in}.", name=m.get("label") or m["id"], user=STEPS_USER,
+                       keys=KEYS_DIR, drop_in=SSHD_DROP_IN))
 
 
 # What a paused step there is given instead of the instance snapshot Incus keeps. Incus

@@ -390,7 +390,8 @@ def _signin(route_id: str) -> dict | None:
         if why := claude_signin.relay_refusal():
             # Claude Code's own sign-in, in a terminal on the execution
             # computer: the page shows the command, never a code field.
-            out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
+            out.update(relay=False, relay_reason=shown(why),
+                       terminal=claude_signin.terminal_command(),
                        terminal_where=claude_signin.terminal_where())
         from harness.subscription import native_claude
         from harness.ui import platform_text
@@ -598,7 +599,7 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
         # provider's word, else the person's choice).
         from harness.providers import quota
 
-        out["quota"] = quota.view(a.id, cwd=cwd) if r.connected else None
+        out["quota"] = quota.page_view(quota.view(a.id, cwd=cwd)) if r.connected else None
         out["tier"] = accounts.plan_tier(a.id, cwd=cwd) if r.connected else None
         if out["tier"] is not None:
             # Whether the plan changes eligibility, and whether the card offers a choice

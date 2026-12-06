@@ -41,6 +41,8 @@ import time
 from pathlib import Path
 
 from harness.paths import copilot_home, local_only
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 ROUTE = "copilot"
 # The plan session's provider (harness.subscription.broker.PROVIDERS).
@@ -132,24 +134,25 @@ def missing() -> bool:
 #   sha256), not this platform, or the real CLI in a local-only process.
 def refusal() -> str:
     if sys.platform == "darwin":
-        return "GitHub Copilot is not built for macOS in Haskap yet"
+        return kept(saying("GitHub Copilot is not built for macOS in Haskap yet"))
     try:
         found = installed()
     except Unavailable as exc:
         return str(exc)
     if found is None:
-        return (f"GitHub Copilot needs the GitHub Copilot CLI {pinned_version()} on this "
-                "computer; run ./setup.sh install copilot")
+        return kept(saying("GitHub Copilot needs the GitHub Copilot CLI {version} on this "
+                           "computer; run ./setup.sh install copilot", version=pinned_version()))
     if found.get("standin"):
         return ""
     if local_only():
-        return "this instance only reaches local stand-ins, and no stand-in GitHub Copilot CLI is set"
+        return kept(saying("this instance only reaches local stand-ins, and no stand-in GitHub "
+                           "Copilot CLI is set"))
     from harness.runtime import toolchains
 
     check = toolchains.verify_binary("copilot")
     if check is not None and check["ok"] is False:
-        return ("the installed GitHub Copilot CLI is not the pinned build (its sha256 differs); "
-                "run ./setup.sh install copilot")
+        return kept(saying("the installed GitHub Copilot CLI is not the pinned build (its sha256 "
+                           "differs); run ./setup.sh install copilot"))
     return ""
 
 

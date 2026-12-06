@@ -373,3 +373,19 @@ def test_search_in_other_languages(world, monkeypatch, fts):
     got = idx.candidates(["semicolons", "export"], every)
     assert got[0]["conversation_id"] == world.a and "semicolons" in got[0]["matched"]
     idx.close()
+
+
+# Haskap's short acknowledgement or stated intention is conversation in any language it answers
+# in, never a project item; a reply with substance is one, in English as before.
+@pytest.mark.parametrize("text,kept", [
+    ("Alles klar, ich werde das in den Tests prüfen und dann melden.", False),
+    ("了解しました。テストを確認してから報告します。お待ちください。", False),
+    ("好的，我会先检查测试然后再告诉你结果。", False),
+    ("D'accord, je vais regarder les tests et vous dire ce que je trouve.", False),
+    ("The parser drops trailing whitespace in quoted CSV fields since version 2.", True),
+    ("Noted, I will look at it.", False),
+])
+def test_chatter_is_not_an_item_in_any_language(text, kept):
+    from harness.context import project_sources
+
+    assert project_sources.substantive(text) is kept

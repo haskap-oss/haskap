@@ -48,7 +48,8 @@ from pathlib import Path
 import yaml
 
 from harness.machines.registry import MachineError
-from harness.ui.words import N_, tr, tr_known
+from harness.runtime.language import kept, shown
+from harness.ui.words import N_, known_saying, saying, saying_text, tr, tr_known
 
 # (Said in the person's language on the Machines page: status.)
 LABEL = N_("This Mac's Linux VM")
@@ -225,8 +226,10 @@ def save_settings(values: dict, facts: dict | None = None, *, path: Path | None 
     except (OSError, ValueError):
         saved = {}
     saved = saved if isinstance(saved, dict) else {}
-    words = {"memory_mb": ("Memory", lambda v: f"{v / 1024:g} GB"),
-             "cpus": ("CPU cores", lambda v: str(v))}
+    words = {"memory_mb": (N_("Memory{#a computer's RAM}"), lambda v: f"{v / 1024:g} GB"),
+             "cpus": (N_("CPU cores"), lambda v: str(v))}
+    # (This Mac or this PC said in the person's language too; another place as it is.)
+    place = known_saying(where) if where in (N_("this Mac"), N_("this PC")) else where
     for key, (name, say) in words.items():
         if key not in values:
             continue
@@ -235,11 +238,13 @@ def save_settings(values: dict, facts: dict | None = None, *, path: Path | None 
             saved.pop(key, None)
             continue
         if isinstance(v, bool) or not isinstance(v, int):
-            raise MachineError(f"{name} for the Linux VM must be a whole number.")
+            raise MachineError("{name} for the Linux VM must be a whole number.",
+                               name=known_saying(name))
         lo, hi = lim[key]["min"], lim[key]["max"]
         if not lo <= v <= hi:
-            raise MachineError(f"{name} for the Linux VM must be from {say(lo)} to {say(hi)} "
-                               f"on {where}.")
+            raise MachineError("{name} for the Linux VM must be from {low} to {high} on "
+                               "{place}.", name=known_saying(name), low=say(lo), high=say(hi),
+                               place=place)
         saved[key] = v
     tmp = path.with_name("settings.json.new")
     tmp.write_text(json.dumps({k: saved[k] for k in ("memory_mb", "cpus") if k in saved}),
@@ -261,10 +266,12 @@ def pins() -> dict:
 
 
 # Returns: Why the VM cannot be set up on this computer ("" when it can): not a Mac, or a pin
-#   that is missing or incomplete.
+#   that is missing or incomplete. Its English, keeping its saying (language.kept) when it is
+#   Haskap's own: the page says it in the person's language.
 def unavailable() -> str:
     if sys.platform != "darwin":
-        return "the Linux VM is for the Mac app; this computer runs Linux entries itself"
+        return kept(saying("the Linux VM is for the Mac app; this computer runs Linux entries "
+                           "itself"))
     from harness.runtime import toolchains
 
     for name, d in pins().items():
@@ -272,7 +279,8 @@ def unavailable() -> str:
         if why:
             return why
         if not (d.get("url") and d.get("sha256") and d.get("size")):
-            return f"config/toolchains.yaml has no complete pin of the VM's {name}"
+            return kept(saying("config/toolchains.yaml has no complete pin of the VM's {name}",
+                               name=name))
     return ""
 
 
@@ -286,7 +294,7 @@ def download_bytes() -> int:
 def download(url: str, sha256: str, size: int, dest: Path, *, opener=urllib.request.urlopen,
              progress=None) -> None:
     if not str(url).startswith("https://"):
-        raise MachineError(f"refused: {url} is not an https address")
+        raise MachineError("refused: {url} is not an https address", url=str(url))
     part = dest.with_name(dest.name + ".part")
     h, got = hashlib.sha256(), 0
     try:
@@ -294,14 +302,17 @@ def download(url: str, sha256: str, size: int, dest: Path, *, opener=urllib.requ
             for chunk in iter(lambda: resp.read(1 << 20), b""):
                 got += len(chunk)
                 if got > int(size):
-                    raise MachineError(f"refused: {url} is larger than the pinned {size} bytes")
+                    raise MachineError("refused: {url} is larger than the pinned {size} bytes",
+                                       url=str(url), size=str(size))
                 h.update(chunk)
                 fh.write(chunk)
                 if progress:
                     progress(got, int(size))
         if got != int(size) or h.hexdigest() != sha256:
-            raise MachineError(f"refused: {url} has sha256 {h.hexdigest()} and {got} bytes, "
-                               f"not the pinned {sha256} and {size}; nothing was kept")
+            raise MachineError("refused: {url} has sha256 {got_sha256} and {got} bytes, not the "
+                               "pinned {sha256} and {size}; nothing was kept", url=str(url),
+                               got_sha256=h.hexdigest(), got=str(got), sha256=str(sha256),
+                               size=str(size))
         os.replace(part, dest)
     finally:
         with contextlib.suppress(OSError):
@@ -341,12 +352,12 @@ def check_signature(binary: Path, tool=_tool) -> str:
                           str(plist), str(binary)])
         if code != 0:
             raise MachineError("The VM's runner (vfkit) could not be given Apple's "
-                               f"virtualization entitlement: {out.strip()[:300]}")
+                               "virtualization entitlement: {why}", why=out.strip()[:300])
         how = "ad-hoc"
         code, out = tool(["/usr/bin/codesign", "--verify", "--strict", str(binary)])
     if code != 0 or not entitled():
         raise MachineError("The VM's runner (vfkit) has no valid code signature with Apple's "
-                           f"virtualization entitlement: {out.strip()[:300]}")
+                           "virtualization entitlement: {why}", why=out.strip()[:300])
     return how
 
 
@@ -413,7 +424,8 @@ def write_disk(archive: Path, dest: Path, *, member: str = "disk.raw",
         with tarfile.open(archive, mode="r:*") as tar:
             info = next((m for m in tar if m.name.lstrip("./") == member and m.isreg()), None)
             if info is None:
-                raise MachineError(f"The guest image does not hold {member}.")
+                raise MachineError("The guest image does not hold {member}.",
+                                   member=str(member))
             src = tar.extractfile(info)
             with open(part, "wb") as out:
                 zero = bytes(1 << 20)
@@ -440,7 +452,8 @@ def _keygen(path: Path, comment: str) -> None:
                         "-f", str(path)], capture_output=True, text=True, timeout=30,
                        check=False, env=subprocess_env())
     if p.returncode != 0:
-        raise MachineError(f"A key for the Linux VM could not be made: {p.stderr.strip()[:200]}")
+        raise MachineError("A key for the Linux VM could not be made: {why}",
+                           why=p.stderr.strip()[:200])
     os.chmod(path, 0o600)
 
 
@@ -596,8 +609,8 @@ def argv(binary: Path, conf: dict, *, mac: str, first_boot: bool = False) -> lis
     p = _paths()
     for v in p.values():
         if "," in str(v):
-            raise MachineError(f"The Linux VM's folder has a comma in its path ({v}), which its "
-                               "runner cannot take.")
+            raise MachineError("The Linux VM's folder has a comma in its path ({path}), which "
+                               "its runner cannot take.", path=str(v))
     mode = os.environ.get("HASKAP_VM_VSOCK_MODE") or VSOCK_MODE
     return [str(binary), "--cpus", str(int(conf["cpus"])), "--memory", str(int(conf["memory_mb"])),
             "--bootloader", f"efi,variable-store={p['efi']},create",
@@ -712,8 +725,12 @@ def wait_ssh(seconds: float, proc=None) -> None:
             tail = ""
             with contextlib.suppress(OSError):
                 tail = _paths()["log"].read_text(errors="replace").strip().splitlines()[-1]
-            raise MachineError(f"The Linux VM did not start: {tail[:300] or 'its runner ended'}"
-                               + (f" (its last SSH answer: {last[:200]})" if last else ""))
+            ended = tail[:300] or known_saying(N_("its runner ended"))
+            if last:
+                raise MachineError("The Linux VM did not start: {why} (its last SSH answer: "
+                                   "{last})", why=ended,
+                                   last=last if len(last) <= 200 else last[:200])
+            raise MachineError("The Linux VM did not start: {why}", why=ended)
         if _paths()["ssh"].exists():
             try:
                 r = run("true", timeout=20)
@@ -722,10 +739,12 @@ def wait_ssh(seconds: float, proc=None) -> None:
                 last = (r.stderr or "").strip().splitlines()[-1:] or [""]
                 last = last[0]
             except MachineError as exc:
-                last = str(exc)
+                last = kept(exc.say)
         time.sleep(2)
-    raise MachineError("The Linux VM did not answer in time"
-                       + (f" ({last[:200]})" if last else "") + ".")
+    if last:
+        raise MachineError("The Linux VM did not answer in time ({why}).",
+                           why=last if len(last) <= 200 else last[:200])
+    raise MachineError("The Linux VM did not answer in time.")
 
 
 def _rest(method: str, path: str, body: dict | None = None, timeout: float = 5.0) -> dict:
@@ -793,7 +812,7 @@ def remove() -> str:
                      "known_hosts"):
             with contextlib.suppress(OSError):
                 (secrets_dir() / name).unlink()
-    return "This Mac's Linux VM was removed, with everything installed in it."
+    return kept(saying("This Mac's Linux VM was removed, with everything installed in it."))
 
 
 # ---------------------------------------------------------------- SSH
@@ -863,7 +882,7 @@ def run(command: str, *, timeout: float = 120.0, input=None, stdin=None, stdout=
     if p.returncode == 255 and not binary:
         from harness.machines import tunnel
 
-        raise MachineError("The Linux VM could not be reached: " + tunnel.reason(p.stderr))
+        raise MachineError("The Linux VM could not be reached: {why}", why=tunnel.reason(p.stderr))
     return p
 
 
@@ -976,15 +995,15 @@ def provision(*, progress=None, runner_=None) -> None:
     with _source_archive(root) as fh:
         p = call(unpack, stdin=fh, timeout=900)
     if p.returncode != 0:
-        raise MachineError("Haskap could not be copied into the Linux VM: "
-                           + str(p.stderr or "")[-300:])
+        raise MachineError("Haskap could not be copied into the Linux VM: {why}",
+                           why=str(p.stderr or "")[-300:])
     say("setup")
     p = call(guest_env() + "./setup.sh --required-only --no-start --no-browser 2>&1 | tail -n 40",
              timeout=SETUP_TIMEOUT)
     check = call(guest_env() + f"{guest_python()} -c 'import harness.entries.broker'", timeout=120)
     if check.returncode != 0:
         tail = "\n".join(str(p.stdout or "").strip().splitlines()[-8:])
-        raise MachineError("Haskap's Linux setup did not finish in the VM:\n" + tail)
+        raise MachineError("Haskap's Linux setup did not finish in the VM:\n{tail}", tail=tail)
     _save(source=stamp, ready=True, set_up=time.time())
 
 
@@ -1012,12 +1031,15 @@ def set_up_in_background() -> None:
 
         def work() -> None:
             try:
-                _save(phase="starting", error="")
+                _save(phase="starting", error="", error_say=None)
                 set_up(lambda phase, done=0, total=0: _save(
                     phase=phase, phase_done=int(done), phase_total=int(total)))
-                _save(phase="", error="")
+                _save(phase="", error="", error_say=None)
             except Exception as exc:  # noqa: BLE001 - every failure is shown on the page
-                _save(phase="", error=str(exc)[:600])
+                # (Its saying too, when it keeps one: the page says it in the person's language.)
+                say = getattr(exc, "say", None)
+                _save(phase="", error=str(exc)[:600],
+                      error_say=say if isinstance(say, dict) and len(str(exc)) <= 600 else None)
 
         _setting_up = threading.Thread(target=work, daemon=True, name="linux-vm-setup")
         _setting_up.start()
@@ -1104,8 +1126,9 @@ def status() -> dict:
     running = bool(pid()) if s.get("created") else False
     out["running"] = running
     if why and not s.get("created"):
+        said = shown(why)
         return {**out, "state": "unavailable",
-                "detail": tr("{why}.", why=why[:1].upper() + why[1:])}
+                "detail": tr("{why}.", why=said[:1].upper() + said[1:])}
     with contextlib.suppress(OSError):
         out["disk_bytes"] = _paths()["disk"].stat().st_blocks * 512
     if busy:
@@ -1117,7 +1140,9 @@ def status() -> dict:
                 if total else tr("{phase}…", phase=said)}
     if s.get("error") and not s.get("ready"):
         return {**out, "state": "failed",
-                "detail": tr("The setup stopped: {error}", error=str(s["error"]))}
+                "detail": tr("The setup stopped: {error}",
+                             error=saying_text(s["error_say"]) if isinstance(s.get("error_say"), dict)
+                             else str(s["error"]))}
     if not s.get("ready"):
         return {**out, "state": "absent",
                 "detail": tr("Not set up. Entries that need Linux (a virtual display, "
@@ -1138,7 +1163,9 @@ def status() -> dict:
 # Returns: Why ``m`` cannot run natively on a Mac for a reason the VM takes away ("" when it
 #   runs natively, or is refused for a reason the VM does not help): it runs only on Linux, a
 #   sandbox need macOS has no form for, the public web or interception, or the exec check.
-#   An entry that requires a GPU is not one: the VM has none.
+#   An entry that requires a GPU is not one: the VM has none. A clause after the entry's name,
+#   its English keeping its saying (language.kept), so refusal's sentence is said in the
+#   person's language on the page.
 def reason(m) -> str:
     from harness.entries import install, needs
 
@@ -1147,36 +1174,46 @@ def reason(m) -> str:
     here = install.platform_key()
     there = here.replace("darwin-", "linux-")
     if here not in m.platforms:
-        return "runs only on Linux" if there in m.platforms else ""
+        return kept(saying("runs only on Linux")) if there in m.platforms else ""
     if there not in m.platforms:
         return ""
-    words = {"display": "needs a virtual display",
-             "container": "needs its Linux container image as its sandbox",
-             "container-engine": "starts Linux containers",
-             "container-daemon": "builds and runs Linux containers",
-             "service-stack": "needs a server stack on Linux container images"}
+    words = {"display": N_("needs a virtual display"),
+             "container": N_("needs its Linux container image as its sandbox"),
+             "container-engine": N_("starts Linux containers"),
+             "container-daemon": N_("builds and runs Linux containers"),
+             "service-stack": N_("needs a server stack on Linux container images")}
     for need in getattr(m.sandbox, "needs", ()) or ():
         if need in words:
-            return words[need]
+            return kept(known_saying(words[need]))
     if getattr(getattr(m, "network", None), "web", "none") == "public":
-        return "reads public web pages itself through Haskap's checks"
+        return kept(saying("reads public web pages itself through Haskap's checks"))
     if (tuple(getattr(getattr(m, "models", None), "intercept", ()) or ())
             or tuple(getattr(getattr(m, "pack", None), "intercept", ()) or ())):
-        return "has Haskap stand in for model hosts its tools name"
+        return kept(saying("has Haskap stand in for model hosts its tools name"))
     if (m.controls.get("risky_commands") == "execve-audit"
             or (m.pack is not None and m.pack.exec_check)):
-        return "has every command checked before it runs"
+        return kept(saying("has every command checked before it runs"))
     return ""
 
 
 # Returns: What a Mac says of an entry that needs the VM for ``why`` (``reason``): "" when the
-#   VM is set up (the entry runs there), else that it runs in the VM and how to set it up.
+#   VM is set up (the entry runs there), else that it runs in the VM and how to set it up. Its
+#   English, keeping its saying (language.kept), ``why`` (and the VM's own reason) said within
+#   it: the page says it in the person's language.
 def refusal(name: str, why: str) -> str:
     if state().get("ready"):
         return ""
     cannot = unavailable()
     if cannot:
-        return (f"{name} {why}, which on a Mac runs in this Mac's Linux VM, and that VM cannot "
-                f"be set up here: {cannot}")
-    return (f"{name} {why}, which on a Mac runs in this Mac's Linux VM, and that VM is not set "
-            "up yet (Settings, Machines: Set up the Linux VM)")
+        return kept(saying("{name} {why}, which on a Mac runs in this Mac's Linux VM, and that VM "
+                           "cannot be set up here: {cannot}", name=name, why=_said(why),
+                           cannot=_said(cannot)))
+    return kept(saying("{name} {why}, which on a Mac runs in this Mac's Linux VM, and that VM is "
+                       "not set up yet (Settings, Machines: Set up the Linux VM)", name=name,
+                       why=_said(why)))
+
+
+# Returns: v's saying when it keeps one (a SaidStr: language.kept), else v as it is.
+def _said(v):
+    say = getattr(v, "say", None)
+    return say if isinstance(say, dict) else v

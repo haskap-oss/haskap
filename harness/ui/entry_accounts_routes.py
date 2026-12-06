@@ -91,7 +91,8 @@ def signin(handler, path: str, body) -> bool:
 def _one(account_id: str) -> dict:
     from harness.entries import accounts
 
-    return next(a for a in accounts.status([account_id]))
+    # (Its words in the person's language: harness.entries.accounts.shown.)
+    return accounts.shown(list(accounts.status([account_id])))[0]
 
 
 # Answers the GETs this module owns. Returns: True when it answered.
@@ -109,11 +110,11 @@ def get(handler, path: str, query: dict) -> bool:
     if entry:
         e = registry.get(entry)
         if e is None:
-            handler._json(404, {"error": "no such entry"})
+            handler._json(404, {"error": tr("There is no such entry in the catalog.")})
             return True
-        handler._json(200, {"accounts": accounts.status(e.manifest.accounts)})
+        handler._json(200, {"accounts": accounts.shown(accounts.status(e.manifest.accounts))})
         return True
-    handler._json(200, {"accounts": accounts.status()})
+    handler._json(200, {"accounts": accounts.shown(accounts.status())})
     return True
 
 
