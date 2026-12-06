@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import json
 import re
 import threading
@@ -297,6 +299,22 @@ def server_catalogue(code: str) -> dict[str, str]:
     return got
 
 
+# Set inside in_english(): tr() gives the English, for words another Haskap or a model reads.
+_ENGLISH: contextvars.ContextVar[bool] = contextvars.ContextVar("haskap_words_english", default=False)
+
+
+# Usage: with in_english(): ... - every tr() and tr_n() inside gives the English as written (no
+#   Mac wording either): words sent to another Haskap, which shows them to someone who may have
+#   chosen another language, are never in this person's language.
+@contextlib.contextmanager
+def in_english():
+    token = _ENGLISH.set(True)
+    try:
+        yield
+    finally:
+        _ENGLISH.reset(token)
+
+
 # Returns: text (English, a literal) in the language in force (harness.runtime.language), with
 #   each {placeholder} filled from values; in the Mac app, its Mac wording's translation when the
 #   catalogue has it (harness.ui.platform_text). English, or a text with no translation, is the
@@ -305,7 +323,7 @@ def tr(text: str, /, **values) -> str:
     try:
         from harness.runtime import language
 
-        code = language.current()
+        code = "en" if _ENGLISH.get() else language.current()
     except Exception:  # noqa: BLE001 - English as written
         code = "en"
     cat = server_catalogue(code)

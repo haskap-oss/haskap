@@ -995,6 +995,7 @@ class Runs:
     def _install_request(self, eid: str) -> tuple[int, dict]:
         from harness.entries import install_queue, registry
         from harness.ui.entries_routes import install_block
+        from harness.ui.words import in_english
 
         try:
             e = registry.get(eid)
@@ -1002,7 +1003,9 @@ class Runs:
             e = None
         if e is None:
             return 404, {"error": f"{eid} is not in this Haskap's catalog."}
-        blocked = install_block(e.manifest)
+        # The asker is another Haskap: its words stay English, whatever language this one shows.
+        with in_english():
+            blocked = install_block(e.manifest)
         if blocked.get("install_block"):
             return 409, {"error": blocked["install_block_why"]}
         return install_queue.request(eid)

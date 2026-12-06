@@ -94,3 +94,18 @@ def test_a_servers_answer_comes_in_the_language_chosen(tmp_path, monkeypatch):
     language.save("ja")
     status, body = setup_routes.refused("remote")
     assert status == 403 and body["error"] == words.server_catalogue("ja")[english] != english
+
+
+# Inside in_english() (words another Haskap reads), tr() and tr_n() give the English whatever
+# language this person chose; outside it, the translation again.
+def test_in_english_keeps_words_for_another_haskap_english(server_words):
+    (server_words / "ja.json").write_text(json.dumps({
+        "Haskap can't run {name} on {platform} yet.": "{platform} ではまだ {name} を実行できません。",
+        "{n} file": "{n} 個", "{n} files": "{n} 個"}, ensure_ascii=False), encoding="utf-8")
+    language.save("ja")
+    text = "Haskap can't run {name} on {platform} yet."
+    assert words.tr(text, name="X", platform="Mac") == "Mac ではまだ X を実行できません。"
+    with words.in_english():
+        assert words.tr(text, name="X", platform="Mac") == "Haskap can't run X on Mac yet."
+        assert words.tr_n(2, "{n} file", "{n} files") == "2 files"
+    assert words.tr_n(2, "{n} file", "{n} files") == "2 個"
