@@ -2220,7 +2220,7 @@ async function showReady(){
     }
     s.body.append(el('h4', null, T('On this computer')), ul);
   }
-  s.body.append(el('h4', null, T('Next')), el('p', null, T('Connect a model provider: a Claude or ChatGPT subscription, a Kimi membership, a GLM Coding Plan, or an API key. Then choose each agent\'s models in Agents and workflows, choose a repository and describe a change.')));
+  s.body.append(el('h4', null, T('Next{#a heading: what to do next}')), el('p', null, T('Connect a model provider: a Claude or ChatGPT subscription, a Kimi membership, a GLM Coding Plan, or an API key. Then choose each agent\'s models in Agents and workflows, choose a repository and describe a change.')));
   const later = el('button', 'ghost', T('Later')); later.type = 'button'; later.onclick = () => s.close();
   const go = el('button', 'primary', T('Open Model providers')); go.type = 'button'; go.id = 'ready-providers';
   go.onclick = () => { s.close(); open('settings', 'models'); };
@@ -2696,7 +2696,7 @@ function sessionItem(s){
   // (Open: nothing going on and nothing asked; said by state, not by its word.)
   const isOpen = !turnWord && s.status === 'awaiting_human' && !s.awaiting_human;
   const word = turnWord
-    || ({awaiting_human: s.awaiting_human ? T('Waiting for your answer') : T('Open'),
+    || ({awaiting_human: s.awaiting_human ? T('Waiting for your answer') : T('Open{#a conversation’s status: not finished}'),
     ready: T('Task ready'), refused: T('Refused'), exhausted: T('Ended without a task')})[s.status] || s.status;
   return {kind: 'session', id: s.session_id, label: s.objective || s.session_id,
     ts: s.updated || s.created || '', mode: s.mode,
@@ -2727,7 +2727,7 @@ function plannerItem(r){
   const iso = t => t ? new Date(t * 1000).toISOString() : '';
   const asking = r.state === 'asking' && !r.speaking && !r.stop;
   const word = r.speaking ? T('Haskap is answering') : r.stop ? T('Stopped: retry when ready')
-    : asking ? T('Waiting for your answer') : r.state === 'proposed' ? T('Plan proposed') : T('Open');
+    : asking ? T('Waiting for your answer') : r.state === 'proposed' ? T('Plan proposed') : T('Open{#a conversation’s status: not finished}');
   // Its run lives in it (page/conversation_run.js): no row of its own; the latest run's state is
   // on the conversation's row ("Running · step 2 of 4", "Finished · 21 Nov 10:04").
   const last = (r.runs || []).slice(-1)[0];

@@ -38,7 +38,7 @@
     record: ['--st-planned', T('Historical record'), 'record'],
     // An open conversation with nothing going on: ready for your next message (a speech bubble
     // in the theme's accent), never the hollow ring of "nothing has happened yet".
-    open: ['--accent', T('Open'), 'open'],
+    open: ['--accent', T('Open{#a conversation’s status: not finished}'), 'open'],
   };
   // Glyphs of the states the graph does not draw: a record's lines of text.
   const OWN = {record: 'M-2.6 -1.9 H2.6 M-2.6 0 H2.6 M-2.6 1.9 H0.9',

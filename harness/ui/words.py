@@ -223,12 +223,31 @@ def mac_keys(keys: list[str] | None = None) -> list[str]:
     from harness.ui import platform_text
 
     keys = page_keys()[0] if keys is None else keys
+    # (Not the Help topic "Using a terminal": the desktop apps show their own paragraphs there.)
+    terminal = set(terminal_help_keys())
     out: dict[str, None] = {}
     for k in keys:
         m = platform_text.mac_text(k)
-        if m != k:
+        if m != k and k not in terminal:
             out.setdefault(m, None)
     return list(out)
+
+
+# Returns: The texts of index.html's Help topic "Using a terminal" (its paragraphs for a source
+#   checkout, which a desktop app never shows: it has paragraphs of its own there).
+def terminal_help_keys() -> list[str]:
+    html = (HERE / "index.html").read_text(encoding="utf-8")
+    at = html.find("  {id: 'terminal',")
+    if at < 0:
+        return []
+    end = html.find("\n  {id: '", at + 1)
+    part = html[at:end if end > 0 else len(html)]
+    found = []
+    for m in _CALL.finditer(part):
+        got = _literal(part, m.end())
+        if got is not None:
+            found.append(got[0])
+    return found
 
 
 # Returns: Every text a catalogue translates: the page's (page_keys), their Mac wordings

@@ -5,19 +5,25 @@
 # Used by: harness.crews.node, harness.ui.crews_routes, tests/crews.
 #
 # How adding Sam works:
-#   1. You make a link: haskap://add#<payload>, the payload base64url JSON {"v": 1, "id": your
+#   1. You make a link: haskap://add#<payload>, the payload base64url JSON {"v": 2, "id": your
 #      Crew ID, "r": your home relay, "a": your direct addresses, "s": a one-time secret (16
 #      random bytes), "x": when it stops working, "n": your name}. It works once and for
 #      LINK_SECONDS; only the secret's SHA-256 is kept here.
 #   2. Sam pastes it into their Haskap, which connects to your Crew ID (Iroh's QUIC with TLS
 #      checks the far end holds that key, so Sam reaches you and no one else) and sends the
-#      secret and Sam's name. Your Haskap takes the first right secret and refuses any later
-#      one; it does not trust Sam yet.
-#   3. Both Haskaps show six emoji from SHA-256 over both Crew IDs and the secret (sas). Anyone
-#      who took the link first, or changed it on the way, has another key, so their emoji
-#      differ. You check them together in person or on a call (not by text: someone in between
-#      could change both), and each presses "They match".
-#   4. Each Haskap adds the other only once both pressed it; either "They're different" ends
+#      secret, Sam's name and a commitment: the SHA-256 of 32 random bytes of its own (Sam's
+#      nonce), not the bytes. Your Haskap takes the first right secret and refuses any later
+#      one, and answers with 32 random bytes of its own (your nonce); it does not trust Sam yet.
+#   3. Sam's Haskap then reveals its nonce (add.reveal); yours checks it against the commitment
+#      and ends the adding when it does not hold.
+#   4. Both Haskaps show six emoji from SHA-256 over both Crew IDs, the secret and both nonces
+#      (sas). Anyone who took the link first, or changed it on the way, has another key, so
+#      their emoji differ. And no one can choose a key or a nonce that makes them agree: each
+#      side's nonce is fixed (Sam's by its commitment) before it sees the other's, so someone in
+#      between gets one guess in 2^36, not a search through keys within the link's ten minutes.
+#      You check them together in person or on a call (not by text: someone in between could
+#      change both), and each presses "They match".
+#   5. Each Haskap adds the other only once both pressed it; either "They're different" ends
 #      it, and so does the link's time running out first.
 # A secret is compared in constant time. Wrong secrets are counted per Crew ID that sent them;
 # past MAX_BAD that ID is refused for the rest of the hour. Nothing here is written to disk.
@@ -79,11 +85,23 @@ def _h(raw: bytes) -> str:
     return hashlib.sha256(raw).hexdigest()
 
 
+# How many random bytes each side's nonce has.
+NONCE_BYTES = 32
+
+
+# Returns: The commitment to ``nonce``: what the joiner sends before it sees the inviter's.
+def commitment(nonce: bytes) -> str:
+    return hashlib.sha256(b"haskap-crews-commit/2\x00" + nonce).hexdigest()
+
+
 # Returns: The six emoji (each {"emoji", "name"}) both Haskaps show for adding the person
-#   with Crew ID ``joiner`` through the link of ``inviter`` with ``secret``.
-def sas(inviter: str, joiner: str, secret: bytes) -> list[dict]:
-    digest = hashlib.sha256(b"haskap-crews-sas/1\x00" + inviter.encode() + b"\x00"
-                            + joiner.encode() + b"\x00" + secret).digest()
+#   with Crew ID ``joiner`` through the link of ``inviter`` with ``secret``, with each side's
+#   nonce (the joiner's committed to before it saw the inviter's).
+def sas(inviter: str, joiner: str, secret: bytes, inviter_nonce: bytes,
+        joiner_nonce: bytes) -> list[dict]:
+    digest = hashlib.sha256(b"haskap-crews-sas/2\x00" + inviter.encode() + b"\x00"
+                            + joiner.encode() + b"\x00" + secret + b"\x00" + inviter_nonce
+                            + b"\x00" + joiner_nonce).digest()
     bits = int.from_bytes(digest[:5], "big") >> 4        # 36 bits
     return [{"emoji": EMOJI[(bits >> (6 * (5 - i))) & 63][0],
              "name": EMOJI[(bits >> (6 * (5 - i))) & 63][1]} for i in range(6)]
@@ -103,7 +121,7 @@ class Link:
 # Returns: The link text for an invite.
 def link_text(*, inviter: str, relay: str, addrs, secret: bytes, expires: float,
               name: str) -> str:
-    doc = {"v": 1, "id": inviter, "r": relay or "", "a": [str(a) for a in addrs][:8],
+    doc = {"v": 2, "id": inviter, "r": relay or "", "a": [str(a) for a in addrs][:8],
            "s": _b64(secret), "x": int(expires), "n": name}
     return SCHEME + _b64(json.dumps(doc, separators=(",", ":")).encode())
 
@@ -119,8 +137,10 @@ def read_link(text, now: float | None = None) -> Link:
         doc = json.loads(_unb64(raw[len(SCHEME):]))
     except (ValueError, UnicodeDecodeError):
         raise store.CrewsError("That link is damaged. Ask for a new one.") from None
-    if not isinstance(doc, dict) or doc.get("v") != 1:
-        raise store.CrewsError("That link is from another version of Haskap. Ask for a new one.")
+    if not isinstance(doc, dict) or doc.get("v") != 2:
+        raise store.CrewsError("That link is from another version of Haskap. Both of you need "
+                               "the latest Haskap to add each other: update, then make a new "
+                               "link.")
     pid, secret_text = doc.get("id"), doc.get("s")
     if not isinstance(pid, str) or not store.ID.match(pid) or not isinstance(secret_text, str):
         raise store.CrewsError("That link is damaged. Ask for a new one.")
@@ -159,6 +179,8 @@ class Adding:
     expires: float
     secret_hash: str = ""
     secret: bytes = b""            # kept until the emoji are made, then only for sas
+    nonce: bytes = b""             # this side's random bytes for the emoji
+    commit_there: str = ""         # the inviter's: the joiner's commitment to its nonce
     other_id: str = ""
     other_name: str = ""
     emoji: list = field(default_factory=list)
@@ -208,12 +230,13 @@ class Addings:
             self.items[a.id] = a
             return a, secret
 
-    # Your link was opened by Crew ID ``joiner`` with ``secret`` and their name: the first
-    #   right secret takes the link.
-    # Returns: The adding it opened.
+    # Your link was opened by Crew ID ``joiner`` with ``secret``, their name and ``commit``
+    #   (their commitment to their nonce): the first right secret takes the link. Its emoji wait
+    #   for their nonce (revealed).
+    # Returns: The adding it opened (its ``nonce`` is what to answer with).
     # Errors: store.CrewsError when the secret is not one of a waiting link (counted against
     #   ``joiner``), the link stopped working or was already used, or ``joiner`` is refused.
-    def opened(self, joiner: str, secret: bytes, name: str, me: str) -> Adding:
+    def opened(self, joiner: str, secret: bytes, name: str, me: str, commit: str) -> Adding:
         with self.mu:
             now = self.clock()
             self._expire(now)
@@ -240,9 +263,33 @@ class Addings:
                 match.other_name = store.clean_name(name)
             except store.CrewsError:
                 match.other_name = joiner[:8]
-            match.emoji = sas(me, joiner, secret)
+            # (Its emoji once their nonce is revealed and holds to their commitment.)
+            match.secret, match.commit_there = secret, commit
+            match.nonce = secrets.token_bytes(NONCE_BYTES)
             match.expires = now + CHECK_SECONDS
             return match
+
+    # The joiner ``joiner`` revealed its ``nonce`` for your link it opened: checked against the
+    #   commitment it sent first, then the emoji are made.
+    # Returns: The adding.
+    # Errors: store.CrewsError when no adding of yours waits for it, or the nonce does not
+    #   hold to its commitment (the adding then ends: someone in between, or a fault).
+    def revealed(self, joiner: str, nonce: bytes, me: str) -> Adding:
+        with self.mu:
+            self._expire(self.clock())
+            a = next((x for x in self.items.values() if x.side == "inviter"
+                      and x.other_id == joiner and x.state == "opened" and not x.emoji), None)
+            if a is None:
+                raise store.CrewsError("That adding has ended.")
+            good = isinstance(nonce, bytes) and len(nonce) == NONCE_BYTES \
+                and hmac.compare_digest(commitment(nonce), a.commit_there)
+            if not good:
+                a.state, a.secret = "failed", b""
+                a.why = ("Their Haskap's check did not hold, so no one was added. Start again "
+                         "with a new link.")
+                raise store.CrewsError("That check did not hold. The adding has ended.")
+            a.emoji = sas(me, joiner, a.secret, a.nonce, nonce)
+            return a
 
     # Returns: A joiner's adding for a link you pasted (to be opened by node).
     def joining(self, link: Link) -> Adding:
@@ -251,16 +298,18 @@ class Addings:
             self._expire(now)
             a = Adding(id=secrets.token_hex(8), side="joiner", created=now,
                        expires=min(link.expires, now + LINK_SECONDS), secret=link.secret,
-                       other_id=link.id, other_name=link.name)
+                       other_id=link.id, other_name=link.name,
+                       nonce=secrets.token_bytes(NONCE_BYTES))
             self.items[a.id] = a
             return a
 
-    # The inviter answered your opening: show the emoji.
-    def joined(self, aid: str, me: str) -> Adding:
+    # The inviter answered your opening with its nonce, and took your revealed one: show the
+    #   emoji.
+    def joined(self, aid: str, me: str, inviter_nonce: bytes) -> Adding:
         with self.mu:
             a = self.items[aid]
             a.state = "opened"
-            a.emoji = sas(a.other_id, me, a.secret)
+            a.emoji = sas(a.other_id, me, a.secret, inviter_nonce, a.nonce)
             a.expires = self.clock() + CHECK_SECONDS
             return a
 
@@ -284,12 +333,15 @@ class Addings:
                 raise store.CrewsError("That adding has ended. Start again."
                                        if a is None or a.state != "waiting" else
                                        "The link has not been opened yet.")
+            # (Nothing is matched before both sides' emoji exist.)
+            if not a.emoji:
+                raise store.CrewsError("The emoji are not ready yet. Try again in a moment.")
             if here:
                 a.confirmed_here = True
             else:
                 a.confirmed_there = True
             if a.confirmed_here and a.confirmed_there:
-                a.state, a.secret = "done", b""
+                a.state, a.secret, a.nonce = "done", b"", b""
                 return True
             return False
 
@@ -299,7 +351,7 @@ class Addings:
         with self.mu:
             a = self.items.get(aid)
             if a is not None and a.state != "done":
-                a.state, a.why, a.secret = "failed", why, b""
+                a.state, a.why, a.secret, a.nonce = "failed", why, b"", b""
 
     # Returns: Every adding's view, newest first.
     def views(self) -> list[dict]:

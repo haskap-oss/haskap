@@ -79,6 +79,17 @@ def refused(error) -> str:
     return f"Their Haskap refused it: {words}." if words else "Their Haskap refused it."
 
 
+
+# Returns: An adding's nonce sent as ``text`` (base64url of invite.NONCE_BYTES bytes), or None.
+def _nonce(text):
+    if not isinstance(text, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", text):
+        return None
+    try:
+        raw = invite._unb64(text)
+    except ValueError:
+        return None
+    return raw if len(raw) == invite.NONCE_BYTES else None
+
 class Node:
     # The most Haskap turns a teammate's messages start in TURN_WINDOW seconds, on the host.
     TURNS_MOST = 20
@@ -116,7 +127,8 @@ class Node:
         self._stop = threading.Event()
         self._worker: threading.Thread | None = None
         self.handlers: dict[str, Callable] = {
-            "add.open": self._h_add_open, "add.match": self._h_add_match,
+            "add.open": self._h_add_open, "add.reveal": self._h_add_reveal,
+            "add.match": self._h_add_match,
             "add.different": self._h_add_different, "hello": self._h_hello,
             "crew.introduce": self._h_introduce, "crew.invite": self._h_invite,
             "crew.bring": self._h_bring, "crew.events": self._h_events,
@@ -316,8 +328,10 @@ class Node:
         a = self.addings.joining(link)
         self.transport.hint(link.id, link.relay, link.addrs)
         try:
+            # (Its commitment to its nonce, not the nonce: revealed once theirs is here.)
             out = self.send(link.id, {"t": "add.open", "secret": invite._b64(link.secret),
-                                      "name": self.me["name"]})
+                                      "name": self.me["name"],
+                                      "commit": invite.commitment(a.nonce)})
         except transport.Unreachable as exc:
             self.addings.fail(a.id, str(exc))
             raise store.CrewsError(f"{link.name}'s Haskap could not be reached, or no longer "
@@ -330,7 +344,22 @@ class Node:
             a.other_name = store.clean_name(out.get("name"))
         except store.CrewsError:
             pass
-        return self.addings.joined(a.id, self.place.my_id()).view(self.clock())
+        theirs = _nonce(out.get("nonce"))
+        if theirs is None:
+            older = ("Their Haskap is another version. Both of you need the latest Haskap to "
+                     "add each other: update, then make a new link.")
+            self.addings.fail(a.id, older)
+            raise store.CrewsError(older)
+        try:
+            back = self.send(link.id, {"t": "add.reveal", "nonce": invite._b64(a.nonce)})
+        except transport.Unreachable:
+            self.addings.fail(a.id, "Their Haskap could not be reached.")
+            raise store.CrewsError(f"{a.other_name}'s Haskap could not be reached. Start "
+                                   "again with a new link.") from None
+        if back.get("ok") is False:
+            self.addings.fail(a.id, str(back.get("error") or ""))
+            raise store.CrewsError(str(back.get("error") or "Their Haskap ended the adding."))
+        return self.addings.joined(a.id, self.place.my_id(), theirs).view(self.clock())
 
     # "They match" on your side of adding ``aid``.
     # Returns: The adding's view (done once both pressed it: the person is added).
@@ -380,11 +409,30 @@ class Node:
     def _h_add_open(self, peer, how, msg, body):
         secret_text = wire.token(msg, "secret", r"[A-Za-z0-9_-]{20,24}")
         name = wire.text(msg, "name", 200, "")
+        # (A Haskap that sends no commitment is an older one: its emoji could be searched for.)
+        if not isinstance(msg.get("commit"), str) \
+                or not re.fullmatch(r"[0-9a-f]{64}", msg["commit"]):
+            return {"t": "add.refused", "ok": False,
+                    "error": "Your Haskap is another version. Both of you need the latest "
+                             "Haskap to add each other: update, then ask for a new link."}
         try:
-            self.addings.opened(peer, invite._unb64(secret_text), name, self.place.my_id())
+            a = self.addings.opened(peer, invite._unb64(secret_text), name, self.place.my_id(),
+                                    msg["commit"])
         except store.CrewsError as exc:
             return {"t": "add.refused", "ok": False, "error": str(exc)}
-        return {"t": "add.opened", "ok": True, "name": self.me["name"]}
+        return {"t": "add.opened", "ok": True, "name": self.me["name"],
+                "nonce": invite._b64(a.nonce)}
+
+    def _h_add_reveal(self, peer, how, msg, body):
+        nonce = _nonce(msg.get("nonce"))
+        if nonce is None:
+            return {"t": "add.refused", "ok": False, "error": "That check is not one Haskap "
+                                                                "accepts."}
+        try:
+            self.addings.revealed(peer, nonce, self.place.my_id())
+        except store.CrewsError as exc:
+            return {"t": "add.refused", "ok": False, "error": str(exc)}
+        return {"t": "add.revealed", "ok": True}
 
     def _h_add_match(self, peer, how, msg, body):
         a = self._adding_with(peer)

@@ -238,7 +238,7 @@ function rcBrowser(v, ctx){
   const lead = el('p', 'rc-text'); lead.dataset.part = 'entry-run-browser-approval';
   lead.append(el('b', null, rcBrowserWhat(ba, who)), ' ' + T('Only your answer lets it go on; no approval mode answers this one.'));
   const row = el('div', 'rc-acts'); row.dataset.part = 'entry-run-browser-approval';
-  for (const [dec, words, cls] of [['approve', T('Allow'), 'primary small'], ['decline', T('Decline'), 'ghost small danger']])
+  for (const [dec, words, cls] of [['approve', T('Allow'), 'primary small'], ['decline', T('Decline{#a step’s request to act in the browser}'), 'ghost small danger']])
     row.append(rcButton(words, cls, () => { for (const x of row.querySelectorAll('button')) x.disabled = true;
       entryRunAct(v, 'approve-action', {id: ba.id, decision: dec}, ctx.say, ctx.again); }, {decision: dec}));
   row.append(rcLink(T('Watch its screen'), '', () => rcScreen(v, ba), 'rc-watch-screen'));

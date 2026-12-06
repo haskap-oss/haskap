@@ -830,6 +830,7 @@ des réglages, en mode 600, que chaque bac à sable cache). Rien de ce que lance
   en une heure est refusée pour le reste de cette heure. Les deux personnes comparent six emoji dérivés des
   deux clés et du secret (36 bits) avant que l'une n'ajoute l'autre, si bien que quiconque aurait modifié le
   lien en chemin est repéré.
+  Les emoji incluent aussi une valeur aléatoire de chaque Haskap : le Haskap qui rejoint n'envoie d'abord qu'un hachage de sa valeur (un engagement) et ne la révèle qu'après avoir reçu celle de l'invitant, qui la vérifie par rapport à l'engagement (`harness/crews/invite.py`). Aucune des deux valeurs ne peut être choisie une fois celle de l'autre connue, donc quelqu'un placé au milieu ne peut pas chercher une clé ou une valeur qui rende identiques les emoji des deux côtés : il n'a qu'une chance sur 2^36. Les deux Haskap doivent avoir cette version (les liens sont en version 2) ; un Haskap plus ancien est refusé avec un message demandant de le mettre à jour.
 * **Ce qui transite.** Les messages sont du JSON préfixé par sa longueur, de 2 Mio au plus, aux champs vérifiés ; un
   fichier joint fait au plus 512 Mio et est vérifié par rapport à son SHA-256 ; seuls la copie d'une étape et
   son résultat peuvent en porter un, au plus deux à la fois depuis un même Haskap (huit en tout), et seulement

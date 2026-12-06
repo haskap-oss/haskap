@@ -705,9 +705,14 @@ folder, mode 600, which every sandbox hides). Nothing a run starts can reach it.
   takes nothing more of the crew even before its host hears.
 * **Adding a person.** A link carries a one-time 128-bit secret and stops working after 10
   minutes or one use; the secret is compared in constant time, and a key that sends five wrong
-  ones within an hour is refused for the rest of it. Both people compare six emoji derived from
-  both keys and the secret (36 bits) before either adds the other, so someone who changed the
-  link on its way is seen.
+  ones within an hour is refused for the rest of it. Both people compare six emoji (36 bits)
+  derived from both keys, the secret and a random value from each Haskap before either adds the
+  other, so someone who changed the link on its way is seen. The joiner's Haskap sends only a
+  hash of its value (a commitment) and reveals the value after it has the inviter's, which is
+  checked against the commitment (`harness/crews/invite.py`): neither side's value can be
+  chosen once the other's is known, so someone in between cannot search for a key or a value
+  that makes both sides' emoji agree, and has one guess in 2^36. Both Haskaps need this version
+  (links are version 2); an older one is refused in words that say to update.
 * **What crosses.** Messages are length-prefixed JSON of at most 2 MiB with checked fields; a
   file sent along is at most 512 MiB and checked against its SHA-256; only a step's copy and
   its result may carry one, at most two at a time from one Haskap (eight in all), and only

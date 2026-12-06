@@ -710,6 +710,7 @@ de configurações, modo 600, que todo sandbox oculta). Nada que uma execução 
   errados em uma hora é recusada pelo resto dela. As duas pessoas comparam seis emojis derivados das
   duas chaves e do segredo (36 bits) antes que uma adicione a outra, então quem tiver alterado o
   link no caminho é percebido.
+  Os emojis também incluem um valor aleatório de cada Haskap: o Haskap que entra envia primeiro só um hash do seu valor (um compromisso) e o revela depois de receber o de quem convida, que o confere com o compromisso (`harness/crews/invite.py`). Nenhum valor pode ser escolhido depois que o do outro é conhecido, então alguém no meio não consegue procurar uma chave ou um valor que faça os emojis dos dois lados coincidirem: tem uma única chance em 2^36. Os dois Haskaps precisam desta versão (os links são da versão 2); um mais antigo é recusado com uma mensagem pedindo para atualizar.
 * **O que atravessa.** As mensagens são JSON com prefixo de tamanho, de no máximo 2 MiB, com campos verificados; um
   arquivo enviado junto tem no máximo 512 MiB e é conferido com seu SHA-256; só a cópia de uma etapa e
   seu resultado podem levar um, no máximo dois de cada vez a partir de um Haskap (oito no total), e só

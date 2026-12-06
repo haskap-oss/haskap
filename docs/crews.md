@@ -35,8 +35,11 @@ crews.
 4. Each of you chooses **They match**. You are now in each other's **Your people**. If the
    emoji differ, choose **They're different**: nobody is added.
 
-The six emoji are derived from both Haskaps' keys and the link's secret (36 bits), so a link
-copied by someone else cannot be completed without both of you seeing different emoji. The
+The six emoji are derived from both Haskaps' keys, the link's secret and a random value from
+each Haskap (36 bits), so a link copied by someone else cannot be completed without both of you
+seeing different emoji. The joining Haskap commits to its value before it sees the other's and
+reveals it after, so nobody in between can search for values that make the emoji agree: they
+get one guess in about 69 billion. Both of you need a Haskap from December 2026 or later. The
 link's secret is 128 bits, and a Haskap that sends five wrong secrets within an hour is refused
 for the rest of it. **Remove** takes someone out of
 your people: they can no longer reach your Haskap except for the crews you are both in, which

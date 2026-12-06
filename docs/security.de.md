@@ -708,6 +708,7 @@ liegt, Modus 600, den jede Sandbox verbirgt). Nichts, was ein Lauf startet, kann
   sendet, wird für den Rest dieser Stunde verweigert. Beide Personen vergleichen sechs Emoji, die aus
   beiden Schlüsseln und dem Secret abgeleitet sind (36 Bit), bevor einer den anderen hinzufügt, sodass auffällt, wenn jemand den
   Link unterwegs verändert hat.
+  Die Emoji enthalten außerdem einen Zufallswert jedes Haskap: Das beitretende Haskap sendet zuerst nur einen Hash seines Werts (eine Festlegung) und gibt den Wert erst preis, nachdem es den des Einladenden hat; dieser prüft ihn gegen die Festlegung (`harness/crews/invite.py`). Keiner der Werte lässt sich wählen, wenn der andere schon bekannt ist, daher kann niemand dazwischen nach einem Schlüssel oder Wert suchen, der die Emoji beider Seiten gleich macht: Er hat einen einzigen Versuch mit 1 zu 2^36. Beide Haskaps brauchen diese Version (Links sind Version 2); ein älteres wird mit dem Hinweis abgelehnt, zu aktualisieren.
 * **Was übertragen wird.** Nachrichten sind JSON mit Längenpräfix von höchstens 2 MiB mit geprüften Feldern; eine
   mitgeschickte Datei hat höchstens 512 MiB und wird gegen ihren SHA-256 geprüft; nur die Kopie eines Schritts und
   sein Ergebnis dürfen eine tragen, höchstens zwei gleichzeitig von einem Haskap (acht insgesamt), und nur

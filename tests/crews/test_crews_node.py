@@ -60,6 +60,35 @@ def test_a_link_opened_twice_takes_only_the_first(haskaps):
         sam.node.open_link(link)
 
 
+# The joiner's Haskap sends a commitment to its nonce first and reveals the nonce only after the
+# inviter's: both then show the same emoji. An older Haskap, which sends no commitment, is
+# refused in words that say why; a nonce that is not the committed one ends the adding.
+def test_the_emoji_come_from_a_commitment_kept(haskaps):
+    from harness.crews import invite
+
+    ray, sam = haskaps("Ray"), haskaps("Sam")
+    made = ray.node.make_link()
+    joined = sam.node.open_link(made["link"])
+    inviter = ray.node.addings.views()[0]
+    assert inviter["emoji"] == joined["emoji"] and len(joined["emoji"]) == 6
+    # An older Haskap's opening (no commitment).
+    eve = haskaps("Eve")
+    secret = invite.read_link(ray.node.make_link()["link"]).secret
+    out = eve.node.send(ray.id, {"t": "add.open", "secret": invite._b64(secret), "name": "Eve"})
+    assert out["ok"] is False and "latest Haskap" in out["error"]
+    # A reveal that does not hold to the commitment sent.
+    commit = invite.commitment(b"a" * invite.NONCE_BYTES)
+    out = eve.node.send(ray.id, {"t": "add.open", "secret": invite._b64(secret), "name": "Eve",
+                                 "commit": commit})
+    assert out["ok"] is True and len(invite._unb64(out["nonce"])) == invite.NONCE_BYTES
+    wrong = invite._b64(b"b" * invite.NONCE_BYTES)
+    out = eve.node.send(ray.id, {"t": "add.reveal", "nonce": wrong})
+    assert out["ok"] is False and "did not hold" in out["error"]
+    assert not any(v["other"] and v["other"]["id"] == eve.id and v["emoji"]
+                   for v in ray.node.addings.views())
+    assert ray.place.person(eve.id) is None
+
+
 def test_someone_not_added_cannot_reach_you(haskaps):
     ray, eve = haskaps("Ray"), haskaps("Eve")
     from harness.crews import transport

@@ -406,7 +406,9 @@ async function crewFollowAdding(s, aid, closed, redraw){
     if (!a) { crewAddFailed(s, T('The link stopped working.'), redraw); return; }
     if (a.state === 'failed') { crewAddFailed(s, a.why || T('It didn’t work.'), redraw); return; }
     if (a.state === 'done') { crewAddDone(s, a, redraw); return; }
-    if (a.state === 'opened' && shown !== 'emoji') { shown = 'emoji'; crewEmojiStep(s, a, closed, redraw); return; }
+    // (The inviter's emoji come a moment after the link is opened: once the joiner's
+    // nonce is revealed and holds to its commitment, harness.crews.invite.)
+    if (a.state === 'opened' && (a.emoji || []).length && shown !== 'emoji') { shown = 'emoji'; crewEmojiStep(s, a, closed, redraw); return; }
   }
 }
 

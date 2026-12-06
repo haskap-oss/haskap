@@ -542,6 +542,16 @@ Working together on one conversation across people's own Haskaps ([docs/crews.md
       time, an offer that reaches a Haskap without its entry goes on the same way at once. **Ask
       them to install it** keeps the behaviour above. (Branch `feature/crews-no-wait`.)
 - [x] **Teammates' agents** (S): shown as "Person's Agent", with **Save a copy**.
+- [x] **Emoji that cannot be searched for** (S), asked for by the owner (2026-12-05): the six
+      emoji (36 bits) came from both keys and the link's secret only, so someone who changed the
+      link on its way could search, within its ten minutes, for a key that made both sides'
+      emoji agree. Done: commit-then-reveal (`crews/invite.py`, `node.py` add.reveal): the
+      joiner's Haskap sends only the SHA-256 of 32 random bytes with its opening, the inviter
+      answers with 32 random bytes of its own, the joiner then reveals its bytes, which must hold
+      to the commitment (else the adding ends), and the emoji come from both keys, the secret and
+      both values: one guess in 2^36. Links are version 2; an older Haskap is refused in words
+      that say to update. The inviter's page waits for its emoji. `tests/crews/test_crews_core.py`,
+      `test_crews_node.py`; docs/security.md (and its translations) and docs/crews.md say so.
 - [ ] **Two computers on different networks** (S): every check so far runs Haskaps on one computer
       (and the transport tests through Iroh on loopback). Needs: a second computer, to see a
       relayed connection and a step's offer, run and result across it.

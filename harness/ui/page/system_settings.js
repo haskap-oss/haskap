@@ -17,7 +17,7 @@ async function drawSystemSettings(page) {
   if (typeof drawAppInstall === 'function') await drawAppInstall(page);   // the Mac app only (page/app_install.js)
   const checks = setCard(T('This installation'), null, 'system-checks');
   const quick = el('button', null, T('Run checks')); quick.type = 'button'; quick.id = 'system-check-quick';
-  const full = el('button', null, T('Run')); full.type = 'button'; full.id = 'system-check-full';
+  const full = el('button', null, T('Run{#a button: run the checks}')); full.type = 'button'; full.id = 'system-check-full';
   full.setAttribute('aria-label', T('Run the full test suite'));
   const result = setStatus('system-check-result');
   const note = el('span'); note.id = 'system-check-note'; note.textContent = T('Up to 30 minutes, one worker. It does not call model providers.');

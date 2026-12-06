@@ -142,8 +142,10 @@ def test_mac_wordings_and_server_phrases_are_translated_texts():
     from harness.ui import platform_text
 
     mac = words.mac_keys()
-    assert mac and all(platform_text.mac_text(k) in mac for k in words.page_keys()[0]
-                       if platform_text.mac_text(k) != k)
+    # (Not the Help topic "Using a terminal": a desktop app shows its own paragraphs there.)
+    terminal = set(words.terminal_help_keys())
+    assert terminal and mac and all(platform_text.mac_text(k) in mac for k in words.page_keys()[0]
+                                    if platform_text.mac_text(k) != k and k not in terminal)
     server = words.server_keys()
     assert desktop_host.NAMES[desktop_host.NATIVE_LINUX]["install"] in server
     assert set(words.all_keys()) == set(words.page_keys()[0]) | set(mac) | set(server)

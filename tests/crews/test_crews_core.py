@@ -158,14 +158,25 @@ def test_a_link_stops_working_after_its_time():
     assert invite.read_link(text, now=100).id == A
 
 
+# A nonce of each side's, for tests (invite.NONCE_BYTES random bytes in use).
+NI, NJ = b"i" * invite.NONCE_BYTES, b"j" * invite.NONCE_BYTES
+# A joiner's commitment to NJ.
+COMMIT = invite.commitment(NJ)
+
+
 def test_the_emoji_differ_for_anyone_else_and_agree_for_the_two():
     s = b"k" * 16
-    same = invite.sas(A, B, s)
-    assert same == invite.sas(A, B, s) and len(same) == 6
+    same = invite.sas(A, B, s, NI, NJ)
+    assert same == invite.sas(A, B, s, NI, NJ) and len(same) == 6
     assert all(e["emoji"] and e["name"] for e in same)
-    assert invite.sas(A, C, s) != same          # someone else took the link
-    assert invite.sas(C, B, s) != same          # someone changed the link on the way
-    assert invite.sas(A, B, b"j" * 16) != same
+    assert invite.sas(A, C, s, NI, NJ) != same          # someone else took the link
+    assert invite.sas(C, B, s, NI, NJ) != same          # someone changed the link on the way
+    assert invite.sas(A, B, b"j" * 16, NI, NJ) != same
+    # Either side's nonce changes them: no one in between can keep them while changing one.
+    assert invite.sas(A, B, s, b"x" * 32, NJ) != same and invite.sas(A, B, s, NI, b"x" * 32) != same
+    # A commitment is to one nonce only, and says nothing of it.
+    assert invite.commitment(NJ) == COMMIT != invite.commitment(NI)
+    assert NJ.hex() not in COMMIT
 
 
 class Clock:
@@ -180,18 +191,60 @@ def test_a_link_works_once_and_both_must_press_they_match():
     clock = Clock()
     inv, joi = invite.Addings(clock), invite.Addings(clock)
     a, secret = inv.make_link()
-    opened = inv.opened(B, secret, "Sam", me=A)
-    assert opened.state == "opened" and opened.other_name == "Sam"
-    with pytest.raises(store.CrewsError, match="already used"):
-        inv.opened(C, secret, "Mallory", me=A)
     link = invite.read_link(invite.link_text(inviter=A, relay="", addrs=[], secret=secret,
                                              expires=clock.t + 600, name="Me"), now=clock.t)
     j = joi.joining(link)
-    joi.joined(j.id, me=B)
-    assert joi.get(j.id).emoji == inv.get(a.id).emoji
+    # The joiner sends its commitment, not its nonce; the inviter answers with its own nonce.
+    opened = inv.opened(B, secret, "Sam", me=A, commit=invite.commitment(j.nonce))
+    assert opened.state == "opened" and opened.other_name == "Sam"
+    assert len(opened.nonce) == invite.NONCE_BYTES and opened.nonce != j.nonce
+    with pytest.raises(store.CrewsError, match="already used"):
+        inv.opened(C, secret, "Mallory", me=A, commit=COMMIT)
+    # No emoji, and nothing to match, before the joiner's nonce is revealed.
+    assert inv.get(a.id).emoji == []
+    with pytest.raises(store.CrewsError, match="not ready"):
+        inv.confirm(a.id, here=True)
+    inv.revealed(B, j.nonce, me=A)
+    joi.joined(j.id, me=B, inviter_nonce=opened.nonce)
+    assert joi.get(j.id).emoji == inv.get(a.id).emoji != []
     assert inv.confirm(a.id, here=True) is False
     assert inv.confirm(a.id, here=False) is True
     assert inv.get(a.id).state == "done" and inv.get(a.id).secret == b""
+    assert inv.get(a.id).nonce == b""
+
+
+# A nonce revealed that is not the one committed to (someone in between who saw the inviter's
+# nonce and wants other emoji) ends the adding, on the first try.
+def test_a_reveal_that_does_not_hold_to_its_commitment_ends_the_adding():
+    clock = Clock()
+    inv = invite.Addings(clock)
+    a, secret = inv.make_link()
+    inv.opened(B, secret, "Sam", me=A, commit=COMMIT)
+    with pytest.raises(store.CrewsError, match="did not hold"):
+        inv.revealed(B, b"x" * invite.NONCE_BYTES, me=A)
+    assert inv.get(a.id).state == "failed" and "check did not hold" in inv.get(a.id).why
+    with pytest.raises(store.CrewsError):
+        inv.revealed(B, NJ, me=A)              # the right one, too late
+    # Only the joiner of an adding may reveal, and only once its link was opened.
+    _b, s2 = inv.make_link()
+    with pytest.raises(store.CrewsError, match="ended"):
+        inv.revealed(C, NJ, me=A)
+    inv.opened(B, s2, "Sam", me=A, commit=COMMIT)
+    with pytest.raises(store.CrewsError, match="ended"):
+        inv.revealed(C, NJ, me=A)
+    assert inv.revealed(B, NJ, me=A).emoji
+
+
+# A link of the earlier protocol (version 1, emoji with no commitment) is refused: both people
+# need the same Haskap.
+def test_a_link_of_the_earlier_version_is_refused():
+    import base64
+    import json
+
+    doc = {"v": 1, "id": A, "r": "", "a": [], "s": invite._b64(b"k" * 16), "x": 2000, "n": "Me"}
+    old = invite.SCHEME + base64.urlsafe_b64encode(json.dumps(doc).encode()).decode().rstrip("=")
+    with pytest.raises(store.CrewsError, match="another version"):
+        invite.read_link(old, now=1000)
 
 
 def test_wrong_secrets_are_counted_and_then_refused():
@@ -200,13 +253,13 @@ def test_wrong_secrets_are_counted_and_then_refused():
     _a, secret = inv.make_link()
     for _ in range(invite.MAX_BAD):
         with pytest.raises(store.CrewsError, match="not one this Haskap made"):
-            inv.opened(C, b"x" * 16, "bad", me=A)
+            inv.opened(C, b"x" * 16, "bad", me=A, commit=COMMIT)
     with pytest.raises(store.CrewsError, match="refused"):
-        inv.opened(C, secret, "bad", me=A)      # even the right one, from that ID
-    assert inv.opened(B, secret, "Sam", me=A).state == "opened"
+        inv.opened(C, secret, "bad", me=A, commit=COMMIT)      # even the right one, from that ID
+    assert inv.opened(B, secret, "Sam", me=A, commit=COMMIT).state == "opened"
     clock.t += invite.BAD_WINDOW + 1
     _b, s2 = inv.make_link()
-    assert inv.opened(C, s2, "later", me=A).state == "opened"
+    assert inv.opened(C, s2, "later", me=A, commit=COMMIT).state == "opened"
 
 
 def test_an_unopened_link_and_an_unchecked_adding_run_out():
@@ -216,9 +269,9 @@ def test_an_unopened_link_and_an_unchecked_adding_run_out():
     clock.t += invite.LINK_SECONDS
     assert inv.get(a.id).state == "failed"
     with pytest.raises(store.CrewsError, match="stopped working"):
-        inv.opened(B, secret, "Sam", me=A)
+        inv.opened(B, secret, "Sam", me=A, commit=COMMIT)
     b, s2 = inv.make_link()
-    inv.opened(B, s2, "Sam", me=A)
+    inv.opened(B, s2, "Sam", me=A, commit=COMMIT)
     clock.t += invite.CHECK_SECONDS
     assert inv.get(b.id).state == "failed"
     with pytest.raises(store.CrewsError):
@@ -229,7 +282,7 @@ def test_your_own_link_cannot_add_you():
     inv = invite.Addings(Clock())
     _a, secret = inv.make_link()
     with pytest.raises(store.CrewsError, match="own"):
-        inv.opened(A, secret, "me", me=A)
+        inv.opened(A, secret, "me", me=A, commit=COMMIT)
 
 
 def test_too_many_waiting_links():
