@@ -1,6 +1,6 @@
 # harness/lifecycle.py
 # Purpose: Owns a metered run's records from its first event to its last, however it ends.
-# Used by: harness.cli, harness.agents.spec, harness.github.drafts (a drafting call's
+# Used by: harness.cli, harness.github.drafts (a drafting call's
 #   own record).
 #
 # A run (`harness run`, `resume`) and a spec turn (`harness spec`, the UI's

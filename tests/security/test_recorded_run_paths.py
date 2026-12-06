@@ -132,25 +132,6 @@ def test_a_configuration_in_another_installation_is_not_taken(tmp_path, other):
     assert resume_needs.config_path_of(run) != other.config
 
 
-# Boundary: a saved conversation naming another installation's repository and
-# tickets. Loading drops the repository (the server would run git there), and
-# its ticket versions are not put into the record scope bound into a sandbox.
-def test_a_conversation_naming_another_installations_repository_and_tickets(tmp_path, other):
-    from harness.decide import spec_session
-    from harness.runtime import record_scope
-
-    tickets = tmp_path / "ours" / "tickets"
-    sid = spec_session.new_session_id()
-    spec_session.save(spec_session.Session(
-        session_id=sid, repo_path=str(other.repo),
-        ticket_versions=[{"path": str(other.ticket), "sha256": "x", "version": 1}]), tickets)
-    assert spec_session.load(tickets, sid).repo_path == ""
-    scope = record_scope.build("spec", tickets_root=tickets, runs_root=tmp_path / "ours" / "runs",
-                               session_id=sid)
-    assert str(other.ticket) not in scope.tickets and os_real(other.ticket) not in scope.tickets
-    assert other.seen == []
-
-
 # Returns the resolved path as a string.
 def os_real(p: Path) -> str:
     return str(Path(p).resolve())

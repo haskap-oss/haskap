@@ -1,7 +1,7 @@
 # harness/checks/environment.py
 # Purpose: Finds the repository's shape, the machine's runtimes and the likely test command for the spec agent's input.
-# Used by: harness.host.checks, harness.ui.host_runs, harness.ui.server, harness.agents.spec and
-#   harness.agents.dev_tools (the last two by its earlier name, harness.decide.environment).
+# Used by: harness.host.checks, harness.ui.host_runs, harness.ui.server,
+#   harness.agents.dev_tools (by its earlier name, harness.decide.environment).
 # What the spec agent is told about the repository and the builders' tools, found by the
 # harness rather than asked of the person. Bounded: a file walk capped by count, a few
 # shutil.which lookups, a check for Haskap's uv and one git query (through

@@ -1,8 +1,7 @@
 # harness/providers/__init__.py
 # Purpose: Declares one adapter per way of reaching a model (endpoint, protocol, credential, billing, card) and lookups over them.
-# Used by: harness.agents (chain, image_gate, roles, sdk_stages, spec),
-#   harness.catalog.capabilities, harness.cli, harness.context.observe, harness.decide
-#   (image_inspection, postrun), harness.delegation (package, agents), harness.github.drafts,
+# Used by: harness.agents (chain, image_gate, roles, sdk_stages),
+#   harness.catalog.capabilities, harness.cli, harness.context.observe, harness.decide.postrun, harness.delegation (package, agents), harness.github.drafts,
 #   harness.providers (accounts, availability, check_command, connections, last_used, limits, quota,
 #   quota_kimi, usage_command), harness.record.prices, harness.research (evidence_gate, fetch,
 #   routes, run, search, search_policy, search_switch), harness.review.families, harness.runtime

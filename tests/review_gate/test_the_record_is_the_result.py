@@ -187,18 +187,6 @@ def _line_of(func: str, event: str = "events.TicketOutcome") -> str:
 
 # ------------------------------------------------- where the ticket came from
 
-# Checks in harness/cli.py's source text that neither ticket path declares spec or
-# plan as a skipped stage and that the origin is recorded with events.TicketSource.
-def test_the_two_ticket_paths_are_an_origin_not_a_skipped_stage():
-    import re
-
-    src = (ROOT / "harness/cli.py").read_text()
-    skips = re.findall(r'stage="(\w+)", role=Role\.\w+', src)
-    assert "spec" not in skips and "plan" not in skips, (
-        f"a ticket path is still declaring itself a skipped stage: {skips}")
-    assert "events.TicketSource(" in src, "the origin is not recorded"
-
-
 # Checks that postrun.ticket_origin derives the unused path's stages from the recorded
 # origin (spec, planner or file) and derives nothing without a ticket_source.
 def test_postrun_derives_the_unused_path_from_the_one_that_ran():

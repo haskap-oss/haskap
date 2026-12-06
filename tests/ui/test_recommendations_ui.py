@@ -322,33 +322,7 @@ def test_refresh_availability_says_each_connection_and_sends_no_model_request(wo
     assert _stored() == before and accounts.permissions() == perms
 
 
-TICKET = ("# T-1: Fit the decay model.\n\n<!-- haskap-ticket v2 -->\n"
-          "<!-- written 2026-01-01 00:00:00Z by spec -->\n\n## Problem\n\nNo fit yet.\n\n"
-          "## Expected files\n\n- src/fit.py\n- tests/test_fit.py\n\n"
-          "## Definition of done\n\n1. The fit is recorded. 2. The suite passes.\n\n"
-          "## Notes\n\n(none)\n")
 HAIKU = {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}
-
-
-# Writes ticket T-1 and a ready conversation whose recommendation builds and reviews, with the
-# task's requirements when given.
-# Returns: the session id.
-def _task(ui, requirements=None) -> str:
-    from pathlib import Path
-
-    from harness.decide import spec_session
-
-    tickets = Path(ui["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    rec = {"stack": ["implement", "independent-review"]}
-    if requirements:
-        rec["requirements"] = requirements
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="fit the model",
-                             status="ready", recommendation=rec)
-    s.ticket_path = str(tickets / "0001-T-1.md")
-    spec_session.save(s, tickets)
-    return s.session_id
 
 
 SUGGESTED = """return [...document.querySelectorAll('[data-part=suggest-line]')].filter(x => !x.hidden)

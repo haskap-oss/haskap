@@ -1,6 +1,6 @@
 # harness/workflow/agents.py
 # Purpose: The agents of one run, each with its own model chain, in a tree.
-# Used by: harness.agents.spec, harness.record.resume_needs, harness.subscription.continuation,
+# Used by: harness.record.resume_needs, harness.subscription.continuation,
 #   harness.ui.blueprint_graph, harness.ui.loop_graph, and 10 other modules.
 #
 # parameters.agents is what a run's team is made of:

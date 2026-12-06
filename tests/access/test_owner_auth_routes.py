@@ -56,7 +56,7 @@ def routes() -> list[str]:
                         ends += [a for a in args if a.startswith("/")]
             out |= {s + "x" + e for s in starts for e in ends}
     # Routes parsed further after their prefix: an id and an action.
-    for prefix in ("/api/run/x", "/api/session/x", "/api/providers/x", "/api/machines/x",
+    for prefix in ("/api/run/x", "/api/conversation/x", "/api/providers/x", "/api/machines/x",
                    "/api/subscriptions/x", "/api/agent-profiles/x"):
         out |= {prefix + s for s in ("/report", "/artifact", "/patch", "/stop", "/key",
                                      "/test", "/events", "/stream", "/download")}
@@ -87,7 +87,7 @@ def _refused(w, path, *, method, session="", base="", headers=None):
 # more than 80 paths.
 def test_the_route_list_is_read_from_the_server():
     found = routes()
-    for expected in ("/api/meta", "/api/library", "/api/sessions", "/api/access", "/api/providers",
+    for expected in ("/api/meta", "/api/library", "/api/conversations", "/api/access", "/api/providers",
                      "/api/attachments", "/api/agent-profiles/x", "/api/github/connect"):
         assert expected in found, expected
     assert len(found) > 80

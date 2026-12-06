@@ -1,6 +1,6 @@
 # harness/record/observability.py
 # Purpose: Traces every model call, tool call and stage transition as hash-chained spans (spans.jsonl).
-# Used by: harness.agents.{sdk_stages,spec}, harness.cli, harness.lifecycle,
+# Used by: harness.agents.sdk_stages, harness.cli, harness.lifecycle,
 #   harness.ui.troubleshooting, scripts.negative_control.run, scripts.plan_probe.
 # Span fields project onto OpenTelemetry GenAI semantic-convention keys, but nothing is
 # exported: spans are files in the run directory, and the prompts in them contain the

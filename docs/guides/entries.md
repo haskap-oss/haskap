@@ -1902,9 +1902,7 @@ answers (its message is kept to retry). A message can bring what it starts from:
 * **A workflow of yours:** the plan starts from it, keeps its order, and
   says which of its steps no catalog entry can do.
 
-A conversation started with the earlier planner stays readable. A message you send in it
-starts a conversation with Haskap that is given what was said there; later messages there go
-to that same conversation. Planner conversations are listed in the sidebar with the runs of
+Planner conversations are listed in the sidebar with the runs of
 their plans, and are kept across a restart; a turn a restart cut off is kept to retry.
 
 Its Proposed plan shows:

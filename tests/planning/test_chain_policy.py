@@ -446,53 +446,6 @@ def test_validation_judges_each_chain_entry_and_the_team_only_where_an_agent_has
     assert none["ok"] is False and "research" in none["problems"][0]["message"].lower()
 
 
-# ------------------------------------------------------------------ Haskap's chain
-
-# Returns: A failed chain-attempt record for model, with the cause spec.leaves_model gives exc.
-def _failed(model: str, exc: BaseException) -> dict:
-    from harness.agents import spec
-
-    cause = spec.leaves_model(exc)
-    return {"index": 0, "route": model.split("/")[0], "model": model, "outcome": "failed",
-            "reason": cause["label"], "cause": cause, "auth": bool(cause.get("auth")),
-            "detail": cause.get("detail", "")}
-
-
-# A planner turn whose every model refused its key ends as an authentication failure keeping the
-# provider's words (a skipped model does not change that); any other mix is a plain failure.
-def test_a_task_planner_whose_models_all_refused_their_keys_stays_an_authentication_failure():
-    from types import SimpleNamespace
-
-    from harness.agents import spec
-    from harness.ui.server import classify_turn_failure
-
-    # Stand-in provider exception with HTTP status 401.
-    class AuthenticationError(Exception):
-        status_code = 401
-
-    # Stand-in provider exception with HTTP status 429.
-    class RateLimitError(Exception):
-        status_code = 429
-
-    session = SimpleNamespace(spec_model=None, mode="")
-    refused = [
-        _failed("anthropic/claude-sonnet-5", AuthenticationError(
-            "litellm.AuthenticationError: AnthropicException - invalid x-api-key")),
-        _failed("openai/gpt-5.6-terra", AuthenticationError("Incorrect API key provided"))]
-    f = classify_turn_failure(1, "SpecError: " + spec.exhausted_text(refused), session, None)
-    assert f["failure"] == "auth" and f["provider"] == "anthropic"
-    assert "invalid x-api-key" in f["detail"], "the provider's own message is kept"
-    mixed = [refused[0], _failed("glm/glm-5.3", RateLimitError("429 slow down"))]
-    f = classify_turn_failure(1, "SpecError: " + spec.exhausted_text(mixed), session, None)
-    assert f["failure"] == "failed"
-    # A model that cannot do the planner's work and was skipped is not a reason
-    # to call the keys fine: what ran refused its key.
-    skipped = [refused[0], {"index": 1, "route": "glm", "model": "glm/glm-5.3",
-                            "outcome": "skipped", "reason": "Needs an API connection."}]
-    assert classify_turn_failure(1, "SpecError: " + spec.exhausted_text(skipped), session,
-                                 None)["failure"] == "auth"
-
-
 # ------------------------------------------------------------------ a disconnection in a running run
 
 # A sandboxed run asks its supervisor's broker for connection state on each call: a route

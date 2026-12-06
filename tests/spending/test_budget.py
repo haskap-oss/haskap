@@ -347,6 +347,12 @@ def test_every_configured_stage_ceiling_belongs_to_a_stage_that_can_spend():
                 if kw.arg == "stage" and isinstance(kw.value, ast.Constant):
                     charged.add(kw.value.value)
 
+    # The planning stage's ceiling is the limit a conversation with Haskap starts with
+    # (harness.haskap_agents.gateway.planning_usd reads it), not a ledger stage's.
+    from harness.haskap_agents import gateway
+
+    assert gateway.planning_usd() == cfg.budget.stage_usd["spec"]
+    charged.add("spec")
     unspendable = set(cfg.budget.stage_usd) - charged
     assert not unspendable, (
         f"stage ceiling(s) {sorted(unspendable)} configured for stage(s) that "

@@ -7,18 +7,19 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The real UI server runs over tests/support/github_world.py's world (signed in, GitHub stood in,
-# one run awaiting approval). Conversations are synthetic session files; everything the page does
+# one run awaiting approval). Conversations are synthetic conversations with Haskap; everything the page does
 # goes through the real routes (harness.ui.conversation_care). No model is asked anything.
 # HASKAP_TEST_SHOTS names a directory for screenshots (desktop 1440x900, phone 390x844).
 
 from __future__ import annotations
 
 import json
+import time
 
 import pytest
 
-from harness.decide import conversations as conv
-from harness.decide import spec_session
+from harness.haskap_agents import conversation
+from harness.record import conversations as conv
 from tests.support import signin
 from tests.support.browser import CHROME
 from tests.support.github_world import get
@@ -28,18 +29,25 @@ pytestmark = [pytest.mark.browser, pytest.mark.skipif(CHROME is None, reason="no
 
 SHOTS = shots_folder("conversation-menu")
 SIZES = {"desktop": (1440, 900), "phone": (390, 844)}
-ROW = "a.conv[href='#session/{}']"
+ROW = "a.conv[href='#planner/{}']"
 
 
-# Saves a synthetic conversation titled by its objective; run_ids links runs to it.
-# Returns: its session id.
-def _conversation(ui, objective, run_ids=()):
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective=objective,
-                             run_ids=list(run_ids))
-    spec_session.append(s, "human", objective, request_id="r-" + s.session_id)
-    spec_session.append(s, "spec", "Which file should change?")
-    spec_session.save(s, ui["state"].tickets_root)
-    return s.session_id
+# Saves a synthetic conversation with Haskap titled by its objective, with Haskap's question.
+# Returns: its id.
+def _conversation(ui, objective):
+    import secrets
+
+    cid = "planner-" + secrets.token_hex(8)
+    folder = conversation.store()
+    folder.mkdir(parents=True, exist_ok=True)
+    # (Used just now, so automatic cleanup would not move it.)
+    now = time.time()
+    doc = {"id": cid, "kind": "planner", "version": 1, "request": objective,
+           "messages": [{"who": "person", "text": objective, "at": now - 1},
+                        {"who": "planner", "text": "Which file should change?", "at": now}],
+           "runs": [], "created": now - 1, "updated": now, "state": "open"}
+    (folder / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
+    return cid
 
 
 # Opens a signed-in Chrome page at size on the empty page, the sidebar drawn (shown on a phone).
@@ -110,7 +118,7 @@ def test_the_menu_opens_on_the_targeted_row(ui, tmp_path, size):
             _key(page, "Escape", "Escape", 27)
             # Gone once its close has faded (page/00_menu_motion.js, about 100ms).
             assert page.js("await until(() => !document.getElementById('conv-menu'), 1000).catch(() => 0);"
-                           " return !document.getElementById('conv-menu') && document.activeElement.getAttribute('href')") == f"#session/{a}"
+                           " return !document.getElementById('conv-menu') && document.activeElement.getAttribute('href')") == f"#planner/{a}"
             # Shift+F10 on another focused row opens that row's menu.
             page.js(f"document.querySelector({json.dumps(ROW.format(b))}).focus(); return 1")
             _key(page, "F10", "F10", 121, modifiers=8)
@@ -134,7 +142,7 @@ def test_the_menu_opens_on_the_targeted_row(ui, tmp_path, size):
             assert not page.js("return !!document.getElementById('cm-open')")
             _key(page, "Escape", "Escape", 27)
             page.click(ROW.format(a))
-            assert page.js(f"await until(() => location.hash === '#session/{a}'); return location.hash") == f"#session/{a}"
+            assert page.js(f"await until(() => location.hash === '#planner/{a}'); return location.hash") == f"#planner/{a}"
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -201,10 +209,6 @@ def test_delete_undo_dont_ask_again_and_trash(ui, tmp_path, size):
         page.js(f"await until(() => document.querySelector('[data-part=trash-toast]') && !document.querySelector({json.dumps(ROW.format(b))})); return 1")
         assert page.js("return !document.querySelector('[data-part=delete-dialog]')")
         assert conv.get(root, b)["trashed_at"]
-        # Opened from its address, a conversation in Trash says so and offers Restore.
-        note = page.js(f"open('session', {b!r}); await until(() => document.querySelector('[data-part=trashed-note]'));"
-                       " return document.querySelector('[data-part=trashed-note]').innerText")
-        assert "This conversation is in Trash. Restore it to continue." in note
 
         # Trash: both, newest first; Restore one; delete the other permanently, confirmed.
         page.js("document.querySelectorAll('#toasts .toast').forEach(t => t.remove()); return 1")
@@ -228,8 +232,8 @@ def test_delete_undo_dont_ask_again_and_trash(ui, tmp_path, size):
         _shot(page, "5-purge-dialog", size)
         page.click("#purge-confirm")
         page.js("await until(() => document.querySelector('[data-part=trash]') && /Trash is empty/.test(document.querySelector('[data-part=trash]').innerText)); return 1")
-        assert not spec_session.path_for(root, a).exists()
-        assert spec_session.path_for(root, b).is_file()
+        assert not (conversation.store() / f"{a}.json").exists()
+        assert (conversation.store() / f"{b}.json").is_file()
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -286,7 +290,6 @@ def test_appearance_conversation_settings(ui, tmp_path, size):
 
 
 # Rename, then Save without changing the automatic title: nothing is renamed, so the title keeps
-
 # following the conversation; a changed title is the person's own.
 def test_saving_the_automatic_title_unchanged_renames_nothing(ui, tmp_path):
     root = ui["state"].tickets_root
@@ -296,7 +299,9 @@ def test_saving_the_automatic_title_unchanged_renames_nothing(ui, tmp_path):
         _more(page, ROW.format(a))
         page.click("#cm-rename")
         value = page.js("const i = await until(() => document.getElementById('proj-ask'), 10000); return i.value")
-        assert value == "Add a word counter to the text tools"
+        # A conversation with Haskap's automatic title is the sidebar's own (its request), not the
+        # store's: the box starts empty, and leaving it empty keeps that title.
+        assert value == ""
         page.click("[data-part=proj-save]")
         page.js("await until(() => !document.getElementById('proj-ask')); return 1")
         assert conv.get(root, a)["title_source"] == "" and conv.get(root, a)["title"] == ""

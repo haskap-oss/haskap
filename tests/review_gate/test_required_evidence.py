@@ -534,18 +534,14 @@ def test_a_required_item_no_worker_can_show_is_haskap_s_gap_not_a_repair():
 
 # --------------------------------------------------------------- the criterion's label
 
-# Checks that an "ACn:" label written into a criterion by the planner is dropped when
-# the ticket is made, rendered, parsed and read from an older record.
-def test_a_planner_s_label_in_the_criterion_is_dropped_at_the_source_and_on_read(tmp_path):
-    from harness.agents import spec as spec_mod
-    from harness.agents.schemas import SpecOut, TicketOut
+# Checks that an "ACn:" label is written once when a ticket is rendered, and dropped when a
+# ticket or an older record that doubled it is read.
+def test_a_label_in_the_criterion_is_written_once_and_dropped_on_read(tmp_path):
     from harness.decide import ticket_doc
+    from harness.models import Ticket
 
-    out = SpecOut(ready=True, reply="ok", ticket=TicketOut(
-        id="T-1", problem="p", expected_files=["a.py"], definition_of_done="d",
-        acceptance_criteria=["AC1: adds a note", "AC2:  lists notes", "searches notes"]))
-    t = spec_mod._to_ticket(out)
-    assert t.acceptance_criteria == ("adds a note", "lists notes", "searches notes")
+    t = Ticket(id="T-1", problem="p", expected_files=("a.py",), definition_of_done="d",
+               acceptance_criteria=("adds a note", "lists notes", "searches notes"))
     text = ticket_doc.render(t)
     assert "- AC1: adds a note" in text and "AC1: AC1:" not in text
     # A ticket written before the fix reads without the doubled label.

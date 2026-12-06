@@ -5,7 +5,7 @@
 #   harness.record.{claims,escalation_facts,resume_needs,run_build,taken_up,work_plan},
 #   harness.research.{dependency_search,evidence_gate,search_switch,search_usage},
 #   harness.runtime.{sandbox,workcopy_state}, harness.specialists.{documentation,engine},
-#   harness.subscription.{continuation,planning_requests,request_budget,request_ledger},
+#   harness.subscription.{continuation,request_budget,request_ledger},
 #   harness.ui.{context_view,process_graph,reader,run_graph,server,taken_up_said},
 #   harness.workflow.estimate.
 # The one resolver of "the runs this run continues": every lineage walk (the graph, the

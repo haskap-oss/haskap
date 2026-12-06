@@ -6,36 +6,26 @@
 #   imported by tests/journeys/test_documentation_routes.py, test_evaluator_routes.py
 #   and test_terminal_network_record.py; tests/support/prelive.py names its tests.
 #
-# Pictures: only a model the catalogue records as reading images is ever sent
-# one, and Haskap is always one: a Kimi Haskap (Kimi Platform, or
-# the real Kimi Code CLI) is sent the picture itself. Review independently on a plan: a whole run whose
-# reviewer is on the GLM Coding Plan and builder on the OpenAI API; the verdict
-# counts, the reviewer is of another family and connection, and its runtime saw
-# only the review. No route outside the saved chain: for each plan and API as
-# the primary of a two-entry chain, a failing primary moves the call to the
-# saved backup only, every other stand-in receives nothing, and a paid backup
-# without the run's approval receives nothing and costs nothing; Kimi Code's
-# membership key through Haskap's own client (restricted by
-# harness.providers.route_policy) is never used. Haskap's turn to a
-# ticket on the OpenAI API and the Kimi Platform API, through the SDK and the
-# egress proxy. The runtime tests need the pinned Claude Code, Codex and Kimi
-# Code CLI and are marked toolchain.
+# Review independently on a plan: a whole run whose reviewer is on the GLM Coding Plan and
+# builder on the OpenAI API; the verdict counts, the reviewer is of another family and
+# connection, and its runtime saw only the review. No route outside the saved chain: for each
+# plan and API as the primary of a two-entry chain, a failing primary moves the call to the
+# saved backup only, every other stand-in receives nothing, and a paid backup without the
+# run's approval receives nothing and costs nothing; Kimi Code's membership key through
+# Haskap's own client (restricted by harness.providers.route_policy) is never used. The
+# runtime tests need the pinned Claude Code, Codex and Kimi Code CLI and are marked toolchain.
 
 from __future__ import annotations
 
-import asyncio
 import json
 from pathlib import Path
 
 import pytest
 
-from harness.agents import spec as spec_mod
-from harness.decide import spec_session
 from harness.runtime import credentials
 from harness.runtime import proxy as proxy_mod
 from tests.support import chain_world as cw
 from tests.support import kimi_standin
-from tests.support.planner_world import connected
 
 # The dormant path the provider rules keep Haskap from using, exercised
 # against stand-ins only (docs/models/providers-policy.md).
@@ -44,18 +34,7 @@ from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config/pipeline.yaml"
 
-TICKET = {"id": "T-1", "problem": "total() in app.py adds one to the sum of its arguments.",
-          "expected_files": ["app.py"], "definition_of_done": "1. total([1, 2]) returns 3.",
-          "acceptance_criteria": ["total([1, 2]) returns 3"],
-          "new_files": [], "new_symbols": [], "external_names": []}
-SETUP = {"stack": ["prepare", "implement", "independent-review"], "builders": 1, "rounds": 1, "delegation": False,
-         "verification": ["total([1, 2]) == 3 in a regression test"],
-         "explanation": "A one-line fix with a regression test."}
-READY = {"message": "done", "ready": True, "reply": "The task is written.", "ticket": TICKET,
-         "setup": SETUP}
-
-
-# ================================================================== Haskap on an API
+# ================================================================== the API stand-ins
 
 # Function-scoped fixture: the OpenAI and Anthropic API stand-ins (chain_world.Apis);
 # closed afterwards.
@@ -86,96 +65,7 @@ def _kimi_posts(srv, prefix: str = "") -> list[dict]:
     return [s for s in srv.seen if s["method"] == "POST" and s["path"].startswith(prefix)]
 
 
-# Runs one Haskap turn of a new conversation whose saved chain is model on route
-# alone, through spec.metered_run and advance as the sandboxed turn runs it.
-# Returns: (the turn's result, the tickets root, the proxy.jsonl rows of the turn's
-#   run).
-# Side effects: Writes app.py and the conversation under tmp_path.
-def _planner_turn(tmp_path, config, route: str, model: str, *, run_id: str = "spec-turn-1"):
-    (tmp_path / "app.py").write_text("def total(xs):\n    return sum(xs) + 1\n")
-    tickets = tmp_path / "tickets"
-    s = spec_session.Session(
-        session_id=spec_session.new_session_id(), objective="total() is off by one",
-        repo_path=str(tmp_path),
-        planner={"model": model, "route": route, "chain": [{"route": route, "model": model}],
-                 "allowance_usd": 0.5})
-    spec_session.append(s, "human", "total() is off by one")
-    spec_session.save(s, tickets)
-    cfg = config.model_copy(update={"repo_path": tmp_path, "runs_root": tmp_path / "runs"})
-
-    # Advances the conversation once with the given tracer and ledger.
-    # Returns: The result of spec.advance.
-    async def drive(tracer, ledger):
-        return await spec_mod.advance(session=s, config=cfg, config_path=CONFIG,
-                                      tickets_root=tickets, tracer=tracer, ledger=ledger)
-
-    done = asyncio.run(spec_mod.metered_run(session=s, run_id=run_id, config=cfg,
-                                            config_path=CONFIG, tickets_root=tickets, drive=drive))
-    rows = [json.loads(x) for x in (tmp_path / "runs" / run_id / "proxy.jsonl")
-            .read_text().splitlines()]
-    return done, tickets, rows
-
-
-# Asserts that the turn wrote the scripted ticket on disk, saved the session as ready
-# with the scripted stack, and ended with the scripted reply.
-def _the_ticket_was_written(done, tickets) -> None:
-    assert done.status == "ready", (done.status, done.problems)
-    path = Path(done.ticket_path)
-    assert path.is_file() and path.parent == tickets
-    text = path.read_text()
-    assert TICKET["problem"] in text and TICKET["definition_of_done"] in text
-    again = spec_session.load(tickets, done.session_id)
-    assert again.status == "ready" and again.ticket_path == done.ticket_path
-    # The planner's proposal, as the workflows that do its work.
-    assert "template" not in again.recommendation
-    assert again.recommendation["stack"] == ["prepare", "implement", "independent-review"]
-    assert again.turns[-1].who == "spec" and again.turns[-1].text == READY["reply"]
-
-
-# Haskap on the OpenAI API sends one Responses request through the proxy with
-# its own instructions, writes the ticket, counts one paid call inside the allowance,
-# and asks no other provider.
-def test_the_task_planner_on_the_openai_api_writes_the_ticket_through_the_proxy(
-        tmp_path, config, monkeypatch, apis, kimi_api):
-    connected(monkeypatch, "openai")
-    apis.replies["openai"] = [{"tool": "finish", "args": READY}]
-    done, tickets, rows = _planner_turn(tmp_path, config, "openai", "openai/gpt-5.6-terra")
-    _the_ticket_was_written(done, tickets)
-    [post] = apis.posts("openai")
-    assert post["path"] == "/v1/responses" and post["body"]["model"] == "gpt-5.6-terra"
-    assert "You are Haskap." in json.dumps(post["body"]), "Haskap's own instructions"
-    assert "total() is off by one" in json.dumps(post["body"]["input"])
-    assert apis.posts("anthropic") == [] and _kimi_posts(kimi_api) == []
-    assert [(r["provider"], r["billing"], r["role"]) for r in rows] == [("openai", "api", "spec")]
-    assert 0 < done.spend_usd <= 0.5, "the paid call is counted, inside the allowance"
-
-
-# Haskap on the Kimi Platform API sends one Chat Completions request with the
-# Platform key, never to Kimi Code's endpoint, writes the ticket, counts one paid call,
-# and asks no other provider.
-def test_the_task_planner_on_the_kimi_platform_api_writes_the_ticket_through_the_proxy(
-        tmp_path, config, monkeypatch, apis, kimi_api):
-    connected(monkeypatch, "kimi")
-    kimi_api.replies = [{"tool_call": ("finish", READY)}]
-    done, tickets, rows = _planner_turn(tmp_path, config, "kimi", "kimi/kimi-k3")
-    _the_ticket_was_written(done, tickets)
-    [post] = _kimi_posts(kimi_api)
-    assert post["path"] == "/v1/chat/completions" and post["body"]["model"] == "kimi-k3"
-    assert post["headers"].get("Authorization") == "Bearer " + kimi_standin.PLATFORM_KEY
-    assert "You are Haskap." in json.dumps(post["body"]["messages"])
-    assert _kimi_posts(kimi_api, "/coding/") == [], "Kimi Code's endpoint was not used"
-    assert apis.posts() == []
-    assert [(r["provider"], r["billing"], r["role"]) for r in rows] == [("kimi", "api", "spec")]
-    assert 0 < done.spend_usd <= 0.5
-
-
-# ================================================================== pictures
-
-# Haskap's ticket for a task that came with a picture: it names the picture.
-PIC_TICKET = {**TICKET, "problem": "The Dark mode toggle shown in settings.png does nothing: "
-                                   "total() in app.py adds one to the sum of its arguments."}
-PIC_READY = {**READY, "ticket": PIC_TICKET}
-
+# ================================================================== the plan stand-ins
 
 # Both Claude Code routes on one simulated service, built as JourneyCoding in
 # tests/support/journey_world.py builds it: Z.ai's coding endpoint (api.z.ai, the GLM
@@ -291,163 +181,7 @@ def coding(monkeypatch, tmp_path):
         assert not running() - before, "Claude Code processes left running"
 
 
-# Returns: Every picture's bytes anywhere in a request body, in any provider's shape (an
-#   Anthropic image block, an OpenAI image_url or input_image data URL).
-def _images_in(body) -> list[bytes]:
-    import base64
-
-    found: list[bytes] = []
-
-    # Collects image bytes from v and everything nested in it.
-    def walk(v):
-        if isinstance(v, dict):
-            src = v.get("source")
-            if v.get("type") == "image" and isinstance(src, dict) and src.get("data"):
-                found.append(base64.b64decode(src["data"]))
-            url = v.get("image_url")
-            url = url.get("url") if isinstance(url, dict) else url
-            if isinstance(url, str) and url.startswith("data:image"):
-                found.append(base64.b64decode(url.split(",", 1)[1]))
-            for x in v.values():
-                walk(x)
-        elif isinstance(v, list):
-            for x in v:
-                walk(x)
-
-    walk(body)
-    return found
-
-
-# Creates a conversation where Haskap is planner, with a screenshot attached to its
-# first message (uploaded, read by the attachment worker, bound to the turn as the server
-# does it).
-# Returns: (session, tickets root, attachment record, repository path).
-def _picture_conversation(tmp_path, planner: str):
-    from tests.support.vision_world import picture, send, upload
-
-    repo = tmp_path / "proj"
-    repo.mkdir()
-    (repo / "app.py").write_text("def total(xs):\n    return sum(xs) + 1\n")
-    # Inside the run's directories: the sandboxed turn's plan broker is given the
-    # tickets root among its writable places, and a plan runtime is sent only a
-    # picture from those (harness.subscription.broker).
-    tickets = tmp_path / "runs" / "tickets"
-    route = planner.split("/", 1)[0]
-    s = spec_session.Session(
-        session_id=spec_session.new_session_id(), objective="The toggle does nothing",
-        repo_path=str(repo), planner={"model": planner, "route": route,
-                                      "chain": [{"route": route, "model": planner}],
-                                      "allowance_usd": 2.0})
-    spec_session.save(s, tickets)
-    rec = upload(tickets, "settings.png", picture(size=(1200, 700), text="settings"))
-    send(tickets, s, "The toggle in this screenshot does nothing.", rec)
-    return spec_session.load(tickets, s.session_id), tickets, rec, repo
-
-
-# Runs one metered Haskap turn of the conversation.
-# Returns: (the turn's result, the audit rows of its run, or [] when none were written).
-def _turn(tmp_path, config, s, tickets, repo, run_id="spec-pic-1"):
-    cfg = config.model_copy(update={"repo_path": repo, "runs_root": tmp_path / "runs"})
-
-    # Advances the reloaded conversation once with the given tracer and ledger.
-    # Returns: The result of spec.advance.
-    async def drive(tracer, ledger):
-        return await spec_mod.advance(session=spec_session.load(tickets, s.session_id),
-                                      config=cfg, config_path=CONFIG, tickets_root=tickets,
-                                      tracer=tracer, ledger=ledger)
-
-    done = asyncio.run(spec_mod.metered_run(
-        session=spec_session.load(tickets, s.session_id), run_id=run_id, config=cfg,
-        config_path=CONFIG, tickets_root=tickets, drive=drive))
-    path = tmp_path / "runs" / run_id / "audit.jsonl"
-    return done, [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
-
-
-# Returns: The property names of a JSON schema (an empty set for none).
-def _schema_props(schema: dict) -> set:
-    return set((schema or {}).get("properties") or {})
-
-
 TOOLCHAIN = [pytest.mark.toolchain]
-
-
-# Returns: The marks for tests that need the pinned Claude Code.
-def _claude_marks():
-    from tests.support.glm_coding_fixture import needs_claude
-
-    return [*TOOLCHAIN, needs_claude()]
-
-
-# Returns: A scripted Kimi account model for the Kimi Code CLI that records each body in
-#   seen and answers Haskap from the JSON schema the CLI puts in the message.
-def _kimi_cli_answers(seen: list):
-    import re
-
-    from tests.support.kimi_world import reply_text
-    from tests.support.plan_standin import fill
-
-    pattern = re.compile(r"matches this JSON schema:\n(\{.*\})", re.DOTALL)
-
-    # Returns: The ticket filled to the schema found in the messages, or an "unscripted"
-    #   reply.
-    def answer(body, n):
-        seen.append(body)
-        text = "\n".join(m["content"] if isinstance(m.get("content"), str) else "\n".join(
-            p.get("text", "") for p in m.get("content") or [] if isinstance(p, dict))
-            for m in body.get("messages") or [])
-        found = pattern.search(text)
-        schema = json.loads(found.group(1)) if found else {}
-        props = _schema_props(schema)
-        value = PIC_READY if "ready" in props else None
-        if value is None:
-            return reply_text("unscripted")
-        return reply_text(json.dumps(fill({k: v for k, v in value.items() if k != "message"},
-                                          schema)))
-
-    return answer
-
-
-# Scripted Kimi Platform model for Haskap.
-# Returns: A finish tool call with the ticket.
-def _platform_answers(body):
-    return {"tool_call": ("finish", PIC_READY)}
-
-
-# Returns: The marks for tests that need the real Kimi Code CLI.
-def _kimi_marks():
-    from tests.support.kimi_fixture import needs_real_cli
-
-    return [*TOOLCHAIN, needs_real_cli()]
-
-
-# With a Kimi model as Haskap on either Kimi route (both record image input), the
-# planner's own request carries the normalised picture, and no other route or API is asked.
-@pytest.mark.parametrize("planner", [
-    pytest.param("kimi-code/kimi-for-coding", marks=_kimi_marks(), id="planner-kimi-code-cli"),
-    pytest.param("kimi/kimi-k3", marks=_kimi_marks(), id="planner-kimi-api")])
-def test_a_kimi_task_planner_is_sent_the_picture_itself(
-        tmp_path, config, monkeypatch, kimi, kimi_api, apis, planner):
-    from harness.decide import attachments as att
-    from tests.support.claude_fixture import toolchains_root
-
-    kimi.real()
-    monkeypatch.setenv("HASKAP_TOOLCHAINS", str(toolchains_root()))
-    cli_seen: list[dict] = []
-    kimi.world.script = _kimi_cli_answers(cli_seen)
-    kimi_api.script = _platform_answers
-    kimi.sign_in()
-    connected(monkeypatch, "kimi", "kimi-code")
-    s, tickets, rec, repo = _picture_conversation(tmp_path, planner)
-    done, _events = _turn(tmp_path, config, s, tickets, repo)
-
-    assert done.status == "ready", (done.status, done.problems, [t.text for t in done.turns])
-    normalised = (att.root_of(tickets) / rec["id"] / att.NORMALISED).read_bytes()
-    platform = [p["body"] for p in _kimi_posts(kimi_api, "/v1/")]
-    asked, other = (cli_seen, platform) if planner.startswith("kimi-code/") else (platform, cli_seen)
-    assert asked and other == [], "the planner's route alone was asked"
-    assert normalised in _images_in(asked[0]), "the planner is sent the picture itself"
-    assert _kimi_posts(kimi_api, "/coding/") == [], "Kimi Code's key route was not used"
-    assert apis.posts() == []
 
 
 # ================================================================== no route outside the saved chain

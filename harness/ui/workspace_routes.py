@@ -35,7 +35,7 @@ _PATH = re.compile(r"^/api/agents/c/(planner-[0-9a-f]{16})/workspace(/file|/dele
 
 
 def _trashed(handler, cid: str) -> bool:
-    from harness.decide import conversations
+    from harness.record import conversations
 
     try:
         return bool(conversations.get(handler.state.tickets_root, cid).get("trashed_at"))

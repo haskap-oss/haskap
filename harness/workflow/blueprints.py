@@ -1,6 +1,6 @@
 # harness/workflow/blueprints.py
 # Purpose: Workflow blueprints, and the plan a stack of them compiles to.
-# Used by: harness.agents.spec, harness.decide.criteria_plan, harness.loop.engine,
+# Used by: harness.decide.criteria_plan, harness.loop.engine,
 #   harness.loop.handoff, harness.record.run_build, and 13 other modules.
 #
 # A blueprint (harness/catalog/blueprints/<id>.yaml) is one piece of work a run

@@ -20,8 +20,8 @@
 //   while a turn runs), a turn that did not finish said plainly with its retry (a plan's usage
 //   limit and when it resets, the conversation's model requests or spending limit, your Stop), a
 //   guest that could not answer with its own retry (at a plan's limit: when it resets, in your
-//   time), what the conversation started from (attached files, a workflow of yours, an
-//   earlier conversation it continues), and an agent Haskap proposed, with Save agent (New agent
+//   time), what the conversation started from (attached files, a workflow of yours), and an
+//   agent Haskap proposed, with Save agent (New agent
 //   on Agent profiles opens a new conversation for that: npStartAgent; New workflow:
 //   npStartWorkflow; both open with Haskap's own first message, npOpeningInto, and may come with a
 //   skill pack chosen in the Catalog; Ask Haskap to use it: npAskToUse); what Haskap and each
@@ -1262,13 +1262,8 @@ async function renderAgentConversation(cid){
     if (v.error && !v.messages) { if (aside) aside.remove(); body.append(el('div', 'problem', v.error)); return; }
     // (No lines about which client it runs on or which project: the sidebar says the project.)
     if (v.spending) body.append(el('p', 'dim', T('Billed to the connection’s key: {used} of its {limit} spending limit used.', {used: money(v.spending.usd), limit: money(v.spending.limit)})));
-    // What it started from: a workflow of yours, or a conversation with the earlier planner.
+    // What it started from: a workflow of yours.
     if (v.starting_workflow) { const w = el('p', 'dim', T('Starts from your workflow {name}.', {name: v.starting_workflow.name || v.starting_workflow.id})); w.dataset.part = 'np-starting-workflow'; body.append(w); }
-    if (v.continues && v.continues.session) { const p = el('p', 'dim'); p.dataset.part = 'np-continues';
-      const a = el('a', null, v.continues.title || T('the earlier conversation')); a.href = '#session/' + v.continues.session;
-      a.onclick = e => { e.preventDefault(); open('session', v.continues.session); };
-      const [before, after] = T('Continues {link}, which Haskap read.').split('{link}');
-      p.append(before, a, after || ''); body.append(p); }
     // A crew's strip (page/crews.js): who is in it, who hosts it, Bring people in, Crew settings.
     // A member's copy says so on the page: its plan is started on the host's Haskap.
     const crew = typeof crewStrip === 'function' ? crewStrip(cid, v, refresh) : null; if (crew) body.append(crew);

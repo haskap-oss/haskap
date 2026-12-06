@@ -176,8 +176,7 @@ EXECUTORS: dict[str, Executor] = {
     "conversation.spec": Executor(
         role="spec", stage="spec", environment="repository_readonly",
         # project_context only in a turn whose conversation shares project
-        # context and has planning requests to spare
-        # (harness.context.planner_context).
+        # context and has requests to spare.
         tools=(frozenset({"file_viewer", "project_context", "finish"}) | _DEV_READ_TOOLS
                | _DOC_READ_TOOLS),
         permissions=frozenset({"read_task", "read_repository"}),

@@ -1,6 +1,6 @@
 # harness/record/events.py
 # Purpose: Declares the shape of every event the audit log can carry, and parses records back into events.
-# Used by: harness.agents.{resume_notes,sdk_stages,spec}, harness.cli,
+# Used by: harness.agents.{resume_notes,sdk_stages}, harness.cli,
 #   harness.context.{continuity,observe,records_tool}, harness.decide.{archive,
 #   research_acceptance}, harness.delegation, harness.delegation.{runner,steering},
 #   harness.github.{drafts,publish}, harness.install, harness.lifecycle,
@@ -323,14 +323,6 @@ class NewerBaseAdopted(AuditEvent):
     requirements: dict[str, Any] = Field(default_factory=dict)
 
 
-# Links the run to the spec session that wrote its ticket file; written by harness.cli.
-class SpecSessionLinked(AuditEvent):
-    EVENT = "spec_session_linked"
-    ticket_path: str
-    session_id: str
-    file: str
-
-
 class StageSkipped(AuditEvent):
     """A stage that legitimately did not run, and why.
 
@@ -522,19 +514,6 @@ class RequirementChanges(AuditEvent):
     approved: list[dict[str, Any]]
 
 
-class RecordAccessRestored(AuditEvent):
-    """The run's records had their mode changed after the harness wrote them,
-    and the harness restored owner access (harness.record.reclaim).
-
-    A metadata change, found and reversed: an agent can change a mode, never
-    the content (Landlock refuses the write). `mode_found` is what it had been
-    set to.
-    """
-
-    EVENT = "record_access_restored"
-    paths: list[dict[str, str]]
-
-
 # A ticket the run did not take because another run holds its claim; written by harness.cli.
 class ClaimRefused(AuditEvent):
     EVENT = "claim_refused"
@@ -662,12 +641,6 @@ class Archived(AuditEvent):
 class ArchiveRefused(AuditEvent):
     EVENT = "archive_refused"
     reason: Literal["missing_artifact", "secret"]
-    detail: str
-
-
-# Archiving failed with an error; written by harness.cli.
-class ArchiveFailed(AuditEvent):
-    EVENT = "archive_failed"
     detail: str
 
 
@@ -892,12 +865,6 @@ class PostrunResult(AuditEvent):
     gated_candidate: dict[str, str] = Field(default_factory=dict)
 
 
-# The run's worktrees were removed; written by harness.cli.
-class WorktreesRemoved(AuditEvent):
-    EVENT = "worktrees_removed"
-    paths: list[str]
-
-
 class RunPython(AuditEvent):
     """The run's own Python environment (harness.runtime.run_python):
     ``created``, ``continued`` (a resume found its tree's), or
@@ -972,8 +939,11 @@ class RunPythonSuperseded(AuditEvent):
 
 # -------------------------------------------------------------------- spec
 
-# The first record of a spec conversation turn (harness.agents.spec): schema version,
-# objective, configuration and the session it belongs to.
+# The records of a turn of Haskap's earlier planner, whose conversations were deleted: no
+# code writes them any more; a run folder that has them is told apart from a run by them.
+
+# The first record of a spec conversation turn: schema version, objective, configuration and
+# the session it belonged to.
 class SpecStart(AuditEvent):
     EVENT = "spec_start"
     schema_version: int = SCHEMA
@@ -991,60 +961,6 @@ class SpecStart(AuditEvent):
 # with exactly one of the four events below, or `run_interrupted` when the
 # operator stopped it, then `run_end`. The session outlives the run; these say
 # where the session stood when this run stopped.
-
-# A spec turn refused to write a ticket, with the refusals; written by harness.agents.spec.
-class SpecRefused(AuditEvent):
-    EVENT = "spec_refused"
-    refusals: list[dict[str, str]]
-
-
-class SpecNoTicket(AuditEvent):
-    """The run ended and no ticket was written, for a reason that ends it:
-    the turn cap, a spend ceiling, or a failure."""
-
-    EVENT = "spec_no_ticket"
-    reason: Literal["exhausted", "budget", "error"]
-    detail: str
-
-
-# A spec turn wrote a ticket file; written by harness.agents.spec.
-class SpecTicket(AuditEvent):
-    EVENT = "spec_ticket"
-    ticket_id: str
-    ticket_path: str
-
-
-class SpecPaused(AuditEvent):
-    """The run stopped with the session still open: waiting for a person to
-    answer, or for another agent turn after the per-request cap."""
-
-    EVENT = "spec_paused"
-    waiting_for: Literal["human", "agent"]
-    detail: str
-
-
-# Project context from other conversations of the same project that a turn of Haskap was
-# given, written only after a model answered a request that held it
-# (harness.context.planner_context.record): once for the items in the message ("prompt") and
-# once for those the project_context tool returned ("tool"). refs are the ids the model saw,
-# keys the items' stable keys, conversations the source conversations; chars is the text
-# supplied; budget_chars and retrieved are the pack's; index_state is the index readiness
-# then. Retrieved items that did not fit the budget are never listed.
-class ProjectContextSupplied(AuditEvent):
-    EVENT = "project_context_supplied"
-    session_id: str
-    project_id: str = ""
-    pack_id: str = ""
-    via: Literal["prompt", "tool"]
-    refs: list[str] = Field(default_factory=list)
-    keys: list[str] = Field(default_factory=list)
-    conversations: list[str] = Field(default_factory=list)
-    chars: int = 0
-    budget_chars: int = 0
-    retrieved: int = 0
-    index_state: dict = Field(default_factory=dict)
-    answered: bool = True
-
 
 # The first record of a drafting call's own record (harness.github.drafts.run_drafting): the
 # run and candidate whose commit message and pull request text it drafts. The record is kept
@@ -2135,43 +2051,6 @@ class RoundAdmission(AuditEvent):
     admitted: bool
 
 
-class DeadlineExtended(AuditEvent):
-    """More time was authorised for this run when it was resumed: the
-    extension, and the time allowance it now has in total."""
-
-    EVENT = "deadline_extended"
-    origin_run_id: str
-    extra_seconds: float
-    total_seconds: float
-    used_seconds: float
-    by: str
-
-
-class RequestBoundRaised(AuditEvent):
-    """More model requests per call were given when this run was resumed
-    (an agent of the run it continues stopped at its request bound): the
-    bound it stopped at, what was added, the bound now and who chose it."""
-
-    EVENT = "request_bound_raised"
-    origin_run_id: str
-    previous: int
-    extra: int
-    bound: int
-    by: str
-
-
-class BudgetAuthorisationApplied(AuditEvent):
-    """This run continues a paused one with an approval it applied, once."""
-
-    EVENT = "budget_authorisation_applied"
-    approval_id: str
-    origin_run_id: str
-    checkpoint_id: str
-    amount_usd: float
-    envelope_usd: float
-    working_usd: float
-
-
 class InvestigationReport(AuditEvent):
     """An investigation's report, written from the recorded results."""
 
@@ -2275,22 +2154,6 @@ class RevisionTestsUpdated(AuditEvent):
     criteria: list[str] = []
     commit: str = ""
     rejected: str = ""
-
-
-class RevisionBaseline(AuditEvent):
-    """The revision's first round starts from this commit: the candidate the
-    person reviewed, checked in the working copy by commit and tree before any
-    builder starts (``verified``; ``detail`` says what was found)."""
-
-    EVENT = "revision_baseline"
-    revision: int
-    candidate_id: str
-    branch: str
-    commit: str
-    tree: str
-    base: str
-    verified: bool
-    detail: str = ""
 
 
 # The gate's efficacy requirement was waived for a branch, with the reason; written by
@@ -2815,33 +2678,29 @@ LOOP_EVENTS: tuple[type[AuditEvent], ...] = (
 EVENTS: dict[str, type[AuditEvent]] = {
     cls.EVENT: cls
     for cls in (
-        RunStart, RunResumed, ResumeTakeUp, WorkingCopy, NewerBaseAdopted, SpecSessionLinked, StageSkipped,
+        RunStart, RunResumed, ResumeTakeUp, WorkingCopy, NewerBaseAdopted, StageSkipped,
         RoleStarted, RoleEnded, TicketSource, CheckStarted, CheckEnded,
-        Plan, RequirementChanges, RecordAccessRestored, ClaimRefused, Approaches, RunEnd, RunInterrupted, RunFailed,
+        Plan, RequirementChanges, ClaimRefused, Approaches, RunEnd, RunInterrupted, RunFailed,
         BudgetExceeded,
         ContextOverflow,
-        Archived, ArchiveRefused, ArchiveFailed, PostrunFailed, PostrunResult, WorktreesRemoved,
-        RunPython, RunPythonInstall, RunPythonChanged, RunPythonSuperseded,
+        Archived, ArchiveRefused, PostrunFailed, PostrunResult,         RunPython, RunPythonInstall, RunPythonChanged, RunPythonSuperseded,
         ResolvedRoutes, SteeringApplied, DelegationRequested, DelegationAdmitted, DelegationRefused,
         DelegationRouted, DelegationFinished, DelegationIntegrated, DelegationHalted, DelegationCheckpoint,
         ResearchCharged,
-        SpecStart, SpecRefused, SpecNoTicket, SpecTicket, SpecPaused, ProjectContextSupplied,
-        GitDraftStart,
+        SpecStart,         GitDraftStart,
         TicketValidated, TicketRejected, RoundStart, BuilderDropped, Masking,
         CommitFailed, Build, BuildAbstained, ScrubVerified, CandidateTakenUp, TreeMismatch,
         ReviewerSubstituted,
         BlindnessRefusal, ReviewFailed, ReviewInvalid, Verdict, EvidenceRerun, Consensus,
         Synthesis, SelectionRefused,
         CandidateStatuses, CandidateSelected, RepairBaseline, CoordinatorConcern,
-        RevisionStarted, RevisionPlanned, RevisionBaseline, RevisionTestsUpdated,
+        RevisionStarted, RevisionPlanned, RevisionTestsUpdated,
         SpecialistChecked, AcceptanceTests, AcceptanceTestsSentBack, AcceptanceTestsRun, AcceptanceTestsRepaired, AppLaunch, AppReadiness,
         Completeness,
         InvestigationReport,
-        BudgetCheckpoint, BudgetAuthorisationApplied, RequestBoundRaised,
-        PricesPinned, CallDispatched, CallCharged, CallsNotAdmitted, RoundAdmission,
+        BudgetCheckpoint,         PricesPinned, CallDispatched, CallCharged, CallsNotAdmitted, RoundAdmission,
         PlanCall, AccountWait, BillingRoutes, BillingTransition, ChainTransition, ChainExhausted,
-        DeadlineExtended,
-        EfficacyExempted,
+                EfficacyExempted,
         DependencyCheck, GateSentBack, Gate, Escalated, EscalationSummary, TicketOutcome,
         IncompleteRecordDiscarded, BlueprintCondition,
     )

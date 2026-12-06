@@ -1542,7 +1542,7 @@ def _kind_of(exc: BaseException) -> str:
 
 
 # Makes the drafting call on the request's entries, in order: the next entry is tried only
-# when the one before could not take it (unavailable or at a limit: spec.leaves_model).
+# when the one before could not take it (unavailable or at a limit: chain.leaves_model).
 # Inputs: tracer, ledger and audit are the drafting record's (Metered); billing the
 #   drafting's (allowance only, no chains, so the role's instructions carry ADDITION).
 # Returns: an _Attempt.
@@ -1550,7 +1550,7 @@ async def _call(request: Mapping, *, config, config_path: Path, tracer, ledger, 
                 run_id: str) -> _Attempt:
     from harness.agents import chain as chain_mod
     from harness.agents import sdk_stages
-    from harness.agents.spec import leaves_model
+    from harness.agents.chain import leaves_model
     from harness.models import Role
     from harness.workflow.v4 import spec_for
 

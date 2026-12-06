@@ -12,11 +12,9 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import agent_profiles as ap
 from harness.runtime import confine
 from harness.runtime import provider_keys as pk
@@ -157,20 +155,6 @@ LEADS = {"stack": ["prepare", "implement-delegated", "independent-review"], "bui
          "explanation": "A lead builder with two helpers.", "notes": []}
 
 
-# Writes TICKET into the tickets folder and saves a ready Haskap session for it, with
-# recommendation as its proposed workflow.
-# Returns: the session id.
-def _task(w, recommendation=None):
-    tickets = Path(w["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="fix totals", status="ready",
-                             recommendation=recommendation or {})
-    s.ticket_path = str(tickets / "0001-T-1.md")
-    spec_session.save(s, tickets)
-    return s.session_id
-
-
 # Opens the setup page for session sid in a signed-in headless Chrome at a SIZES width (height
 # overrides the size's height) and waits until the tree and routing summary are drawn.
 # Returns: the Page; the caller closes it.
@@ -307,14 +291,6 @@ def _sign_in_chatgpt():
 # its appearance option.
 VISION_STACK = ["prepare", "implement", "browser-validation", "browser-screenshots",
                 "independent-review"]
-
-
-# Creates a task whose workflow includes visual review and needs vision. Returns: the session id.
-def _vision_task(w):
-    return _task(w, {"stack": VISION_STACK, "builders": 1,
-                     "delegation": False, "variants": {}, "hierarchy": {"leads": [], "limits": {}},
-                     "verification": [], "needs": ["vision"], "rounds": 3, "continuation": "ask",
-                     "explanation": "", "notes": []})
 
 
 # --------------------------------------------------------------- phone layouts

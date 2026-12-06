@@ -19,8 +19,7 @@
 # POST /api/notifications/settings {...} Settings > Notifications (harness.runtime.notifications)
 #
 # The watcher only reads: runs' folders (harness.host.runs), conversations
-# (harness.haskap_agents), the older conversations (harness.decide.spec_session) and services'
-# notices; what it last saw is kept with the list, so a change is said once, also when it
+# (harness.haskap_agents) and services' notices; what it last saw is kept with the list, so a change is said once, also when it
 # happened while Haskap was closed. The first read of a source records what needs the person
 # now and nothing that already finished.
 
@@ -101,26 +100,6 @@ def _planner() -> dict | None:
                     "asking": r.get("state") == "asking" and not speaking and not r.get("stop"),
                     "runs": [str(x.get("run_id") or "") for x in r.get("runs") or []]}
     return out
-
-
-# Returns: {sid: {"title", "running"}} for the older conversations, or None when not read.
-def _sessions(state) -> dict | None:
-    try:
-        from harness.decide import spec_session
-        from harness.ui import server
-
-        rows = spec_session.listing(state.tickets_root)
-        out = {}
-        for row in rows:
-            op = state.effective_turn(
-                row["session_id"], row.get("operation"), row.get("run_ids") or [],
-                answered=server._answered(row.get("status", ""), bool(row.get("awaiting_human")),
-                                          row.get("last_turn_ts", ""), row.get("operation")))
-            out[row["session_id"]] = {"title": str(row.get("objective") or tr("Conversation")),
-                                      "running": bool(op and op.get("state") == "running")}
-        return out
-    except Exception:  # noqa: BLE001 - not read now: kept as last seen
-        return None
 
 
 # Returns: {run id: what the notifications need of it} for the newest 50 host runs, or None.
@@ -230,17 +209,6 @@ def _say_planner(out: _Out, before: dict | None, now: dict) -> None:
                     **common)
         else:
             out.add("done", tr("Haskap answered"), c["title"], tr("Conversation"), **common)
-
-
-# Says the older conversations' answers.
-def _say_sessions(out: _Out, before: dict | None, now: dict) -> None:
-    if before is None:
-        return
-    for sid, s in now.items():
-        b = before.get(sid)
-        if b and b.get("running") and not s["running"]:
-            out.add("done", tr("Haskap answered"), s["title"], tr("Conversation"),
-                    open={"kind": "session", "id": sid}, conversation=sid, part="turn-toast")
 
 
 # Says the changes of host runs: a decision, a question, a browser approval, a spending limit,
@@ -373,7 +341,6 @@ def scan(state, force: bool = False) -> list[dict]:
     try:
         _LAST[0] = time.monotonic()
         planner = _planner()
-        sessions = _sessions(state)
         runs = _runs(state)
         invites = _crew_invites()
         from harness.runtime import notifications
@@ -401,9 +368,6 @@ def scan(state, force: bool = False) -> list[dict]:
                 _say_planner(out, seen.get("planner"), planner)
                 new["planner"] = {k: {x: v[x] for x in ("speaking", "asking", "stop")}
                                   for k, v in planner.items()}
-            if sessions is not None:
-                _say_sessions(out, seen.get("sessions"), sessions)
-                new["sessions"] = {k: {"running": v["running"]} for k, v in sessions.items()}
             if runs is not None:
                 _say_runs(out, seen.get("runs"), runs, planner or {})
                 new["runs"] = {k: {"state": v["state"], "reason": v["reason"],

@@ -1,13 +1,13 @@
-# harness/decide/project_knowledge.py
+# harness/context/project_knowledge.py
 # Purpose: Keeps a person's corrections and choices about a project's knowledge items (correct, exclude, mark outdated, remove), apart from every conversation and run record.
 # Used by: harness.context.project_context, harness.ui.conversation_care, harness.ui.project_context_view.
 # The project knowledge view and Haskap's project context are computed from the
 # derived index (harness.context.project_index); what a person decides about one of its items
-# is kept here, keyed by the item's stable key ("s:<session id>:..." or "r:<run id>:..."),
+# is kept here, keyed by the item's stable key ("r:<run id>:..."),
 # so a rebuilt index keeps it. One JSON document, <tickets>/project_knowledge.json:
 #   {"v": 1, "overrides": {<item key>: {"action": "correct" | "exclude" | "outdated" |
 #    "remove", "text" (the correction, only for correct), "project_id", "at", "by"}}}
-# Nothing here changes a session file or a run record: a correction is supplied in place of
+# Nothing here changes a run record: a correction is supplied in place of
 # the original text, the original stays where it was said. Every change is one locked read,
 # change and atomic replace; a damaged file is kept beside it and reads as no overrides.
 
@@ -29,7 +29,7 @@ FORMAT_VERSION = 1
 ACTIONS = ("correct", "exclude", "outdated", "remove")
 TEXT_MAX = 1600
 KEY_MAX = 300
-_KEY = re.compile(r"^[sr]:[A-Za-z0-9_-]{1,64}:[^\s]{1,230}$")
+_KEY = re.compile(r"^r:[A-Za-z0-9_-]{1,64}:[^\s]{1,230}$")
 _PID = re.compile(r"^prj-[0-9a-f]{10}$")
 _STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$")
 
@@ -123,7 +123,7 @@ def read(tickets_root: Path | str) -> dict:
 # Errors: KnowledgeError from fn (nothing written); OSError from the write.
 # Side effects: A damaged store is kept beside it as project_knowledge.json.damaged-<time>.
 def _change(tickets_root: Path | str, fn):
-    from harness.decide.conversations import now
+    from harness.record.conversations import now
 
     path = store_path(tickets_root)
     with _locked(tickets_root):
@@ -144,7 +144,7 @@ def _change(tickets_root: Path | str, fn):
 # Errors: KnowledgeError for an unusable key, action or correction.
 def set_override(tickets_root: Path | str, key: str, action: str, *, text: str = "",
                  project_id: str = "") -> dict:
-    from harness.decide.conversations import now
+    from harness.record.conversations import now
 
     _key(key)
     if action not in ACTIONS:

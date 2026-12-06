@@ -154,12 +154,6 @@ def test_checking_a_target_in_the_ui_runs_its_runner_only_in_the_sandbox(tmp_pat
     # Choosing the repository runs nothing of it.
     assert state.inspect_target(str(repo), "pytest -q")["ok"]
     assert not marker.exists(), "the target's own executable ran in the UI process"
-    # Setup's verification runs nothing of the repository either.
-    from harness.decide import spec_session
-    v = state.verification(spec_session.Session(session_id="spec-00000000000b", objective="x",
-                                                repo_path=str(repo), test_command="pytest -q"))
-    assert not marker.exists(), "the target's own executable ran in the UI process"
-    assert v["command"] == "pytest -q", v
 
 
 # Updating a managed clone never runs a git the repository committed in
@@ -293,7 +287,7 @@ def test_planted_artifacts_are_refused_and_the_list_still_answers(tmp_path):
     assert "run-dirlink" not in {d.name for _s, d in run_dirs.run_dirs([("live", runs)])}
     srv, base = _list_server(tmp_path)
     try:
-        for path in ("/api/sessions", "/api/conversations", "/api/trash"):
+        for path in ("/api/conversations", "/api/trash"):
             status, body = _get(base + path)
             assert status == 200, (path, status)
             assert "ghp_SECRET" not in json.dumps(body)

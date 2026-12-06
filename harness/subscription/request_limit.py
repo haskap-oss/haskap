@@ -1,6 +1,6 @@
 # harness/subscription/request_limit.py
 # Purpose: Holds the run's model-request limit and a resume's approved scope before anything is sent, on the run's ledger.
-# Used by: harness.subscription (plan_role, planning_requests), harness.runtime.proxy, harness.agents (roles,
+# Used by: harness.subscription.plan_role, harness.runtime.proxy, harness.agents (roles,
 #   sdk_stages), harness.loop (calls, engine), harness.record.rounds, harness.research.helper_search,
 #   harness.ui (pause_words, scope_view), harness.github.drafts, harness.cli.
 # Two guards, each checked before a request is sent. The request limit

@@ -1,16 +1,14 @@
 # tests/planning/test_profile_positions.py
 # Purpose: Checks the six positions of an agent profile as saved and loaded, the definition a run
-#   starts from without --workflow-json, the refusal of definitions without agents' chains, and
-#   Haskap's paid backup approval.
+#   starts from without --workflow-json, and the refusal of definitions without agents' chains.
 # Used by: pytest (scripts/run_tests.py collects it).
 # A saved profile (a primary and up to five backups) loads as it was saved, in order, and Apply
 # recommended setup leaves a profile the person chose as it is. `harness run` without
 # `--workflow-json` starts from a current (wf.CURRENT) definition whose agents carry their chains:
 # the person's saved profiles, else the configuration's model and its fallbacks, in order. A
 # definition without agents' chains is refused as an earlier build's wherever a run would start
-# from it. A Haskap's paid backup takes a turn only once the person allowed it for that
-# conversation, never on the conversation's displayed limit. Profiles are written with
-# agent_profiles._write; connection states come from tests.execution.test_backup_layers.table.
+# from it. Profiles are written with agent_profiles._write; connection states come from
+# tests.execution.test_backup_layers.table.
 
 from __future__ import annotations
 
@@ -147,33 +145,3 @@ def test_a_definition_without_agents_chains_is_refused_as_an_earlier_builds():
     assert cli._resolve_workflow(args, config, CONFIG) == (current, "")
 
 
-# With claude-code at its limit, the planner's paid Anthropic backup is skipped (and named in the
-# stop and its recovery text) until approve_paid_backups; no position is eligible before that.
-def test_a_planners_paid_backup_takes_a_turn_only_once_allowed_for_the_conversation(monkeypatch):
-    from harness.agents import spec as spec_mod
-    from harness.runtime import dispatch_gate
-    from harness.ui import server
-
-    config = load_config(CONFIG)
-    claude = models_for("claude-code", "spec")[0]
-    api = models_for("anthropic", "spec")[0]
-    chain = [{"route": "claude-code", "model": claude}, {"route": "anthropic", "model": api}]
-    session = types.SimpleNamespace(planner={"allowance_usd": 5.0, "chain": chain})
-    rts = table({"claude-code": "limited"})
-
-    monkeypatch.setattr("harness.providers.chain.routes_now", lambda: rts)
-    tried: list = []
-    assert spec_mod.next_entry(chain, 0, tried, spec_mod.planner_gate(session, config)) is None
-    assert tried[-1]["approval"] is True and tried[0]["approval"] is False
-    view = spec_mod.stop_view(tried)
-    assert view["approval"] == [{"route": "anthropic", "route_name": "Anthropic", "model": api}]
-    failure = server._plan_stop_failure(view)
-    assert failure["stop"]["approval"] and "if you allow paid backups" in failure["recovery"]
-    for pos in range(1, ap.POSITIONS):
-        d = dispatch_gate.decide("anthropic", auth=dispatch_gate.Authorization(
-            position=pos, approved_usd=spec_mod.paid_approval(session), where="planner"),
-            state="on")
-        assert d.code == dispatch_gate.NOT_APPROVED, pos
-    assert spec_mod.approve_paid_backups(session, config) == 5.0
-    tried = []
-    assert spec_mod.next_entry(chain, 0, tried, spec_mod.planner_gate(session, config)) == 1

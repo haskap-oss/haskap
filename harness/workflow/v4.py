@@ -1,6 +1,6 @@
 # harness/workflow/v4.py
 # Purpose: Version 4 of the coding/pipeline definition: the one this build saves and runs.
-# Used by: harness.agents.sdk_stages, harness.agents.spec,
+# Used by: harness.agents.sdk_stages,
 #   harness.cli, harness.delegation.runner, and 13 other modules.
 #
 # A team is a stack of workflow blueprints (harness.workflow.stack) whose
@@ -712,7 +712,7 @@ def _step_agents(params: dict[str, Any], saved=None) -> dict[str, dict]:
 #   today's connections and allowance approval; and the team's web search view
 #   (None when it cannot be built). Reads local records; sends nothing.
 def team_payload(params: dict[str, Any], config: PipelineConfig, config_path: Path | str, *,
-                 rts=None, tickets_root=None, ticket_path: str = "") -> dict[str, Any]:
+                 rts=None, ticket_path: str = "") -> dict[str, Any]:
     from harness.catalog import agent_settings
     from harness.workflow import agents
     from harness.workflow import definition as d
@@ -728,8 +728,7 @@ def team_payload(params: dict[str, Any], config: PipelineConfig, config_path: Pa
         except d.WorkflowError as exc:
             problems += exc.problems
         else:
-            problems += availability_problems(resolved, rts, tickets_root=tickets_root,
-                                              ticket_path=ticket_path)
+            problems += availability_problems(resolved, rts, ticket_path=ticket_path)
             notes = agents.availability(derived, rts)["notes"]
     out = agents.team_view(derived, problems=problems, rts=rts, notes=notes,
                            ceiling=config.budget.run_usd)
@@ -1014,11 +1013,9 @@ def _loop_config(params: dict[str, Any], models: dict[str, Any], config: Pipelin
 
 # Lists what stops the team starting now: each agent chain with no available
 # entry (agents.availability()), an API route without the approved allowance,
-# and, given the run's task, unread or changed attached pictures
-# (image_inspection.start_problems()), what the stack needs of the task
-# (_ticket_problems()), and an evaluator that must read screenshots but cannot.
+# and, given the run's task, what the stack needs of the task (_ticket_problems()).
 # Returns: The problems ([] when the team can start).
-def availability_problems(definition: dict[str, Any], rts=None, *, tickets_root=None,
+def availability_problems(definition: dict[str, Any], rts=None, *,
                           ticket_path: str = "") -> list:
     from harness.catalog import custom
     from harness.providers import accounts
@@ -1030,14 +1027,8 @@ def availability_problems(definition: dict[str, Any], rts=None, *, tickets_root=
     with custom.using(params):
         out: list[Problem] = list(agents.availability(params, rts)["problems"])
         out += native_execution_problems(params)
-    if tickets_root is not None and ticket_path:
-        from harness.decide import image_inspection
-
-        out += [Problem("attachments", why)
-                for why in image_inspection.start_problems(tickets_root, ticket_path)]
     if ticket_path:
         out += [Problem("parameters.stack", why) for why in _ticket_problems(params, ticket_path)]
-        out += _evaluator_vision_problems(params, ticket_path, tickets_root, rts)
     return out
 
 
@@ -1081,59 +1072,6 @@ def native_execution_problems(params: dict[str, Any], *, settings=None) -> list:
                 "before starting. Model web search keeps its own permissions.",
                 code="native_capability_unavailable", anchor=anchor))
     return out
-
-
-# Returns: The task's protected rubric as written in its repository (found
-#   through the conversation that wrote the task), or {} when there is none or
-#   it cannot be read here.
-def _rubric_of(ticket_path: str, tickets_root) -> dict:
-    import yaml
-
-    from harness.decide import spec_session, ticket_doc
-
-    try:
-        ticket, _ = ticket_doc.parse(Path(ticket_path).read_text(encoding="utf-8"))
-        if not ticket.rubric or tickets_root is None:
-            return {}
-        sid = spec_session.session_id_for_ticket(Path(tickets_root), ticket_path)
-        repo = spec_session.load(Path(tickets_root), sid).repo_path if sid else ""
-        if not repo:
-            return {}
-        data = yaml.safe_load((Path(repo) / ticket.rubric).read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - unreadable here: the task check says why
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
-# Returns: A problem when a Refine against a rubric judged on screenshots (its
-#   rubric needs vision) has an Evaluator chain with no entry that can be sent
-#   images (availability.of() with vision); [] otherwise.
-def _evaluator_vision_problems(params: dict[str, Any], ticket_path: str, tickets_root,
-                               rts) -> list:
-    from harness.providers import availability
-    from harness.workflow import agents, blueprints, resolve, stack
-    from harness.workflow.definition import Problem
-
-    ids = params.get("stack") if stack.is_stack(params) else None
-    if not isinstance(ids, list) or "quality-refinement" not in ids:
-        return []
-    needs = blueprints.evaluator_needs(_rubric_of(ticket_path, tickets_root))
-    if "vision" not in needs:
-        return []
-    chain = agents.chain_of((params.get("agents") or {}).get("evaluator"))
-    if not chain:
-        return []                          # said as a role with no model
-    rows = [availability.of({"route": e["route"], "model": e["model"]}, needs,
-                            profile="evaluator", rts=rts) for e in chain]
-    if any(r["available"] for r in rows):
-        return []
-    why = str(rows[0].get("reason") or "").rstrip(".")
-    note = resolve.no_vision_note(chain[0]["model"])
-    return [Problem("parameters.agents.evaluator.chain",
-                    "The Evaluator judges this task's interface from screenshots, and none of "
-                    "its models can be sent images" + (f": {why}" if why else "") + ". "
-                    + note[:1].upper() + note[1:] + ".",
-                    code="unavailable", anchor=agents.anchor("evaluator"))]
 
 
 # Returns: What a loop stack needs of its task that the task does not hold

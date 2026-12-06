@@ -2,8 +2,7 @@
 # Purpose: Checks GLM (Z.ai) in the UI through the real page, with real clicks and keys:
 #   the Model providers card for the GLM Coding Plan, keys, the team setup page and run
 #   records.
-# Used by: pytest (scripts/run_tests.py collects it); imported by
-#   tests/ui/test_phone_layout.py (_glm_profiles, _task, glm, sandboxed).
+# Used by: pytest (scripts/run_tests.py collects it).
 #
 # Desktop width, the card also at phone width (it must fit; the setup page's phone
 # layout belongs to the phone sweep), and from the keyboard alone.
@@ -26,13 +25,12 @@ from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import confine
 from harness.runtime import provider_keys as pk
 from harness.subscription import claude_code
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.providers.test_provider_keys import _call
-from tests.support import kimi_standin, provider_standin, settings_models, signin
+from tests.support import settings_models, signin
 
 # The dormant path the provider rules keep Haskap from using, exercised
 # against stand-ins only (docs/models/providers-policy.md).
@@ -59,14 +57,6 @@ SIZES = {"desktop": (1280, 900), "phone": (390, 844)}
 CODING_KEY = "a1b2c3d4e5f60718293a4b5c6d7e8f90.CodingPlanKey0001"
 API_KEY = "b2c3d4e5f60718293a4b5c6d7e8f90a1.GeneralApiKey00002"
 INSTALLED = {"version": "2.1.285", "home": "/nonexistent", "binary": "/nonexistent/claude"}
-TICKET = ("# T-1: total_pages drops the final partial page.\n\n"
-          "<!-- haskap-ticket v2 -->\n<!-- written 2026-01-01 00:00:00Z by spec -->\n\n"
-          "## Problem\n\nsrc/paginate.py:total_pages floors where it must round up.\n\n"
-          "## Expected files\n\n- src/paginate.py\n- test_paginate.py\n\n"
-          "## Definition of done\n\n1. total_pages([1,2,3], 2) == 2. 2. The suite passes.\n\n"
-          "## Notes\n\n(none)\n")
-
-
 # Stand-in for a started process that has already exited with `code`.
 class Exited:
     # Keeps the exit code that poll reports.
@@ -509,83 +499,3 @@ def _write_glm_run(runs_root: Path, run_id: str) -> Path:
                         input_tokens=5000, output_tokens=700),
         F.outcome("ready_for_pr"), F.run_end())
     return run_dir
-
-
-# ------------------------------------------------------- team and task setup
-
-# Returns a new spec session in the ready state with a fixed objective.
-def _ready_session():
-    return spec_session.Session(session_id=spec_session.new_session_id(), objective="fix totals", status="ready")
-
-
-# Writes the ticket and a ready spec session pointing to it in the journey's tickets
-# folder.
-# Returns: the session id.
-def _task(glm):
-    tickets = Path(glm["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    s = _ready_session()
-    s.ticket_path = str(tickets / "0001-T-1.md")
-    spec_session.save(s, tickets)
-    return s.session_id
-
-
-# Saves the GLM Coding Plan key, stand-in keys for Kimi, Anthropic and OpenAI, and every
-# agent profile from tests/planning/test_team_tree_ui.py; `replace` overrides profiles.
-def _glm_profiles(glm, **replace):
-    from tests.planning.test_team_tree_ui import PROFILES, _save_profiles
-
-    _call(glm, "POST", "/api/providers/glm-coding/key", {"key": CODING_KEY})
-    pk.save("kimi", kimi_standin.PLATFORM_KEY)
-    pk.save("anthropic", provider_standin.GOOD["anthropic"])
-    pk.save("openai", provider_standin.GOOD["openai"])
-    from harness.runtime import agent_profiles as ap
-
-    for d in ap.PROFILES:
-        ap.clear(d.id)
-    _save_profiles(glm, **{**PROFILES, **replace})
-
-
-# ------------------------------------------------------------ pictures
-
-# Writes a ready task whose conversation has a picture attached (Haskap sees it
-# itself: tests/research_vision/test_planner_sees_attachments.py); the task records the
-# picture's digest unless `recorded` is false.
-# Returns: the session id.
-def _picture_task(glm, *, recorded: bool = True):
-    from harness.decide import attachments as att
-    from tests.support.vision_world import picture, send, upload
-
-    tickets = Path(glm["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="Fix the layout in my screenshot",
-                             status="ready", ticket_path=str(tickets / "0001-T-1.md"),
-                             planner={"model": "anthropic/claude-sonnet-5", "route": "anthropic",
-                                      "allowance_usd": 2.0})
-    spec_session.save(s, tickets)
-    rec = upload(tickets, "layout.png", picture("PNG", (640, 360), text="banner"))
-    # The task records the picture by digest, as Haskap writes it.
-    (tickets / "0001-T-1.md").write_text(TICKET.replace("(none)", (
-        f"layout.png (sha256 {rec['sha256'][:16]}): a red banner." if recorded else "a red banner.")))
-    send(tickets, s, "The banner overflows, see the picture.", rec)
-    assert att.load(tickets, rec["id"])["kind"] == "image"
-    return s.session_id
-
-
-# The server's unresolved-call count for a conversation treats any costed model span (here a
-# visual_inspector's) as covering its proxied call.
-def test_the_conversation_s_unresolved_calls_count_any_costed_span(glm):
-    import types as _types
-
-    state = glm["state"]
-    run = state.runs_root / "run-conv-1"
-    run.mkdir(parents=True, exist_ok=True)
-    (run / "proxy.jsonl").write_text(json.dumps({"status": 200}) + "\n")
-    (run / "spans.jsonl").write_text(json.dumps({"role": "visual_inspector", "tokens_in": 1200, "cost_usd": 0.01}) + "\n")
-    session = _types.SimpleNamespace(run_ids=["run-conv-1"])
-    assert state._unresolved_calls(session) == 0, "the reader's costed span covers its call"
-    (run / "spans.jsonl").write_text("")
-    assert state._unresolved_calls(session) == 1
-
-

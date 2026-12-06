@@ -132,7 +132,7 @@ def test_a_partly_written_web_search_file_reads_as_the_defaults(raw):
 # valid margin, so it is left out here; it is below the ceiling's range in the next case.)
 @pytest.mark.parametrize("bad", [x for x in NOT_WHOLE if x != 0] + [-5, 10001])
 def test_an_unusable_request_limit_is_the_strictest_never_wider(bad):
-    from harness.subscription import planning_requests, request_budget
+    from harness.subscription import request_budget
 
     path = _put(rs.NAME, {"version": 1, "ceiling": bad, "margin_pct": bad, "fallback": 250,
                           "ask_above_pct": bad, "planning": bad, "revisions": bad,
@@ -142,7 +142,6 @@ def test_an_unusable_request_limit_is_the_strictest_never_wider(bad):
     assert (s.ceiling, s.margin_pct, s.ask_above_pct, s.planning, s.revisions) == (10, 0, 0, 5, 1)
     assert s.fallback == 250, "a valid field beside it is kept"
     assert request_budget.ceiling() == 10
-    assert planning_requests.default_allowance() == 5
     assert request_budget.approve_above(40) <= 40, "no room above the allowance without asking"
     assert ts.current().task_limit == 900_000
     notice = s.view()["notice"]

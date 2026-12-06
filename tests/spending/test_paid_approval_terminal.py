@@ -121,21 +121,3 @@ def test_the_planner_conversation_keeps_its_own_rule():
     assert dispatch_gate.Authorization.of({"position": 0, "approved_usd": 0}).in_run is True
 
 
-# The conversation with Haskap's billing is not a run's: its paid primary is sent with no
-# run approval, a call there with no chain entry active included (the terminal `harness
-# spec`), while the same call under a run's billing is refused.
-def test_a_task_planner_conversation_is_not_held_to_a_runs_approval():
-    from harness.agents.spec import planner_billing
-    from harness.decide.spec_session import Session
-    from harness.subscription import policy
-
-    cfg = load_config(CONFIG)
-    for billing, sent in ((planner_billing(Session(session_id="s-1", objective="o"), cfg), True),
-                          (policy.RunBilling(), False)):
-        held = policy.BILLING.set(billing)
-        try:
-            auth = dispatch_gate.for_call()
-        finally:
-            policy.BILLING.reset(held)
-        assert auth.in_run is not sent
-        assert dispatch_gate.decide("anthropic", auth=auth, state="on").ok is sent

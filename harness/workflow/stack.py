@@ -1,6 +1,6 @@
 # harness/workflow/stack.py
 # Purpose: Compiles an ordered stack of workflow blueprints into one plan.
-# Used by: harness.agents.spec, harness.decide.criteria_plan, harness.record.run_build,
+# Used by: harness.decide.criteria_plan, harness.record.run_build,
 #   harness.research.run, harness.ui.plan_preview, and 10 other modules.
 #
 # A stack is an ordered list of blueprint ids (harness/catalog/blueprints,

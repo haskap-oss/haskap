@@ -663,8 +663,8 @@ def plan_ui(route: str, tmp_path: Path, monkeypatch, *, connect: bool = True,
     return ui, plan
 
 
-# Stops the UI server, its runs, its sign-in mailbox, its turn threads and children (killing what
-# does not end), the plan's stand-ins and the switches folder.
+# Stops the UI server, its runs, its sign-in mailbox and children (killing what does not end),
+# the plan's stand-ins and the switches folder.
 def stop_plan_ui(ui: dict) -> None:
     from tests.support import standin
 
@@ -673,9 +673,6 @@ def stop_plan_ui(ui: dict) -> None:
     standin.stop_runs(ui)
     standin.stop_signin(ui)
     state = ui["state"]
-    deadline = time.monotonic() + 60
-    for t in list(getattr(state, "_turns", {}).values()):
-        t.join(timeout=max(0.1, deadline - time.monotonic()))
     for child in list(state.started.values()):
         try:
             child.process.wait(timeout=60)
@@ -721,49 +718,6 @@ def api(ui: dict, method: str, path: str, body: dict | None = None) -> tuple[int
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as exc:
         return exc.code, json.loads(exc.read())
-
-
-# Waits until the conversation's agent turn is over.
-# Returns: the conversation view.
-# Errors: AssertionError after `timeout` seconds.
-def settle(ui: dict, sid: str, timeout: float = 240.0) -> dict:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        _, view = api(ui, "GET", f"/api/session/{sid}")
-        if not view.get("in_flight"):
-            return view
-        time.sleep(0.3)
-    raise AssertionError("the agent's turn did not end")
-
-
-# Sends a person's message in the conversation and waits for the turn.
-# Returns: the conversation view.
-# Errors: AssertionError unless the message is accepted (202).
-def send(ui: dict, sid: str, text: str) -> dict:
-    status, out = api(ui, "POST", f"/api/session/{sid}/turn",
-                      {"text": text, "request_id": "req-" + text[:6].replace(" ", "-")})
-    assert status == 202, out
-    return settle(ui, sid)
-
-
-# Opens a conversation with `text`.
-# Returns: its session id.
-# Errors: AssertionError unless it is accepted (202).
-def open_conversation(ui: dict, text: str = OPENING) -> str:
-    import uuid
-
-    status, out = api(ui, "POST", "/api/session",
-                      {"objective": text, "request_id": "req-" + uuid.uuid4().hex})
-    assert status == 202, out
-    return out["session_id"]
-
-
-# Retries the conversation's last turn and waits for it.
-# Returns: the conversation view.
-def retry(ui: dict, sid: str, request_id: str) -> dict:
-    status, out = api(ui, "POST", f"/api/session/{sid}/retry", {"request_id": request_id})
-    assert status == 202, out
-    return settle(ui, sid)
 
 
 # A run's audit events; [] without an audit log.

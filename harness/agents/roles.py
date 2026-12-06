@@ -2,7 +2,7 @@
 # Purpose: Builds and runs role agents on the SDK: model clients, tools, hooks, typed
 #   results, replay and continuation of a resumed run's conversations, conversation keys.
 # Used by: harness.agents.answered_only, harness.agents.resume_lineage,
-#   harness.agents.sdk_stages, harness.agents.spec, harness.cli, harness.github.drafts,
+#   harness.agents.sdk_stages, harness.cli, harness.github.drafts,
 #   harness.record.resume_identity, harness.record.resume_preview,
 #   harness.research.evidence_gate, harness.research.tools, harness.specialists.runners,
 #   harness.subscription.plan_role, scripts.negative_control.run, scripts.plan_probe;

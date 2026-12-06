@@ -1,5 +1,5 @@
 # tests/context/test_project_index_scale.py
-# Purpose: Measures the project context index at scale: 1000 conversations with long histories (60 messages and 2 runs each), searched as projects of 1, 10, 100, 500 and 1000 conversations; bounded results, the 2 relevant conversations found among hundreds, incremental rescans and a restart.
+# Purpose: Measures the project context index at scale: 1000 runs (each its own conversation, with its task, criteria and the person's change requests), searched as projects of 1, 10, 100, 500 and 1000 conversations; bounded results, the 2 relevant conversations found among hundreds, incremental rescans and a restart.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The world is synthetic and isolated (tests/support/project_index_world.py), its words drawn
 # from a fixed vocabulary with a fixed seed. Timings (world, first build, rescans, restart,
@@ -13,11 +13,10 @@ import random
 import time
 
 from harness.context import project_index as pi
-from harness.decide import spec_session
 from tests.support import project_index_world as pw
 
 CONVERSATIONS = 1000
-TURNS = 60
+REQUESTS = 6
 SIZES = (1, 10, 100, 500, 1000)
 _VOCAB = ("invoice", "report", "export", "import", "parser", "cache", "queue", "worker", "schema",
           "migration", "endpoint", "client", "server", "token", "latency", "throughput",
@@ -39,9 +38,9 @@ def _say(capsys, text: str) -> None:
         print(f"[project index scale] {text}")
 
 
-# H and P10: 1000 long conversations with 2 runs each; the index builds in bounded steps, a
-# rescan reads only what changed, a restart keeps everything, and every project size's search
-# is bounded and finds the 2 relevant conversations first.
+# H and P10: 1000 runs with their change requests; the index builds in bounded steps, a rescan
+# reads only what changed, a restart keeps everything, and every project size's search is
+# bounded and finds the 2 relevant conversations first.
 def test_scale_build_rescan_restart_and_search(tmp_path, capsys):
     rng = random.Random(38)
     t, r = tmp_path / "tickets", tmp_path / "runs"
@@ -50,28 +49,26 @@ def test_scale_build_rescan_restart_and_search(tmp_path, capsys):
     roots = [("live", r)]
     t0 = time.monotonic()
     sids: list[str] = []
+    dirs = {}
     relevant: list[str] = []
     for i in range(CONVERSATIONS):
-        turns = []
-        for j in range(TURNS // 2 - 1):
-            turns.append(("spec", _words(rng, 25)))
-            turns.append(("human", _words(rng, 18)))
-        turns.append(("spec", _words(rng, 25)))
+        rid = f"run-sc{i:010d}"
+        d = pw.task_run(r, rid, _words(rng, 12), acs=[_words(rng, 10) for _ in range(3)], evs=[
+            pw.completeness("cand-a", [
+                {"id": f"AC{n}", "text": _words(rng, 10), "status": "covered",
+                 "basis": "test", "state": "verified_by_check"} for n in (1, 2, 3)]),
+            pw.outcome()])
+        for n in range(2, 2 + REQUESTS):
+            pw.feedback(d, _words(rng, 18), n=n)
         # Two conversations, far apart, hold the one fact the query is about.
         if i in (137, 862):
-            turns.append(("human", ("The quaternion interpolation must use the zanzibar "
-                                    "normalisation rather than the default one.")))
-            relevant.append(f"spec-scale{i:07d}")
-        s = pw.session(t, _words(rng, 12), turns, sid=f"spec-scale{i:07d}")
-        sids.append(s.session_id)
-        for k in (1, 2):
-            pw.run(r, f"run-sc{i:06d}{k:02d}", sid=s.session_id, objective=_words(rng, 8),
-                   evs=[pw.completeness("cand-a", [
-                       {"id": f"AC{n}", "text": _words(rng, 10), "status": "covered",
-                        "basis": "test", "state": "verified_by_check"} for n in (1, 2, 3)]),
-                       pw.outcome()])
-    _say(capsys, f"world: {CONVERSATIONS} conversations x {TURNS} messages + "
-                 f"{2 * CONVERSATIONS} runs written in {time.monotonic() - t0:.1f} s")
+            pw.feedback(d, "The quaternion interpolation must use the zanzibar normalisation "
+                           "rather than the default one.", n=2 + REQUESTS)
+            relevant.append(rid)
+        sids.append(rid)
+        dirs[rid] = d
+    _say(capsys, f"world: {CONVERSATIONS} runs x {REQUESTS} change requests written in "
+                 f"{time.monotonic() - t0:.1f} s")
 
     # First build: bounded steps (as the background indexer runs them) until nothing is left.
     idx = pi.Index.open(t)
@@ -85,9 +82,9 @@ def test_scale_build_rescan_restart_and_search(tmp_path, capsys):
             break
     build = time.monotonic() - t0
     st = idx.state()
-    assert st["ready"] and st["known"] == st["indexed"] == 3 * CONVERSATIONS
+    assert st["ready"] and st["known"] == st["indexed"] == CONVERSATIONS
     items = idx._db.execute("SELECT count(*) FROM items").fetchone()[0]
-    assert items <= CONVERSATIONS * 80 + 2 * CONVERSATIONS * 40
+    assert items <= CONVERSATIONS * 40
     size = pi.path_of(t).stat().st_size
     _say(capsys, f"first build: {build:.1f} s in {steps} bounded steps; {items} items; "
                  f"{size / 1e6:.1f} MB; fts={idx.fts}")
@@ -102,9 +99,7 @@ def test_scale_build_rescan_restart_and_search(tmp_path, capsys):
 
     # Three conversations change: exactly their sources are extracted again.
     for sid in sids[10:13]:
-        s = spec_session.load(t, sid)
-        spec_session.append(s, "human", "One more requirement about refunds.", request_id="x" + sid)
-        spec_session.save(s, t)
+        pw.feedback(dirs[sid], "One more requirement about refunds.", n=20)
     t0 = time.monotonic()
     out = idx.scan(t, roots)
     _say(capsys, f"rescan, 3 conversations changed: {(time.monotonic() - t0) * 1000:.0f} ms, "

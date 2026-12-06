@@ -202,9 +202,8 @@ def task_of(params: Mapping | None) -> TaskDecision | None:
                         members=tuple(str(m) for m in members if isinstance(m, str))[:12])
 
 
-# Returns Haskap's decision from its recommendation (its "search" mapping, set
-# by harness.agents.spec.recommendation_from), or None when it gave none. A
-# recommendation with search_required always decides to search.
+# Returns Haskap's decision from its recommendation (its "search" mapping), or None when it
+# gave none. A recommendation with search_required always decides to search.
 def from_planner(rec: Mapping | None) -> TaskDecision | None:
     rec = rec or {}
     raw = rec.get("search")

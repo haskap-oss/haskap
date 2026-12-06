@@ -150,8 +150,6 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
             return fixture_api(path, state=state)
         if path == "/api/projects/settings":
             return 200, {"ok": True, "auto_group": bool(body.get("auto_group")), "preview": True}
-        if path == "/api/session":
-            return 422, {"error": "This is a UI preview. Start the full app to create a conversation.", "preview": True}
         return 403, {"ok": False, "error": "This action is disabled in the UI preview. No data was saved.", "preview": True}
     if scenario == "review":
         result = _review_module.review_fixture(path)
@@ -174,10 +172,8 @@ def fixture_api(path: str, method: str = "GET", body: dict | None = None,
                      "route_name": "your connected plan"}, "allowance_usd": 2, "chain": [], "connections": [], "status": {"available": True}}
     if path == "/api/runs":
         return 200, {"runs": []}
-    if path == "/api/sessions":
-        return 200, {"sessions": []}
     if path == "/api/conversations":
-        return 200, {"conversations": [], "projects": [], "hidden_sessions": [], "hidden_runs": [], "settings": {"auto_group": True}}
+        return 200, {"conversations": [], "projects": [], "settings": {"auto_group": True}}
     if path == "/api/conversation-settings":
         return 200, {"ask_before_delete": True, "auto_cleanup": False, "cleanup_days": 90,
                      "choices": [7, 30, 60, 90, 180], **state.get("conversation_settings", {})}
@@ -229,7 +225,7 @@ def export_preview(destination: Path) -> Path:
     for name in brand.DERIVED:
         (destination.parent / "assets" / name).write_bytes(brand.asset(name))
     endpoints = ["/api/auth/status", "/api/setup/status", "/api/meta", "/api/github", "/api/planner",
-                 "/api/runs", "/api/sessions", "/api/conversations", "/api/conversation-settings",
+                 "/api/runs", "/api/conversations", "/api/conversation-settings",
                  "/api/conversation-settings/preview", "/api/trash", "/api/providers", "/api/library",
                  "/api/custom/workflows", "/api/custom/agents", "/api/agent-profiles",
                  "/api/recommended-setup", "/api/request-settings", "/api/token-settings", "/api/machines",

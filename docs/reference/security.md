@@ -161,8 +161,8 @@ password and a code emailed to the owner's address. See
 
 ### The run sandbox
 
-Every internal command that runs agents or repository code (a run, a
-conversation turn, `sandbox-check` and the target checks; `SANDBOXED_COMMANDS`
+Every internal command that runs agents or repository code (a run,
+`sandbox-check` and the target checks; `SANDBOXED_COMMANDS`
 in `harness/cli.py`) re-executes itself inside bubblewrap before it does
 anything (`harness/runtime/sandbox.py`):
 
@@ -283,7 +283,7 @@ git configuration, a model's commands, a downloaded package.
 
 | What starts | Agent content | Boundary |
 |---|---|---|
-| A run, a resume, a conversation turn, a commit message draft | starts agents | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), then the run's probe |
+| A run, a resume, a commit message draft | starts agents | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), then the run's probe |
 | `sandbox-check` and the target checks | the target's code | the same run sandbox; they make no model call and get no provider key |
 | An agent's terminal, at start and after every reset | yes | `confine.py` (Landlock, seccomp) under its connection supervisor; checked after start |
 | The file editor and the archive reader | the files they read | `confine.py` with no network |
@@ -306,9 +306,8 @@ tickets folder that holds only those:
 
 | Command | Tickets folder inside | Runs folder inside | Shared work places inside |
 |---|---|---|---|
-| a conversation turn | its own transcript, streamed replies and attachments; its task, if it has one | its own spec run | its target repository (or new project), read-only |
-| a run | the task it was started from, the conversation that wrote it and its attachments, read-only | its own run | its target repository, read-only; its working copy, worktrees and snapshot folder, writable |
-| a resume | the task its origin recorded, with that conversation and its attachments, read-only | its own run; the runs it continues, read-only | as a run, in the working copy its origin used |
+| a run | the task it was started from, read-only | its own run | its target repository, read-only; its working copy, worktrees and snapshot folder, writable |
+| a resume | the task its origin recorded, read-only | its own run; the runs it continues, read-only | as a run, in the working copy its origin used |
 | `sandbox-check` and the target checks | nothing | nothing | the target repository, read-only |
 
 Every other run's working copies, worktrees, review snapshots, new projects and
@@ -331,22 +330,11 @@ the caller's role:
   earlier scores.
 
 These rules decide what the tool returns. Like the review blinding, they are
-not a read boundary (Landlock limits writes, not reads). Inside, a lookup by id (a conversation, an
-attachment) is also checked against the command's list: a known or guessed id
-is refused and recorded in the run's `record_refusals.jsonl`. What a turn writes
-that needs the whole folder (a new task's serial number, the checked transcript)
-is done by the supervisor outside the sandbox. The UI's history, outside every
-sandbox and behind the owner's session, still lists every conversation.
-
-**Project context.** A conversation turn cannot open the project index or
-another conversation. Its supervisor answers the turn's requests for
-[project context](../guides/workflows.md#project-context) outside the sandbox, only for
-the turn's own conversation, and checks at that time that the conversation
-and each source are in the same project, not in Trash, not deleted and still
-shared. A turn cannot name another conversation or project. The items are
-quoted text with secrets removed. They give no permission: tools, providers,
-spending, web search, approvals and Git authorization are decided by code that
-does not read them.
+not a read boundary (Landlock limits writes, not reads). Inside, a lookup by id (an
+attachment, a task) is also checked against the command's list: a known or guessed id
+is refused and recorded in the run's `record_refusals.jsonl`. A task claim, which needs
+every run's claims, is taken by the supervisor outside the sandbox. The UI's history, outside
+every sandbox and behind the owner's session, still lists every conversation.
 
 ### Protected files
 
@@ -469,8 +457,8 @@ changes, checked every half second. If the keeper itself is killed, a later UI
 uses that list and the recorded session to end what is left. A process that
 started less than half a second before that, or any process when the list is
 missing or damaged, is not signalled. A process that no record proves to be the
-run's is not signalled. A conversation turn and a Git step
-have a control record but no keeper. A commit message draft has neither; it
+run's is not signalled. A Git step
+has a control record but no keeper. A commit message draft has neither; it
 ends with the UI that started it. Haskap signals a run's
 process only after it checks the process's identity through a pidfd. On a
 kernel without pidfd group signals, it signals the group by number only while

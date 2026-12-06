@@ -1,6 +1,6 @@
 # harness/runtime/credentials.py
 # Purpose: The process's private credential store: provider keys kept out of os.environ, and the names never passed to a child.
-# Used by: harness.cli, harness.agents.chain, harness.agents.roles, harness.agents.spec,
+# Used by: harness.cli, harness.agents.chain, harness.agents.roles,
 #   harness.github.auth, harness.providers.accounts, harness.providers.quota,
 #   harness.providers.quota_zai, harness.record.redaction, harness.research.search,
 #   harness.runtime.isolation, harness.runtime.protected_fs, harness.runtime.provider_keys,

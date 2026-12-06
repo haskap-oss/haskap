@@ -387,11 +387,11 @@ def _req(url, *, method="GET", body=None, session=None, cookie=None, origin=None
 # a session is refused with 401 and "locked".
 def test_the_page_itself_loads_but_every_api_call_needs_a_session(locked):
     assert _req(locked["base"] + "/")[0] == 200
-    for path in ("/api/sessions", "/api/meta", "/api/github", "/api/github/repos",
+    for path in ("/api/conversations", "/api/meta", "/api/github", "/api/github/repos",
                  "/api/entry-runs", "/api/catalog"):
         status, _, body = _req(locked["base"] + path)
         assert status == 401 and json.loads(body)["locked"] is True, path
-    for path in ("/api/session", "/api/entry-runs/x/publish", "/api/catalog/x/install",
+    for path in ("/api/agents/planner", "/api/entry-runs/x/publish", "/api/catalog/x/install",
                  "/api/github/connect", "/api/target"):
         assert _req(locked["base"] + path, method="POST", body={})[0] == 401, path
 
@@ -411,17 +411,17 @@ def test_an_old_startup_link_opens_nothing_and_sets_no_cookie(locked):
         status, headers, body = _req(locked["base"] + f"/?key={key}")
         assert status == 200 and "Location" not in headers and "Set-Cookie" not in headers
         assert b"#s=" not in body
-    assert _req(locked["base"] + "/api/sessions")[0] == 401
-    assert _req(locked["base"] + "/api/sessions", session="guessed")[0] == 401
-    assert _req(locked["base"] + "/api/sessions", session=_session(locked))[0] == 200
+    assert _req(locked["base"] + "/api/conversations")[0] == 401
+    assert _req(locked["base"] + "/api/conversations", session="guessed")[0] == 401
+    assert _req(locked["base"] + "/api/conversations", session=_session(locked))[0] == 200
 
 
 # Boundary: cookies. A session sent as a cookie opens nothing (another loopback
 # port could replay a cookie).
 def test_a_session_sent_as_a_cookie_is_not_a_session(locked):
     session = _session(locked)
-    assert _req(locked["base"] + "/api/sessions", cookie=f"haskap_session={session}")[0] == 401
-    assert _req(locked["base"] + "/api/session", method="POST", body={},
+    assert _req(locked["base"] + "/api/conversations", cookie=f"haskap_session={session}")[0] == 401
+    assert _req(locked["base"] + "/api/agents/planner", method="POST", body={},
                 cookie=f"haskap_session={session}")[0] == 401
 
 

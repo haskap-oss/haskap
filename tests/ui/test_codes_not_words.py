@@ -3,9 +3,7 @@
 #   English words, so the words can change (or be translated) without the page misreading them.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Checked here: a harness turn of a Task Planner conversation keeps its kind
-# (harness.decide.spec_session.turn_kind), and one saved before kinds were kept is still read
-# by its opening words; leaving a call that is already over says kind "no_call"; an attachment
+# Checked here: leaving a call that is already over says kind "no_call"; an attachment
 # that is already gone is NoSuchAttachment; a connection's web search says whether it searches
 # at all; and the page has none of the English matches these replaced.
 
@@ -18,37 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
-
 ROOT = Path(__file__).resolve().parents[2]
-
-
-# A harness turn's kind is saved with it and read back; a turn saved before kinds were kept is
-# read by its opening words; the person's and Haskap's turns have none.
-def test_a_harness_turn_keeps_its_kind_and_an_older_one_is_read_by_its_words(tmp_path):
-    s = spec_session.Session(session_id="planner-0123456789abcdef", objective="x")
-    spec_session.append(s, "human", "Make it faster.", request_id="r1")
-    spec_session.append(s, "system", spec_session.VALIDATION_FEEDBACK + "\n- no tests",
-                        kind="validation")
-    spec_session.append(s, "system", spec_session.CHANGE_REQUESTED + " Revise it.", kind="change")
-    spec_session.append(s, "spec", "Here is the task.")
-    assert [spec_session.turn_kind(t) for t in s.turns] == ["", "validation", "change", ""]
-    assert [t.to_json().get("kind") for t in s.turns] == [None, "validation", "change", None]
-    # Read back from its saved form.
-    back = [spec_session.Turn(**{k: v for k, v in t.to_json().items()
-                                 if k in ("who", "text", "ts", "id", "kind")}) for t in s.turns]
-    assert [spec_session.turn_kind(t) for t in back] == ["", "validation", "change", ""]
-    # Saved before kinds were kept: by its opening words.
-    old = [spec_session.Turn(who="system", text=spec_session.VALIDATION_FEEDBACK + "\n- x"),
-           spec_session.Turn(who="system", text=spec_session.CHANGE_REQUESTED + " y"),
-           spec_session.Turn(who="system", text=spec_session.CHANGES_REQUESTED + " z"),
-           spec_session.Turn(who="system", text="The person chose to leave a.pdf p. 2 out."),
-           spec_session.Turn(who="human", text=spec_session.CHANGE_REQUESTED)]
-    assert [spec_session.turn_kind(t) for t in old] == [
-        "validation", "change", "candidate_changes", "", ""]
-    # A kind given wins over the words.
-    assert spec_session.turn_kind(spec_session.Turn(who="system", text="Anything at all.",
-                                                    kind="validation")) == "validation"
 
 
 # Leaving a call that is already over: the answer says so by kind, which the page leaves unsaid.

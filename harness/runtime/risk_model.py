@@ -178,7 +178,7 @@ class RiskModelCaller:
                         entry, message=message, config=self.config, config_path=self.config_path,
                     )
                 except Exception as exc:
-                    from harness.agents.spec import leaves_model
+                    from harness.agents.chain import leaves_model
 
                     cause = leaves_model(exc)
                     if cause is None:

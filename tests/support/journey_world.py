@@ -656,21 +656,6 @@ class JourneyWorld:
         for pid, (primary, backups) in plan.items():
             ap.save(pid, primary, list(backups), rts=rts)
 
-    # Writes the task a conversation would end with (the ticket Haskap would have written)
-    # and saves the ready conversation that holds it.
-    # Returns: its session id.
-    def task(self) -> str:
-        from harness.decide import spec_session
-
-        tickets = Path(self.state.tickets_root)
-        (tickets / TICKET_FILE).write_text(TICKET)
-        s = spec_session.Session(session_id=spec_session.new_session_id(),
-                                 objective="Count a partial last page in total_pages",
-                                 status="ready")
-        s.ticket_path = str(tickets / TICKET_FILE)
-        spec_session.save(s, tickets)
-        return s.session_id
-
     # The setup page's own resolution of the team from the saved profiles, an optional run-specific
     # edit, and the allowance approval the page asks for, checked as a workflow.
     # Returns: the checked definition.

@@ -1,7 +1,7 @@
 # harness/runtime/request_settings.py
 # Purpose: Reads and saves the model request limits per run and per conversation with Haskap (Settings, Execution).
 # Used by: harness.cli, harness.runtime.token_settings, harness.subscription.request_budget,
-#   harness.subscription.planning_requests, harness.ui.server.
+#   harness.haskap_agents.conversation, harness.ui.server.
 # Settings > Execution, kept in <config dir>/run-requests.json:
 #     {"version": 1, "ceiling": 500, "margin_pct": 50, "fallback": 100,
 #      "ask_above_pct": 100, "planning": 100, "revisions": 5, "saved_at": <time>,
@@ -16,8 +16,8 @@
 # - A limit above the allowance plus ask_above_pct (request_budget.approve_above, held to the
 #   ceiling) needs explicit approval (--approve-larger-budget), recorded with the run. Saving
 #   these settings approves nothing.
-# - planning: model requests per conversation with Haskap before Start
-#   (harness.subscription.planning_requests).
+# - planning: model requests per conversation with Haskap
+#   (harness.haskap_agents.conversation.request_allowance).
 # - revisions: the most revisions one task may have after Request changes
 #   (harness.record.revision.cap_refusal), so a task is never restarted without end.
 # Reading or saving sends nothing to any provider.
@@ -42,9 +42,8 @@ CEILING_DEFAULT = 500
 CEILING_MIN, CEILING_MAX = 10, 10000
 MARGIN_DEFAULT, FALLBACK_DEFAULT, ASK_ABOVE_DEFAULT = 50, 100, 100
 PCT_MAX = 1000
-# Model requests per conversation with Haskap (before Start), every turn,
-# retry, search and picture reading of it (harness.subscription.
-# planning_requests says why 100).
+# Model requests per conversation with Haskap: every turn, retry, search and picture reading
+# of it (harness.haskap_agents.conversation).
 PLANNING_DEFAULT, PLANNING_MIN, PLANNING_MAX = 100, 5, 1000
 # Revisions per task after Request changes: enough for a few rounds of feedback, and a
 # stop to a loop of restarts.

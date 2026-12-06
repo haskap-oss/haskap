@@ -3,7 +3,6 @@
 #   review and Start, Model providers and a run's Activity.
 # Used by: pytest (scripts/run_tests.py collects it); imported by
 #   tests/ui/test_search_backend_ui.py (_page, _shot, pytestmark, world),
-#   tests/ui/test_search_connection_box.py (CONTROL, SETTLED, _page, _task),
 #   tests/ui/test_search_strict_ui.py (_page, _shot, world).
 #
 # All of them read the one search record (harness.research.routes, viewed by
@@ -26,7 +25,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import agent_profiles as ap
 from tests.support import signin
 from tests.support import team_world as tw
@@ -151,26 +149,6 @@ CONTROL = """const c = document.getElementById(%s); if (!c) return null;
 # The preferred fallback search connection is one control in Settings → Web search:
 # its choices, a turned-off route and saving without a search are checked in
 # tests/ui/test_web_search_policy_ui.py.
-
-
-TICKET = ("# T-1: Compare CSV libraries.\n\n<!-- haskap-ticket v2 -->\n"
-          "<!-- written 2026-01-01 00:00:00Z by spec -->\n\n## Problem\n\nPick a CSV library.\n\n"
-          "## Expected files\n\n- src/export.py\n\n"
-          "## Definition of done\n\n1. The choice cites current sources.\n\n## Notes\n\n(none)\n")
-
-
-# Writes the CSV-library ticket and a ready Haskap session whose recommendation
-# adds rec.
-# Returns: the session id.
-def _task(ui, **rec) -> str:
-    tickets = Path(ui["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    (tickets / "0001-T-1.md").write_text(TICKET)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="csv",
-                             status="ready", recommendation={"stack": ["prepare", "implement", "independent-review"], **rec})
-    s.ticket_path = str(tickets / "0001-T-1.md")
-    spec_session.save(s, tickets)
-    return s.session_id
 
 
 SETTLED = ("await until(() => document.querySelector('ul.agent-tree') && !document.querySelector("

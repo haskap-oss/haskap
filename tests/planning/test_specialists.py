@@ -2,7 +2,7 @@
 # Purpose: Checks the specialist roles end to end: the test engineer's commit rule, the browser
 #   sandbox boundary, browser acceptance with one repair, Test in a browser's appearance option
 #   and the research investigation.
-# Used by: pytest (scripts/run_tests.py collects it); its helpers `_need_browser`, `_ready_task`
+# Used by: pytest (scripts/run_tests.py collects it); its helpers `_need_browser`
 #   and `_run` are also imported by tests/planning/test_browser_value.py and 23 other test
 #   modules.
 # The specialists run for real: a sandboxed run, the browser broker, a headless Chrome in a
@@ -14,7 +14,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import shutil
@@ -179,23 +178,6 @@ def web(tmp_path, monkeypatch):
     ui["httpd"].server_close()
     standin.end_runs(ui)
     shutil.rmtree(switches, ignore_errors=True)
-
-
-# Opens a conversation on `text` through the server state and waits (up to about 5 minutes)
-# for Haskap's answer.
-# Returns: the ready ticket's file name.
-def _ready_task(st, text: str) -> str:
-    from harness.decide import spec_session
-
-    _, s = st.open_conversation(text, "trial", "req-" + hashlib.sha1(text.encode()).hexdigest()[:8])
-    sid = s["session_id"]
-    for _ in range(1500):
-        v = st.session_view(spec_session.load(st.tickets_root, sid))
-        if not v["in_flight"] and v["turns"] and v["turns"][-1]["who"] != "human":
-            break
-        time.sleep(0.2)
-    assert v["status"] == "ready", v["turns"]
-    return Path(v["ticket_path"]).name
 
 
 # Sets up and starts a trial-mode run of the stack `ids` on `ticket` with the allowance

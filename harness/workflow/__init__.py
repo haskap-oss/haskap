@@ -1,6 +1,6 @@
 # harness/workflow/__init__.py
 # Purpose: Package for workflows: versioned definitions of what a run executes.
-# Used by: harness.agents.chain, harness.agents.sdk_stages, harness.agents.spec, harness.cli,
+# Used by: harness.agents.chain, harness.agents.sdk_stages, harness.cli,
 #   harness.decide.criteria_plan, and 41 other modules.
 #
 # There is one definition id, coding/pipeline, at version 4: a stack of

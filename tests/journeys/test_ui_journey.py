@@ -1,18 +1,11 @@
 # tests/journeys/test_ui_journey.py
-# Purpose: Runs the whole journey through the real UI in a browser: choose a GitHub
-#   repository, describe the task, review task and team, start, watch, review the exact
-#   change and publish it; plus stop and resume, delegation, a review block and the
-#   repository picker.
+# Purpose: Checks the repository picker through the real UI in a browser: choosing a GitHub
+#   repository shows its access sheet once.
 # Used by: pytest (scripts/run_tests.py collects it); 26 other test modules import its
-#   CAN, CHROME and WHY skip conditions; tests/journeys/test_workflows_page_journey.py imports
-#   _connect_and_describe.
+#   CAN, CHROME and WHY skip conditions.
 #
-# The UI server is the real one with real children: `harness spec-turn`,
-# `harness run` (sandboxed, confined, the target's real suite) and
-# `harness publish` through its clean room. The only stand-ins are the model
-# (scripted by role in every child the UI starts) and GitHub (a bare repository
-# on disk with its REST answers read from it). Real providers and real GitHub
-# are not exercised here.
+# The UI server is the real one; GitHub is a stand-in (a bare repository on disk with its REST
+# answers read from it). Real GitHub is not exercised here.
 
 from __future__ import annotations
 
@@ -22,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import earlier_planner, signin
+from tests.support import signin
 from tests.support.browser import CHROME
 from tests.support.github_world import FULL, TOKEN
 
@@ -43,25 +36,6 @@ CONNECT_GITHUB = ("(await until(() => document.querySelector('[data-part=first-r
 # Returns: The CSS selector of the repository picker's row for full.
 def _repo_row(full: str) -> str:
     return f'[data-part=repo-row][data-key="{full}"]'
-
-
-# Signs in, connects GitHub, chooses the repository and talks with the spec agent up to
-# the setup page (steps 1 to 3 of the journey).
-def _connect_and_describe(page, journey):
-    signin.open_signed_in(page, journey)
-    page.js(CONNECT_GITHUB)
-    page.js(f"const i = document.querySelector('input[type=password]'); i.value = '{TOKEN}';"
-            " document.querySelector('[role=dialog] [data-part=github-connect]').click();"
-            f" (await until(() => document.querySelector({_repo_row(FULL)!r}))).click();"
-            " (await until(() => document.querySelector('[data-part=github-access] [data-part=access-continue]'), 60000)).click();"
-            " return 1")
-    page.js("const i = document.getElementById('input');"
-            f" {earlier_planner.start_js('Pagination drops the last partial page in total_pages.')}"
-            " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000);"
-            f" {earlier_planner.IDLE}"
-            f" {earlier_planner.say_js('No pages; raise ValueError.')}"
-            " (await until(() => document.getElementById('plan-details'), 90000)).click();"
-            " await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])')); return 1")
 
 
 # With a slow GitHub status call and a second click, choosing a repository shows one

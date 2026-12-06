@@ -1,5 +1,5 @@
 # tests/context/test_project_index.py
-# Purpose: Checks the derived project context index (harness.context.project_index) and its background indexer: schema and file modes, upsert by key, re-extraction only on a changed fingerprint, restart, rebuild of a damaged file, the search without FTS5, forgetting a deleted conversation, no resurrection of deleted owners, search limited to the named conversations, supersession links, concurrent writers and search in other languages.
+# Purpose: Checks the derived project context index (harness.context.project_index) and its background indexer: schema and file modes, upsert by key, re-extraction only on a changed fingerprint (runs only), restart, rebuild of a damaged file, the search without FTS5, forgetting a deleted conversation, no resurrection of deleted owners, search limited to the named conversations, supersession links, concurrent writers and search in other languages.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Worlds are synthetic and isolated (tests/support/project_index_world.py). No model,
 # provider, network or git.
@@ -18,25 +18,22 @@ import pytest
 from harness.context import project_index as pi
 from harness.context import project_indexer
 from harness.context import project_sources as ps
-from harness.decide import conversation_trash, spec_session
-from harness.record import events
+from harness.record import conversation_trash, events
 from tests.support import project_index_world as pw
 
 
-# A world: tickets root, runs root, two conversations with runs and the roots list.
+# A world: tickets root, runs root, two runs (each its own conversation: a, with the person's
+# change request, and b) and the roots list.
 @pytest.fixture
 def world(tmp_path):
     t, r = tmp_path / "tickets", tmp_path / "runs"
     t.mkdir()
     r.mkdir()
-    a = pw.session(t, "Build the CSV export endpoint for invoices.",
-                   [("spec", "Which delimiter?"), ("human", "Use semicolons for the export.")])
-    b = pw.session(t, "Speed up the parser of the invoice importer.",
-                   [("spec", "Profiling first.")])
-    run_a = pw.run(r, "run-1a0000000001", sid=a.session_id, objective="CSV export",
-                   evs=[pw.outcome()])
-    return SimpleNamespace(t=t, r=r, a=a.session_id, b=b.session_id, run_a=run_a,
-                           roots=[("live", r)])
+    run_a = pw.task_run(r, "run-1a0000000001", "Build the CSV export endpoint for invoices.",
+                        evs=[pw.outcome()])
+    pw.feedback(run_a, "Use semicolons for the export.")
+    pw.task_run(r, "run-1b0000000001", "Speed up the parser of the invoice importer.")
+    return SimpleNamespace(t=t, r=r, a="run-1a0000000001", b="run-1b0000000001", run_a=run_a, roots=[("live", r)])
 
 
 # Returns: Every item key of the index.
@@ -61,27 +58,25 @@ def test_schema_and_modes(world):
     idx.close()
 
 
-# A first scan extracts every source; the next extracts nothing; a changed conversation is
-# extracted again alone, its unchanged items keep their keys.
+# A first scan extracts every source; the next extracts nothing; a changed run is extracted
+# again alone, its unchanged items keep their keys.
 def test_fingerprint_reextracts_only_changed(world):
     idx = pi.Index.open(world.t)
     first = idx.scan(world.t, world.roots)
-    assert first["changed"] == 3 and first["pending"] == 0
+    assert first["changed"] == 2 and first["pending"] == 0
     st = idx.state()
-    assert st["ready"] and st["indexed"] == st["known"] == 3
+    assert st["ready"] and st["indexed"] == st["known"] == 2
     keys = _keys(idx)
-    assert f"s:{world.a}:goal" in keys and "r:run-1a0000000001:summary" in keys
+    assert f"r:{world.a}:tk:problem" in keys and f"r:{world.a}:summary" in keys
     assert idx.scan(world.t, world.roots)["changed"] == 0
-    s = spec_session.load(world.t, world.a)
-    spec_session.append(s, "human", "Add a total row too.", request_id="r-more")
-    spec_session.save(s, world.t)
+    pw.feedback(world.run_a, "Add a total row too.", n=3)
     again = idx.scan(world.t, world.roots)
     assert again["changed"] == 1
     rows = idx._db.execute("SELECT source, indexed_at FROM sources").fetchall()
-    assert len(rows) == 3
+    assert len(rows) == 2
     after = _keys(idx)
     assert keys < after
-    assert any(k.startswith(f"s:{world.a}:m:") and "r-more" in k for k in after)
+    assert f"r:{world.a}:rev3:feedback" in after
     idx.close()
 
 
@@ -94,7 +89,7 @@ def test_restart_keeps_items(world):
     again = pi.Index.open(world.t)
     assert _keys(again) == keys
     assert again.scan(world.t, world.roots)["changed"] == 0
-    assert again.item(f"s:{world.a}:goal")["text"].startswith("Build the CSV export")
+    assert again.item(f"r:{world.a}:tk:problem")["text"].startswith("Build the CSV export")
     again.close()
 
 
@@ -118,7 +113,7 @@ def test_damaged_index_rebuilt(world, damage):
     idx = pi.Index.open(world.t)
     assert list(path.parent.glob("index.sqlite3.damaged-*"))
     assert idx.state()["known"] == 0
-    assert idx.scan(world.t, world.roots)["changed"] == 3
+    assert idx.scan(world.t, world.roots)["changed"] == 2
     assert _keys(idx) == keys
     idx.close()
 
@@ -140,7 +135,7 @@ def test_damage_during_use_rebuilds(world, monkeypatch):
     idx._db = Broken()
     assert idx.items_of({world.a}) == []
     assert list(pi.path_of(world.t).parent.glob("index.sqlite3.damaged-*"))
-    assert idx.scan(world.t, world.roots)["changed"] == 3
+    assert idx.scan(world.t, world.roots)["changed"] == 2
     assert idx.items_of({world.a})
     idx.close()
 
@@ -170,21 +165,21 @@ def test_fallback_without_fts5(world, monkeypatch):
 # The search reads only the conversations named: identical words elsewhere are never found,
 # and search syntax in a query is only words.
 def test_candidates_limited_to_named_conversations(world):
-    other = pw.session(world.t, "Build the CSV export endpoint for invoices.")
+    other = pw.task_run(world.r, "run-1c0000000001", "Build the CSV export endpoint for invoices.")
     idx = pi.Index.open(world.t)
     idx.scan(world.t, world.roots)
     got = idx.candidates(["csv", "export", "invoices"], {world.a})
     assert got and {g["conversation_id"] for g in got} == {world.a}
-    assert all(other.session_id not in g["key"] for g in got)
+    assert all(other.name not in g["key"] for g in got)
     assert idx.candidates(['csv" OR text:*', "NEAR(", "-"], {world.a})
     assert idx.candidates(["csv"], set()) == []
-    assert idx.titles({world.a, "run-1a0000000001"})[world.a].startswith("Build the CSV")
-    assert idx.runs_of(world.a) == ["run-1a0000000001"]
+    assert idx.titles({world.a})[world.a].startswith("Build the CSV")
+    assert idx.runs_of(world.a) == [world.a]
     assert idx.source_states({world.a, world.b}) == {world.a: "ok", world.b: "ok"}
     idx.close()
 
 
-# Forgetting a deleted conversation drops its session's and its runs' items, and a later scan
+# Forgetting a deleted conversation drops its runs' items, and a later scan
 # does not index them again although the run folder stays.
 def test_forget_conversation(world):
     idx = pi.Index.open(world.t)
@@ -205,7 +200,6 @@ def test_scan_never_resurrects_deleted_owner(world):
     idx = pi.Index.open(world.t)
     idx.scan(world.t, world.roots)
     conversation_trash.record(world.t, "deleted", world.a, at=datetime.now(UTC), by="you")
-    conversation_trash.remove_files(world.t, world.a)
     out = idx.scan(world.t, world.roots)
     assert out["removed"] > 0
     assert not [k for k in _keys(idx) if "run-1a0000000001" in k or world.a in k]
@@ -228,6 +222,7 @@ def test_only_and_budget(world):
     assert out["changed"] == 1 and out["pending"] == 0
     assert {r[0] for r in idx._db.execute("SELECT DISTINCT conversation_id FROM items")} == {world.b}
     assert idx.state()["ready"] is False
+    pw.task_run(world.r, "run-1c0000000001", "A third run.")
     out = idx.scan(world.t, world.roots, budget_s=0.0)
     assert out["changed"] == 1 and out["pending"] == 1
     idx.close()
@@ -256,23 +251,11 @@ def test_supersession_across_sources(world):
     idx.close()
 
 
-# A run whose conversation changes (its session appears later) moves its items with it.
-def test_owner_change_moves_items(world):
-    pw.run(world.r, "run-1a0000000003", sid="spec-late00000001", objective="late")
-    idx = pi.Index.open(world.t)
-    idx.scan(world.t, world.roots)
-    assert idx.item("r:run-1a0000000003:summary")["conversation_id"] == "run-1a0000000003"
-    pw.session(world.t, "Late conversation", sid="spec-late00000001")
-    idx.scan(world.t, world.roots)
-    assert idx.item("r:run-1a0000000003:summary")["conversation_id"] == "spec-late00000001"
-    idx.close()
-
-
 # Two writers at once (each its own connection, as two processes would be) leave one
 # consistent index: no error, each key once.
 def test_concurrent_writers(world):
     for i in range(30):
-        pw.session(world.t, f"Conversation {i} about invoices", [("human", f"detail {i}")])
+        pw.task_run(world.r, f"run-2a{i:010d}", f"Conversation {i} about invoices")
     errors: list[BaseException] = []
     outs: list[dict] = []
 
@@ -311,7 +294,7 @@ def test_indexer_start_wake_stop(world):
     try:
         _until(lambda: ix.status()["ready"])
         before = ix.passes
-        pw.session(world.t, "A new conversation about refunds")
+        pw.task_run(world.r, "run-3a0000000001", "A new conversation about refunds")
         ix.wake()
         _until(lambda: ix.passes > before)
         idx = pi.Index.open(world.t)
@@ -347,7 +330,7 @@ def test_extractor_version_bump(world, monkeypatch):
     idx.scan(world.t, world.roots)
     monkeypatch.setattr(ps, "EXTRACTOR", ps.EXTRACTOR + 1)
     assert idx.state()["ready"] is False
-    assert idx.scan(world.t, world.roots)["changed"] == 3
+    assert idx.scan(world.t, world.roots)["changed"] == 2
     idx.close()
 
 
@@ -358,18 +341,19 @@ def test_extractor_version_bump(world, monkeypatch):
 def test_search_in_other_languages(world, monkeypatch, fts):
     if not fts:
         monkeypatch.setitem(pi._FTS, "ok", False)
-    zh = pw.session(world.t, "构建发票数据仪表板。")
-    ja = pw.session(world.t, "請求書のエクスポートを高速化する。")
-    es = pw.session(world.t, "Cambiar la configuración del servidor de facturas.")
-    every = {world.a, world.b, zh.session_id, ja.session_id, es.session_id}
+    zh = pw.task_run(world.r, "run-4a0000000001", "构建发票数据仪表板。").name
+    ja = pw.task_run(world.r, "run-4b0000000001", "請求書のエクスポートを高速化する。").name
+    es = pw.task_run(world.r, "run-4c0000000001",
+                     "Cambiar la configuración del servidor de facturas.").name
+    every = {world.a, world.b, zh, ja, es}
     idx = pi.Index.open(world.t)
     if fts and not idx.fts:
         pytest.skip("this SQLite has no FTS5")
     idx.scan(world.t, world.roots)
-    assert idx.candidates(["数据"], every)[0]["conversation_id"] == zh.session_id
-    assert idx.candidates(["エクスポート"], every)[0]["conversation_id"] == ja.session_id
+    assert idx.candidates(["数据"], every)[0]["conversation_id"] == zh
+    assert idx.candidates(["エクスポート"], every)[0]["conversation_id"] == ja
     for said in ("configuración", "configuracion"):
-        assert idx.candidates([said], every)[0]["conversation_id"] == es.session_id
+        assert idx.candidates([said], every)[0]["conversation_id"] == es
     got = idx.candidates(["semicolons", "export"], every)
     assert got[0]["conversation_id"] == world.a and "semicolons" in got[0]["matched"]
     idx.close()

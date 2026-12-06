@@ -1,7 +1,7 @@
 # harness/checks/gate.py
 # Purpose: The deterministic approval gate: joins reviewer verdicts and decides whether a candidate may be approved.
 # Used by: harness.agents.sdk_stages, harness.decide.{change_scope,completeness,execution_evidence,
-#   spec_guard,ticket_gate}, harness.loop.{detectors,judge}, harness.pipeline, harness.review.blind,
+#   ticket_gate}, harness.loop.{detectors,judge}, harness.pipeline, harness.review.blind,
 #   harness.runtime.pathguard, scripts.negative_control.run.
 #   Also harness.host.checks, harness.checks.candidate, harness.runtime.sandbox.
 #   Moved from harness.decide.gate, kept there as a re-export of this module for the old

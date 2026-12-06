@@ -495,10 +495,9 @@ def _when(value) -> float:
 
 # Returns: The projects Haskap knows, by key: {"project", "name", "used" (when it was last
 #   used, a Unix time, 0 when not known)}: the ones memory holds facts for (EVERYWHERE among
-#   them), and the folders conversations with Haskap and earlier conversations (kept under
-#   ``tickets_root``: Haskap's tickets folder by default) were started on; a folder that is gone
-#   is left out of the latter. Reads no settings (harness.memory.settings.migrate uses it).
-def known_projects(tickets_root: Path | None = None) -> dict[str, dict]:
+#   them), and the folders conversations with Haskap were started on; a folder that is gone is
+#   left out of the latter. Reads no settings (harness.memory.settings.migrate uses it).
+def known_projects() -> dict[str, dict]:
     import contextlib
     import json
 
@@ -527,15 +526,6 @@ def known_projects(tickets_root: Path | None = None) -> dict[str, dict]:
             if isinstance(p, dict) and p.get("path"):
                 add(project_key(p["path"]), str(p.get("name") or ""),
                     doc.get("updated") or doc.get("created"), must_exist=True)
-    with contextlib.suppress(Exception):   # the list still has the other projects
-        from harness import paths
-        from harness.ui import conversation_list
-
-        root = Path(tickets_root) if tickets_root is not None else paths.resolve("tickets")
-        for h in conversation_list.session_heads(root).values():
-            path = str(h.get("repo_path") or "")
-            if path:
-                add(project_key(path), at=h.get("updated") or h.get("created"), must_exist=True)
     return out
 
 

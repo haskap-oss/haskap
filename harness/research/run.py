@@ -1,6 +1,6 @@
 # harness/research/run.py
 # Purpose: Research inside a run: which roles get the web tools, where searches run and what they cost.
-# Used by: harness.agents.sdk_stages, harness.agents.spec, harness.agents.chain, harness.cli,
+# Used by: harness.agents.sdk_stages, harness.agents.chain, harness.cli,
 #   harness.record.resume_identity and 8 other modules.
 
 # A role call gets web_search and fetch_url when the profiles of its role declare them

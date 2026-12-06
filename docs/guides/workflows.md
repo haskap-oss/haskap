@@ -138,7 +138,7 @@ steps) are listed in their own **Background** group.
 ## Project context
 
 **Project context**, in a project's **⋯** menu, lists facts taken from the
-records of the project's older conversations and runs, each with its source and
+records of the project's runs, each with its source and
 how sure it is. **Share context between conversations** turns it off for the
 project; **Correct**, **Exclude**, **Mark outdated** and **Remove** change one
 item, and **Restore** undoes it. Haskap's conversations do not read it today:

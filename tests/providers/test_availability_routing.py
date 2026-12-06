@@ -7,7 +7,7 @@
 # first eligible entry (in the person's own order) is the one used; it is
 # Unavailable only when none is. availability.agent_status decides that for the
 # Agent profiles overview and editor (agent_profiles.view), the pickers, the
-# Haskap (planner_options; its turns move with spec.next_entry), team
+# Haskap (planner_options), team
 # setup (workflow.agents.team_view and the Start problems) and the Model
 # providers cards (a connection's own Available / Unavailable); a run's own
 # moves are chain.evaluate, entry by entry. Each scenario is set up in real
@@ -28,7 +28,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from types import SimpleNamespace
 
 import pytest
 
@@ -286,13 +285,11 @@ def test_a_reviewer_backup_in_the_candidates_family_is_not_counted_at_setup_or_i
     assert run_pick("reviewer-security", chain, 5.0, candidate={"anthropic"}) is None
 
 
-# An API backup counts only with an allowance: with 0 a run, Haskap
-# and next_entry skip it for spending; team setup counts it pending until the
+# An API backup counts only with an allowance: with 0 a run and Haskap
+# skip it for spending; team setup counts it pending until the
 # allowance is approved, and reports allowance_not_approved until then.
 @pytest.mark.parametrize("allowance", [0.0, 5.0])
 def test_an_api_backup_counts_only_with_the_allowance_a_run_or_conversation_has(here, allowance):
-    from harness.agents import spec
-
     accounts.set_permitted("claude-code", False)
     chain = [SUB, KIMI_API]
     # A run with this allowance, and Haskap's conversation with it.
@@ -304,8 +301,6 @@ def test_an_api_backup_counts_only_with_the_allowance_a_run_or_conversation_has(
         assert st["index"] == want, where
         if want is None:
             assert st["entries"][1]["check"] == "spending" and "spending limit" in st["entries"][1]["reason"]
-    gate = SimpleNamespace(blocks={}, allowance_usd=allowance, chains={})
-    assert spec.next_entry(chain, 0, [], gate) == want
     # Team setup: pending until approved (and Start is refused without it), then counted.
     pending, approved = team(False), team(True)
     assert agent_of(pending, "builder")["status"]["index"] == 1
@@ -314,29 +309,6 @@ def test_an_api_backup_counts_only_with_the_allowance_a_run_or_conversation_has(
     assert agent_of(approved, "builder")["status"]["index"] == 1
     assert agent_of(approved, "builder")["status"]["caveat"] == ""
     assert not any(p.get("code") == "allowance_not_approved" for p in approved["problems"])
-
-
-# Haskap's composer choice (planner_options) and its turn's own move
-# (spec.next_entry) agree, with the primary on and off.
-def test_the_task_planner_options_and_its_turns_agree(here, monkeypatch):
-    from harness.agents import spec
-    from harness.ui import server
-
-    ap.save("spec", SUB, [KIMI_API])
-    state = SimpleNamespace(config=SimpleNamespace(mode="trial", budget=SimpleNamespace(run_usd=4.0)),
-                            allowance_for=lambda mode: 2.0)
-    for off in (False, True):
-        accounts.set_permitted("claude-code", not off)
-        opts = server.UIState.planner_options(state)
-        turn = spec.next_entry(ap.get("spec").chain(), 0, [],
-                               SimpleNamespace(blocks={}, allowance_usd=2.0, chains={}))
-        assert opts["status"]["index"] == turn == (1 if off else 0)
-        assert opts["selected"]["route"] == ("kimi" if off else "claude-code")
-        if off:
-            assert opts["status"]["primary_note"].endswith("unavailable: turned off")
-            assert opts["status"]["fallback_note"] == "Claude is turned off, so this uses Kimi K3."
-        else:
-            assert opts["status"]["fallback_note"] == ""
 
 
 # ------------------------------------------------------------------ both connections of one provider

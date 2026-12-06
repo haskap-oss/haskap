@@ -465,14 +465,10 @@ def test_try_again_is_an_owner_only_same_site_write_the_client_cannot_use_to_res
     assert at("kimi-code").limit["cooldown_until"] is not None
 
 
-# Boundary: Try again outside the agent's chain. For a profile or a
-# conversation whose chain does not include the connection it is refused (409)
-# and nothing changes; inside the chain only that connection is allowed;
-# unknown or unlimited connections are refused.
+# Boundary: Try again outside the agent's chain. For a profile whose chain does not include the
+# connection it is refused (409) and nothing changes; inside the chain only that connection is
+# allowed; unknown or unlimited connections are refused.
 def test_try_again_for_a_connection_outside_the_agent_s_chain_does_nothing(journey, monkeypatch, tmp_path):
-    from harness.agents import spec as spec_mod
-    from harness.decide import spec_session
-
     connect(monkeypatch, "claude-code")
     connect(monkeypatch, "kimi-code")
     ap.save("spec", {"route": "kimi-code", "model": MODELS["kimi-code"]}, [])
@@ -482,21 +478,9 @@ def test_try_again_for_a_connection_outside_the_agent_s_chain_does_nothing(journ
     status, got = api(journey, "POST", "/api/providers/claude-code/try-again", {"profile": "spec"})
     assert status == 409 and got["granted"] is False and "not in this agent's chain" in got["error"]
     assert accounts.limit_record("claude-code") == before and at("claude-code").state == "limited"
-    # The same for a conversation: its recorded chain decides.
-    tickets = Path(journey["state"].tickets_root)
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="x",
-                             planner={"route": "kimi-code", "model": MODELS["kimi-code"],
-                                      "chain": [{"route": "kimi-code", "model": MODELS["kimi-code"]}],
-                                      "allowance_usd": 0.0})
-    spec_session.append(s, "human", "x")
-    spec_session.save(s, tickets)
-    assert [e["route"] for e in spec_mod.planner_chain(s)] == ["kimi-code"]
-    status, got = api(journey, "POST", "/api/providers/claude-code/try-again", {"session": s.session_id})
-    assert status == 409 and got["granted"] is False
-    assert accounts.limit_record("claude-code") == before
     # Inside its own chain it is allowed (and only that connection).
     hit_limit("kimi-code")
-    status, got = api(journey, "POST", "/api/providers/kimi-code/try-again", {"session": s.session_id})
+    status, got = api(journey, "POST", "/api/providers/kimi-code/try-again", {"profile": "spec"})
     assert status == 200 and got["granted"] is True
     assert accounts.limit_record("claude-code") == before, "no other connection was touched"
     # A connection that has no limit to try again, and one that does not exist.

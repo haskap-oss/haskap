@@ -58,16 +58,14 @@ FINISH = {"message": "m", "approaches": APPROACHES}
 # formats the request and retries), the egress proxy decides by the grant's adapter and the
 # run's ledger admits and settles the call. The GLM API is unsupported, so the proxy refuses the
 # request unsent and `error` holds the route's refusal.
-# State: `out` is the structured answer, `error` what the call raised (or None), `draft` the
-#   streamed reply when `stream` is set.
+# State: `out` is the structured answer, `error` what the call raised (or None).
 class RoleRun:
     # Runs the call. Inputs: model picks the key (ZAI_CODING_API_KEY for glm-coding/, else
     # ZAI_API_KEY); ceiling bounds the ledger; spec overrides ModelSpec fields; billing sets the
-    # billing context; stream streams the reply into a turn of Haskap file.
+    # billing context.
     # Side effects: writes the run's records under tmp_path/runs; exceptions are kept in `error`.
     def __init__(self, tmp_path, config, *, model: str = "glm/glm-5.3", ceiling: float = 3.0,
-                 run_id: str = "run-glm", spec: dict | None = None, billing=None,
-                 stream: bool = False):
+                 run_id: str = "run-glm", spec: dict | None = None, billing=None):
         import asyncio
 
         from harness.agents import sdk_stages
@@ -93,17 +91,6 @@ class RoleRun:
               "retry_min_wait": 1, "retry_max_wait": 1, **(spec or {})}
         self.spec = ModelSpec(model=model, api_key_env=env, **kw)
         self.out = self.error = None
-        self.draft = None
-        extra: dict = {}
-        if stream:
-            # The reply streamed as the model writes it (Haskap's
-            # draft): the SDK's token callback writes into this turn's file.
-            from harness.agents.reply_stream import ReplyStream
-            from harness.decide import turn_stream
-
-            self.tickets = tmp_path / "tickets"
-            extra["reply_stream"] = ReplyStream(
-                turn_stream.Writer(self.tickets, "s-1", "turn-1"))
 
         # Runs the traced role inside the egress proxy, with the billing context set when given.
         async def go():
@@ -115,7 +102,7 @@ class RoleRun:
                         audit=self.audit, role=Role.RND_COMPARE, spec=self.spec,
                         message="Compare.", response_schema=CompareOut, config=config,
                         config_path=_ROOT / "config/pipeline.yaml", workspace=tmp_path,
-                        hook_log=(self.run_dir / "hooks.jsonl").resolve(), **extra)
+                        hook_log=(self.run_dir / "hooks.jsonl").resolve())
             finally:
                 if tok is not None:
                     policy.BILLING.reset(tok)
@@ -124,11 +111,6 @@ class RoleRun:
             self.out = asyncio.run(go())[0]
         except Exception as exc:  # noqa: BLE001 - what the call raised is what a test asserts
             self.error = exc
-        if stream:
-            from harness.decide import turn_stream
-
-            extra["reply_stream"].close()
-            self.draft = turn_stream.read(self.tickets, "s-1", "turn-1")
 
     # The run's proxy.jsonl rows, or [] when there is none.
     def rows(self) -> list[dict]:

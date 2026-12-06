@@ -1,4 +1,4 @@
-# harness/decide/repo_target.py
+# harness/checks/repo_target.py
 # Purpose: Lists every problem with a target repository (not git, not the root, the harness itself, no test runner) before a run.
 # Used by: harness.cli (preflight, `harness check-target`), harness.ui.server.
 # Checked at preflight, before any model call and before a worktree exists, because each of

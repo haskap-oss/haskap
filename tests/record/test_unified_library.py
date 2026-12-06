@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.decide import attachments
+from harness.documents import attachments
 from harness.record import artifacts, interruptions, library, storage
 from harness.ui import library_view
 

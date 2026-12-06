@@ -4,26 +4,17 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Help sits beside Settings; the home screen shows no clone path and no draft-PR
-# promise; billing is said directly (and simulated in the demo); the short conversation
-# and run menus' Project details name the project folder on the execution computer (also
-# through an SSH tunnel); Task settings are read only; Troubleshooting reads without
-# slit-sized scrolling boxes and downloads a redacted report.
+# promise; billing is said directly (and simulated in the demo).
 # Pages are at the default 1280x900, or the desktop size (SIZES) where a test is
 # parametrized. Needs a sandbox and Landlock ABI 6.
 
 from __future__ import annotations
 
-import urllib.error
-import urllib.request
-from pathlib import Path
-
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 from tests.support import signin
-from tests.ui.test_settings_ui import TICKET
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here"),
@@ -31,18 +22,6 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")]
 
 SIZES = {"desktop": (1280, 900)}
-
-# Inside an open dialog: anything that scrolls on its own besides the dialog
-# body, read-only values shown in form fields, and text cut off sideways.
-SCROLLERS = """
-  const m = document.querySelector('.modal'); const body = m.querySelector('[role=dialog] > [data-part=dialog-body]');
-  const own = [...m.querySelectorAll('*')].filter(e => e !== body && e !== m.querySelector('[role=dialog]') && (() => {
-    const s = getComputedStyle(e); return /(auto|scroll)/.test(s.overflowY + s.overflowX)
-      && (e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1); })());
-  return {own: own.map(e => e.tagName + '.' + e.className),
-          fields: m.querySelectorAll('input,textarea,select').length,
-          cut: [...m.querySelectorAll('dd, pre.record')].filter(e => e.scrollWidth > e.clientWidth + 1).length,
-          slits: [...m.querySelectorAll('pre, dd')].filter(e => e.getBoundingClientRect().height < 14).length};"""
 
 
 # Opens a Chrome page signed in with GitHub connected and the repository chosen
@@ -55,24 +34,6 @@ def _page(journey, tmp_path, name="chrome"):
     page = Page(tmp_path / name)
     _signed_in(page, journey)
     return page
-
-
-LONG = "/home/owner/" + "a-rather-deep-folder/" * 24 + "acme-widgets"
-
-
-# Saves a ready planner conversation with the settings test's ticket and the project
-# folder `repo_path` (by default a very long path).
-# Returns: the conversation's session id.
-def _task(journey, repo_path: str = LONG) -> str:
-    tickets = Path(journey["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    sid = spec_session.new_session_id()
-    path = tickets / f"0001-{sid[-6:]}.md"
-    path.write_text(TICKET)
-    spec_session.save(spec_session.Session(session_id=sid, objective="fix totals", status="ready",
-                                           ticket_path=str(path), repo_path=repo_path),
-                      tickets)
-    return sid
 
 
 # Help is a visible button of at least 36x36 px just left of Settings, outside the page
@@ -131,57 +92,6 @@ def test_the_home_screen_shows_the_project_not_its_folder_and_promises_no_draft_
     assert home["now"] == "current", "the next step, describing the task, is the one marked"
 
 
-# A conversation's menu offers Project details and Troubleshooting first (then managing the
-# conversation, with Delete last); Project details names the folder on the execution computer with a copy button, wraps the long path
-# with no inner scroller, and reads the same through a stand-in SSH tunnel.
-def test_project_details_name_the_folder_on_the_execution_computer_also_through_a_tunnel(journey, tmp_path):
-    from tests.support.signin import Tunnel
-
-    sid = _task(journey)
-    folder = LONG
-    tunnel = Tunnel(journey["state"].port)
-    seen = {}
-    try:
-        for how, base in (("direct", journey), ("tunnel", tunnel.base)):
-            from tests.support.browser import Page
-
-            page = Page(tmp_path / how)
-            try:
-                signin.open_signed_in(page, base, f"/#session/{sid}", session=journey["session"])
-                page.click("#conv-details")
-                menu = page.js("return [...(await until(() => document.querySelector('[role=menu]')))"
-                               ".querySelectorAll('button')].map(b => b.textContent)")
-                page.js("await until(() => document.activeElement && document.activeElement.id === 'menu-project');"
-                        " return 1")
-                page.press("Enter")                     # the first item has focus: Project details
-                details = page.js("""const m = await until(() => document.querySelector('.modal'));
-                    const dl = m.querySelector('dl.facts-ro');
-                    return {title: m.querySelector('h3').innerText,
-                            facts: Object.fromEntries([...dl.querySelectorAll('dt')].map(dt =>
-                              [dt.innerText, dt.nextElementSibling.querySelector('[data-part=fact-value]').innerText])),
-                            copy: [...dl.querySelectorAll('dd button')].map(b => b.getAttribute('aria-label'))}""")
-                details["scrollers"] = page.js(SCROLLERS)
-                seen[how] = {"menu": menu, **details}
-                assert not page.errors, page.errors
-            finally:
-                page.close()
-    finally:
-        tunnel.close()
-    host = next(k for k in seen["direct"]["facts"] if k.startswith("Project folder on ")).removeprefix("Project folder on ")
-    for how, s in seen.items():
-        assert s["menu"][:2] == ["Project details", "Troubleshooting"], (how, s["menu"])
-        assert s["menu"][-1] == "Delete conversation", (how, s["menu"])
-        assert s["title"] == "Project details"
-        assert s["facts"]["Project folder on " + host] == folder, (how, s["facts"])
-        assert s["facts"]["Execution computer"] == host and s["facts"]["Repository"]
-        assert "Copy project folder on " + host.lower() in s["copy"], s["copy"]
-        assert not any(k.startswith("This run") for k in s["facts"]), "a conversation has no run working copy"
-        assert s["scrollers"]["own"] == [] and s["scrollers"]["fields"] == 0, s["scrollers"]
-        assert s["scrollers"]["cut"] == 0, "the long folder wraps instead of running off the side"
-    assert seen["tunnel"]["facts"] == seen["direct"]["facts"], "the tunnel changes nothing about where the work is"
-    assert tunnel.carried > 0, "the second browser really came through the tunnel"
-
-
 # The planner line says the route billed and the conversation's API spending limit
 # directly; in the demo it says it is simulated and nothing is billed.
 def test_billing_is_said_directly_and_the_demo_says_it_is_simulated(journey, tmp_path):
@@ -206,11 +116,3 @@ def test_billing_is_said_directly_and_the_demo_says_it_is_simulated(journey, tmp
     assert "Simulated: nothing is billed." in demo and "Billed through" not in demo, demo
 
 
-# A conversation's report download is refused with 401 without a signed-in session.
-def test_the_report_needs_the_owner_session(ui):
-    req = urllib.request.Request(ui["base"] + "/api/session/spec-x/report")
-    try:
-        urllib.request.urlopen(req, timeout=10)
-        raise AssertionError("served without a session")
-    except urllib.error.HTTPError as exc:
-        assert exc.code == 401

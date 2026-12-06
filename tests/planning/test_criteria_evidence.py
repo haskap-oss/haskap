@@ -2,9 +2,9 @@
 # Purpose: Checks that each acceptance criterion states what shows it met, and that a plan that
 #   cannot show a criterion is caught before any work.
 # Used by: pytest (scripts/run_tests.py collects it).
-# The planner states `verify_by` per criterion (`criteria_evidence`), the ticket file keeps it
-# (`## Criteria evidence`), and a plan that cannot produce it is sent back to the planner with the
-# reason. Start refuses such a plan with a plain reason, and so does the run itself (the
+# A ticket states `verify_by` per criterion (`criteria_evidence`), the ticket file keeps it
+# (`## Criteria evidence`), and a plan that cannot produce it is refused with the reason: Start
+# refuses such a plan with a plain reason, and so does the run itself (the
 # authoritative check), recorded before any agent runs. A ticket that states no evidence is
 # classified by its criteria's words. Completeness then judges each stated part (scope, protected
 # paths, dependency records, measures, tests) on its own evidence.
@@ -15,7 +15,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents.schemas import CriterionEvidenceOut, SetupOut, TicketOut
 from harness.decide import criteria_plan, ticket_doc
 from harness.models import CriterionCheck, Ticket
 
@@ -105,43 +104,6 @@ def test_a_plan_that_cannot_show_a_criterion_is_named_with_what_to_do():
     assert criteria_plan.stated_problems(_ticket(criteria_checks=(
         CriterionCheck(id="AC9", verify_by="tests"),))) == [
         "criteria evidence names AC9, which is not one of the acceptance criteria"]
-
-
-# A planner answer whose stated evidence the plan cannot show is sent back with the reason before
-# anything is written; the corrected answer is saved with its criteria evidence.
-def test_the_planner_states_the_evidence_and_is_sent_back_when_the_plan_cannot_show_it(
-        monkeypatch, tmp_path):
-    from harness.config import load_config
-    from tests.planning.test_spec import _run
-
-    config = load_config(ROOT / "config/pipeline.yaml")
-    ticket = TicketOut(id="T-1", problem="p", expected_files=["harness/agents/spec.py"],
-                       definition_of_done="a test covers it; independently reviewed",
-                       acceptance_criteria=["AC1: a test covers the new behaviour",
-                                            "AC2: the change is independently reviewed"])
-    first = {"ready": True, "reply": "here it is", "ticket": ticket.model_copy(update={
-        "criteria_evidence": [CriterionEvidenceOut(id="AC1", verify_by="tests"),
-                              CriterionEvidenceOut(id="AC2", verify_by="records:review",
-                                                   scope="each_milestone")]}),
-             "setup": SetupOut(stack=["implement", "independent-review"])}
-    fixed = {**first, "ticket": ticket.model_copy(update={
-        "criteria_evidence": [CriterionEvidenceOut(id="AC1", verify_by="tests"),
-                              CriterionEvidenceOut(id="AC2", verify_by="records:review",
-                                                   scope="final")]})}
-    from harness.agents.schemas import SpecOut
-
-    outcome, calls = _run(monkeypatch, config, tmp_path, [SpecOut(**first), SpecOut(**fixed)])
-    assert outcome.written, outcome.message
-    # The second turn was told why, before anything was written.
-    told = "\n".join(str(m) for m in calls[1].get("message", [])) if isinstance(
-        calls[1].get("message"), list) else str(calls[1].get("message"))
-    assert "criteria_evidence: AC2 asks for an independent review of each milestone" in told
-    back, _ = ticket_doc.parse(outcome.path.read_text())
-    assert back.acceptance_criteria == ("a test covers the new behaviour",
-                                        "the change is independently reviewed")
-    assert back.criteria_checks == (CriterionCheck(id="AC1", verify_by="tests"),
-                                    CriterionCheck(id="AC2", verify_by="records:review",
-                                                   scope="final"))
 
 
 # ------------------------------------------------------------------ the run refuses it
@@ -379,7 +341,6 @@ def test_a_cad_fact_is_shown_by_the_cad_check_and_a_measure_of_it_does_not_block
 def test_a_cad_check_criterion_the_check_cannot_read_goes_to_the_reviewer_and_start_is_open():
     from types import SimpleNamespace
 
-    from harness.agents import spec
     from harness.cad import check as cad_check
     from harness.loop import steps
     from harness.ui import plan_view
@@ -403,8 +364,7 @@ def test_a_cad_check_criterion_the_check_cannot_read_goes_to_the_reviewer_and_st
             "check reads, so the CAD Reviewer judges them instead.") in said
     e = SimpleNamespace(ticket=t, doc={"artifacts": {}}, run_dir="/nonexistent")
     assert steps.cad_criteria(e) == ["AC2", "AC3"]
-    # The planner's own ticket keeps its words; the Design a CAD part plan reviews in 3D.
-    assert spec.cad_reviewed(["cad-design"], ())
+    # The ticket keeps its words when the plan reviews in 3D.
     kept, _said = cad_check.cad_ticket(t, reviewer=True)
     assert [c.verify_by for c in kept.criteria_checks] == ["cad_check"] * 3
     # No CAD review in the plan: the person judges it on Approve, said so.

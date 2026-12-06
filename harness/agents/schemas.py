@@ -1,6 +1,6 @@
 # harness/agents/schemas.py
 # Purpose: Structured-output schemas for the role agents.
-# Used by: harness.agents.sdk_stages, harness.agents.spec, harness.delegation.runner,
+# Used by: harness.agents.sdk_stages, harness.delegation.runner,
 #   harness.loop.schemas, harness.record.resume_identity, harness.record.resume_preview,
 #   harness.specialists.documentation, harness.specialists.engine, harness.specialists.runners,
 #   harness.specialists.selector_fix, harness.subscription.runtime_records, harness.ui.server,

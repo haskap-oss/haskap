@@ -1,6 +1,6 @@
 # tests/planning/test_unchanged_promises.py
 # Purpose: Checks how the task check reads a promise that files stay unchanged when the same
-#   sentence names the files the task changes, from the sentence up to the planner's turn.
+#   sentence names the files the task changes.
 # Used by: pytest (scripts/run_tests.py collects it).
 # One sentence may name the files a task changes and the files it leaves as they are ("touches
 # only X and Y, with Z unchanged"). The promise holds for the files its own phrase governs
@@ -9,22 +9,16 @@
 # `unchanged_but_changed`. A promise about a part of a changed file ("the signature of `words`
 # in X stays unchanged") is not one about the whole file: it passes, unless the proposal also
 # changes that part; words that leave open how much of the file is meant are sent back as
-# `unchanged_scope_unclear`. The last tests run the planner's turn: with the planner call
-# stubbed in spec.advance, then through the real UI server, sandboxed turn and pinned Claude
-# Code against the stand-in Anthropic. The repository and the wording are synthetic.
+# `unchanged_scope_unclear`. The repository and the wording are synthetic.
 
 from __future__ import annotations
 
-import asyncio
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from harness.agents import spec as spec_mod
-from harness.agents.schemas import SetupOut, SpecOut, TicketOut
-from harness.config import load_config
-from harness.decide import spec_session, ticket_doc, ticket_gate
+from harness.decide import ticket_gate
 from harness.models import Ticket
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -289,101 +283,3 @@ def test_a_part_promise_leaves_every_protection_as_it_was(repo):
     assert _problems(elsewhere, repo) == {}
     assert _problems(elsewhere.model_copy(update={"protected_files": ("pyproject.toml",)}),
                      repo).keys() == {"unchanged_not_protected"}
-
-
-# Every reason the task check gives has plain words on the planner's page (CHECK_PLAIN in
-# harness/ui/index.html), so a person never reads a check's own code.
-def test_every_task_check_reason_has_plain_words_on_the_page():
-    import re
-
-    codes = set(re.findall(r'TicketProblem\(\s*"([a-z_]+)"',
-                           (ROOT / "harness/decide/ticket_gate.py").read_text()))
-    page = (ROOT / "harness/ui/index.html").read_text(encoding="utf-8")
-    block = page[page.index("const CHECK_PLAIN = {"):]
-    plain = set(re.findall(r"^\s*([a-z_]+):", block[:block.index("};")], re.MULTILINE))
-    assert {"unchanged_but_changed", "unchanged_scope_unclear"} <= codes
-    assert codes <= plain, sorted(codes - plain)
-
-
-# ------------------------------------------------------------------ the planner's turn
-
-# A spec session whose person asked for unique_words and spoke last.
-def _session() -> spec_session.Session:
-    s = spec_session.Session(session_id="spec-dk1", objective=PROBLEM)
-    spec_session.append(s, "human", PROBLEM)
-    return s
-
-
-# The planner's ready proposal with `done` as definition of done and verification, and the
-# ticket's files overridden by kw.
-def _proposal(done: str, **kw) -> SpecOut:
-    ticket = {"id": "T-1", "problem": PROBLEM, "expected_files": list(CHANGES),
-              "protected_files": list(PROTECTED), "definition_of_done": done,
-              "acceptance_criteria": CRITERIA, "new_symbols": ["unique_words"], **kw}
-    return SpecOut(ready=True, reply="One builder adds unique_words and its test.",
-                   ticket=TicketOut(**ticket),
-                   setup=SetupOut(stack=["prepare", "implement", "independent-review"],
-                                  verification=[done]))
-
-
-# Runs one spec.advance turn whose planner call (stubbed) returns `out`.
-# Returns: the session after the turn.
-def _advance(monkeypatch, tmp_path, repo, out: SpecOut) -> spec_session.Session:
-    cfg = load_config(ROOT / "config" / "pipeline.yaml").model_copy(update={"repo_path": repo})
-
-    # Stands in for the planner call, returning the proposal.
-    async def fake_ask(*a, **k):
-        return out, None
-
-    monkeypatch.setattr(spec_mod, "_ask", fake_ask)
-    monkeypatch.setattr(spec_mod, "planner_chain", lambda session: [])
-    return asyncio.run(spec_mod.advance(session=_session(), config=cfg,
-                                        config_path=ROOT / "config/pipeline.yaml",
-                                        tickets_root=tmp_path / "tickets"))
-
-
-# In spec.advance a proposal whose definition of done and verification are the D-K1 sentence is
-# accepted: the task is written with its changes and protected inputs, and no task check
-# feedback reaches the planner.
-def test_the_planner_s_proposal_with_the_dk1_sentence_is_written(monkeypatch, tmp_path, repo):
-    after = _advance(monkeypatch, tmp_path, repo, _proposal(DK1))
-    assert after.status == "ready" and after.ticket_path, [t.text for t in after.turns]
-    assert not any(t.who == "system" for t in after.turns)
-    written, _ = ticket_doc.parse(Path(after.ticket_path).read_text())
-    assert written.expected_files == CHANGES and written.protected_files == PROTECTED
-
-
-# In spec.advance a proposal that lists the test file as changed while its sentence promises it
-# unchanged is sent back to the planner with unchanged_but_changed, and no task is written.
-def test_the_planner_s_contradictory_proposal_is_sent_back(monkeypatch, tmp_path, repo):
-    bad = f"Check that the diff touches only {A}, with {T} and {R} unchanged."
-    after = _advance(monkeypatch, tmp_path, repo, _proposal(bad))
-    assert after.status == "awaiting_human" and after.needs_agent and not after.ticket_path
-    feedback = after.turns[-1]
-    assert feedback.who == "system" and feedback.text.startswith(spec_session.VALIDATION_FEEDBACK)
-    assert "unchanged_but_changed" in feedback.text and "tests/test_textstats.py" in feedback.text
-
-
-# In spec.advance a proposal promising a part of a changed file stays unchanged is written as
-# it is, with no task check feedback; one that renames a function while keeping its name is sent
-# back with unchanged_but_changed naming the part; one that leaves open how much of a changed
-# file stays unchanged is sent back with unchanged_scope_unclear, and no task is written.
-def test_the_planner_s_part_promises_are_written_sent_back_or_asked_about(monkeypatch, tmp_path,
-                                                                          repo):
-    after = _advance(monkeypatch, tmp_path, repo, _proposal(PART))
-    assert after.status == "ready" and after.ticket_path, [t.text for t in after.turns]
-    assert not any(t.who == "system" for t in after.turns)
-    written, _ = ticket_doc.parse(Path(after.ticket_path).read_text())
-    assert written.expected_files == CHANGES and PART in written.definition_of_done
-    for done, check, named in ((PART_BAD, "unchanged_but_changed", "the name of `words`"),
-                               (PART_UNCLEAR["a-hedge"], "unchanged_scope_unclear", CHANGES[0])):
-        after = _advance(monkeypatch, tmp_path, repo, _proposal(done))
-        assert after.status == "awaiting_human" and after.needs_agent and not after.ticket_path
-        feedback = after.turns[-1]
-        assert feedback.who == "system" and feedback.text.startswith(
-            spec_session.VALIDATION_FEEDBACK)
-        assert check in feedback.text and named in feedback.text, feedback.text
-
-
-# ------------------------------------------------------------------ the whole path
-

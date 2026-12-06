@@ -55,12 +55,23 @@ def test_an_event_given_a_field_it_does_not_declare_cannot_be_constructed():
                              rounds_used=1, ticket="T-1")
 
 
+# The events the old run path (harness.cli's, deleted with the earlier planner) was the last to
+# write, still read by the old system's code (the loop engine, its publishing and revisions),
+# which is deleted next with them. Each must still be declared: the list only shrinks.
+WRITTEN_BY_NOTHING_UNTIL_THE_OLD_SYSTEM_GOES = frozenset({
+    "archive_refused", "archived", "billing_routes", "claim_refused", "context_overflow", "plan",
+    "postrun_failed", "postrun_result", "prices_pinned", "resolved_routes",
+    "resume_plan_approved", "revision_planned", "revision_started", "run_resumed", "spec_start",
+    "ticket_source", "working_copy"})
+
+
 # Checks that every registered event is constructed somewhere in harness/: no event is
-# kept only to read logs of other versions.
+# kept only to read logs of other versions (but those listed above, until the old system goes).
 def test_every_declared_event_is_written_somewhere():
     written = set().union(*(recorded(tree) for _, tree in _harness_trees()))
-    unwritten = set(events.EVENTS) - written
+    unwritten = set(events.EVENTS) - written - WRITTEN_BY_NOTHING_UNTIL_THE_OLD_SYSTEM_GOES
     assert not unwritten, f"declared and never constructed in harness/: {sorted(unwritten)}"
+    assert WRITTEN_BY_NOTHING_UNTIL_THE_OLD_SYSTEM_GOES <= set(events.EVENTS) - written
 
 
 # Checks that every `events.X(...)` construction in harness/ names a registered event

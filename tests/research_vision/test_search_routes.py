@@ -5,9 +5,8 @@
 #   when it is not.
 # Used by: pytest (scripts/run_tests.py collects it); its helpers (rts_of,
 #   session_factory, _setup, _rows, _team, ITEM) are imported by test_search_route.py,
-#   test_search_refusals.py and 5 other modules under tests/research_vision, and by
-#   tests/planning/test_planning_requests.py and three modules under
-#   tests/subscriptions.
+#   test_search_refusals.py and 5 other modules under tests/research_vision, and by three
+#   modules under tests/subscriptions.
 #
 # Stand-ins only: no request leaves this machine. The pinned runtimes' own
 # behaviour with a grant is tested in tests/subscriptions/test_search_runtimes.py.

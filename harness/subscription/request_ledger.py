@@ -1,6 +1,6 @@
 # harness/subscription/request_ledger.py
 # Purpose: The run's durable, flock-guarded count of model requests and tokens (``request_ledger.jsonl``): requests reserved or taken before they are sent.
-# Used by: harness.subscription (request_limit, request_budget, planning_requests), harness.loop.engine,
+# Used by: harness.subscription (request_limit, request_budget), harness.loop.engine,
 #   harness.research.refusals, harness.ui (reader, scope_view, context_view), harness.github.drafts,
 #   harness.cli.
 # ``<run>/request_ledger.jsonl`` is the run's durable count behind ``request_limit``.

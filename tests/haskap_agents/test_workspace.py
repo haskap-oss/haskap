@@ -372,8 +372,8 @@ def test_workspaces_are_counted_in_storage_and_held_to_the_limit(space, home, mo
 # ----------------------------------------------------------------- Trash
 
 def test_the_workspace_stays_in_trash_comes_back_on_restore_and_goes_on_purge(home, monkeypatch):
-    from harness.decide import conversations
     from harness.haskap_agents import workspace_tools
+    from harness.record import conversations
     from harness.ui import conversation_care as care
 
     view = planner.start("Hello", CLAUDE, opener=opener([[("text", "Hi.")]])[0])

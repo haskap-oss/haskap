@@ -19,8 +19,8 @@ from contextvars import ContextVar
 from pathlib import Path
 
 # The prefix by which Haskap call's read-only tools name the conversation's attached
-# files, and the folder of their copies for the call in progress (harness.agents.spec sets it
-# around the call; harness.decide.attachments.view_folder makes it); "" outside one.
+# files, and the folder of their copies for the call in progress (set around the call;
+# harness.documents.attachments.view_folder makes it); "" outside one.
 ATTACHED_PREFIX = "@attachments/"
 ATTACHED: ContextVar[str] = ContextVar("haskap_attached_view", default="")
 

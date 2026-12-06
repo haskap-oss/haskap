@@ -2,7 +2,7 @@
 # Purpose: Refuses to start agent-controlled execution where it cannot be confined, and probes confinement at run start.
 # Used by: harness.runtime.untrusted, harness.runtime.sandbox, harness.runtime.host_git,
 #   harness.runtime.host_view, harness.agents.confined_terminal, harness.agents.confined_tools,
-#   harness.agents.archive_tool, harness.cli, harness.decide.attachments,
+#   harness.agents.archive_tool, harness.cli, harness.documents.attachments,
 #   harness.specialists.browser, harness.subscription.claude_code,
 #   harness.subscription.codex_runtime, harness.subscription.kimi_server.
 # The checks a start site calls before it starts something an agent controls, so it

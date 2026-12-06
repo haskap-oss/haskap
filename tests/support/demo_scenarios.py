@@ -1,9 +1,9 @@
 # tests/support/demo_scenarios.py
-# Purpose: Run records for the demo walkthrough that its scripted agents cannot make (chain fallback and exhaustion, a picture).
+# Purpose: Run records for the demo walkthrough that its scripted agents cannot make (chain fallback and exhaustion).
 # Used by: tests/support/recovery_world.py (runs it as `python -m tests.support.demo_scenarios`),
 #   #   tests/support/recovery_run_world.py, tests/execution/test_resume_reconnect_run.py and 3 other
 #   test modules.
-# Chain fallback and exhaustion from the GLM Coding Plan, and a task with a picture. Each scenario
+# Chain fallback and exhaustion from the GLM Coding Plan. Each scenario
 # runs the production path against local stand-ins and leaves its records where the page reads
 # them, in a directory of its own (the demo copies them into its runs root; nothing here writes to a
 # real provider, a real account or any directory outside `root`):
@@ -26,21 +26,14 @@
 # * `glm`: the GLM Coding Plan delegation scenario of tests/support/glm_delegation_scenario.py (a
 #   Lead Builder on the Coding Plan with a helper on the plan and one on the Kimi Platform), with the
 #   reviewers' connections saved as well.
-# * `vision`: a conversation where Haskap is a Kimi Platform model (it reads images) and whose
-#   person attached a picture. The planner is sent the picture as an image and writes what the task
-#   needs of it; a run of the task keeps the picture. The stand-in records what each request
-#   carried, so the run shows that the planner saw the picture and the builder received text only.
 #     python -m tests.support.demo_scenarios chain-fallback ROOT
-#     python -m tests.support.demo_scenarios vision ROOT --tickets T --runs R --repo REPO [--no-run]
-# The chain scenarios need the pinned Claude Code (vision needs none); with it missing, a scenario
-# raises Skipped (exit code 3 from the command line).
+# The chain scenarios need the pinned Claude Code; with it missing, a scenario raises Skipped
+# (exit code 3 from the command line).
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import shutil
 import sys
 import time
 from pathlib import Path
@@ -59,8 +52,7 @@ KINDS = ("chain-fallback", "chain-exhausted", "chain-blocked", "chain-failed")
 # that one approval within the run's bounds (continuation.recovery) covers it.
 BLOCKED_USD = 0.15
 IDS = {"chain-fallback": "run-demo-chain-fallback", "chain-exhausted": "run-demo-chain-exhausted",
-       "chain-blocked": "run-demo-chain-blocked", "chain-failed": "run-demo-failed",
-       "vision": "run-demo-vision-kimi"}
+       "chain-blocked": "run-demo-chain-blocked", "chain-failed": "run-demo-failed"}
 TASKS = {
     "chain-fallback": "Count a partial last page; the GLM Coding Plan hits its limit and the "
                       "Kimi Platform backup finishes it",
@@ -291,236 +283,16 @@ def _is_budget(stop) -> bool:
     return isinstance(stop, BudgetExceeded)
 
 
-# ----------------------------------------------------------------------- a picture
-
-VISION_OBJECTIVE = "A test fails in the screenshot I attached: a partial last page is not counted"
-
-
-# A screenshot of a failing test run, drawn on the spot (PNG bytes).
-def _terminal_picture() -> bytes:
-    import io
-
-    from PIL import Image, ImageDraw, ImageFont
-
-    lines = ["$ python -m pytest -q", "..F", "",
-             "=========================== FAILURES ===========================",
-             "____________ test_a_partial_last_page_counts ____________", "",
-             "    def test_a_partial_last_page_counts():",
-             ">       assert total_pages([1, 2, 3], 2) == 2",
-             "E       assert 1 == 2", "",
-             "test_paginate.py:9: AssertionError",
-             "FAILED test_paginate.py::test_a_partial_last_page_counts - assert 1 == 2",
-             "1 failed, 2 passed in 0.04s"]
-    font = ImageFont.load_default(size=20)
-    im = Image.new("RGB", (1180, 40 + 30 * len(lines)), (24, 26, 32))
-    draw = ImageDraw.Draw(im)
-    for i, line in enumerate(lines):
-        draw.text((24, 20 + 30 * i), line, fill=(235, 90, 90) if line.startswith(("E ", "FAILED"))
-                  else (214, 218, 224), font=font)
-    buf = io.BytesIO()
-    im.save(buf, format="PNG")
-    return buf.getvalue()
-
-
-# Runs the vision scenario: the conversation, the task-writing run and (with `build`) a run of the
-# task, under `tickets` and `runs`. The demo starts its own run of the task through the setup page's
-# path instead (build=False).
-# Returns: {"conversation", "task_run", "run"} ids ("run" only with `build`).
-# Errors: AssertionError when a stand-in saw a picture it must not, or the task or run did not finish.
-# Side effects: process-wide environment changes through its own MonkeyPatch, undone at the end.
-def vision(root: Path, *, tickets: Path, runs: Path, repo: Path, build: bool = True) -> dict:
-    import asyncio
-
-    import pytest
-
-    from harness import delegation as dlg
-    from harness.agents import spec
-    from harness.agents.schemas import BuilderOut
-    from harness.config import ModelSpec, load_config
-    from harness.decide import image_inspection, spec_session
-    from harness.models import Role
-    from harness.record import events
-    from harness.runtime import credentials, provider_keys
-    from harness.runtime import proxy as proxy_mod
-    from harness.workflow import definition as workflow_def
-    from harness.workflow import v4
-    from tests.support import kimi_standin
-    from tests.support.delegation_world import Hierarchy, Plan, call
-    from tests.support.glm_delegation_scenario import FIXED, TEST, _write
-    from tests.support.vision_world import send, upload
-
-    root.mkdir(parents=True, exist_ok=True)
-    mp = pytest.MonkeyPatch()
-    for name in ("XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME"):
-        mp.setenv(name, str(root / name.lower()))
-    # The earlier (XDG) layout, explicitly: by default everything would be in
-    # the checkout's own haskap-data (harness.paths), the person's.
-    mp.setenv("HASKAP_LAYOUT", "xdg")
-    mp.delenv("HASKAP_HOME", raising=False)
-    # Every place a run keeps something is the scenario's own: the archive and
-    # the home relative copy and project roots resolve under, never the
-    # person's (~/haskap-runs, ~/haskap-*), whoever starts it.
-    mp.setenv("HASKAP_ARCHIVE_ROOT", str(root / "archive"))
-    mp.setenv("HASKAP_ROOTS_HOME", str(root / "home"))
-    mp.delenv("HASKAP_DATA_HOME", raising=False)
-    mp.setenv("GIT_CONFIG_GLOBAL", os.devnull)
-    mp.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    mp.setenv("HASKAP_LOCAL_ONLY", "1")
-    for name in ("ANTHROPIC_API_KEY", "ZAI_API_KEY", "OPENAI_API_KEY", "KIMI_API_KEY"):
-        mp.delenv(name, raising=False)
-    for name in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        mp.setenv(name, "haskap-scenario")
-    for name in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-        mp.setenv(name, "scenario@haskap.invalid")
-    kimi_api = kimi_standin.start()
-    mp.setitem(proxy_mod.UPSTREAM, "kimi", kimi_api.base + "/v1")
-    mp.setitem(credentials._SECRETS, "KIMI_API_KEY", kimi_standin.PLATFORM_KEY)
-
-    # Both connections saved the way a person saves a key.
-    provider_keys.save("kimi", kimi_standin.PLATFORM_KEY)
-    connect_reviewers()
-    try:
-        cfg = load_config(CONFIG, mode="trial").model_copy(update={"repo_path": repo,
-                                                                    "runs_root": runs})
-        kimi_spec = ModelSpec(model=KIMI["model"], api_key_env="KIMI_API_KEY", temperature=1.0,
-                              max_output_tokens=4000, num_retries=0)
-        cfg = cfg.model_copy(update={"roles": {**cfg.roles, Role.SPEC: kimi_spec}})
-        session = spec_session.Session(
-            session_id=spec_session.new_session_id(), objective=VISION_OBJECTIVE,
-            repo_path=str(repo), mode="trial", request_id="req-demo-vision-open",
-            planner={"model": KIMI["model"], "name": "Kimi K3", "route": "kimi",
-                     "route_name": "Kimi Platform", "route_kind": "api", "profile": "spec",
-                     "chain": [dict(KIMI)],
-                     "unavailable_at_open": [], "allowance_usd": 2.0,
-                     "authorized_at": time.time()})
-        spec_session.save(session, tickets)
-        shot = upload(tickets, "failing-test.png", _terminal_picture())
-        send(tickets, session, VISION_OBJECTIVE, shot)
-        # Haskap (on the Kimi Platform) is sent the picture itself.
-        kimi_api.script = lambda body: {"tool_call": ("finish", {
-            "message": "done", "ready": True,
-            "reply": "**The task is ready.** A partial last page counts, as the failing test in "
-                     "your screenshot expects.",
-            "ticket": {"id": "T-1",
-                       "problem": "`total_pages(items, per_page)` in `src/paginate.py` drops a "
-                                  "partial last page: the failing run in `failing-test.png` shows "
-                                  "`total_pages([1, 2, 3], 2)` returning 1. Make a partial last "
-                                  "page count and keep the regression test.",
-                       "expected_files": ["src/paginate.py", "test_paginate.py"],
-                       "definition_of_done": "1. total_pages([1, 2, 3], 2) == 2. 2. The suite "
-                                             "passes.",
-                       "acceptance_criteria": ["total_pages([1, 2, 3], 2) == 2",
-                                               "The suite passes."]}})}
-        spec_run = "run-demo-vision-task"
-
-        # Advances the conversation one Haskap turn.
-        async def drive(tracer, ledger):
-            return await spec.advance(
-                session=spec_session.load(tickets, session.session_id), config=cfg,
-                config_path=CONFIG, tickets_root=tickets, tracer=tracer, ledger=ledger)
-
-        done = asyncio.run(spec.metered_run(
-            session=spec_session.load(tickets, session.session_id), run_id=spec_run, config=cfg,
-            config_path=CONFIG, tickets_root=tickets, drive=drive))
-        assert done.status == "ready", done.problems
-        # What the stand-in saw: the planner's requests carried the picture.
-        asked = _kimi_posts(kimi_api)
-        assert asked and all("data:image" in json.dumps(p["body"]) for p in asked)
-        seen = len(asked)
-        ticket_path = done.ticket_path
-        assert ticket_path, "the task was written"
-        if not build:
-            return {"conversation": session.session_id, "task_run": spec_run}
-        # A run of the task: the mixed team's builder is a Kimi Platform model,
-        # handed the task in text. The picture is kept with the run.
-        build_run = IDS["vision"]
-        plan_ = Plan()
-        plan_.agent("Count a partial last page",
-                    call("terminal", command=_write("src/paginate.py", FIXED)),
-                    call("terminal", command=_write("tests/test_paginate.py", TEST)), built())
-        kimi_api.script = plan_.kimi
-        w = Hierarchy(root, cfg.model_copy(update={"repo_path": root / "copy"}),
-                      run_id=build_run, models=(KIMI["model"],))
-        params = v4.build_parameters(load_config(CONFIG, mode="trial"),
-                                     ["prepare", "implement", "browser-validation",
-                                      "browser-screenshots", "independent-review"], builders=1)
-        for slot, a in params["agents"].items():
-            a["chain"] = [CLAUDE if slot in ("design-reviewer", "visual-inspector",
-                                             "browser-acceptance") else OPENAI]
-        params["agents"]["builder-a"]["chain"] = [KIMI]
-        params["agents"]["documentation"]["chain"] = [KIMI]
-        params["agents"]["research"]["chain"] = [KIMI]
-        params["allowance_approved"] = True
-        definition = v4.canonical(params, load_config(CONFIG, mode="trial"), CONFIG)
-        sha = workflow_def.save(w.run_dir, definition)
-        audit = w.audit
-        w.record_start(objective=VISION_OBJECTIVE, workflow_sha256=sha, ticket_path=str(ticket_path))
-        audit.record(events.TicketSource(origin="file", detail="the conversation's task"))
-        image_inspection.link_into_run(tickets_root=tickets, ticket_path=ticket_path,
-                                       run_dir=w.run_dir)
-        audit.record(events.Plan(tickets=[{"id": "T-1", "problem": VISION_OBJECTIVE}],
-                                 ticket_path=str(ticket_path)))
-        audit.record(events.TicketValidated(ticket_id="T-1"))
-        audit.record(events.RoundStart(ticket_id="T-1", round=1))
-        started = time.monotonic()
-        message = ("Count a partial last page.\n\n" + Path(ticket_path).read_text(encoding="utf-8"))
-        out, _ = w.run(
-            agents=definition["parameters"]["agents"], limits=dlg.Limits(enabled=False),
-            stage="build", role=Role.BUILDER, spec=kimi_spec_for(), message=message,
-            response_schema=BuilderOut, builder_id="builder-a", workspace=w.wt.path,
-            resume_dir=w.conversations)
-        assert out is not None and out.implemented
-        audit.record(events.Build(
-            ticket_id="T-1", round=1, branch=w.wt.branch, candidate_id="candidate-a",
-            builder_id="builder-a", model=KIMI["model"], family="moonshot", approach="A1",
-            files=["src/paginate.py", "tests/test_paginate.py"], lines_changed=12,
-            diff_sha256="0" * 64, tests_passed=True, failing_tests=[], flaky_suspected=False,
-            base_ref="HEAD", base_is_root=False, secret_findings=[], dependency_changes=[],
-            efficacy_outcome="verified", efficacy_detail="", efficacy_already_failing=[],
-            unrelated_observations=[], injection_attempt_reported=False, changed_tests=[],
-            helpers=[]))
-        audit.record(events.TicketOutcome(ticket_id="T-1", status="awaiting_approval",
-                                          rounds_used=1))
-        audit.record(events.RunEnd(spend=events.Spend(**w.ledger.summary()),
-                                   active_seconds=round(time.monotonic() - started, 1)))
-        assert plan_.errors == [], plan_.errors
-        # The builder's requests carried no picture.
-        for post in _kimi_posts(kimi_api)[seen:]:
-            assert "data:image" not in json.dumps(post["body"])
-        shutil.copytree(w.run_dir, runs / build_run, dirs_exist_ok=True)
-        return {"conversation": session.session_id, "task_run": spec_run, "run": build_run}
-    finally:
-        kimi_api.shutdown()
-        kimi_api.server_close()
-        mp.undo()
-
-
-# The chat requests the Kimi Platform stand-in received.
-def _kimi_posts(srv) -> list[dict]:
-    return [r for r in srv.seen if r["method"] == "POST" and r["path"] == "/v1/chat/completions"]
-
-
-# The fast-failing ModelSpec for the Kimi Platform model.
-def kimi_spec_for():
-    from tests.support.delegation_world import fast_spec
-
-    return fast_spec(KIMI["model"])
-
-
 # ------------------------------------------------------------------------ the CLI
 
 # The command line: runs the scenario named by argv under ROOT in the xdg layout under ROOT.
 # Returns: 0, or 3 when the scenario was skipped.
 def main(argv: list[str]) -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("scenario", choices=[*KINDS, "vision", "glm"])
+    p.add_argument("scenario", choices=[*KINDS, "glm"])
     p.add_argument("root", type=Path)
     p.add_argument("which", nargs="?", default="both", help="for glm: glm-coding (or both)")
     p.add_argument("--run-id", default="")
-    p.add_argument("--tickets", type=Path, default=None)
-    p.add_argument("--runs", type=Path, default=None)
-    p.add_argument("--repo", type=Path, default=None)
-    p.add_argument("--no-run", action="store_true", help="for vision: the task only, no run of it")
     args = p.parse_args(argv)
     # First: this process's places are the scenario's own (the earlier layout
     # under its root), never the checkout's haskap-data, whoever started it
@@ -530,12 +302,6 @@ def main(argv: list[str]) -> int:
                            "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_STATE_HOME", "XDG_CACHE_HOME")}})
     os.environ.pop("HASKAP_DATA_HOME", None)
     try:
-        if args.scenario == "vision":
-            made = vision(args.root, tickets=args.tickets or args.root / "tickets",
-                          runs=args.runs or args.root / "runs", repo=args.repo or args.root / "repo",
-                          build=not args.no_run)
-            print(json.dumps(made))
-            return 0
         if args.scenario == "glm":
             for name, run_dir in glm_delegation(args.root, args.which).items():
                 print(f"{name}: run {run_dir.name} in {run_dir.parent}")

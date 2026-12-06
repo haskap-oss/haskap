@@ -1,41 +1,28 @@
 # tests/support/project_index_world.py
-# Purpose: Synthetic records for the project context index tests: conversations (session files), ticket versions and runs (audit logs) written by the real writers in an isolated tickets root.
+# Purpose: Synthetic records for the project context tests: runs (audit logs, their task and the person's change requests) written by the real writers in an isolated runs root, and their place in a project.
 # Used by: tests/context/test_project_sources.py, tests/context/test_project_index.py,
-#   tests/context/test_project_index_scale.py.
-# Everything is made under the test's own temporary folders: a tickets root and a runs root.
-# Sessions are harness.decide.spec_session records, tickets are rendered by
-# harness.decide.ticket_doc, and audit lines are the declared event classes' own records
-# (harness.record.events, AuditEvent.to_record), so a fixture that drifts from the schema fails
-# where it is built. Lines are written in one write without fsync, so a large world is quick to
-# make. No model, provider, network or git is used.
+#   tests/context/test_project_index_scale.py, tests/context/test_project_retrieval.py.
+# Everything is made under the test's own temporary folders: a tickets root (the conversations
+# store, harness.record.conversations) and a runs root. Every run is its own conversation entry
+# (harness.context.project_sources.owners_of). Audit lines are the declared event classes' own
+# records (harness.record.events, AuditEvent.to_record), so a fixture that drifts from the
+# schema fails where it is built; a change request is a revision journal line as
+# harness.record.revision writes it. Lines are written in one write without fsync, so a large
+# world is quick to make. No model, provider, network or git is used.
 
 from __future__ import annotations
 
 import json
 from pathlib import Path
 
-from harness.decide import spec_session, ticket_doc
+from harness.decide import ticket_doc
 from harness.models import Ticket
+from harness.record import conversations as conv
 from harness.record import events
 
 # A run_start with this build's defaults (tools confined, role instructions given).
 _START = {"ticket_path": "", "config": "c", "resumed_from": "",
           "tool_confinement": events.MIN_CONFINEMENT, "role_instructions": events.ROLE_INSTRUCTIONS}
-
-
-# Saves a conversation: the opening request (a human turn) then turns [(who, text)].
-# Returns: the Session as saved.
-def session(tickets_root: Path, objective: str, turns=(), *, sid: str = "", ticket_path="",
-            versions=(), **kw) -> spec_session.Session:
-    s = spec_session.Session(session_id=sid or spec_session.new_session_id(),
-                             objective=objective, ticket_path=str(ticket_path or ""),
-                             ticket_versions=[dict(v) for v in versions], **kw)
-    spec_session.append(s, "human", objective, request_id="r-open-" + s.session_id)
-    for n, (who, text) in enumerate(turns):
-        spec_session.append(s, who, text,
-                            request_id=f"r{n}-{s.session_id}" if who == "human" else "")
-    spec_session.save(s, tickets_root)
-    return s
 
 
 # Writes a ticket file under <tickets_root>/tickets.
@@ -50,21 +37,49 @@ def ticket(tickets_root: Path, *, tid: str = "T-1", problem: str = "Do the thing
     return ticket_doc.create_file(ticket_doc.render(t), Path(tickets_root) / "tickets", tid)
 
 
-# Writes a run's audit log: run_start (objective, ticket_path), the session link when sid is
-#   given, then each event of evs (harness.record.events instances), one write.
+# Writes a run's audit log: run_start (objective, ticket_path), then each event of evs
+#   (harness.record.events instances), one write.
 # Returns: the run folder.
-def run(runs_root: Path, run_id: str, *, sid: str = "", objective: str = "o",
-        ticket_path: str = "", evs=(), start: dict | None = None) -> Path:
+def run(runs_root: Path, run_id: str, *, objective: str = "o", ticket_path: str = "", evs=(),
+        start: dict | None = None) -> Path:
     d = Path(runs_root) / run_id
     d.mkdir(parents=True, exist_ok=True)
     recs = [events.RunStart(**{**_START, "objective": objective,
                                "ticket_path": str(ticket_path), **(start or {})})]
-    if sid:
-        recs.append(events.SpecSessionLinked(ticket_path=str(ticket_path), session_id=sid,
-                                             file="spec_session.jsonl"))
     recs += list(evs)
     more(d, *recs)
     return d
+
+
+# The plan event of a run's task: its problem, criteria and constraints (what a run started
+#   from a terminal is given; the person who started it confirmed them).
+def plan(problem: str, acs=(), constraints=(), tid: str = "T-1") -> events.Plan:
+    return events.Plan(tickets=[{"id": tid, "problem": problem,
+                                 "acceptance_criteria": list(acs),
+                                 "constraints": list(constraints)}], ticket_path="")
+
+
+# Writes a run whose task is problem (run_start with objective, then plan and evs).
+# Returns: the run folder.
+def task_run(runs_root: Path, run_id: str, problem: str, *, acs=(), constraints=(),
+             objective: str = "", evs=()) -> Path:
+    return run(runs_root, run_id, objective=objective or problem,
+               evs=[plan(problem, acs, constraints), *evs])
+
+
+# Appends the person's change request (a revision_requested line, revision n) to a run's
+# revision journal.
+def feedback(run_dir: Path, text: str, *, n: int = 2, request_id: str = "",
+             ts: str = "2026-11-01T10:00:00+00:00") -> None:
+    row = {"event": "revision_requested", "request_id": request_id or f"rq-{n}",
+           "revision": n, "feedback": text, "candidate": "", "session_id": "", "ts": ts}
+    with open(Path(run_dir) / "revision.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(row) + "\n")
+
+
+# Places run run_id (its own conversation entry) in project pid.
+def place(tickets_root: Path, run_id: str, pid: str) -> None:
+    conv.set_project(tickets_root, run_id, pid, kind="run")
 
 
 # Appends events to a run's audit log.

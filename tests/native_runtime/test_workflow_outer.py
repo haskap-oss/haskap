@@ -36,7 +36,7 @@ class NativeRecordView(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         self.tickets = self.root / "tickets"
-        (self.tickets / "sessions").mkdir(parents=True)
+        self.tickets.mkdir(parents=True)
 
 
     def test_live_outer_denials_and_own_write(self):
@@ -60,25 +60,12 @@ class NativeRecordView(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(output.read_text()), [])
 
-    def test_live_record_service_promotes_only_staged_session(self):
-        from harness.decide import spec_session
-
+    def test_live_record_view_shows_only_the_command_s_own_ticket(self):
         own_ticket = self.tickets / "own.md"
         own_ticket.write_text("own task")
-        foreign = self.tickets / "sessions" / "bravo.jsonl"
-        foreign.write_text("other conversation")
-        session = spec_session.Session(
-            session_id="alpha",
-            objective="own conversation",
-            ticket_path=str(own_ticket),
-        )
-        spec_session.save(session, self.tickets)
-        scope = record_scope.Scope(
-            str(self.tickets),
-            sessions=["alpha"],
-            writable_sessions=["alpha"],
-            tickets=[str(own_ticket)],
-        )
+        foreign = self.tickets / "other.md"
+        foreign.write_text("another run's task")
+        scope = record_scope.Scope(str(self.tickets), tickets=[str(own_ticket)])
         view = record_scope.View(scope)
         self.addCleanup(shutil.rmtree, view.stage, True)
         binds = sandbox.Binds()
@@ -86,20 +73,17 @@ class NativeRecordView(unittest.TestCase):
         binds.add_ro(Path(__file__).resolve().parents[2])
         view.mount(binds)
         program = """
-import json, sys
+import sys
 from pathlib import Path
-from harness.decide import spec_session
 from harness.runtime import record_scope
 root = Path(record_scope.current().tickets_root)
-s = spec_session.load(root, 'alpha')
-s.objective = 'native promoted'
-spec_session.save(s, root)
+assert (root / 'own.md').read_text() == 'own task'
 try:
     Path(sys.argv[1]).read_text()
 except PermissionError:
     pass
 else:
-    raise RuntimeError('foreign conversation was readable')
+    raise RuntimeError('another task was readable')
 """
         code = macos_sandbox.run_supervised(
             [sys.executable, "-c", program, str(foreign)],
@@ -108,10 +92,7 @@ else:
             services=record_scope.with_service(view),
         )
         self.assertEqual(code, 0)
-        promoted = spec_session.load(self.tickets, "alpha")
-        self.assertEqual(promoted.objective, "native promoted")
-        self.assertEqual(promoted.ticket_path, str(own_ticket))
-        self.assertEqual(foreign.read_text(), "other conversation")
+        self.assertEqual(foreign.read_text(), "another run's task")
 
     def test_live_outer_starts_confined_editor_style_child(self):
         binds = sandbox.Binds()

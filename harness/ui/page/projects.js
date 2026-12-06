@@ -1,10 +1,9 @@
 // harness/ui/page/projects.js
-// Purpose: The sidebar's Projects, its search, conversation titles and the "Related to" links between
-//   a conversation and its clarifications, revisions and resumed runs.
+// Purpose: The sidebar's Projects, its search and conversation titles.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html loadSidebar (projSet,
-//   projDecorate, projDrawList), drawSession and runHeader (projRelatedNote, projRunLink),
-//   conversationMenu (renameConversation, moveToProject), drawAppearance (projSettingsCard) and the
-//   composer (projNewIn, the project a new conversation starts in).
+//   projDecorate, projDrawList), drawAppearance (projSettingsRows) and the composer (projNewIn,
+//   the project a new conversation starts in); page/trash.js (projMenuItems: Rename, Move to
+//   project, in the sidebar's ⋯ menu).
 //
 // Everything is read from GET /api/conversations (harness.ui.conversation_list): titles, Projects,
 // membership and relations, never a conversation's messages. Each change is one POST, and the list is
@@ -13,11 +12,8 @@
 // conversations may be given relevant items of its other conversations. Which list the sidebar shows
 // (Projects or Recent) is kept in this browser; a project's collapsed state is kept on the server.
 
-// The last /api/conversations answer: byId (conversation id -> record), projects, settings, problem,
-// hidden (the conversations in Trash or deleted permanently, whose runs the sidebar does not list, and
-// the runs the Trash journal recorded for them).
-let projMeta = {byId: new Map(), projects: [], settings: {auto_group: true}, problem: '', loaded: false,
-  hidden: new Set()};
+// The last /api/conversations answer: byId (conversation id -> record), projects, settings, problem.
+let projMeta = {byId: new Map(), projects: [], settings: {auto_group: true}, problem: '', loaded: false};
 // The sidebar search text.
 let projQuery = '';
 // The project a new conversation starts in ('' for none), chosen with "New conversation here".
@@ -29,26 +25,13 @@ async function projLoad(){
   try { r = await api('/api/conversations'); } catch (e) { /* the sidebar still draws from its own lists */ }
   return projSet(r);
 }
-// Keeps r, an answer of GET /api/conversations, as projMeta (a missing or failed one keeps the last)
-// and updates the open conversation's header. Returns projMeta.
+// Keeps r, an answer of GET /api/conversations, as projMeta (a missing or failed one keeps the last).
+// Returns projMeta.
 function projSet(r){
   if (r && Array.isArray(r.conversations))
     projMeta = {byId: new Map(r.conversations.map(c => [c.id, c])), projects: r.projects || [],
-      settings: r.settings || {}, problem: r.problem || '', loaded: true,
-      hidden: new Set([...(r.hidden_sessions || []), ...(r.hidden_runs || [])])};
-  projRefreshHeader();
+      settings: r.settings || {}, problem: r.problem || '', loaded: true};
   return projMeta;
-}
-// Puts the open conversation's title, and its Related to line, on the page once they are known (the
-// page can be drawn before the first list arrives) or after they change.
-function projRefreshHeader(){
-  if (view.kind !== 'session' || !view.id) return;
-  const t = projTitle(view.id), h = $('#title');
-  if (t && h && h.textContent !== t) h.textContent = t;
-  const th = $('#thread');
-  if (view.kind === 'session' && th && th.firstChild && !th.querySelector('[data-part=related-to]')) {
-    const rel = projRelatedNote(view.id); if (rel) th.prepend(rel);
-  }
 }
 // Returns the project record with id pid, or null.
 function projById(pid){ return projMeta.projects.find(p => p.id === pid) || null; }
@@ -206,8 +189,7 @@ function projDrawSearch(list, all){
 function projDrawList(list, all, drawByDate){
   projSearchBox();
   list.textContent = '';
-  // A clarification listed under its conversation is found by its own title too.
-  if (projQuery) { projDrawSearch(list, [...all, ...all.flatMap(it => (it.runs || []).filter(r => r.kind === 'session'))]); return; }
+  if (projQuery) { projDrawSearch(list, all); return; }
   const mode = store.get('sideView', 'projects');
   const bar = el('div', 'proj-bar'); bar.dataset.part = 'projects-bar';
   const title = el('span', 'proj-hd', mode === 'recent' ? T('Recent') : T('Projects'));
@@ -334,7 +316,7 @@ function projNewInLine(){
 // quiet skips the Saved line. Returns the server's answer.
 async function projMove(cid, pid, quiet){
   const c = projMeta.byId.get(cid) || {}, was = (projById(c.project_id || '') || {}).name;
-  const r = await post('/api/conversation/' + cid + '/move', {project_id: pid, kind: c.kind || (String(cid).startsWith('run-') ? 'run' : 'session')})
+  const r = await post('/api/conversation/' + cid + '/move', {project_id: pid, kind: c.kind || (String(cid).startsWith('run-') ? 'run' : 'planner')})
     .catch(() => ({error: T('Could not reach Haskap.')}));
   if (!quiet) { await projLoad(); loadSidebar();
     projToast(r.ok ? (pid ? T('Moved to {name}.', {name: (projById(pid) || {}).name || T('the project')})
@@ -349,7 +331,7 @@ function renameConversation(cid){
   projAsk(T('Rename conversation'), T('Title'), shown,
     T('Leave it empty to use the title Haskap makes from the task.'), T('Save'), async title => {
       if (c.title_source !== 'user' && flat(title) === flat(shown)) return {};
-      const r = await post('/api/conversation/' + cid + '/rename', {title, kind: c.kind || 'session'});
+      const r = await post('/api/conversation/' + cid + '/rename', {title, kind: c.kind || 'planner'});
       if (!r.ok) return {error: r.error || T('The conversation was not renamed.')};
       await projLoad(); loadSidebar(); if (view.id === cid) render(); projToast(T('Conversation renamed.')); return {};
     });
@@ -392,35 +374,6 @@ function projMenuItems(cid){
   // Crews (page/crews.js): Make it a crew, or a crew's Bring people in and Crew settings.
   if (typeof crewMenuItems === 'function') items.push(...crewMenuItems(cid));
   return items;
-}
-// A link that opens conversation or run (kind, id) and reads as text.
-function projLink(kind, id, text){
-  const a = el('a', null, text); a.href = '#' + kind + '/' + id; a.dataset.part = 'related-link';
-  a.onclick = e => { e.preventDefault(); open(kind, id); };
-  return a;
-}
-const PROJ_REL_WORD = {clarification: T('Clarification'), revision: T('Revision'), resumed: T('Continued in')};
-// The relation lines of conversation cid: "Related to: <title>" for the work it came from, and a link
-// to each conversation that came from it. Returns the element, or null.
-function projRelatedNote(cid){
-  const c = projMeta.byId.get(cid); if (!c) return null;
-  const box = el('div', 'conv-note related'); box.dataset.part = 'related-to';
-  // A conversation in Trash or deleted is not linked to.
-  const gone = id => !!id && (projMeta.hidden.has(id) || !!(projMeta.byId.get(id) || {}).trashed_at);
-  for (const r of c.relations || []) {
-    if (gone(r.conversation) || gone(r.of.id)) continue;
-    const line = el('div'); line.append(T('Related to:') + ' ');
-    const t = r.title || T('the earlier conversation');
-    line.append(r.of.kind === 'run' && !projMeta.byId.has(r.of.id) ? projLink('run', r.of.id, t)
-      : projLink((projMeta.byId.get(r.conversation) || {}).kind || r.of.kind, r.conversation || r.of.id, t));
-    box.append(line);
-  }
-  for (const r of c.related || []) {
-    if (gone(r.id)) continue;
-    const line = el('div'); line.append((PROJ_REL_WORD[r.relation] || T('Related')) + ': ', projLink(r.kind, r.id, r.title || T('open it')));
-    box.append(line);
-  }
-  return box.childNodes.length ? box : null;
 }
 // Settings, System, Conversations: the switch for automatic grouping (POST /api/projects/settings).
 // Returns the rows.

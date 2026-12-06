@@ -808,19 +808,6 @@ def test_an_answer_cut_off_at_its_output_limit_is_recorded_as_truncated(tmp_path
                                           "incomplete_details": {"reason": "max_output_tokens"}})
 
 
-# Checks that a turn of Haskap's envelope is the spec stage ceiling less what
-# the conversation already spent.
-def test_a_conversation_turn_is_bounded_by_the_conversation_s_allowance():
-    from types import SimpleNamespace
-
-    from harness.agents.spec import spec_ledger
-    from harness.config import load_config
-
-    cfg = load_config(ROOT / "config/pipeline.yaml", mode="trial")
-    led = spec_ledger(cfg, SimpleNamespace(spend_usd=0.25))
-    assert led.envelope_usd == pytest.approx(cfg.budget.stage_usd["spec"] - 0.25)
-
-
 # ------------------------------------------------------------------ unresolved
 
 # Returns a CallDispatched event for a builder call holding `hold`.

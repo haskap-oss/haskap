@@ -2,7 +2,7 @@
 # Purpose: Checks that a Design a CAD part task states the CAD contract first and consistently: its ticket names cad/model.py and no other model source, export or CAD library, and its builder's message opens with the contract, says what its terminal truly reaches and asks for no failing test of a fix.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Haskap's answer is a scripted SpecOut (no model is asked); the builder's message is
+# The task is a Ticket made here (no model is asked); the builder's message is
 # built by the build stage's own helpers (sdk_stages._builder_head, _builder_tail) and the
 # loop brief's network line by the engine's own words (Engine._network_words).
 
@@ -11,9 +11,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from harness.agents import sdk_stages
-from harness.agents import spec as spec_mod
-from harness.agents.schemas import SpecOut
 from harness.cad import check as cad_check
+from harness.models import Ticket
 from harness.runtime import terminal_net
 
 TICKET = {"id": "T-1", "problem": "A desk lamp joint: two arms and a pin.",
@@ -25,21 +24,20 @@ TICKET = {"id": "T-1", "problem": "A desk lamp joint: two arms and a pin.",
                                    "and pin.")]}
 
 
-# Returns: The ticket Haskap's answer with setup becomes.
-def _ticket(setup: dict):
-    out = SpecOut.model_validate({"ready": True, "reply": "Ready.", "ticket": TICKET,
-                                  "setup": setup, "notes": "", "refusal": ""})
-    return spec_mod._to_ticket(out)
+# Returns: TICKET as a Ticket.
+def _ticket() -> Ticket:
+    return Ticket(**{k: tuple(v) if isinstance(v, list) else v for k, v in TICKET.items()})
 
 
-# A Design a CAD part plan's ticket names cad/model.py as the model and none of the other model
-# sources, STEP files or CAD libraries the planner wrote; another plan's ticket is unchanged.
+# A Design a CAD part task (cad_check.cad_ticket) names cad/model.py as the model and none of the
+# other model sources, STEP files or CAD libraries it was written with; made again, it is
+# unchanged.
 def test_a_cad_design_ticket_names_only_the_contracts_files():
-    t = _ticket({"stack": ["cad-design"]})
+    plain = _ticket()
+    t, changes = cad_check.cad_ticket(plain)
+    assert changes
     assert t.new_files == ("cad/model.py",) and t.expected_files == ("README.md",)
     assert t.external_names == ("numpy",)
-    plain = _ticket({"stack": ["implement", "independent-review"]})
-    assert plain.new_files == tuple(TICKET["new_files"])
     assert "cadquery" in plain.external_names
     again, changes = cad_check.cad_ticket(t)
     assert again is t and changes == []
@@ -49,7 +47,7 @@ def test_a_cad_design_ticket_names_only_the_contracts_files():
 # and ends without asking for a test that fails without a fix; any other builder's is as
 # before. The loop brief's network line says what the CAD Builder's terminal reaches: none.
 def test_the_cad_builders_message_states_the_contract_first(monkeypatch):
-    t = _ticket({"stack": ["implement"]})
+    t = _ticket()
     head = sdk_stages._builder_head(t, None, cad=True)
     assert head.startswith(cad_check.CONTRACT)
     assert "desk_lamp_joint" not in head and "cadquery" not in head and "cad/model.py" in head

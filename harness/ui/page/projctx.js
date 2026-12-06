@@ -1,22 +1,16 @@
 // harness/ui/page/projctx.js
 // Purpose: A project's shared context on the page: its "Share context between conversations" switch,
 //   the index's readiness and the project knowledge with Correct, Exclude, Mark outdated, Remove and
-//   Restore; a conversation's "Use project context" switch; and, under Haskap reply, "Used
-//   context from N project conversations." with the sources it was given.
+//   Restore.
 // Used by: inlined into the page by harness.ui.server.page_bytes; page/projects.js (the project ⋯ menu,
-//   projCtxSheet) and index.html (conversationMenu: projCtxMenuItem; agentTurn: projCtxUsed).
+//   projCtxSheet).
 //
-// Everything is read from the server: GET /api/project/<pid>/context (harness.ui.project_context_view)
-// and each reply's context_view in GET /api/session/<id>. Each change is one POST, and the sheet is read
-// again: POST /api/project/<pid>/context and /api/conversation/<cid>/context (the switches,
+// Everything is read from the server: GET /api/project/<pid>/context (harness.ui.project_context_view).
+// Each change is one POST, and the sheet is read again: POST /api/project/<pid>/context (the switch,
 // harness.ui.conversation_list) and POST /api/project/<pid>/knowledge (one item's override). A
-// correction changes only what agents are given later, never a conversation or a run. The reply view
-// lists only what was sent to the model provider with that reply.
+// correction changes only what agents are given later, never a conversation or a run.
 
 const PROJCTX_CSS = `
-.ctx-used{display:inline-flex;align-items:center;gap:6px;margin-top:6px;padding:2px 0;border:0;background:none;
-  color:var(--dim);font-size:12.5px;cursor:pointer;text-align:start}
-.ctx-used:hover,.ctx-used:focus-visible{color:var(--ink);text-decoration:underline}
 .ctx-switch{display:flex;gap:8px;align-items:baseline;font-weight:500}
 .ctx-hint{margin:2px 0 0 24px;font-size:13px}
 .ctx-ready{font-size:13px;margin:10px 0 4px}
@@ -35,9 +29,6 @@ const PROJCTX_CSS = `
 .ctx-acts button:hover,.ctx-acts button:focus-visible{color:var(--ink);text-decoration:underline}
 .ctx-edit{display:flex;flex-direction:column;gap:6px;margin-top:6px}
 .ctx-edit textarea{width:100%;min-height:70px;box-sizing:border-box}
-.ctx-src{margin-top:12px}
-.ctx-src:first-child{margin-top:0}
-.ctx-src-hd{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;font-size:14px;font-weight:500;overflow-wrap:anywhere;margin-bottom:4px}
 .ctx-why{font-size:12px;color:var(--dim);margin-top:2px}
 .ctx-note{font-size:12.5px;color:var(--dim);margin-top:12px}
 .menu-item.menu-check{flex-wrap:wrap;gap:0 12px}
@@ -63,7 +54,7 @@ function projCtxOverride(e){ return (e && typeof e.override === 'string') ? e.ov
 function projCtxLink(link, text, close){
   if (!link) return el('span', null, text || '');
   const a = el('a', null, text || T('Open')); a.href = link; a.dataset.part = 'context-source-link';
-  a.onclick = e => { e.preventDefault(); if (close) close(); const m = /^#(session|run)\/(.+)$/.exec(link); if (m) open(m[1], m[2]); };
+  a.onclick = e => { e.preventDefault(); if (close) close(); const m = /^#(planner|run)\/(.+)$/.exec(link); if (m) open(m[1], m[2]); };
   return a;
 }
 
@@ -194,68 +185,4 @@ function projCtxCorrect(li, e, act){
   save.onclick = async () => { save.disabled = true; if (!await act('correct', ta.value)) save.disabled = false; };
   row.append(cancel, save); box.append(ta, el('div', 'dim', T('Agents get your text instead of the original. The conversation stays as it is.')), row);
   li.append(box); ta.focus();
-}
-
-// ------------------------------------------------------------------ a conversation's switch
-
-// The ⋯ menu item for conversation cid: "Use project context", on or off; not available outside a
-// project or while the project does not share context. Returns the item, or null for a run.
-function projCtxMenuItem(cid){
-  const c = projMeta.byId.get(cid) || {};
-  if (c.kind === 'run' || String(cid).startsWith('run-')) return null;
-  const p = projById(c.project_id || '');
-  const on = c.use_context !== false;
-  const why = !p ? T('Not in a project') : p.share_context === false ? T('Sharing is off for this project') : '';
-  return {id: 'menu-use-context', label: T('Use project context'), checked: !why && on, disabled: !!why, note: why,
-    title: why || (on ? T('On: Haskap may use relevant information from other conversations in {name}.', {name: p.name})
-      : T('Off: this conversation does not use other conversations of {name}.', {name: p.name})),
-    run: async () => {
-      const r = await post('/api/conversation/' + cid + '/context', {use_context: !on, kind: c.kind || 'session'})
-        .catch(() => ({error: T('Could not reach Haskap.')}));
-      await projLoad(); projToast(r.ok ? (!on ? T('Project context on for this conversation.') : T('Project context off for this conversation.'))
-        : (r.error || T('Not saved.')));
-    }};
-}
-
-// ------------------------------------------------------------------ under a reply
-
-// The quiet line under Haskap reply that used other conversations of its project: "Used
-// context from N project conversations.", which opens the sources (projCtxSources). cv is the reply's
-// context_view. Returns the button, or null when nothing was used.
-function projCtxUsed(cv){
-  if (!cv || !(cv.sources || []).length) return null;
-  const b = el('button', 'ctx-used', cv.label); b.type = 'button'; b.dataset.part = 'context-used';
-  b.setAttribute('aria-haspopup', 'dialog');
-  b.onclick = () => projCtxSources(cv);
-  return b;
-}
-// What the source's state now is, as the sheet says it ('' while current).
-const PROJCTX_NOW = {outdated: T('Outdated'), 'in Trash': T('In Trash'), deleted: T('Deleted'), 'moved to another project': T('Moved to another project'),
-  'no longer shared': T('No longer shared')};
-// Opens the sheet of what reply view cv used: each source conversation (its title as a link, its state
-// now), and each item sent: what it is, how sure, the excerpt, and why it was chosen.
-function projCtxSources(cv){
-  const {body, foot, close} = sheet(T('Context used for this reply'));
-  body.dataset.part = 'context-sources';
-  body.append(el('p', 'dim', T('Haskap was given these items from other conversations in this project. They are reference data. Your messages in this conversation come first.')));
-  for (const s of cv.sources) {
-    const sec = el('section', 'ctx-src'); sec.dataset.part = 'context-source'; sec.dataset.now = s.now || '';
-    const hd = el('div', 'ctx-src-hd'); hd.append(projCtxLink(s.link, s.title, close));
-    if (PROJCTX_NOW[s.now]) hd.append(el('span', 'ctx-tag' + (s.now === 'outdated' ? '' : ' warn'), PROJCTX_NOW[s.now]));
-    sec.append(hd);
-    const ul = el('ul', 'ctx-list');
-    for (const it of s.items || []) {
-      const li = el('li', 'ctx-item' + (it.current === false ? ' off' : '')); li.dataset.part = 'context-item';
-      const meta = el('div', 'ctx-meta'); meta.style.marginTop = '0';
-      meta.append(el('span', 'ctx-tag', [it.kind_label, it.status_label].filter(Boolean).join(', ')));
-      if (it.current === false) meta.append(el('span', 'ctx-tag warn', T('Outdated')));
-      if (it.via === 'tool') meta.append(el('span', 'ctx-tag', T('Found by a project search')));
-      li.append(meta);
-      li.append(it.text ? el('div', 'ctx-text', it.text) : el('div', 'dim ctx-text', T('Not shown: the source was deleted.')));
-      if (it.why) li.append(el('div', 'ctx-why', T('Why: {why}', {why: it.why})));
-      ul.append(li);
-    }
-    sec.append(ul); body.append(sec);
-  }
-  const done = el('button', null, T('Close')); done.type = 'button'; done.onclick = close; foot.append(done);
 }

@@ -1,8 +1,8 @@
-# harness/decide/attach_worker.py
+# harness/documents/attach_worker.py
 # Purpose: Confined worker process that reads one attached file (PDF, text or picture) into page text and writes it as JSON.
-# Used by: run as a subprocess (`python -m harness.decide.attach_worker ...`) by
-#   harness.decide.attachments.extract; IMAGE_EDGE is read by harness.decide.attachments' comments only.
-# Usage: python -m harness.decide.attach_worker IN OUT KIND MAX_PAGES MEMORY_MB OCR, where KIND
+# Used by: run as a subprocess (`python -m harness.documents.attach_worker ...`) by
+#   harness.documents.attachments.extract; IMAGE_EDGE is read by harness.documents.attachments' comments only.
+# Usage: python -m harness.documents.attach_worker IN OUT KIND MAX_PAGES MEMORY_MB OCR, where KIND
 # is pdf, image or anything else (read as UTF-8 text) and OCR is 1 to allow OCR of PDF pages
 # without a text layer. Started through harness.runtime.untrusted (kind ATTACHMENTS, no
 # network), so it runs under Landlock with only its own directory writable, in its own

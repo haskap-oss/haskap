@@ -1,6 +1,6 @@
 # harness/decide/ticket_gate.py
 # Purpose: Deterministic check that a ticket is well-formed against its repository before any work starts.
-# Used by: harness.agents.spec, harness.loop.engine, harness.pipeline, harness.ui.server.
+# Used by: harness.loop.engine, harness.pipeline, harness.ui.server.
 # `validate` runs when the spec agent proposes a ticket (harness.agents.spec), when a saved
 # task is checked again (harness.ui.server), and at the start of every run that takes a
 # ticket (harness.pipeline.run_ticket and run_investigation, the loop engine); in a run, a

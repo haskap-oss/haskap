@@ -245,7 +245,7 @@ class PreviewHTTPTests(unittest.TestCase):
 
     def test_foreign_host_and_cross_origin_write_are_refused(self):
         self.assertEqual(self.request("/", headers={"Host": "attacker.example"})[0], 403)
-        self.assertEqual(self.request("/api/session", "POST", {}, {"Origin": "https://attacker.example"})[0], 403)
+        self.assertEqual(self.request("/api/agents/planner", "POST", {}, {"Origin": "https://attacker.example"})[0], 403)
 
     def test_unknown_scenario_is_reported(self):
         self.assertEqual(self.request("/?preview=unknown")[0], 400)

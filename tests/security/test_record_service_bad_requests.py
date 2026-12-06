@@ -5,7 +5,7 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The service runs in this process on a socket under a short /tmp folder (a socket path has
-# a length limit); the view is a stand-in with a scope and a promote operation.
+# a length limit); the view is a stand-in with a scope and a release operation.
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ def service(tmp_path, monkeypatch):
     log = tmp_path / "record_refusals.jsonl"
     view = SimpleNamespace(scope=record_scope.Scope(tickets_root=str(tmp_path), command="probe",
                                                     log=str(log)),
-                           promote=lambda: ["T-1"])
+                           release=lambda ticket_id, identity: None)
     svc = record_scope.Service(d / "records.sock", "the-key", view)
     yield svc, log, raised
     svc.stop()
@@ -52,13 +52,14 @@ def _ask(svc, line: str):
 
 
 # Checks each kind of JSON that is not an object, then a valid request and a wrong key.
-@pytest.mark.parametrize("line", ["[]", '["promote"]', "7", '"promote"', "null", "true"])
+@pytest.mark.parametrize("line", ["[]", '["release"]', "7", '"release"', "null", "true"])
 def test_a_request_that_is_not_an_object_is_refused_and_recorded_nowhere(service, line):
     svc, log, raised = service
     assert _ask(svc, line) == {"error": "refused: the request is not a JSON object"}
     assert not log.exists(), log.read_text()
-    assert _ask(svc, json.dumps({"key": "the-key", "op": "promote"})) == {"promoted": ["T-1"]}
-    assert _ask(svc, json.dumps({"key": "another", "op": "promote"})) == {
+    assert _ask(svc, json.dumps({"key": "the-key", "op": "release", "ticket_id": "T-1"})) == {
+        "released": True}
+    assert _ask(svc, json.dumps({"key": "another", "op": "release"})) == {
         "error": "refused: not this command's orchestrator"}
     rows = [json.loads(x) for x in log.read_text().splitlines()]
     assert [(r["kind"], r["why"]) for r in rows] == [("service", "refused: not this command's orchestrator")]

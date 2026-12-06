@@ -1,6 +1,6 @@
 # harness/catalog/__init__.py
 # Purpose: The agent library: versioned agent profiles and variants, loaded from YAML.
-# Used by: harness.agents.prompts, harness.agents.roles, harness.agents.spec, harness.config,
+# Used by: harness.agents.prompts, harness.agents.roles, harness.config,
 #   harness.context.observe, and 32 other modules.
 #
 # One registry, read by the workflow validator (harness.workflow.definition),

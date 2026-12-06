@@ -1,7 +1,7 @@
 # harness/workflow/custom_workflows.py
 # Purpose: A person's own workflows: the record, its store with history, the deterministic validator, and what a run gets from one.
 # Used by: harness.ui.custom_routes, harness.ui.plan_preview,
-#   harness.catalog.custom (users_of), harness.agents.spec (planner_lines).
+#   harness.catalog.custom (users_of), harness.ui.agents_routes (start_from).
 #
 # A custom workflow is one of two things. Either a named, saved stack of
 # built-in workflow blueprints (harness.workflow.blueprints; stages of type

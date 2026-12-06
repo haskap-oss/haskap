@@ -1,7 +1,7 @@
 # harness/decide/__init__.py
 # Purpose: Package of deterministic decision modules (gates, checks, plans) that never call a model or the network.
 # Used by: every module that imports a harness.decide submodule (harness.pipeline,
-#   harness.loop.engine, harness.cli, harness.ui.server, harness.agents.spec and others).
+#   harness.loop.engine, harness.cli, harness.ui.server, others).
 # Every module here is held to the rule because it is here:
 # tests/review_gate/test_gate_is_deterministic.py checks each file's own imports against
 # model and network libraries (openhands, litellm, anthropic, openai, httpx, requests,

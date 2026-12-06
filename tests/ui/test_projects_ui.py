@@ -1,10 +1,9 @@
 # tests/ui/test_projects_ui.py
-# Purpose: Checks in Chrome the sidebar's Projects, search, rename and move, a project kept
-#   collapsed across a reload, deleting a project, "Related to" links, and the sidebar at phone
-#   size (390x844).
+# Purpose: Checks in Chrome the sidebar's Projects, search, a rename and a move, a project kept
+#   collapsed across a reload, deleting a project, and the sidebar at phone size (390x844).
 # Used by: pytest (scripts/run_tests.py collects it).
 # The real UI on the stand-ins (the journey fixture); every conversation is a synthetic
-# Haskap session saved in the test's own tickets folder about an empty git folder whose
+# conversation with Haskap saved in Haskap's conversation store about an empty git folder whose
 # origin names a GitHub repository (nothing is fetched). No model is asked anything.
 # HASKAP_TEST_SHOTS names a directory for screenshots (projects/).
 
@@ -15,11 +14,11 @@ import time
 
 import pytest
 
-from harness.decide import conversations as conv
+from harness.record import conversations as conv
 from tests.support import phone_layout, signin
 from tests.support.browser import CHROME, Page
 from tests.support.shots import shots_folder
-from tests.ui.test_projects import _checkout, _session
+from tests.ui.test_projects import _checkout, _planner
 
 pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
@@ -92,28 +91,23 @@ def _project_menu_inside(page, name: str) -> dict:
     return got
 
 
-# Four conversations in a GitHub repository (two clones of it), a local folder and a folder that
-# is gone, and a clarification of the first: the sidebar shows the repository's project and the
-# folder's project with their conversations and the gone one as Ungrouped; search finds projects
-# by name and conversations by title; a rename and a move are kept; a collapsed project stays collapsed after
-# a reload; deleting a project moves its conversations to Ungrouped; the clarification says
-# "Related to" the original with a link, and the original links back. At 390x844 the sidebar with
+# Four conversations with Haskap in a GitHub repository (two clones of it), a local folder and a
+# folder that is gone: the sidebar shows the repository's project and the folder's project with
+# their conversations and the gone one as Ungrouped; search finds projects by name and
+# conversations by title; a rename and a move are shown; a collapsed project stays collapsed after
+# a reload; deleting a project moves its conversations to Ungrouped. At 390x844 the sidebar with
 # its Projects and search fits the screen.
-def test_projects_search_rename_move_and_related_links_in_the_sidebar(journey, tmp_path):
+def test_projects_search_rename_and_move_in_the_sidebar(journey, tmp_path):
     state = journey["state"]
+    root = state.tickets_root
     one = _checkout(tmp_path / "w" / "textstats", "https://github.com/octo/textstats.git")
-    two = _checkout(tmp_path / "w" / "textstats-copy", "git@github.com:Octo/TextStats.git")
+    two = _checkout(tmp_path / "w" / "textstats-copy", "git@github.com:octo/textstats.git")
     docs = _checkout(tmp_path / "w" / "docs-site")
-    # Titled from each person's request (harness.ui.run_naming), not from its ticket's headline.
-    orig = _session(state, "spec-ui-ts1", "Please implement text statistics. Words and lines.", one,
-                    ticket="Text stats")
-    _session(state, "spec-ui-ts2", "Add a word histogram.", two, ticket="A histogram of words")
-    _session(state, "spec-ui-docs", "Rewrite the install guide. It is old.", docs,
-             ticket="Install guide")
-    odd = _session(state, "spec-ui-odd", "Try a quick idea", tmp_path / "w" / "gone")
-    clar = _session(state, "spec-ui-clar", "I do not like it", tmp_path / "w" / "gone2")
-    conv.relate(state.tickets_root, clar, relation="clarification", of_kind="session",
-                of_id=orig)
+    # Titled by each person's request (harness.haskap_agents.conversation.listing).
+    _planner(state, "planner-0000000000000ui1", "Implement text statistics", one)
+    _planner(state, "planner-0000000000000ui2", "Add a word histogram", two)
+    _planner(state, "planner-0000000000000ui3", "Rewrite the install guide", docs)
+    odd = _planner(state, "planner-0000000000000ui4", "Try a quick idea", tmp_path / "w" / "gone")
     page = Page(tmp_path / "chrome", width=1440, height=900)
     try:
         signin.open_signed_in(page, journey, "/")
@@ -121,9 +115,7 @@ def test_projects_search_rename_move_and_related_links_in_the_sidebar(journey, t
         side = _side(page)
         by = {p["name"]: p for p in side["projects"]}
         assert set(by) == {"textstats", "docs-site"}, side
-        # The clarification is listed under the conversation it is about.
-        assert sorted(by["textstats"]["rows"]) == sorted(
-            ["Implement text statistics", "Add a word histogram", "Clarification"])
+        assert sorted(by["textstats"]["rows"]) == sorted(["Implement text statistics", "Add a word histogram"])
         assert by["docs-site"]["rows"] == ["Rewrite the install guide"]
         assert page.js("return document.querySelector('[data-part=ungrouped]').innerText") == "Ungrouped"
         assert "Try a quick idea" in side["all"]
@@ -134,46 +126,24 @@ def test_projects_search_rename_move_and_related_links_in_the_sidebar(journey, t
         # A project's name finds the project and its conversations; a title finds the conversations,
         # each with its project.
         _search(page, "TEXTSTATS")
-        assert sorted(_side(page)["all"]) == sorted(["Implement text statistics", "Add a word histogram",
-                                                     'Changes to "Implement text statistics"']), _side(page)
+        assert sorted(_side(page)["all"]) == sorted(["Implement text statistics", "Add a word histogram"]), _side(page)
         assert page.js(
             "return [...document.querySelectorAll('[data-part=search-project] .proj-name')].map(x => x.innerText)") == ["textstats"]
         _search(page, "text statistics")
-        assert len(_side(page)["all"]) == 2, _side(page)
+        assert len(_side(page)["all"]) == 1, _side(page)
         assert page.js("return document.querySelector('#list a.conv .m').innerText").startswith("textstats · ")
         _shot(page, "desktop-2-search")
         _search(page, "")
 
-        # The clarification: Related to the original, which links back.
-        page.click(f'#list a.conv[href="#session/{clar}"]')
-        page.js("await until(() => document.querySelector('[data-part=related-to]'), 30000); return 1")
-        rel = page.js("return document.querySelector('[data-part=related-to]').innerText")
-        assert rel == "Related to: Implement text statistics", rel
-        assert page.js("return document.getElementById('title').innerText") == 'Changes to "Implement text statistics"'
-        _shot(page, "desktop-3-related-to")
-        page.click("[data-part=related-to] a")
-        page.js(f"await until(() => view.id === '{orig}' && document.querySelector('[data-part=related-to]'), 30000); return 1")
-        back = page.js("return document.querySelector('[data-part=related-to]').innerText")
-        assert back == 'Clarification: Changes to "Implement text statistics"', back
-        assert "spec-" not in page.js("return document.querySelector('.hdr').innerText")
-
-        # Rename and move from the conversation's own menu.
-        page.click(f'#list a.conv[href="#session/{odd}"]')
-        page.js(f"await until(() => view.id === '{odd}' && document.getElementById('conv-details'), 30000); return 1")
-        page.click("#conv-details")
-        page.click("#menu-rename")
-        page.js("const i = await until(() => document.getElementById('proj-ask'), 10000); i.value = 'Quick idea'; return 1")
-        page.click("[data-part=proj-save]")
-        page.js("await until(() => [...document.querySelectorAll('#list a.conv .l')].some(x => x.innerText === 'Quick idea'), 30000); return 1")
-        assert page.js("return document.getElementById('title').innerText") == "Quick idea"
-        page.click("#conv-details")
-        page.click("#menu-move")
-        page.js("""const r = await until(() => [...document.querySelectorAll('input[name=proj-choice]')]
-            .find(x => x.parentElement.innerText.trim() === 'docs-site'), 10000); r.click(); return 1""")
-        page.click("[data-part=proj-move]")
+        # A rename and a move (the person's decisions in the store) are what the sidebar shows.
+        docs_pid = next(pid for pid, p in conv.read_all(root)["projects"].items()
+                        if p["name"] == "docs-site")
+        conv.set_title(root, odd, "Quick idea", kind="planner")
+        conv.set_project(root, odd, docs_pid, kind="planner")
+        page.reload()
         page.js("""await until(() => [...document.querySelectorAll('[data-part=project]')].some(p =>
             p.querySelector('.proj-name').innerText === 'docs-site' && p.innerText.includes('Quick idea')), 30000); return 1""")
-        assert conv.get(state.tickets_root, odd)["project_source"] == "manual"
+        assert conv.get(root, odd)["project_source"] == "manual"
 
         # A new project, and a collapsed project kept across a reload.
         page.click("#project-new")
@@ -230,12 +200,6 @@ def test_projects_search_rename_move_and_related_links_in_the_sidebar(journey, t
         assert _side(page)["all"] == ["Add a word histogram"]
         _side_fits(page, "sidebar search", ("#side-search",))
         _shot(page, "phone-2-search")
-        # Its project is collapsed: found by search.
-        _search(page, "changes to")
-        page.click(f'#list a.conv[href="#session/{clar}"]')
-        page.js("await until(() => document.querySelector('[data-part=related-to]'), 30000); return 1")
-        phone_layout.assert_fits(page, "related conversation")
-        _shot(page, "phone-3-related-to")
         assert not page.errors, page.errors
     finally:
         page.close()

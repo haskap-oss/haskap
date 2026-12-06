@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents import roles, spec
+from harness.agents import roles
 from harness.catalog import custom, protocols
 from harness.config import ModelSpec
 from harness.models import Role
@@ -37,7 +37,7 @@ def team(monkeypatch):
     return rts
 
 
-# Nothing of the removed agents and workflows is shipped, offered to Haskap, listed
+# Nothing of the removed agents and workflows is shipped, listed
 # or ranked; their names are left in the source only in custom.REMOVED (the refusal), and the
 # Research & Science category lists its two research workflows only.
 def test_the_investigator_and_data_analyst_are_gone(team):
@@ -49,15 +49,6 @@ def test_the_investigator_and_data_analyst_are_gone(team):
                                    | set(ap.ORDER) | set(profile_defaults.ROLE_ORDER)
                                    | set(role_setup.TIERS) | set(context_strategy.KIND))
     assert not set(GONE_WORKFLOWS) & set(bw.listing())
-    handed = spec.custom_set()
-    assert not set(GONE_AGENTS) & set(handed["agents"])
-    assert not set(GONE_WORKFLOWS) & set(handed["composed"])
-    tok = spec._TURN_SET.set(handed)
-    try:
-        text = spec.workflows_section()
-    finally:
-        spec._TURN_SET.reset(tok)
-    assert not re.search(r"Investigat|Data analys|fact-investigator|data-analyst", text)
     lib = team_view.library()
     research = next(c for c in lib["categories"] if c["id"] == "research")
     assert research["ids"] == ["evidence-research", "computational-research"]

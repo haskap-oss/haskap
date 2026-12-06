@@ -1,6 +1,6 @@
 # harness/decide/criteria_plan.py
 # Purpose: Resolves the evidence that shows each acceptance criterion met and refuses plans that cannot produce it.
-# Used by: harness.agents.spec, harness.cli, harness.decide.completeness, harness.loop.{engine,judge},
+# Used by: harness.cli, harness.decide.completeness, harness.loop.{engine,judge},
 #   harness.specialists.documentation, harness.ui.server.
 # A task states per criterion the evidence that shows it met (Ticket.criteria_checks, the
 # planner's criteria_evidence, `## Criteria evidence` in the ticket file): tests (product

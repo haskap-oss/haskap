@@ -1,7 +1,7 @@
 # tests/support/trouble_world.py
 # Purpose: Run directories for the troubleshooting tests, written by the real writers.
 # Used by: tests/troubleshooting/test_troubleshooting_explain.py, tests/troubleshooting/test_troubleshooting_report.py,
-#   tests/troubleshooting/test_troubleshooting_ui.py, tests/review_gate/test_truthful.py,
+#   tests/review_gate/test_truthful.py,
 #   tests/support/demo_records.py and 9 other test modules.
 # Each builder returns the run directory it made under `root`. Events the audit schema declares go
 # through AuditLog.record (so a fixture that does not fit the schema fails where it is built);
@@ -332,8 +332,8 @@ def review_helpers(root: Path, run_id: str = "run-review-helpers") -> Path:
     return run_dir
 
 
-# A picture of the conversation kept with the run (as image_inspection.link_into_run copies it)
-# and shown to an OpenAI Haskap, the work then done by GLM roles; one request line shows
+# A picture of the conversation kept with the run, shown to an OpenAI Haskap, the work then
+# done by GLM roles; one request line shows
 # what carried image bytes.
 # Returns: the run directory.
 def vision_run(root: Path, run_id: str = "run-vision") -> Path:

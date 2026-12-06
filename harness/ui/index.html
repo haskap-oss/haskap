@@ -198,7 +198,7 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
   .side .close-nav{display:inline-block}
   .tabs{flex-wrap:wrap}
   .toasts{left:12px;right:12px;bottom:12px;max-width:none}
-  .hdr{padding:10px 14px} .hdr .right .chip:not(.hdr-repo){display:none} .hdr-repo{max-width:22vw;font-size:12px} .thread{padding:0 14px}
+  .hdr{padding:10px 14px} .hdr .right .chip{display:none} .thread{padding:0 14px}
   .summary{padding:14px}}
 
 /* ---------------------------------------------------------------- sidebar */
@@ -285,7 +285,6 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
 .group.sub{padding-top:8px}
 .proj-choices{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .proj-newin{font-size:13px;padding:0 0 6px}
-.conv-note.related{border-inline-start-color:var(--line)}
 /* One compact row: the repository switcher (with the GitHub account under
    it) and Settings. Everything else lives in Settings, so the history keeps
    the height. */
@@ -423,10 +422,6 @@ summary:hover{color:var(--ink)}
 .sec h2{font-size:13px;font-weight:600;color:var(--dim);margin:0 0 10px;letter-spacing:.01em}
 .sec > h2:not(:first-child){margin-top:18px}
 .prose{font-size:15px;margin:0 0 8px;white-space:pre-wrap;overflow-wrap:anywhere}
-.crit{margin:0;padding-inline-start:22px;font-size:15px} .crit li{margin:2px 0}
-.crit.ac-list{list-style:none;padding-inline-start:0;font-size:inherit} .ac-id{font-weight:600;font-variant-numeric:tabular-nums}
-.filelist{margin:0;padding:0;list-style:none;font-family:var(--mono);font-size:13px}
-.filelist li{padding:2px 0;overflow-wrap:anywhere}
 .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px 16px}
 .field{display:flex;flex-direction:column;gap:4px;min-width:0}
 .field label,.field .lab{font-size:13px;font-weight:500;color:var(--dim)}
@@ -449,8 +444,6 @@ summary:hover{color:var(--ink)}
 @media (max-width:420px){.tabs{gap:0} .tabs button{padding:10px 8px}}
 .panel{display:flex;flex-direction:column;gap:24px;padding-top:4px}
 [hidden]{display:none!important}
-.review-facts{display:grid;grid-template-columns:max-content 1fr;gap:4px 16px;font-size:14px;margin:0}
-.review-facts dt{color:var(--dim)} .review-facts dd{margin:0;overflow-wrap:anywhere}
 
 /* ---------------------------------------------------------------- lanes */
 .stage{display:flex;flex-direction:column;gap:10px}
@@ -645,7 +638,6 @@ summary:hover{color:var(--ink)}
 .actions > .request-limit{flex-basis:100%}
 .request-limit .link.small{font-size:inherit}
 .request-limit-edit{margin-top:6px;max-width:520px}
-.review-facts dd > .request-limit{margin-top:0}
 .request-limit-edit input[type=number]{max-width:10em}
 .modal.wide .sheet{width:min(980px,100%);max-height:88vh}
 
@@ -729,7 +721,7 @@ body.demo .app{flex:1;min-height:0;height:auto}
 .diff .dadd{background:rgba(19,122,74,.12)} .diff .ddel{background:rgba(186,38,35,.12)}
 .section{margin-top:14px} .section > b{display:block;margin-bottom:4px;font-size:14px}
 /* On a phone the header keeps the title and the status; the rest is in Details. */
-@media (max-width:620px){#hdrright .chip:not(.hdr-repo),#hdrright .badge.spend{display:none}}
+@media (max-width:620px){#hdrright .chip,#hdrright .badge.spend{display:none}}
 .hdr .title{min-width:0;overflow:hidden;text-overflow:ellipsis}
 /* A run page's breadcrumb (rcrumb): project › conversation › Run 3 · Revision 2; the conversation's title
    gives way first. */
@@ -744,13 +736,9 @@ body.demo .app{flex:1;min-height:0;height:auto}
 /* On a phone the conversation's title gets the room: no project part. */
 @media (max-width:620px){.rcrumb .rcrumb-project,.rcrumb .rcrumb-project + .rcrumb-sep{display:none}
   .rcrumb .rcrumb-conv{min-width:4em}}
-.hdr-repo{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .turn-error{border-inline-start:3px solid var(--st-failed);background:var(--panel);border-radius:0 var(--r-box) var(--r-box) 0;
   padding:8px 12px;display:flex;flex-direction:column;gap:4px;font-size:14px;max-width:640px}
 .turn-error-actions{gap:10px;flex-wrap:wrap;margin-top:4px;align-items:center}
-/* Paused before sending at the conversation's planning requests: a pause, not a fault. */
-.turn-failed[data-state=planning_requests] .turn-error{border-inline-start-color:var(--st-warning)}
-.conv-note.warn{border-color:var(--st-warning)}
 /* An agent turn's activity, inside its reply: a vertical guide with a marker
    per step, drawn by borders rather than characters. */
 .msg.agent .who .dot{margin:0 6px 0 10px;vertical-align:1px}
@@ -766,9 +754,6 @@ body.demo .app{flex:1;min-height:0;height:auto}
 @keyframes act-going{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.7)}}
 @media (prefers-reduced-motion:reduce){.activity .act.going .act-mark{animation:none}}
 .activity .act.refused{color:var(--st-warning)} .activity .act.refused .act-mark{border-color:var(--st-warning)}
-.activity .act-detail{margin:2px 0 0;padding-inline-start:16px;font-size:12.5px}
-.act-sum{margin:2px 0 8px 6px;padding-inline-start:12px;border-inline-start:2px solid var(--line-soft);font-size:13px;color:var(--dim)}
-.act-sum summary{cursor:pointer}
 /* "Working": the agent working toward its answer between steps. Its mark is Haskap's working sign,
    the two small berry arcs (uiWorkingArcs) — deliberately not the filled dot of a running tool
    step — so it reads as its own state; it settles to the filled terminal dot ("Replied") when the
@@ -777,12 +762,9 @@ body.demo .app{flex:1;min-height:0;height:auto}
 /* (Not a status glyph: none of page/status.js's mask and colour.) */
 .activity .act.working .act-mark{width:20px;height:20px;left:-25px;top:0;display:grid;place-items:center;
   background:transparent;border:0;border-radius:0;-webkit-mask:none;mask:none}
-.activity.act-done{margin-bottom:6px}
 .conn-problems ul{margin:4px 0 2px;padding-inline-start:18px}.conn-problems li{margin:2px 0}
-.act-raw{display:inline}.act-raw summary{display:inline;cursor:pointer;color:var(--dim)}
 .msg.agent .draft{margin:2px 0 4px}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
-.conv-note{font-size:13px;color:var(--dim);border-inline-start:3px solid var(--st-warning);padding:4px 10px;margin:0 0 6px}
 /* The diff reader: a toolbar, then one section per file with line numbers. */
 .diffbar{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;font-size:13px;margin:0 0 8px}
 .diffbar .add{color:var(--st-completed)} .diffbar .del{color:var(--st-failed)}
@@ -865,8 +847,6 @@ input[type=password]{font:inherit;color:inherit;background:var(--raised);border:
 .timeline{border-inline-start:0;margin-inline-start:0}
 .tl-tag{font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-inline-end:6px}
 .tl-tag.err{color:var(--st-failed)} .tl-tag.warn{color:var(--st-warning)} .dkind{color:var(--dim);font-family:inherit;font-size:12.5px}
-.act-check > summary{cursor:pointer}
-.act-check .act-detail{margin:4px 0 0}
 .popover{position:fixed;z-index:50;width:min(360px,calc(100vw - 16px));max-height:70vh;overflow:auto;
   background:var(--raised);border:1px solid var(--line);border-radius:min(10px,var(--r-cap));box-shadow:var(--shadow-md);padding:10px 12px}
 /* A ⋯ menu is as wide as its items, never wider than the window. */
@@ -878,9 +858,6 @@ input[type=password]{font:inherit;color:inherit;background:var(--raised);border:
 .pop-body{display:flex;flex-direction:column;gap:8px;font-size:14px}
 .pop-body details > summary{cursor:pointer;color:var(--link)}
 .pop-body .pre{font-size:12px;max-height:240px;overflow:auto}
-.task-files{display:flex;flex-direction:column;gap:10px}
-.task-file{border:1px solid var(--line-soft);border-radius:var(--r-ctl);padding:8px 10px}
-.task-ref{margin-top:6px} .task-ref .pre{white-space:pre-wrap}
 
 .page{max-width:760px;margin:0 auto;padding:18px 0 40px;display:flex;flex-direction:column;gap:14px}
 .page .lead{margin:0;color:var(--dim)}
@@ -1047,22 +1024,15 @@ ul.mstatus .mwhy{flex-basis:100%;font-size:13px}
 /* A dialog's body is its one scroll: its children keep their height
    instead of shrinking into slits that scroll on their own. */
 .sheet .body > *{flex-shrink:0}
-/* Read-only facts: wrapped, selectable, with a copy button where useful. */
-dl.facts-ro{display:grid;grid-template-columns:minmax(120px,max-content) minmax(0,1fr);gap:8px 16px;margin:0;font-size:14px}
-dl.facts-ro dt{color:var(--dim)}
-dl.facts-ro dd{margin:0;display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;min-width:0}
-dl.facts-ro .val{overflow-wrap:anywhere;user-select:text;min-width:0;flex:1 1 220px}
-dl.facts-ro .val.mono{font-family:var(--mono);font-size:13px}
-@media (max-width:560px){dl.facts-ro{grid-template-columns:minmax(0,1fr)} dl.facts-ro dd{margin-bottom:6px}}
 /* Label and value pairs stack on a phone: a label such as "Billed through
    Claude subscription (name@example.com)" must not take the row and leave its
    value a few letters wide, broken mid-word. The label sits above its value;
    values wrap at word boundaries and only break a word that cannot fit. */
 @media (max-width:620px){
-  .pfacts,.review-facts,.kv{grid-template-columns:minmax(0,1fr);gap:0}
-  .pfacts dt,.review-facts dt,.kv .k{margin-top:10px;font-size:13px;overflow-wrap:break-word}
-  .pfacts dt:first-child,.review-facts dt:first-child,.kv .k:first-child{margin-top:0}
-  .pfacts dd,.review-facts dd,.kv > :not(.k){margin:2px 0 0;overflow-wrap:break-word;word-break:normal}
+  .pfacts,.kv{grid-template-columns:minmax(0,1fr);gap:0}
+  .pfacts dt,.kv .k{margin-top:10px;font-size:13px;overflow-wrap:break-word}
+  .pfacts dt:first-child,.kv .k:first-child{margin-top:0}
+  .pfacts dd,.kv > :not(.k){margin:2px 0 0;overflow-wrap:break-word;word-break:normal}
 }
 /* Whatever has focus or is scrolled to stays clear of what overlays the
    bottom of the page (notices, the start bar's own row on a short screen). */
@@ -1073,19 +1043,6 @@ dl.facts-ro .val.mono{font-family:var(--mono);font-size:13px}
 pre.cmd,pre.cmd code{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-all}
 pre.cmd{font-family:var(--mono);font-size:12.5px;margin:6px 0;background:var(--code);color:var(--code-ink);
   border-radius:var(--r-box);padding:10px 12px;max-width:100%}
-pre.record{font-family:var(--mono);font-size:12.5px;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0 0;
-  background:var(--code);color:var(--code-ink);border-radius:var(--r-box);padding:12px 14px;overflow:visible}
-/* Troubleshooting: what was recorded, readable, in the dialog's one scroll. */
-.dx-head{margin:0;font-size:15px;font-weight:600;overflow-wrap:anywhere}
-.dx-head.err{color:var(--st-failed)} .dx-head.ok{color:var(--st-completed)} .dx-head.warn{color:var(--st-warning)} .dx-head.run{color:var(--st-running)}
-.dx-sec{display:flex;flex-direction:column;gap:6px}
-.dx-sec h4{margin:10px 0 0} .dx-sec h5{margin:8px 0 0;font-size:13px;color:var(--dim)} .dx-sec p{margin:0;font-size:14px} .dx-sec p.dim{font-size:13px}
-.dx-list{margin:0;padding-inline-start:18px;display:flex;flex-direction:column;gap:8px;font-size:14px}
-.dx-list .dx-list{margin-top:6px}
-.dx-list li{overflow-wrap:anywhere}
-.dx-sub{color:var(--dim);font-size:13px;overflow-wrap:anywhere;user-select:text}
-.dx-tail{display:flex;flex-direction:column;gap:10px}
-details.dx-more{border:1px solid var(--line-soft);border-radius:var(--r-card);padding:8px 12px;margin:0}
 .menu-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;min-width:200px}
 .menu-item{width:100%;text-align:start;display:flex;justify-content:flex-start;border:0;background:none;border-radius:var(--r-box);padding:9px 12px;font-weight:500}
 .menu-item:hover,.menu-item:focus-visible{background:var(--panel)}
@@ -2313,18 +2270,14 @@ function clock(iso){
 }
 // A clock that keeps time between redraws: an element carrying data-since shows how long ago that
 // was, and every one on the page ticks each second (the interval below). Nothing about the run is
-// asked; it is arithmetic on a recorded time. Returns the span.
-function ticker(since, prefix){
-  const e = el('span', 'tick'); e.dataset.since = since || ''; e.dataset.prefix = prefix || '';
-  tickOne(e); wakeTicks(); return e;
-}
+// asked; it is arithmetic on a recorded time.
 // Sets e's text to its prefix and the time since its data-since; leaves it when the time cannot be read.
 function tickOne(e){
   const t = Date.parse(e.dataset.since); if (isNaN(t)) return;
   e.textContent = (e.dataset.prefix || '') + fmtS(Math.max(0, Date.now() - t) / 1000);
 }
 // The one-second clock runs only while the window is visible and something on the page shows a
-// clock: an idle page has no timer waking it every second. ticker() starts it, the poll and the
+// clock: an idle page has no timer waking it every second. The poll and the
 // window coming back into view start it again (catching up at once); it stops by itself when the
 // window hides or the last clock is gone.
 let tickTimer = 0;
@@ -2353,15 +2306,6 @@ function fmtS(s){
 function atTime(ts){
   const d = new Date(ts * 1000), w = whenText(d.toISOString());
   return d.toDateString() === new Date().toDateString() ? w.split(' ').pop() : w;
-}
-// Spending in words: what is confirmed (calculated from reported usage) apart from what is held
-// at its worst case for calls whose usage was not reported. The held part counts against the
-// limit in full but is never said as money charged. total includes held; just the amount when
-// nothing is held.
-function spentWords(total, held){
-  total = total || 0; held = Math.min(Math.max(held || 0, 0), total);
-  if (held < 0.005) return money(total);
-  return T('{confirmed} spent (confirmed) · up to {held} more held for calls whose usage was not reported', {confirmed: money(total - held), held: money(held)});
 }
 // ------------------------------------------------------------ markdown
 // Model prose as elements. Markdown is parsed here into createElement and
@@ -2553,7 +2497,7 @@ function popover(anchor, title){
 }
 
 // ------------------------------------------------------------------ state
-let view = {kind:'none'};                 // {kind:'session'|'none'|a page's, id}
+let view = {kind:'none'};                 // {kind:'none'|'planner'|a page's, id}
 let meta = {repo_path:''};
 // Set once /api/meta has answered: words that depend on it (a demo bills
 // nothing) are not drawn from the defaults above.
@@ -2650,8 +2594,8 @@ function rowFor(it, nested, shortcut){
   if (here) row.setAttribute('aria-current', 'page');
   row.onclick = e => { e.preventDefault(); open(it.kind, it.id); };
   const t = el('div', 't');
-  // A shortcut: its conversation's title, then the run (or "Clarification") and its state. A nested
-  // clarification reads "Clarification"; elsewhere (a search result) its own title.
+  // A shortcut: its conversation's title, then the run and its state; elsewhere (a search result)
+  // its own title.
   const label = shortcut && it.parent ? it.parent.label : nested ? it.label : it.full || it.label;
   const meta = shortcut && it.boxMeta ? it.boxMeta : it.meta;
   // A run's state after its title (labelState), kept whole where the title is cut.
@@ -2665,8 +2609,7 @@ function rowFor(it, nested, shortcut){
   // never the hollow ring, which would say nothing; an open conversation has its own (st-open).
   row.append(el('span', 'dot ' + (it.dot || (it.st ? '' : 'none')) + (it.st ? ' st-' + it.st : '')), t);
   // Its ⋯ menu, and Shift+F10 on a focused row (page/trash.js).
-  // A run of a conversation has the conversation's ⋯ menu (it acts on the conversation); a
-  // clarification listed under its conversation keeps its own.
+  // A run of a conversation has the conversation's ⋯ menu (it acts on the conversation).
   // A conversation with Haskap has the same menu (Pin, Move to project, Delete conversation);
   // a run of its plan listed under it has its conversation's, like any run.
   if (it.kind === 'entryrun') { if (it.parent) convMenuFor(row, it.parent, false); }
@@ -2677,49 +2620,12 @@ function rowFor(it, nested, shortcut){
   return row;
 }
 
-// A conversation's turn in its row; a revision turn says what the thread says (TURN_DOING.revision).
-const TURN_WORD = {running: T('Agent is answering'), failed: T('Agent turn failed'),
-  interrupted: T('Agent turn interrupted'), revising: T('Preparing the revision')};
-// A conversation (a /api/sessions row) as a sidebar item: {kind, id, label, ts, mode, needs,
-// running, dot, st, meta, runs}.
-function sessionItem(s){
-  // The conversation open on the page may have been read after the list: its view is newer.
-  const seen = sessionData.get(s.session_id);
-  if (seen && !seen.error && String(seen.updated || '') >= String(s.updated || ''))
-    s = {...s, in_flight: seen.in_flight, status: seen.status, turn: seen.turn, needs_agent: seen.needs_agent};
-  const turn = s.turn || {};
-  const state = s.in_flight ? 'running' : (['failed', 'interrupted'].includes(turn.state) && s.needs_agent)
-    ? turn.state : '';
-  // Paused at its planning requests (harness.subscription.planning_requests): waiting for you, not failed.
-  const paused = state === 'failed' && turn.failure === 'planning_requests';
-  const turnWord = paused ? T('Paused: planning requests used') : TURN_WORD[state === 'running' && turn.kind === 'revision' ? 'revising' : state];
-  // (Open: nothing going on and nothing asked; said by state, not by its word.)
-  const isOpen = !turnWord && s.status === 'awaiting_human' && !s.awaiting_human;
-  const word = turnWord
-    || ({awaiting_human: s.awaiting_human ? T('Waiting for your answer') : T('Open{#a conversation’s status: not finished}'),
-    ready: T('Task ready'), refused: T('Refused'), exhausted: T('Ended without a task')})[s.status] || s.status;
-  return {kind: 'session', id: s.session_id, label: s.objective || s.session_id,
-    ts: s.updated || s.created || '', mode: s.mode,
-    // Needs your attention: a question waiting for your answer, or a pause at the planning requests
-    // (a decision); a turn that failed or stopped only waits for a retry, which is not listed there.
-    needs: !s.in_flight && s.status === 'awaiting_human' && (paused || (s.awaiting_human && !state)),
-    running: !!s.in_flight,
-    dot: s.in_flight ? 'run' : paused ? 'warn' : state ? 'err' : s.status === 'ready' ? 'ok'
-      : s.status === 'refused' ? 'err' : s.awaiting_human ? 'warn' : '',
-    st: s.in_flight ? 'running' : paused ? 'waiting' : state === 'interrupted' ? 'interrupted' : s.status === 'refused' ? 'blocked'
-      : !state && s.awaiting_human ? 'waiting' : isOpen ? 'open' : '',
-    meta: [word, whenText(s.created)].filter(Boolean).join(' · '),
-    runs: []};
-}
-let sidebarData = {sessions: []};
 // Haskap's conversations as the sidebar last read them (GET /api/agents/conversations).
 let plannerRows = [];
 // The runs on the LangGraph host as the sidebar last read them (GET /api/entry-runs), by run id:
 // {state, outcome, goal}, so a run row says where its run is now, not "Started" for ever, after
 // its task's title (a plan's run is started with its task's title as its goal).
 let entryRunRows = {};
-// Returns the id of the conversation with Haskap that continues earlier conversation sid, or ''.
-function plannerContinuing(sid){ const r = plannerRows.find(x => x.continues === sid); return r ? r.id : ''; }
 // A conversation with Haskap (a /api/agents/conversations row) as a sidebar item, with the runs
 // started from its plan nested under it: {kind: 'planner', id, label, ts, needs, running, dot, st,
 // meta, runs}.
@@ -2766,15 +2672,15 @@ let sidebarAsked = 0, sidebarShown = 0;
 // Needs your attention lists this many rows until Show all is chosen (needsAll).
 const NEEDS_CAP = 5;
 let needsAll = false;
-// Reads GET /api/runs, /api/sessions and /api/conversations (titles and Projects, page/projects.js)
-// and redraws the sidebar (paintSidebar; runs Haskap started in the background have their own
-// Background group, and are in Needs your attention when they wait on you); quiet (the poll)
-// draws nothing when nothing changed since the last drawing.
+// Reads GET /api/conversations (titles and Projects, page/projects.js), /api/agents/conversations
+// and /api/entry-runs and redraws the sidebar (paintSidebar; runs Haskap started in the
+// background have their own Background group, and are in Needs your attention when they wait on
+// you); quiet (the poll) draws nothing when nothing changed since the last drawing.
 async function loadSidebar(quiet){
   // /api/conversations is asked here, not through page/projects.js: the first call is made while the
   // page's scripts are still loading, and projSet is called only once the answers are in.
   const asked = ++sidebarAsked;
-  const [{sessions}, convs, agents, hostRuns] = await Promise.all([api('/api/sessions'),
+  const [convs, agents, hostRuns] = await Promise.all([
     api('/api/conversations').catch(() => null), api('/api/agents/conversations').catch(() => null),
     api('/api/entry-runs').catch(() => null)]);
   if (asked < sidebarShown) return;
@@ -2792,12 +2698,10 @@ async function loadSidebar(quiet){
     // (Entries' services, scheduled jobs and pull requests say what happened in the notifications,
     // recorded by Haskap whether or not a page is open: page/notifications.js.)
   }
-  const k = JSON.stringify([sessions, convs, plannerRows, entryRunRows, view.kind, view.id, new Date().toDateString()]);
+  const k = JSON.stringify([convs, plannerRows, entryRunRows, view.kind, view.id, new Date().toDateString()]);
   if (quiet && k === sidebarKey) return;
   sidebarKey = k;
   projSet(convs);
-  sidebarData = {sessions: sessions || []};
-  if (view.kind === 'session') updateComposer();
   paintSidebar(true);
 }
 // What a background run is doing, by its purpose (harness.ui.host_runs.BACKGROUND).
@@ -2827,24 +2731,11 @@ function backgroundItems(){
   }
   return out;
 }
-// Draws the sidebar from sidebarData: jobs in flight, then the conversations with their runs, by
-// project or by day (page/projects.js projDrawList). A conversation in the Trash is not listed.
+// Draws the sidebar from what loadSidebar read: jobs in flight, then the conversations with their
+// runs, by project or by day (page/projects.js projDrawList). A conversation in the Trash is not listed.
 // (What finished is said by the notifications, page/notifications.js; notice is not used.)
 function paintSidebar(notice){
-  const {sessions} = sidebarData;
-  const convs = new Map((sessions || []).map(s => [s.session_id, sessionItem(s)]));
-  let all = projDecorate([...convs.values(), ...plannerRows.map(plannerItem)]).filter(it => !it.trashed);
-  // A clarification is listed under the conversation it is about (the server's nested_in), as
-  // "Clarification"; it keeps its own id, page and menu.
-  const shown = new Map(all.map(it => [it.id, it]));
-  for (const it of all) {
-    const host = it.kind === 'session' && shown.get((projMeta.byId.get(it.id) || {}).nested_in || '');
-    if (!host || host === it || host.kind !== 'session' || (projMeta.byId.get(host.id) || {}).nested_in) continue;
-    it.full = it.label; it.label = T('Clarification'); it.parent = host; it.nestedIn = true;
-    it.boxMeta = [T('Clarification'), it.meta].filter(Boolean).join(' · ');
-    host.runs.push(it); if ((it.ts || '') > (host.ts || '')) host.ts = it.ts;
-  }
-  all = all.filter(it => !it.nestedIn);
+  const all = projDecorate(plannerRows.map(plannerItem)).filter(it => !it.trashed);
   all.sort((a, b) => (b.ts || '').localeCompare(a.ts || '', viewerLocale()));
   // Runs Haskap started in the background (an entry's service, its scheduled jobs, a setup
   // step): their own group, and with the rest in Needs your attention and running.
@@ -2952,9 +2843,6 @@ function dayLabel(day){
 // The corner cards are the notifications' (page/notifications.js notifCard): what needs you stays,
 // what is done goes after 20 s. Each is recorded by Haskap where it happens, so a turn that lands
 // while you are elsewhere is said even when no page was open.
-// Item kind:id was drawn finished on its own page, open at that time (drawSession): an answer said
-// a moment later shows no card (page/notifications.js notifSeen).
-function finishSeen(kind, id){ if (typeof notifSeen === 'function') notifSeen(id); }
 // Removes toast t after ms, counted only while nothing holds it: a pointer on it or keyboard focus
 //   in it pauses the count (its bar stops and it says "Paused"), and leaving resumes what was left.
 //   Every toast's timing goes through here. Returns t.
@@ -3121,7 +3009,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !metaLoaded) return;
   Promise.all([loadMeta(), loadGithub()]).then(() => { if (view.kind === 'none' && !paintSteps()) render(); });
   // Catch up immediately on return; hidden windows do not poll or repaint.
-  poll(); pollStream();
+  poll();
 });
 // After Disconnect: what Haskap removed, what it kept, and the one step that is GitHub's (revoking
 // the token there, at the server's r.revoke_url).
@@ -3361,8 +3249,8 @@ function open(kind, id, tab, opts){
 // The view the current address names; an unknown address is the empty page. Only selects what to
 // read: no address starts or changes anything.
 function fromHash(){
-  // A page by its address; a conversation by #session/<id>. An old run page's address
-  // is an address of no page: the run page went with the old system (M13 S4).
+  // A page by its address. An old run page's address is an address of no page: the run page
+  // went with the old system (M13 S4).
   // Agents and workflows; an older address of one agent's editor (#agent-profiles/<id>, gone)
   // opens the page, and canonicalHash puts its own address in place.
   if (/^#agent-profiles(?:\/.*)?$/.test(location.hash || '')) return {kind: 'profiles', id: '', tab: '', task: ''};
@@ -3394,8 +3282,6 @@ function fromHash(){
     return {kind: 'settings', id: current ? st[1] : old ? old[0] : 'models',
       tab: st[2] || (!current && old ? old[1] : '')};
   }
-  const m = /^#session\/([A-Za-z0-9_.-]+)$/.exec(location.hash || '');
-  if (m) return {kind: 'session', id: m[1], tab: ''};
   // An address of no page (a mistyped or old one): said, with a way back, never the start page
   // silently. A setup link (#setup=...) is read on load (SETUP).
   const h = location.hash || '';
@@ -3521,10 +3407,6 @@ $('#nav-help').onclick = e => { e.preventDefault(); open('help'); };
 // Each render is numbered: one that a later render has overtaken while it
 // awaited stops there instead of drawing a second page over the first.
 let renderSeq = 0;
-// The conversation the thread shows, drawn whole (drawSession); '' once render() empties the thread.
-// The poll draws the open conversation again while it is not this one: a draw that failed (the
-// server or its gateway did not answer) would otherwise leave the page blank until it changed.
-let sessionDrawn = '';
 // Draws the page for view from scratch (run, conversation, setup, Workflows, Settings, Agent
 // profiles, Help or the empty page), marks it in the sidebar and updates the composer. Each call is
 // numbered (renderSeq) so the drawers can stop when a later render overtakes them.
@@ -3542,7 +3424,7 @@ async function render(){
   // The thread is emptied below, so a run page must be drawn again whatever it
   // last drew: a render that finds its own key unchanged would leave it blank
   // (the first render of a page already navigated away from would).
-  lastLiveKey = ''; sessionDrawn = '';
+  lastLiveKey = '';
   // A run's panel beside the chat (page/conversation_run.js) belongs to the page it opened on.
   for (const x of document.querySelectorAll('.main > [data-part=run-side]')) x.remove();
   // So does Haskap's workspace panel (page/workspace_panel.js).
@@ -3560,8 +3442,7 @@ async function render(){
   // A page with its own heading (Catalog, Agents and workflows, Library, Help, Settings) shows no
   // second, small name in the bar; the name stays in #title for the browser tab.
   $('#title').classList.toggle('page-named', ['catalog', 'profiles', 'library', 'help', 'settings'].includes(view.kind));
-  if (view.kind === 'session') await renderSession(view.id);
-  else if (view.kind === 'library') await renderLibrary();
+  if (view.kind === 'library') await renderLibrary();
   else if (view.kind === 'catalog') await renderCatalog(view.id, view.tab);
   else if (view.kind === 'planner') await renderNewPlanner(view.id);
   else if (view.kind === 'entryrun') await renderEntryRun(view.id);
@@ -5986,12 +5867,9 @@ function paintNewPending(){
   b.scrollIntoView({block: 'end'});
 }
 
-// ---------------------------------------------------------------- session
-// DISCUSS: the conversation that produces a ticket. Its state is the
-// server's: every message a person sent is saved there, and the agent's turn
-// is running, done, failed or interrupted there. The page draws what the
-// server says and asks again while a turn runs, so a reload, another tab or
-// coming back an hour later shows the same conversation.
+// ---------------------------------------------------------------- messages
+// A message as a bubble: the start page's message while it is sent (pendingBubble) and the Mac
+// app's main chat (page/native_macos.js).
 const WHO = {human: T('You'), spec: 'Haskap', system: 'Haskap'};
 // Haskap's logo's URL: one image for every Haskap mark (avatars, the welcome, the loading
 // placeholder), by its whole URL so the server versions it (harness.ui.asset_version). Every
@@ -6041,257 +5919,10 @@ function bubble(turn, extra){
   if (av) m.append(av);
   m.append(b); return m;
 }
-// Draws one of the person's messages: its bubble, with "Edited" on a message that was. (Editing
-// and resending went with the earlier planner's turns, M13 S5.) Returns the element.
-function personMessage(s, t){
-  const m = bubble({...t, files: s.attachments || {}});
-  const body = m.querySelector('.body');
-  if ((t.revision || 1) > 1) { const e2 = el('div', 'state', T('Edited{#message}')); e2.dataset.part = 'edited'; body.append(e2); }
-  return m;
-}
-const TURN_DOING = {first: T('Reading the repository and your request'), reply: T('Reading your answer'),
-  retry: T('Trying again'), edit: T('Reading your edited message'), revision: TURN_WORD.revising};
-// One agent turn's activity, from its records: what it listed, read and was
-// refused, and the harness's task check on what it wrote. Rendered inside the
-// reply it led to, never as a message of its own.
-// Each step has a finished word (STEP_WORD, past tense) and an under-way word (STEP_DOING, present
-// continuous), so a step reads "Listing repository files" while it runs and "Listed repository
-// files" once it is done — every state has its own words.
-// (Each a whole sentence with {target} where the file goes, so each language puts it where its
-// word order does; "list" alone has no target.)
-const STEP_WORD = {list: T('Listed repository files'), view: T('Read {target}'), create: T('Wrote {target}'), str_replace: T('Edited {target}'),
-  insert: T('Edited {target}'), undo_edit: T('Undid an edit to {target}')};
-const STEP_DOING = {list: T('Listing repository files'), view: T('Reading {target}'), create: T('Writing {target}'), str_replace: T('Editing {target}'),
-  insert: T('Editing {target}'), undo_edit: T('Undoing an edit to {target}')};
-// One step of an agent turn's activity (listing/listed, reading/read, writing/wrote, refused...) as
-// a list item; live marks steps not yet done as going, with the under-way words.
-function stepItem(st, live){
-  const going = !st.denied && !st.done && live;
-  const li = el('li', 'act' + (st.denied ? ' refused' : going ? ' going' : ' done'));
-  const mark = el('span', 'act-mark'); mark.setAttribute('aria-hidden', 'true');
-  const words = going ? STEP_DOING : STEP_WORD;
-  const txt = st.denied ? (st.reason ? T('Refused: {target} ({reason})', {target: st.target || st.op, reason: st.reason}) : T('Refused: {target}', {target: st.target || st.op}))
-    : st.op === 'list' ? (!st.target ? words.list : going ? T('Listing repository files in {target}', {target: st.target}) : T('Listed repository files in {target}', {target: st.target}))
-    : (words[st.op] || STEP_WORD[st.op]) ? (words[st.op] || STEP_WORD[st.op]).split('{target}').join(st.target || '')
-    : st.op + ' ' + (st.target || '');
-  li.append(mark, el('span', null, txt)); return li;
-}
-// A task check's result, where it happened in the turn: its problems in plain words, folded, so the
-// validator's report does not take over the reply. Returns the list item.
-function checkItem(chk){
-  const problems = chk.problems || [];
-  const li = el('li', 'act refused');
-  const mark = el('span', 'act-mark'); mark.setAttribute('aria-hidden', 'true');
-  const d = el('details', 'act-check'); d.dataset.key = 'chk-' + (chk.ts || '');
-  d.append(el('summary', null, plural(problems.length, T('Task check: {n} problem', {n: problems.length}), T('Task check: {n} problems', {n: problems.length}))));
-  const ul = el('ul', 'act-detail'); for (const p of problems) ul.append(checkProblem(p)); d.append(ul);
-  li.append(mark, d);
-  return li;
-}
-// A task-check problem in plain words. The check's own report (its name and
-// the text the agent was sent) stays behind Details.
-const CHECK_PLAIN = {
-  definition_of_done: T('The task’s definition of done was missing or too short to check.'),
-  new_file_path: T('A file the task would create is not a safe place inside the repository.'),
-  new_file_exists: T('A file the task would create already exists.'),
-  files_twice: T('A file was listed both as one the task changes and as a new one.'),
-  files_exist: T('A file the task would change does not exist.'),
-  scope_denylisted: T('The task named files agents may not change.'),
-  scope: T('The task’s list of files was empty or larger than a run allows.'),
-  symbols_exist: T('The task referred to code that does not exist in the repository.'),
-  protected_path: T('A protected file is not a safe place inside the repository.'),
-  protected_exists: T('A protected file does not exist.'),
-  protected_conflict: T('A protected file was also listed as a file the task changes.'),
-  unchanged_but_changed: T('The task said a file or a part of one stays unchanged, yet also changes it.'),
-  unchanged_scope_unclear: T('The task did not say whether a whole file or only a part of it stays unchanged.'),
-  unchanged_not_protected: T('The task promised a file stays unchanged without protecting it.'),
-  scope_reduced: T('The task covered less than you asked for without saying so.'),
-  acceptance_criteria: T('The task had no acceptance criteria to check the result against.'),
-  criterion_untestable: T('An acceptance criterion could not be checked as written.'),
-  evaluator_missing: T('The evaluator named a file that is not in the repository.'),
-  evaluator_incomplete: T('The evaluator was missing its command or its metric.'),
-  evaluator_files: T('The evaluator’s files were not all listed.'),
-  rubric_missing: T('The rubric file is not in the repository.'),
-  rubric_unreadable: T('The rubric file does not read as a rubric.'),
-  loop_inputs_unprotected: T('The evaluator’s or rubric’s files were not protected.')};
-// Splits a check problem "code: text" into {plain (CHECK_PLAIN's words), code, raw}; unknown codes
-// keep their text as plain.
-function checkPlain(p){
-  const m = /^([a-z_]+):\s*(.*)$/s.exec(String(p || ''));
-  return m && CHECK_PLAIN[m[1]] ? {plain: CHECK_PLAIN[m[1]], code: m[1], raw: m[2]} : {plain: String(p || ''), code: '', raw: ''};
-}
-// One check problem as a list item: its plain words, the raw text folded.
-function checkProblem(p){
-  const c = checkPlain(p), li = el('li', null);
-  li.dataset.check = c.code || 'other';
-  li.append(el('span', null, c.plain));
-  if (c.raw) { const d = el('details', 'act-raw'); const body = el('div', 'dim'); body.append(md(c.raw));
-    d.append(el('summary', null, T('Details')), body); li.append(' ', d); }
-  return li;
-}
-// An activity list item with a mark and text (class 'done' by default).
-function plainItem(text, cls){
-  const li = el('li', 'act ' + (cls || 'done'));
-  const mark = el('span', 'act-mark'); mark.setAttribute('aria-hidden', 'true');
-  if (cls === 'working') mark.append(uiWorkingArcs());
-  li.append(mark, el('span', null, text)); return li;
-}
-// Where the person asked to change the proposed task: the version it replaced stays readable from
-// here (GET /api/ticket?path=... opens it in a reader). Returns the note.
-function changeMarker(s, t){
-  const m = /\(version (\d+)/.exec(t.text), n = m ? +m[1] : 0;
-  const v = (s.ticket_versions || []).find(x => x.version === n) || {};
-  const d = el('div', 'conv-note change-marker'); d.dataset.part = 'change-marker';
-  d.append(el('span', null, T('You asked to change the task. Version {n} is kept.', {n: n || '?'}) + ' '));
-  if (v.path) { const b = el('button', 'link small', T('Read version {n}', {n}));
-    b.onclick = async () => { const tk = await api('/api/ticket?path=' + encodeURIComponent(v.path));
-      openReader(T('Task, version {n}', {n}), taskReader(tk.fields || {}, tk)); };
-    d.append(b); }
-  return d;
-}
-// The collapsed activity's label: what it counts, by name. Each step is one
-// tool call (a refused one included, and said); the task check is named
-// apart, and the closing "Replied" is not counted.
-function activityLabel(steps, checks, passed){
-  const n = steps.length, refused = steps.filter(st => st.denied).length;
-  const calls = n ? plural(n, T('{n} tool call', {n}), T('{n} tool calls', {n})) + (refused ? ' ' + T('({n} refused)', {n: refused}) : '') : '';
-  const k = checks.length;
-  const check = k ? (passed ? plural(k, T('task check asked for {n} revision, then passed', {n: k}), T('task check asked for {n} revisions, then passed', {n: k}))
-      : plural(k, T('task check asked for {n} revision', {n: k}), T('task check asked for {n} revisions', {n: k})))
-    : passed ? T('task check passed') : '';
-  return T('Activity: {summary}', {summary: [calls, check].filter(Boolean).join(' · ') || T('no tool calls')});
-}
-// The problems a validation-feedback turn lists, without its instructions to the agent.
-const feedbackProblems = t => String(t.text).split('\n').filter(l => l.startsWith('- ')).map(l => l.slice(2));
-// Haskap's web searches in a turn, one compact line each (what they found is untrusted;
-// the turn's record has every result), the pages it read, and the repository readers it sent
-// (harness.agents.repository_reader.turn_lines). Returns the box, or null when none.
-function searchedLines(searches, reads, readers){
-  if ((!searches || !searches.length) && !(reads && reads.line) && !(readers && readers.length)) return null;
-  const box = el('div', 'dim'); box.dataset.part = 'turn-searches'; box.style.margin = '2px 0 6px';
-  for (const q of searches || []) {
-    const n = q.results || 0;
-    box.append(el('div', null, q.ok ? plural(n, T('Searched: {query} ({n} result)', {query: q.query, n}), T('Searched: {query} ({n} results)', {query: q.query, n}))
-      : q.reason ? T('Search failed: {query} ({reason})', {query: q.query, reason: q.reason}) : T('Search failed: {query}', {query: q.query})));
-  }
-  // The pages it read (fetch_url), in one line: "Read: <url> (1 page)".
-  if (reads && reads.line) { const r = el('div', null, reads.line); r.dataset.part = 'turn-reads'; box.append(r); }
-  for (const r of readers || []) {
-    const d = el('div', null, T('Haskap asked a repository reader: {question} {line}', {question: r.question, line: r.line})); d.dataset.part = 'turn-reader'; box.append(d);
-  }
-  return box;
-}
-// An agent turn as a message: while working, what it is doing and for how long, its steps and
-// checks in time order and its draft reply; when done, its activity folded above its Markdown reply,
-// its searches and reads, and under it the project conversations it used (context, the reply's
-// context_view; page/projctx.js projCtxUsed). Returns the element.
-function agentTurn(text, {working, steps, checks, started, doing, liveness, passed, searches, reads, readers, context, author}){
-  const m = el('div', 'msg agent' + (working ? ' working-turn' : '')); m.dataset.part = 'message'; m.dataset.who = 'agent'; m.dataset.state = working ? 'working' : 'done';
-  const av = specAvatar();
-  const b = el('div', 'body');
-  const who = el('div', 'who'); who.append(author || 'Haskap'); who.dataset.part = 'author';
-  if (working) { who.append(el('span', 'dot run'), el('span', 'dim', (doing || T('Working')) + ' · '), ticker(started)); b.setAttribute('aria-busy', 'true'); }
-  b.append(who);
-  // Real activity in the order it happened: inspection, the check, its problems, the repairs.
-  const timed = [...(steps || []).map(st => [st.ts || '', stepItem(st, working)]),
-    ...(checks || []).map(c => [c.ts || '', checkItem(c)])];
-  timed.sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
-  const items = timed.map(x => x[1]);
-  // Every finished agent turn settles to a terminal state the person can read, even a plain reply
-  // with no tool calls: "Replied" (after "Task check passed" when a task check ran). This is the
-  // turn's own lifecycle end, not invented work.
-  const done = [];
-  if (!working && passed) done.push(plainItem(T('Task check passed')));
-  if (!working) done.push(plainItem(T('Replied')));
-  if (working) {
-    if (liveness === 'quiet') b.append(el('div', 'warn-note', T('Nothing heard from the agent for a while. It may be waiting on the model provider.')));
-    // A generic "Working" line (its own accent spinner, not the green of the tool-step marks) stands
-    // for the agent working toward its answer whenever no tool step is under way — "Working" rather
-    // than "Replying" because the agent may act again before it answers, and the turn may not end in
-    // a reply. It settles to the terminal line ("Replied") when the turn ends; the reply text streams
-    // in below it (paintDraft) and takes its place.
-    const going = (steps || []).some(st => !st.done && !st.denied);
-    const working_ = !text && !going;
-    // The activity in the order it happened, with "Working" last while the agent is between steps.
-    if (items.length || working_) {
-      const ul = el('ol', 'activity'); ul.setAttribute('aria-label', T('What the agent is doing')); ul.dataset.part = 'turn-steps';
-      for (const i of items) ul.append(i);
-      if (working_) ul.append(plainItem(T('working'), 'working'));
-      b.append(ul);
-    }
-    // The reply's text as the provider streams it (paintDraft); hidden until the first of it lands.
-    const dr = el('div', 'txt draft'); dr.setAttribute('aria-live', 'off'); dr.hidden = !text;
-    if (text) dr.append(md(text));
-    b.append(dr);
-  } else if (items.length) {
-    // A finished reply's real activity above it, collapsed, ending in the terminal state.
-    const d = el('details', 'act-sum'); d.dataset.key = 'act-' + (text || '').length + '-' + items.length; d.dataset.part = 'turn-activity';
-    d.append(el('summary', null, activityLabel(steps || [], checks || [], passed)));
-    const ul = el('ol', 'activity'); ul.dataset.part = 'turn-steps';
-    for (const i of [...items, ...done]) ul.append(i); d.append(ul); b.append(d);
-  } else {
-    // A plain reply (no tool calls): a compact terminal state above the reply, not a fold.
-    const ul = el('ol', 'activity act-done'); ul.dataset.part = 'turn-steps';
-    for (const i of done) ul.append(i); b.append(ul);
-  }
-  const sl = !working && searchedLines(searches, reads, readers); if (sl) b.append(sl);
-  if (text && !working) { const t = md(text); t.classList.add('txt'); b.append(t); }
-  const cu = !working && context && projCtxUsed(context); if (cu) b.append(cu);
-  m.append(av, b); return m;
-}
-// A failed agent turn of a conversation kept to read, where the reply would have been: what
-//   happened, where a connection is fixed, and the details. The earlier planner no longer
-//   answers (M13 S5): nothing is retried here, and a message continues the conversation
-//   with Haskap. The redacted exception and identifiers are behind Error details.
-//   Returns the message element.
-function failedTurn(s){
-  const t = s.turn || {};
-  const m = el('div', 'msg agent turn-failed'); m.id = 'failed-turn'; m.dataset.state = t.failure || t.state || 'failed';
-  const av = specAvatar();
-  const b = el('div', 'body');
-  b.append(el('div', 'who', 'Haskap'));
-  const box = el('div', 'turn-error'); box.setAttribute('role', 'status'); box.dataset.part = 'turn-failure';
-  box.append(el('b', null, t.state === 'interrupted' ? T('The turn was stopped before the agent answered.')
-    : t.error || T('The agent’s turn failed.')));
-  const n = el('div', 'dim', T('The earlier planner no longer answers here. Send a message to continue this conversation with Haskap.'));
-  n.dataset.part = 'earlier-planner-retired'; box.append(n);
-  // A plan's limit: when it resets, in this browser's own time.
-  if (t.failure === 'plan_limit' && t.reset_at) {
-    const when = el('div', 'dim', T('Resets {when}.', {when: whenText(new Date(t.reset_at * 1000).toISOString())})); when.id = 'plan-reset';
-    box.append(when);
-  }
-  const row = el('div', 'row turn-error-actions');
-  const help = t.failure === 'auth' || t.failure === 'plan_auth' ? s.credential_help : null;
-  if (help) {
-    const go = el('button', 'primary', t.failure === 'plan_auth' ? (help.connection ? T('Reconnect {name}', {name: help.connection}) : T('Reconnect the connection')) : T('Manage API key'));
-    go.id = 'manage-key'; go.type = 'button';
-    go.onclick = () => open('settings', 'models', help.provider || ''); row.append(go);
-  }
-  // Haskap's own models are where a backup is added or another chosen.
-  if (['plan_limit', 'planner_unavailable'].includes(t.failure)) {
-    const prof = el('button', 'ghost', T('Change Haskap’s model')); prof.id = 'open-planner-profile'; prof.type = 'button';
-    prof.onclick = () => awOpenAgent('haskap', {model: true}); row.append(prof);
-  }
-  const more = el('button', 'link small', T('Error details')); more.id = 'error-details';
-  more.onclick = () => openDiagnostics(T('Error details'), [[T('What failed'), t.failure || t.state || ''],
-    [T('Provider'), t.provider || T('unknown')], [T('Detail (secrets removed)'), t.detail || t.error || ''],
-    ...(t.entries || []).map(e => [(e.route_name || e.route) + ' · ' + e.model, e.outcome === 'skipped' ? T('not asked: {reason}', {reason: e.reason || ''}) : T('stopped: {reason}', {reason: e.reason || ''})]),
-    [T('Turn'), (t.id || '') + (t.request_id ? ' · ' + T('request {id}', {id: t.request_id}) : '')],
-    [T('Agent run'), (s.run_ids || []).slice(-1)[0] || ''], [T('Started'), t.started || ''], [T('Ended'), t.ended || '']]);
-  row.append(more);
-  box.append(row);
-  b.append(box);
-  m.append(av, b); return m;
-}
-// How many model requests the conversation's Haskap used of its allowance: one quiet line (text).
-function planningLine(pr){
-  return pr.approved_larger ? T('Planning: {used} of {limit} model requests used in this conversation (you approved the larger budget).', {used: pr.used, limit: pr.limit})
-    : T('Planning: {used} of {limit} model requests used in this conversation.', {used: pr.used, limit: pr.limit});
-}
-// What the page is sending or failed to send, drawn under the conversation
-// until the server has it: "sending…", then either the saved message from
-// the server, or "not sent" with the reason and the text still in the box.
-let pendingOut = null;          // {where: 'new' | sid, text, state: 'sending'|'unsent', error, recovery}
+// What the start page is sending or failed to send, drawn under its steps until the server has
+// it: "sending…", then the conversation opens, or "not sent" with the reason and the text still
+// in the box.
+let pendingOut = null;          // {where: 'new', text, state: 'sending'|'unsent', error, recovery}
 // The person's message being sent (or not sent, with why) as a bubble.
 function pendingBubble(){
   const st = el('div', 'state' + (pendingOut.state === 'unsent' ? ' unsent' : ''),
@@ -6299,152 +5930,6 @@ function pendingBubble(){
       + (pendingOut.recovery ? ' ' + pendingOut.recovery : ''));
   st.dataset.part = 'send-state'; st.dataset.state = pendingOut.state;
   return bubble({who: 'human', text: pendingOut.text}, st);
-}
-// Conversation details: its history's configuration and the harness's own records of it, out of the
-// transcript but one click away. Returns the ⋯ menu's items: Project details (first, so it has the
-// focus when the menu opens), Troubleshooting, then Rename and its project's items (page/projects.js
-// projMenuItems), the "Use project context" switch (page/projctx.js projCtxMenuItem), Pin
-// (page/trash.js) and Delete conversation last.
-function conversationMenu(s){
-  const ctx = projCtxMenuItem(s.session_id);
-  return [{id: 'menu-project', label: T('Project details'), run: () => projectDetails({repo: (s.repo || {}).name,
-            branch: (s.repo || {}).branch, folder: s.repo_path})},
-          {id: 'menu-troubleshooting', label: T('Troubleshooting'), run: () => conversationTroubleshooting(s)},
-          ...projMenuItems(s.session_id), ...(ctx ? [ctx] : []), ...convMenuExtra(s.session_id)];
-}
-// The conversation's Troubleshooting is read from its own stored record (Haskap it opened
-// with, its turns, spending and pictures), not from the page's copy of it: what was recorded is
-// what is shown. Opens it (troubleshooting()).
-function conversationTroubleshooting(s){
-  troubleshooting('session', s.session_id, {notes: s.in_flight ? [T('A turn is running now; its cost is not counted yet.')] : []});
-}
-let sessionKey = '';
-const sessionData = new Map();
-// Reads GET /api/session/<id> and draws it while it is still the view open.
-async function renderSession(id){
-  const s = await api('/api/session/' + id);
-  if (view.kind !== 'session' || view.id !== id) return;
-  drawSession(s, true);
-}
-// Draws conversation s (only when it is the one open, else it is just cached): the header, notices,
-// its messages with each reply's activity, a refused task check, the agent's turn (working, failed
-// or not yet answered), the pending message, a refusal, and the composer. fresh marks a newly read
-// answer (scrolled to the end); a new reply is announced.
-function drawSession(s, fresh){
-  if (view.kind !== 'session' || view.id !== s.session_id) {
-    if (s.session_id) sessionData.set(s.session_id, s);
-    return;
-  }
-  const th = $('#thread'), chat = $('#chat');
-  // The sidebar row reads this view when it is newer (sessionItem): redrawn now when its state changed.
-  const rowOf = x => JSON.stringify(x ? [x.in_flight, x.status, x.turn, x.needs_agent, x.updated] : null);
-  const rowStale = rowOf(sessionData.get(s.session_id)) !== rowOf(s);
-  sessionData.set(s.session_id, s);
-  // A turn running here: its streamed reply is read every 300 ms from now (kickStream).
-  if (s.in_flight && typeof kickStream === 'function') kickStream();
-  // An answer drawn here has been seen: no card says it later (page/notifications.js notifSeen).
-  if (!s.in_flight) finishSeen('session', s.session_id);
-  if (rowStale) paintSidebar(false);
-  const atEnd = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80;
-  // The Proposed plan card is the same node across redraws (page/plan.js): a control in it keeps focus.
-  const ae = document.activeElement, cardFocus = ae && ae.closest && ae.closest('#plan-card') ? ae : null;
-  th.textContent = ''; $('#hdrright').textContent = ''; sessionDrawn = '';
-  // Deleted permanently, or not there: said, with the runs it kept, and no composer (page/trash.js).
-  if (s.error) { goneConversation(th, s); updateComposer(); sessionDrawn = s.session_id; return; }
-  // Its title (page/projects.js): a person's own, else one made from the task; never an id.
-  $('#title').textContent = projTitle(s.session_id) || s.title || s.objective || T('Conversation');
-  // The repository chip names where a task's runs work.
-  const full = (s.repo && s.repo.name) || (s.repo_path || '').split('/').filter(Boolean).slice(-2).join('/') || meta.repo_github || '';
-  if (full) { const c = el('span', 'chip hdr-repo', full.split('/').pop()); c.title = full
-      + (s.repo && s.repo.branch ? ' · ' + s.repo.branch : ''); $('#hdrright').append(c); }
-  // The header names the conversation and its repository; the state is in
-  // the conversation itself; the ⋯ menu has where it works and its record.
-  $('#hdrright').append(moreButton('conv-details', T('More'), () => conversationMenu(s)));
-  // Related to the work it came from, and links to the conversations that came from it.
-  const related = projRelatedNote(s.session_id); if (related) th.append(related);
-  // In Trash: said, with Restore (page/trash.js).
-  const trashed = trashNote(s.session_id); if (trashed) th.append(trashed);
-  // Close to the allowance: said where the next message would be written. What is held for
-  // requests whose usage was not reported counts against the limit, and is said apart.
-  if (s.allowance_usd && s.spend_usd >= 0.8 * s.allowance_usd) {
-    const held = Math.min(Math.max(s.spend_unreported_usd || 0, 0), s.spend_usd);
-    const n = el('div', 'conv-note warn'); n.dataset.part = 'conversation-limit';
-    n.append(el('span', null, held >= 0.005
-      ? T('This conversation has used {used} of its {limit} API spending limit: {confirmed} confirmed, and up to {held} held for requests whose usage was not reported (not confirmed spending).',
-        {used: money(s.spend_usd), limit: money(s.allowance_usd), confirmed: money(s.spend_usd - held), held: money(held)})
-      : T('This conversation has used {used} of its {limit} API spending limit.', {used: money(s.spend_usd), limit: money(s.allowance_usd)}))); th.append(n); }
-  // The transcript: your messages and the agent's replies. The harness's
-  // feedback on a draft task is part of the reply that followed it.
-  const acts = s.activity || [];
-  let run = -1, pendingChecks = [], shown = new Set();
-  const turns = s.turns || [];
-  const live = s.in_flight ? turns.filter(t => t.who === 'human').length - 1 : -2;
-  for (const t of turns) {
-    if (t.who === 'human') { run++; th.append(personMessage(s, t)); continue; }
-    // (A harness turn's kind is a code the server gives: spec_session.turn_kind.)
-    if (t.who === 'system') { if (t.kind === 'validation') pendingChecks.push({ts: t.ts, problems: feedbackProblems(t)});
-      else if (t.kind === 'change') th.append(changeMarker(s, t)); continue; }
-    const a2 = !shown.has(run) && run !== live ? (acts[run] || {}) : {};
-    shown.add(run);
-    const lastSpec = t === [...turns].reverse().find(x => x.who === 'spec');
-    th.append(agentTurn(t.text, {steps: a2.steps, checks: pendingChecks, searches: a2.searches, reads: a2.reads, readers: a2.readers,
-      passed: lastSpec && s.status === 'ready', context: t.context_view, author: ''}));
-    pendingChecks = [];
-  }
-  const turn = s.turn || {};
-  if (!s.in_flight && pendingChecks.length && s.status === 'awaiting_human') {
-    // Every attempt in the turn was refused by the task check: an error to
-    // act on, not a message from anyone.
-    const c = el('div', 'card err'), tries = pendingChecks.length; c.append(el('h3', null, T('The task did not pass the task check')),
-      el('div', 'dim', plural(tries, T('Haskap tried {n} time. Last problems:', {n: tries}), T('Haskap tried {n} times. Last problems:', {n: tries}))));
-    const ul = el('ul'); for (const p2 of pendingChecks[pendingChecks.length - 1].problems) {
-      // A page you referred to that the task dropped: yours to keep or drop.
-      const m = /the person referred to (.+?) p\. (\d+);/.exec(p2);
-      const li = m ? el('li', null, T('You referred to {file} p. {page}; the task does not cite it.', {file: m[1], page: m[2]})) : checkProblem(p2);
-      if (m) { const b = el('button', 'small', T('Leave {file} p. {page} out', {file: m[1], page: m[2]}));
-        b.onclick = async () => { b.disabled = true;
-          const r = await post('/api/session/' + s.session_id + '/exclude-reference', {file: m[1], page: +m[2]})
-            .catch(() => ({error: T('Could not reach Haskap.')}));
-          if (r.error) { b.disabled = false; li.append(errorBox(r)); return; }
-          drawSession(r, false); };
-        li.append(' ', b); }
-      ul.append(li); }
-    c.append(ul);
-    c.append(el('div', 'dim', T('A message below continues this conversation with Haskap.')));
-    th.append(c);
-  }
-  if (s.in_flight) { const pr = s.progress || {};
-    const dft = turnDrafts.get(s.session_id), onTurn = dft && dft.turn === turn.id;
-    const draft = onTurn ? dft.text : '';
-    th.append(agentTurn(draft, {working: true, steps: pr.steps, checks: pendingChecks, started: turn.started,
-      doing: TURN_DOING[turn.kind], liveness: turn.liveness, author: ''})); }
-  else if (s.needs_agent && s.status === 'awaiting_human' && !pendingChecks.length)
-    th.append(turn.state === 'failed' || turn.state === 'interrupted' ? failedTurn(s)
-      : (() => { const c = el('div', 'card warn'); c.append(el('h3', null, T('The agent has not answered yet')),
-          el('div', 'dim', T('Its last turn ended before it replied. A message below continues this conversation with Haskap.')));
-        return c; })());
-  if (pendingOut && pendingOut.where === s.session_id) { th.append(pendingBubble());
-    if (pendingOut.state === 'sending') th.append(agentTurn('', {working: true, doing: T('Starting'), started: new Date().toISOString()})); }
-  if (s.status === 'refused') {
-    const c = el('div', 'card err'); c.append(el('h3', null, T('Haskap will not write this task')));
-    for (const r of s.refusals || []) if (r.reason !== 'agent_refused') c.append(el('div', null, r.detail));
-    c.append(el('div', 'dim', T('No task was written. Start a new conversation with a different request.')));
-    const b = el('button', null, T('New conversation')); b.onclick = () => { npClearIntent(); open('none'); };
-    const row = el('div', 'row'); row.style.marginTop = '10px'; row.append(b); c.append(row);
-    th.append(c);
-  }
-  sessionDrawn = s.session_id;
-  if (cardFocus && cardFocus.isConnected && document.activeElement !== cardFocus) cardFocus.focus({preventScroll: true});
-  const key = JSON.stringify([(s.turns || []).length, s.status, turn.state, turn.liveness,
-    (s.progress || {}).step_count, (s.progress || {}).model_calls, s.spend_usd, pendingOut]);
-  const changed = key !== sessionKey; sessionKey = key;
-  if (fresh || (atEnd && changed)) scrollEnd();
-  if (changed && !fresh && !s.in_flight && (s.turns || []).slice(-1)[0]?.who === 'spec') {
-    announce(T('Haskap answered.'));
-    // Back to the box, unless you were using something else.
-    if (!document.activeElement || document.activeElement === document.body) $('#input').focus({preventScroll: true});
-  }
-  updateComposer();
 }
 
 // ------------------------------------------------------------------ set up
@@ -6476,16 +5961,6 @@ function field(id, label, input){
 }
 // Appends a dt/dd pair to dl (v may be text or a node). Returns the dd.
 function fact(dl, k, v){ const d = el('dd'); if (v != null) d.append(v); dl.append(el('dt', null, k), d); return d; }
-// A definition of done as a numbered list: split into items when it reads as numbered or bulleted
-// items (one item otherwise). Returns the <ol>.
-function criteria(text){
-  // "1. a 2. b" or one item per line; kept as written when it is neither.
-  // A number starts an item only after a full stop, so "== 2. 2. The" splits
-  // between the two, not inside the first.
-  const items = String(text).split(/\n+|(?<=\.)\s+(?=\d+\.\s)/).map(x => x.replace(/^\s*(\d+\.|[-*])\s*/, '').trim())
-    .filter(Boolean);
-  const ol = el('ol', 'crit'); for (const x of items) { const li = el('li'); mdInline(li, x); ol.append(li); } return ol;
-}
 // A long text in a dialog of its own, rendered, in one scroll: the full task, a reviewer's whole
 // reasoning, an agent's answer. build(body, close) fills it; a Close button is added.
 function openReader(title, build){
@@ -6493,205 +5968,8 @@ function openReader(title, build){
   build(body, close);
   const ok = el('button', 'primary', T('Close')); ok.onclick = close; foot.append(ok);
 }
-// The task's acceptance criteria, each with the id tests and reviews name (AC1, AC2, ...): as
-// recorded with the task, or, for a task that lists none, split from its definition of
-// done (said so). Returns the element, or null when the task lists none.
-function criteriaList(f){
-  // A run's recorded ticket lists them as plain text, numbered in order.
-  // The id is the position; a label a planner wrote into the text ("AC2: ...") is not repeated.
-  const list = (f.acceptance_criteria || []).map((c, i) => typeof c === 'string' ? {id: 'AC' + (i + 1), text: c.replace(/^(?:\s*AC\s*\d+\s*[:.)-]\s*)+/i, '')} : c)
-    .filter(c => c && String(c.text || '').trim());
-  if (!list.length) return null;
-  const w = el('div', 'task-criteria'); w.dataset.part = 'task-criteria';
-  w.dataset.source = f.criteria_source || 'listed';
-  const ol = el('ol', 'crit ac-list');
-  for (const c of list) { const li = el('li'); li.dataset.ac = c.id;
-    li.append(el('b', 'ac-id', c.id + ' '), el('span')); mdInline(li.lastChild, c.text); ol.append(li); }
-  w.append(ol);
-  if (f.criteria_source === 'definition_of_done')
-    w.append(el('div', 'dim', T('Taken from the definition of done: this task lists no separate criteria.')));
-  return w;
-}
-// What a loop holds fixed for the whole run, as the task records it: the person's constraints, the
-// evaluator that scores each candidate and the rubric the work is judged against. Read only here;
-// corrected with Change task, through Haskap. Returns the element, or null when none.
-function loopInputs(f){
-  const cons = (f.constraints || []).filter(c => String(c || '').trim()), ev = f.evaluator, rub = f.rubric;
-  if (!cons.length && !ev && !rub) return null;
-  const w = el('div', 'loop-inputs'); w.dataset.part = 'task-loop-inputs';
-  const dl = el('dl', 'review-facts');
-  if (cons.length) { const ol = el('ol', 'crit ac-list');
-    cons.forEach((c, i) => { const li = el('li'); li.dataset.c = 'C' + (i + 1); li.append(el('b', 'ac-id', 'C' + (i + 1) + ' '), el('span', null, c)); ol.append(li); });
-    fact(dl, T('Constraints'), ol).dataset.part = 'task-constraints'; }
-  if (ev) {
-    const d = el('div');
-    const line = el('div'), [sb, sa] = T('Each candidate is scored by {command}.').split('{command}');
-    line.append(sb, el('code', null, ev.command || ''), sa || '');
-    const better = ev.direction === 'max' ? T('higher is better') : T('lower is better');
-    const how = [(ev.metric || T('its metric')) + ', ' + better];
-    if (ev.target != null) how.push(T('target {n}', {n: ev.target}));
-    if (ev.min_delta) how.push(T('a change smaller than {n} does not count', {n: ev.min_delta}));
-    how.push(plural(ev.repeats, T('measured {n} time', {n: ev.repeats || 1}), T('measured {n} times', {n: ev.repeats || 1})));
-    d.append(line, el('div', null, T('Measures {what}.', {what: how.join('; ')})));
-    if ((ev.files || []).length) d.append(el('div', null, T('Reads {files}.', {files: ev.files.join(', ')})));
-    if ((ev.tests || []).length) d.append(el('div', null, T('A candidate must first pass {tests}.', {tests: ev.tests.join(', ')})));
-    fact(dl, T('Evaluator'), d).dataset.part = 'task-evaluator'; }
-  if (rub) { const d = el('div'), [jb, ja] = T('Judged against {rubric}.').split('{rubric}'); d.append(jb, el('code', null, rub), ja || '');
-    fact(dl, T('Rubric'), d).dataset.part = 'task-rubric'; }
-  w.append(dl, el('div', 'dim', T('Held fixed for the whole run: no agent may change these, and a candidate that changes the evaluator’s or rubric’s files is refused. To correct them, use Change task.')));
-  return w;
-}
-// The reader's body for task `f`: problem, done when, acceptance criteria
-// and the rest of its fields. Returns a function that fills a body.
-function taskReader(f, t){
-  return body => {
-    if (f.problem) body.append(md(f.problem));
-    if (f.definition_of_done) body.append(el('h4', null, T('Done when')), criteria(f.definition_of_done));
-    const ac = criteriaList(f);
-    if (ac) body.append(el('h4', null, T('Acceptance criteria')), ac);
-    if ((f.expected_files || []).length) { body.append(el('h4', null, T('Files expected to change')));
-      const ul = el('ul', 'filelist'); for (const x of f.expected_files) ul.append(el('li', null, x)); body.append(ul); }
-    if ((f.protected_files || []).length) { body.append(el('h4', null, T('Protected inputs (never changed)')));
-      const ul = el('ul', 'filelist'); for (const x of f.protected_files) ul.append(el('li', null, x)); body.append(ul); }
-    const held = loopInputs(f);
-    if (held) body.append(el('h4', null, T('Held fixed (read only)')), held);
-    if ((f.limitations || []).length) { body.append(el('h4', null, T('Limitations')));
-      const ul = el('ul'); for (const x of f.limitations) ul.append(el('li', null, x)); body.append(ul); }
-    const notes = f.attachments ? f.notes_text : f.notes;
-    if (notes) { body.append(el('h4', null, T('Notes'))); body.append(md(notes)); }
-    if ((f.attachments || []).length) body.append(el('h4', null, T('Attachments')), attachmentsView(f.attachments));
-    if (f.id) body.append(el('div', 'dim', T('Task id {id}', {id: f.id})));
-  };
-}
 
-// The files the task was written from: which pages it relies on, their text as builders and
-// reviewers get it, and where no text was extracted (pictures through pictureView). Digests and
-// storage are in the task's records on disk. Returns the element.
-function attachmentsView(files){
-  const w = el('div', 'task-files');
-  for (const a of files) {
-    if (a.kind === 'image') { w.append(pictureView(a)); continue; }
-    const box = el('section', 'task-file'); box.append(el('b', null, a.name));
-    if (!['pdf', 'text'].includes(a.kind)) { box.append(el('span', 'dim', ' · ' + fileKind(a)),
-      el('div', 'dim', T('Read by Haskap with its read-only tools. What the task relies on is written in the task.')));
-      w.append(box); continue; }
-    box.append(el('span', 'dim', ' · ' + (a.kind === 'pdf' ? plural(a.page_count, T('{n} page', {n: a.page_count}), T('{n} pages', {n: a.page_count})) : T('text'))
-      + (a.no_text.length ? ' · ' + T('no text extracted from p. {pages}', {pages: a.no_text.join(', ')}) : '')));
-    if ((a.left_out || []).length) box.append(el('div', null, T('You left out p. {pages}.', {pages: a.left_out.join(', ')})));
-    if (!a.references.length) box.append(el('div', 'dim', T('Recorded. No page is cited, so no page text is supplied to builders and reviewers.')));
-    for (const r of a.references) {
-      const d = el('div', 'task-ref');
-      d.append(el('div', 'dim', T('Page {page} · cited by {by}', {page: r.page, by: r.by})));
-      if (r.text) d.append(el('div', 'pre', r.text));
-      else d.append(el('div', 'warn-note', r.state === 'missing' ? T('This file has no page {page}.', {page: r.page}) : sentence(r.note || T('No text extracted.'))));
-      box.append(d);
-    }
-    w.append(box);
-  }
-  return w;
-}
-
-// A picture the task was written from: Haskap saw it itself and wrote what the task
-// needs of it; builders and reviewers are given that text, not the picture. Returns the section.
-function pictureView(a){
-  const box = el('section', 'task-file task-picture'); box.append(el('b', null, a.name));
-  box.dataset.part = 'task-picture'; box.dataset.state = 'seen';
-  box.append(el('span', 'dim', ' · ' + T('picture') + ((a.image || {}).width ? ', ' + a.image.width + '×' + a.image.height : '')));
-  box.append(el('div', 'dim', T('Seen by Haskap, which wrote what the task needs of it. Builders and reviewers are given that text, not the picture.')));
-  return box;
-}
-
-// ------------------------------------------------------------ details
-// Read-only facts and records for people: wrapped, selectable text with a
-// copy button where a value is worth copying, and records as plain blocks in
-// the dialog's one scroll, capped, with the whole redacted report as a file.
-// Never inputs, and never a small box that scrolls on its own.
-const RECORD_CAP = 60000;
-// A read-only fact list from [label, value, opts] rows (empty values left out; opts.mono, opts.copy
-// adds a Copy button). Returns the <dl>.
-function factRows(rows){
-  const dl = el('dl', 'facts-ro');
-  for (const [k, v, opts] of rows) {
-    if (v == null || v === '') continue;
-    const o = opts || {};
-    dl.append(el('dt', null, k));
-    const dd = el('dd');
-    dd.append(el('span', 'val' + (o.mono ? ' mono' : ''), String(v))); dd.lastChild.dataset.part = 'fact-value';
-    if (o.copy) { const c = copyBtn(String(v), T('Copy')); c.setAttribute('aria-label', T('Copy {what}', {what: k.toLowerCase()})); dd.append(c); }
-    dl.append(dd);
-  }
-  return dl;
-}
-// A recorded value (text, or JSON pretty-printed) as selectable text, capped at RECORD_CAP
-// characters with a note saying so. Returns the element.
-function recordBlock(v){
-  let text = typeof v === 'string' ? v : JSON.stringify(v, null, 2);
-  const box = el('div', 'record-block');
-  if (text.length > RECORD_CAP) {
-    box.append(el('p', 'dim', T('The first {n} of {total} characters. The troubleshooting report has all of it.', {n: RECORD_CAP.toLocaleString(viewerLocale()), total: text.length.toLocaleString(viewerLocale())})));
-    text = text.slice(0, RECORD_CAP);
-  }
-  box.append(el('pre', 'record', text));
-  return box;
-}
-// Opens a reader with [label, value] rows: short one-line values first as copyable facts, then the
-// rest as record blocks, each once, then extra.
-function openDiagnostics(title, rows, extra){
-  openReader(title, body => {
-    const facts = rows.filter(([, v]) => typeof v === 'string' && v.length < 400 && !v.includes('\n'));
-    const blocks = rows.filter(r => !facts.includes(r));
-    if (facts.length) body.append(factRows(facts.map(([k, v]) => [k, v, {mono: /^[\w./:@-]+$/.test(v), copy: v.length > 12}])));
-    for (const [k, v] of blocks) body.append(el('h4', null, k), recordBlock(v));
-    if (extra) body.append(extra);
-  });
-}
-// The redacted troubleshooting report of a run or a conversation, saved as a file (GET
-//   /api/<kind>/<id>/report with this browser's session). What comes back is checked before it is
-//   handed over: it must be the report of the id asked for, and it says how many secrets it
-//   removed. The page cannot see whether the browser then wrote the file, so it says what it
-//   fetched.
-// Returns: {name, bytes, removed?, records?}.
-// Errors: Error('locked') on a 401 (the sign-in screen is drawn); Error(the server's reason) when the
-//   report could not be made; Error when it is another run's or conversation's report.
-async function downloadReport(kind, id){
-  const r = await apiRaw('/api/' + kind + '/' + encodeURIComponent(id) + '/report');
-  const blob = await r.blob();
-  if (!r.ok) {
-    let why = T('the report could not be made');
-    try { const j = JSON.parse(await blob.text()); if (j.error) why = j.error; } catch (e) { /* not JSON */ }
-    throw new Error(why);
-  }
-  let info = {};
-  if (blob.size < 25 * 1024 * 1024) {
-    try {
-      const rep = JSON.parse(await blob.text());
-      const bound = rep.conversation_id;
-      if (bound !== id) throw Object.assign(new Error(T('the server sent the report of another conversation ({id})', {id: bound})), {other: true});
-      info = {removed: (rep.redaction || {}).values_removed, records: ((rep.records || {}).audit || {}).count};
-    } catch (e) { if (e.other) throw e; /* not parseable here: still the file as sent */ }
-  }
-  const name = 'haskap-' + kind + '-' + id + '-report.json';
-  const url = URL.createObjectURL(blob); const a = document.createElement('a');
-  a.href = url; a.download = name; document.body.append(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-  return {name, bytes: blob.size, ...info};
-}
-// "Download troubleshooting report" for a run or conversation, with what was
-// downloaded said beside it. Returns the wrapping element.
-function reportButton(kind, id){
-  const b = el('button', null, T('Download troubleshooting report')); b.type = 'button'; b.id = 'download-report';
-  const msg = el('span', 'pmsg'); msg.setAttribute('role', 'status');
-  b.onclick = async () => { b.disabled = true; msg.textContent = T('Preparing the report…');
-    try {
-      const got = await downloadReport(kind, id);
-      msg.textContent = T('Sent to your browser as {name} ({size} KB). Check your browser’s downloads if you do not see it.',
-        {name: got.name, size: Math.max(1, Math.round(got.bytes / 1024)).toLocaleString(viewerLocale())})
-        + (got.removed != null ? ' ' + plural(got.removed, T('{n} secret-shaped value removed.', {n: got.removed}), T('{n} secret-shaped values removed.', {n: got.removed})) : '');
-    }
-    catch (e) { msg.textContent = T('Nothing was saved: {error}.', {error: e.message}); }
-    b.disabled = false; };
-  const w = el('div', 'row'); w.append(b, msg); return w;
-}
+// ------------------------------------------------------------ menus
 // The ⋯ menu: a short list ({id, label, run, title, aria}) of what can be done from here, in a popover under
 // anchor titled title ("More" unless a more specific one is given), with arrow-key movement;
 // choosing one closes it and runs it.
@@ -6724,151 +6002,6 @@ function actionMenu(anchor, items, title = T('More')){
   body.append(ul);
   setTimeout(() => { const f = ul.querySelector('button'); if (f) f.focus(); }, 0);
 }
-// The "⋯" button that opens the action menu `items()`.
-function moreButton(id, label, items){
-  const b = el('button', 'icon', '⋯'); b.id = id; b.type = 'button'; b.title = label;
-  b.setAttribute('aria-label', label); b.setAttribute('aria-haspopup', 'menu'); b.setAttribute('aria-expanded', 'false');
-  // The second click of a double-click keeps the menu the first opened.
-  b.onclick = e => { if (!uiMenuRepeat(e)) actionMenu(b, items()); };
-  return b;
-}
-// Where the work is: the project checkout on the execution computer, and a run's own working copy
-// made from it. Opening Haskap through a tunnel or another device changes neither. Opens a reader.
-function projectDetails(info){
-  openReader(T('Project details'), body => {
-    body.append(factRows([
-      [T('Repository'), info.repo || (info.remote === false ? T('No GitHub repository: a local repository with no remote') : T('No GitHub repository'))],
-      [T('Branch'), info.branch || ''],
-      [T('Execution computer'), hostName()],
-      [T('Project folder on {host}', {host: hostName()}), info.folder || '', {mono: true, copy: true}],
-      [T('This run’s working copy on {host}', {host: hostName()}), info.working_copy || '', {mono: true, copy: true}]]));
-    body.append(el('p', 'dim', T('Conversations and runs execute on {host}, whichever device opened Haskap.', {host: hostName()})
-      + (info.working_copy ? ' ' + T('A run works in its own copy, made from the project folder.') : '')));
-  });
-}
-// ------------------------------------------------------------ Troubleshooting
-// One entry for a run or a conversation: what its own records say happened,
-// readable (what failed and on which agent, model and connection, the
-// fallbacks and limits, spending, how pictures were read, the helpers, what
-// was saved and what can be done, whether the record is whole) and one file
-// with everything. The events behind it are opened on request, collapsed.
-// All of it is built by the server from the recorded files (harness.ui.
-// troubleshooting); nothing here looks at today's settings.
-const DX_BILL = {subscription: T('plan usage'), api: T('API keys')};
-// Small helpers: dxJoin joins the non-empty parts with " · "; dxOn says "model on connection";
-// dxTime reads a Unix time (or text) as local time; dxCap capitalises the first letter.
-const dxJoin = (...p) => p.filter(x => x != null && x !== '' && x !== false).join(' · ');
-const dxOn = (model, conn) => model && conn ? T('{model} on {connection}', {model, connection: conn}) : (model || '') + (conn || '');
-// One list item: a bold head and each non-empty line under it. Returns the <li>.
-function dxItem(head, ...lines){
-  const li = el('li');
-  if (head) li.append(el('b', null, head));
-  for (const l of lines) if (l) li.append(el('div', 'dx-sub', l));
-  return li;
-}
-// A <ul> of the given items.
-function dxList(items){ const ul = el('ul', 'dx-list'); for (const i of items) ul.append(i); return ul; }
-// Appends a titled section to body (a string node becomes a dim paragraph; empty ones are skipped). Returns it.
-function dxSec(body, title, ...nodes){
-  const s = el('section', 'dx-sec'); s.append(el('h4', null, title));
-  for (const n of nodes) if (n) s.append(typeof n === 'string' ? el('p', 'dim', n) : n);
-  body.append(s); return s;
-}
-// The task's pictures (each shown to Haskap), and which models requests carried
-// picture bytes to.
-function dxPictures(sum){
-  const v = sum.vision || {};
-  const p = (v.pictures || []).map(x => dxItem(x.file || x.attachment, x.state === 'shown to Haskap' ? T('Shown to Haskap') : (x.state || T('no record'))));
-  const out = [p.length ? dxList(p) : el('p', 'dim', T('No picture is recorded.'))];
-  if (v.warning) out.push(el('p', 'warn-note', v.warning_plain || v.warning));
-  return out;
-}
-// The helper tree as a nested list: who asked, level, model and billing.
-function dxTree(nodes){
-  const ul = el('ul', 'dx-list');
-  for (const n of nodes) {
-    const li = dxItem(n.name, dxJoin(n.asked_by_name ? T('asked by {name}', {name: n.asked_by_name}) : '', n.depth ? T('level {n}', {n: n.depth}) : ''),
-      n.model ? dxJoin(dxOn(n.model_name, n.connection), DX_BILL[n.billing] || n.billing, n.family_name ? T('{family} models', {family: n.family_name}) : '') : '',
-      (n.ran_on || []).length > 1 ? T('Moved along its chain: {chain}', {chain: n.ran_on.map(e => dxOn(e.model_name, e.connection) + (e.reason_plain ? ' (' + e.reason_plain + ')' : '')).join(' → ')}) : '',
-      dxJoin(n.status_plain || n.status, n.integrated ? T('its work was taken in') : '', n.error_plain || n.error), n.reason_plain || n.reason);
-    if ((n.children || []).length) li.append(dxTree(n.children));
-    ul.append(li);
-  }
-  return ul;
-}
-// Fills the report dialog of a conversation: the headline, then the Task
-// Planner, the last turn, spending, pictures, the runs it led to and what the
-// report cannot show.
-function dxSession(body, data){
-  const sum = data.summary || {}, tp = sum.task_planner || {}, f = sum.last_turn_failure, sp = sum.spending || {};
-  body.append(el('p', 'dx-head ' + (f ? 'err' : sum.running ? 'run' : ''), sum.headline || '')); body.lastChild.dataset.part = 'report-headline';
-  dxSec(body, 'Haskap', factRows([[T('Model'), tp.model ? (tp.name || modelName(tp.model)) : ''], [T('Connection'), tp.connection || tp.route_name || ''],
-    [T('Billing'), {api: T('API keys'), subscription: T('Subscription')}[tp.route_kind] || tp.route_kind || ''], [T('API spending limit when it opened'), tp.allowance_usd != null ? money(tp.allowance_usd) : ''],
-    [T('Authorised'), tp.authorized_at ? whenText(tp.authorized_at) : '']]));
-  if (f) dxSec(body, T('The last turn'), factRows([[T('What failed'), f.failure_plain || f.failure || f.state], [T('Provider'), f.provider_name || f.provider || ''],
-    [T('Detail (secrets removed)'), f.detail || f.message || ''], [T('What to do'), f.recovery || '']]));
-  dxSec(body, T('Spending'), factRows([[T('Calculated spend'), sp.spent_usd != null ? spentWords(sp.spent_usd, sp.unreported_usd) : ''],
-    [T('API spending limit'), sp.allowance_usd != null ? money(sp.allowance_usd) + ' (' + (sp.allowance_source || '') + ')' : T('not recorded with this conversation')]]),
-    el('p', 'dim', T('Spending is calculated from token counts at pinned prices, not a provider invoice.')));
-  dxSec(body, T('Pictures'), ...dxPictures(sum));
-  const runs = (sum.runs || []).map(r => dxItem(r.run_id, dxJoin(r.ending || r.state, r.resumed_from ? T('resumes {id}', {id: r.resumed_from}) : ''),
-    r.record_note || '',
-    (r.ran_on || []).length ? T('Ran on {list}', {list: r.ran_on.map(x => dxOn(x.model_name || modelName(x.model), x.connection)).join('; ')}) : '',
-    (r.what_failed || []).map(p => dxJoin(p.agent_name, p.title || p.label, dxOn(p.model_name, p.connection), p.plain)).join(' / '),
-    (r.fallbacks || []).map(x => T('Fallback {what}', {what: dxJoin(x.agent_name, (x.from_plain ? x.from_plain + ' → ' : '') + (x.to_plain || ''), x.cause_plain)})).join(' / '),
-    (r.chain_exhausted_names || []).length ? T('Every connection in the chain was used up: {names}', {names: r.chain_exhausted_names.join(', ')}) : ''));
-  dxSec(body, T('Runs it led to'), runs.length ? dxList(runs) : T('No run was started from it.'));
-  const gaps = sum.gaps || [];
-  if (gaps.length) dxSec(body, T('What this report cannot show'), dxList(gaps.map(g => dxItem('', g))));
-}
-// Events and notes on request, collapsed: the page does not start with a wall of records.
-function dxOpenable(body, id, label, load){
-  const d = el('details', 'dx-more'); d.id = id; d.append(el('summary', null, label));
-  let done = false;
-  d.addEventListener('toggle', async () => {
-    if (!d.open || done) return; done = true;
-    const slot = el('div'); d.append(slot); slot.append(uiWorkingLine('p', T('Loading…')));
-    try { const r = await load(); slot.textContent = ''; slot.append(r instanceof Node ? r : recordBlock(r)); }
-    catch (e) { slot.textContent = ''; slot.append(el('p', 'warn-note', T('Could not be shown: {error}', {error: e.message}))); done = false; }
-  });
-  body.append(d);
-}
-// Opens Troubleshooting for a conversation: copy the id, read what happened (GET
-//   /api/session/<id>/troubleshooting, drawn by dxSession), the task check notes on request, and
-//   the report download.
-// Inputs: opts is {notes (lines shown first), more ({label, load()}: one more openable record)}.
-function troubleshooting(kind, id, opts){
-  const o = opts || {};
-  openReader(T('Troubleshooting'), body => {
-    body.append(factRows([[T('Conversation ID'), id, {mono: true, copy: true}]]));
-    for (const n of o.notes || []) body.append(el('p', 'dim', n));
-    const slot = el('div', 'dx-body'); slot.setAttribute('aria-live', 'polite'); body.append(slot);
-    slot.append(el('p', 'dim', T('Reading what was recorded…')));
-    const tail = el('div', 'dx-tail'); body.append(tail);
-    (async () => {
-      let data = null;
-      try { data = await api('/api/' + kind + '/' + encodeURIComponent(id) + '/troubleshooting'); }
-      catch (e) { slot.textContent = ''; slot.append(el('p', 'warn-note', T('The summary could not be loaded: {error}. The report download may still work.', {error: e.message}))); }
-      if (data) {
-        slot.textContent = '';
-        if (!data.summary) slot.append(el('p', 'warn-note', data.error || T('Nothing was returned for this.')));
-        else {
-          try { dxSession(slot, data); }
-          catch (e) { slot.append(el('p', 'warn-note', T('The summary could not be shown ({error}). The report download has everything.', {error: e.message}))); }
-          if (kind === 'session' && (data.task_check_notes || []).length)
-            dxOpenable(tail, 'dx-notes', T('The task check notes ({n})', {n: data.task_check_notes.length}),
-              async () => recordBlock(data.task_check_notes.map(x => String(x).split('\nYour reply, not shown')[0]).join('\n\n')));
-        }
-      }
-      if (o.more) dxOpenable(tail, 'dx-more-extra', o.more.label, async () => recordBlock(await o.more.load()));
-      tail.append(reportButton(kind, id));
-      tail.append(el('p', 'dim', (data && (data.redaction || {}).claim) || T('The report removes keys, tokens, links, codes and session ids.')));
-    })();
-  });
-}
-
-
-
 // --------------------------------------------------------------- composer
 // What you type is yours until the server has it. Each conversation (and the new-conversation box)
 // keeps its own draft in this browser, with the request id it was last sent under: sending the same
@@ -6881,7 +6014,7 @@ const drafts = {
   clear(where){ try { localStorage.removeItem(this.key(where)); } catch (e) { /* private window */ } },
 };
 // The draft key of the composer now: the open conversation, else 'new'.
-const whereNow = () => view.kind === 'session' || plannerHere() ? view.id : 'new';
+const whereNow = () => plannerHere() ? view.id : 'new';
 // Whether a conversation with Haskap (#planner/planner-...) is open: the composer is its chat box
 // (page/new_planner.js draws the conversation; agentViews holds what it last read).
 const plannerHere = () => view.kind === 'planner' && /^planner-[0-9a-f]{16}$/.test(view.id || '');
@@ -6891,10 +6024,8 @@ const agentStopping = new Set();
 // The control had the focus when a first message was sent: it gets it back once the Task
 // Planner's conversation is open.
 let refocusSend = false;
-// Turns being stopped here, by conversation: the turn asked to stop, so a
-// second press (or a redraw) sends nothing more until the turn has ended;
-// stopErrors: why a stop was refused, by conversation, shown in the composer hint.
-const stoppingTurns = new Map(), stopErrors = new Map();
+// Why a stop of Haskap's turn was refused, by conversation, shown in the composer hint.
+const stopErrors = new Map();
 // The composer's corner control is Send, or, while Haskap's turn runs, Stop: the same
 // button (focus stays on it), named for what it does: mode is send, stop or stopping.
 function sendMode(mode){
@@ -6904,11 +6035,10 @@ function sendMode(mode){
   // The shared composer (page/composer.js): voice while the box is empty, its model picker.
   const c = $('#box') && $('#box').haskapComposer; if (c) c.refresh();
 }
-// Stop, on the turn that is running: its process and the runtime under it are
-// ended (POST /api/session/<id>/stop); what it saved before is kept.
+// Stop, on Haskap's turn that is running (POST /api/agents/c/<id>/stop): interrupted, its
+// message kept to retry.
 async function stopTurn(){
   if (plannerHere()) {
-    // Haskap's turn: interrupted, its message kept to retry (harness.haskap_agents).
     const cid = view.id;
     if (agentStopping.has(cid)) return;
     agentStopping.add(cid); stopErrors.delete(cid); updateComposer(); announce(T('Stopping.'));
@@ -6916,29 +6046,12 @@ async function stopTurn(){
     if (!r.stopping) { agentStopping.delete(cid);
       if (r.kind !== 'not_running') stopErrors.set(cid, T('Not stopped: {error}', {error: r.error || T('something went wrong')})); }
     if (typeof npRefresh === 'function') npRefresh();
-    updateComposer(); return;
+    updateComposer();
   }
-  const s = view.kind === 'session' ? sessionData.get(view.id) : null;
-  if (!s || !s.in_flight || stoppingTurns.has(s.session_id)) return;
-  const sid = s.session_id;
-  stoppingTurns.set(sid, (s.turn || {}).id || ''); stopErrors.delete(sid);
-  updateComposer(); announce(T('Stopping.'));
-  let r;
-  try { r = await post('/api/session/' + sid + '/stop', {}); }
-  catch (e) { r = {error: T('Could not reach Haskap.'), recovery: T('Check that the UI is running, then try again.')}; }
-  if (r.session_id && !r.error) return;      // the conversation's poll shows the turn as stopped
-  stoppingTurns.delete(sid);
-  if (r.kind === 'not_running' && r.session) { drawSession(r.session); return; }   // it had already ended
-  stopErrors.set(sid, T('Not stopped: {error}', {error: r.error || T('something went wrong')}) + (r.recovery ? ' ' + r.recovery : ''));
-  updateComposer();
 }
-// Conversations whose ready task the person chose to change (Adjust plan, "Change task"):
-// the composer opens again there, and what is sent revises the task and its plan.
-const changingTask = new Set();
 // Brings the composer up to the open page: hidden outside a conversation or the start page, else
 // its draft, placeholder, Send or Stop, Haskap's line (with Try again on a limit with no
-// reset time), attached files, the Change task note, a finished conversation's next step, and what
-// blocks sending. Reads GET /api/planner again when its reading is stale.
+// reset time), attached files, and what blocks sending. Reads GET /api/planner again when its reading is stale.
 // Attach or Send kept their focus across a redraw: a redraw that disables one for a moment (the
 // start page's lock while GitHub and the repository are read again) loses the browser's focus,
 // so the control that had it is remembered (composerFocus, its id) and given it back once it is
@@ -6969,7 +6082,7 @@ function updateComposerNow(){
   const inp = $('#input'), send = $('#send'), hint = $('#hint'), box = $('#box'), done = $('#done');
   // Only a conversation has a composer. Setting up and running are not
   // conversations; their one decision is on the page.
-  const talking = view.kind === 'none' || view.kind === 'session' || plannerHere();
+  const talking = view.kind === 'none' || plannerHere();
   $('#composer').hidden = !talking;
   // Haskap's questions belong to their conversation's box only.
   // (A run's own page keeps its questions above its own chat box: page/entry_run.js.)
@@ -7025,17 +6138,7 @@ function updateComposerNow(){
     if (refocusSend && !send.disabled && [document.body, null].includes(document.activeElement)) { refocusSend = false; send.focus(); }
     return;
   }
-  const s = view.kind === 'session' ? sessionData.get(view.id) : null;
-  const pr = s && s.planning_requests;
-  $('#modeopts').hidden = view.kind === 'session' && !pr;
-  if (view.kind === 'session') { const line = $('#planner-line'); line.textContent = ''; $('#planner-change').hidden = true;
-    if (pr) { const q = el('span', 'dim', planningLine(pr)); q.id = 'planning-requests'; q.dataset.part = 'planning-requests';
-      q.title = T('Every turn of Haskap, retry and search here counts. At the limit the conversation pauses before sending. Not part of a run’s own request limit.');
-      line.append(q); }
-    // What its API requests cost: confirmed spending apart from what is held for requests whose
-    // usage was not reported (spentWords); nothing on subscriptions only.
-    if (s && s.spend_usd >= 0.005) { const c = el('span', 'dim', T('API spend: {spend}.', {spend: spentWords(s.spend_usd, s.spend_unreported_usd)}));
-      c.dataset.part = 'conversation-spend'; line.append(' ', c); } }
+  $('#modeopts').hidden = false;
   done.hidden = true; box.hidden = false; done.textContent = '';
   hint.textContent = ''; delete hint.dataset.part;
   if (view.kind === 'none') {
@@ -7119,74 +6222,6 @@ function updateComposerNow(){
     send.setAttribute('aria-busy', String(sending));
     return;
   }
-  if (!s || s.error) { send.disabled = true; if (s && s.error) box.hidden = true; return; }
-  // A clarification of Request changes on a loop run (gone with the run page) is kept to read.
-  if (s.clarification) { box.hidden = true; return; }
-  // A conversation started with the earlier planner is kept to read (it no
-  // longer answers, M13 S5). A message here continues it with Haskap, which is given what
-  // was said here (the send handler).
-  if (!s.in_flight) {
-    changingTask.delete(s.session_id);
-    if (plannerStale()) loadPlanner();
-    const goes = plannerContinuing(s.session_id), cat = ((plannerOpts || {}).catalog) || {};
-    inp.placeholder = goes ? T('Message Haskap…') : T('Continue with Haskap…');
-    const blocked = filesBlockSend(where) || (plannerOpts && !cat.connection ? sentence(cat.why || T('Haskap has no model yet.')) : '');
-    hint.dataset.part = 'continue-hint';
-    if (blocked) hint.textContent = blocked;
-    else if (goes) { hint.textContent = T('This conversation goes on with Haskap. A message here is sent there.') + ' ';
-      const a = el('a', null, T('Open it')); a.href = '#planner/' + goes; a.id = 'continued-in';
-      a.onclick = e => { e.preventDefault(); open('planner', goes); }; hint.append(a); }
-    else hint.textContent = T('This conversation was with the earlier planner and is kept to read. A message here continues it with Haskap, which reads what was said here.');
-    send.disabled = sending || !!blocked;
-    send.title = T('Send (Enter)');
-    send.setAttribute('aria-busy', String(sending));
-    return;
-  }
-  if (!s.status || ['ready', 'refused', 'exhausted'].includes(s.status)) {
-    // Finished: there is nothing a message here would reach. Said, not
-    // silently swallowed, and anything already typed is kept.
-    box.hidden = true; done.hidden = false;
-    const row = el('div', 'row');
-    if (s.status !== 'ready') done.append(el('div', null, T('This conversation has ended; a message here would not be read.')));
-    const n = el('button', 'ghost', inp.value.trim() ? T('New conversation with what you typed') : T('New conversation'));
-    n.onclick = () => { const text = inp.value; npClearIntent(); open('none');
-      if (text.trim()) { $('#input').value = text; drafts.set('new', {text}); } $('#input').focus(); };
-    row.append(n); done.append(row);
-    if (inp.value.trim()) done.append(el('div', 'dim', T('You had typed: “{text}”. It is kept until you use or clear it.', {text: inp.value.trim().slice(0, 200)
-      + (inp.value.trim().length > 200 ? '…' : '')})));
-    return;
-  }
-  inp.placeholder = s.needs_agent ? T('Add to your message…') : T('Answer Haskap…');
-  if (s.saved_task && !s.in_flight) {
-    // The task the agent wrote was refused by a check that has since been
-    // fixed: checking it again costs nothing, and answering is still open.
-    const row = el('div', 'row'); const g = el('button', 'primary', T('Check the saved task again')); g.id = 'next-action';
-    // Check the saved task again: POST /api/session/<id>/recheck (no model call) and draws the answer.
-    g.onclick = async () => { g.disabled = true; g.textContent = T('Checking…');
-      let r; try { r = await post('/api/session/' + s.session_id + '/recheck', {}); }
-      catch (e) { r = {error: T('Could not reach Haskap.')}; }
-      if (r.session_id) { drawSession(r, false); loadSidebar(); return; }
-      g.disabled = false; g.textContent = T('Check the saved task again');
-      row.after(errorBox({error: r.error || T('The check failed.'), recovery: (r.problems || []).join('; ')})); };
-    row.append(g, el('span', 'dim', T('Checks the task the agent last wrote again. No model is called.')));
-    done.hidden = false; done.append(row);
-  }
-  if (s.in_flight) {
-    // Typing goes on (Enter does not stop it); this control stops the turn.
-    const tid = (s.turn || {}).id || '';
-    if (stoppingTurns.has(s.session_id) && stoppingTurns.get(s.session_id) !== tid) stoppingTurns.delete(s.session_id);
-    const stopping = stoppingTurns.has(s.session_id);
-    send.disabled = false; sendMode(stopping ? 'stopping' : 'stop');
-    send.title = stopping ? T('Stopping this turn…') : T('Stop generating. Nothing more is sent; what it saved is kept.');
-    if (stopErrors.has(s.session_id)) hint.textContent = stopErrors.get(s.session_id);
-  } else {
-    stoppingTurns.delete(s.session_id); stopErrors.delete(s.session_id);
-    const blocked = filesBlockSend(where);
-    send.disabled = sending || !!blocked;
-    if (blocked) hint.textContent = blocked;
-    send.title = T('Send (Enter). Shift+Enter for a new line');
-  }
-  send.setAttribute('aria-busy', String(sending));
 }
 // Haskap's model is changed in its View agent (page/myagents.js), its model menu open.
 $('#planner-change').onclick = () => awOpenAgent('haskap', {model: true});
@@ -7475,18 +6510,15 @@ $('#send').onclick = async () => {
     if (focused && !$('#send').disabled && [document.body, null].includes(document.activeElement)) $('#send').focus();
     return;
   }
-  // What is typed here goes to Haskap (page/new_planner.js, harness.haskap_agents) on
-  // the connection GET /api/planner "catalog" names: a new conversation's first message with
-  // its files and the workflow of yours chosen for it, and a message in a conversation started
-  // with the earlier planner, which Haskap continues with what was
-  // said there.
+  // What is typed on the start page goes to Haskap (page/new_planner.js, harness.haskap_agents)
+  // on the connection GET /api/planner "catalog" names: a new conversation's first message with
+  // its files and the workflow of yours chosen for it.
   if (!plannerOpts) await loadPlanner();
   const catalog = ((plannerOpts || {}).catalog) || {};
   const catalogConn = catalog.connection || '';
   sending = true; pendingOut = {where, text, state: 'sending'};
   // The first message: the steps stay above it until the server has it.
-  if (where === 'new') paintNewPending();
-  else { const s = sessionData.get(where); if (s) drawSession(s); }
+  paintNewPending();
   updateComposer();
   let r;
   try {
@@ -7505,8 +6537,7 @@ $('#send').onclick = async () => {
           pack: where === 'new' && typeof npNewPack !== 'undefined' ? npNewPack : '',
           opening: where === 'new' && typeof npOpeningShown === 'function' ? npOpeningShown() : false,
           // The effort chosen in the model picker before the conversation existed (page/composer_models.js).
-          effort: where === 'new' && window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : '',
-          from_session: where === 'new' ? '' : where})
+          effort: where === 'new' && window.HaskapModelPicker ? window.HaskapModelPicker.effort('') : ''})
           .then(x => x.id ? {planner_id: x.id} : {error: x.error || T('Not sent.'), kind: x.kind || '',
             recovery: x.recovery || T('Your text and files are still in the box. Send it again.')});
   } catch (e) {
@@ -7533,89 +6564,23 @@ $('#send').onclick = async () => {
     announce(T('Sent. Haskap is reading it.'));
     return;
   }
-  if (r.session_id && !r.error) {
-    // Saved: the draft is done with, and the conversation is the server's.
-    // Only what was sent is cleared: text typed while it was sending is kept.
-    pendingOut = null;
-    if (where === 'new') projNewIn = '';
-    if ((whereNow() === where || where === 'new') && inp.value.trim() === text) {
-      const later = draftFiles(where).files.filter(x => !files.includes(x));
-      drafts.clear(where); inp.value = ''; inp.style.height = 'auto';
-      if (later.length) setDraftFiles(where, later, []);
-    } else { const cur = draftFiles(where); setDraftFiles(where, cur.files.filter(x => !files.includes(x)), cur.ack); }
-    for (const id of files) fileRecs.delete(id);
-    drawFiles();
-    if (where === 'new' && JSON.stringify(view) === from) {
-      view = {kind: 'session', id: r.session_id}; composerFor = r.session_id;
-      history.pushState(null, '', '#session/' + r.session_id);
-    }
-    if (changing) changingTask.delete(where);
-    drawSession(r, true);
-    announce(r.duplicate ? T('Already sent.') : changing ? T('Sent. Haskap is revising the task.')
-      : revising ? T('Change request sent. Haskap is planning the revision.')
-      : answering ? T('Answer sent. The run continues.') : T('Sent. Haskap is reading it.'));
-  } else {
-    pendingOut = {where, text, state: 'unsent', error: r.error || T('Not sent.'), recovery: r.recovery || ''};
-    if (r.session) drawSession(r.session);
-    // Not sent: the steps, the draft and its files stay for another try (and
-    // the steps are read again: the server may have said no repository).
-    else if (where === 'new') { paintNewPending(); if (r.kind === 'no_target') loadMeta(); }
-    else { const s = sessionData.get(where); if (s) drawSession(s); }
-    announce(T('Not sent.') + ' ' + (r.error || ''));
-  }
+  pendingOut = {where, text, state: 'unsent', error: r.error || T('Not sent.'), recovery: r.recovery || ''};
+  // Not sent: the steps, the draft and its files stay for another try (and the steps are read
+  // again: the server may have said no repository).
+  paintNewPending(); if (r.kind === 'no_target') loadMeta();
+  announce(T('Not sent.') + ' ' + (r.error || ''));
   loadSidebar().catch(() => {});
   updateComposer();
   if (focused && !$('#send').disabled && [document.body, null].includes(document.activeElement)) $('#send').focus();
 };
 
-// Scrolls the conversation to its end.
-function scrollEnd(){ const c = $('#chat'); c.scrollTop = c.scrollHeight; }
-
-// ----------------------------------------------------------------- stream
-// Haskap's reply as the provider sends it (docs/reference/architecture.md, Conversation stream): a draft in
-// the working bubble while the turn runs, never added to the transcript.
-// When the turn ends the saved reply replaces it, so it is never shown
-// twice; a reload or another tab picks the same turn's draft up again.
-const turnDrafts = new Map();          // session id -> {turn, seq, text, done}
-let streaming = false;
-// Reads the running turn's streamed reply (GET /api/session/<id>/stream?turn=&after=) into its
-// working bubble, one request at a time; when the turn is done, the conversation is read again and
-// drawn. Errors are ignored: the next call retries.
-async function pollStream(){
-  if (document.hidden || streaming || view.kind !== 'session') return;
-  const sid = view.id, s = sessionData.get(sid), tid = ((s || {}).turn || {}).id;
-  if (!s || !s.in_flight || !tid) return;
-  streaming = true;
-  try {
-    const d = turnDrafts.get(sid), same = d && d.turn === tid;
-    const r = await api('/api/session/' + sid + '/stream?turn=' + encodeURIComponent(tid) + '&after=' + (same ? d.seq : 0));
-    if (document.hidden || !r || r.error || view.kind !== 'session' || view.id !== sid) return;
-    const cur = {turn: tid, seq: r.seq, text: r.text || '', done: r.done};
-    const changed = !same || d.text !== cur.text;
-    turnDrafts.set(sid, cur);
-    if (changed) paintDraft(cur.text);
-    if (r.done) { const s2 = await api('/api/session/' + sid);
-      if (!document.hidden && view.kind === 'session' && view.id === sid) drawSession(s2); }
-  } catch (e) { /* the two-second poll still runs */ } finally { streaming = false; }
-}
-// Draws the streamed draft in the working bubble, keeping the view at the
-// end if it was there.
-function paintDraft(text){
-  const wt = document.querySelector('.working-turn'); if (!wt) return;
-  const dr = wt.querySelector('.draft'); if (!dr) return;
-  const atEnd = (() => { const c = $('#chat'); return c.scrollHeight - c.scrollTop - c.clientHeight < 40; })();
-  dr.textContent = ''; if (text) dr.append(md(text)); dr.hidden = !text;
-  // The "Working" line gives way to the reply text as soon as the first of it lands.
-  const rep = wt.querySelector('.act.working'); if (rep) rep.hidden = !!text;
-  if (atEnd) scrollEnd();
-}
 
 // ------------------------------------------------------------------- poll
-// Every two seconds: the list, and whatever is open: the open conversation or run is read again and
-// redrawn only when what it says has changed, or when its last draw did not finish.
+// Every two seconds: the list, the provider cards and Haskap's line on the start page. A
+// conversation with Haskap and a run read themselves again (page/new_planner.js, page/entry_run.js).
 let offline = false, provPolled = 0, polling = false;
 // One poll (every two seconds): the sidebar, the provider cards (at most every 4 s, from local
-// records), Haskap's line on the start page, and the open conversation or run; a lost
+// records) and Haskap's line on the start page; a lost
 // server is said once, in a banner, and cleared when it answers again. A slow poll does not stack:
 // a new call returns while one is still running.
 async function poll(){
@@ -7630,17 +6595,6 @@ async function poll(){
     // The poll reads it at most every 30 s (it costs the server the most of the page's reads);
     // the person's own steps read it again at once (plannerStale: 4 s).
     if (view.kind === 'none' && !document.hidden && plannerStale(30000)) await loadPlanner();
-    else if (view.kind === 'session') {
-      const s = await api('/api/session/' + view.id);
-      if (!document.hidden && view.kind === 'session' && view.id === s.session_id) {
-        const before = sessionData.get(s.session_id);
-        if (!before || JSON.stringify([before.turns, before.status, before.turn, before.progress,
-            before.spend_usd]) !== JSON.stringify([s.turns, s.status, s.turn, s.progress, s.spend_usd]))
-          drawSession(s);
-        // Its last draw did not finish (the page's read failed after the thread was emptied).
-        else if (sessionDrawn !== s.session_id) drawSession(s, true);
-      }
-    }
     if (offline) { offline = false; document.querySelector('.offline')?.remove(); }
   } catch (e) {
     // The server not answering is not the work stopping: runs and turns go
@@ -7671,10 +6625,10 @@ async function loadMeta(){
   } catch (e) { /* the header is a label, not a dependency */ }
 }
 // The page parts (page/*.js) are scripts placed after this one: the app starts once the
-// whole page is parsed, so nothing it draws can call a part not defined yet. Both polls draw
-// the open conversation (drawSession), which reaches page parts (page/trash.js
-// and the rest), so their timers are started here, not at the top level, where one could fire
-// mid-parse before the parts that drawSession calls are defined.
+// whole page is parsed, so nothing it draws can call a part not defined yet. The poll draws
+// the sidebar and the open page, which reach page parts (page/trash.js and the rest), so its
+// timer is started here, not at the top level, where one could fire mid-parse before the
+// parts they call are defined.
 async function startApp(){
   view = fromHash(); canonicalHash();
   // A browser that has not signed in (or holds a setup link) sees the sign-in
@@ -7690,22 +6644,17 @@ async function startApp(){
   pacePolls();
 }
 // ------------------------------------------------------------- pacing
-// How often the two polls run, so an idle window costs next to nothing (no request and no
+// How often the poll runs, so an idle window costs next to nothing (no request and no
 // wakeup it does not need) while live work looks exactly as before:
-// - poll: every 2 s while work is live (a turn or run in flight, a send or publish under way) or
+// - poll: every 2 s while work is live (a message being sent) or
 //   the person used the page in the last minute; every 10 s otherwise. Any input, or the
 //   window coming back, brings the 2 s pace back at once (a poll right away when one is due).
-// - pollStream: every 300 ms only while the open conversation's turn runs (kickStream starts it
-//   from drawSession and after each poll); no timer at all otherwise.
-// - a hidden window runs neither: the visibilitychange handler above catches up on return.
-const POLL_LIVE = 2000, POLL_IDLE = 10000, STREAM_MS = 300, INPUT_GRACE = 60000;
-let pollTimer = 0, pollDue = 0, lastPoll = 0, lastInput = Date.now(), streamTimer = 0;
+// - a hidden window does not poll: the visibilitychange handler above catches up on return.
+const POLL_LIVE = 2000, POLL_IDLE = 10000, INPUT_GRACE = 60000;
+let pollTimer = 0, pollDue = 0, lastPoll = 0, lastInput = Date.now();
 // Whether anything the page shows is changing now (a reason to keep the 2 s pace).
 function workLive(){
-  if (sending) return true;
-  if (view.kind === 'session' && (sessionData.get(view.id) || {}).in_flight) return true;
-  const {sessions} = sidebarData || {};
-  return (sessions || []).some(s => s && (s.in_flight || s.running));
+  return sending;
 }
 // A fault in that check keeps the old 2 s pace rather than stopping the poll.
 const liveNow = () => { try { return workLive(); } catch (_) { return true; } };
@@ -7720,18 +6669,11 @@ function pollTick(){
   pollTimer = 0; if (document.hidden) return;
   lastPoll = Date.now(); schedulePoll();
   Promise.resolve(poll()).catch(() => {}).finally(() => {
-    kickStream(); wakeTicks();
+    wakeTicks();
     // The poll found work live: the next one comes at the fast pace, not after the idle wait.
     if (pollTimer && pollDue > lastPoll + pollEvery()) schedulePoll();
   });
 }
-const streamDue = () => !document.hidden && view.kind === 'session'
-  && !!(sessionData.get(view.id) || {}).in_flight;
-function streamTick(){
-  streamTimer = 0; if (!streamDue()) return;
-  streamTimer = setTimeout(streamTick, STREAM_MS); pollStream();
-}
-function kickStream(){ if (!streamTimer && streamDue()) streamTimer = setTimeout(streamTick, 0); }
 // The person did something: the 2 s pace for the next minute, and a poll now if one is due.
 function pacedInput(){
   lastInput = Date.now();
@@ -7742,11 +6684,11 @@ function pacePolls(){
     document.addEventListener(e, pacedInput, {capture: true, passive: true});
   window.addEventListener('focus', pacedInput); window.addEventListener('hashchange', pacedInput);
   document.addEventListener('visibilitychange', function pacedVisibility(){
-    clearTimeout(pollTimer); pollTimer = 0; clearTimeout(streamTimer); streamTimer = 0;
+    clearTimeout(pollTimer); pollTimer = 0;
     // The handler above polls at once on return; the next poll is a full interval after it.
-    if (!document.hidden) { lastInput = lastPoll = Date.now(); schedulePoll(); kickStream(); }
+    if (!document.hidden) { lastInput = lastPoll = Date.now(); schedulePoll(); }
   });
-  lastPoll = Date.now(); schedulePoll(POLL_LIVE); kickStream();
+  lastPoll = Date.now(); schedulePoll(POLL_LIVE);
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startApp, {once: true});
 else startApp();

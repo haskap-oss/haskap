@@ -1,6 +1,6 @@
 # harness/workflow/plan_options.py
 # Purpose: Builds the validated plan choices Haskap recommendation carries.
-# Used by: harness.agents.spec (accepted plans).
+# Used by: tests/planning/test_plan_options.py only (its one caller, the earlier planner, was deleted).
 #
 # The planner proposes structure only. This module resolves no stacks itself: the caller passes
 # every setup through spec.recommendation_from first. Here those resolved plans are deduplicated,

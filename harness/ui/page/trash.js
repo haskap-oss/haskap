@@ -4,8 +4,7 @@
 //   a conversation, and the agents and workflows deleted in Agents and workflows), and the
 //   conversation settings in Settings, System, Conversations.
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html rowFor (convMenuFor),
-//   paintSidebar (paintTrashLink), drawSession (trashNote, goneConversation), runHeader (runHoldNote),
-//   conversationMenu (convMenuExtra) and drawAppearance (convSettingsCard, drawTrash); page/myagents.js
+//   paintSidebar (paintTrashLink) and drawAppearance (convSettingsRows, drawTrash); page/myagents.js
 //   (openConvMenu for an agent's or a workflow's card, loadAgentTrash after one is deleted).
 //
 // The menu opens from the row's "⋯" button (it slides in on hover or focus; always shown on touch
@@ -56,8 +55,6 @@ button.primary.danger{background:var(--st-failed);border-color:var(--st-failed);
 .cleanup-row select,.cleanup-row input{width:auto}
 .cleanup-row input{max-width:110px}
 .cleanup-preview{font-size:14px}
-.trash-note{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.gone-runs{list-style:none;margin:4px 0 14px;padding:0}
 `;
 (() => { const s = document.createElement('style'); s.id = 'trash-css'; s.textContent = TRASH_CSS; document.head.append(s); })();
 
@@ -78,22 +75,16 @@ const convRec = cid => projMeta.byId.get(cid) || {};
 // conversation (page/projects.js projMenuItems), and Delete conversation; a run started from a terminal (no
 // conversation: its own entry) has Delete run, by the same rules. Each {id, label, run, danger, title, aria}.
 function convMenuItems(it){
-  // A conversation with Haskap (kind 'planner') is pinned and deleted like any conversation.
-  const cid = it.cid || it.id, session = it.kind === 'session' || it.kind === 'planner', own = it.kind === 'run' && !it.parent && cid === it.id;
+  // A conversation with Haskap (kind 'planner') is pinned and deleted.
+  const cid = it.cid || it.id, conversation = it.kind === 'planner', own = it.kind === 'run' && !it.parent && cid === it.id;
   const items = [];
   for (const x of projMenuItems(cid)) items.push({...x, id: 'cm-' + x.id.replace(/^menu-/, '')});
-  if (session) {
+  if (conversation) {
     const pinned = !!convRec(cid).pinned;
     items.splice(1, 0, {id: 'cm-pin', label: pinned ? T('Unpin') : T('Pin'), run: () => pinConversation(cid, !pinned)});
     items.push({id: 'cm-delete', label: T('Delete conversation'), danger: true, run: () => deleteConversation(cid)});
   } else if (own) items.push({id: 'cm-delete', label: T('Delete run'), danger: true, run: () => deleteConversation(cid, true)});
   return items;
-}
-// The items a conversation's own ⋯ menu (index.html conversationMenu) adds: Pin or Unpin, and Delete.
-function convMenuExtra(cid){
-  const pinned = !!convRec(cid).pinned;
-  return [{id: 'menu-pin', label: pinned ? T('Unpin') : T('Pin'), run: () => pinConversation(cid, !pinned)},
-    {id: 'menu-delete', label: T('Delete conversation'), run: () => deleteConversation(cid)}];
 }
 // Opens the context menu for sidebar item it from row (the targeted row), at (x, y) or under the row
 // when no point is given; it.items, when given, are its items instead (an agent's card). Focus moves into the menu and comes back to the row when it closes.
@@ -164,7 +155,7 @@ function convMenuFor(row, it, mark = true){
   row.addEventListener('keydown', e => {
     if ((e.shiftKey && e.key === 'F10') || e.key === 'ContextMenu') { e.preventDefault(); e.stopPropagation(); openConvMenu(row, it); }
   });
-  if (mark && (it.kind === 'session' || it.kind === 'planner') && it.pinned) {
+  if (mark && it.kind === 'planner' && it.pinned) {
     const l = row.querySelector('.l'); if (l) l.prepend(pinMark());
   }
 }
@@ -184,20 +175,13 @@ function pinMark(){
 }
 
 // ------------------------------------------------------------------ pin and delete
-// Pins or unpins conversation cid (POST /api/session/<cid>/pin), then redraws the list.
+// Pins or unpins conversation cid (POST /api/conversation/<cid>/pin), then redraws the list.
 async function pinConversation(cid, pinned){
-  const r = await post('/api/session/' + cid + '/pin', {pinned}).catch(() => ({error: T('Could not reach Haskap.')}));
+  const r = await post('/api/conversation/' + cid + '/pin', {pinned}).catch(() => ({error: T('Could not reach Haskap.')}));
   await projLoad(); paintSidebar(false);
   projToast(r.error ? r.error : pinned ? T('Pinned. It is never deleted automatically.') : T('Unpinned.'));
 }
-// Whether a run of conversation cid (linked to it, or one of its recorded runs) has a change that
-// waits for an approval decision, as harness.decide.conversation_trash.blockers reads the run list:
-// deleting leaves it unapproved.
-function convHasUnapproved(cid){
-  const own = new Set(((sidebarData.sessions || []).find(x => x.session_id === cid) || {}).run_ids || []);
-  return (sidebarData.runs || []).some(r => (r.session_id === cid || own.has(r.run_id)) && (r.phase || {}).phase === 'awaiting'
-    && (r.phase || {}).action === 'approve' && !['published', 'pushed', 'prepared'].includes((r.publication || {}).state));
-}
+// Said with Undo when the server says a run of the conversation was not approved.
 const NOT_APPROVED = T('Its change was not approved. Nothing is published.');
 // Deletes conversation cid (run: a run started from a terminal, its own entry): asks first unless
 // "Don't ask me again" was chosen.
@@ -213,7 +197,6 @@ async function deleteConversation(cid, run){
     el('p', 'del-why dim', (run ? T('Its record, evidence and Git records are kept.') : T('Its runs, their evidence and Git records are kept.'))
       + ' ' + (run ? T('Deleting approves, publishes or stops nothing, and while it is in Trash nothing of it can be approved, published or continued.')
         : T('Deleting approves, publishes or stops nothing, and while it is in Trash nothing of its runs can be approved, published or continued.'))));
-  if (convHasUnapproved(cid)) { const n = el('p', 'del-why', NOT_APPROVED); n.dataset.part = 'delete-unapproved'; body.append(n); }
   const lab = el('label', 'del-check'); const cb = el('input'); cb.type = 'checkbox'; cb.id = 'delete-dont-ask';
   lab.append(cb, ' ' + T('Don’t ask me again when deleting conversations.')); body.append(lab);
   body.append(el('p', 'dim', T('You can turn asking back on in Settings, System, Conversations.')));
@@ -224,19 +207,19 @@ async function deleteConversation(cid, run){
   foot.append(cancel, del);
   setTimeout(() => cancel.focus(), 0);
 }
-// Moves conversation cid to Trash (POST /api/session/<cid>/trash; dontAsk saves "Don't ask me again").
+// Moves conversation cid to Trash (POST /api/conversation/<cid>/trash; dontAsk saves "Don't ask me again").
 // Then the list is read again, the conversation is closed when open, and a Saved line offers Undo. Refused:
 // the reasons are shown (unfinished work) or a Saved line says why.
 // Returns: true when moved, false when refused, null when Haskap could not be reached.
 async function trashConversation(cid, dontAsk){
-  let r; try { r = await post('/api/session/' + cid + '/trash', {dont_ask: !!dontAsk}); }
+  let r; try { r = await post('/api/conversation/' + cid + '/trash', {dont_ask: !!dontAsk}); }
   catch (e) { projToast(T('Could not reach Haskap. Nothing was deleted.')); return null; }
   if (r.kind === 'blocked') { showBlockers(r); return false; }
   if (!r.trashed) { projToast(r.error || T('The conversation was not deleted.')); return false; }
   if (dontAsk && convSettings) convSettings.ask_before_delete = false;
   await projLoad(); paintSidebar(false);
   // Its own page closes.
-  if (view.kind === 'session' && view.id === cid) open('none');
+  if (view.kind === 'planner' && view.id === cid) open('none');
   undoToast(cid, r.title || T('Conversation'), (r.unapproved || []).length ? NOT_APPROVED : '');
   return true;
 }
@@ -246,7 +229,7 @@ function undoToast(cid, title, note){
   notifySaved(T('Moved to Trash: {title}.', {title}) + (note ? ' ' + note : ''), {part: 'trash-toast', ms: 12000,
     announce: T('Moved to Trash: {title}. Undo is available.', {title}),
     undo: {id: 'trash-undo', onClick: async () => {
-      const r = await post('/api/session/' + cid + '/restore', {}).catch(() => ({error: T('Could not reach Haskap.')}));
+      const r = await post('/api/conversation/' + cid + '/restore', {}).catch(() => ({error: T('Could not reach Haskap.')}));
       await projLoad(); paintSidebar(false); projToast(r.restored ? T('Restored.') : (r.error || T('Not restored.'))); }}});
 }
 // The refusal of a deletion while work is unfinished: each reason and what to do.
@@ -267,7 +250,7 @@ function showBlockers(r){
 // The sidebar's link to Trash, shown only when Trash holds something, with how many.
 function paintTrashLink(){
   const a = $('#nav-trash'); if (!a) return;
-  let n = 0; for (const c of projMeta.byId.values()) if (c.trashed_at && c.kind === 'session') n++;
+  let n = 0; for (const c of projMeta.byId.values()) if (c.trashed_at && c.kind === 'planner') n++;
   // And the agents and workflows deleted in Agents and workflows (loadAgentTrash).
   const g = typeof agentTrashCount === 'number' ? agentTrashCount : 0;
   const w = typeof workflowTrashCount === 'number' ? workflowTrashCount : 0;
@@ -280,29 +263,6 @@ function paintTrashLink(){
 }
 // Opens Trash (Settings, System, Trash).
 function openTrash(){ open('settings', 'system', 'trash'); }
-// A note at the top of a conversation in Trash, with Restore. Returns the element, or null.
-function trashNote(cid){
-  const c = convRec(cid); if (!c.trashed_at) return null;
-  const n = el('div', 'conv-note warn trash-note'); n.dataset.part = 'trashed-note';
-  n.append(el('span', null, T('This conversation is in Trash. Restore it to continue.')));
-  const b = el('button', 'small', T('Restore')); b.type = 'button'; b.id = 'trashed-restore';
-  b.onclick = async () => { b.disabled = true; const r = await post('/api/session/' + cid + '/restore', {}).catch(() => ({}));
-    await projLoad(); paintSidebar(false); render(); projToast(r.restored ? T('Restored.') : (r.error || T('Not restored.'))); };
-  n.append(b); return n;
-}
-// The page of a conversation that cannot be read (GET /api/session/<id> answered 404, s.error): deleted
-// permanently, with the runs it kept, or not found; no composer (updateComposer). Draws it into th.
-function goneConversation(th, s){
-  $('#title').textContent = s.kind === 'deleted' ? T('Conversation deleted') : T('Conversation not found');
-  const n = el('div', 'empty'); n.dataset.part = 'conversation-gone'; n.dataset.kind = s.kind || 'missing';
-  n.append(el('p', null, s.kind === 'deleted' ? s.error : T('This conversation does not exist. It may have been deleted.')));
-  const runs = s.runs || [];
-  if (runs.length) { const ul = el('ul', 'gone-runs');
-    for (const r of runs) { const li = el('li', null, r.label || T('Its run')); li.dataset.run = r.run_id; ul.append(li); }
-    n.append(el('p', 'dim', runs.length === 1 ? T('Its run is kept:') : T('Its runs are kept:')), ul); }
-  const back = el('button', null, T('New conversation')); back.type = 'button'; back.onclick = () => open('none');
-  n.append(back); th.append(n);
-}
 // When something was deleted, in words: "19 Oct 2026".
 function trashDay(ts){ const d = new Date(ts); return isNaN(d) ? '' : dayText(d, true); }
 // Draws Trash into page (GET /api/trash): each conversation with when it was deleted, by whom, when it
@@ -339,7 +299,7 @@ async function drawTrash(page){
       .filter(Boolean).join(' · ')));
     const acts = el('div', 'ta');
     const rs = el('button', 'small', T('Restore')); rs.type = 'button'; rs.dataset.part = 'trash-restore';
-    rs.onclick = async () => { rs.disabled = true; const x = await post('/api/session/' + it.id + '/restore', {}).catch(() => ({}));
+    rs.onclick = async () => { rs.disabled = true; const x = await post('/api/conversation/' + it.id + '/restore', {}).catch(() => ({}));
       await projLoad(); paintSidebar(false); projToast(x.restored ? T('Restored: {name}.', {name: it.title}) : (x.error || T('Not restored.'))); render(); };
     const del = el('button', 'small danger', T('Delete permanently')); del.type = 'button'; del.dataset.part = 'trash-purge';
     del.onclick = () => purgeDialog(it);
@@ -464,18 +424,17 @@ async function loadAgentTrash(){
 }
 if (document.readyState === 'loading') addEventListener('DOMContentLoaded', () => setTimeout(loadAgentTrash, 0));
 else setTimeout(loadAgentTrash, 0);
-// Asks, always, before deleting conversation it permanently (POST /api/session/<id>/purge {confirm}).
+// Asks, always, before deleting conversation it permanently (POST /api/conversation/<id>/purge {confirm}).
 function purgeDialog(it){
   const {wrap, body, foot, close} = sheet(T('Delete permanently?'), 'purge-sheet'); wrap.dataset.part = 'purge-dialog';
   const run = it.kind === 'run';
   body.append(el('p', 'del-why', run ? T('“{title}” is no longer listed, and it can no longer be approved, published or continued. You cannot undo this.', {title: it.title})
       : T('“{title}” and its messages and attached files are deleted, and its runs can no longer be approved, published or continued. You cannot undo this.', {title: it.title})),
     el('p', 'del-why dim', run ? T('Its record, evidence and Git records are kept.') : T('Its runs, their evidence and Git records are kept.')));
-  if (convHasUnapproved(it.id)) { const n = el('p', 'del-why', NOT_APPROVED); n.dataset.part = 'delete-unapproved'; body.append(n); }
   const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.id = 'purge-cancel'; cancel.onclick = close;
   const del = el('button', 'primary danger', T('Delete permanently')); del.type = 'button'; del.id = 'purge-confirm';
   del.onclick = async () => { del.disabled = true; cancel.disabled = true;
-    const r = await post('/api/session/' + it.id + '/purge', {confirm: true}).catch(() => ({error: T('Could not reach Haskap.')}));
+    const r = await post('/api/conversation/' + it.id + '/purge', {confirm: true}).catch(() => ({error: T('Could not reach Haskap.')}));
     close(); if (r.kind === 'blocked') { showBlockers(r); return; }
     await projLoad(); paintSidebar(false); projToast(r.deleted ? T('Deleted permanently.') : (r.error || T('Not deleted.'))); render(); };
   foot.append(cancel, del);

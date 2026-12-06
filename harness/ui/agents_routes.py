@@ -18,17 +18,12 @@
 #
 # GET  /api/agents                          conversations, connections, guests
 # POST /api/agents/planner {request, connection, spoken, request_id, attachments,
-#                           acknowledge_partial, workflow, from_session, edit_of, intent,
-#                           effort, library}
+#                           acknowledge_partial, workflow, intent, effort, library}
 #                                           start (202 {job, id}: the conversation is made at
 #                                           once, its first turn runs in the background); the
-#                                           files attached (checked as the earlier planner
-#                                           checked them), one of the person's workflows as its
-#                                           starting point, or an earlier conversation it
-#                                           continues (a later message there goes to the same
-#                                           conversation with Haskap: 202 {job, id, said}); an
-#                                           edit of one of its messages (edit_of) continues it
-#                                           anew from before that message; intent "agent"
+#                                           files attached (checked as UIState._sendable checks
+#                                           them), or one of the person's workflows as its
+#                                           starting point; intent "agent"
 #                                           (New agent): Haskap is to make an agent; "workflow"
 #                                           (New workflow): a workflow to run again; pack: the
 #                                           skill pack chosen in the Catalog; opening: true
@@ -310,41 +305,26 @@ def library_from(body: dict):
         return [], (422, {"error": str(exc), "kind": "library"})
 
 
-# Returns: (files, workflow, continues, error) for a start request's body: what the new
-#   conversation starts from (planner.create's arguments, None for each not given), or
-#   error (status, answer) when it is refused; nothing is changed then.
-#   Files: checked as the earlier planner checked them (UIState._sendable:
-#   attachments.check_sendable for the planner: none still being read or failed, a partly
-#   read one only once acknowledged, the per-message limits), given to the agent as reference
-#   material (attachments.for_agent, with its readers), copied read-only for its tools.
-#   An edit of a message of an earlier conversation ("edit_of" with "from_session") may keep the
-#   files that message was sent with (already that conversation's, so not checked or bound again).
+# Returns: (files, workflow, error) for a start request's body: what the new conversation
+#   starts from (planner.create's arguments, None for each not given), or error (status,
+#   answer) when it is refused; nothing is changed then.
+#   Files: checked by UIState._sendable (attachments.check_sendable for the planner: none still
+#   being read or failed, a partly read one only once acknowledged, the per-message limits),
+#   given to the agent as reference material (attachments.for_agent, with its readers), copied
+#   read-only for its tools.
 def start_from(state, body: dict):
     from harness.documents import attachments
 
-    files = workflow = continues = None
+    files = workflow = None
     ids = body.get("attachments") or []
     ack = body.get("acknowledge_partial") or []
     if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) \
             or not isinstance(ack, list):
-        return None, None, None, (400, {"error": tr("The attached files could not be read.")})
-    sid = str(body.get("from_session") or "").strip()
-    edit_of = str(body.get("edit_of") or "").strip()
+        return None, None, (400, {"error": tr("The attached files could not be read.")})
     if ids:
-        if edit_of:
-            try:
-                recs = [attachments.load(state.tickets_root, i) for i in dict.fromkeys(ids)]
-            except attachments.AttachmentError as exc:
-                return None, None, None, (422, {"error": str(exc), "kind": "attachment"})
-            if any(r.get("session_id") != sid for r in recs):
-                return None, None, None, (422, {
-                    "error": tr("An edit keeps only the files its message was sent with."),
-                    "kind": "attachment"})
-            err = None
-        else:
-            recs, err = state._sendable(ids, ack)
+        recs, err = state._sendable(ids, ack)
         if err is not None:
-            return None, None, None, err
+            return None, None, err
         root = state.tickets_root
         order = [r["id"] for r in recs]
         pictures = {r["id"]: n for n, r in
@@ -366,7 +346,7 @@ def start_from(state, body: dict):
 
         rec = cw.get(wid)
         if rec is None or not rec.enabled:
-            return None, None, None, (409, {
+            return None, None, (409, {
                 "error": tr("That workflow cannot be used: it was deleted or turned off."),
                 "kind": "workflow"})
         steps = []
@@ -378,59 +358,7 @@ def start_from(state, body: dict):
                 steps.append(cw.line_of({"stages": [st.model_dump(mode="json")]}))
         workflow = {"id": rec.id, "name": rec.name, "description": rec.description,
                     "line": cw.line_of(rec), "steps": steps}
-    if sid:
-        continues = earlier_conversation(state, sid, before=edit_of)
-        if continues is None:
-            return None, None, None, (404, {
-                "error": tr("That conversation could not be read, or it has no such message.")})
-    return files, workflow, continues, None
-
-
-# Returns: A conversation with the earlier planner (harness.decide.spec_session) as Haskap
-#   continues it: {"session", "title", "transcript" (its request, what was said,
-#   and its ready task when it has one)}; None when it cannot be read. With ``before`` (the id
-#   of one of the person's messages, an edit of it), only what was said before that message,
-#   and no task; None when it has no such message.
-def earlier_conversation(state, sid: str, before: str = "") -> dict | None:
-    from harness.decide import spec_session
-    from harness.haskap_agents import conversation
-
-    try:
-        session = spec_session.load(state.tickets_root, sid)
-    except Exception:  # noqa: BLE001 - an unreadable conversation is not continued
-        return None
-    turns = list(session.turns)
-    if before:
-        at = next((i for i, t in enumerate(turns) if t.who == "human"
-                   and spec_session.message_id(t, i) == before), None)
-        if at is None:
-            return None
-        turns = turns[:at]
-    lines = ([f"[The person's request] {session.objective}"]
-             if session.objective and not (before and not turns) else [])
-    for t in turns:
-        if t.who not in ("human", "spec") or not str(t.text or "").strip():
-            continue
-        lines.append(f"[{'Person' if t.who == 'human' else 'Earlier planner'}] {t.text}")
-    if before and not lines:
-        lines = ["(Nothing was said before the message the person edited.)"]
-    if session.ticket_path and not before:
-        from pathlib import Path
-
-        try:
-            task = Path(session.ticket_path).read_text(encoding="utf-8")[:8000]
-            lines.append("[The task it wrote]\n" + task)
-        except OSError:
-            pass
-    title = ""
-    try:
-        from harness.record import conversations
-
-        title = str((conversations.get(state.tickets_root, sid) or {}).get("title") or "")
-    except Exception:  # noqa: BLE001 - the title is only words
-        title = ""
-    return {"session": sid, "title": title or session.objective[:120],
-            "transcript": "\n\n".join(lines)[-conversation.HANDOFF_CHARS:]}
+    return files, workflow, None
 
 
 # Returns: GET /api/agents/conversations: {"planner": the conversations with Haskap, newest
@@ -771,35 +699,7 @@ def post(handler, path: str, body: dict) -> bool:
         if again:
             handler._json(202, {**again, "repeated": True})
             return True
-        sid = text("from_session")
-        # An edit of an earlier message starts a new continuation from before it.
-        going = planner.continuation_of(sid) if sid and not text("edit_of") else ""
-        if going:
-            # The earlier conversation is already continued here: what the person says goes on
-            # in that same conversation with Haskap.
-            busy = _busy(going)
-            if busy is not None:
-                handler._json(*busy)
-                return True
-            refused = removed_guest_in(req)
-            if refused:
-                handler._json(409, {"error": refused, "kind": "agent"})
-                return True
-            library, err = library_from(body)
-            if err is not None:
-                handler._json(*err)
-                return True
-            if library:
-                planner.add_library(going, library)
-            status, out = _job(lambda: groupchat.post(going, req, spoken=spoken), cid=going)
-            out.update(id=going, said=True)
-            with _MU:
-                _JOBS[out["job"]]["id"] = going
-                if rid:
-                    _STARTED[rid] = dict(out)
-            handler._json(status, out)
-            return True
-        files, workflow, continues, err = start_from(handler.state, body)
+        files, workflow, err = start_from(handler.state, body)
         if err is not None:
             handler._json(*err)
             return True
@@ -824,13 +724,13 @@ def post(handler, path: str, body: dict) -> bool:
                 status, got = opening_of(handler.state, text("intent"), text("pack"))
                 said = got.get("text", "") if status == 200 else ""
             conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
-                                  continues=continues, project=project, intent=text("intent"),
+                                  project=project, intent=text("intent"),
                                   effort=text("effort"), agent=text("agent"),
                                   pack=text("pack"), opening=said)
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
             handler._json(*_error(exc))
             return True
-        if files and not text("edit_of"):
+        if files:
             from harness.documents import attachments
 
             # Sent once: the files are this conversation's now.
@@ -840,14 +740,13 @@ def post(handler, path: str, body: dict) -> bool:
             # Items from the person's Library: held for the conversation's next run.
             conv.attach_library(library, by="person")
         # People of yours the request @mentions (Crews): brought in, the conversation a crew.
-        if not text("edit_of"):
-            from harness.crews import store as crews_store
-            from harness.ui import crews_routes
+        from harness.crews import store as crews_store
+        from harness.ui import crews_routes
 
-            try:
-                crews_routes.host_say(conv.id, req)
-            except crews_store.CrewsError:
-                _log.exception("crews: the people a new conversation mentions were not brought in")
+        try:
+            crews_routes.host_say(conv.id, req)
+        except crews_store.CrewsError:
+            _log.exception("crews: the people a new conversation mentions were not brought in")
         with _MU:
             _STARTING.add(conv.id)
         # Its first turn, then the guests it invited (they speak, leave, and it replies), then
@@ -1001,7 +900,7 @@ def post(handler, path: str, body: dict) -> bool:
         if not said:
             handler._json(400, {"error": tr("Say something.")})
             return True
-        files, _w, _c, err = start_from(handler.state, {
+        files, _w, err = start_from(handler.state, {
             "attachments": body.get("attachments") or [],
             "acknowledge_partial": body.get("acknowledge_partial") or []})
         if err is not None:

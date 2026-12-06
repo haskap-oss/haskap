@@ -328,8 +328,8 @@ sys.exit(subprocess.run(cmd, env=confine.environment({"PATH": "/usr/bin:/bin"}, 
 
 
 # Boundary: the tickets folder (docs/reference/security.md). A run's sandbox shows a view
-# holding the run's own ticket and conversation (record_scope), so a confined
-# tool can neither read nor change another conversation or ticket, cannot plant
+# holding the run's own ticket (record_scope), so a confined tool can neither read nor change
+# another record or ticket of the folder, cannot plant
 # one, cannot change its own ticket, and reads no credential.
 def test_tools_see_only_their_own_conversation_and_no_credentials(monkeypatch):
     from harness.runtime import confine, record_scope
@@ -340,10 +340,10 @@ def test_tools_see_only_their_own_conversation_and_no_credentials(monkeypatch):
     _layout(monkeypatch, HASKAP_HOME=home)
     world = _seed(home)
     tickets = world["tickets"]
-    from harness.decide import spec_session
-
-    other = spec_session.Session(session_id="s-other", objective="someone else's conversation")
-    other_session = spec_session.save(other, tickets)
+    # Another record kept in the tickets folder (here an earlier conversation's file).
+    other_session = tickets / "sessions" / "s-other.jsonl"
+    other_session.parent.mkdir(parents=True, exist_ok=True)
+    other_session.write_text('{"objective": "someone else\'s conversation"}\n')
     before = other_session.read_text()
     other_ticket = tickets / "0001-T-other.md"
     other_ticket.write_text("# T-other\n")

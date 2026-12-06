@@ -110,26 +110,15 @@ def test_choosing_without_a_token_says_connect_first(ui):
 # --------------------------------------------------------------------------
 
 
-# Checks that a repository can be chosen without configuring its tests, that setup names an
-#   given or a detected or default command, and that a test command given with
-#   the choice is kept (the UI no longer starts a loop run that would take it).
+# Checks that a repository can be chosen without configuring its tests, and that a test
+#   command given with the choice is kept (the UI no longer starts a loop run that would take
+#   it).
 @pytest.mark.slow
-def test_a_repository_is_chosen_without_its_tests_and_setup_says_how_they_will_run(ui, monkeypatch):
-    from harness.decide import spec_session
-
+def test_a_repository_is_chosen_without_its_tests_and_its_test_command_is_kept(ui, monkeypatch):
     post(ui, "/api/github/connect", {"token": TOKEN})
     status, r = post(ui, "/api/github/select", {"full_name": FULL,
                                                 "test_command": "no-such-runner --ci"})
     assert status == 200 and r["ok"], r
-    clone = str(ui["state"].clones_root.resolve() / FULL)
-    s = spec_session.Session(session_id="spec-00000000000a", objective="x", repo_path=clone,
-                             test_command="no-such-runner --ci")
-    v = ui["state"].verification(s)
-    # (Whether the runner is installed was probed with `harness check-target` until M13 S5.)
-    assert v["source"] == "override" and v["command"] == "no-such-runner --ci", v
-    s.test_command = ""
-    v = ui["state"].verification(s)
-    assert v["command"] and v["source"] in ("detected", "default"), v
     status, r = post(ui, "/api/github/select", {"full_name": FULL, "test_command": "git status"})
     assert status == 200 and r["ok"] and r["test_command"] == "git status"
 

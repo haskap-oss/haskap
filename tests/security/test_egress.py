@@ -1,12 +1,11 @@
 # tests/security/test_egress.py
 # Purpose: Checks that every interface that reaches a model goes through the
-#   egress proxy, and how a spec run is recorded from start to end.
+#   egress proxy, and that a run's session holds it for its whole life.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Checked from both ends: structurally, no path to a model call exists that
-# does not pass through roles.egress, and spec turns are taken only inside a
-# metered run. (The UI no longer takes a spec turn, M13 S5; Haskap's turn holding
-# only a proxy grant is tests/haskap_agents/test_gateway.py's.)
+# Checked structurally: no path to a model call exists that does not pass through
+# roles.egress. (Haskap's turn holding only a proxy grant is
+# tests/haskap_agents/test_gateway.py's.)
 
 from __future__ import annotations
 
@@ -17,11 +16,9 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents import roles, spec
-from harness.config import ModelSpec, load_config
-from harness.decide import spec_session
+from harness.agents import roles
+from harness.config import ModelSpec
 from harness.models import Role
-from harness.record.audit import AuditLog
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -102,30 +99,6 @@ def test_nothing_but_egress_starts_a_proxy():
     assert not offenders, offenders
 
 
-# Boundary: metered spec turns. The UI's turns were taken by `harness spec-turn` inside the
-# `drive` handed to metered_run; since M13 S5 nothing outside the spec agent's own module
-# takes a spec turn at all, so none can be taken outside a metered run: no module
-# under harness/ but harness/agents/spec.py imports or calls its advance, propose or
-# metered_run.
-def test_spec_turns_are_only_taken_inside_a_metered_run():
-    own = {"harness/agents/spec.py"}
-    turns = {"advance", "propose", "metered_run"}
-    offenders = []
-    for path in (ROOT / "harness").rglob("*.py"):
-        rel = path.relative_to(ROOT).as_posix()
-        if rel in own:
-            continue
-        for n in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(n, ast.ImportFrom) and n.module == "harness.agents.spec" \
-                    and any(a.name in turns for a in n.names):
-                offenders.append(f"{rel}:{n.lineno}")
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) \
-                    and n.func.attr in turns and isinstance(n.func.value, ast.Name) \
-                    and n.func.value.id == "spec":
-                offenders.append(f"{rel}:{n.lineno}")
-    assert not offenders, offenders
-
-
 # Metered.session installs the proxy for its whole body and removes it after;
 # run_end is written exactly once, after everything else, even when the body
 # raises.
@@ -156,110 +129,3 @@ def test_a_run_session_holds_egress_for_its_whole_life_and_ends_once(tmp_path):
     assert seen == {"inside": True, "after": None}
     names = [e["event"] for e in m.audit.entries()]
     assert names == ["run_interrupted", "run_end"]
-
-
-# --------------------------------------------------- how a spec run ends
-
-# Returns a spec session with one human message.
-def _session(tmp_path, **kw):
-    s = spec_session.Session(session_id="spec-end", objective="o", **kw)
-    spec_session.append(s, "human", "o")
-    return s
-
-
-# Runs spec.metered_run with `drive` and returns the run's audit records.
-def _run(tmp_path, config, session, drive):
-    cfg = config.model_copy(update={"runs_root": tmp_path / "runs"})
-    asyncio.run(spec.metered_run(session=session, run_id="run-end", config=cfg,
-                                 config_path=tmp_path / "c.yaml",
-                                 tickets_root=tmp_path, drive=drive))
-    return AuditLog(tmp_path / "runs", "run-end").entries()
-
-
-# Runs a spec run whose drive charges $0.02 and applies `mutate` to the
-# session; returns the audit records.
-def _ends(tmp_path, config, mutate):
-    session = _session(tmp_path)
-
-    # Charges the ledger, applies `mutate` and returns the session.
-    async def drive(tracer, ledger):
-        ledger.charge(stage="spec", role="spec", cost_usd=0.02)
-        mutate(session)
-        return session
-
-    return _run(tmp_path, config, session, drive)
-
-
-# Each way a spec run stops (waiting for the person or the agent, exhausted,
-# refused) records its ending event with its detail, then run_end with the
-# spend.
-@pytest.mark.parametrize("mutate,event,field,value", [
-    (lambda s: spec_session.append(s, "spec", "which file?"),
-     "spec_paused", "waiting_for", "human"),
-    (lambda s: setattr(s, "problems", ["files_exist: nope.py"]),
-     "spec_paused", "waiting_for", "agent"),
-    (lambda s: setattr(s, "status", "exhausted"), "spec_no_ticket", "reason", "exhausted"),
-    (lambda s: (setattr(s, "status", "refused"),
-                setattr(s, "refusals", [{"reason": "scope_denylisted", "detail": "ci"}])),
-     "spec_refused", "refusals", [{"reason": "scope_denylisted", "detail": "ci"}]),
-])
-def test_each_way_a_spec_run_stops_has_its_ending(tmp_path, config, mutate, event,
-                                                  field, value):
-    entries = _ends(tmp_path, config, mutate)
-    assert [e["event"] for e in entries] == ["spec_start", event, "run_end"]
-    assert entries[1][field] == value
-    assert entries[2]["spend"]["usd"] == pytest.approx(0.02)
-
-
-# A written ticket ends the run with spec_ticket and its ticket id.
-def test_a_written_ticket_ends_the_run_with_its_id(tmp_path, config):
-    from harness.decide import ticket_doc
-    from harness.models import Ticket
-
-    # Writes ticket T-9 and marks the session ready on it.
-    def mutate(s):
-        path = ticket_doc.write(Ticket(id="T-9", problem="p",
-                                       definition_of_done="d"), tmp_path)
-        s.status, s.ticket_path = "ready", str(path)
-
-    entries = _ends(tmp_path, config, mutate)
-    assert entries[1]["event"] == "spec_ticket"
-    assert entries[1]["ticket_id"] == "T-9"
-
-
-# A drive that raises still ends on the record: spec_no_ticket with reason
-# "error" and the message, then run_end.
-def test_a_run_that_fails_still_ends_on_the_record(tmp_path, config):
-    session = _session(tmp_path)
-
-    # Raises RuntimeError("provider down").
-    async def drive(tracer, ledger):
-        raise RuntimeError("provider down")
-
-    with pytest.raises(RuntimeError):
-        _run(tmp_path, config, session, drive)
-    entries = AuditLog(tmp_path / "runs", "run-end").entries()
-    assert [e["event"] for e in entries] == ["spec_start", "spec_no_ticket", "run_end"]
-    assert entries[1]["reason"] == "error"
-    assert "provider down" in entries[1]["detail"]
-
-
-# A session already over its spec budget ends with spec_no_ticket for "budget"
-# and BudgetExceeded.
-def test_a_session_out_of_budget_ends_its_run_on_budget(tmp_path):
-    config = load_config(ROOT / "config/pipeline.yaml")
-    session = _session(tmp_path, spend_usd=config.budget.stage_usd["spec"] + 1)
-
-    # Asks the ledger for the spec allowance and returns the session.
-    async def drive(tracer, ledger):
-        ledger.allowance(stage="spec")
-        return session
-
-    from harness.record.budget import BudgetExceeded
-
-    with pytest.raises(BudgetExceeded):
-        _run(tmp_path, config, session, drive)
-    entries = AuditLog(tmp_path / "runs", "run-end").entries()
-    assert entries[1]["event"] == "spec_no_ticket" and entries[1]["reason"] == "budget"
-
-

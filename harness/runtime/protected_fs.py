@@ -1,7 +1,7 @@
 # harness/runtime/protected_fs.py
 # Purpose: Mounts the task's protected inputs read-only in every workspace inside a run's sandbox.
 # Used by: harness.runtime.untrusted, harness.runtime.sandbox, harness.runtime.git_ops,
-#   harness.agents.confined_tools, harness.review.snapshot, harness.decide.attachments,
+#   harness.agents.confined_tools, harness.review.snapshot, harness.documents.attachments,
 #   harness.decide.completeness, harness.decide.criterion_checks, harness.delegation.workspaces,
 #   harness.loop.measure, harness.specialists.engine, harness.specialists.runners.
 # Ticket.protected_files (the run's list: harness.decide.protected) names inputs the

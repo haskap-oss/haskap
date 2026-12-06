@@ -1,8 +1,7 @@
 # tests/review_gate/test_artifact_joins.py
-# Purpose: Checks that every run artifact (hook lines, spans, proxy grants, spec
-#   sessions, ledger charges) carries a clock and a run id, and that the ids join by
-#   equality: conversation ids in the spelling of the SDK's directory names, grant ids,
-#   ticket, candidate and round on spans, and spec sessions and their runs.
+# Purpose: Checks that every run artifact (hook lines, spans, proxy grants, ledger charges)
+#   carries a clock and a run id, and that the ids join by equality: conversation ids in the
+#   spelling of the SDK's directory names, grant ids, and ticket, candidate and round on spans.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Real components are used where possible: the pathguard subprocess writing a hook
@@ -171,45 +170,6 @@ def test_a_provider_total_is_taken_as_given(usage):
     assert _extract_usage(json.dumps({"usage": usage}).encode()) == 9_000
 
 
-# ---------------------------------------------------------------- spec session
-
-# Checks that a spec session's run ids survive save and load.
-def test_a_session_remembers_every_run_that_was_a_turn_of_it(tmp_path):
-    from harness.decide import spec_session
-
-    s = spec_session.Session(session_id="spec-abc", objective="o")
-    spec_session.append(s, "human", "o")
-    s.run_ids.extend(["run-1", "run-2"])
-    spec_session.save(s, tmp_path)
-    assert spec_session.load(tmp_path, "spec-abc").run_ids == ["run-1", "run-2"]
-
-
-# Checks through the real spec.metered_run that the session lists the run and the
-# run's first event, spec_start, names the session, even when the turn fails.
-def test_a_spec_run_joins_itself_to_its_session_both_ways(monkeypatch, tmp_path,
-                                                          config):
-    from harness.agents import spec
-    from harness.decide import spec_session
-    from harness.record.audit import AuditLog
-
-    cfg = config.model_copy(update={"runs_root": tmp_path / "runs"})
-    session = spec_session.Session(session_id="spec-join", objective="o")
-    spec_session.append(session, "human", "o")
-
-    # Stand-in spec turn that fails at once.
-    async def drive(tracer, ledger):
-        raise RuntimeError("provider down")
-
-    with pytest.raises(RuntimeError):
-        asyncio.run(spec.metered_run(
-            session=session, run_id="run-join", config=cfg,
-            config_path=tmp_path / "c.yaml", tickets_root=tmp_path, drive=drive))
-    assert spec_session.load(tmp_path, "spec-join").run_ids == ["run-join"]
-    entries = AuditLog(tmp_path / "runs", "run-join").entries()
-    assert entries[0]["event"] == "spec_start"
-    assert entries[0]["session_id"] == "spec-join"
-
-
 # --------------------------------------------------------------- persistence
 
 # Checks that the plan and compare stages pass the run's conversations directory as
@@ -360,74 +320,6 @@ def test_the_dependency_check_carries_the_run_s_identity(monkeypatch, tmp_path, 
         Diff(patch=patch, files=("requirements.txt",), lines_changed=1)))
     assert (seen["run_id"], seen["ticket_id"]) == ("run-d", "T-4")
     assert seen["resume_dir"] == tmp_path / "run-d" / "conversations"
-
-
-# Writes a version 1 spec session file (which has no run ids) under `root`.
-def _v1_session(root, session_id="spec-old", ticket_path="tickets/x.md"):
-    (root / "sessions").mkdir(parents=True, exist_ok=True)
-    (root / "sessions" / f"{session_id}.jsonl").write_text(json.dumps(
-        {"v": 1, "session_id": session_id, "objective": "o", "status": "ready",
-         "ticket_path": ticket_path, "repo_path": "", "refusals": [], "problems": [],
-         "spend_usd": 0.0, "created": "", "updated": ""}) + "\n")
-
-
-# Checks that loading a v1 session raises SessionError naming v1.
-def test_a_session_from_another_format_is_refused_not_defaulted(tmp_path):
-    from harness.decide import spec_session
-
-    _v1_session(tmp_path)
-    with pytest.raises(spec_session.SessionError, match="v1"):
-        spec_session.load(tmp_path, "spec-old")
-
-
-# Checks that a session header without run_ids raises SessionError naming the field.
-def test_a_session_header_missing_a_field_is_refused(tmp_path):
-    from harness.decide import spec_session
-
-    s = spec_session.Session(session_id="spec-new", objective="o")
-    path = spec_session.save(s, tmp_path)
-    head = json.loads(path.read_text().splitlines()[0])
-    del head["run_ids"]
-    path.write_text(json.dumps(head) + "\n")
-    with pytest.raises(spec_session.SessionError, match="run_ids"):
-        spec_session.load(tmp_path, "spec-new")
-
-
-# Checks that find_for_ticket raises SessionError naming an unreadable session
-# instead of skipping it.
-def test_finding_a_ticket_s_session_says_so_when_a_session_cannot_be_read(tmp_path):
-    from harness.decide import spec_session
-
-    _damaged_session(tmp_path)
-    with pytest.raises(spec_session.SessionError, match="spec-bad"):
-        spec_session.find_for_ticket(tmp_path, tmp_path / "x.md")
-    # A session an unsupported development version made is never used, and does not stop
-    # the search.
-    _v1_session(tmp_path, ticket_path=str(tmp_path / "y.md"))
-    (tmp_path / "sessions" / "spec-bad.jsonl").unlink()
-    assert spec_session.find_for_ticket(tmp_path, tmp_path / "y.md") is None
-
-
-# Writes a current-format session file whose header lacks run_ids under `root`.
-def _damaged_session(root, session_id="spec-bad"):
-    (root / "sessions").mkdir(parents=True, exist_ok=True)
-    (root / "sessions" / f"{session_id}.jsonl").write_text(json.dumps(
-        {"v": 4, "session_id": session_id, "objective": "o", "status": "ready",
-         "ticket_path": "", "repo_path": "", "refusals": [], "problems": [],
-         "spend_usd": 0.0, "created": "", "updated": ""}) + "\n")
-
-
-# Checks that the session listing marks a damaged session as unreadable with the reason, and
-# does not list a v1 session (kept on disk).
-def test_the_session_list_labels_an_unreadable_session(tmp_path):
-    from harness.decide import spec_session
-
-    _damaged_session(tmp_path)
-    _v1_session(tmp_path)
-    rows = spec_session.listing(tmp_path)
-    assert [(r["session_id"], r["status"]) for r in rows] == [("spec-bad", "unreadable")]
-    assert "run_ids" in rows[0]["reason"]
-    assert (tmp_path / "sessions" / "spec-old.jsonl").is_file()
 
 
 # Checks that pathguard_hooks refuses a relative hook log path with ValueError.

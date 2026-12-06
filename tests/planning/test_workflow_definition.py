@@ -250,7 +250,7 @@ def test_priced_models_covers_a_role_the_definitions_own_parameters_leave_unset(
 
 # A definition's own self-recorded settings.prices_sha256 (what canonical() saves to
 # workflow.json at a fresh Start, prices_sha256="") must be the digest of what the run's real
-# admission pin (harness.cli._run_prepared_in, priced_models() on the COMPILED configuration)
+# admission pin (priced_models() on the COMPILED configuration, as a loop run's Start pins it)
 # actually prices at round 0. Before the fix, canonical() priced the round-0 digest against
 # the un-compiled input config -- whose builders and both reviewer pools still hold config's
 # own bare CLI defaults (every catalog model in a fallback chain), not this definition's
@@ -272,7 +272,7 @@ def test_a_definitions_own_prices_digest_matches_what_admission_actually_pins(tr
     p["allowance_approved"] = True
     assert not v4.check_parameters(p, trial, CONFIG)
     built = v4.canonical(p, trial, CONFIG)
-    # What harness.cli._run_prepared_in actually pins at Start: priced_models() on the
+    # What a loop run's Start pins: priced_models() on the
     # configuration compiled for this definition (never the bare input config).
     compiled = v4.compile_config(built, trial, CONFIG)
     pinned = prices_mod.digest(v4.priced_models(p, compiled, CONFIG))

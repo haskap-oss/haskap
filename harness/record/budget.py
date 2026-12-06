@@ -1,6 +1,6 @@
 # harness/record/budget.py
 # Purpose: The budget ledger: what a run has spent and reserved, and what it may still start or send.
-# Used by: harness.agents.{roles,sdk_stages,spec}, harness.cli, harness.delegation,
+# Used by: harness.agents.{roles,sdk_stages}, harness.cli, harness.delegation,
 #   harness.delegation.runner, harness.github.drafts, harness.lifecycle,
 #   harness.loop.{calls,engine,judge},
 #   harness.pipeline, harness.record.rounds, harness.review.blind,
@@ -690,7 +690,7 @@ class Ledger:
     # Returns: (what the ledger counts as spent for its ended calls: `usd` and the calls with no
     #   recorded charge, `unresolved`, a model with no known price among them; the part of it
     #   held at a worst case for usage that was not reported: `unreported_usd` and
-    #   `unresolved`). A conversation's spend is counted from it (spec_session.ledger_mark).
+    #   `unresolved`).
     def counted(self) -> tuple[float, float]:
         with self._lock:
             unresolved = sum(self.unresolved.values())

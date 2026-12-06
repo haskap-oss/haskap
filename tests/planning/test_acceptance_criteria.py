@@ -1,49 +1,24 @@
 # tests/planning/test_acceptance_criteria.py
-# Purpose: Checks acceptance criteria on Haskap's side: the task check's rule, the
-#   planner being sent back until its criteria pass, and the criteria `/api/ticket` shows.
+# Purpose: Checks the task check's rule on acceptance criteria (ticket_gate.criteria_problems).
 # Used by: pytest (scripts/run_tests.py collects it).
 # A task that changes the repository must come with acceptance criteria (AC1, AC2, ...), each
 # testable on its own: one statement, long enough to say what is checked, not a question, not a
 # repeat, and naming an observable result instead of "works correctly" or "as expected", in
-# English or in the person's language (the planner writes them in it). A
-# report-only task may have none. The planner tests run Haskap's turn through the
-# production path (`spec.metered_run` and `advance`, the SDK, litellm, the egress proxy) to a
-# Kimi Code stand-in (tests.support.kimi_standin), on the dormant Kimi Code path lifted for
-# tests only. A task checked without criteria is not refused for lacking them, and
-# `/api/ticket` shows its definition of done split into criteria (`criteria_source`).
+# English or in the person's language. A report-only task may have none.
 
 from __future__ import annotations
 
-import asyncio
-import json
-from pathlib import Path
-
 import pytest
 
-from harness.agents import spec as spec_mod
-from harness.agents.schemas import SetupOut
-from harness.decide import spec_session, ticket_doc, ticket_gate
+from harness.decide import ticket_gate
 from harness.models import Ticket
-from harness.runtime import credentials
-from harness.runtime import proxy as proxy_mod
-from tests.support import kimi_standin
 
-# The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/models/providers-policy.md).
-from tests.support.policy_lift import lift_kimi_key  # noqa: F401
-
-ROOT = Path(__file__).resolve().parents[2]
 CRITERIA = ["total([1, 2]) returns 3", "total([]) returns 0",
             "The existing test suite passes"]
 TICKET = {"id": "T-1", "problem": "total() adds one to the sum of its arguments.",
           "expected_files": ["app.py"],
           "definition_of_done": "total([1, 2]) returns 3 and total([]) returns 0; the suite passes.",
           "new_files": [], "new_symbols": [], "external_names": []}
-SETUP = {"stack": ["research", "implementation", "review", "final-checks"], "builders": 1,
-         "verification": ["a regression test for total([1, 2])"],
-         "explanation": "A one-line fix with a regression test."}
-
-
 # Builds the module's T-1 ticket (expected_files as a tuple) with the given fields overridden.
 def _ticket(**kw) -> Ticket:
     return Ticket(**{**{k: v for k, v in TICKET.items() if k != "expected_files"},
@@ -94,7 +69,7 @@ def test_concrete_criteria_with_numbers_and_code_pass():
     assert _checks(_ticket(acceptance_criteria=good)) == []
 
 
-# Criteria in the person's language (the planner writes them in it) are checked the same way:
+# Criteria in the person's language are checked the same way:
 # a short Chinese criterion is not "too short" for having no spaces, a full-width question mark
 # ends a question, and vague wording is known in other languages; English is read as before.
 @pytest.mark.parametrize("second, why", [
@@ -118,134 +93,3 @@ def test_criteria_in_other_languages_are_checked_alike(second, why):
         assert check == "criterion_untestable" and detail.startswith("AC2 ") and why in detail
 
 
-# `spec.validate` applies the criteria rule only for a change and only with criteria checking on;
-# `spec.is_change` treats no setup, a default setup or a building stack as a change, and a
-# report-only stack as not.
-def test_the_rule_runs_in_the_task_check_and_only_for_a_change(config, tmp_path):
-    (tmp_path / "app.py").write_text("def total(xs):\n    return sum(xs) + 1\n")
-    cfg = config.model_copy(update={"repo_path": tmp_path})
-    out = spec_mod.validate(_ticket(), cfg)
-    assert [p.split(":")[0] for p in out.ticket_problems] == ["acceptance_criteria"]
-    assert spec_mod.validate(_ticket(), cfg, change=False).ticket_problems == ()
-    # A task saved before criteria were recorded: its definition of done is
-    # its criteria, so the check does not ask for a list it could not have.
-    assert spec_mod.validate(_ticket(), cfg, criteria=False).ticket_problems == ()
-    assert spec_mod.validate(_ticket(acceptance_criteria=tuple(CRITERIA)), cfg).ticket_problems == ()
-    # Which proposals are changes: anything whose stack does not compile to a report (or to a loop
-    # that offers no candidate).
-    assert spec_mod.is_change(None) and spec_mod.is_change(SetupOut())
-    assert spec_mod.is_change(SetupOut(stack=list(SETUP["stack"])))
-    assert not spec_mod.is_change(SetupOut(stack=["evidence-research"]))
-    assert not spec_mod.is_change(SetupOut(stack=["browser-validation", "browser-screenshots"]))
-
-
-# ------------------------------------------------------------------ the planner
-
-# Provides a running Kimi Code stand-in as the planner's upstream: kimi-code is the connected,
-# ready route, the proxy points at the stand-in and holds its key. Shuts the stand-in down after.
-@pytest.fixture
-def kimi(monkeypatch):
-    from tests.support.planner_world import connected
-
-    connected(monkeypatch, "kimi-code")
-    srv = kimi_standin.start()
-    monkeypatch.setitem(proxy_mod.UPSTREAM, "kimi-code", srv.base + "/coding/v1")
-    monkeypatch.setitem(credentials._SECRETS, "KIMI_CODE_API_KEY", kimi_standin.CODE_KEY)
-    yield srv
-    srv.shutdown()
-
-
-# Returns: A scripted stand-in reply that calls the planner's `finish` tool, ready, with the given
-# ticket and setup.
-def _finish(ticket: dict, setup: dict = SETUP) -> dict:
-    return {"tool_call": ("finish", {"message": "ready", "ready": True, "reply": "A one-line fix.",
-                                     "ticket": ticket, "setup": setup})}
-
-
-# Runs n turns of Haskap on Kimi Code for a fresh "total() is off by one" conversation, each
-# through `spec.metered_run` and `advance`, with the stand-in answering from `replies` in order.
-# Returns: (the session as saved after the last turn, the tickets folder).
-# Side effects: writes app.py in tmp_path and the session, ticket and run records under it.
-def _turns(kimi, tmp_path, config, replies: list[dict], n: int):
-    (tmp_path / "app.py").write_text("def total(xs):\n    return sum(xs) + 1\n")
-    config = config.model_copy(update={"runs_root": tmp_path / "runs", "repo_path": tmp_path})
-    kimi.replies = list(replies)
-    tickets = tmp_path / "tickets"
-    s = spec_session.Session(session_id=spec_session.new_session_id(),
-                             objective="total() is off by one",
-                             planner={"model": "kimi-code/kimi-for-coding",
-                                      "route": "kimi-code", "allowance_usd": 0.5})
-    spec_session.append(s, "human", "total() is off by one")
-    spec_session.save(s, tickets)
-    for i in range(n):
-        current = spec_session.load(tickets, s.session_id)
-
-        # Advances the session by one planner turn under the metered run.
-        async def drive(tracer, ledger, current=current):
-            return await spec_mod.advance(session=current, config=config,
-                                          config_path=ROOT / "config/pipeline.yaml",
-                                          tickets_root=tickets, tracer=tracer, ledger=ledger)
-
-        asyncio.run(spec_mod.metered_run(
-            session=current, run_id=f"run-planner-{i}", config=config,
-            config_path=ROOT / "config/pipeline.yaml", tickets_root=tickets, drive=drive))
-    return spec_session.load(tickets, s.session_id), tickets
-
-
-# A proposal without criteria, then one with a vague AC2, are each sent back with the reason as
-# the model's next request; the third is written with AC1..AC3 in order.
-def test_the_planner_is_sent_back_until_its_criteria_are_listed_and_testable(kimi, tmp_path,
-                                                                            config):
-    vague = [CRITERIA[0], "Everything works correctly", CRITERIA[2]]
-    done, _ = _turns(kimi, tmp_path, config, [
-        _finish(TICKET),
-        _finish({**TICKET, "acceptance_criteria": vague}),
-        _finish({**TICKET, "acceptance_criteria": CRITERIA})], n=3)
-    assert done.status == "ready", done.problems
-    feedback = [t.text for t in done.turns if t.who == "system"
-                and t.text.startswith(spec_session.VALIDATION_FEEDBACK)]
-    assert len(feedback) == 2, [t.text[:80] for t in done.turns]
-    assert "acceptance_criteria: missing" in feedback[0]
-    assert "criterion_untestable: AC2 " in feedback[1] and "works correctly" in feedback[1]
-    # Each send-back reached the model as its next request.
-    posts = [s for s in kimi.seen if s["method"] == "POST"]
-    assert len(posts) == 3
-    assert "acceptance_criteria: missing" in json.dumps(posts[1]["body"]["messages"])
-    assert "criterion_untestable" in json.dumps(posts[2]["body"]["messages"])
-    # The model was asked for them by its schema too.
-    assert "acceptance_criteria" in json.dumps(posts[0]["body"].get("tools"))
-    # The ticket file carries them in order, as AC1..AC3.
-    text = Path(done.ticket_path).read_text()
-    assert "## Acceptance criteria" in text
-    parsed, _ = ticket_doc.parse(text)
-    assert list(parsed.acceptance_criteria) == CRITERIA
-
-
-# A report-only proposal without criteria is accepted on the first turn, with no send-back.
-def test_a_report_only_proposal_needs_no_criteria(kimi, tmp_path, config):
-    report = {"stack": ["evidence-research"], "explanation": "A written answer."}
-    done, _ = _turns(kimi, tmp_path, config, [_finish(TICKET, report)], n=1)
-    assert done.status == "ready", done.problems
-    assert not any(t.who == "system" and t.text.startswith(spec_session.VALIDATION_FEEDBACK)
-                   for t in done.turns)
-
-
-# ------------------------------------------------------------------ /api/ticket
-
-# `server._criteria_fields` gives listed criteria with their AC ids (source "listed"), and splits
-# a ticket's numbered definition of done into criteria (source "definition_of_done").
-def test_api_ticket_carries_the_criteria_with_their_ids_and_their_source(tmp_path):
-    from harness.ui import server
-
-    listed = _ticket(acceptance_criteria=tuple(CRITERIA))
-    fields = server._criteria_fields(ticket_doc.parse(
-        ticket_doc.write(listed, tmp_path).read_text())[0])
-    assert fields == {"acceptance_criteria": [{"id": f"AC{i}", "text": c}
-                                              for i, c in enumerate(CRITERIA, 1)],
-                      "criteria_source": "listed"}
-    older = _ticket(definition_of_done="1. total([1, 2]) returns 3. 2. The suite passes.")
-    fields = server._criteria_fields(ticket_doc.parse(
-        ticket_doc.write(older, tmp_path / "older").read_text())[0])
-    assert fields["criteria_source"] == "definition_of_done"
-    assert [c["text"] for c in fields["acceptance_criteria"]] == ["total([1, 2]) returns 3.",
-                                                                  "The suite passes."]

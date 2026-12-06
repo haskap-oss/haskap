@@ -1,6 +1,6 @@
 # harness/context/project_indexer.py
 # Purpose: Keeps the project context index up to date in the background of the UI server: a first build after start, a pass soon after each change, and a slow periodic pass.
-# Used by: harness.ui.server, harness.context.planner_context.
+# Used by: harness.ui.server.
 # The Indexer is a daemon thread over harness.context.project_index.Index.scan. Its first pass
 # starts when the server starts and runs in bounded steps (BUDGET_S each, then it yields), so
 # startup is not delayed and the index state says how far it is ("building", indexed of

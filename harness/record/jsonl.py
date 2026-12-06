@@ -12,7 +12,7 @@
 #   harness.subscription.{continuation,policy,request_budget,request_ledger,runtime_records},
 #   harness.ui.{completeness_view,evidence_view,process_graph,reader,run_graph,scope_view,search_activity,
 #   server,taken_up_said,troubleshooting}, harness.workflow.{definition,estimate}.
-# Every *.jsonl the harness writes (audit, spans, proxy, hooks, spec_session, the
+# Every *.jsonl the harness writes (audit, spans, proxy, hooks, the
 # publication record) is appended one whole line at a time, newline last, so the
 # newline is the commit point. A final line with no newline is an incomplete write
 # (being appended now, or cut off by a crash): it is never returned as a record and is

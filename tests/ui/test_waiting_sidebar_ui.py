@@ -1,36 +1,25 @@
 # tests/ui/test_waiting_sidebar_ui.py
-# Purpose: Checks in Chrome that the sidebar's Needs your attention box holds only what waits for a
-#   decision of the person's (an approval, an open question, a budget decision, a pause at the
-#   planning requests; never a failed turn's Try again), that its rows are shortcuts that open and
-#   act on the same records as the list's (where every item is listed too, a run nested under its
-#   conversation), that every change from a box row is kept on the one record, and that the conversation menus name the project of the
-#   conversation they act on ("Remove from <project>", "Move to another project"). The cards of
-#   finished items: an answer seen in its open conversation shows no card later, and a card covers
-#   neither the composer nor the end of a run.
+# Purpose: Checks in Chrome that the sidebar's Needs your attention box holds a conversation with
+#   Haskap that waits for the person's answer, that its rows are shortcuts that open and act on the
+#   same records as the list's, that the conversation menus name the project of the conversation
+#   they act on ("Remove from <project>", "Move to another project"), and that a hovered card stays.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The real UI server runs over tests/support/github_world.py's world (signed in, GitHub stood in, run-1
-# awaiting approval). Conversations are synthetic session files; other runs are a few synthetic audit
-# records. Every change goes through the real routes, and the store (harness.decide.conversations) is
-# read to check what was kept. No model is asked anything (a turn of Haskap's process is stood
-# in). HASKAP_TEST_SHOTS names a directory for screenshots (desktop 1440x900, phone 390x844; the
-# toasts' at 1440, 768 and 390 px wide, 600 to 640 px high).
+# The real UI server runs over tests/support/github_world.py's world (signed in, GitHub stood in).
+# Conversations are synthetic conversations with Haskap. Every change goes through the real routes,
+# and the store (harness.record.conversations) is read to check what was kept. No model is asked
+# anything. HASKAP_TEST_SHOTS names a directory for screenshots (desktop 1440x900, phone 390x844).
 
 from __future__ import annotations
 
 import json
-import threading
 
 import pytest
 
-from harness.decide import conversations as conv
-from harness.decide import spec_session
-from harness.record import events
-from harness.ui import server
-from tests.support import audit_fixture as af
+from harness.haskap_agents import conversation
+from harness.record import conversations as conv
 from tests.support import phone_layout, signin
 from tests.support.browser import CHROME, Page
-from tests.support.github_world import ROOT
 from tests.support.shots import shots_folder
 
 pytestmark = [pytest.mark.browser, pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
@@ -41,37 +30,21 @@ HOME = "#list a.conv[data-id='{}']"
 WAIT = "#jobs [data-part=waiting] a.conv[data-id='{}']"
 
 
-# Saves a synthetic conversation titled by its objective. answered=False leaves Haskap's
-# question last (it waits for the person's answer); True puts the person's message last (nothing waits).
-# failure ends the agent's turn on the person's message as failed with that failure ("timeout": the
-# page offers Try again; "planning_requests": paused at the planning requests).
-# Returns: its session id.
-def _conversation(ui, objective, *, answered=False, failure=""):
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective=objective)
-    spec_session.append(s, "human", objective, request_id="r-" + s.session_id)
-    spec_session.append(s, "spec", "Which file should change?")
-    if answered or failure:
-        spec_session.append(s, "human", "src/app.py", request_id="r2-" + s.session_id)
-    if failure:
-        spec_session.begin_operation(s, op_id="op-" + s.session_id, request_id="r2-" + s.session_id, kind="reply")
-        spec_session.end_operation(s, "failed", error="The turn did not finish.", failure=failure)
-    spec_session.save(s, ui["state"].tickets_root)
-    return s.session_id
+# Saves a synthetic conversation with Haskap titled by its objective. answered=False leaves it
+# asking the person (Haskap's question waits for an answer); True leaves nothing waiting.
+# Returns: its id.
+def _conversation(ui, objective, *, answered=False):
+    import secrets
 
-
-# Writes run run_id of conversation sid as the few audit records the run list reads, ending in status.
-# Returns: run_id.
-def _run(ui, run_id, sid, status):
-    d = ui["world"]["run_dir"].parent / run_id
-    if (d / "audit.jsonl").exists():
-        (d / "audit.jsonl").unlink()
-    af.write(d, af.run_start(objective="speed up the parser"),
-             events.SpecSessionLinked(ticket_path="", session_id=sid, file=""),
-             af.outcome(status), af.run_end())
-    # Its agents' conversations, which a run that can be resumed has kept (a run with none is
-    # not offered as a decision: no resume of it would start).
-    (d / "conversations").mkdir(exist_ok=True)
-    return run_id
+    cid = "planner-" + secrets.token_hex(8)
+    folder = conversation.store()
+    folder.mkdir(parents=True, exist_ok=True)
+    doc = {"id": cid, "kind": "planner", "version": 1, "request": objective,
+           "messages": [{"who": "person", "text": objective, "at": 1.0},
+                        {"who": "planner", "text": "Which file should change?", "at": 2.0}],
+           "runs": [], "created": 1.0, "updated": 2.0, "state": "open" if answered else "asking"}
+    (folder / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
+    return cid
 
 
 # Opens a signed-in Chrome page at size on the empty page, the sidebar drawn (shown on a phone).
@@ -149,24 +122,6 @@ def _choose_project(page, name):
     page.click("[data-part=proj-move]")
 
 
-# Starts a second UI server over the same runs and conversations, as a restart does.
-# Returns: (its address and session for signin, a function that stops it).
-def _restarted(ui):
-    srv = server.serve(config=ui["config"], config_path=ROOT / "config/pipeline.yaml",
-                       tickets_root=ui["state"].tickets_root, port=0)
-    st, was = srv.RequestHandlerClass.state, ui["state"]
-    for name in ("github_api", "github_transport", "github_git", "clones_root", "target_override"):
-        setattr(st, name, getattr(was, name))
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{srv.server_address[1]}"
-
-    # Stops the second server.
-    def stop():
-        srv.shutdown()
-        srv.server_close()
-    return {"base": base, "session": signin.owner_session(base)}, stop
-
-
 # At phone size the "..." of a row in Needs your attention opens the menu of its conversation, and a tap
 # opens the same conversation.
 def test_needs_your_attention_on_a_phone(ui, tmp_path):
@@ -183,7 +138,7 @@ def test_needs_your_attention_on_a_phone(ui, tmp_path):
         _shot(page, "4-menu", "phone")
         page.js("closeConvMenu(false); return 1")
         page.click(WAIT.format(ask))
-        page.js(f"await until(() => view.id === '{ask}' && location.hash === '#session/{ask}'); return 1")
+        page.js(f"await until(() => view.id === '{ask}' && location.hash === '#planner/{ask}'); return 1")
         assert not page.errors, page.errors
     finally:
         page.close()
@@ -192,8 +147,8 @@ def test_needs_your_attention_on_a_phone(ui, tmp_path):
 # The project items of a conversation's menus name its project as the store says it now: "Remove from
 # <project>" and "Move to another project" in a project, "Move to project" and no removal in Ungrouped;
 # right after a rename of the project and after a move; a long name whole in its tooltip and accessible
-# name; the right conversation with several projects open; the conversation
-# header's menu says the same. Removing puts the conversation in Ungrouped and deletes nothing.
+# name; the right conversation with several projects open. Removing puts the conversation in
+# Ungrouped and deletes nothing.
 @pytest.mark.parametrize("size", ["desktop", "phone"])
 def test_menu_labels_follow_the_project_of_the_conversation(ui, tmp_path, size):
     root = ui["state"].tickets_root
@@ -240,7 +195,7 @@ def test_menu_labels_follow_the_project_of_the_conversation(ui, tmp_path, size):
             && !document.querySelector({json.dumps(HOME.format(a))}).closest('[data-part=project]'), 30000); return 1""")
         rec = conv.get(root, a)
         assert rec["project_id"] == "" and rec["project_source"] == "manual" and rec["trashed_at"] == ""
-        assert spec_session.path_for(root, a).is_file()
+        assert (conversation.store() / f"{a}.json").is_file()
         page.js("await until(() => [...document.querySelectorAll('[data-part=project-toast]')]"
                 ".some(t => t.innerText.includes('Research Experiments')), 10000); return 1")
         _side(page, size)
@@ -248,16 +203,7 @@ def test_menu_labels_follow_the_project_of_the_conversation(ui, tmp_path, size):
         assert "Move to project" in m["items"] and not any(x.startswith("Remove from") for x in m["items"]), m
         page.js("closeConvMenu(false); return 1")
 
-        # The conversation's own header menu says the same; from the keyboard too (desktop).
-        page.click(HOME.format(b))
-        page.js(f"await until(() => view.id === '{b}' && document.getElementById('conv-details')); return 1")
-        page.click("#conv-details")
-        items = page.js("const ul = await until(() => document.querySelector('.menu-list'));"
-                        " return [...ul.querySelectorAll('[role=menuitem]')].map(b => b.textContent)")
-        assert "Move to another project" in items and "Remove from Research Experiments" in items, items
-        _shot(page, "6-header-menu", size)
-        page.js("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); document.querySelector('.menu-list') &&"
-                " document.querySelector('.menu-list').closest('.popover')?.remove(); return 1")
+        # From the keyboard too (desktop).
         if size == "desktop":
             page.js(f"document.querySelector({json.dumps(HOME.format(loose))}).focus(); return 1")
             for kind in ("rawKeyDown", "keyUp"):
@@ -268,60 +214,6 @@ def test_menu_labels_follow_the_project_of_the_conversation(ui, tmp_path, size):
         assert not page.errors, page.errors
     finally:
         page.close()
-
-
-# The cards as drawn: each one's text.
-TOASTS = "return [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText)"
-
-
-# Haskap's answer drawn in its open conversation has been seen: when the person has moved to
-# another page before it is said, no "Haskap answered" card says it again over that page. An
-# answer that came while another page was open is a card. Both are recorded by Haskap
-# (harness.ui.notifications_routes), whether or not a page reads them at once. (The turns'
-# processes are stood in: the server's turn_running_here.)
-def test_an_answer_seen_in_its_conversation_shows_no_card_later(ui, tmp_path, monkeypatch):
-    from harness.runtime import notifications as store
-    from harness.ui import notifications_routes
-
-    root = ui["state"].tickets_root
-    seen = _conversation(ui, "Seen in its conversation", answered=True)
-    away = _conversation(ui, "Answered while away", answered=True)
-    busy = {seen, away}
-    for sid in busy:
-        s = spec_session.load(root, sid)
-        spec_session.begin_operation(s, op_id="op-" + sid, request_id="r2-" + sid, kind="reply")
-        spec_session.save(s, root)
-    monkeypatch.setattr(ui["state"], "turn_running_here", lambda sid: sid in busy)
-
-    # Ends sid's turn as Haskap does: its question saved, the turn completed.
-    def answer(sid):
-        s = spec_session.load(root, sid)
-        spec_session.append(s, "spec", "Which test should cover it?")
-        spec_session.end_operation(s, "completed")
-        spec_session.save(s, root)
-        busy.discard(sid)
-
-    page = _open(ui, tmp_path, "desktop")
-    try:
-        page.call("Emulation.setFocusEmulationEnabled", enabled=True)
-        # Both working, as Haskap's watcher last read them.
-        notifications_routes.scan(ui["state"], force=True)
-        assert {k: v["running"] for k, v in store._doc()["seen"]["sessions"].items() if k in busy} == {seen: True, away: True}
-        page.js(f"open('session', {seen!r}); await until(() => view.id === {seen!r}); return 1")
-        answer(seen)
-        page.js(f"await until(() => view.id === {seen!r} && (sessionData.get({seen!r}) || {{}}).in_flight === false"
-                " && document.getElementById('thread').innerText.includes('Which test should cover it?'), 20000);"
-                " location.hash = '#workflows'; await until(() => view.kind !== 'session'); return 1")
-        answer(away)
-        notifications_routes.scan(ui["state"], force=True)
-        got = page.js("await notifPoll(); await until(() => document.querySelector('#toasts .toast'), 10000);"
-                      " await new Promise(r => setTimeout(r, 500)); " + TOASTS)
-        said = {i["words"]: i for i in store.view()["items"]}
-        assert not page.errors, page.errors
-    finally:
-        page.close()
-    assert len(got) == 1 and "Haskap answered" in got[0] and "Answered while away" in got[0], got
-    assert said["Seen in its conversation"]["read"] and not said["Answered while away"]["read"], said
 
 
 # A pointer resting on a toast holds it past its time, and says so (its bar stops and "Paused"

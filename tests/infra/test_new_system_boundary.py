@@ -40,7 +40,7 @@ SHARED = ("harness/providers", "harness/documents", "harness/runtime", "harness/
 # The earlier names of the modules the new system uses that moved out of the old packages (each
 # a re-export kept for the old system): read nowhere in the checked files, by any package.
 MOVED = ("harness.loop.journal", "harness.agents.output_allowance", "harness.cad.licences",
-         "harness.decide.attachments", "harness.decide.conversations", "harness.decide.environment", "harness.decide.checks.deps",
+         "harness.decide.environment", "harness.decide.checks.deps",
          "harness.decide.checks.secrets", "harness.decide.checks.dependency_status",
          *(f"harness.decide.{m}" for m in ("gate", "efficacy", "exit_codes", "runner_end",
                                            "protected", "requirement_changes",
@@ -104,7 +104,6 @@ KNOWN = {
     ("harness/github/drafts.py", "harness.agents.chain"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.agents.roles"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.agents.sdk_stages"): _LOOP_PUBLISH,
-    ("harness/github/drafts.py", "harness.agents.spec"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.workflow.agents"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.workflow.definition"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.workflow.v4"): _LOOP_PUBLISH,
@@ -117,7 +116,6 @@ KNOWN = {
     ("harness/runtime/risk_model.py", "harness.agents.chain"): _RISK_LOOP,
     ("harness/runtime/risk_model.py", "harness.agents.schemas"): _RISK_LOOP,
     ("harness/runtime/risk_model.py", "harness.agents.sdk_stages"): _RISK_LOOP,
-    ("harness/runtime/risk_model.py", "harness.agents.spec"): _RISK_LOOP,
     ("harness/runtime/risk_model.py", "harness.workflow.v4"): _RISK_LOOP,
     ("harness/subscription/broker.py", "harness.agents.chain"): _SUPERVISE,
     ("harness/subscription/policy.py", "harness.agents.chain"): _CHAINS,

@@ -1,7 +1,6 @@
 # harness/agents/repository_reader.py
 # Purpose: Haskap's repository reader: the turn's delegation tree through which the planner sends a read-only helper to read a large repository in a conversation of its own, and what the conversation shows of it.
-# Used by: harness.agents.spec (metered_run, _ask), harness.delegation.runner (INSTRUCTIONS),
-#   harness.ui.server (turn_activity), harness.ui.troubleshooting (run_brief).
+# Used by: harness.delegation.runner (INSTRUCTIONS).
 #
 # One mechanism: Haskap's delegation (harness.delegation). A turn of Haskap (not a Designer
 # conversation's) with requests to spare gets a tree of its own in the turn's run directory.

@@ -1,6 +1,6 @@
 # harness/subscription/kimi_signin.py
 # Purpose: Continue with Kimi: the Kimi Code CLI's device-code sign-in, the account record, status, sign-out and model list.
-# Used by: harness.ui.server, harness.cli, harness.agents.spec, harness.github.drafts,
+# Used by: harness.ui.server, harness.cli, harness.github.drafts,
 #   harness.subscription (broker, continuation),
 #   harness.providers (accounts, connections, kimi_usage, last_used, quota, quota_kimi),
 #   harness.research (refusals, routes).

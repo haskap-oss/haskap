@@ -1,17 +1,17 @@
 # tests/ui/test_conversation_trash.py
 # Purpose: Checks conversation deletion through the real UI server: Trash, Undo and restore,
 #   permanent deletion only from Trash and only when confirmed, what it removes and keeps,
-#   the protections, the "Don't ask me again" preference, the 30-day retention and automatic
-#   cleanup of inactive conversations (thresholds, pins, preview, activity, restart, time zones),
-#   and that permanent deletion drops the conversation from the project context.
+#   the protections, the "Don't ask me again" preference, the 30-day retention of a run's own
+#   entry, the automatic cleanup settings, and that permanent deletion drops a run's entry from
+#   the project context.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The world is tests/support/github_world.py's (the real UI server over a finished run awaiting
-# approval, GitHub stood in, signed in). Conversations are synthetic session files written with
-# harness.decide.spec_session; runs are audit logs written by the real writers
-# (tests/support/audit_fixture.py). Times are moved with the `now` the cleanup functions take
-# (a fake clock), never by waiting. No model is asked anything and nothing reaches GitHub
-# except where a test publishes on the stand-in on purpose.
+# approval, GitHub stood in, signed in). Conversations with Haskap are saved records written into
+# Haskap's conversation store; runs started without a conversation are audit logs written by the
+# real writers (tests/support/audit_fixture.py). Times are moved with the `now` the cleanup
+# functions take (a fake clock), never by waiting. No model is asked anything and nothing
+# reaches GitHub.
 
 from __future__ import annotations
 
@@ -21,11 +21,10 @@ from datetime import timedelta
 
 import pytest
 
-from harness.decide import conversation_trash as ct
-from harness.decide import conversations as conv
-from harness.decide import spec_session
 from harness.github.record import read_publication
-from harness.record import events
+from harness.haskap_agents import conversation
+from harness.record import conversation_trash as ct
+from harness.record import conversations as conv
 from harness.ui import conversation_care as care
 from tests.support import audit_fixture as af
 from tests.support.github_world import (
@@ -36,31 +35,25 @@ from tests.support.github_world import (
 DAY = timedelta(days=1)
 
 
-# Saves a synthetic conversation with one message from the person and one answer.
-# Returns: its session id.
-def _conversation(ui, objective="Add a word counter to the text tools.", run_ids=(), **kw):
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective=objective,
-                             run_ids=list(run_ids), **kw)
-    spec_session.append(s, "human", objective, request_id="r-" + s.session_id)
-    spec_session.append(s, "spec", "Which file?")
-    spec_session.save(s, ui["state"].tickets_root)
-    return s.session_id
+# Saves a conversation with Haskap asking `request`. Returns: its id.
+def _planner(cid: str, request: str = "Add a word counter to the text tools.") -> str:
+    folder = conversation.store()
+    folder.mkdir(parents=True, exist_ok=True)
+    doc = {"id": cid, "kind": "planner", "version": 1, "request": request, "messages": [],
+           "runs": [], "created": time.time(), "updated": time.time(), "state": "open"}
+    (folder / f"{cid}.json").write_text(json.dumps(doc), encoding="utf-8")
+    return cid
 
 
-# Writes a run of conversation sid (its audit log names the session): finished with status, or
-# still going (no status, end False).
+# Writes a run started without a conversation (its own entry): finished with status, or still
+# going (no status, end False).
 # Returns: the run directory.
-def _run(ui, run_id, sid, status="no_change_needed", end=True):
+def _run(ui, run_id, status="no_change_needed", end=True, objective="count words"):
     d = ui["world"]["run_dir"].parent / run_id
-    recs = [af.run_start(objective="count words"),
-            events.SpecSessionLinked(ticket_path="", session_id=sid, file="spec_session.jsonl"),
-            *([af.outcome(status)] if status else [])]
+    recs = [af.run_start(objective=objective), *([af.outcome(status)] if status else [])]
     if end:
         recs.append(af.run_end())
     af.write(d, *recs)
-    # The run's own copy of the transcript, as harness.decide.spec_session.copy_into_run makes it.
-    (d / "spec_session.jsonl").write_text(
-        spec_session.path_for(ui["state"].tickets_root, sid).read_text())
     return d
 
 
@@ -74,122 +67,91 @@ def _journal(ui):
     return [(r["event"], r["id"], r["by"]) for r in ct.journal(ui["state"].tickets_root)]
 
 
-# Moving to Trash leaves everything on disk and only hides the conversation and its runs;
-# Undo (restore) brings it back to its project; permanent deletion asks for confirmation,
-# works only from Trash, removes the transcript, its reply drafts and attachments and the
-# store record, and keeps its runs (still readable), its request ledger and a journal line.
+# Moving to Trash leaves the conversation's record in place; Undo (restore) brings it back to its
+# project; permanent deletion asks for confirmation, works only from Trash, removes its record
+# and its store entry, and keeps a journal line.
 def test_trash_restore_and_permanent_deletion_remove_only_the_conversation(ui):
     root = ui["state"].tickets_root
-    sid = _conversation(ui)
-    other = _conversation(ui, "Keep this one.")
-    run_dir = _run(ui, "run-20261019-wc01", sid)
-    att = spec_session.sessions_root(root).parent / "attachments" / "att-00000000000000aa"
-    att.mkdir(parents=True)
-    (att / "record.json").write_text(json.dumps({"id": att.name, "session_id": sid}))
-    other_att = att.parent / "att-00000000000000bb"
-    other_att.mkdir()
-    (other_att / "record.json").write_text(json.dumps({"id": other_att.name, "session_id": other}))
-    streams = spec_session.sessions_root(root) / "streams" / sid
-    streams.mkdir(parents=True)
-    (streams / "t.jsonl").write_text("{}\n")
-    ledger = spec_session.sessions_root(root) / "requests" / sid
-    ledger.mkdir(parents=True)
-    (ledger / "request_ledger.jsonl").write_text("{}\n")
+    cid = _planner("planner-0000000000000aa1")
+    other = _planner("planner-0000000000000aa2", "Keep this one.")
     project = conv.create_project(root, "Text tools")
-    conv.set_project(root, sid, project["id"])
-    conv.relate(root, other, relation="clarification", of_kind="run", of_id="run-20261019-wc01",
-                origin=sid)
+    conv.set_project(root, cid, project["id"])
 
-    code, r = post(ui, f"/api/session/{sid}/trash", {})
-    assert code == 200 and r["trashed"] and r["purge_at"], r
-    assert _rec(ui, sid)["trashed_at"] == r["trashed_at"]
-    assert spec_session.path_for(root, sid).is_file(), "Trash removes nothing"
-    assert sid in ct.hidden_sessions(root) and other not in ct.hidden_sessions(root)
+    code, r = post(ui, f"/api/conversation/{cid}/trash", {})
+    assert code == 200 and r["trashed"] and r["purge_at"] and r["kind"] == "planner", r
+    assert _rec(ui, cid)["trashed_at"] == r["trashed_at"]
+    assert (conversation.store() / f"{cid}.json").is_file(), "Trash removes nothing"
+    assert cid in ct.hidden_ids(root) and other not in ct.hidden_ids(root)
     [item] = get(ui, "/api/trash")["items"]
-    assert item["id"] == sid and item["days_left"] == 30 and item["by"] == "you"
-    assert item["title"] == "Add a word counter to the text tools" and item["project_name"] == "Text tools"
-    # Nothing more happens in a conversation in Trash.
-    code, r = post(ui, f"/api/session/{sid}/turn", {"text": "More", "request_id": "r-2"})
+    assert item["id"] == cid and item["days_left"] == 30 and item["by"] == "you"
+    assert item["title"] == "Add a word counter to the text tools." and item["project_name"] == "Text tools"
+    # Renamed or moved in Trash: refused with how to restore it.
+    code, r = post(ui, f"/api/conversation/{cid}/rename", {"title": "x", "kind": "planner"})
     assert code == 409 and r["kind"] == "trashed" and "Restore it" in r["error"]
-    code, r = post(ui, f"/api/conversation/{sid}/rename", {"title": "x"})
-    assert code == 409 and r["kind"] == "trashed"
     # Moving it again changes nothing.
-    code, again = post(ui, f"/api/session/{sid}/trash", {})
-    assert code == 200 and again["already"] and again["trashed_at"] == _rec(ui, sid)["trashed_at"]
+    code, again = post(ui, f"/api/conversation/{cid}/trash", {})
+    assert code == 200 and again["already"] and again["trashed_at"] == _rec(ui, cid)["trashed_at"]
 
     # Undo: back in its project.
-    code, r = post(ui, f"/api/session/{sid}/restore", {})
+    code, r = post(ui, f"/api/conversation/{cid}/restore", {})
     assert code == 200 and r["restored"] and not r["already"]
-    rec = _rec(ui, sid)
+    rec = _rec(ui, cid)
     assert rec["trashed_at"] == "" and rec["project_id"] == project["id"] and rec["last_activity"]
     assert get(ui, "/api/trash")["items"] == []
 
     # Permanent deletion: only from Trash, only confirmed.
-    code, r = post(ui, f"/api/session/{sid}/purge", {"confirm": True})
+    code, r = post(ui, f"/api/conversation/{cid}/purge", {"confirm": True})
     assert code == 409 and "Move it to Trash first" in r["error"]
-    post(ui, f"/api/session/{sid}/trash", {})
+    post(ui, f"/api/conversation/{cid}/trash", {})
     for body in ({}, {"confirm": "yes"}, {"confirm": 1}):
-        code, r = post(ui, f"/api/session/{sid}/purge", body)
+        code, r = post(ui, f"/api/conversation/{cid}/purge", body)
         assert code == 400 and r["kind"] == "input", body
-    assert spec_session.path_for(root, sid).is_file()
-    code, r = post(ui, f"/api/session/{sid}/purge", {"confirm": True})
-    assert code == 200 and r["deleted"] and r["kept_runs"] == ["run-20261019-wc01"], r
-    assert r["removed"] == {"session": True, "streams": True, "attachments": [att.name]}
-    assert not spec_session.path_for(root, sid).exists() and not att.exists()
-    assert not streams.exists()
-    # Kept: the other conversation and its attachment and its relation, the run and its copy of
-    # the transcript, the request ledger.
-    assert spec_session.path_for(root, other).is_file() and other_att.is_dir()
-    assert any(x["of"]["id"] == "run-20261019-wc01" for x in _rec(ui, other)["relations"])
-    assert (run_dir / "audit.jsonl").is_file() and (run_dir / "spec_session.jsonl").is_file()
-    assert (ledger / "request_ledger.jsonl").is_file()
-    assert sid not in conv.read_all(root)["conversations"]
-    assert sid in ct.hidden_sessions(root), "its runs stay out of the list"
-    listed = get(ui, "/api/conversations")
-    assert sid in listed["hidden_sessions"]
-    assert "run-20261019-wc01" not in [c["id"] for c in listed["conversations"]], \
-        "a run of a deleted conversation does not come back as a conversation of its own"
-    assert _journal(ui) == [("trashed", sid, "you"), ("restored", sid, "you"),
-                            ("trashed", sid, "you"), ("deleted", sid, "you")]
-    code, r = post(ui, f"/api/session/{sid}/restore", {})
+    assert (conversation.store() / f"{cid}.json").is_file()
+    code, r = post(ui, f"/api/conversation/{cid}/purge", {"confirm": True})
+    assert code == 200 and r["deleted"] and r["kept_runs"] == [], r
+    assert r["removed"] == {"conversation": True, "workspace": False}
+    assert not (conversation.store() / f"{cid}.json").exists()
+    # Kept: the other conversation.
+    assert (conversation.store() / f"{other}.json").is_file()
+    assert cid not in conv.read_all(root)["conversations"]
+    assert cid in ct.hidden_ids(root)
+    assert _journal(ui) == [("trashed", cid, "you"), ("restored", cid, "you"),
+                            ("trashed", cid, "you"), ("deleted", cid, "you")]
+    code, r = post(ui, f"/api/conversation/{cid}/restore", {})
     assert code == 404 and "deleted permanently" in r["error"]
-    code, r = post(ui, f"/api/session/{sid}/purge", {"confirm": True})
+    code, r = post(ui, f"/api/conversation/{cid}/purge", {"confirm": True})
     assert code == 200 and r["already"]
 
 
-# Permanent deletion drops the conversation from the project context at once: its rows in the
-# derived index (its session and the run it owned) and the person's knowledge overrides of them
-# go, another conversation's stay, and a later index pass never brings them back although the
-# run folder stays on disk.
+# Permanent deletion of a run's own entry drops it from the project context at once: its rows in
+# the derived index and the person's knowledge overrides of them go, another run's stay, and a
+# later index pass never brings them back although the run folder stays on disk.
 def test_permanent_deletion_forgets_the_project_context(ui):
-    from harness.context import project_index
-    from harness.decide import project_knowledge
+    from harness.context import project_index, project_knowledge
 
     root = ui["state"].tickets_root
     roots = ui["state"].roots
-    sid = _conversation(ui, "Export the word counts as CSV with a header row.")
-    keep = _conversation(ui, "Keep this export conversation.")
-    run_dir = _run(ui, "run-20261019-pc01", sid)
+    rid, keep = "run-20261019-pc01", "run-20261019-pc02"
+    run_dir = _run(ui, rid, objective="Export the word counts as CSV with a header row.")
+    _run(ui, keep, objective="Keep this export run.")
     ix = project_index.Index.open(root)
     ix.scan(root, roots, budget_s=60)
-    assert ix.items_of({sid}) and ix.runs_of(sid) == ["run-20261019-pc01"]
-    key = ix.items_of({sid})[0]["key"]
-    run_key = next(it["key"] for it in ix.items_of({sid}) if it["run_id"])
+    assert ix.items_of({rid}) and ix.items_of({keep})
+    key = ix.items_of({rid})[0]["key"]
     other_key = ix.items_of({keep})[0]["key"]
-    for k, action in ((key, "exclude"), (run_key, "outdated"), (other_key, "remove")):
+    for k, action in ((key, "exclude"), (other_key, "remove")):
         project_knowledge.set_override(root, k, action)
-    post(ui, f"/api/session/{sid}/trash", {})
-    code, r = post(ui, f"/api/session/{sid}/purge", {"confirm": True})
-    assert code == 200 and r["deleted"], r
-    assert ix.items_of({sid}) == [] and ix.runs_of(sid) == []
+    post(ui, f"/api/conversation/{rid}/trash", {})
+    code, r = post(ui, f"/api/conversation/{rid}/purge", {"confirm": True})
+    assert code == 200 and r["deleted"] and r["kept_runs"] == [rid], r
+    assert ix.items_of({rid}) == []
     assert set(project_knowledge.read(root)["overrides"]) == {other_key}
     ix.scan(root, roots, budget_s=60)
     reopened = project_index.Index.open(root)
     reopened.scan(root, roots, budget_s=60)
     for index in (ix, reopened):
-        assert index.items_of({sid, "run-20261019-pc01"}) == []
-        assert all(not it["run_id"] for it in index.items_of({keep}))
-        assert index.item(run_key) is None and index.item(key) is None
+        assert index.items_of({rid}) == [] and index.item(key) is None
+        assert index.items_of({keep})
     assert (run_dir / "audit.jsonl").is_file()
     ix.close()
     reopened.close()
@@ -201,8 +163,8 @@ def test_permanent_deletion_forgets_the_project_context(ui):
 def test_dont_ask_again_is_saved_and_reversible(ui):
     root = ui["state"].tickets_root
     assert get(ui, "/api/conversation-settings")["ask_before_delete"] is True
-    sid = _conversation(ui)
-    code, _r = post(ui, f"/api/session/{sid}/trash", {"dont_ask": True})
+    cid = _planner("planner-0000000000000bb1")
+    code, _r = post(ui, f"/api/conversation/{cid}/trash", {"dont_ask": True})
     assert code == 200
     assert get(ui, "/api/conversation-settings")["ask_before_delete"] is False
     assert json.loads(conv.store_path(root).read_text())["settings"]["ask_before_delete"] is False
@@ -218,61 +180,61 @@ def test_dont_ask_again_is_saved_and_reversible(ui):
     assert care.settings(fresh)["ask_before_delete"] is True
 
 
-# Each kind of unfinished work blocks Trash and permanent deletion with its state and what to
-# do; nothing is approved, published, cancelled or changed by the attempt. A run of the
-# conversation still going ("running": its records say it has not ended) blocks too. (The loop
-# run's publishing, pause and revision blockers went with its Approve tab, M13 S4.)
-@pytest.mark.parametrize("kind", ["running", "turn_running", "clarification"])
-def test_unfinished_work_blocks_trash_and_deletion(ui, kind, monkeypatch):
+# Unfinished work blocks Trash and permanent deletion with its state and what to do; nothing is
+# approved, published or changed by the attempt: a run started without a conversation that is
+# still going blocks its own entry, and Haskap answering blocks its conversation.
+@pytest.mark.parametrize("kind", ["running", "turn_running"])
+def test_unfinished_work_blocks_trash_and_deletion(ui, kind):
     st, root = ui["state"], ui["state"].tickets_root
-    sid = _conversation(ui)
     if kind == "running":
-        _run(ui, "run-20261019-go01", sid, status=None, end=False)
-    elif kind == "turn_running":
-        s = spec_session.load(root, sid)
-        spec_session.begin_operation(s, op_id="op-1", request_id="r-9", kind="reply")
-        spec_session.save(s, root)
-        monkeypatch.setattr(st, "turn_running_here", lambda _sid: True)
-    elif kind == "clarification":
-        s = spec_session.load(root, sid)
-        s.clarification = {"run_id": "run-1", "state": "open"}
-        spec_session.save(s, root)
+        sid = "run-20261019-go01"
+        _run(ui, sid, status=None, end=False)
+    else:
+        sid = _planner("planner-0000000000000cc1")
     records_before = read_publication("run-1")
     calls_before = list(ui["fake"].calls)
 
-    code, r = post(ui, f"/api/session/{sid}/trash", {"dont_ask": True})
+    def attempt(path, body):
+        if kind == "turn_running":
+            with conversation._lock(sid):
+                return post(ui, path, body)
+        return post(ui, path, body)
+
+    code, r = attempt(f"/api/conversation/{sid}/trash", {"dont_ask": True})
     assert code == 409 and r["kind"] == "blocked", r
     assert kind in [b["state"] for b in r["blockers"]], r["blockers"]
-    assert r["blockers"][0]["todo"] and r["error"].startswith("This conversation cannot be deleted now.")
+    assert r["blockers"][0]["todo"]
     assert _rec(ui, sid)["trashed_at"] == ""
     assert get(ui, "/api/conversation-settings")["ask_before_delete"] is True, \
         "a refused deletion saves no preference"
     # Already in Trash (moved before the work started): still not deleted, by you or by retention.
-    conv.update(root, sid, trashed_at=ct.stamp(ct.now_utc() - 40 * DAY))
-    code, r = post(ui, f"/api/session/{sid}/purge", {"confirm": True})
+    conv.update(root, sid, kind="run" if kind == "running" else "planner",
+                trashed_at=ct.stamp(ct.now_utc() - 40 * DAY))
+    code, r = attempt(f"/api/conversation/{sid}/purge", {"confirm": True})
     assert code == 409 and r["kind"] == "blocked"
-    out = care.sweep(st)
-    assert out["kept"] == [sid] and out["deleted"] == []
-    assert spec_session.path_for(root, sid).is_file()
-    # Automatic cleanup never takes it either.
-    conv.update(root, sid, trashed_at="")
-    assert care.eligible(st, 1, ct.now_utc() + 400 * DAY) == []
+    if kind == "running":
+        out = care.sweep(st)
+        assert out["kept"] == [sid] and out["deleted"] == []
     assert read_publication("run-1") == records_before, "nothing was decided or published"
     assert ui["fake"].calls == calls_before
 
 
-# Retention: a conversation is deleted permanently 30 days after it went to Trash, not a
-# second earlier, by the periodic sweep; the journal says retention did it.
-def test_trash_is_emptied_after_thirty_days(ui):
-    st, root = ui["state"], ui["state"].tickets_root
-    sid = _conversation(ui)
+# Retention: a run's own entry is deleted permanently 30 days after it went to Trash, not a
+# second earlier, by the periodic sweep; the journal says retention did it. Trash names it by its
+# task, as the sidebar does.
+def test_a_runs_entry_in_trash_is_deleted_after_thirty_days(ui):
+    st = ui["state"]
+    rid = "run-20261019-rt01"
+    run_dir = _run(ui, rid, objective="Count a partial last page.")
     t0 = ct.now_utc()
-    assert care.trash(st, sid, now=t0)[0] == 200
+    code, r = care.trash(st, rid, now=t0)
+    assert code == 200 and r["kind"] == "run" and r["title"] == "Count a partial last page", r
+    [item] = get(ui, "/api/trash")["items"]
+    assert item["title"] == r["title"] and item["kind"] == "run"
     assert care.sweep(st, now=t0 + 30 * DAY - timedelta(seconds=1))["deleted"] == []
-    assert spec_session.path_for(root, sid).is_file()
-    assert care.sweep(st, now=t0 + 30 * DAY)["deleted"] == [sid]
-    assert not spec_session.path_for(root, sid).exists()
-    assert _journal(ui)[-1] == ("deleted", sid, "retention")
+    assert care.sweep(st, now=t0 + 30 * DAY)["deleted"] == [rid]
+    assert _journal(ui)[-1] == ("deleted", rid, "retention")
+    assert (run_dir / "audit.jsonl").is_file(), "the run folder is kept"
 
 
 # The number of days: whole numbers from 1 to 3650 only, refused with words otherwise.
@@ -298,84 +260,45 @@ def get_status(ui, path):
         return exc.code, json.loads(exc.read())
 
 
-# Thresholds, pins, the preview and what counts as activity: a conversation is moved only after
-# days x 24 hours without meaningful activity; a pinned one never; a recent message, run end,
-# decision or explicit action keeps it; reading it, the list and the preview keep nothing; the
-# preview counts exactly what the sweep then moves.
-def test_cleanup_thresholds_pins_activity_and_preview(ui):
-    st, root = ui["state"], ui["state"].tickets_root
+# Pin takes true or false only; automatic cleanup is saved and read back; it moves a conversation
+# with Haskap idle for its days to Trash, never a pinned one, and its preview counts them; the
+# retention then deletes it 30 days later.
+def test_pins_and_the_cleanup_settings(ui):
+    st = ui["state"]
     t0 = ct.now_utc()
-    idle = _conversation(ui, "Idle one.")
-    pinned = _conversation(ui, "Pinned one.")
-    talked = _conversation(ui, "Talked to later.")
-    ran = _conversation(ui, "Ran later.")
-    assert post(ui, f"/api/session/{pinned}/pin", {"pinned": True}) == (200, {"id": pinned, "pinned": True})
-    assert post(ui, f"/api/session/{pinned}/pin", {"pinned": "yes"})[0] == 400
-    # Later activity, written as it really is: a message, a run that ended.
-    s = spec_session.load(root, talked)
-    s.turns[-1].ts = (t0 + 20 * DAY).isoformat()
-    spec_session.save(s, root)
-    later = _run(ui, "run-20261019-rn01", ran)
-    log = later / "audit.jsonl"
-    lines = [json.loads(x) for x in log.read_text().splitlines()]
-    lines[-1]["ts"] = (t0 + 20 * DAY).isoformat()
-    log.write_text("".join(json.dumps(x) + "\n" for x in lines))
-
-    # Reads and polling change nothing: no activity is recorded, no session file is written.
-    files = {p: p.read_bytes() for p in spec_session.sessions_root(root).glob("*.jsonl")}
-    for _poll in range(2):
-        for path in ("/api/sessions", "/api/conversations", f"/api/session/{idle}", "/api/trash",
-                     "/api/conversation-settings", "/api/conversation-settings/preview?days=7",
-                     f"/api/session/{idle}/verification"):
-            get_status(ui, path)
-    assert {c: r["last_activity"] for c, r in conv.read_all(root)["conversations"].items()
-            if r["last_activity"]} == {pinned: _rec(ui, pinned)["last_activity"]}
-    assert {p: p.read_bytes() for p in files} == files
-
-    assert care.eligible(st, 30, t0 + 30 * DAY - timedelta(seconds=5)) == []
-    at30 = t0 + 30 * DAY + timedelta(seconds=5)
-    assert sorted(care.eligible(st, 30, at30)) == [idle]
-    assert sorted(care.eligible(st, 30, t0 + 51 * DAY)) == sorted([idle, talked, ran])
-    assert care.eligible(st, 7, t0 + 8 * DAY) == [idle]
-    assert sorted(care.eligible(st, 7, t0 + 28 * DAY)) == sorted([idle, talked, ran])
-    # An explicit action is activity: the conversation's own control.
-    post(ui, f"/api/session/{idle}/test-command", {"command": "pytest -q"})
-    touched = ct.utc(_rec(ui, idle)["last_activity"])
-    assert touched >= t0.replace(microsecond=0)
-    assert idle not in care.eligible(st, 30, touched + 30 * DAY - timedelta(seconds=1))
-    # (The stamp is whole seconds; every earlier activity is at most 1 s after it.)
-    assert idle in care.eligible(st, 30, touched + 30 * DAY + timedelta(seconds=1))
-
-    # The preview says what the sweep will do; enabling saves it, and the sweep moves exactly those.
+    idle = _planner("planner-0000000000000dd1", "Idle one.")
+    pinned = _planner("planner-0000000000000dd2", "Pinned one.")
+    assert post(ui, f"/api/conversation/{pinned}/pin", {"pinned": True}) == (
+        200, {"id": pinned, "pinned": True})
+    assert post(ui, f"/api/conversation/{pinned}/pin", {"pinned": "yes"})[0] == 400
+    assert post(ui, "/api/conversation/planner-0000000000000dd9/pin", {"pinned": True})[0] == 404
     code, p = get_status(ui, "/api/conversation-settings/preview?days=7")
     assert code == 200 and p["count"] == 0 and p["words"] == "No conversations would be moved to Trash."
-    assert care.preview(st, 7, now=t0 + 70 * DAY)[1] == {
-        "days": 7, "count": 3, "words": "3 conversations would be moved to Trash."}
     code, saved = post(ui, "/api/conversation-settings", {"auto_cleanup": True, "auto_cleanup_days": "7"})
     assert code == 200 and saved["auto_cleanup"] is True and saved["auto_cleanup_days"] == 7
-    out = care.sweep(st, now=t0 + 70 * DAY)
-    assert sorted(out["trashed"]) == sorted([idle, talked, ran])
-    assert _rec(ui, pinned)["trashed_at"] == "" and _rec(ui, idle)["trashed_at"]
-    assert ("trashed", idle, "automatic cleanup") in _journal(ui)
-    # Restored: its activity is now, so the next sweep leaves it.
-    assert care.restore(st, idle, now=t0 + 70 * DAY)[0] == 200
-    assert idle not in care.sweep(st, now=t0 + 71 * DAY)["trashed"]
-    # Turned off: nothing more is moved.
-    post(ui, "/api/conversation-settings", {"auto_cleanup": False})
-    assert care.sweep(st, now=t0 + 400 * DAY)["trashed"] == []
+    assert care.eligible(st, 7, t0 + 6 * DAY) == []
+    assert care.eligible(st, 7, t0 + 8 * DAY) == [idle]
+    assert care.sweep(st, now=t0 + 70 * DAY)["trashed"] == [idle]
+    assert _rec(ui, idle)["trashed_at"] and _rec(ui, pinned)["trashed_at"] == ""
+    assert _journal(ui)[-1] == ("trashed", idle, "automatic cleanup")
+    assert care.sweep(st, now=t0 + 99 * DAY)["deleted"] == []
+    assert care.sweep(st, now=t0 + 101 * DAY)["deleted"] == [idle]
+    assert not care.planner_conv(idle) and care.planner_conv(pinned)
 
 
-# The settings and Trash survive a restart, and the new server's startup sweep moves the
-# inactive conversations by itself, without the page.
-def test_cleanup_runs_at_startup_without_the_page(ui, monkeypatch):
+# The settings and Trash survive a restart, and the new server's startup sweep deletes a run's
+# entry past its retention by itself, without the page.
+def test_retention_runs_at_startup_without_the_page(ui, monkeypatch):
     from harness.ui import server
 
     root = ui["state"].tickets_root
-    sid = _conversation(ui, "Old work.")
+    rid = "run-20261019-st01"
+    _run(ui, rid)
     post(ui, "/api/conversation-settings", {"auto_cleanup": True, "auto_cleanup_days": 60})
+    assert care.trash(ui["state"], rid)[0] == 200
     # This server's own sweeper stopped: only the new server's startup sweep may act below.
     ui["state"].conversation_sweeper.stop(wait=30)
-    later = ct.now_utc() + 61 * DAY
+    later = ct.now_utc() + 31 * DAY
     monkeypatch.setattr(ct, "now_utc", lambda: later)
     srv = server.serve(config=ui["config"], config_path=ui["state"].config_path,
                        tickets_root=root, port=0)
@@ -384,32 +307,27 @@ def test_cleanup_runs_at_startup_without_the_page(ui, monkeypatch):
         deadline = time.time() + 30
         while sweeper.last is None and time.time() < deadline:
             time.sleep(0.05)
-        assert sweeper.last == {"deleted": [], "trashed": [sid], "kept": []}
+        assert sweeper.last == {"deleted": [rid], "trashed": [], "kept": []}
     finally:
         # Never served (serve_forever was not started): closing it stops its sweeper.
         srv.server_close()
-    assert _rec(ui, sid)["trashed_at"] == ct.stamp(later)
     assert care.settings(ui["state"])["auto_cleanup_days"] == 60
 
 
-# Inactivity is elapsed UTC time: the same answer in any local time zone, across a daylight
+# Retention is elapsed UTC time: the same answer in any local time zone, across a daylight
 # saving change, for times written with an offset or without one.
 @pytest.mark.parametrize("zone", ["America/New_York", "Europe/Berlin", "Asia/Kolkata", "UTC"])
-def test_inactivity_is_counted_in_utc_across_a_dst_change(zone, monkeypatch):
+def test_retention_is_counted_in_utc_across_a_dst_change(zone, monkeypatch):
     monkeypatch.setenv("TZ", zone)
     time.tzset()
     try:
         # 2026-11-01: New York leaves daylight saving time inside this window; Berlin left it
         # on 2026-10-25.
-        last = ct.last_activity(None, "2026-10-20T12:00:00Z", [{"started": "2026-10-20T07:59:59-04:00"}],
-                                ["2026-10-20T13:59:00+02:00"])
-        assert last == ct.utc("2026-10-20T12:00:00Z")
         boundary = ct.utc("2026-11-19T12:00:00Z")
-        assert not ct.inactive_for(last, 30, boundary - timedelta(seconds=1))
-        assert ct.inactive_for(last, 30, boundary)
         assert ct.utc("2026-11-19T07:00:00-05:00") == boundary
         assert ct.retention_over("2026-10-20T12:00:00Z", boundary)
         assert not ct.retention_over("2026-10-20T12:00:00Z", boundary - timedelta(seconds=1))
+        assert ct.retention_over("2026-10-20T08:00:00-04:00", boundary)
         assert ct.stamp(ct.utc("2026-10-20 08:00:00")) == "2026-10-20T08:00:00Z"
     finally:
         monkeypatch.delenv("TZ")
@@ -451,29 +369,3 @@ def test_damaged_cleanup_settings_never_delete():
     assert ct.settings_of({"auto_cleanup": True, "auto_cleanup_days": 90}) == {
         "ask_before_delete": True, "auto_cleanup": True, "auto_cleanup_days": 90}
     assert ct.settings_of(None) == ct.DEFAULTS
-
-
-# Trash blocks on the runs a conversation owns as the run list names them, not only those that
-# name its session: a continuation of its run still going blocks deletion. Trash and its Undo name the
-# conversation as the sidebar does (a clarification is "Changes to" its original's title).
-def test_trash_reads_ownership_and_titles_as_the_sidebar(ui):
-    root = ui["state"].tickets_root
-    sid = _conversation(ui, "Count a partial last page.")
-    _run(ui, "run-20261020-own1", sid)
-    d = ui["world"]["run_dir"].parent / "run-20261020-own2"
-    af.write(d, af.run_start(objective="count words", resumed_from="run-20261020-own1"))
-    assert [r["conversation_id"] for r in care.run_rows(ui["state"])
-            if r["run_id"] == "run-20261020-own2"] == [sid]
-    code, r = post(ui, f"/api/session/{sid}/trash", {})
-    assert code == 409 and [b["run_id"] for b in r["blockers"]] == ["run-20261020-own2"], r
-
-    clar = _conversation(ui, "Which tests should change?")
-    conv.relate(root, clar, relation="clarification", of_kind="run", of_id="run-20261020-own1",
-                origin=sid, title="Which tests should change?")
-    sidebar = {c["id"]: c for c in get(ui, "/api/conversations")["conversations"]}
-    code, r = post(ui, f"/api/session/{clar}/trash", {})
-    assert code == 200 and r["title"] == 'Changes to "Count a partial last page"', r
-    [item] = get(ui, "/api/trash")["items"]
-    assert item["title"] == r["title"] == sidebar[clar]["title"]
-
-

@@ -175,7 +175,7 @@ def test_unavailable_primary_moves_to_the_next_saved_subscription(monkeypatch):
 
 
 def test_route_failure_moves_on_but_task_failure_raises(monkeypatch):
-    from harness.agents import spec
+    from harness.agents import chain as spec
 
     class Failed(RuntimeError):
         pass

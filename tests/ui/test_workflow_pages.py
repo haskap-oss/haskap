@@ -16,11 +16,8 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
-from harness.decide import spec_session
 from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 
@@ -28,7 +25,6 @@ from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 # against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 from tests.support.shots import shots_folder
-from tests.ui.test_settings_ui import TICKET
 
 SHOTS = shots_folder("workflow-pages")
 
@@ -63,19 +59,6 @@ def _page(journey, tmp_path):
     page = Page(tmp_path / "chrome")
     _signed_in(page, journey)
     return page
-
-
-# Writes the shared ticket and a ready task session for `objective`.
-# Returns: the session id.
-def _task(journey, objective: str) -> str:
-    tickets = Path(journey["state"].tickets_root)
-    tickets.mkdir(parents=True, exist_ok=True)
-    sid = spec_session.new_session_id()
-    path = tickets / f"0001-{sid[-6:]}.md"
-    path.write_text(TICKET)
-    spec_session.save(spec_session.Session(session_id=sid, objective=objective, status="ready",
-                                           ticket_path=str(path)), tickets)
-    return sid
 
 
 # At 1280x900 and 390x844, a Help section opens at its own address with its heading

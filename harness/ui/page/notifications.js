@@ -23,7 +23,7 @@
 //   once from one conversation are one notification ("3 updates in <conversation>"); clicking
 //   one shows Haskap and opens the item. And Settings > Notifications (drawNotificationSettings).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html (the bell in the
-//   sidebar's foot, syncDocTitle, Settings' section list, finishSeen), page/trash.js,
+//   sidebar's foot, syncDocTitle, Settings' section list), page/trash.js,
 //   page/myagents.js, page/projects.js, page/projctx.js and index.html renamedToast (notifySaved),
 //   page/new_planner.js (notifSeen).
 //
@@ -176,13 +176,13 @@ for (const e of ['pointerdown', 'keydown', 'wheel', 'touchstart'])
 function notifHere(it){
   if (typeof view === 'undefined') return false;
   const conv = it.conversation, run = it.run;
-  const open = (conv && (view.kind === 'planner' || view.kind === 'session') && view.id === conv)
+  const open = (conv && view.kind === 'planner' && view.id === conv)
     || (run && view.kind === 'entryrun' && view.id === run);
   const seenAt = conv ? NOTIF.seen.get(conv) : 0;
   return (open && !notifAway()) || (it.event === 'done' && !!seenAt && seenAt >= it.at * 1000 - 30000);
 }
-// Conversation id's answer was drawn in its open page, seen (index.html finishSeen,
-// page/new_planner.js): an answer said a moment later shows no card.
+// Conversation id's answer was drawn in its open page, seen (page/new_planner.js): an answer said
+// a moment later shows no card.
 function notifSeen(id){ if (id && !notifAway()) NOTIF.seen.set(id, Date.now()); }
 
 // Takes the list d: what is new is a card (unless it is from what is open, then read at once), an

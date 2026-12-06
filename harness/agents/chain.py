@@ -1,12 +1,12 @@
 # harness/agents/chain.py
 # Purpose: A loop run's ordered backup chains: what each agent of its team runs on, and when it
 #   moves to a backup.
-# Used by: harness.agents.sdk_stages (the chain loop), harness.agents.roles, harness.agents.spec,
+# Used by: harness.agents.sdk_stages (the chain loop), harness.agents.roles,
 #   harness.cli, harness.github.drafts, harness.pipeline,
 #   harness.loop.calls,
 #   harness.delegation (package, agents, runner), harness.research (run, search_switch),
 #   harness.providers.search (routes, search_policy: a loop team's chains),
-#   harness.runtime.risk_model (the saved risk-checker profile's caller),
+#   harness.runtime.risk_model (the saved risk-checker profile's caller, leaves_model),
 #   harness.specialists.documentation, harness.subscription (broker, continuation, plan_role,
 #   policy, request_bounds, request_enforcement: a loop run's frozen chains),
 #   harness.record.resume_needs, harness.workflow.agents and
@@ -772,3 +772,84 @@ def routing_summary(definition: dict | None, rts=None) -> dict:
         # (off by default on subscriptions only): what to tell the person.
         "web_search_note": research_run.search_off_note(params, rts),
     }
+
+
+# What leaves a model for the next in a chain (a loop run's drafting call, harness.github.drafts,
+# and the saved risk checker, harness.runtime.risk_model): it became unavailable (the connection
+# refused the key, the sign-in ended, the model is not served) or it hit a limit (a balance used
+# up, a plan's usage limit, a rate limit or an outage that stayed through the bounded retries).
+# Read from the provider error's status and type, or, for a call on a plan, from the failure its
+# runtime classified (``harness.subscription.classify``): never from its words. Anything else (a
+# task that went wrong, a spending stop, a malformed answer, a cancelled call) is not a reason
+# to change model.
+_LIMIT_TYPES = frozenset({"RateLimitError", "ServiceUnavailableError", "InternalServerError",
+                          "APIConnectionError", "APITimeoutError", "Timeout"})
+_NOT_A_REASON = frozenset({"BudgetExceeded", "CancelledError", "ValidationError"})
+
+
+# Returns the provider's own message of a failure on one line, scrubbed of credentials and
+# cut to 300 characters.
+def _provider_words(exc: BaseException) -> str:
+    from harness.runtime.credentials import scrub
+
+    text = f"{type(exc).__name__}: {exc}".strip()
+    return scrub(" ".join(text.split()))[:300]
+
+
+# Builds a Cause for a failure read from an API error.
+def _cause(klass: str, kind: str, label: str, detail: str = "", reset_at: float | None = None):
+    return _p.Cause(klass, kind, "", label, reset_at, True, detail)
+
+
+# Tells whether a failure is the current model being unavailable or at a limit, walking the
+# exception's cause and context chain.
+# Returns: {"kind": "unavailable" | "limit", "label", "cause", ...} or None. A plan call's
+#   classify.Failure is judged by cause_of; an API error by its status or type: 401,
+#   403 or authentication/permission errors unavailable (auth); 404 unavailable; 402 a
+#   used-up balance; 429 a rate limit; 500, 502, 503, 504, 529 or the connection and timeout
+#   types an outage. A budget stop, cancellation or validation error anywhere in the chain
+#   gives None.
+def leaves_model(exc: BaseException) -> dict | None:
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        name, status = type(cur).__name__, getattr(cur, "status_code", None)
+        if name in _NOT_A_REASON:
+            return None
+        failure = getattr(cur, "failure", None)
+        if isinstance(failure, classify.Failure):
+            # A call on a plan: what its runtime and the provider said, as
+            # ``classify`` read it. A failure that is the task's (the role
+            # could not finish, a bad request, an interrupted connection) is
+            # not a reason to leave the plan.
+            c = _p.cause_of(failure)
+            if c is None:
+                return None
+            return {"kind": c.klass, "label": c.label, "auth": failure.kind == classify.AUTH,
+                    "detail": _provider_words(cur), "reset_at": c.reset_at, "cause": c,
+                    "plan": True}
+        if status in (401, 403) or name in {"AuthenticationError", "PermissionDeniedError"}:
+            label = "The connection refused the key"
+            return {"kind": "unavailable", "label": label, "auth": True,
+                    "detail": _provider_words(cur),
+                    "cause": _cause(_p.UNAVAILABLE, classify.AUTH, label,
+                                    _provider_words(cur))}
+        if status == 404 or name == "NotFoundError":
+            label = "The connection does not serve this model"
+            return {"kind": "unavailable", "label": label,
+                    "cause": _cause(_p.UNAVAILABLE, classify.UNSUPPORTED, label)}
+        if status == 402:
+            label = "The balance is used up"
+            return {"kind": "limit", "label": label,
+                    "cause": _cause(_p.LIMIT, classify.EXHAUSTED, label)}
+        if status == 429 or name == "RateLimitError":
+            label = "The provider kept rate-limiting the requests"
+            return {"kind": "limit", "label": label,
+                    "cause": _cause(_p.LIMIT, classify.LIMITED, label)}
+        if status in (500, 502, 503, 504, 529) or name in _LIMIT_TYPES:
+            label = "The provider kept failing to answer"
+            return {"kind": "limit", "label": label,
+                    "cause": _cause(_p.LIMIT, classify.OUTAGE, label)}
+        cur = cur.__cause__ or cur.__context__
+    return None

@@ -1,10 +1,8 @@
 # tests/ui/test_planner_everywhere.py
-# Purpose: Checks, on the real UI server signed in as the owner, that the conversation box's
-#   Haskap takes what the earlier planner took, offline: a first message with files
-#   (checked by the earlier planner's rules, given read-only, sent once), one of the person's
-#   workflows as the plan's starting point, a message in a conversation started with the
-#   earlier planner (continued with its transcript; a later message goes to the same
-#   conversation), and an API key (hosted through Haskap's proxy); the sidebar's list of planner
+# Purpose: Checks, on the real UI server signed in as the owner, what the conversation box's
+#   Haskap takes, offline: a first message with files (checked before sending, given
+#   read-only, sent once), one of the person's workflows as the plan's starting point, and an
+#   API key (hosted through Haskap's proxy); the sidebar's list of planner
 #   conversations, which survives a restart; a plan run on a machine and with a second
 #   connection, under an entry's start rules; and the run page's resume on a machine.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -92,41 +90,6 @@ def test_a_workflow_of_yours_is_the_starting_point(ui, world):  # noqa: F811
     status, out = call(ui, "POST", "/api/agents/planner",
                        {"request": "x", "connection": CLAUDE, "workflow": "nosuch"})
     assert status == 409 and out["kind"] == "workflow"
-
-
-def test_an_earlier_conversation_is_continued_by_the_task_planner(ui, world):  # noqa: F811
-    from harness.decide import spec_session
-
-    state = world["state"]
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="Fix login")
-    spec_session.append(s, "human", "Fix login", request_id="r-old")
-    spec_session.append(s, "spec", "Which file holds it?")
-    spec_session.save(s, state.tickets_root)
-    made = world["script"]([[("text", "Carrying on.")], [("text", "Still here.")]])
-    status, r = call(ui, "POST", "/api/agents/planner",
-                     {"request": "auth.py", "connection": CLAUDE, "from_session": s.session_id,
-                      "request_id": "rq-cont-1"})
-    assert status == 202, r
-    v = _until(ui, f"/api/agents/c/{r['id']}", lambda v: not v["speaking"])
-    first = made[0].texts[0]
-    assert "[Earlier planner] Which file holds it?" in first and first.endswith("auth.py")
-    assert v["continues"]["session"] == s.session_id
-    # The earlier conversation stays readable and unchanged.
-    old = call(ui, "GET", f"/api/session/{s.session_id}")[1]
-    assert [t["text"] for t in old["turns"]][-1] == "Which file holds it?"
-    # A later message there goes on in the same conversation with Haskap.
-    status, r2 = call(ui, "POST", "/api/agents/planner",
-                      {"request": "and the tests", "connection": CLAUDE,
-                       "from_session": s.session_id, "request_id": "rq-cont-2"})
-    assert status == 202 and r2["id"] == r["id"] and r2["said"], r2
-    v = _until(ui, f"/api/agents/c/{r['id']}", lambda v: not v["speaking"]
-               and v["messages"][-1]["who"] == "planner")
-    assert len(made) == 1 and made[0].texts[-1].endswith("and the tests")
-    status, side = call(ui, "GET", "/api/agents/conversations")
-    assert status == 200 and side["planner"][0]["continues"] == s.session_id
-    status, out = call(ui, "POST", "/api/agents/planner",
-                       {"request": "x", "connection": CLAUDE, "from_session": "nosuch"})
-    assert status == 404 and out["error"]
 
 
 def test_on_an_api_key_the_task_planner_answers_through_haskaps_proxy(ui, world, monkeypatch):  # noqa: F811
@@ -256,44 +219,6 @@ def test_a_later_message_with_files_goes_to_the_task_planner(ui, world):  # noqa
     status, out = call(ui, "POST", f"/api/agents/c/{r['id']}/say",
                        {"text": "again", "attachments": [att]})
     assert status == 422 and "already sent" in out["error"]
-
-
-# An edit of a message of an earlier conversation continues it anew, from before that message:
-# the transcript stops there, a new conversation with Haskap is made even when one continues
-# the conversation already, and the earlier one is not changed.
-def test_an_edit_of_an_earlier_message_continues_it_from_before_that_message(ui, world):  # noqa: F811
-    from harness.decide import spec_session
-
-    state = world["state"]
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="Fix login")
-    spec_session.append(s, "human", "Fix login", request_id="r-first")
-    spec_session.append(s, "spec", "Which file holds it?")
-    spec_session.append(s, "human", "auth.py", request_id="r-second")
-    spec_session.append(s, "spec", "Ticket ready.")
-    spec_session.save(s, state.tickets_root)
-    made = world["script"]([[("text", "First.")]], [[("text", "From the edit.")]])
-    status, r1 = call(ui, "POST", "/api/agents/planner",
-                      {"request": "go on", "connection": CLAUDE, "from_session": s.session_id})
-    assert status == 202
-    _until(ui, f"/api/agents/c/{r1['id']}", lambda v: not v["speaking"])
-    status, r2 = call(ui, "POST", "/api/agents/planner",
-                      {"request": "session.py", "connection": CLAUDE, "from_session": s.session_id,
-                       "edit_of": "r-second"})
-    assert status == 202 and r2["id"] != r1["id"], r2
-    v = _until(ui, f"/api/agents/c/{r2['id']}", lambda v: not v["speaking"])
-    first = made[1].texts[0]
-    assert "[Earlier planner] Which file holds it?" in first and first.endswith("session.py")
-    assert "auth.py" not in first and "Ticket ready." not in first
-    assert v["continues"]["session"] == s.session_id
-    status, side = call(ui, "GET", "/api/agents/conversations")
-    assert side["planner"][0]["id"] == r2["id"], "the newest continuation is the one that goes on"
-    status, out = call(ui, "POST", "/api/agents/planner",
-                       {"request": "x", "connection": CLAUDE, "from_session": s.session_id,
-                        "edit_of": "nosuch"})
-    assert status == 404 and "no such message" in out["error"]
-    again = spec_session.load(state.tickets_root, s.session_id)
-    assert [t.text for t in again.turns if t.who == "human"] == ["Fix login", "auth.py"]
-    assert not again.edits
 
 
 # A voice call from a fresh chat (POST /api/agents/planner/call): a conversation with no message

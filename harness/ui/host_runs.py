@@ -532,7 +532,7 @@ def _background_workflow(m, p, task: str, model: str) -> dict:
 
 
 # Copies the attachments att_ids into dest, each as <id>/<its name>, by the attachments'
-# own module (harness.decide.attachments.view_folder, which links or copies them); the host
+# own module (harness.documents.attachments.view_folder, which links or copies them); the host
 # then makes the run's copy of dest.
 # Returns: the attachments' names.
 # Errors: ValueError for an attachment that is not one, is a picture or is still being read.

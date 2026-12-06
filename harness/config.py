@@ -237,7 +237,7 @@ _SINGLE_ROLES = (
 
 # Limits on conversation attachments.
 class AttachmentsConfig(BaseModel):
-    """Limits on files attached to a conversation (harness.decide.attachments)."""
+    """Limits on files attached to a conversation (harness.documents.attachments)."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
     max_bytes: int = Field(default=20 * 1024 * 1024, ge=1)
@@ -248,7 +248,7 @@ class AttachmentsConfig(BaseModel):
     worker_memory_mb: int = Field(default=768, ge=64)
     ocr: bool = True
 
-    # Returns: These limits as harness.decide.attachments.Limits.
+    # Returns: These limits as harness.documents.attachments.Limits.
     def limits(self):
         from harness.documents.attachments import Limits
         return Limits(**self.model_dump())

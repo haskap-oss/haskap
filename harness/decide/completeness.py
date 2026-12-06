@@ -1,6 +1,6 @@
 # harness/decide/completeness.py
 # Purpose: Decides, criterion by criterion, whether the selected candidate delivered the task's acceptance criteria.
-# Used by: harness.agents.{sdk_stages,spec}, harness.cli, harness.decide.{criteria_plan,
+# Used by: harness.agents.sdk_stages, harness.cli, harness.decide.{criteria_plan,
 #   criterion_checks,research_acceptance,test_first,ticket_gate}, harness.loop.{engine,judge,repair},
 #   harness.pipeline, harness.specialists.{engine,runners,selector_fix},
 #   harness.ui.{completeness_view,evidence_view,server,specialist_scope}.

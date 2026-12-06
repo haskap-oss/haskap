@@ -1,6 +1,6 @@
 # harness/research/__init__.py
 # Purpose: Agents' online research: web search, page fetch, routes and records.
-# Used by: imported as a package by harness.agents.sdk_stages, harness.agents.spec, harness.cli,
+# Used by: imported as a package by harness.agents.sdk_stages, harness.cli,
 #   harness.loop.engine, harness.ui.server and 33 other modules.
 
 # Where an agent's search runs is one record (routes): its own subscription runtime's

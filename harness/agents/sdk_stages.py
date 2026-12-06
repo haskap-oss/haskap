@@ -2,7 +2,7 @@
 # Purpose: Runs agent role calls (SDK, plan runtimes, model chains, budget accounting) and
 #   assembles the SDK-backed pipeline stages.
 # Used by: harness.cli (plan, compare, make_stages), harness.loop.calls,
-#   harness.delegation.runner, harness.specialists.documentation, harness.agents.spec,
+#   harness.delegation.runner, harness.specialists.documentation,
 #   harness.agents.resume_lineage,
 #   harness.github.drafts, harness.subscription.plan_role,
 #   harness.record.resume_identity, harness.record.resume_preview, scripts/live_check.py,

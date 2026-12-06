@@ -1,6 +1,6 @@
 # harness/record/revision.py
 # Purpose: The records and rules of a revision a person asked for with Request changes: the revision journal, the facts Haskap is given, the plan's checks, the revision number and the requests a revision needs.
-# Used by: harness.agents.spec, harness.agents.sdk_stages, harness.cli, harness.ui.server.
+# Used by: harness.agents.sdk_stages, harness.cli, harness.ui.server.
 # A revision revises one run's selected candidate after the person asked for changes
 # (harness.github.stages.request_changes records that in the run's publication journal).
 # It is a new run of the same lineage (run_start.resumed_from is the run revised), so the

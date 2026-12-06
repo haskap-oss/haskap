@@ -1,10 +1,9 @@
 # tests/research_vision/test_attachments.py
 # Purpose: Checks PDF and text attachments: kept with their digest, read page by page in
-#   the confined worker, refused rather than sent half-read, and given to the spec agent
-#   as cited reference material.
-# Used by: pytest (scripts/run_tests.py collects it);
-#   tests/research_vision/test_attachment_handoff.py and
-#   tests/journeys/test_new_feature_flows.py import text_pdf.
+#   the confined worker, and refused rather than sent half-read; and that a resume refuses a task
+#   file that changed.
+# Used by: pytest (scripts/run_tests.py collects it); tests/journeys/test_new_feature_flows.py
+#   imports text_pdf.
 
 from __future__ import annotations
 
@@ -14,7 +13,7 @@ import shutil
 
 import pytest
 
-from harness.decide import attachments as att
+from harness.documents import attachments as att
 from harness.runtime import confine
 
 pytestmark = pytest.mark.skipif(confine.abi() < 1, reason="no Landlock")
@@ -90,7 +89,7 @@ def test_plain_text_is_accepted_and_anything_else_is_refused(tmp_path):
     assert rec["state"] == "ready" and rec["kind"] == "text"
     with pytest.raises(att.AttachmentError, match="tool.exe cannot be attached: Haskap reads"):
         att.create(tmp_path, "tool.exe", b"MZ\x90\x00", LIMITS)
-    # Audio and video are refused; pictures are accepted (tests/research_vision/test_vision_attachments.py).
+    # Audio and video are refused.
     with pytest.raises(att.AttachmentError, match="clip.wav cannot be attached"):
         att.create(tmp_path, "clip.wav", b"RIFF\x24\x00\x00\x00WAVEfmt ", LIMITS)
     with pytest.raises(att.AttachmentError, match="clip.mp4 cannot be attached"):
@@ -217,65 +216,6 @@ def test_a_worker_that_cannot_be_confined_fails_the_attachment(tmp_path, monkeyp
     rec = _read(tmp_path, "rules.txt", b"text")
     assert rec["state"] == "failed" and "no Landlock here" in rec["error"]
     assert att.load(tmp_path, rec["id"])["state"] == "failed", "the saved record is not left processing"
-
-
-# The task's references line names each attachment with its digest.
-def test_references_carry_the_digest_for_the_task(tmp_path):
-    rec = _read(tmp_path, "rules.pdf", text_pdf(["Walls are fatal."]))
-    refs = att.references(tmp_path, [rec["id"]])
-    assert refs.startswith("Attachments recorded (file, digest, pages with no text extracted")
-    assert rec["sha256"] in refs
-
-
-# The spec transcript carries each attached page with its citation, and a turn keeps its
-# attachment ids across save and load.
-def test_the_spec_agent_s_request_carries_the_file_with_page_citations(tmp_path):
-    from harness.agents import spec
-    from harness.decide import spec_session
-
-    rec = _read(tmp_path, "rules.pdf", text_pdf(["The board is 20 by 20.", "Walls are fatal."]))
-    s = spec_session.Session(session_id="spec-000000000001", objective="make snake")
-    spec_session.append(s, "human", "make snake", attachments=(rec["id"],))
-    spec_session.append(s, "spec", "Which size?")
-    spec_session.append(s, "human", "See the rules.")
-    text = spec.transcript(s, "", spec._attached(tmp_path))
-    assert "HUMAN (opening request): make snake" in text
-    assert "[rules.pdf p. 1]\nThe board is 20 by 20." in text
-    assert "[rules.pdf p. 2]\nWalls are fatal." in text
-    # The turn remembers its files across a save and load.
-    spec_session.save(s, tmp_path)
-    back = spec_session.load(tmp_path, s.session_id)
-    assert back.turns[0].attachments == (rec["id"],) and back.turns[2].attachments == ()
-
-
-# The accepted task's notes hold the digests, the cited page's text and the no-text
-# page, and the formatted ticket every downstream agent reads carries them.
-def test_the_accepted_task_carries_the_cited_pages_to_builders_and_reviewers(tmp_path):
-    from harness.agents import sdk_stages, spec
-    from harness.decide import spec_session, ticket_doc
-    from harness.models import Ticket
-
-    rules = _read(tmp_path, "rules.pdf", text_pdf(["The board is 20 by 20.", "Walls are fatal."]))
-    scan = _read(tmp_path, "scan.pdf", image_pdf("RULES"), att.Limits(ocr=False, worker_seconds=120))
-    s = spec_session.Session(session_id="spec-000000000002", objective="snake")
-    spec_session.append(s, "human", "snake", attachments=(rules["id"], scan["id"]))
-    problem = "Add a snake game. Walls are fatal (rules.pdf p. 2); see also (scan.pdf p. 1)."
-    notes = spec._references(s, tmp_path, problem)
-    assert rules["sha256"] in notes and scan["sha256"] in notes
-    assert "[rules.pdf p. 2]\nWalls are fatal." in notes
-    assert "[scan.pdf p. 1: no text extracted: no text layer" in notes, "partial reads stay visible"
-    assert "no text extracted from p. 1" in notes
-    t = Ticket(id="T-1", problem=problem, definition_of_done="d", notes=notes)
-    path = ticket_doc.write(t, tmp_path / "tickets", notes=notes, source="spec")
-    back, _ = ticket_doc.parse(path.read_text())
-    assert "[rules.pdf p. 2]\nWalls are fatal." in sdk_stages._fmt_ticket(back)
-
-
-# Cited pages beyond the excerpt cap are named as not included, not cut.
-def test_cited_pages_beyond_the_limit_are_named_not_cut(tmp_path):
-    rec = _read(tmp_path, "long.pdf", text_pdf(["alpha " * 50, "beta " * 50]))
-    text = att.cited_excerpts(tmp_path, [rec["id"]], "(long.pdf pp. 1-2)", cap=400)
-    assert "[long.pdf p. 1]" in text and "Not included for length: long.pdf p. 2" in text
 
 
 # A resume runs with an unchanged task file and refuses one whose bytes changed since

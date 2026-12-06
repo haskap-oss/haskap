@@ -450,31 +450,6 @@ def test_a_new_report_only_research_setup_becomes_evidence_research_with_a_note(
     assert out == ["prepare", "implement", "independent-review"]
 
 
-# Haskap's workflow menu offers every loop, never reproduce-result, and sends a research
-# question to evidence-research; is_change is false for that stack and true for a long-horizon one.
-def test_the_planner_menu_offers_the_loop_workflows_and_a_research_question_is_not_a_change():
-    from harness.agents import spec as spec_mod
-
-    menu = spec_mod.workflows_section() if hasattr(spec_mod, "workflows_section") else ""
-    if not menu:
-        import inspect
-
-        fn = next(f for n, f in inspect.getmembers(spec_mod, inspect.isfunction)
-                  if "WORKFLOWS (choose" in inspect.getsource(f))
-        menu = fn()
-    for bid in LOOPS:
-        assert f"- {bid} [loop, " in menu, bid
-    assert "reproduce-result" not in menu, "deleted, never offered"
-    assert "A question to answer from sources: evidence-research." in menu
-
-    # Minimal setup stand-in: is_change reads only its `stack`.
-    class Setup:
-        stack = ["evidence-research"]  # noqa: RUF012
-    assert spec_mod.is_change(Setup()) is False
-    Setup.stack = ["long-horizon", "independent-review"]
-    assert spec_mod.is_change(Setup()) is True
-
-
 # Research from sources admits research helpers under its lead, so the team needs one with a
 # model and the run has delegation on whatever the proposal said.
 def test_a_loop_that_fans_out_needs_its_helpers_with_a_model_and_runs_with_delegation_on(
@@ -495,49 +470,3 @@ def test_a_loop_that_fans_out_needs_its_helpers_with_a_model_and_runs_with_deleg
         [(x.path, x.message) for x in found]
 
 
-# For Refine against a rubric whose rubric judges a UI from screenshots (`artifact: ui`), Start holds
-# the Evaluator's chain to the image-reading check: GLM alone is refused with the reason, a chain
-# with an image-reading backup starts, and the same rubric on a document asks nothing more.
-def test_an_evaluator_judging_an_interface_needs_a_model_that_reads_images(world, tmp_path):  # noqa: F811
-    import shutil
-
-    import yaml
-
-    from harness.decide import spec_session
-    from harness.runtime import agent_profiles as ap
-    from tests.support import team_world as tw
-
-    src = ROOT / "tests/fixtures/loops/readme-rubric"
-    repo = tmp_path / "repo"
-    shutil.copytree(src / "repo", repo)
-    rubric = yaml.safe_load((repo / "rubric/rubric.yaml").read_text())
-    rubric["artifact"] = "ui"
-    (repo / "rubric/rubric.yaml").write_text(yaml.safe_dump(rubric))
-    tickets = tmp_path / "tickets"
-    tickets.mkdir()
-    ticket = tickets / "0001-T-README.md"
-    ticket.write_text((src / "ticket.md").read_text())
-    s = spec_session.Session(session_id=spec_session.new_session_id(), objective="readme",
-                             status="ready")
-    s.ticket_path, s.repo_path = str(ticket), str(repo)
-    spec_session.save(s, tickets)
-
-    ids = ["quality-refinement", "independent-review"]
-
-    # Returns: Start's availability problems on the Evaluator's chain for this stack and ticket.
-    def problems():
-        d = _definition(world, ids)
-        return [p for p in v4.availability_problems(d, world["rts"], tickets_root=tickets,
-                                                    ticket_path=str(ticket))
-                if p.path == "parameters.agents.evaluator.chain"]
-
-    said = problems()           # the world's Evaluator: the GLM Coding Plan only
-    assert said and "screenshots" in said[0].message and "GLM" in said[0].message, \
-        [p.message for p in said]
-    ap.save("evaluator", tw.sel(tw.GLM_CODING, tw.GLM_PLAN), [tw.sel(tw.ANTHROPIC_API, tw.CLAUDE)])
-    assert problems() == []
-    ap.save("evaluator", tw.sel(tw.GLM_CODING, tw.GLM_PLAN), [])
-    rubric["artifact"] = "document"
-    (repo / "rubric/rubric.yaml").write_text(yaml.safe_dump(rubric))
-    assert problems() == []
-    assert blueprints.evaluator_needs({"artifact": "ui"}) == ("tool_calls", "vision")

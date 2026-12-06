@@ -298,33 +298,6 @@ def test_the_pickers_say_unavailable_for_every_model_of_a_connection_that_is_off
     assert "not_permitted" in availability.NEEDS_CONNECTION
 
 
-# Haskap's next_entry passes over a connection that is off, saying
-# why, finds none when all are off, and is back at its own place when on.
-def test_the_task_planner_passes_over_a_connection_that_is_off_and_says_why(here, monkeypatch):
-    from harness.agents import spec
-
-    connect(monkeypatch, "anthropic")
-    connect(monkeypatch, "kimi")
-    chain_ = [sel("anthropic"), sel("kimi")]
-
-    from types import SimpleNamespace
-
-    # Returns a stand-in turn gate with an allowance and no blocks.
-    def gate():
-        return SimpleNamespace(blocks={}, allowance_usd=1.0, chains={})
-
-    tried: list = []
-    assert spec.next_entry(chain_, 0, tried, gate()) == 0
-    accounts.set_permitted("anthropic", False)
-    tried = []
-    assert spec.next_entry(chain_, 0, tried, gate()) == 1
-    assert tried[0]["route"] == "anthropic" and tried[0]["connection"] == "not_permitted"
-    accounts.set_permitted("kimi", False)
-    assert spec.next_entry(chain_, 0, [], gate()) is None
-    accounts.set_permitted("anthropic", True)
-    assert spec.next_entry(chain_, 0, [], gate()) == 0, "back at its own place"
-
-
 # Team setup shows the backup in use as each connection goes off, keeps the
 # chain's order, says what to do when nothing is left (with links to each
 # connection and the profile), and is back on the primary when all are on;

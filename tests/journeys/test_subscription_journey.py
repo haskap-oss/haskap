@@ -1,19 +1,14 @@
 # tests/journeys/test_subscription_journey.py
-# Purpose: Runs a ChatGPT plan from Settings to a finished run through the real UI:
-#   connecting, a run on the plan, a plan limit with automatic resume, signing out, and
-#   the trial team without API keys.
+# Purpose: Connects a ChatGPT plan from Settings through the real UI, signs out, signs in
+#   again with the same registration, and registers another account anew.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The UI server, the sandboxed run, its supervisor's plan broker, the pinned
-# Codex runtime, the MCP bridge and the role's confined tools are the product.
-# The only stand-ins: OpenAI's sign-in server and Responses API
-# (tests/support/plan_standin.py), the scripted model for roles on API keys,
-# and GitHub. Nothing here reaches OpenAI or says anything about OpenAI's real
-# service.
+# The UI server is the product. The only stand-ins: OpenAI's sign-in server
+# (tests/support/plan_standin.py) and GitHub. Nothing here reaches OpenAI or says anything
+# about OpenAI's real service.
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 from pathlib import Path
@@ -21,7 +16,6 @@ from pathlib import Path
 import pytest
 
 from harness.runtime import confine, sandbox
-from tests.support import earlier_planner
 from tests.support.browser import CHROME
 from tests.support.claude_fixture import toolchains_root
 from tests.support.plan_standin import needs_codex
@@ -148,96 +142,6 @@ def _connect_plan(page):
     return before, page.js("return document.getElementById('route-chatgpt').innerText")
 
 
-# Saves a plan team's profiles through the API: builder, research and Documentation on
-# the ChatGPT plan (with the OpenAI API as one backup when backup), every other role on
-# Anthropic's API.
-# Errors: AssertionError when a profile is refused.
-def _plan_profiles(journey, *, backup: bool):
-    from tests.planning.test_team_tree_ui import _api, _sel
-
-    terra = _sel("chatgpt", "openai/gpt-5.6-terra")
-    api = [_sel("openai", "openai/gpt-5.6-terra")] if backup else []
-    claude = _sel("anthropic", "anthropic/claude-sonnet-5")
-    for pid, (primary, backups) in {
-            "research": (terra, api), "builder": (terra, api), "documentation": (terra, api),
-            "reviewer-security": (claude, []),
-            "reviewer-architecture": (claude, []), "coordinator": (claude, []),
-            "dependency-check": (claude, []), "escalation": (claude, [])}.items():
-        status, out = _api(journey, "PUT", f"/api/agent-profiles/{pid}", {"primary": primary, "backups": backups})
-        assert status == 200, (pid, out)
-
-
-# Describes the pagination task in the conversation, answers the planner's question, and
-# opens the setup page with one builder.
-def _describe_and_set_up(page):
-    page.js("const i = document.getElementById('input');"
-            f" {earlier_planner.start_js('Pagination drops the last partial page in total_pages.')}"
-            " await until(() => document.body.textContent.includes('return 0 or 1?'), 90000);"
-            f" {earlier_planner.IDLE}"
-            f" {earlier_planner.say_js('No pages; raise ValueError.')}"
-            " (await until(() => document.getElementById('plan-details'), 90000)).click();"
-            " await until(() => document.querySelector('[data-part=team-list]:not([aria-busy=true])')); return 1")
-    # One builder, on the model its saved profile holds.
-    page.js("await until(() => document.querySelector('#stack-editor .stack-row')"
-            " && document.querySelector('[data-part=team-list]:not([aria-busy=true])') && !document.getElementById('agent-builder-b')); return 1")
-
-
-# The change event marks the team as being checked at once (the tree dimmed,
-# "Checking…"); settled is the server's answer drawn: neither mark left.
-SETTLED = (" await until(() => !document.querySelector('[data-part=team-list][aria-busy=true]')"
-           " && !document.querySelector('[data-part=team-status][data-state=checking]')"
-           " && (document.querySelector('[data-part=team-list]:not([aria-busy=true])')"
-           " || document.querySelector('[data-part=team-problem]')), 30000);")
-
-
-# Sets the run-level routing choices on the setup page (exhaustion behaviour, the
-# allowance, or a default allowance as the approval) and waits for the server's answer.
-# Returns: What the routing summary says: its text, agents on a plan with a paid backup
-#   (sub) and on API keys (api), the paid routes, problems, and whether the team is
-#   confirmed and approved.
-def _routing(page, *, allowance=None, exhaustion=None, approve=True):
-    js = ""
-    if exhaustion:
-        js += (f" {{ const s = await until(() => document.getElementById('on-exhaustion'));"
-               f" s.value = {json.dumps(exhaustion)}; s.dispatchEvent(new Event('change')); }} {SETTLED}")
-    if allowance is not None:
-        js += (" { const f = await until(() => document.getElementById('wf-allowance'));"
-               f" f.value = {json.dumps(allowance)}; f.dispatchEvent(new Event('change')); }} {SETTLED}")
-    if approve and allowance is None:
-        # The limit is the approval; setting one is approving it.
-        js += (" { const f = await until(() => document.getElementById('wf-allowance'));"
-               " if (!f.value) { f.value = '5'; f.dispatchEvent(new Event('change')); } } " + SETTLED)
-    page.js(js + " return 1")
-    # The one paid-route list: each route once, with the agents that start on
-    # it (api) and those that reach it only as a backup (sub).
-    return page.js("""const list = id => [...document.querySelectorAll('#' + id + ' [data-route]')].map(li => li.innerText);
-        const who = backup => [...document.querySelectorAll('#routing-possible [data-route]')].flatMap(li => {
-          const m = /^(.*) \\((.*)\\)$/.exec(li.innerText) || ['', li.innerText, ''];
-          return m[2].split('; ').filter(n => n && n.endsWith(', backup') === backup)
-            .map(n => n.replace(/, backup$/, '') + ': ' + m[1] + (backup ? ' (paid API backup)' : '')); });
-        return {text: document.getElementById('routing').innerText, sub: who(true), api: who(false),
-          possible: list('routing-possible'),
-          problems: [...document.querySelectorAll('[data-part=team-problem]')].map(p => p.innerText),
-          confirmed: !!document.querySelector('[data-part=team-list]:not([aria-busy=true])'), approved: !!(document.getElementById('wf-allowance') || {}).value}""")
-
-
-# Returns: (names of plan agents with an API backup, names of agents on API keys) from
-#   the routing summary.
-def _on_plan(team):
-    names = lambda rows: [r.split(":")[0] for r in rows]
-    return names(team["sub"]), names(team["api"])
-
-
-# Returns: The run directory of run_id.
-def _run_dir(journey, run_id):
-    return next(p for p in (journey["tmp"] / "runs").iterdir() if p.name == run_id)
-
-
-# Returns: The rows of run_dir/audit.jsonl.
-def _audit(run_dir):
-    return [json.loads(x) for x in (run_dir / "audit.jsonl").read_text().splitlines()]
-
-
 # Disconnect ends the sign-in and keeps the registration, signing in again reuses it,
 # and another ChatGPT account registers anew.
 def test_signing_out_keeps_the_registration_and_another_account_registers_anew(plan_journey, tmp_path):
@@ -278,21 +182,4 @@ def test_signing_out_keeps_the_registration_and_another_account_registers_anew(p
     finally:
         page.close()
 
-
-# Sets up the coding trial's team through the page: builder and research on the plan,
-# reviewers and coordinator on Anthropic's API, a $3 allowance and no API backup for
-# plan roles, pausing on exhaustion.
-# Returns: The _routing summary.
-def _trial_team(page, journey):
-    _plan_profiles(journey, backup=False)
-    _describe_and_set_up(page)
-    return _routing(page, allowance="3", exhaustion="pause")
-
-
-# Clicks Start and waits for the run page.
-# Returns: The run id.
-def _start(page) -> str:
-    page.js("document.getElementById('start').click();"
-            " await until(() => location.hash.startsWith('#run/'), 30000); return 1")
-    return page.js("return location.hash.split('/')[1]")
 

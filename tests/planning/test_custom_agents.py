@@ -447,14 +447,10 @@ def test_a_run_snapshot_is_not_changed_by_later_edits(monkeypatch):
 # Each field has its own job: the Short description is the one line agent lists and pickers
 # show; the Purpose is what Haskap reads to decide.
 def test_the_short_description_labels_the_agent_and_the_purpose_decides():
-    from harness.agents import spec
-
     a = custom.create(EXPERIMENTER)
     row = ap.BY_ID[a.id].view()
     assert row["description"] == EXPERIMENTER["description"]
     assert row["purpose"] == EXPERIMENTER["purpose"]
-    seen = spec.step_agents()[a.id]
-    assert seen["line"] == EXPERIMENTER["description"] and seen["purpose"] == EXPERIMENTER["purpose"]
     # Without a Short description, lists show the purpose.
     b = custom.create(_fields(name="Plain Experimenter", description=""))
     assert ap.BY_ID[b.id].view()["description"] == EXPERIMENTER["purpose"]

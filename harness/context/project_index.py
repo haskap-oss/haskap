@@ -1,5 +1,5 @@
 # harness/context/project_index.py
-# Purpose: The derived local index of project context items (SQLite, full text with FTS5): discovery of conversations and runs, incremental extraction by fingerprint, search restricted to the conversations a caller names.
+# Purpose: The derived local index of project context items (SQLite, full text with FTS5): discovery of runs, incremental extraction by fingerprint, search restricted to the conversations a caller names.
 # Used by: harness.context.project_indexer, harness.context.project_context,
 #   harness.ui.project_context_view.
 # One file, <tickets>/context/index.sqlite3 (folder 0700, file 0600, WAL), for every project:
@@ -9,7 +9,7 @@
 # is found at once with no write here. The index is derived: deleting it loses nothing, and a
 # file that does not read (or another schema) is moved aside as
 # index.sqlite3.damaged-<time> and built again from the records.
-# Tables: meta (schema, fts, scanned_at, pending), sources (one per session or run: its
+# Tables: meta (schema, fts, scanned_at, pending), sources (one per run: its
 # fingerprint when extracted and as last seen, the extractor version, its state ok /
 # unsupported / damaged / missing), runs (each run's facts and owner conversation, so a
 # later scan in another process need not read every log again), items (Item fields, the
@@ -21,10 +21,10 @@
 # would read as one word per run of characters, are indexed as their pairs of characters
 # (items.pairs, a column of items_fts) and searched by them (harness.runtime.text_words); the
 # fallback's words drop accents too and stem English endings.
-# scan: discovers sessions and runs (a stat per file; a session's header line and a run's
-# start facts are read only when their file changed), names each run's conversation by the
-# sidebar's rule (harness.context.project_sources.owners_of; a permanently deleted
-# conversation's runs are never indexed), and extracts again only the sources whose
+# scan: discovers runs (a stat per log; a run's start facts are read only when its log
+# changed), names each run's conversation by the sidebar's rule
+# (harness.context.project_sources.owners_of: the run's own entry; a permanently deleted
+# one is never indexed), and extracts again only the sources whose
 # fingerprint or extractor version changed, one short transaction each, within a time
 # budget. Nothing here asks a model or the network, or runs git.
 
@@ -45,7 +45,7 @@ from pathlib import Path
 from harness.context import project_sources as ps
 from harness.runtime import text_words
 
-SCHEMA = "2"
+SCHEMA = "3"
 DIR = "context"
 FILE = "index.sqlite3"
 # Damaged copies kept beside the index (the newest ones).
@@ -99,7 +99,7 @@ CREATE TABLE sources(source TEXT PRIMARY KEY, kind TEXT, conversation_id TEXT, r
     title TEXT DEFAULT '', indexed_at TEXT DEFAULT '', problem TEXT DEFAULT '',
     seen TEXT DEFAULT '', info TEXT DEFAULT '{}', touched REAL DEFAULT 0);
 CREATE INDEX sources_cid ON sources(conversation_id);
-CREATE TABLE runs(run_id TEXT PRIMARY KEY, root TEXT, owner TEXT, session_id TEXT, parent TEXT,
+CREATE TABLE runs(run_id TEXT PRIMARY KEY, root TEXT, owner TEXT, parent TEXT,
     started TEXT, ticket TEXT, unsupported INTEGER, refused INTEGER, fingerprint TEXT,
     facts TEXT);
 CREATE INDEX runs_owner ON runs(owner);
@@ -406,7 +406,7 @@ class Index:
     # The scan itself, under the lock (scan).
     def _scan(self, root: Path, roots: list, t0: float, budget_s: float,
               only: set[str] | None) -> dict:
-        from harness.decide import conversation_trash, spec_session
+        from harness.record import conversation_trash
 
         db = self._db
         if db is None:
@@ -418,29 +418,7 @@ class Index:
         stored = {r["source"]: r for r in db.execute("SELECT * FROM sources")}
         stored_runs = {r["run_id"]: r for r in db.execute("SELECT * FROM runs")}
 
-        # Sessions: a stat each; the header line only when the file changed.
         found: dict[str, dict] = {}
-        heads: dict[str, dict] = {}
-        try:
-            files = sorted(spec_session.sessions_root(root).glob("*.jsonl"))
-        except OSError:
-            files = []
-        for f in files:
-            sid = f.stem
-            if sid in forgotten or not spec_session._ID.match(sid):
-                continue
-            sig = ps.file_sig(f)
-            if sig == "-":
-                continue
-            row = stored.get(f"session:{sid}")
-            info = _json(row["info"]) if row is not None else {}
-            if info.get("sig") != sig:
-                info = _session_info(root, sid, sig)
-            if info.get("ok"):
-                heads[sid] = {"ticket_path": info.get("ticket_path") or ""}
-            found[f"session:{sid}"] = {"kind": "session", "cid": sid, "root": "", "info": info,
-                                       "title": info.get("title") or "", "mtime": _mtime(sig)}
-
         # Runs: a stat of each log; its start facts only when it changed.
         facts: dict[str, dict] = {}
         where: dict[str, tuple[str, Path]] = {}
@@ -461,8 +439,7 @@ class Index:
                 changed_runs[rid] = {"label": label, "sig": asig, "facts": f}
             facts[rid] = f
             where[rid] = (label, d)
-        owner = ps.owners_of(facts, heads, forgotten)
-        run_tickets = {facts[rid].get("_ticket") or "" for rid in owner} - {""}
+        owner = ps.owners_of(facts, forgotten)
         for rid, cid in owner.items():
             label, d = where[rid]
             fp = ps.digest(cid, *(ps.file_sig(p) for p in ps.run_files(d)))
@@ -471,17 +448,6 @@ class Index:
             found[f"run:{rid}"] = {"kind": "run", "cid": cid, "root": label, "seen": fp,
                                    "info": {"dir": str(d)}, "title": run_naming.task_title(
                                        facts[rid]), "mtime": _mtime(ps.file_sig(d / "audit.jsonl"))}
-        for src, x in found.items():
-            if x["kind"] != "session":
-                continue
-            info = x["info"]
-            if info.get("ok"):
-                tickets = info.get("tickets") or []
-                x["seen"] = ps.digest(info["sig"], *(ps.file_sig(Path(t)) for t in tickets),
-                                      *sorted(t for t in tickets if t in run_tickets))
-            else:
-                x["seen"] = ps.digest(info.get("sig"), info.get("state"))
-
         removed = 0
         db.execute("BEGIN IMMEDIATE")
         try:
@@ -498,14 +464,14 @@ class Index:
                 if c is None and old is not None and old["owner"] == cid:
                     continue
                 db.execute(
-                    "INSERT INTO runs(run_id, root, owner, session_id, parent, started, ticket, "
-                    "unsupported, refused, fingerprint, facts) VALUES (?,?,?,?,?,?,?,?,?,?,?) "
+                    "INSERT INTO runs(run_id, root, owner, parent, started, ticket, "
+                    "unsupported, refused, fingerprint, facts) VALUES (?,?,?,?,?,?,?,?,?,?) "
                     "ON CONFLICT(run_id) DO UPDATE SET root=excluded.root, owner=excluded.owner, "
-                    "session_id=excluded.session_id, parent=excluded.parent, "
+                    "parent=excluded.parent, "
                     "started=excluded.started, ticket=excluded.ticket, "
                     "unsupported=excluded.unsupported, refused=excluded.refused, "
                     "fingerprint=excluded.fingerprint, facts=excluded.facts",
-                    (rid, where[rid][0], cid, f.get("session_id") or "",
+                    (rid, where[rid][0], cid,
                      f.get("revision_of") or f.get("resumed_from") or "", f.get("started") or "",
                      f.get("_ticket") or "", int(bool(f.get("unsupported"))),
                      int(bool(f.get("refused"))),
@@ -547,10 +513,7 @@ class Index:
             if changed and time.monotonic() - t0 > budget_s:
                 break
             x = found[src]
-            if x["kind"] == "session":
-                items, state = ps.extract_session(root, x["cid"], run_tickets=run_tickets)
-            else:
-                items, state = ps.extract_run(Path(x["info"]["dir"]), x["cid"])
+            items, state = ps.extract_run(Path(x["info"]["dir"]), x["cid"])
             self._write_source(db, src, x["seen"], state, items)
             changed += 1
         return {"changed": changed, "removed": removed, "pending": len(stale) - changed}
@@ -628,8 +591,8 @@ class Index:
         self._refresh_superseded(db, olds)
         return n
 
-    # Forgets a conversation deleted permanently: its session's and its runs' items and
-    # sources, its runs, and keeps its id so no later scan indexes it again.
+    # Forgets a conversation deleted permanently: its runs' items and sources, its runs, and
+    # keeps its id so no later scan indexes it again.
     # Returns: the item rows removed.
     def forget_conversation(self, cid: str) -> int:
         # The forgetting, in one transaction.
@@ -637,11 +600,11 @@ class Index:
             db.execute("BEGIN IMMEDIATE")
             try:
                 srcs = [r[0] for r in db.execute(
-                    "SELECT source FROM sources WHERE conversation_id = ? OR source = ? "
-                    "OR source IN (SELECT 'run:' || run_id FROM runs WHERE owner = ? "
-                    "OR session_id = ?)", (cid, f"session:{cid}", cid, cid))]
+                    "SELECT source FROM sources WHERE conversation_id = ? "
+                    "OR source IN (SELECT 'run:' || run_id FROM runs WHERE owner = ?)",
+                    (cid, cid))]
                 n = sum(self._drop_source(db, s) for s in srcs)
-                db.execute("DELETE FROM runs WHERE owner = ? OR session_id = ?", (cid, cid))
+                db.execute("DELETE FROM runs WHERE owner = ?", (cid,))
                 db.execute("INSERT OR IGNORE INTO forgotten(cid, at) VALUES (?, ?)", (cid, _now()))
                 db.execute("COMMIT")
                 return n
@@ -744,16 +707,15 @@ class Index:
             return _row_dict(r) if r is not None else None
         return self._use(run, None)
 
-    # Returns: {conversation id: automatic title} of the named conversations (a session's
-    #   opening request or ticket headline; a run conversation's task), as indexed.
+    # Returns: {conversation id: automatic title} of the named conversations (a run's own
+    #   entry's task), as indexed.
     def titles(self, conversation_ids) -> dict[str, str]:
         # The lookup, under the lock.
         def run(db):
             self._eligible(db, conversation_ids)
             return {r[0]: r[1] or "" for r in db.execute(
                 "SELECT conversation_id, title FROM sources WHERE conversation_id IN "
-                "(SELECT cid FROM temp.elig) AND (kind = 'session' OR "
-                "source = 'run:' || conversation_id)")}
+                "(SELECT cid FROM temp.elig) AND source = 'run:' || conversation_id")}
         return self._use(run, {})
 
     # Returns: {conversation id: state of its own source ("ok", "unsupported", "damaged",
@@ -763,10 +725,8 @@ class Index:
         def run(db):
             self._eligible(db, conversation_ids)
             return {r[0]: r[1] or "" for r in db.execute(
-                "SELECT conversation_id, CASE WHEN kind = 'session' THEN "
-                "COALESCE(NULLIF(state, ''), json_extract(info, '$.state'), '') ELSE state END "
-                "FROM sources WHERE conversation_id IN (SELECT cid FROM temp.elig) AND "
-                "(kind = 'session' OR source = 'run:' || conversation_id)")}
+                "SELECT conversation_id, state FROM sources WHERE conversation_id IN "
+                "(SELECT cid FROM temp.elig) AND source = 'run:' || conversation_id")}
         return self._use(run, {})
 
     # Returns: The ids of the runs conversation cid owns, oldest first.
@@ -838,21 +798,3 @@ def _run_dirs(roots) -> list[tuple[str, Path]]:
     return list(seen.values())
 
 
-# Returns: What the index keeps of a session's header line: {"sig", "ok", "state",
-#   "ticket_path", "tickets" (resolved paths of every version), "title"}.
-def _session_info(root: Path, sid: str, sig: str) -> dict:
-    from harness.decide import spec_session
-    from harness.ui import run_naming
-
-    try:
-        head = spec_session.header(root, sid)
-    except spec_session.UnsupportedSession:
-        return {"sig": sig, "ok": False, "state": "unsupported"}
-    except (spec_session.SessionError, OSError, ValueError):
-        return {"sig": sig, "ok": False, "state": "damaged"}
-    try:
-        title = run_naming.session_auto(head)
-    except Exception:  # noqa: BLE001 - no title from a header that does not read
-        title = ""
-    return {"sig": sig, "ok": True, "state": "", "ticket_path": str(head.get("ticket_path") or ""),
-            "tickets": ps.session_tickets(head), "title": title}

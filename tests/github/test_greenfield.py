@@ -175,7 +175,7 @@ def test_greenfield_does_not_target_the_harness(tmp_path):
     args = argparse.Namespace(repo=None, self_target=False,
                               objective="build something", ticket=None)
     target = _greenfield_target(args, config)
-    from harness.decide.repo_target import harness_root
+    from harness.checks.repo_target import harness_root
 
     assert target != harness_root()
     assert Path(target).is_relative_to(tmp_path)
@@ -194,33 +194,6 @@ def test_naming_a_target_turns_greenfield_off(tmp_path):
     assert _greenfield_target(
         argparse.Namespace(repo=None, self_target=True,
                            objective="", ticket=None), config) is None
-
-
-# Checks that run --ticket targets the project recorded in the ticket's spec session.
-def test_a_ticket_lands_on_the_project_its_conversation_was_about(tmp_path):
-    import argparse
-
-    from harness.cli import _greenfield_target
-    from harness.decide import spec_session
-
-    tickets = tmp_path / "tickets"
-    (tickets / "sessions").mkdir(parents=True)
-    ticket = tickets / "0001-T-1.md"
-    ticket.write_text("# T-1: x")
-    project = tmp_path / "projects" / "the-one"
-    project.mkdir(parents=True)
-
-    session = spec_session.Session(session_id="spec-abcdef123456",
-                                   objective="o")
-    session.ticket_path = str(ticket)
-    session.repo_path = str(project)
-    spec_session.save(session, tickets)
-
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"project_root": tmp_path / "projects"})
-    args = argparse.Namespace(repo=None, self_target=False, objective="",
-                              ticket=str(ticket), tickets_root=str(tickets))
-    assert _greenfield_target(args, config) == project
 
 
 # Checks that _greenfield_target with create=False creates no directory.

@@ -1,7 +1,7 @@
 # harness/decide/ticket_doc.py
 # Purpose: Renders tickets as versioned Markdown files and parses them back, strictly.
-# Used by: harness.agents.spec, harness.cli, harness.runtime.{newer_base,record_scope},
-#   harness.ui.server, harness.workflow.v4.
+# Used by: harness.cli, harness.runtime.newer_base, harness.entries.step, harness.loop.engine,
+#   harness.workflow.v4.
 # A ticket is the one artifact a person is expected to read and edit before builders and
 # reviewers act on it, so it is a diffable file rather than a chat log. The format is
 # deliberately plain: a heading per field and a marker naming the format version
@@ -371,22 +371,12 @@ def next_path(root: Path, ticket_id: str) -> Path:
     return root / f"{serial:04d}-{safe}.md"
 
 
-# Renders the ticket and creates it as a new file. Inside a sandbox the supervisor allocates
-#   the serial and creates the file (harness.runtime.record_scope.place_ticket); otherwise
-#   create_file does.
+# Renders the ticket and creates it as a new file (create_file).
 # Returns: The new file's path.
 def write(ticket: Ticket, root: Path, *, notes: str = "", source: str = "",
           revises: str = "", revises_sha256: str = "") -> Path:
     text = render(ticket, notes=notes, source=source,
                   revises=revises, revises_sha256=revises_sha256)
-    # Inside a sandbox the folder shows this conversation's records only
-    # (harness.runtime.record_scope): the supervisor, which sees every
-    # ticket, allocates the serial and creates the file.
-    from harness.runtime import record_scope
-
-    placed = record_scope.place_ticket(text, ticket.id, Path(root))
-    if placed is not None:
-        return placed
     return create_file(text, Path(root), ticket.id)
 
 

@@ -155,7 +155,6 @@ class _State:
 def _scan(monkeypatch, planner=None, runs=None, notices=()):
     monkeypatch.setattr(watch, "_planner", lambda: planner)
     monkeypatch.setattr(watch, "_runs", lambda state: runs)
-    monkeypatch.setattr(watch, "_sessions", lambda state: None)
     monkeypatch.setattr(watch, "_services", lambda after: ([n for n in notices if n["at"] > after], 100.0))
     return watch.scan(_State(), force=True)
 

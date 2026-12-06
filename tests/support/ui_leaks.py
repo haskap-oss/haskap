@@ -3,14 +3,12 @@
 # Used by: tests/conftest.py (the autouse check), tests/support/standin.py (register),
 #   tests/infra/test_ui_leaks.py.
 # standin.start_ui registers each UI it starts (register). Closing that UI (httpd.server_close)
-# stops the turns of Haskap it started and keeps it from starting more (stop_turns). A turn
-# thread that had not spawned its child yet would otherwise spawn it after the test, with the next
-# test's environment and stand-ins: in a real UI those threads die with the process, in a test
-# they live on in the worker.
+# waits for the requests it was answering: in a real UI their threads die with the process, in a
+# test they live on in the worker.
 # Every process a UI starts carries the UI's own mark in its environment (the mark leaves this
 # process's environment when the UI closes). After each test's own teardown, `check` (an autouse
-# fixture in tests/conftest.py) looks at every UI that has been closed: turn threads still alive,
-# turn, publish and run processes still running, and any process still carrying the mark. It
+# fixture in tests/conftest.py) looks at every UI that has been closed: publish and run processes
+# still running, and any process still carrying the mark. It
 # stops what it finds and reports it, and the fixture fails the test. Only this worker's UIs and
 # the processes carrying their marks are looked at; other workers' processes are never touched.
 # A UI's own children are ended through pidfds taken while they are still its (switchgate.kill_tree);
@@ -32,7 +30,7 @@ MARK = "HASKAP_TEST_UI_MARK"
 _uis: list[dict] = []
 
 
-# Marks what this UI starts and wraps its server_close so closing it stops its turns.
+# Marks what this UI starts and wraps its server_close so closing it waits for its requests.
 # Returns: the UI's mark (also set as HASKAP_TEST_UI_MARK in os.environ).
 # Side effects: sets the environment variable; replaces httpd.server_close; records the UI.
 def register(httpd, state) -> str:
@@ -42,7 +40,7 @@ def register(httpd, state) -> str:
     real_close = httpd.server_close
 
     # Closes the server, then marks the UI closed, drops its mark from the environment (when it is
-    # still this UI's), stops its turns and waits for the requests it was answering.
+    # still this UI's) and waits for the requests it was answering.
     def server_close():
         try:
             real_close()
@@ -50,7 +48,6 @@ def register(httpd, state) -> str:
             entry["closed"] = True
             if os.environ.get(MARK) == mark:
                 os.environ.pop(MARK, None)
-            stop_turns(state)
             _finish_requests(httpd)
 
     httpd.server_close = server_close
@@ -66,30 +63,6 @@ def _finish_requests(httpd, timeout: float = 60.0) -> None:
     for t in threading.enumerate():
         if getattr(getattr(t, "_target", None), "__self__", None) is httpd:
             t.join(max(0.0, deadline - time.monotonic()))
-
-
-# Ends the turns `state` started and starts no more: no new turn thread or turn process; each
-# running turn process tree is killed and each turn thread is waited for up to `timeout`.
-# Returns: the sorted session ids whose turn process was killed.
-# Side effects: replaces state._start_turn and state.run_spec_turn with refusing stand-ins.
-def stop_turns(state, timeout: float = 20.0) -> list[str]:
-    from harness.runtime import switchgate
-
-    state._start_turn = lambda sid: None
-    state.run_spec_turn = lambda *a, **kw: (1, "the UI was stopped with its test")
-    stopped, deadline = set(), time.monotonic() + timeout
-    while True:
-        with state._lock:
-            procs = dict(state._turn_procs)
-            threads = [t for t in state._turns.values() if t.is_alive()]
-        for sid, proc in procs.items():
-            if proc.poll() is None:
-                stopped.add(sid)
-                switchgate.kill_tree(proc)
-        if not threads or time.monotonic() > deadline:
-            return sorted(stopped)
-        for t in threads:
-            t.join(0.2)
 
 
 # The bytes of a /proc file, or b"" when it cannot be read.
@@ -140,8 +113,8 @@ def _kill_marked(pid: int, mark: str) -> None:
                                  marks=[f"{MARK}={mark}".encode()])
 
 
-# Finds what the UIs closed so far left running and stops it (turn threads and processes, runs,
-# publishers and marked processes). Each closed UI is then forgotten; one still open (a wider
+# Finds what the UIs closed so far left running and stops it (runs, publishers and marked
+# processes). Each closed UI is then forgotten; one still open (a wider
 # fixture's) is looked at later.
 # Returns: one description per UI that left something running; empty when none did.
 # Side effects: kills processes; removes the checked UIs from the registry.
@@ -151,18 +124,13 @@ def check() -> list[str]:
         if not entry["closed"]:
             continue
         st = entry["state"]
-        with st._lock:
-            threads = [t.name for t in st._turns.values() if t.is_alive()]
-            turns = [sid for sid, p in st._turn_procs.items() if p.poll() is None]
         runs = [p for p in (getattr(r, "process", None) for r in getattr(st, "started", {}).values())
                 if p is not None and p.poll() is None]
         pubs = [p for p in getattr(st, "publishing", {}).values() if p.poll() is None]
         procs = marked(entry["mark"])
-        if threads or turns or runs or pubs or procs:
-            found.append(f"turn threads {threads}, turn processes {turns}, runs "
-                         f"{[p.pid for p in runs]}, publishers {[p.pid for p in pubs]}, "
+        if runs or pubs or procs:
+            found.append(f"runs {[p.pid for p in runs]}, publishers {[p.pid for p in pubs]}, "
                          f"marked processes {[_cmd(p) for p in procs]}")
-            stop_turns(st, 5.0)
             from harness.runtime import switchgate
 
             for p in runs + pubs:

@@ -53,8 +53,7 @@ def known(state) -> dict[str, dict]:
     from harness.memory import settings as ms
     from harness.ui import host_runs
 
-    root = getattr(state, "tickets_root", None)
-    out = memory.known_projects(Path(root) if root else None)
+    out = memory.known_projects()
     for key in ms.current()["left_out"]:
         out.setdefault(key, {"project": key, "name": memory.project_name(key), "used": 0.0})
     mine = host_runs._project(state)

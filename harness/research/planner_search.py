@@ -1,6 +1,6 @@
 # harness/research/planner_search.py
 # Purpose: Decides and records web search for Haskap's conversation, before any run.
-# Used by: harness.agents.spec, harness.cli, harness.research.run, harness.ui.server.
+# Used by: harness.research.run (MARK, ROLE).
 
 # Web search for Haskap's conversation, which runs before any run exists and so
 # has no kept permissions, run level or overrides. Each turn is decided by the same policy

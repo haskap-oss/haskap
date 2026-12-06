@@ -4,8 +4,8 @@
 #   task to their own stages, every answer rests on runs Haskap executed, a result no run recorded
 #   is refused and a failed experiment is reported.
 # Used by: pytest (scripts/run_tests.py collects it).
-# Each study goes the real way: a turn of Haskap (its answer scripted, spec._ask replaced) writes
-# the report-only task, Start's checks accept it, the fixed team's definition compiles the
+# Each study goes the real way: its report-only task is written as a ticket file, Start's checks
+# accept it, the fixed team's definition compiles the
 # computational-research plan, and the loop engine runs that plan's phase. Stand-in agents write
 # the study's pure-Python code, answer the design, the critique and the interpretation; every
 # number comes from a real confined run Haskap made. The interpreter reads the recorded runs from
@@ -27,13 +27,13 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents.schemas import SpecOut
 from harness.decide import ticket_doc
 from harness.loop import engine as le
 from harness.loop import science, state
+from harness.models import Ticket
 from harness.workflow import blueprints
 from tests.planning.test_blueprints import world  # noqa: F401 - the fixed team
-from tests.planning.test_planner_loop_tasks import _definition, _turn
+from tests.planning.test_loop_tasks import _definition
 from tests.support import loop_world as lw
 
 ML = r'''
@@ -367,20 +367,20 @@ def interpreter(study: Study, *, fabricate: float | None = None, hide_failures: 
     return answer
 
 
-# Writes a ready Haskap answer for the study: a report-only computational-research task.
-def _planner_answer(study: Study, tid: str) -> SpecOut:
-    return SpecOut.model_validate({
-        "ready": True, "reply": "Ticket ready.",
-        "ticket": {"id": tid, "problem": study.question + " Answer it by computation and "
-                                                          "change nothing in the repository.",
-                   "expected_files": [], "new_files": [], "protected_files": study.protected,
-                   "definition_of_done": "A report that answers the question from recorded runs.",
-                   "acceptance_criteria": [("The report answers the question from the "
-                                            "recorded runs, citing their measurement ids")]},
-        "setup": {"stack": ["computational-research"], "verification": ["the recorded runs"]}})
+# Returns: The study's report-only computational-research task, written as a ticket file under
+#   `tmp`/tickets and read back.
+def _task(tmp: Path, study: Study, tid: str) -> Ticket:
+    made = Ticket(id=tid, problem=study.question + " Answer it by computation and change "
+                                                  "nothing in the repository.",
+                  protected_files=tuple(study.protected),
+                  definition_of_done="A report that answers the question from recorded runs.",
+                  acceptance_criteria=(("The report answers the question from the recorded "
+                                        "runs, citing their measurement ids"),))
+    ticket, _ = ticket_doc.parse(ticket_doc.write(made, tmp / "tickets").read_text())
+    return ticket
 
 
-# Runs one study the real way: the planner's turn, Start's checks, the definition's compiled
+# Runs one study the real way: its task, Start's checks, the definition's compiled
 # phase, then the loop with stand-ins.
 # Inputs: design, interpret and code override the study's (a list scripts several answers).
 # Returns: (outcome, audit log, agents, frozen phase).
@@ -388,10 +388,7 @@ def run_study(monkeypatch, tmp_path, world, name, *, design=None, interpret=None
               code=None, critique=None):
     study = STUDIES[name]
     repo = lw.make_repo(tmp_path, {"README.md": f"{name} study\n", **study.repo})
-    s = _turn(monkeypatch, tmp_path, repo, _planner_answer(study, "T-" + name[:3].upper()))
-    assert s.status == "ready" and s.ticket_path, s.turns[-1].text
-    assert s.recommendation["stack"] == ["computational-research"]
-    ticket, _ = ticket_doc.parse(Path(s.ticket_path).read_text())
+    ticket = _task(tmp_path, study, "T-" + name[:3].upper())
     assert blueprints.ticket_problems(["computational-research"], ticket) == []
     d = _definition(world, ["computational-research"])
     [raw] = [p for p in d["stack"]["plan"]["phases"] if p.get("loop")]
@@ -415,7 +412,7 @@ def _path(log) -> list[str]:
     return [d["to_state"] for d in lw.lines(log, "loop_decision")]
 
 
-# Each domain's study goes from the planner's task through its own stages: it completes, the
+# Each domain's study goes from its task through its own stages: it completes, the
 # frozen design names the stages that question needs, the analysis states run only when the
 # design names an analysis, and every answer rests on runs Haskap executed: each cited
 # measurement exited 0, ran the study's own command (its argv kept with it) and recorded the

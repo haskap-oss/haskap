@@ -138,7 +138,7 @@ def test_the_top_edge_fades_once_scrolled_and_only_then(pw, tmp_path):  # noqa: 
         on = page.js(FRAMES + STATE)["mask"]
         # Other pages: none, and none of it left; back, it comes again.
         away = []
-        for where in ("#settings", "#catalog", "#help", "#session/none", ""):
+        for where in ("#settings", "#catalog", "#help", ""):
             page.js(f"location.hash = '{where}'; await new Promise(r => setTimeout(r, 400)); const c = document.getElementById('chat'); c.scrollTop = 300; {FRAMES} return 1")
             away.append(page.js("const c = document.getElementById('chat'); return ['fade' in c.dataset, getComputedStyle(c).maskImage, c.style.getPropertyValue('--cf')]"))
         page.js(f"location.hash = '#planner/{cid}'; await until(() => document.querySelector('#plan-card .g-host svg'), 30000); await new Promise(r => setTimeout(r, 600)); return 1")
@@ -153,7 +153,7 @@ def test_the_top_edge_fades_once_scrolled_and_only_then(pw, tmp_path):  # noqa: 
     assert top > 10 and below <= 2 and rail <= 2, (top, below, rail)
     assert hit == [True, True], hit
     assert off == {"print": False, "forced": False, "contrast": False} and on, (off, on)
-    assert away == [[False, "none", ""]] * 5 and back["fade"] and back["mask"], (away, back)
+    assert away == [[False, "none", ""]] * 4 and back["fade"] and back["mask"], (away, back)
 
 
 # A focus ring near the edge is whole, a full-screen graph is not masked, the panel beside the chat and

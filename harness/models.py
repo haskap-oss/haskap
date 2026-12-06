@@ -268,8 +268,7 @@ CONTEXT_ROLES = ("all", "builder", "researcher", "reviewer", "test_engineer", "e
 
 
 # One item of project context Haskap relied on, carried in the task for the run's
-# agents (harness.context.planner_context builds it from what Haskap supplied, never from the
-# model's own words): its id in the project context ("K..."), the item key, kind and status
+# agents (built from what Haskap supplied, never from the model's own words): its id in the project context ("K..."), the item key, kind and status
 # (harness.context.project_sources), a short excerpt, where it came from and which roles see it.
 class ContextRef(BaseModel):
     """One item of project context from another conversation of the same project."""

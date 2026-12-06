@@ -1,6 +1,6 @@
 # harness/record/prices.py
 # Purpose: The versioned model price table, pinned per run, and request size measurement.
-# Used by: harness.cli, harness.agents.{roles,sdk_stages,spec},
+# Used by: harness.cli, harness.agents.{roles,sdk_stages},
 #   harness.github.drafts, harness.record.{budget,resume_preview}, harness.runtime.proxy,
 #   harness.subscription.{claude_runtime,kimi_runtime}, harness.workflow.{agents,v4},
 #   scripts.live_check.

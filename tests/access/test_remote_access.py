@@ -376,8 +376,11 @@ def gateway(journey, tmp_path, monkeypatch):
 # message.
 def test_pc2_uses_haskap_through_the_gateway_and_survives_disconnects(journey, gateway, tmp_path,
                                                                     monkeypatch):
+    from tests.support import planner_standin
     from tests.support.browser import Page
     from tests.ui.test_ui_conversation import TYPE
+
+    planner_standin.install(monkeypatch)
 
     origin = gateway["origin"]
     check = remote_access.check_gateway(origin, str(gateway["ca"]))
@@ -403,39 +406,41 @@ def test_pc2_uses_haskap_through_the_gateway_and_survives_disconnects(journey, g
                 " && !document.querySelector('.locked'), 20000); return 1")
         assert page.js("return location.origin") == origin
         assert page.js("return localStorage.getItem('haskap_session') ? 1 : 0") == 1
-        # Connect GitHub and pick the repository from PC 2, then send a message.
+        # Connect GitHub and pick the repository from PC 2, then send a message to Haskap.
         from tests.ui.test_ui_conversation import _signed_in_here
         _signed_in_here(page)
-        # The earlier planner's conversation, reached on purpose through its own route (the
-        # conversation box now sends to Haskap of the catalog).
-        from tests.support import earlier_planner
-
-        page.js(TYPE.format(text="'Pagination drops the last partial page.'") + " return 1")
-        sid = earlier_planner.start(page)
+        page.js(TYPE.format(text="'Pagination drops the last partial page.'")
+                + " document.getElementById('send').click();"
+                " await until(() => location.hash.startsWith('#planner/planner-'), 30000); return 1")
+        cid = page.js("return location.hash.split('/')[1]")
     finally:
         page.quit()            # PC 2 goes away while the agent works on PC 1
 
-    st = journey["state"]
-    from harness.decide import spec_session
+    from harness.haskap_agents import planner as new_planner
+
+    # Who said each message of conversation cid (the person or Haskap), as the server
+    # recorded them.
+    def said() -> list[str]:
+        return [m["who"] for m in new_planner.get(cid)["messages"]
+                if m["who"] in ("person", "planner")]
+
     for _ in range(240):
-        s = spec_session.load(st.tickets_root, sid)
-        if (s.operation or {}).get("state") not in ("running", None) and s.turns[-1].who != "human":
+        if said()[-1:] == ["planner"]:
             break
         time.sleep(0.5)
-    assert s.turns[-1].who == "spec", "the turn finished on PC 1 with no browser open"
+    assert said()[-1:] == ["planner"], "the turn finished on PC 1 with no browser open"
 
+    A = "[data-part=np-messages] .np-msg[data-who=planner]"
     page = Page(profile, extra_args=args)
     try:
-        page.goto(origin + "/#session/" + sid)
-        reopened = page.js("return (await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 20000)).innerText")
-        turns = page.js("return document.querySelectorAll('[data-part=message]').length")
+        page.goto(origin + "/#planner/" + cid)
+        reopened = page.js(f"return (await until(() => document.querySelector('{A}'), 20000)).innerText")
+        turns = page.js("return document.querySelectorAll('[data-part=np-messages] .np-msg').length")
         # Reloading on PC 2 sends nothing again.
         for _ in range(2):
-            page.goto(origin + "/#session/" + sid)
-            page.js("await until(() => document.querySelector('[data-part=message][data-who=agent]:not([data-state=working]) .txt'), 20000); return 1")
-        again = spec_session.load(st.tickets_root, sid)
-        assert [t.who for t in again.turns] == ["human", "spec"], "a reload resent the message"
-        assert len(again.run_ids) == 1, "a reload started another agent turn"
+            page.goto(origin + "/#planner/" + cid)
+            page.js(f"await until(() => document.querySelector('{A}'), 20000); return 1")
+        assert said() == ["person", "planner"], "a reload resent the message"
         # PC 1 revokes PC 2: its next request is refused and it shows sign-in.
         dev = next(d for d in _req(journey, "GET", "/api/access", session=local)[1]["devices"]
                    if d["label"] == "PC 2")

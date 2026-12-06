@@ -1,23 +1,17 @@
 # harness/context/project_context_tool.py
 # Purpose: The project_context tool: Haskap searches, or reads one item of, its
 #   project's other conversations, bounded and read only.
-# Used by: harness.agents.roles, harness.context.planner_context.
+# Used by: harness.agents.roles (the old system's tool registry; nothing registers a scope for
+#   it since the earlier planner's conversations were deleted).
 
 # project_context: what other conversations of the same project said and found, from
-# Haskap's local index (harness.context.project_index), for a turn of Haskap that wants
-# more than the PROJECT CONTEXT block it was given. Commands: search (a few words; at most
+# Haskap's local index (harness.context.project_index). Commands: search (a few words; at most
 # five items) and read (one item by its id, with its full indexed text and up to three
 # related items). It is local: no provider request, no web search, no file path.
-# Scope: the turn's own conversation, never named by the model. Inside the turn's sandbox
-# the supervisor answers (harness.runtime.record_scope.project_context, which takes the
-# conversation from the command's scope and checks project membership and sharing when it
-# answers); outside one the same functions run in this process
+# Scope: the turn's own conversation, never named by the model; answered in this process
 # (harness.context.project_context.search / detail).
-# Bounds: at most MAX_CALLS_PER_MODEL_CALL calls in one model call (fewer when the
-# conversation has few planning requests left: harness.context.planner_context decides),
-# and at most MAX_CALLS_PER_TURN in one turn process (the supervisor holds the same bound).
-# Each call is followed by one more model step, which the conversation's request ledger
-# counts like any other (harness.subscription.planning_requests).
+# Bounds: at most MAX_CALLS_PER_MODEL_CALL calls in one model call, and at most
+# MAX_CALLS_PER_TURN in one turn process.
 # What it returns is quoted, one line per item, and framed as reference data; every item it
 # returns is recorded as supplied to the model (on_answer), so the turn's transparency
 # record and the context_used check know it.
@@ -146,21 +140,14 @@ def render(command: str, answer: dict) -> tuple[str, list[dict]]:
     return "\n".join([HEADER, *(item_line(x) for x in items)]), items
 
 
-# Asks for one answer: through the turn's supervisor inside a scoped sandbox, else in this
-# process. Returns: the answer dict ({"error"} on any failure).
+# Asks for one answer, in this process. Returns: the answer dict ({"error"} on any failure).
 def _answer(scope: Scope, command: str, query: str, ref: str) -> dict:
-    from harness.runtime import record_scope
-
     try:
-        got = record_scope.project_context({"op": "project_context", "mode": command,
-                                            "query": query, "ref": ref})
-        if got is None:
-            from harness.context import project_context
+        from harness.context import project_context
 
-            got = (project_context.search(scope.tickets_root, scope.roots, scope.session_id,
-                                          query) if command == "search" else
-                   project_context.detail(scope.tickets_root, scope.roots, scope.session_id,
-                                          ref))
+        got = (project_context.search(scope.tickets_root, scope.roots, scope.session_id,
+                                      query) if command == "search" else
+               project_context.detail(scope.tickets_root, scope.roots, scope.session_id, ref))
     except Exception as exc:  # noqa: BLE001 - the planner goes on without it, and is told
         return {"error": f"the project's records could not be read ({type(exc).__name__})"}
     return got if isinstance(got, dict) else {"error": "no answer"}

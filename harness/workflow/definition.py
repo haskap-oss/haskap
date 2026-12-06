@@ -1,6 +1,6 @@
 # harness/workflow/definition.py
 # Purpose: The coding/pipeline workflow definition: versioned and validated.
-# Used by: harness.agents.chain, harness.agents.spec, harness.cli, harness.decide.criteria_plan,
+# Used by: harness.agents.chain, harness.cli, harness.decide.criteria_plan,
 #   harness.delegation, and 24 other modules.
 #
 # The current definition is version 4 (harness.workflow.v4): a stack of

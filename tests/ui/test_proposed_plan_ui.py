@@ -40,18 +40,6 @@ pytestmark = [pytest.mark.browser,
               pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")]
 SHOTS = shots_folder("proposed-plan")
 SIZES = {"desktop": (1440, 900), "phone": (390, 844)}
-CARD = ("await until(() => document.getElementById('plan-start') && document.querySelector("
-        "'#plan-card [data-part=plan-steps] ol') && !document.querySelector('#plan-card ul.agent-tree[aria-busy=true]'),"
-        " 90000); await new Promise(r => setTimeout(r, 1500)); return 1")
-# What the card shows: its visible text, its height, Start, the folded part, visible agent cards.
-SEEN = """const c = document.getElementById('plan-card'), more = document.getElementById('plan-more');
-  return {text: c.innerText, h: c.offsetHeight, start: document.getElementById('plan-start').disabled,
-          blocked: document.getElementById('plan-blocked').hidden ? '' : document.getElementById('plan-blocked').innerText,
-          folded: !more.open, agents: [...c.querySelectorAll('.agent-card')].filter(x => x.checkVisibility()).length,
-          page: document.getElementById('thread').innerText, next: !!document.getElementById('next-action'),
-          goal: c.querySelector('[data-part=plan-goal]').innerText,
-          reasons: [...c.querySelectorAll('#plan-blocked [data-part=start-reason]')].map(li => li.innerText),
-          wide: document.documentElement.scrollWidth, win: innerWidth}"""
 
 
 GPT = {"route": "chatgpt", "model": "openai/gpt-6.1-sol"}
@@ -76,17 +64,6 @@ def world(journey, monkeypatch):
     for pid, sel in PROFILES.items():
         ap.save(pid, sel, [])
     yield journey
-
-
-# Opens conversation sid at size and waits for its card. Returns the page.
-def _open(world, tmp_path, sid: str, size: str):
-    from tests.support.browser import Page
-
-    w, h = SIZES[size]
-    page = Page(tmp_path / f"chrome-{size}", width=w, height=h)
-    signin.open_signed_in(page, world, f"/#session/{sid}")
-    page.js(CARD, timeout=120)
-    return page
 
 
 # Saves a screenshot named name when HASKAP_TEST_SHOTS is set; does nothing otherwise.
