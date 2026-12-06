@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/haskap-oss.png" alt="Haskap logo" width="112">
+  <img src="../assets/haskap-oss.png" alt="Haskap logo" width="112">
 </p>
 
 <h1 align="center">Haskap</h1>
 
 <p align="center">
-  <a href="README.md">English</a> ·
+  <a href="../README.md">English</a> ·
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="README.es.md">Español</a> ·
   <b>हिन्दी</b> ·
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  यह अंग्रेज़ी दस्तावेज़ <a href="README.md">README.md</a> का अनुवाद है; जहाँ दोनों में अंतर हो, वहाँ अंग्रेज़ी संस्करण सही माना जाए।
+  यह अंग्रेज़ी दस्तावेज़ <a href="../README.md">README.md</a> का अनुवाद है; जहाँ दोनों में अंतर हो, वहाँ अंग्रेज़ी संस्करण सही माना जाए।
 </p>
 
 <p align="center">
@@ -39,23 +39,23 @@
 
 - **Open-source projects का एक catalog।** Coding एजेंट, research tools, security scanners,
   skill packs और बहुत कुछ; हर एक किसी version पर pinned है और ठीक वैसे ही चलता है जैसा उसके लेखकों ने उसे बनाया
-  ([Catalog entries](docs/entries.md))।
+  ([Catalog entries](entries.md))।
 - **एक ही बातचीत।** बताइए कि आपको क्या चाहिए। Haskap जो जानना ज़रूरी है वह पूछता है, जो installed है
   उसी से एक plan प्रस्तावित करता है, और जब आप Start run (रन शुरू करें) दबाते हैं तब उसे चलाता है।
 - **हर entry के लिए वही नियंत्रण।** हर रन sandbox में होता है, आपके connections इस्तेमाल करता है,
   आपकी ख़र्च सीमा के भीतर रहता है, उसके जोखिम भरे commands जाँचे जाते हैं, और उसने जो बनाया वह भी
-  जाँचा जाता है। कुछ भी रखे जाने से पहले नतीजे को आप मंज़ूरी देते हैं ([सुरक्षा](docs/security.hi.md))।
+  जाँचा जाता है। कुछ भी रखे जाने से पहले नतीजे को आप मंज़ूरी देते हैं ([सुरक्षा](security.hi.md))।
 - **आपके अपने एजेंट और workflows।** जो काम आप अक्सर करते हैं, उसके लिए Haskap से एक एजेंट बनवाइए,
   फिर किसी भी बातचीत में उसे @mention कीजिए या किसी workflow में एक step के रूप में इस्तेमाल कीजिए
-  ([एजेंट](docs/agents.md), [Workflows](docs/workflows.md))।
+  ([एजेंट](agents.md), [Workflows](workflows.md))।
 - **आपके models।** Settings, Models में Claude, ChatGPT, Kimi या GLM plan, OpenRouter, या कोई API key
-  जोड़िए ([Model providers](docs/providers.md))।
+  जोड़िए ([Model providers](providers.md))।
 
 ## Install करना
 
 Linux पर आपको x86-64 और kernel 6.12 या उससे नया चाहिए। ARM64 source से चलता है, लेकिन उसे शुरू से
-अंत तक verify नहीं किया गया है। Mac app के लिए [macOS](docs/macos.md) देखें। Native Windows
-support प्रायोगिक है और opt-in है; देखें [Windows](docs/windows.md)।
+अंत तक verify नहीं किया गया है। Mac app के लिए [macOS](macos.md) देखें। Native Windows
+support प्रायोगिक है और opt-in है; देखें [Windows](windows.md)।
 
 ### Desktop app (.deb)
 
@@ -73,7 +73,7 @@ install नहीं होता। फिर यह आपसे owner से�
 
 Mac app native रूप से चलता है, किसी virtual machine के बिना। इसे
 [Releases](https://github.com/haskap-oss/haskap/releases) से download करें, फिर पहली बार खोलने, Mac पर
-क्या चलता है और रन कैसे confined रहते हैं, यह जानने के लिए [macOS](docs/macos.md) पढ़ें।
+क्या चलता है और रन कैसे confined रहते हैं, यह जानने के लिए [macOS](macos.md) पढ़ें।
 
 ### Source से
 
@@ -86,33 +86,33 @@ cd haskap
 `setup.sh` जो कुछ missing है उसे install करता है, हर download को उसके pinned hash से जाँचता है, और
 Haskap को आपके browser में खोलता है। किसी installation को जारी रखने या ठीक करने के लिए इसे कभी भी
 दोबारा चलाएँ। `./setup.sh --required-only` catalog entries को छोड़ देता है, और
-`./setup.sh check` दिखाता है कि क्या installed है। विवरण: [Getting started](docs/getting-started.md)।
+`./setup.sh check` दिखाता है कि क्या installed है। विवरण: [Getting started](getting-started.md)।
 
 ## पहली शुरुआत
 
 1. Owner बनें: आपका Gmail पता, एक Haskap password, एक Gmail app password, फिर वह
-   code जो Haskap आपको email करता है ([Sign in करना](docs/access.md))।
+   code जो Haskap आपको email करता है ([Sign in करना](access.md))।
 2. **Settings, Models** में एक model जोड़ें।
 3. नई बातचीत में बताएँ कि आपको क्या चाहिए।
 
 ## दस्तावेज़
 
-- [Getting started (शुरुआत करना)](docs/getting-started.md)
-- [Catalog entries](docs/entries.md)
-- [Model providers](docs/providers.md) और [provider नियम](docs/providers-policy.md)
-- [Billing और सीमाएँ](docs/billing-and-limits.md)
-- [सुरक्षा](docs/security.hi.md)
-- [macOS](docs/macos.md)
-- [Windows (प्रायोगिक)](docs/windows.md)
-- [Troubleshooting (समस्या निवारण)](docs/troubleshooting.md)
-- [सारे दस्तावेज़](docs/README.md)
+- [Getting started (शुरुआत करना)](getting-started.md)
+- [Catalog entries](entries.md)
+- [Model providers](providers.md) और [provider नियम](providers-policy.md)
+- [Billing और सीमाएँ](billing-and-limits.md)
+- [सुरक्षा](security.hi.md)
+- [macOS](macos.md)
+- [Windows (प्रायोगिक)](windows.md)
+- [Troubleshooting (समस्या निवारण)](troubleshooting.md)
+- [सारे दस्तावेज़](README.md)
 
 ## Free और non-free
 
 Haskap, और इस repository में `nonfree_upstream/` के बाहर की हर चीज़, open source है।
 जिन entries का licence free नहीं है (जैसे केवल non-commercial), वे अपने-अपने licences के तहत
 `nonfree_upstream/` में रहती हैं, और कोई plan उनमें से किसी को इस्तेमाल करे, उससे पहले Haskap आपसे पूछता है।
-Haskap में कुछ भी उन पर निर्भर नहीं है। देखें [Free और non-free entries](docs/entries.md#free-and-non-free-entries)
-और [Compliance](COMPLIANCE.md)।
+Haskap में कुछ भी उन पर निर्भर नहीं है। देखें [Free और non-free entries](entries.md#free-and-non-free-entries)
+और [Compliance](../COMPLIANCE.md)।
 
-Licence: Apache-2.0 ([LICENSE](LICENSE))। [Third-party notices](THIRD_PARTY_NOTICES.md)।
+Licence: Apache-2.0 ([LICENSE](../LICENSE))। [Third-party notices](../THIRD_PARTY_NOTICES.md)।

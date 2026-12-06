@@ -37,12 +37,20 @@ def _links(text: str) -> list[str]:
     return [x for x in found if not re.match(r"[a-z][a-z0-9+.-]*:", x)]
 
 
-# Returns: The translations the English page's language bar names (their paths).
+# Returns: The translations the English page's language bar names (their paths, as its links
+#   reach them: the README's are in docs/, beside the security page's).
 def _translations(page: Path) -> list[Path]:
     head = page.read_text(encoding="utf-8")[:3000]
     stem = page.stem
-    names = re.findall(rf"(?:\(|href=\"){re.escape(stem)}\.([A-Za-z-]+)\.md", head)
-    return [page.with_name(f"{stem}.{code}.md") for code in dict.fromkeys(names)]
+    links = re.findall(rf"(?:\(|href=\")((?:[\w./-]*/)?{re.escape(stem)}\.[A-Za-z-]+\.md)", head)
+    return [(page.parent / link).resolve() for link in dict.fromkeys(links)]
+
+
+# The translated READMEs are in docs/, not beside the English one in the repository's root.
+def test_the_translated_readmes_are_in_docs():
+    for t in _translations(ROOT / "README.md"):
+        assert t.parent == ROOT / "docs", t
+    assert not list(ROOT.glob("README.*.md"))
 
 
 def _every_translation():

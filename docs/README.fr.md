@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="assets/haskap-oss.png" alt="Haskap logo" width="112">
+  <img src="../assets/haskap-oss.png" alt="Haskap logo" width="112">
 </p>
 
 <h1 align="center">Haskap</h1>
 
 <p align="center">
-  <a href="README.md">English</a> ·
+  <a href="../README.md">English</a> ·
   <a href="README.zh-CN.md">简体中文</a> ·
   <a href="README.es.md">Español</a> ·
   <a href="README.hi.md">हिन्दी</a> ·
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <i>Ce document est une traduction de <a href="README.md">l'original anglais</a> ; en cas de divergence, c'est la version anglaise qui fait foi.</i>
+  <i>Ce document est une traduction de <a href="../README.md">l'original anglais</a> ; en cas de divergence, c'est la version anglaise qui fait foi.</i>
 </p>
 
 <p align="center">
@@ -39,23 +39,23 @@
 
 - **Un catalogue de projets open source.** Agents de code, outils de recherche, scanners de sécurité,
   packs de skills et plus encore, chacun épinglé à une version et exécuté exactement comme ses auteurs l'ont conçu
-  ([Entrées du catalogue](docs/entries.md)).
+  ([Entrées du catalogue](entries.md)).
 - **Une seule conversation.** Décrivez ce que vous voulez. Haskap demande ce dont il a besoin, propose un plan
   qui s'appuie sur ce qui est installé, et l'exécute quand vous appuyez sur Start run (lancer l'exécution).
 - **Les mêmes contrôles pour chaque entrée.** Chaque exécution est isolée dans un bac à sable, utilise vos connexions,
   reste dans votre plafond de dépenses, voit ses commandes risquées vérifiées, et ce qu'elle a produit
-  est vérifié. Vous approuvez le résultat avant que quoi que ce soit ne soit conservé ([Sécurité](docs/security.fr.md)).
+  est vérifié. Vous approuvez le résultat avant que quoi que ce soit ne soit conservé ([Sécurité](security.fr.md)).
 - **Vos propres agents et workflows.** Demandez à Haskap de créer un agent pour une tâche que vous faites souvent,
   puis @mentionnez-le dans n'importe quelle conversation ou utilisez-le comme étape d'un workflow
-  ([Agents](docs/agents.md), [Workflows](docs/workflows.md)).
+  ([Agents](agents.md), [Workflows](workflows.md)).
 - **Vos modèles.** Connectez un abonnement Claude, ChatGPT, Kimi ou GLM, OpenRouter, ou une clé d'API
-  dans Settings, Models ([Fournisseurs de modèles](docs/providers.md)).
+  dans Settings, Models ([Fournisseurs de modèles](providers.md)).
 
 ## Installation
 
 Sous Linux, il vous faut une machine x86-64 avec un noyau 6.12 ou plus récent. ARM64 fonctionne depuis les sources mais n'a pas
-été vérifié de bout en bout. Pour l'application Mac, voir [macOS](docs/macos.md). La prise en charge native de Windows
-est expérimentale et doit être activée explicitement ; voir [Windows](docs/windows.md).
+été vérifié de bout en bout. Pour l'application Mac, voir [macOS](macos.md). La prise en charge native de Windows
+est expérimentale et doit être activée explicitement ; voir [Windows](windows.md).
 
 ### Application de bureau (.deb)
 
@@ -72,7 +72,7 @@ choisi. Il vous demande ensuite de configurer le propriétaire. Pour le désinst
 ### Application Mac
 
 L'application Mac s'exécute nativement, sans machine virtuelle. Téléchargez-la depuis les
-[Releases](https://github.com/haskap-oss/haskap/releases), puis lisez [macOS](docs/macos.md)
+[Releases](https://github.com/haskap-oss/haskap/releases), puis lisez [macOS](macos.md)
 pour la première ouverture, ce qui s'exécute sur un Mac et la façon dont les exécutions sont confinées.
 
 ### Depuis les sources
@@ -86,33 +86,33 @@ cd haskap
 `setup.sh` installe ce qui manque, vérifie chaque téléchargement par rapport à son hash épinglé, et
 ouvre Haskap dans votre navigateur. Relancez-le à tout moment pour reprendre ou réparer une
 installation. `./setup.sh --required-only` ignore les entrées du catalogue, et
-`./setup.sh check` affiche ce qui est installé. Détails : [Premiers pas](docs/getting-started.md).
+`./setup.sh check` affiche ce qui est installé. Détails : [Premiers pas](getting-started.md).
 
 ## Premier démarrage
 
 1. Devenez le propriétaire : votre adresse Gmail, un mot de passe Haskap, un mot de passe d'application Gmail, puis le
-   code que Haskap vous envoie par e-mail ([Connexion](docs/access.md)).
+   code que Haskap vous envoie par e-mail ([Connexion](access.md)).
 2. Connectez un modèle dans **Settings, Models** (Réglages, Modèles).
 3. Décrivez ce que vous voulez dans une nouvelle conversation.
 
 ## Documentation
 
-- [Premiers pas](docs/getting-started.md)
-- [Entrées du catalogue](docs/entries.md)
-- [Fournisseurs de modèles](docs/providers.md) et [règles des fournisseurs](docs/providers-policy.md)
-- [Facturation et limites](docs/billing-and-limits.md)
-- [Sécurité](docs/security.fr.md)
-- [macOS](docs/macos.md)
-- [Windows (expérimental)](docs/windows.md)
-- [Dépannage](docs/troubleshooting.md)
-- [Toute la documentation](docs/README.md)
+- [Premiers pas](getting-started.md)
+- [Entrées du catalogue](entries.md)
+- [Fournisseurs de modèles](providers.md) et [règles des fournisseurs](providers-policy.md)
+- [Facturation et limites](billing-and-limits.md)
+- [Sécurité](security.fr.md)
+- [macOS](macos.md)
+- [Windows (expérimental)](windows.md)
+- [Dépannage](troubleshooting.md)
+- [Toute la documentation](README.md)
 
 ## Libre et non libre
 
 Haskap, et tout ce que contient ce dépôt en dehors de `nonfree_upstream/`, est open source.
 Les entrées dont la licence n'est pas libre (par exemple réservée à un usage non commercial) se trouvent dans
 `nonfree_upstream/` sous leurs propres licences, et Haskap demande votre accord avant qu'un plan n'en utilise une.
-Rien dans Haskap n'en a besoin. Voir [Entrées libres et non libres](docs/entries.md#free-and-non-free-entries)
-et [Conformité](COMPLIANCE.md).
+Rien dans Haskap n'en a besoin. Voir [Entrées libres et non libres](entries.md#free-and-non-free-entries)
+et [Conformité](../COMPLIANCE.md).
 
-Licence : Apache-2.0 ([LICENSE](LICENSE)). [Mentions des tiers](THIRD_PARTY_NOTICES.md).
+Licence : Apache-2.0 ([LICENSE](../LICENSE)). [Mentions des tiers](../THIRD_PARTY_NOTICES.md).
