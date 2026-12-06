@@ -5530,5 +5530,14 @@
  "a later Haskap app update (owner recovery is not available in the no-VM Mac app yet)": "späteres Update der Haskap-App (die Inhaber-Wiederherstellung ist in der Mac-App ohne VM noch nicht verfügbar)",
  "the app’s Startup and requirements window": "Fenster Startup and requirements der App",
  "the app’s Start / reconnect menu command (it runs the installer)": "Menübefehl Start / reconnect der App (führt den Installer aus)",
- "the app’s Start / reconnect menu command (a later run repairs it)": "Menübefehl Start / reconnect der App (ein späterer Start repariert die Installation)"
+ "the app’s Start / reconnect menu command (a later run repairs it)": "Menübefehl Start / reconnect der App (ein späterer Start repariert die Installation)",
+ "German and Korean voices": "Deutsche und koreanische Stimmen",
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro hat keine deutschen oder koreanischen Stimmen. Supertonic 3 von Supertone spricht beides auf diesem Computer: Deutsch mit Greta und Jonas, Koreanisch mit Soyeon und Minjun.",
+ "Its model is under the BigScience OpenRAIL-M licence, which forbids some uses: among them, pretending to be someone without their consent, harming or misleading people, and giving medical advice. So it downloads only once you have read the licence and accepted it.": "Sein Modell steht unter der BigScience-OpenRAIL-M-Lizenz, die manche Verwendungen verbietet: darunter, sich ohne Einwilligung als jemand anderes auszugeben, Menschen zu schaden oder sie zu täuschen und medizinischen Rat zu geben. Deshalb wird es erst heruntergeladen, wenn du die Lizenz gelesen und angenommen hast.",
+ "Read the licence": "Lizenz lesen",
+ "You accepted its licence on {when}.": "Du hast die Lizenz am {when} angenommen.",
+ "Accept and download ({n} MB)": "Annehmen und herunterladen ({n} MB)",
+ "Fetching the licence…": "Lizenz wird abgerufen …",
+ "The licence could not be fetched.": "Die Lizenz konnte nicht abgerufen werden.",
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro hat keine deutschen oder koreanischen Stimmen. Supertonic 3 von Supertone spricht beides auf diesem Mac: Deutsch mit Greta und Jonas, Koreanisch mit Soyeon und Minjun."
 }

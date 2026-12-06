@@ -3716,7 +3716,7 @@ async function drawSystemSection(page, mine, tab){
 // sidebar's width (page/appearance_studio.js; Create a theme and Change background open the
 // theme pop-up, page/theme_wizard.js); then the Voice card: under its heading and its one line on
 // privacy, Haskap's voice on calls first (page/voice_call.js's ready-made row, with Kokoro's download state under it:
-// voiceSpeechLine), then the speech models, the microphone's state, the noise filter and the
+// voiceSpeechLine; then German and Korean voices, voiceSupertonicRow), then the speech models, the microphone's state, the noise filter and the
 // two voice filters (page/voice_settings.js).
 // The old address #settings/look/customize opens the theme pop-up.
 async function drawLookSettings(page, mine, tab){
@@ -3736,6 +3736,8 @@ async function drawLookSettings(page, mine, tab){
       ...(typeof voiceSpeechLine === 'function' ? [voiceSpeechLine()] : []),
       el('p', 'set-d', T('Everyone else on a call gets a different voice of their own.')));
     r.append(g); voice.append(r);
+    // German and Korean voices (Supertonic), which wait for a yes to their licence.
+    if (typeof voiceSupertonicRow === 'function') voice.append(voiceSupertonicRow());
   }
   if (typeof drawVoiceSettings !== 'function') return;
   // drawVoiceSettings adds the privacy line at once (before it loads): it stays the card's

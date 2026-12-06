@@ -22,6 +22,11 @@
 # Apache-2.0). What a reply's code, links and files are called is said in its language.
 # A sentence in Japanese (kana; or kanji when the person's language is Japanese) is kept as
 # written too, for misaki's Japanese reader in the speech driver, which says its numbers.
+# A sentence in German (by its small words, when the person's language is German) or Korean (by
+# its Hangul) is for Supertonic, which reads letters: a German sentence's numbers become German
+# words first (Supertonic says digits unreliably in German: "5. Mai", "14:30"); a Korean one is
+# kept as written (Supertonic reads Korean numbers with their counters). Where Supertonic is not
+# installed (without), a German sentence is said as English is.
 
 from __future__ import annotations
 
@@ -56,6 +61,10 @@ _HAN = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 _KANA = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
 # Devanagari (Hindi).
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
+# Hangul (Korean): syllables, jamo and compatibility jamo.
+_HANGUL = re.compile(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]")
+# The languages said by Supertonic (harness.voice.supertonic), when it is installed.
+SUPERTONIC = ("de", "ko")
 # The languages said through eSpeak NG, by the code harness.runtime.language gives them, each
 # with the eSpeak NG voice Kokoro's pipeline asks for (misaki: Portuguese is Brazil's).
 ESPEAK = {"es": "es", "fr": "fr-fr", "hi": "hi", "it": "it", "pt": "pt-br"}
@@ -77,6 +86,11 @@ _SMALL = {
     "pt": {"o", "a", "os", "as", "do", "da", "dos", "das", "que", "e", "é", "um", "uma",
            "para", "com", "não", "em", "no", "na", "se", "por", "mais", "você", "são", "isso",
            "este", "esta", "mas", "ao", "foi", "tem", "de", "quer", "posso"},
+    "de": {"der", "die", "und", "ist", "nicht", "ich", "sie", "ein", "eine", "einen",
+           "mit", "auf", "für", "den", "dem", "zu", "von", "sich", "auch", "wir", "dir",
+           "im", "sind", "wird", "kann", "oder", "aber", "wenn", "noch", "nur", "schon", "hat",
+           "haben", "bitte", "jetzt", "dass", "werden", "diese", "dieser", "ihre", "ihr",
+           "möchtest", "soll", "habe", "keine", "kein", "wurde", "alle", "beim", "zum", "zur"},
 }
 _LETTERS = re.compile(r"[^\W\d_]+")
 # What a reply's code, links and files are called when said, in each language said.
@@ -89,12 +103,15 @@ _WORDS = {
     "hi": ("(कोड चैट में है)", "चैट में एक लिंक", "एक फ़ाइल"),
     "zh": ("（代码在聊天中）", "聊天中的一个链接", "一个文件"),
     "ja": ("（コードはチャットにあります）", "チャットのリンク", "ファイル"),
+    "de": ("(der Code steht im Chat)", "ein Link im Chat", "eine Datei"),
+    "ko": ("(코드는 채팅에 있습니다)", "채팅의 링크", "파일"),
 }
 
 
 # Returns: The language a sentence is said in: "ja" when it holds kana (or Han characters when the
 #   person's language is Japanese), "zh" when it holds Han characters, "hi" when it holds
-#   Devanagari, the person's language (hint, one of ESPEAK) when it is in Latin letters
+#   Devanagari, "ko" when it holds Hangul, the person's language (hint, one of _SMALL) when it
+#   is in Latin letters
 #   and its small words are not more English than that language's, else "en". A sentence with
 #   no such small words at all is English when the English lexicon (known) has every word.
 def language_of(sentence: str, hint: str = "", known=None) -> str:
@@ -105,6 +122,8 @@ def language_of(sentence: str, hint: str = "", known=None) -> str:
         return "ja" if hint == "ja" else "zh"
     if _DEVANAGARI.search(sentence):
         return "hi"
+    if _HANGUL.search(sentence):
+        return "ko"
     if hint in _SMALL and hint != "en":
         words = [w.lower() for w in _LETTERS.findall(sentence)]
         mine = sum(w in _SMALL[hint] for w in words)
@@ -189,6 +208,129 @@ def say_numbers(text: str) -> str:
     text = re.sub(r"\b(\d+)\s?[x×]\s?(\d+)\b", r"\1 by \2", text)
     text = re.sub(r"(\d[\d,]*(?:\.\d+)?)\s?%", lambda m: m.group(1) + " percent", text)
     text = re.sub(r"\b(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?\b", plain_number, text)
+    return text
+
+
+_DE_ONES = ["null", "eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben", "acht", "neun",
+            "zehn", "elf", "zwölf", "dreizehn", "vierzehn", "fünfzehn", "sechzehn", "siebzehn",
+            "achtzehn", "neunzehn"]
+_DE_TENS = ["", "", "zwanzig", "dreißig", "vierzig", "fünfzig", "sechzig", "siebzig", "achtzig",
+            "neunzig"]
+_DE_MONTHS = ("januar", "februar", "märz", "april", "mai", "juni", "juli", "august",
+              "september", "oktober", "november", "dezember", "jan", "feb", "mär", "apr", "jun",
+              "jul", "aug", "sep", "sept", "okt", "nov", "dez")
+# The words after which "5." is an ordinal ("am 5. Mai", "der 3. Versuch").
+_DE_BEFORE_ORDINAL = ("am", "vom", "zum", "beim", "im", "dem", "den", "der", "die", "das",
+                      "seit", "ab", "bis", "jeder", "jede", "jedes", "jeden", "ihr", "ihre",
+                      "sein", "seine", "mein", "meine", "dein", "deine", "unser", "unsere")
+# A German ordinal's full stop, kept while a text is split into sentences (sentences).
+ORDINAL_DOT = "\u2024"
+
+
+# Returns: n (0 to 999,999,999,999) in German words ("einundzwanzig"; "eintausend
+#   zweihundertvierunddreißig"); in_word: n inside a longer word (1 is "ein", not "eins").
+def german_words(n: int, in_word: bool = False) -> str:
+    if n == 1:
+        return "ein" if in_word else "eins"
+    if n < 20:
+        return _DE_ONES[n]
+    if n < 100:
+        one, ten = n % 10, _DE_TENS[n // 10]
+        return (german_words(one, True) + "und" + ten) if one else ten
+    if n < 1000:
+        rest = n % 100
+        return german_words(n // 100, True) + "hundert" + (german_words(rest) if rest else "")
+    if n < 1_000_000:
+        rest = n % 1000
+        return german_words(n // 1000, True) + "tausend" + (" " + german_words(rest) if rest
+                                                             else "")
+    for size, one, many in ((1_000_000_000, "Milliarde", "Milliarden"),
+                            (1_000_000, "Million", "Millionen")):
+        if n >= size:
+            k, rest = n // size, n % size
+            head = "eine " + one if k == 1 else german_words(k) + " " + many
+            return head + (" " + german_words(rest) if rest else "")
+    return str(n)
+
+
+# Returns: The German ordinal of n with its ending ("fünften"): erst, dritt, siebt, acht and
+#   -t below 20, -st from 20.
+def _german_ordinal(n: int, ending: str) -> str:
+    special = {1: "erst", 3: "dritt", 7: "siebt", 8: "acht"}
+    if n in special:
+        return special[n] + ending
+    word = german_words(n).replace(" ", "")
+    return word + ("st" if n >= 20 else "t") + ending
+
+
+# Returns: text (German) with its ordinal full stops kept from ending a sentence: "5." after a
+#   word of _DE_BEFORE_ORDINAL or before a month is "5" ORDINAL_DOT.
+def german_ordinals(text: str) -> str:
+    def mark(m: re.Match) -> str:
+        before, num, after = m.group(1), m.group(2), m.group(3)
+        if before.lower() in _DE_BEFORE_ORDINAL or after.lower().rstrip(".") in _DE_MONTHS:
+            return f"{before} {num}{ORDINAL_DOT} {after}"
+        return m.group(0)
+    return re.sub(r"(\w+) (\d{1,3})\. ([A-Za-zÄÖÜäöüß]+\.?)", mark, text)
+
+
+# Returns: a German sentence with its numbers as German words: 25 -> fünfundzwanzig,
+#   1.234 -> eintausend zweihundertvierunddreißig, 3,5 -> drei Komma fünf, 2.0.3 -> zwei Punkt
+#   null Punkt drei, 14:30 -> vierzehn Uhr dreißig, 5. Mai -> fünften Mai, 20% -> zwanzig
+#   Prozent, 5 € / €5 / $5 -> fünf Euro / Dollar, a year 1100-1999 as neunzehnhundert..., and
+#   1 before a noun as ein or eine.
+def german_numbers(text: str) -> str:
+    feminine = re.compile(r"(?:e|ung|heit|keit|ion|tät|schaft|ei|ik|ur)$")
+
+    # (After der, die or das and their like the ending is -e: "der dritte Versuch"; else -en:
+    # "am fünften Mai".)
+    def ordinal(m: re.Match) -> str:
+        before = (m.group(1) or "").strip().lower()
+        ending = "e" if before in ("der", "die", "das", "jede", "jeder", "jedes", "ihre",
+                                   "seine", "meine", "deine", "unsere") else "en"
+        return (m.group(1) or "") + _german_ordinal(int(m.group(2)), ending)
+
+    def time(m: re.Match) -> str:
+        h, mi = int(m.group(1)), int(m.group(2))
+        return german_words(h) + " Uhr" + (" " + german_words(mi) if mi else "")
+
+    def money(m: re.Match, unit: str) -> str:
+        whole = int(m.group(1).replace(".", ""))
+        cents = int((m.group(2) or "0").ljust(2, "0")[:2])
+        return german_words(whole) + " " + unit + (f" {german_words(cents)}" if cents else "")
+
+    def one(m: re.Match) -> str:
+        noun = m.group(1)
+        return ("eine " if feminine.search(noun.lower()) else "ein ") + noun
+
+    def plain_number(m: re.Match) -> str:
+        raw = m.group(0)
+        if re.fullmatch(r"\d+(?:\.\d+){2,}", raw):
+            return " Punkt ".join(german_words(int(x)) if len(x) < 13 else x
+                                  for x in raw.split("."))
+        if re.fullmatch(r"\d{1,3}(?:\.\d{3})+", raw):
+            return german_words(int(raw.replace(".", "")))
+        whole, _sep, frac = raw.partition("," if "," in raw else ".")
+        if len(whole) > 12:
+            return " ".join(_DE_ONES[int(d)] for d in whole)
+        n = int(whole)
+        if not frac and 1100 <= n <= 1999:
+            rest = n % 100
+            return german_words(n // 100, True) + "hundert" + (german_words(rest) if rest
+                                                                else "")
+        out = german_words(n)
+        if frac:
+            out += " Komma " + " ".join(_DE_ONES[int(d)] for d in frac)
+        return out
+
+    text = re.sub(r"(\w+\s+)?\b(\d{1,3})" + ORDINAL_DOT, ordinal, text)
+    text = re.sub(r"\b(\d{1,2}):(\d\d)\b(?:\s*Uhr\b)?", time, text)
+    text = re.sub(r"€\s?(\d[\d.]*)(?:,(\d{1,2}))?\b", lambda m: money(m, "Euro"), text)
+    text = re.sub(r"\b(\d[\d.]*)(?:,(\d{1,2}))?\s?€", lambda m: money(m, "Euro"), text)
+    text = re.sub(r"\$(\d[\d.]*)(?:,(\d{1,2}))?\b", lambda m: money(m, "Dollar"), text)
+    text = re.sub(r"(\d(?:[\d.,]*\d)?)\s?%", lambda m: m.group(1) + " Prozent", text)
+    text = re.sub(r"\b1 ([A-ZÄÖÜ][a-zäöüß]+)", one, text)
+    text = re.sub(r"\b\d+(?:[.,]\d+)*\b", plain_number, text)
     return text
 
 
@@ -312,7 +454,7 @@ def known_form(word: str, known) -> str:
 # Returns: The language a whole reply is in, for what its code, links and files are called:
 #   the person's language (hint) when the reply is in it (language_of), else English.
 def reply_language(text: str, hint: str = "") -> str:
-    if hint in ("zh", "hi", "ja"):
+    if hint in ("zh", "hi", "ja", "ko"):
         return hint if language_of(text, hint) == hint else "en"
     return language_of(text, hint) if hint in _WORDS else "en"
 
@@ -325,23 +467,44 @@ def prepare(text: str, known=None, hint: str = "") -> list[tuple[str, str]]:
     return [(shown, said) for shown, said, _lang in prepare_in(text, known, hint)]
 
 
+# Returns: shown (a sentence) said as an English one is: its files named, its numbers as words
+#   and its words the lexicon's (known=None keeps them).
+def english(shown: str, known=None) -> str:
+    said = say_numbers(_PATH.sub(_WORDS["en"][2], shown))
+    if known is not None:
+        said = _WORD.sub(lambda m: known_form(m.group(0), known), said)
+    return re.sub(r"\s+", " ", said).strip()
+
+
 # Returns: [(shown, said, language)] as prepare, each with the language it is said in: an
-#   English sentence's numbers become words and its words the lexicon's; a sentence in another
-#   language is kept as it is written (its numbers are said by eSpeak NG, or by the engine's
-#   Chinese rule FSTs).
-def prepare_in(text: str, known=None, hint: str = "") -> list[tuple[str, str, str]]:
+#   English sentence's numbers become words and its words the lexicon's; a German one's numbers
+#   German words; a sentence in another language is kept as it is written (its numbers are said
+#   by eSpeak NG, Supertonic, or the engine's Chinese rule FSTs). without: languages that cannot
+#   be said here (Supertonic's, when it is not installed): a German sentence is then said as
+#   English is.
+def prepare_in(text: str, known=None, hint: str = "",
+               without=()) -> list[tuple[str, str, str]]:
     out = []
     reply = reply_language(text, hint)
-    for shown in sentences(plain(text, reply), hint):
+    if reply in without:
+        reply = "en"
+    words = plain(text, reply)
+    if hint == "de":
+        words = german_ordinals(words)
+    for raw in sentences(words, hint):
+        shown = raw.replace(ORDINAL_DOT, ".")
         lang = language_of(shown, hint, known)
-        said = _PATH.sub(_WORDS.get(lang, _WORDS["en"])[2], shown)
+        if lang == "de" and "de" in without:
+            lang = "en"
         if lang == "en":
-            said = say_numbers(said)
-            if known is not None:
+            said = english(shown, known)
+        elif lang == "de":
+            said = german_numbers(_PATH.sub(_WORDS["de"][2], raw))
+        else:
+            said = _PATH.sub(_WORDS.get(lang, _WORDS["en"])[2], shown)
+            if lang == "zh" and known is not None:
+                # (The English words in a Chinese sentence, as the English lexicon knows them.)
                 said = _WORD.sub(lambda m: known_form(m.group(0), known), said)
-        elif lang == "zh" and known is not None:
-            # (The English words in a Chinese sentence, as the English lexicon knows them.)
-            said = _WORD.sub(lambda m: known_form(m.group(0), known), said)
         said = re.sub(r"\s+", " ", said).strip()
         if re.search(r"[^\W\d_]", said):
             out.append((shown, said, lang))

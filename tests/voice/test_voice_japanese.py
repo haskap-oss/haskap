@@ -175,6 +175,7 @@ def test_the_driver_says_japanese_from_its_readers_phonemes(monkeypatch, capsys)
     sp.sherpa = type("S", (), {"GenerationConfig": G})
     sp.tts, sp.known, sp.by_lang, sp.espeak = Tts(), None, {"ja": 38, "zh": 47}, {}
     sp.phonemes = queue.Queue()
+    sp.st_cfg, sp.st = None, None
     sp.japanese, sp.cutlet = ["/nowhere"], Reader()
     monkeypatch.setattr(drv, "_answer", out.append)
     sp.say({"id": "r", "text": "こんにちは。", "sid": 3, "lang": "ja"}, set())

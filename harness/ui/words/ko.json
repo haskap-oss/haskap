@@ -5530,5 +5530,14 @@
  "a later Haskap app update (owner recovery is not available in the no-VM Mac app yet)": "이후의 Haskap 앱 업데이트(소유자 복구는 아직 VM 없는 Mac 앱에서 사용할 수 없음)",
  "the app’s Startup and requirements window": "앱의 Startup and requirements 창",
  "the app’s Start / reconnect menu command (it runs the installer)": "앱의 Start / reconnect 메뉴(설치 프로그램을 실행함)",
- "the app’s Start / reconnect menu command (a later run repairs it)": "앱의 Start / reconnect 메뉴(다시 실행하면 복구됨)"
+ "the app’s Start / reconnect menu command (a later run repairs it)": "앱의 Start / reconnect 메뉴(다시 실행하면 복구됨)",
+ "German and Korean voices": "독일어와 한국어 음성",
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro에는 독일어와 한국어 음성이 없습니다. Supertone의 Supertonic 3은 이 컴퓨터에서 두 언어를 모두 말합니다. 독일어는 Greta와 Jonas, 한국어는 Soyeon과 Minjun이 말합니다.",
+ "Its model is under the BigScience OpenRAIL-M licence, which forbids some uses: among them, pretending to be someone without their consent, harming or misleading people, and giving medical advice. So it downloads only once you have read the licence and accepted it.": "이 모델은 BigScience OpenRAIL-M 라이선스를 따르며, 이 라이선스는 일부 용도를 금지합니다. 예를 들어 동의 없이 다른 사람을 사칭하는 것, 사람을 해치거나 속이는 것, 의료 조언을 하는 것입니다. 그래서 라이선스를 읽고 수락한 뒤에만 다운로드됩니다.",
+ "Read the licence": "라이선스 읽기",
+ "You accepted its licence on {when}.": "{when}에 라이선스를 수락했습니다.",
+ "Accept and download ({n} MB)": "수락하고 다운로드 ({n}MB)",
+ "Fetching the licence…": "라이선스를 가져오는 중…",
+ "The licence could not be fetched.": "라이선스를 가져올 수 없습니다.",
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro에는 독일어와 한국어 음성이 없습니다. Supertone의 Supertonic 3은 이 Mac에서 두 언어를 모두 말합니다. 독일어는 Greta와 Jonas, 한국어는 Soyeon과 Minjun이 말합니다."
 }

@@ -1182,5 +1182,16 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "Mac ऐप से Haskap शुरू करें (Backend > Start / reconnect): यह अपने लिंक के साथ सेटअप पेज खोलता है।",
  "Setup works only in the Haskap app on this Mac.": "सेटअप केवल इस Mac पर Haskap ऐप में काम करता है।",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "रिकवर करने के लिए कोई मालिक नहीं है: Haskap सेट अप करने के लिए Haskap ऐप में Backend > Start / reconnect चुनें।",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "अभी कोई स्पीच मॉडल डाउनलोड नहीं हुआ है। सेटिंग्स, आवाज़ और रूप में एक डाउनलोड करें, और यह इस Mac पर चलता है।"
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "अभी कोई स्पीच मॉडल डाउनलोड नहीं हुआ है। सेटिंग्स, आवाज़ और रूप में एक डाउनलोड करें, और यह इस Mac पर चलता है।",
+ "This Haskap pins no German or Korean voices.": "यह Haskap कोई जर्मन या कोरियाई आवाज़ पिन नहीं करता।",
+ "Accepted, not downloaded yet.": "स्वीकार किया गया, अभी डाउनलोड नहीं हुआ।",
+ "That is not the licence text pinned now: open it again and read it.": "यह अभी पिन किया गया लाइसेंस टेक्स्ट नहीं है: इसे फिर से खोलकर पढ़ें।",
+ "Ready.": "तैयार।",
+ "The licence text could not be fetched ({error}). Check this computer is online, then try again.": "लाइसेंस टेक्स्ट नहीं लाया जा सका ({error})। जाँचें कि यह कंप्यूटर ऑनलाइन है, फिर दोबारा कोशिश करें।",
+ "Its licence changed since you accepted it: read it again to keep using these voices.": "आपके स्वीकार करने के बाद इसका लाइसेंस बदल गया है: इन आवाज़ों का उपयोग जारी रखने के लिए इसे फिर से पढ़ें।",
+ "Downloading…": "डाउनलोड हो रहा है…",
+ "They could not be installed.": "इन्हें इंस्टॉल नहीं किया जा सका।",
+ "It waits until you have read its licence and accepted it.": "यह तब तक रुका रहता है जब तक आप इसका लाइसेंस पढ़कर स्वीकार नहीं कर लेते।",
+ "German replies are said with the English voices. For German voices, read and accept Supertonic 3’s licence in Settings, Voice and look.": "जर्मन जवाब अंग्रेज़ी आवाज़ों में बोले जाते हैं। जर्मन आवाज़ों के लिए, सेटिंग्स, आवाज़ और रूप में Supertonic 3 का लाइसेंस पढ़ें और स्वीकार करें।",
+ "Korean replies are not said aloud yet. For Korean voices, read and accept Supertonic 3’s licence in Settings, Voice and look.": "कोरियाई जवाब अभी ज़ोर से नहीं बोले जाते। कोरियाई आवाज़ों के लिए, सेटिंग्स, आवाज़ और रूप में Supertonic 3 का लाइसेंस पढ़ें और स्वीकार करें।"
 }

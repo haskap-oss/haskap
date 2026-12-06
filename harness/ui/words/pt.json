@@ -5530,5 +5530,14 @@
  "a later Haskap app update (owner recovery is not available in the no-VM Mac app yet)": "uma atualização futura do app Haskap (a recuperação do proprietário ainda não está disponível no app para Mac sem VM)",
  "the app’s Startup and requirements window": "a janela Startup and requirements do app",
  "the app’s Start / reconnect menu command (it runs the installer)": "o comando de menu Start / reconnect do app (ele executa o instalador)",
- "the app’s Start / reconnect menu command (a later run repairs it)": "o comando de menu Start / reconnect do app (uma execução posterior o repara)"
+ "the app’s Start / reconnect menu command (a later run repairs it)": "o comando de menu Start / reconnect do app (uma execução posterior o repara)",
+ "German and Korean voices": "Vozes em alemão e coreano",
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun.": "O Kokoro não tem vozes em alemão nem em coreano. O Supertonic 3, da Supertone, fala os dois neste computador: alemão com Greta e Jonas, coreano com Soyeon e Minjun.",
+ "Its model is under the BigScience OpenRAIL-M licence, which forbids some uses: among them, pretending to be someone without their consent, harming or misleading people, and giving medical advice. So it downloads only once you have read the licence and accepted it.": "O modelo dele está sob a licença BigScience OpenRAIL-M, que proíbe alguns usos: entre eles, se passar por alguém sem o consentimento da pessoa, prejudicar ou enganar pessoas e dar conselhos médicos. Por isso ele só é baixado depois que você ler a licença e aceitá-la.",
+ "Read the licence": "Ler a licença",
+ "You accepted its licence on {when}.": "Você aceitou a licença dele em {when}.",
+ "Accept and download ({n} MB)": "Aceitar e baixar ({n} MB)",
+ "Fetching the licence…": "Buscando a licença…",
+ "The licence could not be fetched.": "Não foi possível buscar a licença.",
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "O Kokoro não tem vozes em alemão nem em coreano. O Supertonic 3, da Supertone, fala os dois neste Mac: alemão com Greta e Jonas, coreano com Soyeon e Minjun."
 }

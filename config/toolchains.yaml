@@ -1262,6 +1262,60 @@ voice:
       - {id: aoi, name: Aoi, speaker: 38, kokoro: jf_gongitsune, sounds: "Clear, Japanese", lang: ja}
       - {id: hina, name: Hina, speaker: 39, kokoro: jf_nezumi, sounds: "Soft, Japanese", lang: ja}
       - {id: ren, name: Ren, speaker: 41, kokoro: jm_kumo, sounds: "Calm and low, Japanese", lang: ja}
+    # German and Korean, which Kokoro has no voices for: Supertone's Supertonic 3 (31 languages
+    # read from their letters, no phonemizer), as sherpa-onnx exported it with int8 weights
+    # (its scripts/supertonic, release tts-models), run by the same engine (sherpa-onnx 2.0.3's
+    # OfflineTtsSupertonicModelConfig). Its weights are under the BigScience OpenRAIL-M licence
+    # (terms: the model's LICENSE at its Hugging Face revision; Supertone's sample code is MIT,
+    # the archive's LICENSE), which the licence policy does not allow freely: as every download
+    # under terms of its own (harness.entries.optional_terms), it is never fetched until the
+    # person has read those terms and said yes in Settings, Voice; the record keeps who, when
+    # and the sha256 of the text accepted, and terms that change are asked again
+    # (harness/voice/supertonic.py). It is installed into a folder of its own, not part of the
+    # speech folder's digest. Checked 2026-12-05: the archive against GitHub's sha256 of the
+    # release asset and a download, the terms by a download; on Linux x86-64 each language's
+    # sentences said by every speaker and transcribed again by Whisper small (character error
+    # rate over six sentences, Whisper writing "12" for "zwölf" counted as wrong: German 3.6%
+    # to 7.5%, Korean 5.6% to 7.4%; numbers in German are said as words first, speakable).
+    # voice.bin's ten speakers are F1-F5 (0-4) and M1-M5 (5-9), the same in every language;
+    # the first voice of each language says that language's sentences whichever voice a member
+    # has, and a Supertonic voice says English with Supertonic too.
+    supertonic:
+      name: Supertonic 3 (int8, sherpa-onnx's export of 2026-05-11)
+      licence: OpenRAIL-M
+      source: https://huggingface.co/Supertone/supertonic-3
+      archive:
+        url: https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2
+        size: 128774318
+        sha256: 82fa96f91c4ef8abaae3a14a3f4153facf88bed821d1f7331cec2700f432c427
+      strip: sherpa-onnx-supertonic-3-tts-int8-2026-05-11/
+      files:
+        duration_predictor: duration_predictor.int8.onnx
+        text_encoder: text_encoder.int8.onnx
+        vector_estimator: vector_estimator.int8.onnx
+        vocoder: vocoder.int8.onnx
+        tts_json: tts.json
+        unicode_indexer: unicode_indexer.bin
+        voice_style: voice.bin
+        code_licence: LICENSE
+      terms:
+        name: BigScience Open RAIL-M License (Supertonic 3's model)
+        url: https://huggingface.co/Supertone/supertonic-3/resolve/3cadd1ee6394adea1bd021217a0e650ede09a323/LICENSE
+        size: 15007
+        sha256: 0d944a9110fed9a9602d60e0423a272903e7bd21ab060490774efc77c2275e9f
+      # The languages Supertonic says (sherpa-onnx's kSupertonicAvailableLangs) that Haskap
+      # gives it: those with a voice below, and English for its own voices.
+      languages: [de, ko]
+      # (Added to the speech driver's memory limit once it is loaded.)
+      memory_mb: 1024
+      # Which speaker each is: by Whisper small's round trip (each the best of its kind) and
+      # its pitch (median: Greta 172 Hz, Jonas 120 Hz, Soyeon 200 Hz, Minjun 107 Hz). said:
+      # the name as its sample says it (a Latin name in a Korean sentence is misread).
+      voices:
+        - {id: greta, name: Greta, speaker: 2, sounds: "Clear, German", lang: de}
+        - {id: jonas, name: Jonas, speaker: 8, sounds: "Steady and low, German", lang: de}
+        - {id: soyeon, name: Soyeon, said: 소연, speaker: 1, sounds: "Bright, Korean", lang: ko}
+        - {id: minjun, name: Minjun, said: 민준, speaker: 7, sounds: "Calm and low, Korean", lang: ko}
   # The voice call's stage (harness/voice/stage.py): Haskap's ink over what is shown (Excalidraw)
   # and its slide decks (reveal.js), installed with the call's first stage into a folder of its
   # own (not part of voice input's pins). Each is the project's own published build at the

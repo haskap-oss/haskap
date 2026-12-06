@@ -76,6 +76,8 @@ SAMPLES = {
     "it": "Ciao, sono {name}. Questa è la mia voce durante una chiamata.",
     "pt": "Olá, eu sou {name}. É assim que eu soo numa chamada.",
     "ja": "こんにちは、{name}です。通話ではこんな声で話します。",
+    "de": "Hallo, ich bin {name}. So klinge ich in einem Anruf.",
+    "ko": "안녕하세요, 저는 {name}입니다. 통화에서는 이런 목소리로 말해요.",
 }
 CHECK_SENTENCE = "Hello, this is Haskap on a call."
 # The sample rate the listener reads and voice input transcribes.
@@ -109,6 +111,11 @@ class Voice:
     # The language it speaks ("en", "zh"): a sentence in another language is said by a voice
     # of that language (speech_driver), when there is one.
     lang: str = "en"
+    # Which model says it: "kokoro", or "supertonic" (German and Korean, harness.voice
+    # .supertonic; speaker is then its number in Supertonic's voice.bin).
+    engine: str = "kokoro"
+    # Its name as its sample says it, when not as written (a Korean voice's in Hangul).
+    said: str = ""
 
     def row(self) -> dict:
         return {"id": self.id, "name": self.name, "sounds": self.sounds, "source": self.source}
@@ -152,16 +159,24 @@ def declared() -> dict:
     return runtime.declared().get("speech") or {}
 
 
-# Returns: The pinned voices, in their order (a voice whose pin is incomplete is left out).
-def voices(decl: dict | None = None) -> list[Voice]:
+# Returns: The pinned voices, in their order (a voice whose pin is incomplete is left out):
+#   Kokoro's, then Supertonic's German and Korean ones (voice.speech.supertonic) when they can
+#   be used now (accepted and installed, harness.voice.supertonic), or always with usable=False.
+def voices(decl: dict | None = None, usable: bool = True) -> list[Voice]:
+    from harness.voice import supertonic
+
     decl = declared() if decl is None else decl
     out = []
-    for v in decl.get("voices") or []:
+    st = supertonic.pin(decl)
+    more = [(v, "supertonic") for v in (st.get("voices") or [])] \
+        if st and (not usable or supertonic.find() is not None) else []
+    for v, engine in [(v, "kokoro") for v in decl.get("voices") or []] + more:
         if isinstance(v, dict) and v.get("id") and v.get("name") and isinstance(
                 v.get("speaker"), int) and all(o.id != v["id"] for o in out):
             out.append(Voice(id=str(v["id"]), name=str(v["name"]), speaker=int(v["speaker"]),
                              kokoro=str(v.get("kokoro") or ""), sounds=str(v.get("sounds") or ""),
-                             lang=str(v.get("lang") or "en")))
+                             lang=str(v.get("lang") or "en"), engine=engine,
+                             said=str(v.get("said") or "")))
     return out
 
 
@@ -262,9 +277,11 @@ def phonemizer_files(decl: dict | None = None) -> tuple[dict, dict]:
     return wheel, copying
 
 
-# Returns: The sha256 of the pins (voice.speech and LAYOUT).
+# Returns: The sha256 of the pins (voice.speech and LAYOUT; not voice.speech.supertonic, which
+#   is installed into a folder of its own once accepted, harness.voice.supertonic).
 def digest(decl: dict | None = None) -> str:
     decl = declared() if decl is None else decl
+    decl = {k: v for k, v in decl.items() if k != "supertonic"}
     return hashlib.sha256(json.dumps({"layout": LAYOUT, "speech": decl},
                                      sort_keys=True).encode()).hexdigest()
 
@@ -329,14 +346,31 @@ def _more_parts(home: Path, decl: dict) -> dict:
             and all(p.is_dir() for p in ja) else ()}
 
 
-# Returns: {language: Kokoro speaker number} of the first pinned voice of each language but
-#   English: who says a sentence in that language (speech_driver).
+# Returns: {language: Kokoro speaker number} of the first pinned Kokoro voice of each language
+#   but English: who says a sentence in that language (speech_driver).
 def _voices_by_lang() -> dict:
     out: dict[str, int] = {}
     for v in voices():
-        if v.lang != "en":
+        if v.lang != "en" and v.engine == "kokoro":
             out.setdefault(v.lang, v.speaker)
     return out
+
+
+# Returns: What the speech driver loads of Supertonic (its files, {language: speaker number}
+#   of the first voice of each of its languages, and those languages), or None when it is not
+#   given (st None).
+def _supertonic_cfg(st) -> dict | None:
+    from harness.voice import supertonic
+
+    if st is None:
+        return None
+    by_lang: dict[str, int] = {}
+    for v in voices(usable=False):
+        if v.engine == "supertonic":
+            by_lang.setdefault(v.lang, v.speaker)
+    langs = [str(x) for x in supertonic.pin().get("languages") or [] if x in by_lang]
+    return {**{k: str(f) for k, f in st.files.items()}, "by_lang": by_lang, "langs": langs,
+            "threads": 2}
 
 
 # Returns: {language: eSpeak NG voice} for each language read through eSpeak NG that a pinned
@@ -880,11 +914,18 @@ def wav(pcm: bytes, rate: int) -> bytes:
 
 # Kokoro in its own confined driver: says a text sentence by sentence.
 class Speaker:
-    def __init__(self, rt: runtime.Runtime, inst: Installed):
+    # supertonic: German and Korean's installed model (harness.voice.supertonic.Installed); the
+    #   one installed and accepted when not given (False: none).
+    def __init__(self, rt: runtime.Runtime, inst: Installed, supertonic=None):
+        from harness.voice import supertonic as st_mod
         from harness.voice.worker import Worker
 
+        st = st_mod.find() if supertonic is None else (supertonic or None)
+        more = int(st_mod.pin().get("memory_mb") or 0) if st is not None else 0
         self.mu = threading.Lock()
-        self.worker = Worker("speech", engine=rt.engine, shown=[inst.home, *inst.files()],
+        self.worker = Worker("speech", engine=rt.engine,
+                             shown=[inst.home, *inst.files(),
+                                    *([st.home, *st.paths()] if st is not None else [])],
                              tts={"model": str(inst.model), "voices": str(inst.voices),
                                   "tokens": str(inst.tokens),
                                   # (English's lexicon, then each other language's: the engine
@@ -899,8 +940,11 @@ class Speaker:
                                   "espeak": _espeak_languages(inst),
                                   # Japanese's reader: its packages' folders, read in the driver.
                                   "japanese": [str(p) for p in inst.japanese],
+                                  # German and Korean (Supertonic), loaded at the first
+                                  # sentence that needs it; None when not installed.
+                                  "supertonic": _supertonic_cfg(st),
                                   "threads": 2},
-                             memory_mb=int(declared().get("memory_mb") or 3072),
+                             memory_mb=int(declared().get("memory_mb") or 3072) + more,
                              # (mojimoji's two conversions, as Japanese's reader imports them.)
                              aux=(("speakable.py", "speakable.py"),
                                   ("kana_width.py", "mojimoji.py")))
@@ -940,7 +984,8 @@ class Speaker:
         with self.mu:
             self.said_langs = []
             self.worker.send({"op": "say", "id": rid, "text": text, "sid": v.speaker,
-                              "speed": speed, "lang": lang})
+                              "engine": v.engine, "voice_lang": v.lang, "speed": speed,
+                              "lang": lang})
             told = False
             while True:
                 if cancel.is_set() and not told:
@@ -1192,7 +1237,7 @@ def sample(v: Voice, text: str = "") -> tuple[int, bytes]:
     speaker = Speaker(rt, inst)
     try:
         # (In the voice's own language, which it is said in.)
-        words = SAMPLES.get(v.lang, SAMPLES["en"]).format(name=v.name)
+        words = SAMPLES.get(v.lang, SAMPLES["en"]).format(name=v.said or v.name)
         clips = list(speaker.say(text or words, v, threading.Event(),
                                  lang=v.lang if not text else None))
     finally:

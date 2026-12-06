@@ -5530,5 +5530,14 @@
  "a later Haskap app update (owner recovery is not available in the no-VM Mac app yet)": "une mise à jour ultérieure de l’app Haskap (la récupération du propriétaire n’est pas encore disponible dans l’app Mac sans VM)",
  "the app’s Startup and requirements window": "la fenêtre Startup and requirements de l’app",
  "the app’s Start / reconnect menu command (it runs the installer)": "la commande de menu Start / reconnect de l’app (elle exécute l’installateur)",
- "the app’s Start / reconnect menu command (a later run repairs it)": "la commande de menu Start / reconnect de l’app (un lancement ultérieur répare l’installation)"
+ "the app’s Start / reconnect menu command (a later run repairs it)": "la commande de menu Start / reconnect de l’app (un lancement ultérieur répare l’installation)",
+ "German and Korean voices": "Voix allemandes et coréennes",
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro n’a pas de voix allemandes ni coréennes. Supertonic 3, de Supertone, parle les deux sur cet ordinateur : l’allemand avec Greta et Jonas, le coréen avec Soyeon et Minjun.",
+ "Its model is under the BigScience OpenRAIL-M licence, which forbids some uses: among them, pretending to be someone without their consent, harming or misleading people, and giving medical advice. So it downloads only once you have read the licence and accepted it.": "Son modèle est sous la licence BigScience OpenRAIL-M, qui interdit certains usages : entre autres, se faire passer pour quelqu’un sans son consentement, nuire aux gens ou les tromper, et donner des conseils médicaux. Il ne se télécharge donc qu’une fois que vous avez lu la licence et l’avez acceptée.",
+ "Read the licence": "Lire la licence",
+ "You accepted its licence on {when}.": "Vous avez accepté sa licence le {when}.",
+ "Accept and download ({n} MB)": "Accepter et télécharger ({n} Mo)",
+ "Fetching the licence…": "Récupération de la licence…",
+ "The licence could not be fetched.": "La licence n’a pas pu être récupérée.",
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro n’a pas de voix allemandes ni coréennes. Supertonic 3, de Supertone, parle les deux sur ce Mac : l’allemand avec Greta et Jonas, le coréen avec Soyeon et Minjun."
 }

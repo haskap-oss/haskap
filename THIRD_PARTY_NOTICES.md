@@ -422,6 +422,25 @@ Voice calls install, the first time a call starts, and speak with the same sherp
   weights by k2-fsa (huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0, whose LICENSE
   is the Apache License 2.0), with its US English lexicon, made by sherpa-onnx's scripts from
   hexgrad/misaki's dictionaries (Apache-2.0). sherpa-onnx 2.0 reads it with no espeak-ng.
+* eSpeak NG 1.52.0 (GPL-3.0-or-later, github.com/espeak-ng/espeak-ng), the libespeak-ng and
+  espeak-ng-data that espeakng-loader 0.2.4's wheel carries (from PyPI, by its sha256), with
+  eSpeak NG's COPYING kept beside it. It gives the phonemes of Spanish, French, Italian,
+  Brazilian Portuguese and Hindi sentences, which Kokoro then says. It is a separate program:
+  only `harness/voice/espeak_phonemizer.py` (GPL-3.0-or-later) loads it, in its own confined
+  process; Haskap sends it lines of text and reads its phonemes back.
+* Japanese's reader as Kokoro's own pipeline calls it: hexgrad/misaki 0.9.4's cutlet reader
+  (misaki/cutlet.py, num2kana.py and data/ja_words.txt; Apache-2.0), with fugashi 1.5.2 (MIT
+  and BSD-3-Clause; its wheel carries MeCab, BSD-3-Clause of its three licences), jaconv 0.5.0
+  (MIT) and UniDic lite 1.0.8 (its package MIT; UniDic 2.1.2, BSD-3-Clause of its three
+  licences), each from PyPI by its sha256, unmodified, in a folder of its own.
+* Supertonic 3 (Supertone Inc.), German and Korean, as exported to ONNX with int8 weights by
+  k2-fsa (sherpa-onnx-supertonic-3-tts-int8-2026-05-11.tar.bz2, release tts-models, by its
+  sha256). Its model is under the BigScience Open RAIL-M License
+  (huggingface.co/Supertone/supertonic-3, LICENSE at 3cadd1ee), whose Attachment A restricts how
+  it may be used; Supertone's sample code is MIT. It is not installed with the other voices:
+  it is downloaded only once the person has read that licence in Settings, Voice and accepted
+  it (the record keeps who, when and the sha256 of the text), and the licence's text is kept
+  beside the model.
 * Silero VAD (MIT, snakers4/silero-vad), the copy sherpa-onnx's examples use
   (huggingface.co/csukuangfj/vad).
 * Pipecat Smart Turn v3 (BSD-2-Clause, Copyright (c) 2024-2025, Daily), a semantic end-of-turn

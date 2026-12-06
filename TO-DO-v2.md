@@ -837,13 +837,27 @@ Voice:
       cutlet); through the confined speaker the Japanese sentences came back word for word.
       It adds 47 MB to the voices' download and about 253 MB on disk (UniDic lite).
       `tests/voice/test_voice_japanese.py`.
-      Left, the owner's decision: German and Korean (Kokoro has neither). Supertonic 3
-      (Supertone, 31 languages from text with no phonemizer, run by sherpa-onnx 2.0.3) is
-      licensed OpenRAIL, which config/cad/licences.yaml does not allow. Piper's Thorsten
-      (German): the high and low voices are fine-tuned from Lessac/Ryan (Lessac's dataset is
-      under a restrictive licence); the CC0-lineage medium voice (from the rdh base) is a Piper
-      1.5 model without the metadata sherpa-onnx needs, and sherpa-onnx's own copy is the older
-      Lessac-based one. Korean has no permissive voice sherpa-onnx runs.
+      Done for German and Korean (2026-12-05; the owner's go-ahead for Supertonic 3 under
+      Haskap's rule for downloads under terms of their own): Supertone's Supertonic 3, as
+      sherpa-onnx exported it with int8 weights (`voice.speech.supertonic`: the archive by
+      GitHub's sha256, the OpenRAIL-M terms at the model's Hugging Face revision), run by the
+      same engine. Nothing is fetched until the person reads the licence in Settings, Voice
+      and accepts it (Read the licence, Accept and download; the record keeps who, when and the
+      text's sha256; terms that change are asked again; Turn off removes the yes and the
+      download); it installs into a folder of its own, outside the speech folder's digest,
+      after the confined driver says a German check sentence (`voice/supertonic.py`). Voices
+      Greta and Jonas (German), Soyeon and Minjun (Korean); a German or Korean sentence is said
+      by Supertonic whichever voice a member has, a Supertonic voice says its English too, and
+      without it German is said as English is. A German sentence's numbers are German words
+      first (`speakable.german_numbers`: cardinals, decimals, versions, times, money, percent,
+      years, ordinals by the word before; a date's "5." no longer ends a sentence); Korean
+      keeps its digits. Whisper small round trip over every speaker: German 3.6% to 7.5% and
+      Korean 5.6% to 7.4% of characters (mostly Whisper writing digits); every number sentence
+      heard right once said as words. Through the confined speaker on Linux x86-64: install,
+      check, samples and mixed German/English and Korean/English replies.
+      A call in German or Korean without them says where to get them (Settings, Voice and
+      look).
+      `tests/voice/test_voice_supertonic.py`, `test_voice_supertonic_ui.py`.
 - [x] **Read-aloud text preparation** (M): `voice/speakable.py` is English-only (Latin letters,
       English number words, sentence splitting after a capital), so other scripts come out
       silent.

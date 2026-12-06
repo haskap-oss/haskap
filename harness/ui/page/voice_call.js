@@ -981,7 +981,7 @@
       for (;;) {
         if (this.closed) return;
         const r = await send({op: 'start', c: this.cid, language: ''});
-        if (r && r.call) { this.accept(r); break; }
+        if (r && r.call) { this.voicesHint = r.voices_hint || ''; this.accept(r); break; }
         const sp = r && r.speech;
         if (sp && sp.state === 'installing') {
           const mb = n => Math.round((n || 0) / 1048576);
@@ -998,6 +998,8 @@
       this.runTimer = setInterval(() => this.watchRun(), RUN_MS); this.watchRun();
       await this.openMic();
       this.draw();
+      // (A call in German or Korean with no voices of its language here: where to get them.)
+      if (this.voicesHint) this.say(this.voicesHint, 10000);
     }
 
     accept(r) {
@@ -1995,10 +1997,14 @@
     const said = mk('span', 'vc-voice-said'); said.setAttribute('role', 'status');
     const voices = body => call('/api/voice/voices', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
       .catch(() => ({error: T('Could not reach Haskap. Check it is still running, then try again.')}));
-    call('/api/voice/voices').then(d => {
+    // (Filled again when the voices change: German and Korean ones downloaded or turned off.)
+    const fill = () => call('/api/voice/voices').then(d => {
+      sel.replaceChildren();
       for (const v of (d && d.voices) || []) { const o = mk('option', null, v.name + (v.sounds ? ' · ' + v.sounds : '')); o.value = v.id; sel.append(o); }
       if (d && d.haskap_voice) sel.value = d.haskap_voice.voice;
     }).catch(() => { said.textContent = T('The voices could not be read.'); });
+    fill();
+    window.addEventListener('haskap-voices-changed', () => { if (document.contains(row)) fill(); });
     sel.onchange = async () => { const r = await voices({op: 'haskap_voice', voice: sel.value, source: 'local'});
       said.textContent = r.error || T('Haskap speaks with {name} on calls.', {name: r.name}); };
     listen.onclick = async () => {

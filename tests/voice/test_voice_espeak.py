@@ -30,7 +30,7 @@ VOICE = ROOT / "harness" / "voice"
     ("Olá, os testes terminaram.", "pt", "pt"),
     ("OK.", "pt", "pt"),
     ("Hola, las pruebas terminaron sin errores.", "", "en"),
-    ("Hola, las pruebas terminaron sin errores.", "de", "en"),
+    ("Hola, las pruebas terminaron sin errores.", "ru", "en"),
     ("नमस्ते, सभी परीक्षण पूरे हो गए।", "", "hi"),
     ("你好。", "es", "zh"),
 ])
@@ -270,6 +270,7 @@ def test_the_driver_says_espeak_languages_from_phonemes(monkeypatch):
     import queue
 
     sp.phonemes = queue.Queue()
+    sp.st_cfg, sp.st = None, None
 
     def answer(obj):
         out.append(obj)

@@ -26,6 +26,12 @@
 #       misaki's Japanese reader (cutlet: MeCab through fugashi with UniDic), loaded here from
 #       tts.japanese (its packages' folders) at the first Japanese sentence; without it, or
 #       when it does not load, a Japanese sentence is said as before (its kanji in Mandarin).
+#       A sentence in German or Korean is said by Supertonic (tts.supertonic: its files,
+#       "by_lang" {language: speaker}, "langs"), loaded here at the first sentence that needs
+#       it, with the first voice of that language; a member whose voice is Supertonic's
+#       ("engine": "supertonic", "voice_lang") has its English sentences and its own language's
+#       said by Supertonic with its own speaker. Without Supertonic (or when it does not load)
+#       a German sentence is said as English is, and a Korean one as before.
 #   {"op": "hear", "pcm": base64 16-bit mono at 16 kHz} -> {"op": "heard", "speech": bool (a
 #       voice now), "segments": [base64 16-bit, each a whole utterance that ended]}
 #   {"op": "reset"} -> {"op": "reset"} (what was heard so far is forgotten)
@@ -112,6 +118,35 @@ class Speaker:
         # Japanese's reader: its packages' folders, and the reader once loaded.
         self.japanese = [str(p) for p in cfg.get("japanese") or []]
         self.cutlet = None
+        # German and Korean's model (Supertonic): what to load, and the model once loaded.
+        self.st_cfg = cfg.get("supertonic") or None
+        self.st = None
+
+    # Returns: Supertonic's model, loaded the first time (None when it is not here or does not
+    #   load: then never tried again).
+    def _supertonic(self):
+        if self.st is not None or not self.st_cfg:
+            return self.st
+        c = self.st_cfg
+        try:
+            self.st = self.sherpa.OfflineTts(self.sherpa.OfflineTtsConfig(
+                model=self.sherpa.OfflineTtsModelConfig(
+                    supertonic=self.sherpa.OfflineTtsSupertonicModelConfig(
+                        **{k: str(c[k]) for k in (
+                            "duration_predictor", "text_encoder", "vector_estimator", "vocoder",
+                            "tts_json", "unicode_indexer", "voice_style")}),
+                    num_threads=max(1, min(4, int(c.get("threads") or 2))), debug=False)))
+        except MemoryError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - German is then said as English is
+            self.st_cfg = None
+            sys.stderr.write(f"haskap speech: Supertonic did not load: "
+                             f"{type(exc).__name__}: {str(exc)[:300]}\n")
+        return self.st
+
+    # Returns: The languages Supertonic says here ([] when it is not given).
+    def _st_langs(self) -> list:
+        return [str(x) for x in (self.st_cfg or {}).get("langs") or []]
 
     # Returns: The phonemes misaki's Japanese reader gives a sentence (Kokoro's symbols), or None
     #   when the reader is not here or does not load (then never tried again).
@@ -160,11 +195,36 @@ class Speaker:
         g.speed = max(0.6, min(1.6, float(req.get("speed") or 1.0)))
         stopped = False
         hint = str(req.get("lang") or "")
+        # (A member with a Supertonic voice: its speaker, and the languages it says itself.)
+        own_st = req.get("engine") == "supertonic"
+        own = {"en", str(req.get("voice_lang") or "")} if own_st else set()
         for n, (shown, said, lang) in enumerate(speakable.prepare_in(
-                str(req.get("text") or ""), self.known, hint)):
+                str(req.get("text") or ""), self.known, hint, without=[
+                    x for x in speakable.SUPERTONIC if x not in self._st_langs()])):
             if rid in cancelled:
                 stopped = True
                 break
+            if lang in self._st_langs() or (own_st and lang in own and self.st_cfg):
+                st = self._supertonic()
+                if st is not None:
+                    g2 = self.sherpa.GenerationConfig()
+                    g2.sid = sid if own_st and lang in own else int(
+                        self.st_cfg["by_lang"].get(lang, sid))
+                    g2.speed = g.speed
+                    g2.num_steps = 8
+                    g2.extra["lang"] = lang
+                    audio = st.generate(said, g2)
+                    if rid in cancelled:
+                        stopped = True
+                        break
+                    if len(audio.samples):
+                        _answer({"op": "audio", "id": rid, "n": n, "shown": shown, "lang": lang,
+                                 "rate": int(audio.sample_rate),
+                                 "pcm": base64.b64encode(_pcm(audio.samples)).decode()})
+                    continue
+                if lang != "en":
+                    # (Supertonic did not load: said as English is.)
+                    lang, said = "en", speakable.english(shown, self.known)
             # (A sentence in another language is said by a voice of that language, with its
             # sounds: Chinese read by the engine's own lexicon, Japanese from misaki's reader's
             # phonemes, the languages of self.espeak from eSpeak NG's in Kokoro's symbols.)

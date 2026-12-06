@@ -10,7 +10,7 @@
 //   microphone sends it, so what gets typed with every setting above, with what the model wrote
 //   when a filter changed it); and the state of Haskap's own voice (Kokoro).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawLookSettings
-//   (drawVoiceSettings, voiceSpeechLine).
+//   (drawVoiceSettings, voiceSpeechLine, voiceSupertonicRow).
 //
 // Reads GET /api/voice/status (harness.voice.route.status: the pinned models with their states,
 // the one in use, whether the microphone is ready, the noise filter) and writes through POST
@@ -44,6 +44,8 @@ const VOICE_SETTINGS_CSS = `
 .vs-prog{flex-basis:100%;height:6px;width:100%;accent-color:var(--accent)}
 .vs-err{flex-basis:100%;color:var(--st-failed);font-size:12.5px;margin:0}
 .vs-note{font-size:12.5px;color:var(--dim);margin:8px 0 0}
+.vs-terms{max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.vs-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
 .vs-ready{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0 0}
 .vs-model-line{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:12.5px;color:var(--dim);margin:4px 0 0}
 /* The noise-removal models under their switch: one block with the switch's row above it. */
@@ -449,4 +451,79 @@ function voiceSpeechLine(){
     if (s.state !== 'ready' && s.state !== 'installing') p.append(' · ' + (s.detail || T('It downloads the first time you start a call or press Listen.')));
   }).catch(e => { if (e && e.message === 'locked') throw e; });
   return p;
+}
+
+// Returns: the "German and Korean voices" row of Settings' Voice card: Kokoro has none, and
+//   Supertone's Supertonic 3 (on this computer) is under a licence with use restrictions, so it
+//   is downloaded only once the person has read that licence and accepted it (Read the licence
+//   shows its text, read from its pinned address; Accept and download records the yes with the
+//   text's sha256, then downloads). Once ready its voices are in "Haskap's voice" too, and Turn
+//   off removes the download and the yes. Reads GET /api/voice/voices (supertonic) and writes
+//   POST /api/voice/voices {op: "supertonic_terms" | "supertonic_accept" (sha256) |
+//   "supertonic_off"}; while it downloads, it is read again every second.
+function voiceSupertonicRow(){
+  const row = el('div', 'set-row vs-block'); row.id = 'voice-supertonic-row'; row.dataset.part = 'voice-supertonic-row';
+  const head = el('p', 'set-t', T('German and Korean voices'));
+  const how = el('p', 'set-d', T('Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun.'));
+  const terms = el('p', 'vs-note', T('Its model is under the BigScience OpenRAIL-M licence, which forbids some uses: among them, pretending to be someone without their consent, harming or misleading people, and giving medical advice. So it downloads only once you have read the licence and accepted it.'));
+  const line = el('p', 'set-d'); line.dataset.part = 'voice-supertonic-state'; line.setAttribute('role', 'status');
+  const text = el('pre', 'vs-terms'); text.hidden = true; text.tabIndex = 0; text.dataset.part = 'voice-supertonic-terms';
+  const btns = el('div', 'vs-actions');
+  const read = setLink(T('Read the licence')); read.dataset.part = 'voice-supertonic-read';
+  const accept = el('button', 'primary', ''); accept.type = 'button'; accept.dataset.part = 'voice-supertonic-accept'; accept.hidden = true;
+  const off = el('button', 'ghost', T('Turn off')); off.type = 'button'; off.dataset.part = 'voice-supertonic-off'; off.hidden = true;
+  btns.append(read, accept, off);
+  row.append(head, how, terms, line, text, btns);
+  let shown = '', timer = 0, was = '';
+  const mb = n => Math.round((n || 0) / 1048576);
+  const paint = st => {
+    if (!st || st.state === 'not_pinned') { row.hidden = true; return; }
+    row.hidden = false;
+    const s = st.state;
+    line.replaceChildren(
+      s === 'ready' ? setTag('✓ ' + T('Downloaded'), 'ok')
+        : s === 'installing' ? setTag(T('Downloading · {n}%', {n: st.total ? Math.min(100, Math.round(100 * (st.done || 0) / st.total)) : 0}), 'warn')
+        : s === 'failed' ? setTag(T('Failed'), 'warn') : setTag(T('Not downloaded')),
+      ' · ' + (s === 'ready' || s === 'installing' || s === 'not_installed'
+        ? T('You accepted its licence on {when}.', {when: whenText(st.accepted_at) || st.accepted_at})
+        : st.detail || ''));
+    if (s === 'failed' && st.detail) line.append(' ' + sentence(st.detail));
+    const asking = s === 'ask' || s === 'changed';
+    read.hidden = !asking && s !== 'failed' && s !== 'not_installed';
+    accept.hidden = !shown || !(asking || s === 'failed' || s === 'not_installed');
+    accept.textContent = T('Accept and download ({n} MB)', {n: mb(st.total)});
+    off.hidden = asking;
+    clearTimeout(timer);
+    if (s === 'installing') timer = setTimeout(load, 1000);
+    if (was && was !== s && (s === 'ready' || was === 'ready')) window.dispatchEvent(new Event('haskap-voices-changed'));
+    was = s;
+  };
+  // (Read again only while the row is on the page, once it has been put there.)
+  let placed = false;
+  const load = () => api('/api/voice/voices').then(v => { if (placed && !row.isConnected) return; placed = placed || row.isConnected; paint(v && v.supertonic); })
+    .catch(e => { if (e && e.message === 'locked') throw e; });
+  const ask = async body => { const r = await post('/api/voice/voices', body).catch(e => ({error: String(e && e.message || e)})); return r || {}; };
+  read.onclick = async () => {
+    read.disabled = true; line.textContent = T('Fetching the licence…');
+    const r = await ask({op: 'supertonic_terms'}); read.disabled = false;
+    if (!r.text) { line.textContent = r.error || T('The licence could not be fetched.'); return; }
+    shown = r.sha256; text.textContent = r.text; text.hidden = false;
+    text.setAttribute('aria-label', r.name || T('Licence')); text.focus();
+    load();
+  };
+  accept.onclick = async () => {
+    accept.disabled = true;
+    const r = await ask({op: 'supertonic_accept', sha256: shown}); accept.disabled = false;
+    if (r.error) { line.textContent = r.error; return; }
+    text.hidden = true; paint(r.supertonic);
+  };
+  off.onclick = async () => {
+    off.disabled = true;
+    const r = await ask({op: 'supertonic_off'}); off.disabled = false;
+    if (r.error) { line.textContent = r.error; return; }
+    shown = ''; text.hidden = true; paint(r.supertonic);
+  };
+  row.hidden = true;
+  load();
+  return row;
 }

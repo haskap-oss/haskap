@@ -95,7 +95,10 @@ def get(path: str, query: dict, state=None):
                      "sources": [{"id": src.id, "name": src.name, "why": src.refusal(),
                                   "voices": [v.row() for v in src.voices()]}
                                  for src in speech.SOURCES.values()],
-                     "speech": speech.state()}
+                     "speech": speech.state(),
+                     # German and Korean voices (Supertonic), which wait for the person's yes
+                     # to their licence (harness.voice.supertonic).
+                     "supertonic": supertonic_state()}
     if path not in ("/api/voice/call", "/api/voice/call/clip", "/api/voice/call/file"):
         return None
     c = call.get(_cid(one("c")))
@@ -136,6 +139,51 @@ def get(path: str, query: dict, state=None):
     return 200, data, ctype
 
 
+# Returns: What a call in German or Korean (lang) says when there are no voices of that language
+#   here yet (Supertonic, whose licence is accepted in Settings, Voice); "" otherwise.
+def voices_hint(lang: str) -> str:
+    from harness.voice import supertonic
+
+    code = str(lang or "")[:2]
+    if code not in ("de", "ko") or not supertonic.pin() or supertonic.find() is not None:
+        return ""
+    if code == "de":
+        return tr("German replies are said with the English voices. For German voices, read and "
+                  "accept Supertonic 3’s licence in Settings, Voice and look.")
+    return tr("Korean replies are not said aloud yet. For Korean voices, read and accept "
+              "Supertonic 3’s licence in Settings, Voice and look.")
+
+
+# Returns: Where German and Korean voices stand (harness.voice.supertonic.state).
+def supertonic_state() -> dict:
+    from harness.voice import supertonic
+
+    return supertonic.state()
+
+
+# Answers Settings' German and Korean voices: "supertonic_terms" (the licence's text, read from
+#   its pinned address: {"name", "sha256", "text"}), "supertonic_accept" ({"sha256": of the text
+#   shown}: recorded, then the voices are downloaded in the background) and "supertonic_off"
+#   (the record and the download removed). Returns: (status, body).
+def _supertonic(op: str, body: dict) -> tuple[int, dict]:
+    from harness.voice import supertonic
+
+    if op == "supertonic_off":
+        supertonic.turn_off()
+        return 200, {"supertonic": supertonic.state()}
+    p = supertonic.pin()
+    if not p:
+        return 404, {"error": tr("This Haskap pins no German or Korean voices.")}
+    try:
+        if op == "supertonic_terms":
+            return 200, {"name": str(p["terms"].get("name") or ""),
+                         "sha256": p["terms"]["sha256"], "text": supertonic.terms_text(p)}
+        supertonic.accept(str(body.get("sha256") or ""))
+    except supertonic.NotAccepted as exc:
+        return 409, {"error": str(exc)}
+    return 202, {"supertonic": supertonic.start_install()}
+
+
 # Answers POST /api/voice/call and /api/voice/voices: length bytes of JSON read from stream.
 # Returns: (status, body).
 def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
@@ -166,6 +214,8 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
             pick = {"source": v.source, "voice": v.id}
             return 200, ({"haskap_voice": pick, "name": v.name} if mid == "haskap" else
                          {"member": mid, **pick, "name": v.name})
+        if op in ("supertonic_terms", "supertonic_accept", "supertonic_off"):
+            return _supertonic(op, body)
         if op == "listen":
             v = speech.voice(str(body.get("voice") or ""))
             if v is None:
@@ -197,7 +247,8 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
             return 404, {"error": str(exc)}
         except WorkerError as exc:
             return 500, {"error": tr("The call could not start: {error}", error=exc)}
-        return 200, c.view(0)
+        hint = voices_hint(lang)
+        return 200, {**c.view(0), **({"voices_hint": hint} if hint else {})}
     c = call.get(cid)
     if c is None:
         return 404, {"call": None, "kind": "no_call",
