@@ -48,8 +48,10 @@ from pathlib import Path
 import yaml
 
 from harness.machines.registry import MachineError
+from harness.ui.words import N_, tr, tr_known
 
-LABEL = "This Mac's Linux VM"
+# (Said in the person's language on the Machines page: status.)
+LABEL = N_("This Mac's Linux VM")
 ID = "mac-linux-vm"
 # The guest's unprivileged user, the only one that can log in.
 USER = "haskap"
@@ -1081,11 +1083,12 @@ def stop_on_quit() -> None:
 # ---------------------------------------------------------------- what the page shows
 
 
-PHASES = {"starting": "Starting the setup", "runner": "Downloading the VM's runner",
-          "image": "Downloading Debian", "disk": "Writing its disk",
-          "boot": "Starting it for the first time (Debian installs its packages)",
-          "source": "Copying Haskap into it", "setup": "Installing Haskap's Linux tools in it",
-          "ready": "Ready"}
+# (Each said in the person's language on the Machines page: status.)
+PHASES = {"starting": N_("Starting the setup"), "runner": N_("Downloading the VM's runner"),
+          "image": N_("Downloading Debian"), "disk": N_("Writing its disk"),
+          "boot": N_("Starting it for the first time (Debian installs its packages)"),
+          "source": N_("Copying Haskap into it"),
+          "setup": N_("Installing Haskap's Linux tools in it"), "ready": N_("Ready")}
 
 
 # Returns: The VM as the Machines page shows it: "state" ("unavailable", "absent",
@@ -1093,7 +1096,7 @@ PHASES = {"starting": "Starting the setup", "runner": "Downloading the VM's runn
 #   their limits on this Mac, the bytes its setup downloads, and the disk space it takes.
 def status() -> dict:
     lim = limits()
-    out = {"id": ID, "label": LABEL, "settings": settings(), "limits": lim,
+    out = {"id": ID, "label": tr_known(LABEL), "settings": settings(), "limits": lim,
            "download_bytes": download_bytes(), "idle_s": IDLE_S}
     why = unavailable()
     s = state()
@@ -1101,26 +1104,32 @@ def status() -> dict:
     running = bool(pid()) if s.get("created") else False
     out["running"] = running
     if why and not s.get("created"):
-        return {**out, "state": "unavailable", "detail": why[:1].upper() + why[1:] + "."}
+        return {**out, "state": "unavailable",
+                "detail": tr("{why}.", why=why[:1].upper() + why[1:])}
     with contextlib.suppress(OSError):
         out["disk_bytes"] = _paths()["disk"].stat().st_blocks * 512
     if busy:
         phase = str(s.get("phase") or "starting")
         done, total = int(s.get("phase_done") or 0), int(s.get("phase_total") or 0)
-        pct = f" ({done * 100 // total}%)" if total else ""
-        return {**out, "state": "setting-up", "detail": PHASES.get(phase, phase) + pct + "…"}
+        said = tr_known(PHASES[phase]) if phase in PHASES else phase
+        return {**out, "state": "setting-up",
+                "detail": tr("{phase} ({pct}%)…", phase=said, pct=done * 100 // total)
+                if total else tr("{phase}…", phase=said)}
     if s.get("error") and not s.get("ready"):
-        return {**out, "state": "failed", "detail": "The setup stopped: " + str(s["error"])}
+        return {**out, "state": "failed",
+                "detail": tr("The setup stopped: {error}", error=str(s["error"]))}
     if not s.get("ready"):
         return {**out, "state": "absent",
-                "detail": ("Not set up. Entries that need Linux (a virtual display, containers, "
-                           "commands checked one by one, the public web) run in it once it is.")}
+                "detail": tr("Not set up. Entries that need Linux (a virtual display, "
+                             "containers, commands checked one by one, the public web) run in it "
+                             "once it is.")}
     if running:
         return {**out, "state": "running",
-                "detail": f"Running. It stops by itself {IDLE_S // 60} minutes after its last "
-                          "step."}
+                "detail": tr("Running. It stops by itself {n} minutes after its last step.",
+                             n=IDLE_S // 60)}
     return {**out, "state": "stopped",
-            "detail": "Ready. It starts when a step needs it and stops by itself afterwards."}
+            "detail": tr("Ready. It starts when a step needs it and stops by itself "
+                         "afterwards.")}
 
 
 # ---------------------------------------------------------------- which entries need it

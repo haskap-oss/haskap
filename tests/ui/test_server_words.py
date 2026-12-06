@@ -109,3 +109,21 @@ def test_in_english_keeps_words_for_another_haskap_english(server_words):
         assert words.tr(text, name="X", platform="Mac") == "Haskap can't run X on Mac yet."
         assert words.tr_n(2, "{n} file", "{n} files") == "2 files"
     assert words.tr_n(2, "{n} file", "{n} files") == "2 個"
+
+
+def _catalog_codes():
+    return sorted(p.stem for p in words.CATALOG.glob("*.json")) if words.CATALOG.is_dir() else []
+
+
+# Each catalog catalogue (the entries' own words: summaries, outcomes, ways of working, risk
+# reasons, what they don't support) translates the texts the catalog has now, and nearly all.
+@pytest.mark.parametrize("code", _catalog_codes() or ["none"])
+def test_each_catalog_catalogue_matches_the_catalog(code):
+    if code == "none":
+        pytest.skip("no catalog catalogue yet")
+    keys = set(words.catalog_keys())
+    cat = words.catalog_catalogue(code)
+    stale = sorted(set(cat) - keys)
+    assert not stale, f"{code}: texts the catalog no longer has: {stale[:5]}"
+    assert len(set(cat) & keys) >= COVERAGE * len(keys), f"{code}: {len(cat)} of {len(keys)}"
+    assert code in words.translated()

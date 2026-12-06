@@ -10,6 +10,7 @@
 #   (project facts by default); "don't use memory" turns it off for a conversation and a run,
 #   leaving a project out turns it off for that project, and Remember between runs off turns it
 #   off everywhere; a version 1 settings file is migrated keeping what each project was given.
+#   A message asks to remember, and recall finds a fact, in the person's language too.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -23,7 +24,7 @@ import pytest
 
 from harness import memory
 from harness.memory import settings as ms
-from harness.memory.store import Fact, SqliteStore
+from harness.memory.store import Fact, SqliteStore, words
 
 
 @pytest.fixture
@@ -614,3 +615,45 @@ def test_the_memory_api_views_and_changes_only_known_projects(tmp_path, monkeypa
                         lambda root=None: tmp_path / "agents")
     assert agents_routes.post(h, f"/api/agents/c/{conv.id}/memory", {"use": False})
     assert h.out[-1] == (200, {"ok": True, "memory": False})
+
+
+# A message asks to remember in the person's language too ("记住", "merk dir"), each word only
+# as a whole word ("Linie" does not hold "nie"); English is read as before.
+@pytest.mark.parametrize("text, asks", [
+    ("Please remember that we deploy with make ship.", True),
+    ("We deploy with make ship.", False),
+    ("Merk dir: wir deployen mit make ship.", True),
+    ("Die Linie ist rot.", False),
+    ("Souviens-toi que nous déployons avec make ship.", True),
+    ("N’oubliez pas les tests.", True),
+    ("请记住我们用 make ship 部署。", True),
+    ("我们用 make ship 部署。", False),
+    ("make ship でデプロイすることを覚えておいて", True),
+    ("make ship로 배포한다는 걸 기억해 줘", True),
+    ("याद रखना कि हम make ship से डिप्लॉय करते हैं", True),
+    ("Recuerda que desplegamos con make ship.", True),
+    ("Lembre-se: usamos make ship.", True),
+])
+def test_asking_to_remember_in_the_persons_language(text, asks):
+    assert memory.asks_to_remember(text) is asks
+
+
+def test_remember_keeps_the_persons_words_in_their_language(tmp_path, db):
+    proj = _project(tmp_path)
+    conv = _planner(tmp_path, proj, "请记住：我们用 make ship 部署。")
+    ok_text, err = conv.remember({"text": "我们用 make ship 部署"})
+    assert not err, ok_text
+    assert [f.text for f in db.facts(proj)] == ["我们用 make ship 部署"]
+
+
+# Recall matches words of any script: a Chinese or German request finds the fact it is about;
+# an English one as before.
+def test_recall_in_other_languages(tmp_path, db):
+    proj = _project(tmp_path)
+    zh = db.put(_fact(proj, "remembered", "部署前先运行登录测试"))
+    de = db.put(_fact(proj, "remembered", "Die Datenbank-Migration läuft über make migrate"))
+    en = db.put(_fact(proj, "test_command", "The tests pass with: pytest tests/login"))
+    assert [f.id for f in db.recall(proj, "登录测试失败了", limit=1)] == [zh.id]
+    assert [f.id for f in db.recall(proj, "Wie läuft die Migration?", limit=1)] == [de.id]
+    assert [f.id for f in db.recall(proj, "the login tests fail", limit=1)] == [en.id]
+    assert {"café", "cafe"} <= words("Café")

@@ -1,5 +1,5 @@
 # tests/context/test_project_index.py
-# Purpose: Checks the derived project context index (harness.context.project_index) and its background indexer: schema and file modes, upsert by key, re-extraction only on a changed fingerprint, restart, rebuild of a damaged file, the search without FTS5, forgetting a deleted conversation, no resurrection of deleted owners, search limited to the named conversations, supersession links and concurrent writers.
+# Purpose: Checks the derived project context index (harness.context.project_index) and its background indexer: schema and file modes, upsert by key, re-extraction only on a changed fingerprint, restart, rebuild of a damaged file, the search without FTS5, forgetting a deleted conversation, no resurrection of deleted owners, search limited to the named conversations, supersession links, concurrent writers and search in other languages.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Worlds are synthetic and isolated (tests/support/project_index_world.py). No model,
 # provider, network or git.
@@ -348,4 +348,28 @@ def test_extractor_version_bump(world, monkeypatch):
     monkeypatch.setattr(ps, "EXTRACTOR", ps.EXTRACTOR + 1)
     assert idx.state()["ready"] is False
     assert idx.scan(world.t, world.roots)["changed"] == 3
+    idx.close()
+
+
+# A search in another language finds its conversation, with full-text search and without:
+# Chinese and Japanese by part of a run of characters (indexed as pairs of characters), Spanish
+# with or without its accents; an English search finds what it found before.
+@pytest.mark.parametrize("fts", [True, False])
+def test_search_in_other_languages(world, monkeypatch, fts):
+    if not fts:
+        monkeypatch.setitem(pi._FTS, "ok", False)
+    zh = pw.session(world.t, "构建发票数据仪表板。")
+    ja = pw.session(world.t, "請求書のエクスポートを高速化する。")
+    es = pw.session(world.t, "Cambiar la configuración del servidor de facturas.")
+    every = {world.a, world.b, zh.session_id, ja.session_id, es.session_id}
+    idx = pi.Index.open(world.t)
+    if fts and not idx.fts:
+        pytest.skip("this SQLite has no FTS5")
+    idx.scan(world.t, world.roots)
+    assert idx.candidates(["数据"], every)[0]["conversation_id"] == zh.session_id
+    assert idx.candidates(["エクスポート"], every)[0]["conversation_id"] == ja.session_id
+    for said in ("configuración", "configuracion"):
+        assert idx.candidates([said], every)[0]["conversation_id"] == es.session_id
+    got = idx.candidates(["semicolons", "export"], every)
+    assert got[0]["conversation_id"] == world.a and "semicolons" in got[0]["matched"]
     idx.close()

@@ -15,8 +15,12 @@
 # later scan in another process need not read every log again), items (Item fields, the
 # keys an item supersedes and the key that supersedes it), supersessions (old, new),
 # forgotten (conversations deleted permanently: never indexed again) and items_fts (FTS5,
-# porter stemming) or, where SQLite has no FTS5, terms (term, item, count) with a BM25
-# computed here: the same ranking API either way.
+# porter stemming, accents dropped) or, where SQLite has no FTS5, terms (term, item, count)
+# with a BM25 computed here: the same ranking API either way. Search is in any language: a
+# query's words are letters and digits of any script; Chinese, Japanese and Korean, which FTS5
+# would read as one word per run of characters, are indexed as their pairs of characters
+# (items.pairs, a column of items_fts) and searched by them (harness.runtime.text_words); the
+# fallback's words drop accents too and stem English endings.
 # scan: discovers sessions and runs (a stat per file; a session's header line and a run's
 # start facts are read only when their file changed), names each run's conversation by the
 # sidebar's rule (harness.context.project_sources.owners_of; a permanently deleted
@@ -30,7 +34,6 @@ import contextlib
 import json
 import math
 import os
-import re
 import sqlite3
 import threading
 import time
@@ -42,7 +45,7 @@ from pathlib import Path
 from harness.context import project_sources as ps
 from harness.runtime import text_words
 
-SCHEMA = "1"
+SCHEMA = "2"
 DIR = "context"
 FILE = "index.sqlite3"
 # Damaged copies kept beside the index (the newest ones).
@@ -103,7 +106,8 @@ CREATE INDEX runs_owner ON runs(owner);
 CREATE TABLE items(id INTEGER PRIMARY KEY, key TEXT UNIQUE, source TEXT, conversation_id TEXT,
     kind TEXT, status TEXT, title TEXT, text TEXT, ts TEXT, run_id TEXT, candidate_id TEXT,
     message_id TEXT, ticket TEXT, artifact TEXT, repo TEXT, conditions TEXT,
-    supersedes TEXT, superseded_by TEXT DEFAULT '', nterms INTEGER DEFAULT 0);
+    supersedes TEXT, superseded_by TEXT DEFAULT '', nterms INTEGER DEFAULT 0,
+    pairs TEXT DEFAULT '');
 CREATE INDEX items_cid ON items(conversation_id);
 CREATE INDEX items_source ON items(source);
 CREATE TABLE supersessions(old TEXT, new TEXT, source TEXT, ts TEXT);
@@ -112,17 +116,19 @@ CREATE INDEX sup_source ON supersessions(source);
 CREATE TABLE forgotten(cid TEXT PRIMARY KEY, at TEXT);
 """
 _FTS_SQL = f"""
-CREATE VIRTUAL TABLE items_fts USING fts5(title, text, content='items', content_rowid='id',
-    tokenize='{_TOKENIZE}');
+CREATE VIRTUAL TABLE items_fts USING fts5(title, text, pairs, content='items',
+    content_rowid='id', tokenize='{_TOKENIZE}');
 CREATE TRIGGER items_ai AFTER INSERT ON items BEGIN
-  INSERT INTO items_fts(rowid, title, text) VALUES (new.id, new.title, new.text);
+  INSERT INTO items_fts(rowid, title, text, pairs) VALUES (new.id, new.title, new.text, new.pairs);
 END;
 CREATE TRIGGER items_ad AFTER DELETE ON items BEGIN
-  INSERT INTO items_fts(items_fts, rowid, title, text) VALUES ('delete', old.id, old.title, old.text);
+  INSERT INTO items_fts(items_fts, rowid, title, text, pairs)
+    VALUES ('delete', old.id, old.title, old.text, old.pairs);
 END;
-CREATE TRIGGER items_au AFTER UPDATE OF title, text ON items BEGIN
-  INSERT INTO items_fts(items_fts, rowid, title, text) VALUES ('delete', old.id, old.title, old.text);
-  INSERT INTO items_fts(rowid, title, text) VALUES (new.id, new.title, new.text);
+CREATE TRIGGER items_au AFTER UPDATE OF title, text, pairs ON items BEGIN
+  INSERT INTO items_fts(items_fts, rowid, title, text, pairs)
+    VALUES ('delete', old.id, old.title, old.text, old.pairs);
+  INSERT INTO items_fts(rowid, title, text, pairs) VALUES (new.id, new.title, new.text, new.pairs);
 END;
 """
 _TERMS_SQL = """
@@ -133,8 +139,13 @@ CREATE INDEX terms_id ON terms(id);
 
 
 # Returns: word stems for the fallback search: lowercase letters and digits, two or more,
-#   with a few English endings taken off (so "tests", "tested" and "testing" meet "test").
+#   accents dropped from a word in Latin letters (as FTS5's remove_diacritics: "configuración"
+#   meets "configuracion"), with a few English endings taken off (so "tests", "tested" and
+#   "testing" meet "test"); a word of another script as it is.
 def _stem(word: str) -> str:
+    word = text_words.latin_folded(word)
+    if not word.isascii():
+        return word
     for end in ("ing", "ed", "es", "s"):
         if len(word) > len(end) + 2 and word.endswith(end):
             return word[:-len(end)]
@@ -142,18 +153,25 @@ def _stem(word: str) -> str:
 
 
 # Returns: The stems of text (fallback search), in any language (harness.runtime.text_words:
-#   Chinese, Japanese and Korean as pairs of characters); only English words are stemmed.
+#   Chinese, Japanese and Korean as pairs of characters); English endings and Latin accents
+#   taken off (_stem).
 def _tokens(text: str) -> list[str]:
-    return [_stem(w) if w.isascii() else w for w in text_words.words(text)
-            if len(w) >= 2 or text_words.is_cjk(w)]
+    return [_stem(w) for w in text_words.words(text) if len(w) >= 2 or text_words.is_cjk(w)]
 
 
-# Returns: The query's terms, each letters and digits only (no search syntax from any text
-#   reaches MATCH), at most 24, in order.
+# Returns: What items.pairs keeps of an item's text for FTS5: its Chinese, Japanese and Korean
+#   words as pairs of characters, one space between ("" for text with none).
+def _pairs(text: str) -> str:
+    return " ".join(w for w in text_words.words(text) if text_words.is_cjk(w))
+
+
+# Returns: The query's terms: its words of any script, each letters and digits only (no search
+#   syntax from any text reaches MATCH; Chinese, Japanese and Korean as pairs of characters),
+#   at most 24, in order.
 def _clean_terms(terms: Iterable[str]) -> list[str]:
     out: list[str] = []
     for t in terms:
-        for w in re.findall(r"[A-Za-z0-9]+", str(t or "").lower()):
+        for w in text_words.words(t):
             if w not in out:
                 out.append(w)
     return out[:24]
@@ -553,11 +571,12 @@ class Index:
                 cur = db.execute(
                     "INSERT OR REPLACE INTO items(key, source, conversation_id, kind, status, "
                     "title, text, ts, run_id, candidate_id, message_id, ticket, artifact, repo, "
-                    "conditions, supersedes, nterms) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "conditions, supersedes, nterms, pairs) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (d["key"], src, d["conversation_id"], d["kind"], d["status"], d["title"],
                      d["text"], d["ts"], d["run_id"], d["candidate_id"], d["message_id"],
                      d["ticket"], d["artifact"], d["repo"], d["conditions"],
-                     json.dumps(d["supersedes"]), 0))
+                     json.dumps(d["supersedes"]), 0, _pairs(f"{it.title} {it.text}")))
                 keys.append(it.key)
                 if not self.fts:
                     toks = _tokens(f"{it.title} {it.text}")
@@ -656,7 +675,7 @@ class Index:
             if self.fts:
                 q = " OR ".join(f'"{w}"' for w in words)
                 rows = db.execute(
-                    "SELECT items.*, bm25(items_fts, 2.0, 1.0) AS score FROM items_fts "
+                    "SELECT items.*, bm25(items_fts, 2.0, 1.0, 1.0) AS score FROM items_fts "
                     "JOIN items ON items.id = items_fts.rowid "
                     "WHERE items_fts MATCH ? AND items.conversation_id IN (SELECT cid FROM temp.elig) "
                     "ORDER BY score LIMIT ?", (q, int(limit))).fetchall()

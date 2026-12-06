@@ -56,6 +56,7 @@ from harness.runtime import role_setup
 from harness.runtime.agent_profiles import MAX_BACKUPS
 from harness.runtime.model_orders import ORDERS
 from harness.runtime.recommend import Option, Seat
+from harness.ui.words import tr, tr_n
 
 # Routes whose adapter sends image bytes to the model (subscription or API).
 IMAGE_ROUTES = capabilities.image_routes()
@@ -1517,10 +1518,10 @@ def _paid_note(st: dict, filled: list[str]) -> str:
                if isinstance(c, dict)):
         return ""
     if any(paid(chain[0]) for chain in chains if isinstance(chain, list) and chain):
-        return (" Paid API choices are used only within approved API spending; "
-                "selecting a model does not approve charges.")
-    return (" Where a paid API backup was added, after the subscriptions, it is used only "
-            "within a run's approved API spending.")
+        return " " + tr("Paid API choices are used only within approved API spending; "
+                        "selecting a model does not approve charges.")
+    return " " + tr("Where a paid API backup was added, after the subscriptions, it is used only "
+                    "within a run's approved API spending.")
 
 
 # How long the line about the last automatic fill stays on the page.
@@ -1548,14 +1549,18 @@ def notice(now: float | None = None) -> str:
     from harness.ui import clock
 
     # Where the person viewing the page is (harness.ui.clock), not the computer's zone.
-    when = clock.text(at, "%d %b %H:%M", "%d %b %H:%M").lstrip("0")
+    day = tr("%d %b %H:%M{#a day, its month and a time}")
+    when = clock.text(at, day, day).lstrip("0")
     got = [str(x) for x in next((v for v in (e.get("route_names"), e.get("routes"))
                                  if isinstance(v, list) and v), [])]
     if not got:
         return ""
-    names = got[0] if len(got) == 1 else ", ".join(got[:-1]) + " and " + got[-1]
-    return (f"{names} connected {when}: defaults filled {n} empty agent "
-            f"profile{'s' if n != 1 else ''}. Saved choices were not changed." + paid)
+    names = got[0] if len(got) == 1 else tr("{names} and {last}", names=", ".join(got[:-1]),
+                                            last=got[-1])
+    return tr_n(n, "{names} connected {when}: defaults filled {n} empty agent profile. Saved "
+                   "choices were not changed.",
+                "{names} connected {when}: defaults filled {n} empty agent profiles. Saved "
+                "choices were not changed.", names=names, when=when) + paid
 
 
 # Returns: The time stamp of the event notice() speaks of, or None when it says nothing: what the

@@ -77,7 +77,7 @@ import threading
 import time
 from pathlib import Path
 
-from harness.ui.words import tr, tr_n
+from harness.ui.words import said_error_text, saying, saying_text, tr, tr_known, tr_n
 
 # A host run id this page accepts: never a dot first (no "." or ".." folder).
 RUN_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -169,10 +169,11 @@ def _entry(entry_id: str):
 
     good, bad = entries_routes._entries()
     if entry_id in bad:
-        return None, (422, {"error": f"This entry could not be read: {bad[entry_id][:300]}"})
+        return None, _both(422, saying("This entry could not be read: {why}",
+                                       why=bad[entry_id][:300]))
     e = good.get(entry_id)
     if e is None:
-        return None, (404, {"error": "There is no such entry in the catalog."})
+        return None, _both(404, saying("There is no such entry in the catalog."))
     return e, None
 
 
@@ -224,7 +225,8 @@ def connections_for(m) -> list[dict]:
                 continue
             out.append({"ref": f"{rid}/{model}", "route": rid, "route_name": name,
                         "model": model, "connection": conn,
-                        "connection_name": entries_routes.CONNECTION_WORDS.get(conn, conn),
+                        "connection_name": tr_known(entries_routes.CONNECTION_WORDS.get(conn,
+                                                                                        conn)),
                         "works": not why, "why": why})
     return out
 
@@ -345,29 +347,32 @@ def start_form(state, entry_id: str, background: bool = False) -> tuple[int, dic
                         "startable": c["kind"] in ("this_pc", "machine")
                         and bool(c.get("available")),
                         "why": why, "note": c.get("note", "")})
-    blockers = []
+    # (Each a saying: shown in the person's language here, and in a crew's host's as its
+    # member's Haskap refuses a step: harness.crews.runs.)
+    found = []
     if not card["installed"]:
-        blockers.append(f"{m.name} isn't installed on this computer: install it from its card "
-                        "in the Catalog.")
+        found.append(saying("{name} isn't installed on this computer: install it from its card "
+                            "in the Catalog.", name=m.name))
     if needs_model and not any(c["works"] for c in conns):
-        blockers.append("None of your connections can run it now: connect one it works on in "
-                        "Settings, Models.")
+        found.append(saying("None of your connections can run it now: connect one it works on "
+                            "in Settings, Models."))
     if not any(c["startable"] for c in compute):
-        blockers.append("It cannot run on this computer.")
+        found.append(saying("It cannot run on this computer."))
     from harness.entries import vendor_signins
 
-    signin = vendor_signins.blocker(e)
+    signin = vendor_signins.blocker_saying(e)
     if signin:
-        blockers.append(signin)
+        found.append(signin)
     needed, optional = _accounts_missing(m.id)
     if needed:
-        blockers.append("Connect " + " and ".join(a["name"] for x in needed
-                                                  for a in x["accounts"]) + " first.")
+        found.append(saying("Connect {accounts} first.", accounts=", ".join(
+            a["name"] for x in needed for a in x["accounts"])))
+    blockers = [saying_text(x) for x in found]
     try:
         from harness.runtime import approval_settings
 
         mode = approval_settings.current()["mode"]
-        approval = approval_settings.MODES[mode][0]
+        approval = approval_settings.mode_words(mode)
     except Exception:  # noqa: BLE001 - the host applies the mode itself; this is only words
         approval = ""
     return 200, {"entry": m.id, "name": m.name, "installed": card["installed"],
@@ -378,6 +383,7 @@ def start_form(state, entry_id: str, background: bool = False) -> tuple[int, dic
                  "compute": compute,
                  "project": project, "max_usd": DEFAULT_USD, "max_usd_limit": MAX_USD,
                  "approval": approval, "risk": card["risk"], "blockers": blockers,
+                 "blocker_sayings": found,
                  "memory": memory_of_start(state, project), "web_search": web_search_of(m),
                  "confirm": " ".join(m.risk.confirm.split()),
                  "accounts_missing": needed, "accounts_optional": optional}
@@ -631,9 +637,10 @@ def _usd(value) -> tuple[float | None, str]:
     try:
         usd = float(value)
     except (TypeError, ValueError):
-        return None, "Give the spending limit as a number of US dollars."
+        return None, saying("Give the spending limit as a number of US dollars.")
     if not 0 < usd <= MAX_USD:
-        return None, f"The spending limit must be more than $0 and at most ${MAX_USD:.0f}."
+        return None, saying("The spending limit must be more than $0 and at most ${most}.",
+                            most=f"{MAX_USD:.0f}")
     return usd, ""
 
 
@@ -649,7 +656,7 @@ def _usd(value) -> tuple[float | None, str]:
 #   run, then starts `harness host run` for it.
 def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     if not isinstance(body, dict):
-        return 400, {"error": "The request could not be read."}
+        return _both(400, saying("The request could not be read."))
     request_id = str(body.get("request_id") or "")[:128]
     if repeated(request_id):
         return 202, {"run_id": repeated(request_id), "repeated": True}
@@ -666,16 +673,18 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     p = next((x for x in m.entry_points if x.id == point_id), None)
     shown = next((x for x in form["entry_points"] if x["id"] == point_id), None)
     if p is None or shown is None:
-        return 400, {"error": f"{m.name} has no way of working called {point_id!r}."}
+        return _both(400, saying("{name} has no way of working called “{point}”.", name=m.name,
+                                 point=point_id))
     task = body.get("task") if isinstance(body.get("task"), str) else ""
     task = task.strip()
     if len(task) > MAX_TASK:
-        return 400, {"error": f"The task is longer than {MAX_TASK} characters."}
+        return _both(400, saying("The task is longer than {n} characters.", n=MAX_TASK))
     if shown["task"] == "required" and not task:
-        return 400, {"error": "Say what you want it to do."}
+        return _both(400, saying("Say what you want it to do."))
     # A dual-use entry starts only on the person's own confirmation for this run.
     if form["confirm"] and body.get("confirmed") is not True:
-        return 409, {"error": f"{m.name} starts only once you confirm: {form['confirm']}"}
+        return _both(409, saying("{name} starts only once you confirm: {confirm}", name=m.name,
+                                 confirm=form["confirm"]))
     # An account this task needs (GPT Researcher's "images: modelslab"), said before it starts.
     from harness.ui import plan_runs
 
@@ -687,19 +696,20 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         model = str(body.get("model") or "")
         pick = next((c for c in form["connections"] if c["ref"] == model), None)
         if pick is None:
-            return 400, {"error": "Choose one of your connections."}
+            return _both(400, saying("Choose one of your connections."))
         if not pick["works"]:
-            return 400, {"error": f"{m.name} does not work on {pick['route_name']}: "
-                                  f"{pick['why']}"}
+            return _both(400, saying("{name} does not work on {route}: {why}", name=m.name,
+                                     route=pick["route_name"], why=pick["why"]))
     second = str(body.get("second_model") or "")
     if second:
         two = next((c for c in form["connections"] if c["ref"] == second), None)
         if not form.get("second_connection"):
-            return 400, {"error": f"{m.name} takes one connection."}
+            return _both(400, saying("{name} takes one connection.", name=m.name))
         if two is None or not two["works"]:
-            return 400, {"error": "Choose one of your connections it works on as the second."}
+            return _both(400, saying("Choose one of your connections it works on as the "
+                                     "second."))
         if two["route"] == pick["route"]:
-            return 400, {"error": "Choose a second connection other than the first."}
+            return _both(400, saying("Choose a second connection other than the first."))
     compute = str(body.get("compute") or "local")
     where = next((c for c in form["compute"] if c["id"] == compute), None)
     if where is None or not where["startable"]:
@@ -710,16 +720,17 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
         return 400, {"error": (option or {}).get("why") or "Choose what it works on."}
     docs = body.get("documents") or []
     if not isinstance(docs, list) or not all(isinstance(d, str) for d in docs):
-        return 400, {"error": "The documents could not be read."}
+        return _both(400, saying("The documents could not be read."))
     if docs and works != "documents":
-        return 400, {"error": "Documents are only given when it works on documents you attach."}
+        return _both(400, saying("Documents are only given when it works on documents you "
+                                 "attach."))
     if works == "documents" and not docs:
-        return 400, {"error": "Attach at least one document."}
+        return _both(400, saying("Attach at least one document."))
     if len(docs) > MAX_DOCUMENTS:
-        return 400, {"error": f"Attach at most {MAX_DOCUMENTS} documents."}
+        return _both(400, saying("Attach at most {n} documents.", n=MAX_DOCUMENTS))
     usd, why = _usd(body.get("max_usd"))
     if usd is None:
-        return 400, {"error": why}
+        return _both(400, why)
     run_id = new_run_id()
     ui = _ui_dir(state, run_id)
     repo = ""
@@ -763,7 +774,8 @@ def start(state, entry_id: str, body: dict) -> tuple[int, dict]:
     except ValueError as exc:
         return 422, {"error": str(exc)}
     except OSError as exc:
-        return 500, {"error": f"The run could not be prepared: {type(exc).__name__}."}
+        return _both(500, saying("The run could not be prepared: {error}.",
+                                 error=type(exc).__name__))
     goal = (task.splitlines()[0][:200] if task else m.outcome)
     # The project's own test command, for Haskap's checks of a change to it.
     tests = project_test_command(state, repo) if works == "project" else ""
@@ -838,7 +850,7 @@ def launch(state, run_id: str, record: dict, *, model: str, usd: float, goal: st
             with _LOCK:
                 if _REQUESTS.get(request_id) == run_id:
                     del _REQUESTS[request_id]
-        return 500, {"error": f"The run could not be started: {exc}"}
+        return _both(500, saying("The run could not be started: {error}", error=str(exc)))
     _write(ui / "started.json", {**_read(ui / "started.json"), "pid": proc.pid})
     return 202, {"run_id": run_id}
 
@@ -1854,7 +1866,7 @@ def resume(state, run_id: str, body: dict) -> tuple[int, dict]:
     if given not in (None, ""):
         usd, why = _usd(given)
         if usd is None:
-            return 400, {"error": why}
+            return _both(400, why)
         extra = ["--max-usd", f"{usd:g}"]
     chosen = str((body or {}).get("compute") or "") if isinstance(body, dict) else ""
     if chosen:
@@ -2149,7 +2161,7 @@ PROPOSALS = "proposals.json"
 def _proposals(folder: Path) -> list[dict]:
     from harness.ui import run_changes
 
-    return run_changes.proposals(folder)
+    return run_changes.proposals_shown(folder)
 
 
 # Haskap proposes to put the agent the person @mentioned (``handle``, one that joins
@@ -2184,7 +2196,7 @@ def propose(state, run_id: str, body: dict) -> tuple[int, dict]:
                                   text=str(body.get("text") or "")[:MAX_NOTE],
                                   by="person", working=working)
     except run_changes.Refused as exc:
-        return exc.status, {"error": str(exc)}
+        return exc.status, {"error": said_error_text(exc)}
     return 201, {"proposal": rec}
 
 
@@ -2205,7 +2217,7 @@ def answer_proposal(state, run_id: str, body: dict) -> tuple[int, dict]:
         rec = run_changes.answer(folder, str(body.get("id") or ""),
                                  str(body.get("decision") or ""))
     except run_changes.Refused as exc:
-        return exc.status, {"error": str(exc)}
+        return exc.status, {"error": said_error_text(exc)}
     plan = _plan_of(_read(_ui_dir(state, run_id) / "started.json"))
     if rec.get("status") == "approved" and plan:
         import contextlib
@@ -2283,7 +2295,7 @@ def steer(state, run_id: str, body: dict) -> tuple[int, dict]:
 #   one working now, else the next still to run), passed on by Haskap in its conversation
 #   (harness.haskap_agents.run_tools) or from the run's own page. ``state_now`` is the run's
 #   state when already read.
-# Returns: (202, {"ok", "note", "words", "step"}) or (400 | 409, {"error"}).
+# Returns: (202, {"ok", "note", "words", "step"}) or (400 | 409, {"error", "error_en"}).
 def steer_folder(folder: Path, text: str, step: str = "", *,
                  state_now: str = "") -> tuple[int, dict]:
     from harness.entries import signals, steering
@@ -2292,7 +2304,7 @@ def steer_folder(folder: Path, text: str, step: str = "", *,
     if not state_now:
         state_now = str((_describe(folder) or {}).get("state") or "ended")
     if state_now in ("ended", "not_started"):
-        return 409, {"error": "This run is not running, so there is no next request."}
+        return _both(409, saying("This run is not running, so there is no next request."))
     wf = _read(folder / "host" / "workflow.json") or {}
     steps = [str(n.get("id")) for n in wf.get("nodes") or []
              if n.get("type") in ("entry", "agent", "extracted")]
@@ -2314,14 +2326,20 @@ def steer_folder(folder: Path, text: str, step: str = "", *,
         step = named or next((n for n in steps if n in working), "") or next(
             (n for n in steps if n not in trail), "")
     if not step:
-        return 409, {"error": "Every step of this run has run already, so no step is left "
-                              "to give a note to."}
+        return _both(409, saying("Every step of this run has run already, so no step is left "
+                                 "to give a note to."))
     try:
         note = steering.post(folder, str(text or "")[:MAX_NOTE], by="person", step=step)
     except ValueError as exc:
-        return 400, {"error": str(exc)}
+        return 400, {"error": said_error_text(exc), "error_en": str(exc)}
     return 202, {"ok": True, "note": note, "step": step,
-                 "words": "Haskap adds your note to its next model request, and records it."}
+                 "words": tr("Haskap adds your note to its next model request, and records it.")}
+
+
+# Returns: (status, {"error": the saying in the person's language (the page's), "error_en":
+#   its English (what Haskap's model is told: harness.haskap_agents.run_tools)}).
+def _both(status: int, said: dict) -> tuple[int, dict]:
+    return status, {"error": saying_text(said), "error_en": saying_text(said, english=True)}
 
 
 # Holds one step of a running run, or lets it go on (POST /api/entry-runs/<id>/hold {step,

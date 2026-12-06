@@ -34,7 +34,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from harness.crews import wire
+from harness.crews import store, wire
 
 _log = logging.getLogger(__name__)
 # How long a request may take when the caller gives no time (a body takes longer).
@@ -67,17 +67,19 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-# Returns: The answer a handler error gives: {"ok": False, "error": ...}: a refusal's own words
+# Returns: The answer a handler error gives: {"ok": False, "error": ..., "say"?}: a refusal's own words
 #   (a message that is not well formed, not allowed, or not right), else only that it failed
 #   there (an error's text can name this computer's files: it never leaves it).
 def _refusal(exc: BaseException) -> dict:
-    from harness.crews import store
-
     # (A PermissionError a handler raised has no errno; one from the disk has, and a path.)
     said = isinstance(exc, PermissionError) and exc.errno is None and exc.filename is None
     if said or (isinstance(exc, wire.BadMessage | ValueError | LookupError | store.CrewsError)
                 and not isinstance(exc, OSError | UnicodeError)):
-        return {"t": "error", "ok": False, "error": str(exc)[:500] or type(exc).__name__}
+        out = {"t": "error", "ok": False, "error": str(exc)[:500] or type(exc).__name__}
+        # (A crews refusal's saying too, so the asker's Haskap shows it in its person's words.)
+        if isinstance(getattr(exc, "say", None), dict):
+            out["say"] = exc.say
+        return out
     return {"t": "error", "ok": False,
             "error": "it could not be done on their Haskap (an error there)"}
 
@@ -269,7 +271,7 @@ class IrohTransport(_Base):
             # stays open is taken as they are now.
             how = await self.loop.run_in_executor(self.pool, self.authorize, peer)
             if how not in ("trusted", "crew", "adding"):
-                raise PermissionError("not one of this Haskap's people")
+                raise store.CrewRefused("not one of this Haskap's people")
             n = wire.frame_length(await recv.read_exact(4))
             msg = wire.parse(await recv.read_exact(n))
             size, sha = wire.body_of(msg)

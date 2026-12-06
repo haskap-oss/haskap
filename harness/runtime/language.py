@@ -7,7 +7,9 @@
 #   the setting also offers their call voices (harness.voice.supertonic).
 # Used by: harness.ui.language_routes (Settings), harness.ui.server (the browser's language of
 #   each request), harness.haskap_agents.hosting (the line every agent session is told),
-#   harness.voice (the speech-to-text language when the page sends none).
+#   harness.voice (the speech-to-text language when the page sends none); kept and shown by
+#   harness.providers (accounts, availability, connections, quota) and harness.entries
+#   (install, install_queue, sizes): sentences kept English that the page shows in this language.
 #
 # Kept in <config dir>/language.json: {"version": 1, "language": "auto" | <code>, "saved_at"}.
 # A saved value Haskap does not know reads as "auto". Nothing here sends anything.
@@ -22,8 +24,9 @@ from harness.runtime import private_json
 
 NAME = "language.json"
 HEADER = "X-Haskap-Language"
-# The language in force (current()), on each JSON answer: the desktop app's spellchecker follows
-# it (desktop/electron/main.cjs, policy.spellLanguages).
+# The language in force (current()), on each JSON answer: the desktop app's own words follow it
+# (desktop/electron/words.cjs: its menus, tray, dialogs and pages), and so does its spellchecker
+# (desktop/electron/main.cjs, policy.spellLanguages).
 IN_FORCE = "X-Haskap-Language-In-Force"
 AUTO = "auto"
 # Each language offered: its code (the browser's primary subtag), its English name and its own.
@@ -102,7 +105,9 @@ def current() -> str:
 # Returns: (status, body): 200 and view(), or 400 with the error.
 def save(value) -> tuple[int, dict]:
     if value != AUTO and value not in BY_CODE:
-        return 400, {"error": "Choose one of the languages listed."}
+        from harness.ui.words import tr
+
+        return 400, {"error": tr("Choose one of the languages listed.")}
     path = private_json.config_dir() / NAME
     with private_json.locked("language.lock"):
         private_json.write_json(path, {"version": 1, "language": value, "saved_at": time.time()})
@@ -153,3 +158,27 @@ def view() -> dict:
             "page": now in pages, "speech": speech_code(),
             "languages": [{"code": c, "name": en, "own": own, "page": c in pages}
                           for c, en, own in LANGUAGES]}
+
+
+# Returns: said (a saying, harness.ui.words.saying) as its English that keeps the saying (a
+#   harness.ui.words.SaidStr): what a model, a log or a record reads is the English as before;
+#   shown() says it in the person's language where the page shows it. A value that is a saying
+#   (a part of the sentence) is kept as one too.
+def kept(said: dict) -> str:
+    from harness.ui import words
+
+    values = {k: kept(v) if isinstance(v, dict) and isinstance(v.get("t"), str) else v
+              for k, v in (said.get("v") or {}).items()}
+    with words.as_sayings():
+        return words.tr_known(said["t"], **values)
+
+
+# Returns: text as the person reads it now: one kept with its saying (kept(), as_sayings) in the
+#   language in force, any other as it is ("" for None).
+def shown(text) -> str:
+    say = getattr(text, "say", None)
+    if isinstance(say, dict):
+        from harness.ui import words
+
+        return words.saying_text(say) or str(text)
+    return "" if text is None else str(text)

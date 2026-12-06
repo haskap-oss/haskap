@@ -5,7 +5,8 @@
 #   and confirms one with remember_request, which keeps only the person's own words, dated as
 #   their message; the ledger lists it at the top of every turn; a plan step that follows it
 #   records what was asked and when, with nothing said about it in the chat; "stop doing X" and
-#   "forget that" end one by plain text, forget_request by its id.
+#   "forget that" end one by plain text, forget_request by its id; all of it in the person's
+#   language too (German, Chinese, Japanese, Korean, French, Hindi).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -66,6 +67,44 @@ ACTIVE = [{"id": "r1", "text": "Always run the tests on PC 2", "kept": 10.0},
 ])
 def test_plain_words_end_the_request_they_plainly_mean(text, want):
     assert standing.forget_match(text, ACTIVE, since=15.0) == want
+
+
+# The person writes in their language: the cue words and their exceptions are read in it.
+@pytest.mark.parametrize("text,found", [
+    ("Fix den Fehler. Führe die Tests immer auf PC 2 aus.", ["Führe die Tests immer auf PC 2 aus."]),
+    ("修复这个错误。以后总是在PC 2上运行测试。", ["以后总是在PC 2上运行测试。"]),
+    ("常にPC 2でテストを実行して", ["常にPC 2でテストを実行して"]),
+    ("항상 PC 2에서 테스트를 실행해 주세요", ["항상 PC 2에서 테스트를 실행해 주세요"]),
+    ("Ne jamais utiliser de modèles payants.", ["Ne jamais utiliser de modèles payants."]),
+    ("हमेशा PC 2 पर टेस्ट चलाओ।", ["हमेशा PC 2 पर टेस्ट चलाओ।"]),
+    ("Das hat noch nie funktioniert.", []), ("Die Linie ist rot.", []),
+    ("修复登录错误", []), ("这个测试并不总是失败。", []), ("Corrige el error de inicio de sesión", []),
+])
+def test_the_classifier_reads_the_persons_language(text, found):
+    assert standing.detect(text) == found
+
+
+ACTIVE_DE = [{"id": "r1", "text": "Führe die Tests immer auf PC 2 aus", "kept": 10.0},
+             {"id": "r2", "text": "Nutze niemals bezahlte Modelle", "kept": 20.0}]
+ACTIVE_ZH = [{"id": "r1", "text": "总是在PC 2上运行测试", "kept": 10.0},
+             {"id": "r2", "text": "永远不要使用付费模型", "kept": 20.0}]
+
+
+@pytest.mark.parametrize("active,text,want", [
+    (ACTIVE_DE, "Hör auf, die Tests auf PC 2 auszuführen", ("r1", True)),
+    (ACTIVE_DE, "Führe die Tests nicht mehr auf PC 2 aus", ("r1", True)),
+    (ACTIVE_DE, "Bitte vergiss das!", ("r2", True)),
+    (ACTIVE_DE, "Vergiss nicht, Tests hinzuzufügen", (None, False)),
+    (ACTIVE_DE, "Behebe den Login-Fehler", (None, False)),
+    (ACTIVE_ZH, "不要再在PC 2上运行测试", ("r1", True)),
+    (ACTIVE_ZH, "忘了吧", ("r2", True)),
+    # "Stop using paid models" agrees with "never use paid models": Haskap decides.
+    (ACTIVE_ZH, "不要再使用付费模型", (None, True)),
+    (ACTIVE_ZH, "别忘了加测试", (None, False)),
+    (ACTIVE_ZH, "修复登录错误", (None, False)),
+])
+def test_plain_words_in_the_persons_language_end_the_request_they_mean(active, text, want):
+    assert standing.forget_match(text, active, since=15.0) == want
 
 
 def test_forget_that_ends_only_a_request_kept_since_the_persons_last_message():

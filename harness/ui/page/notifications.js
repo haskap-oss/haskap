@@ -482,7 +482,7 @@ async function notifAlert(items){
     const n = (was && now - was.at < 60000 ? was.n : 0) + list.length;
     NOTIF.alerted.set(k, {n, at: now});
     const last = list[list.length - 1];
-    const name = (last.where || '').replace(/^Conversation · /, '') || 'Haskap';
+    const name = last.name || (last.where || '').replace(/^Conversation · /, '') || 'Haskap';
     const title = n > 1 ? T('{n} updates in {name}', {n, name}) : last.title;
     const body = n > 1 ? list.map(i => i.title).join(' · ') : [last.words, last.where].filter(Boolean).join(' · ');
     const needs = list.some(i => i.kind === 'needs');

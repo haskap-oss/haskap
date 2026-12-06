@@ -301,6 +301,42 @@ def server_catalogue(code: str) -> dict[str, str]:
 
 # Set inside in_english(): tr() gives the English, for words another Haskap or a model reads.
 _ENGLISH: contextvars.ContextVar[bool] = contextvars.ContextVar("haskap_words_english", default=False)
+# Set inside as_sayings(): tr() and tr_n() give their English as a SaidStr that keeps its
+#   saying, for words a record keeps and shows later in whatever language is in force then.
+_SAYINGS: contextvars.ContextVar[bool] = contextvars.ContextVar("haskap_words_sayings",
+                                                                default=False)
+
+
+# Text kept in a record: its English (it is that str) and its saying (.say), which
+#   saying_text says in the language in force when it is shown.
+class SaidStr(str):
+    __slots__ = ("say",)
+
+
+# Usage: with as_sayings(): ... - every tr() and tr_n() inside gives a SaidStr: the English
+#   with its saying, for a record shown later (notifications) in the language in force then.
+@contextlib.contextmanager
+def as_sayings():
+    token = _SAYINGS.set(True)
+    try:
+        yield
+    finally:
+        _SAYINGS.reset(token)
+
+
+# Returns: A value for a saying: a SaidStr's saying, a number as it is, anything else as text.
+def _saying_value(v):
+    if isinstance(v, SaidStr):
+        return v.say
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return v
+    return str(v)
+
+
+def _said(english: str, say: dict) -> SaidStr:
+    out = SaidStr(english)
+    out.say = say
+    return out
 
 
 # Usage: with in_english(): ... - every tr() and tr_n() inside gives the English as written (no
@@ -320,6 +356,9 @@ def in_english():
 #   catalogue has it (harness.ui.platform_text). English, or a text with no translation, is the
 #   English (without a closing {#hint} for translators).
 def tr(text: str, /, **values) -> str:
+    if _SAYINGS.get():
+        say = {"t": text, "v": {k: _saying_value(v) for k, v in values.items()}}
+        return _said(saying_text(say, english=True), say)
     try:
         from harness.runtime import language
 
@@ -357,6 +396,71 @@ def translator():
     return lambda text: tr_known(text) if text in cat else _HINT.sub("", text)
 
 
+# The catalog's own words (each entry's summary, outcome, ways of working and risk reasons, from
+#   its manifest): harness/ui/words/catalog/<code>.json, {English: translation}, the English with
+#   its spaces as one ("summary" folded). Not literals in Haskap's code, so not tr()'s.
+CATALOG = WORDS / "catalog"
+_CATALOG_CACHE: dict[str, tuple[float, dict[str, str]]] = {}
+
+
+# Returns: The catalog catalogue of code ({} for English or none), read again when it changes.
+def catalog_catalogue(code: str) -> dict[str, str]:
+    if not code or code == "en" or not re.fullmatch(r"[A-Za-z0-9-]+", code):
+        return {}
+    path = CATALOG / f"{code}.json"
+    try:
+        stamp = path.stat().st_mtime
+    except OSError:
+        return {}
+    with _LOCK:
+        hit = _CATALOG_CACHE.get(code)
+        if hit is not None and hit[0] == stamp:
+            return hit[1]
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raw = {}
+    got = {str(k): v for k, v in raw.items() if isinstance(v, str) and v} \
+        if isinstance(raw, dict) else {}
+    with _LOCK:
+        _CATALOG_CACHE[code] = (stamp, got)
+    return got
+
+
+# Returns: A catalog entry's text (from its manifest) in the language in force: its translation
+#   when the catalog catalogue has it, else the English (spaces folded) as it is.
+def catalog_text(text) -> str:
+    english = " ".join(str(text or "").split())
+    if not english or _ENGLISH.get():
+        return english
+    try:
+        from harness.runtime import language
+
+        code = language.current()
+    except Exception:  # noqa: BLE001 - English as written
+        return english
+    return catalog_catalogue(code).get(english) or english
+
+
+# Returns: Every text of the catalog's entries that catalog_text translates (summaries, outcomes,
+#   ways of working, risk reasons, the reasons of what they don't support), from the entries in the checkout, each once.
+def catalog_keys() -> list[str]:
+    from harness.entries import registry
+
+    out: dict[str, None] = {}
+    for eid in registry.listed():
+        try:
+            m = registry.load_one(eid).manifest
+        except Exception:  # noqa: BLE001, S112 - an entry that does not load shows nothing
+            continue
+        for t in [m.summary, getattr(m, "outcome", ""), *(p.summary for p in m.entry_points),
+                  *m.risk.reasons, *(x.reason for x in m.exceptions)]:
+            t = " ".join(str(t or "").split())
+            if t:
+                out.setdefault(t, None)
+    return list(out)
+
+
 # Returns: text, unchanged: marks an English literal for translators where it is written (a
 #   table's names, a phrase kept in a record), so server_keys_tr finds it; tr_known translates
 #   it where it is shown.
@@ -384,6 +488,22 @@ def known_saying(text: str) -> dict:
     return {"t": str(text), "v": {}}
 
 
+# An error kept as its saying (saying()): str() of one is its English (what a model, a log or
+#   another Haskap reads); said_error_text(exc) is it in the person's language (what the page
+#   shows). Mixed into an exception class before its base: class Refused(Said, ValueError).
+class Said:
+    def __init__(self, text="", /, **values):
+        self.say = text if isinstance(text, dict) else {"t": str(text), "v": values}
+        super().__init__(saying_text(self.say, english=True))
+
+
+# Returns: An error as the person is shown it: one kept as a saying in their language, any
+#   other as it is.
+def said_error_text(exc: BaseException) -> str:
+    say = getattr(exc, "say", None)
+    return (saying_text(say) or str(exc)) if isinstance(say, dict) else str(exc)
+
+
 # Returns: saying s as words: in the language in force, or in English (english=True). A value
 #   that is a saying is said the same way; a list of them, one after another. A saying that is
 #   not one (an older record's plain text) is said as it is.
@@ -401,15 +521,29 @@ def saying_text(s, english: bool = False, _depth: int = 0) -> str:
         return str(v)
     values = {str(k): value(v) for k, v in (s.get("v") or {}).items()} \
         if isinstance(s.get("v"), dict) else {}
+    # (A plural kept by tr_n: its one and other forms, chosen by n in the language said in.)
+    if isinstance(s.get("o"), str) and isinstance((s.get("v") or {}).get("n"), int):
+        n = s["v"]["n"]
+        if english:
+            text = s["t"] if abs(n) == 1 else s["o"]
+            out = _HINT.sub("", text)
+            return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), out)
+        rest = {k: v for k, v in values.items() if k != "n"}
+        return tr_n(n, s["t"], s["o"], **rest)
     if english:
         out = _HINT.sub("", s["t"])
         return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), out)
     return tr_known(s["t"], **values)
 
 
+# The crews refusals that keep their words as a saying (harness.crews.store).
+_SAYS_ERRORS = frozenset({"CrewsError", "CrewRefused", "CrewWrong", "NeedsInstall", "Blocked",
+                          "ChangeRefused", "NoteRefused"})
+
+
 # Returns: (keys, problems): every English text the server gives tr(...), tr_n(...), N_(...)
-#   or saying(...) (harness/**/*.py), and where one is not given a plain string literal
-#   ("path:line").
+#   or saying(...) (harness/**/*.py), and the English of each crews refusal written there; and
+#   where a tr( (tr_n, N_, saying) is not given a plain string literal ("path:line").
 def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
     import ast
 
@@ -421,7 +555,8 @@ def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
         if f.resolve() == Path(__file__).resolve():
             continue
         text = f.read_text(encoding="utf-8")
-        if not any(w in text for w in ("tr(", "tr_n(", "N_(", "saying(")):
+        if not any(w in text for w in ("tr(", "tr_n(", "N_(", "saying(",
+                                       *(f"{n}(" for n in _SAYS_ERRORS))):
             continue
         try:
             tree = ast.parse(text)
@@ -431,6 +566,14 @@ def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
             if not isinstance(node, ast.Call):
                 continue
             fn = node.func
+            # (A crews refusal keeps its words as a saying, harness.crews.store: its English
+            # when written here is collected; one passed on from elsewhere is not a problem.)
+            name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+            if name in _SAYS_ERRORS:
+                arg = node.args[0] if node.args else None
+                if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                    keys.setdefault(arg.value, None)
+                continue
             if not (isinstance(fn, ast.Name) and fn.id in ("tr", "tr_n", "N_", "saying")):
                 continue
             # (tr's text is its first argument; tr_n's, its second and third: one and other.)
@@ -452,6 +595,10 @@ _NO_ONE = frozenset({"zh", "ja", "ko"})
 # Returns: tr(one, n=n, **values) when n takes the "one" form in the language in force, else
 #   tr(other, n=n, **values): both whole phrases with {n} in them ("{n} file", "{n} files").
 def tr_n(n: int, one: str, other: str, /, **values) -> str:
+    if _SAYINGS.get():
+        say = {"t": one, "o": other,
+               "v": {"n": n, **{k: _saying_value(v) for k, v in values.items()}}}
+        return _said(saying_text(say, english=True), say)
     try:
         from harness.runtime import language
 

@@ -112,7 +112,7 @@ def get(handler, path: str, query: dict) -> bool:
         try:
             handler._json(200, node.crew_view(m.group(1)))
         except store.CrewsError as exc:
-            handler._json(404, {"error": str(exc)})
+            handler._json(404, {"error": store.shown(exc)})
         return True
     m = re.match(r"^/api/crews/of/([^/]+)$", path)
     if m and _CONV.match(m.group(1)):
@@ -135,13 +135,14 @@ def post(handler, path: str, body: dict) -> bool:
     try:
         out = _post(handler, node, action, body if isinstance(body, dict) else {})
     except store.CrewsError as exc:
+        # (Its status by its English, str(); its words in the person's language.)
         status = 409 if "Turn Crews on" in str(exc) or "Crews is off" in str(exc) else (
             404 if str(exc) == NOT_IN else 400)
-        handler._json(status, {"error": str(exc)})
+        handler._json(status, {"error": store.shown(exc)})
         return True
     except (PermissionError, ValueError) as exc:
         # (A host's action asked of a member's copy, say.)
-        text = str(exc).rstrip(".")
+        text = store.shown(exc).rstrip(".")
         handler._json(400, {"error": text[:1].upper() + text[1:] + "."})
         return True
     except Exception:  # noqa: BLE001 - every request is answered
@@ -392,11 +393,11 @@ def say_in_mirror(crew_doc: dict, text: str) -> tuple[int, dict]:
             node.bring(crew_doc["id"], p["id"])
             brought.append(p["name"])
         except store.CrewsError as exc:
-            problems.append(f"{p['name']}: {exc}")
+            problems.append(f"{p['name']}: {store.shown(exc)}")
     try:
         row = node.say(crew_doc["id"], text)
     except store.CrewsError as exc:
-        return 400, {"error": str(exc), "kind": "crew"}
+        return 400, {"error": store.shown(exc), "kind": "crew"}
     return 202, {"accepted": True, "crew": True, "mid": row["mid"], "brought": brought,
                  "problems": problems}
 
@@ -455,7 +456,7 @@ def host_say(cid: str, text: str) -> dict | None:
             node.bring(doc["id"], p["id"])
             brought.append(p["name"])
         except store.CrewsError as exc:
-            problems.append(f"{p['name']}: {exc}")
+            problems.append(f"{p['name']}: {store.shown(exc)}")
     doc = node.place.crew_doc(doc["id"]) or doc
     me = node.place.my_id()
     names = [m["name"] for m in doc.get("members") or [] if m["id"] != me]

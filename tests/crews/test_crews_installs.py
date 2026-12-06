@@ -20,7 +20,7 @@ from harness.crews import chat, planning, store
 from harness.crews import rules as crew_rules
 from harness.crews import runs as runs_mod
 from harness.host import crew_step
-from tests.crews.conftest import can, later, notices, until
+from tests.crews.conftest import can, host_round, later, notices, until
 from tests.crews.step_world import Step, crew_with_steps, member_runs, step_state
 
 # A crew whose rule asks someone whose Haskap doesn't have a step's entry to install it.
@@ -162,8 +162,8 @@ def test_something_to_do_first_waits_instead_of_failing(haskaps, monkeypatch, tm
     off = sam.node.runs.offers(crew_id)[0]
     assert off["state"] == "blocked" and "Sign in to Codex" in off["why"]
     until(lambda: (ray.node.deliver(),
-                   "The step “Fix greet” waits for Sam: Sign in to Codex in Settings, Models "
-                   "first (up to 1 hour)." in notices(ray, cid))[-1])
+                   "The step “Fix greet” waits for Sam (up to 1 hour): Sign in to Codex in "
+                   "Settings, Models first." in notices(ray, cid))[-1])
     assert not (run.folder / "result").exists()   # not failed: it waits
     # Signed in: Try again (Accept) starts it.
     monkeypatch.setattr(sam.node.runs, "_start", real)
@@ -217,9 +217,15 @@ def test_waiting_too_long_moves_it_or_ends_it_by_the_crews_rule(haskaps, monkeyp
     run = Step(tmp_path, monkeypatch, ray, cid, crew_id, sam, check=False)
     until(lambda: (ray.node.deliver(), sam.node.runs.offers(crew_id))[-1])
     later(ray, 1000)
-    until(lambda: (ray.node.deliver(), ana.node.runs.offers(crew_id))[-1])
+    # (The host's round run here, waiting for one a delivery is running: under load the
+    # delivery worker's own round can be passed over while another holds it.)
+    until(lambda: (host_round(ray, crew_id), ray.node.deliver(),
+                   ana.node.runs.offers(crew_id))[-1], 20)
     sent = json.loads((run.folder / "sent.json").read_text())
     assert sent["to"] == ana.id and sent["tried"] == [sam.id]
+    # Sam's copy of the step says why it was taken back, from the host's saying.
+    until(lambda: any(o.get("why_say") for o in sam.node.runs.offers(crew_id)))
+    assert [o["why"] for o in sam.node.runs.offers_view(crew_id)] == ["it waited too long for you"]
     # Ana's wait starts anew.
     assert json.loads((run.folder / "wait.json").read_text())["owner"] == ana.id
     assert ("Sam's Haskap did not start the step “Fix greet” within 15 minutes: it moves to "

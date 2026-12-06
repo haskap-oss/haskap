@@ -211,3 +211,40 @@ def test_the_reader_s_own_model_is_asked(tmp_path, monkeypatch):
     (tmp_path / f"{cid}.json").write_text(json.dumps(doc))
     Session.turn = lambda self, **kw: {"status": "failed"}
     assert translate.run_once(tmp_path, cid, "me") == 0
+
+
+# A refusal another Haskap sends goes with its saying; the asking Haskap rebuilds it from the
+# saying (checked) and shows it in its own person's language; English stays the English.
+def test_a_refusal_from_another_haskap_is_shown_in_the_askers_language(in_japanese, monkeypatch):
+    from harness.crews import node as node_mod
+    from harness.crews import store, transport
+
+    more = {**JA, "you are not in that crew": "あなたはそのクルーにいません",
+            "Their Haskap refused it: {words}": "相手の Haskap が断りました: {words}"}
+    (words.SERVER / "ja.json").write_text(json.dumps(more, ensure_ascii=False), encoding="utf-8")
+    words._SERVER_CACHE.clear()
+    out = transport._refusal(store.CrewRefused("you are not in that crew"))
+    assert out["error"] == "you are not in that crew"
+    assert out["say"] == {"t": "you are not in that crew", "v": {}}
+
+    class Node:
+        def send(self, peer, msg, body=None, seconds=None):
+            return out
+
+    with pytest.raises(store.CrewsError) as got:
+        node_mod.Node.ask(Node(), "p" * 64, {"t": "crew.say"})
+    assert str(got.value) == "Their Haskap refused it: you are not in that crew"
+    assert store.shown(got.value) == "相手の Haskap が断りました: あなたはそのクルーにいません"
+    # A crews refusal raised here is shown in this person's language too.
+    assert store.shown(store.CrewRefused("you are not in that crew")) == "あなたはそのクルーにいません"
+
+
+# A host's reason for taking a step back goes as its English and its saying.
+def test_a_hosts_reason_goes_as_its_saying():
+    from harness.crews import runs
+
+    msg = runs._cancel_msg("crew-x", "s1", words.saying("it waited too long for you"))
+    assert msg["why"] == "it waited too long for you"
+    assert msg["why_say"] == {"t": "it waited too long for you", "v": {}}
+    assert runs._why(words.saying("installing {entry}", entry="Aider")) == {
+        "why": "installing Aider", "why_say": {"t": "installing {entry}", "v": {"entry": "Aider"}}}

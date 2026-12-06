@@ -1884,7 +1884,8 @@ def _install_chosen(conv, entry_id: str) -> str:
     status, job = install_queue.request(entry_id)
     name = job.get("name") or entry_id
     if status >= 400:
-        why = str(job.get("error") or "it could not be installed")
+        # (Its English: the person's language is the Catalog card's, install_queue.)
+        why = str(job.get("error_en") or job.get("error") or "it could not be installed")
         conv.add("system", f"{name} could not be installed: {why}" if not why.startswith(
             "Not enough") else why)
         return (f"{entry_id} could not be installed: {why} Tell the person, and plan with "

@@ -14,6 +14,8 @@ import contextvars
 import re
 from datetime import datetime, tzinfo
 
+from harness.ui.words import N_, tr, tr_known
+
 HEADER = "X-Haskap-Time-Zone"
 # An IANA zone name as a browser gives it.
 _NAME = re.compile(r"[A-Za-z][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9_+\-]+){0,3}")
@@ -47,11 +49,22 @@ def at(epoch) -> datetime | None:
         return None
 
 
+# The month's short name for %b, in the person's language (strftime's are the C locale's).
+_MONTHS = (N_("Jan{#month}"), N_("Feb{#month}"), N_("Mar{#month}"), N_("Apr{#month}"),
+           N_("May{#month}"), N_("Jun{#month}"), N_("Jul{#month}"), N_("Aug{#month}"),
+           N_("Sep{#month}"), N_("Oct{#month}"), N_("Nov{#month}"), N_("Dec{#month}"))
+
+
 # Returns: epoch as today_fmt when it is today where the viewer is, else as other_fmt
-#   (strftime formats); "" for a value that is not a time.
-def text(epoch, today_fmt: str = "%H:%M", other_fmt: str = "%d %b %H:%M") -> str:
+#   (strftime formats; the default a day and time in the person's language's order), with %b
+#   the month's short name in the person's language; "" for a value that is not a time.
+def text(epoch, today_fmt: str = "%H:%M", other_fmt: str | None = None) -> str:
     t = at(epoch)
     if t is None:
         return ""
+    if other_fmt is None:
+        other_fmt = tr("%d %b %H:%M{#a day, its month and a time}")
     now = datetime.now(t.tzinfo)
-    return t.strftime(today_fmt if t.date() == now.date() else other_fmt)
+    fmt = today_fmt if t.date() == now.date() else other_fmt
+    month = re.sub("%", "%%", tr_known(_MONTHS[t.month - 1]))
+    return t.strftime(re.sub("%b", lambda _m: month, fmt))

@@ -1,7 +1,7 @@
 # tests/github/test_git_drafts.py
 # Purpose: Checks the drafted commit message and pull request text of a selected candidate:
 #   grounded in the run's records, accounted like any model call, editable, and bound to the
-#   approved text.
+#   approved text; asked in English for a task in another language.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The run is a demo-shaped synthetic one (a slugify utility in src/strutil.py, its tests in
 # tests/test_strutil.py and a README line; AC4 supported only by a reviewer), written by the
@@ -422,6 +422,22 @@ def test_the_type_reads_the_real_diff_and_the_regression_check(tmp_path):
     assert exempt["check"] == "efficacy_exempt" and "the tested code is new" in exempt["words"]
     assert "fails without the change" not in exempt["words"]
     assert drafts.commit_type({**f, "checks": [exempt]}) == "feat"
+
+
+# A task in the person's language: the drafting call is asked for English text (its checks and
+# Verification are English), a fix is known by the title's words in other languages, and the
+# records' own subject takes the first sentence ended by a full-width stop; English as before.
+def test_a_task_in_another_language():
+    assert "Write them in English, whatever language the task is written in." in drafts.prompt(
+        {**_subject_facts("修复登录错误", "x", ["src/login.py"]), "lines": 1})
+    for title, kind in (("修复登录错误", "fix"), ("ログインの不具合を直す", "fix"),
+                        ("Behebe den Login-Fehler", "fix"), ("Corrige el error de inicio", "fix"),
+                        ("添加导出按钮", "feat"), ("Füge einen Export-Knopf hinzu", "feat"),
+                        ("Fix the login", "fix"), ("Add an export button", "feat"),
+                        ("Plot the fallow fields", "feat")):
+        assert drafts.commit_type(_subject_facts(title, "x", ["src/a.py"])) == kind, title
+    assert drafts.fallback_subject(_subject_facts("", "添加导出按钮。然后更新文档。",
+                                                  ["src/a.py"])) == "feat: 添加导出按钮"
 
 
 # --------------------------------------------------------------- refusals before a call

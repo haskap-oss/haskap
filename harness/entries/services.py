@@ -33,6 +33,8 @@ import threading
 import time
 from pathlib import Path
 
+from harness.ui.words import saying, saying_text, tr
+
 NAME = "entry-services.json"
 LOCK = "entry-services.lock"
 FOLDER = "entry-services"
@@ -146,9 +148,20 @@ def _save(entry_id: str, point: str, doc: dict) -> None:
     private_json.write_json(_state_path(entry_id, point), doc)
 
 
-def _event(doc: dict, kind: str, words: str, run: str = "", now: float | None = None) -> None:
+# Keeps an event: its words' English ("words", as the corner notifications read them) and their
+# saying ("say"), which the service's Setup says in the person's language then (_shown_event).
+def _event(doc: dict, kind: str, said: dict, run: str = "", now: float | None = None) -> None:
     doc["events"].append({"at": time.time() if now is None else now, "kind": kind,
-                          "words": words, "run": run})
+                          "words": saying_text(said, english=True), "say": said, "run": run})
+
+
+# Returns: Event ``ev`` as the service's Setup shows it: its words in the person's language when
+#   it keeps their saying (an older one's as kept).
+def _shown_event(ev: dict) -> dict:
+    out = {k: v for k, v in ev.items() if k != "say"}
+    if isinstance(ev.get("say"), dict):
+        out["words"] = saying_text(ev["say"]) or str(ev.get("words") or "")
+    return out
 
 
 # ------------------------------------------------------------------ what it needs
@@ -288,9 +301,16 @@ def _backoff(failures: int) -> int:
     return BACKOFF[min(max(failures, 1), len(BACKOFF)) - 1]
 
 
-def _wait_words(seconds: float) -> str:
+def _wait_words(seconds: float) -> dict:
     s = max(1, round(seconds))
-    return f"{s} s" if s < 60 else f"{round(s / 60)} min"
+    return saying("{n} s", n=s) if s < 60 else saying("{n} min", n=round(s / 60))
+
+
+# Returns: The saying of a service that stopped ``failures`` times in a row (a notice).
+def _failing(name: str, failures: int) -> dict:
+    return saying("{name} has stopped {n} times in a row. Haskap keeps trying, at most every "
+                  "{wait}. Open its last run to see why.", name=name, n=failures,
+                  wait=_wait_words(BACKOFF[-1]))
 
 
 # Stops run ``run_id`` of the service (its process tree, as Stop does), remembering why so its
@@ -346,33 +366,38 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
     if d is not None and d.get("state") == "running":
         if doc.get("announced") != latest:
             doc["announced"] = latest
-            _event(doc, "answering", f"{name} is answering" + (f" on {where}." if where
-                                                                 else "."), latest, now)
+            _event(doc, "answering", saying("{name} is answering on {where}.", name=name,
+                                            where=where) if where else
+                   saying("{name} is answering.", name=name), latest, now)
         if not want["on"]:
             if doc["stopping"].get(latest) != "off":
                 _stop(state, doc, latest, "off")
-                _event(doc, "off", f"You turned {name} off. It stays off until you turn it on.",
-                       latest, now)
+                _event(doc, "off", saying("You turned {name} off. It stays off until you turn it "
+                                          "on.", name=name), latest, now)
             return "stopping: off"
         if not need["met"]:
             if doc["stopping"].get(latest) != "needs":
                 _stop(state, doc, latest, "needs")
-                _event(doc, "stopped", f"{name} stopped answering: no bot it may answer on "
-                                       "is connected now.", latest, now)
+                _event(doc, "stopped", saying("{name} stopped answering: no bot it may answer on "
+                                              "is connected now.", name=name), latest, now)
             return "stopping: needs"
         if need["fingerprint"] != doc.get("set"):
             if doc["stopping"].get(latest) != "changed":
                 _stop(state, doc, latest, "changed")
-                _event(doc, "problem", f"Your bots changed: {name} starts again with "
-                                       f"{where or 'them'}.", latest, now)
+                _event(doc, "problem", saying("Your bots changed: {name} starts again with "
+                                              "{where}.", name=name, where=where) if where else
+                       saying("Your bots changed: {name} starts again with them.", name=name),
+                       latest, now)
             return "stopping: changed"
         if now - float(doc.get("started_at") or now) >= STEADY_S:
             doc["failures"] = 0
         for qid, words in _waiting_on(state, latest):
             if qid not in doc["asked"]:
                 doc["asked"].append(qid)
-                _event(doc, "asking", f"{name} is waiting for your answer: "
-                                      f"{' '.join(str(words).split())[:160]}", latest, now)
+                _event(doc, "asking", saying("{name} is waiting for your answer: {question}",
+                                             name=name,
+                                             question=" ".join(str(words).split())[:160]),
+                       latest, now)
         return ""
     # Not running: how its last run ended, once.
     if latest and doc.get("handled") != latest and not _at_limit(d):
@@ -386,13 +411,13 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
             wait = _backoff(doc["failures"])
             doc["next_try"] = now + wait
             detail = str(((d or {}).get("status") or {}).get("detail") or "")
-            _event(doc, "stopped", f"{name} stopped unexpectedly"
-                   + (f" ({detail[:160]})" if detail else "")
-                   + f". Haskap starts it again in {_wait_words(wait)}.", latest, now)
+            _event(doc, "stopped", saying("{name} stopped unexpectedly ({detail}). Haskap starts "
+                                          "it again in {wait}.", name=name, detail=detail[:160],
+                                          wait=_wait_words(wait)) if detail else
+                   saying("{name} stopped unexpectedly. Haskap starts it again in {wait}.",
+                          name=name, wait=_wait_words(wait)), latest, now)
             if doc["failures"] >= NOTICE_AFTER:
-                _event(doc, "failing", f"{name} has stopped {doc['failures']} times in a row. "
-                       f"Haskap keeps trying, at most every {_wait_words(BACKOFF[-1])}. Open "
-                       "its last run to see why.", latest, now)
+                _event(doc, "failing", _failing(name, doc["failures"]), latest, now)
         doc["handled"] = latest
     if not want["on"] or not need["met"]:
         return ""
@@ -401,9 +426,10 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
     if _at_limit(d):
         if doc.get("limit_said") != latest:
             doc["limit_said"] = latest
-            _event(doc, "limit", f"{name} paused at its ${want['max_usd']:.2f} spending limit "
-                                 f"(${spent:.2f} spent). Raise the limit to let it answer "
-                                 "again.", latest, now)
+            _event(doc, "limit", saying("{name} paused at its ${limit} spending limit (${spent} "
+                                        "spent). Raise the limit to let it answer again.",
+                                        name=name, limit=f"{want['max_usd']:.2f}",
+                                        spent=f"{spent:.2f}"), latest, now)
         if left < 0.01:
             return ""
         # The limit was raised: that run goes on with what is left.
@@ -412,7 +438,9 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
         run_spent = float(d.get("spent_usd") or 0)
         code, got = host_runs.resume(state, latest, {"max_usd": round(run_spent + left, 2)})
         if code >= 300:
-            _event(doc, "problem", f"{name} could not go on: {got.get('error')}", latest, now)
+            _event(doc, "problem", saying("{name} could not go on: {why}", name=name,
+                                          why=got.get("error_en") or got.get("error")),
+                   latest, now)
             return "resume refused"
         doc["started_at"] = now
         doc["announced"] = ""
@@ -421,8 +449,9 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
     if left < 0.01:
         if doc.get("limit_said") != f"total:{want['max_usd']}":
             doc["limit_said"] = f"total:{want['max_usd']}"
-            _event(doc, "limit", f"{name} reached its ${want['max_usd']:.2f} spending limit. "
-                                 "Raise the limit to let it answer again.", latest, now)
+            _event(doc, "limit", saying("{name} reached its ${limit} spending limit. Raise the "
+                                        "limit to let it answer again.", name=name,
+                                        limit=f"{want['max_usd']:.2f}"), latest, now)
         return ""
     if now < float(doc.get("next_try") or 0):
         return ""
@@ -438,11 +467,12 @@ def _tick(state, entry, point, doc: dict, now: float) -> str:
         "entry_point": point.id, "model": model, "works_on": "nothing", "purpose": "service",
         "max_usd": left, "request_id": f"service-{entry.id}-{point.id}-{n}-{int(now)}"})
     if code >= 300 or not got.get("run_id"):
-        words = str(got.get("error") or "it could not be started")
+        words = str(got.get("error_en") or got.get("error") or "it could not be started")
         doc["failures"] = int(doc.get("failures") or 0) + 1
         doc["next_try"] = now + _backoff(doc["failures"])
         if doc.get("why_not") != words:
-            _event(doc, "problem", f"{name} could not start: {words}", "", now)
+            _event(doc, "problem", saying("{name} could not start: {why}", name=name, why=words),
+                   "", now)
         doc["why_not"] = words
         return "start refused"
     run = str(got["run_id"])
@@ -477,44 +507,53 @@ def status(state, entry, point, now: float | None = None) -> dict:
         doc["spent"][latest] = d["spent_usd"]
     spent = _spent(doc)
     platforms = [a["platform"] for a in need["accounts"]]
-    what = (f"Message {name} from {listed_short(platforms, 'or')}." if platforms
-            else f"{name} answers as a service.")
+    # (Its words are the person's: in their language.)
+    what = (tr("Message {name} from {platforms}.", name=name,
+               platforms=listed_short(platforms, "or")) if platforms
+            else tr("{name} answers as a service.", name=name))
     ready = need["ready"]
     who = sorted({w for a in need["accounts"] if a["state"] == "ready" for w in a["who"]})
-    for_who = (f" · for {', '.join(who[:3])}" + (f" and {len(who) - 3} more" if len(who) > 3
-                                                  else "")) if who else ""
+    for_who = (tr(" · for {who} and {n} more", who=", ".join(who[:3]), n=len(who) - 3)
+               if len(who) > 3 else tr(" · for {who}", who=", ".join(who))) if who else ""
     asking = [w for _q, w in _waiting_on(state, latest)] if running else []
     if not want["on"]:
-        st, line = "off", (f"Turned off. {name} is not answering"
-                           + (f" on {listed(ready)}" if ready else "")
-                           + ". It stays off until you turn it on.")
+        st, line = "off", (tr("Turned off. {name} is not answering on {where}. It stays off "
+                              "until you turn it on.", name=name, where=listed(ready)) if ready
+                           else tr("Turned off. {name} is not answering. It stays off until you "
+                                   "turn it on.", name=name))
     elif not need["met"]:
         if need["who"]:
-            st, line = "needs_who", f"Choose who may message {name} on {listed(need['who'])}."
+            st, line = "needs_who", tr("Choose who may message {name} on {where}.", name=name,
+                                       where=listed(need["who"]))
         else:
-            st, line = "needs_bot", f"{what} Connect one below to start."
+            st, line = "needs_bot", tr("{what} Connect one below to start.", what=what)
     elif running and asking:
-        st, line = "asking", f"{name} is waiting for your answer" + (
-            f" on {listed(ready)}" if ready else "") + "."
+        st, line = "asking", (tr("{name} is waiting for your answer on {where}.", name=name,
+                                 where=listed(ready)) if ready else
+                              tr("{name} is waiting for your answer.", name=name))
     elif running:
-        st, line = "answering", f"{name} is answering on {listed(ready)}{for_who}" if ready \
-            else f"{name} is running"
+        st, line = "answering", (tr("{name} is answering on {where}{for_who}", name=name,
+                                    where=listed(ready), for_who=for_who) if ready
+                                 else tr("{name} is running", name=name))
     elif _at_limit(d) or want["max_usd"] - spent < 0.01:
-        st, line = "limit", (f"Paused: {name} reached its ${want['max_usd']:.2f} spending "
-                             "limit. It answers again when you raise the limit.")
+        st, line = "limit", tr("Paused: {name} reached its ${limit} spending limit. It answers "
+                               "again when you raise the limit.", name=name,
+                               limit=f"{want['max_usd']:.2f}")
     elif float(doc.get("next_try") or 0) > now and int(doc.get("failures") or 0):
-        st, line = "retrying", (f"{name} stopped unexpectedly. Haskap starts it again in "
-                                f"{_wait_words(float(doc['next_try']) - now)}.")
+        st, line = "retrying", tr("{name} stopped unexpectedly. Haskap starts it again in "
+                                  "{wait}.", name=name,
+                                  wait=saying_text(_wait_words(float(doc["next_try"]) - now)))
     elif doc.get("why_not") == "model":
-        st, line = "needs_model", (f"Connect a model {name} works on (Settings, Models) for it "
-                                   "to answer with.")
+        st, line = "needs_model", tr("Connect a model {name} works on (Settings, Models) for "
+                                     "it to answer with.", name=name)
     elif doc.get("why_not"):
-        st, line = "retrying", f"{name} could not start: {doc['why_not']}"
+        st, line = "retrying", tr("{name} could not start: {why}", name=name,
+                                  why=doc["why_not"])
     else:
-        st, line = "starting", f"Starting: {name} answers on {listed(ready)} in a moment."
+        st, line = "starting", tr("Starting: {name} answers on {where} in a moment.",
+                                  name=name, where=listed(ready))
     failures = int(doc.get("failures") or 0)
-    notice = (f"{name} has stopped {failures} times in a row. Haskap keeps trying, at most "
-              f"every {_wait_words(BACKOFF[-1])}. Open its last run to see why."
+    notice = (saying_text(_failing(name, failures))
               if failures >= NOTICE_AFTER and st != "answering" else "")
     return {"id": point.id, "summary": " ".join(point.summary.split()), "name": name,
             "service_name": service_name(point),
@@ -522,7 +561,8 @@ def status(state, entry, point, now: float | None = None) -> dict:
             "state": st, "line": line, "for": what, "accounts": need["accounts"],
             "run_id": latest, "running": running, "asking": asking,
             "max_usd": want["max_usd"], "spent_usd": spent, "failures": failures,
-            "notice": notice, "events": list(reversed(doc["events"][-8:]))}
+            "notice": notice,
+            "events": [_shown_event(ev) for ev in reversed(doc["events"][-8:])]}
 
 
 # The person turns the service on or off (its one button), then does what that needs now: off
@@ -536,7 +576,7 @@ def turn(state, entry, point, on: bool) -> dict:
             doc["failures"] = 0
             doc["next_try"] = 0
             doc["why_not"] = ""
-            _event(doc, "problem", f"You turned {short_name(entry)} on.")
+            _event(doc, "problem", saying("You turned {name} on.", name=short_name(entry)))
         _save(entry.id, point.id, doc)
     tick_one(state, entry, point)
     return status(state, entry, point)
@@ -561,6 +601,7 @@ def notices(after: float = 0.0) -> dict:
             doc = _load(e.id, p.id)
         for ev in doc["events"]:
             if ev.get("kind") in NOTIFY and float(ev.get("at") or 0) > after:
+                # (Its words' English, as kept, with their saying as "say".)
                 out.append({**ev, "entry": e.id, "point": p.id, "name": short_name(e),
                             "entry_name": e.manifest.name})
     out.sort(key=lambda x: float(x.get("at") or 0))

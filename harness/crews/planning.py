@@ -179,7 +179,7 @@ def reown(node, cid: str, version: int, n: int, to: str) -> dict:
     try:
         planner.reown_step(rec["conversation"], version, n, owner, root=node.conversations)
     except AgentError as exc:
-        raise store.CrewsError(str(exc)) from None
+        raise store.CrewsError(store.saying_of(exc)) from None
     from harness.ui.words import saying
 
     with contextlib.suppress(Exception):

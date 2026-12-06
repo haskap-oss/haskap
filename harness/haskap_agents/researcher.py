@@ -271,7 +271,8 @@ class HostEngines:
             "entry_point": point, "task": question, "model": connection, "works_on": "nothing",
             "max_usd": RUN_USD, "request_id": f"researcher-{secrets.token_hex(6)}"})
         if status != 202:
-            raise ResearchError(str(out.get("error") or f"it could not start ({status})"))
+            raise ResearchError(str(out.get("error_en") or out.get("error")
+                                    or f"it could not start ({status})"))
         return str(out["run_id"])
 
     # Returns: (the run's state, how its entry step ended: "" while it runs, else its status

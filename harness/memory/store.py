@@ -173,9 +173,13 @@ CREATE TABLE IF NOT EXISTS meta (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 
 
 # Returns: The words of ``text`` recall matches on (lower case, 2 characters or more; a
-#   path's parts and the path itself).
+#   path's parts and the path itself), and its words in any other script
+#   (harness.runtime.text_words: "Café" also as "café" and "cafe"; Chinese, Japanese and Korean
+#   as pairs of characters, one alone as itself).
 def words(text: str) -> set[str]:
     import re
+
+    from harness.runtime import text_words
 
     out: set[str] = set()
     for tok in re.findall(r"[A-Za-z0-9_./*-]+", str(text or "").lower()):
@@ -185,6 +189,10 @@ def words(text: str) -> set[str]:
         for part in re.split(r"[./_-]+", tok):
             if len(part) >= 2:
                 out.add(part)
+    for w in text_words.words(text):
+        if not w.isascii() and (len(w) >= 2 or text_words.is_cjk(w)):
+            out.add(w)
+            out.add(text_words.latin_folded(w))
     return out - _STOP
 
 

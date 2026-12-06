@@ -36,8 +36,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 # The extractor version: a change of what items are made bumps it, and every source is
-# extracted again (harness.context.project_index).
-EXTRACTOR = 2
+# extracted again (harness.context.project_index). 3: words of any script count, so items in
+# Chinese, Japanese, Korean or Hindi are kept.
+EXTRACTOR = 3
 
 KINDS = ("goal", "user_instruction", "user_decision", "user_feedback", "requirement",
          "constraint", "acceptance_criterion", "plan", "model_suggestion", "open_question",
@@ -274,9 +275,15 @@ def _mtime_iso(path: Path) -> str:
         return ""
 
 
-# Returns: The words (letters and digits) of text.
+# Returns: How many words (letters and digits) text has, in any language: a word of ASCII letters
+#   as before ("don't", "a.py" one each); a word with letters of another script as
+#   harness.runtime.text_words counts it (Chinese, Japanese and Korean one for every two
+#   characters), so a conversation in the person's language is indexed too.
 def _word_count(text: str) -> int:
-    return len(re.findall(r"[A-Za-z0-9]+(?:['./-][A-Za-z0-9]+)*", str(text or "")))
+    from harness.runtime import text_words
+
+    return sum(len(re.findall(r"[A-Za-z0-9]+(?:['./-][A-Za-z0-9]+)*", tok)) if tok.isascii()
+               else text_words.word_count(tok) for tok in str(text or "").split())
 
 
 # Returns: True when an agent's own words carry substance: at least min_words words, and not a

@@ -31,7 +31,8 @@ import threading
 import time
 from pathlib import Path
 
-from harness.ui.words import tr
+from harness.runtime import language
+from harness.ui.words import as_sayings, tr
 
 # The least time between two reads of the sources, unless one is asked for (scan=1).
 MIN_GAP = 2.0
@@ -213,8 +214,9 @@ def _say_planner(out: _Out, before: dict | None, now: dict) -> None:
     before = before or {}
     for cid, c in now.items():
         b = before.get(cid)
-        where = "Conversation · " + c["title"]
-        common = {"open": {"kind": "planner", "id": cid}, "conversation": cid, "part": "turn-toast"}
+        where = tr("Conversation · {title}", title=c["title"])
+        common = {"open": {"kind": "planner", "id": cid}, "conversation": cid, "part": "turn-toast",
+                  "name": c["title"]}
         key = f"planner:{cid}:ask"
         if c["asking"] and (b is None or not b.get("asking")):
             out.add("question", tr("A question for you"), tr("Haskap is waiting for your answer."),
@@ -251,7 +253,7 @@ def _say_runs(out: _Out, before: dict | None, now: dict, planner: dict) -> None:
         cid, ctitle = _conv_of(planner, rid)
         name = r["entry_name"] or r["entry"] or tr("An extra")
         if cid:
-            where = "Conversation · " + ctitle
+            where = tr("Conversation · {title}", title=ctitle)
         elif r["purpose"] == "scheduled":
             where = tr("Catalog · {name} · scheduled job", name=name)
         elif r["purpose"]:
@@ -333,7 +335,11 @@ def _say_services(out: _Out, notices: list[dict]) -> None:
                  else tr("Catalog · {name}", name=place))
         run = str(n.get("run") or "")
         asking = kind == "asking" and run
-        out.add(event, _service_title(kind, name), str(n.get("words") or ""), where,
+        # (A service's words kept with their saying: the list says them in the language in
+        # force when it is read.)
+        said = n.get("say")
+        words = language.kept(said) if isinstance(said, dict) else str(n.get("words") or "")
+        out.add(event, _service_title(kind, name), words, where,
                 open={"kind": "entryrun", "id": run} if asking else {"kind": "catalog", "id": str(n.get("entry") or "")},
                 run=run, part="service-toast",
                 action=tr("Answer") if asking else (tr("Open") if event != "done" else ""),
@@ -373,6 +379,12 @@ def scan(state, force: bool = False) -> list[dict]:
         from harness.runtime import notifications
 
         def decide(seen: dict):
+            # (Every text worded here keeps its saying: the list says it in the language in
+            # force whenever it is read, not the one of the moment it happened.)
+            with as_sayings():
+                return _decide(seen)
+
+        def _decide(seen: dict):
             out = _Out()
             new = dict(seen)
             if "services_after" not in seen:

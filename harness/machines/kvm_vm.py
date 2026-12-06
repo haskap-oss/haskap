@@ -58,8 +58,10 @@ import yaml
 
 from harness.machines import local_vm, registry, ssh_machine, tunnel
 from harness.machines.registry import MachineError
+from harness.ui.words import N_, tr, tr_known
 
-LABEL = "This PC's Linux VM"
+# (Said in the person's language on the Machines page: status.)
+LABEL = N_("This PC's Linux VM")
 # Its id in the registry and in /api/machines/<id>/<action>.
 ID = "pc-linux-vm"
 KIND = "kvm"
@@ -895,19 +897,20 @@ def stop_on_quit() -> None:
 # ---------------------------------------------------------------- what the page shows
 
 
-PHASES = {"starting": "Starting the setup", "image": "Downloading Debian",
-          "disk": "Making its disk",
-          "boot": "Starting it for the first time (Debian installs its packages)",
-          "check": "Checking that a step's sandbox works in it", "ready": "Ready"}
+# (Each said in the person's language on the Machines page: status.)
+PHASES = {"starting": N_("Starting the setup"), "image": N_("Downloading Debian"),
+          "disk": N_("Making its disk"),
+          "boot": N_("Starting it for the first time (Debian installs its packages)"),
+          "check": N_("Checking that a step's sandbox works in it"), "ready": N_("Ready")}
 
-ABOUT = ("Steps you place on it run in a small Debian VM on this PC, in Haskap's sandbox there: "
-         "a machine of its own, without a second computer. It starts only when such a step "
-         "runs, stops by itself a few minutes later and when you quit Haskap, and never asks "
-         "for your password (it needs KVM, /dev/kvm, and your distribution's QEMU).")
-SETUP_ABOUT = ("Haskap downloads Debian 13 (about {size}, checked against its pinned "
-               "fingerprints) and starts it with this PC's QEMU, where Debian installs its "
-               "packages. This takes several minutes and a few GB of disk. Nothing is installed "
-               "on this PC itself, and it does not ask for your password.")
+ABOUT = N_("Steps you place on it run in a small Debian VM on this PC, in Haskap's sandbox "
+           "there: a machine of its own, without a second computer. It starts only when such a "
+           "step runs, stops by itself a few minutes later and when you quit Haskap, and never "
+           "asks for your password (it needs KVM, /dev/kvm, and your distribution's QEMU).")
+SETUP_ABOUT = N_("Haskap downloads Debian 13 (about {size}, checked against its pinned "
+                 "fingerprints) and starts it with this PC's QEMU, where Debian installs its "
+                 "packages. This takes several minutes and a few GB of disk. Nothing is "
+                 "installed on this PC itself, and it does not ask for your password.")
 
 
 # Returns: The VM as the Machines page shows it: "state" ("unavailable", "absent",
@@ -916,34 +919,42 @@ SETUP_ABOUT = ("Haskap downloads Debian 13 (about {size}, checked against its pi
 def status() -> dict:
     lim = limits()
     size = download_bytes()
-    out = {"id": ID, "label": LABEL, "where": "this PC", "cores_word": "all its cores but one",
+    out = {"id": ID, "label": tr_known(LABEL), "where": tr("this PC"),
+           "cores_word": tr("all its cores but one"),
            "settings": settings(), "limits": lim, "download_bytes": size, "idle_s": IDLE_S,
-           "about": ABOUT, "setup_about": SETUP_ABOUT.format(size=f"{size // MB} MB")}
+           "about": tr_known(ABOUT), "setup_about": tr_known(SETUP_ABOUT,
+                                                             size=f"{size // MB} MB")}
     why = unavailable()
     s = state()
     busy = _setting_up is not None and _setting_up.is_alive()
     running = bool(pid()) if s.get("created") else False
     out["running"] = running
     if why and not s.get("created"):
-        return {**out, "state": "unavailable", "detail": why[:1].upper() + why[1:] + "."}
+        return {**out, "state": "unavailable",
+                "detail": tr("{why}.", why=why[:1].upper() + why[1:])}
     with contextlib.suppress(OSError):
         out["disk_bytes"] = _paths()["disk"].stat().st_blocks * 512
     if busy:
         phase = str(s.get("phase") or "starting")
         done, total = int(s.get("phase_done") or 0), int(s.get("phase_total") or 0)
-        pct = f" ({done * 100 // total}%)" if total else ""
-        return {**out, "state": "setting-up", "detail": PHASES.get(phase, phase) + pct + "…"}
+        said = tr_known(PHASES[phase]) if phase in PHASES else phase
+        return {**out, "state": "setting-up",
+                "detail": tr("{phase} ({pct}%)…", phase=said, pct=done * 100 // total)
+                if total else tr("{phase}…", phase=said)}
     if s.get("error") and not s.get("ready"):
-        return {**out, "state": "failed", "detail": "The setup stopped: " + str(s["error"])}
+        return {**out, "state": "failed",
+                "detail": tr("The setup stopped: {error}", error=str(s["error"]))}
     if not s.get("ready"):
         return {**out, "state": "absent",
-                "detail": "Not set up. Once it is, it is one of the machines steps can run on."}
+                "detail": tr("Not set up. Once it is, it is one of the machines steps can run "
+                             "on.")}
     if why:
-        return {**out, "state": "failed", "detail": f"It cannot start here now: {why}."}
+        return {**out, "state": "failed",
+                "detail": tr("It cannot start here now: {why}.", why=why)}
     if running:
         return {**out, "state": "running",
-                "detail": f"Running. It stops by itself {IDLE_S // 60} minutes after its last "
-                          "step."}
+                "detail": tr("Running. It stops by itself {n} minutes after its last step.",
+                             n=IDLE_S // 60)}
     return {**out, "state": "stopped",
-            "detail": "Ready. It starts when a step placed on it runs and stops by itself "
-                      "afterwards."}
+            "detail": tr("Ready. It starts when a step placed on it runs and stops by itself "
+                         "afterwards.")}

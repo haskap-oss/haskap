@@ -23,6 +23,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from harness import providers
+from harness.runtime.language import kept
+from harness.ui.words import saying, saying_text
 
 # A choice that cannot work for this role whatever is connected.
 INCOMPATIBLE = frozenset({"capability", "route_mismatch", "unknown_model",
@@ -37,11 +39,21 @@ NEEDS_TIER = frozenset({"tier_unknown"})
 WORDS = {"tool_calls": "tool calls", "vision": "image input", "text": "text"}
 
 
-# The first sentence of a longer explanation, capitalised and ending with a full stop.
+# The first sentence of a longer explanation, capitalised and ending with a full stop. One
+# kept with its saying (language.kept) keeps it when the first sentence is all of it, or all
+# of it without its closing "{reading}" (accounts.limit_reason), so the page says it in the
+# person's language (language.shown).
 def _short(text: str) -> str:
     t = " ".join((text or "").split())
     cut = t.split(". ")[0].rstrip(".")
-    return (cut[:1].upper() + cut[1:] + ".") if cut else ""
+    out = (cut[:1].upper() + cut[1:] + ".") if cut else ""
+    say = getattr(text, "say", None)
+    if out and isinstance(say, dict) and isinstance(say.get("v"), dict):
+        for s in (say, {**say, "v": {**say["v"], "reading": ""}} if "reading" in say["v"]
+                  else None):
+            if s is not None and " ".join(saying_text(s, english=True).split()) == out:
+                return kept(s)
+    return out
 
 
 # Why a model cannot take a role: the role's name, what it needs, and that this model
@@ -141,15 +153,19 @@ def catalogue_refusal(route_id: str, model: str, today=None) -> tuple[str, str] 
         except ValueError:
             gone = True     # a retirement without a readable day: retired
         if gone:
-            where = f" from {a.name}" if a is not None and "*" not in retired else ""
-            return "retired", f"The provider retired this model{where} on {_day(day)}."
+            if a is not None and "*" not in retired:
+                return "retired", kept(saying("The provider retired this model from {name} on "
+                                              "{day}.", name=a.name, day=_day(day)))
+            return "retired", kept(saying("The provider retired this model on {day}.",
+                                          day=_day(day)))
     need = (info.get("runtime_min") or {}).get(route_id) if isinstance(
         info.get("runtime_min"), dict) else None
     have = pinned_runtime(route_id)
     if need and have and _version(have) < _version(need):
         name = RUNTIMES[route_id][1]
-        return "runtime_version", (f"This model needs {name} {need} or later; Haskap runs "
-                                   f"{name} {have}.")
+        return "runtime_version", kept(saying("This model needs {name} {need} or later; Haskap "
+                                              "runs {name} {have}.", name=name, need=need,
+                                              have=have))
     return None
 
 
@@ -194,9 +210,22 @@ def plan_refusal(route_id: str, model: str, level: str) -> str:
         return ""
     plan, who = PLAN_NAMES.get(route_id, (getattr(providers.adapter(route_id), "name", route_id),
                                          "The provider"))
-    other = "; ".join(f"{need[k]} on {k} plans" for k in sorted(need) if k != ladder and need[k])
-    return (f"Not included in your {plan} plan ({level}). {who} documents it for {least} and "
-            f"above" + (f" ({other})" if other else "") + ".")
+    other = [saying("{tier} on {ladder} plans", tier=need[k], ladder=k)
+             for k in sorted(need) if k != ladder and need[k]]
+    if other:
+        return kept(saying("Not included in your {plan} plan ({level}). {who} documents it for "
+                           "{least} and above ({other}).", plan=plan, level=level, who=who,
+                           least=least, other=_joined(other)))
+    return kept(saying("Not included in your {plan} plan ({level}). {who} documents it for "
+                       "{least} and above.", plan=plan, level=level, who=who, least=least))
+
+
+# Returns: sayings as one saying, said one after another with "; " between them.
+def _joined(sayings: list[dict]) -> dict:
+    out = sayings[0]
+    for s in sayings[1:]:
+        out = saying("{a}; {b}", a=out, b=s)
+    return out
 
 
 # The context window ``model`` has on ``route_id`` for tier ``level`` where the
@@ -274,14 +303,15 @@ def codex_plan_refusal(model: str, level: str, plans: dict | None = None) -> str
             # A plan word Codex's catalogue names for no model: a plan Haskap cannot place,
             # never taken as one without the model (plan_names: an unknown tier refuses nothing).
             return ""
-        shown = plan_names.plan("chatgpt", {"tier": lvl})["name"]
-        return f"Not included in your {shown} plan: Codex lists {name} for other plans only."
+        plan = plan_names.plan("chatgpt", {"tier": lvl})["name"]
+        return kept(saying("Not included in your {plan} plan: Codex lists {name} for other "
+                           "plans only.", plan=plan, name=name))
     missing = [p for p in _chatgpt_personal() if p not in listed]
     if not missing:
         return ""
     words = ", ".join(plan_names.plan("chatgpt", {"tier": p})["name"] for p in missing)
-    return (f"Codex does not list {name} for {words}; your ChatGPT plan is not known. "
-            "Choose it on the connection's card.")
+    return kept(saying("Codex does not list {name} for {plans}; your ChatGPT plan is not known. "
+                       "Choose it on the connection's card.", name=name, plans=words))
 
 
 # Why ``model`` cannot be counted on while the account's tier is not known: the
@@ -311,8 +341,8 @@ def tier_needed(route_id: str, model: str) -> str:
     plan, _ = PLAN_NAMES.get(route_id, (getattr(providers.adapter(route_id), "name", route_id),
                                        "The provider"))
     least = " or ".join(f"{need[k]}" for k in sorted(need) if need[k])
-    return (f"Needs the {least} plan or above; your {plan} plan is not known. "
-            "Choose it on the connection's card.")
+    return kept(saying("Needs the {least} plan or above; your {plan} plan is not known. Choose "
+                       "it on the connection's card.", least=least, plan=plan))
 
 
 # Whether ``selection`` ({"route", "model", optional "min_context"}) is Available in a
@@ -337,7 +367,7 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
         rts = accounts.routes()
     route = rts.get(route_id)
     if route is None:
-        return _result(False, "route_mismatch", "That connection does not exist.")
+        return _result(False, "route_mismatch", kept(saying("That connection does not exist.")))
     if route.state == "unsupported":
         # A connection Haskap no longer supports (none at present): a saved
         # choice of it stays saved, says this, and is never used or replaced.
@@ -348,12 +378,12 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
         return _result(False, "restricted", route.reason)
     head, _ = providers.split(model)
     if model not in known_models():
-        return _result(False, "unknown_model", "Haskap has no record of this model.")
+        return _result(False, "unknown_model", kept(saying("Haskap has no record of this model.")))
     from harness.catalog import capabilities
 
     if route.adapter.serves != head or capabilities.capability(route_id, model) is None:
         return _result(False, "route_mismatch",
-                       f"{route.adapter.name} does not serve this model.")
+                       kept(saying("{name} does not serve this model.", name=route.adapter.name)))
     from harness.providers import client_models
 
     # A model the connection's own client (or provider) lists for this account is available
@@ -381,26 +411,29 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
             # code.claude.com/docs/en/model-config: Fable "can bill to usage credits" by
             # plan and seat, and with -p "Claude Code bills it without asking"; Max, Ultra
             # and premium seats include it in the plan (claude_runtime.FABLE_INCLUDED).
-            plan = f"Your Claude plan ({tier.title()})" if tier else "Your Claude plan"
+            plan = saying("Your Claude plan ({tier})", tier=tier.title()) if tier else \
+                saying("Your Claude plan")
             if any(w in tier.lower() for w in ("team", "enterprise")):
                 # Claude Code reports the plan but not the seat: a premium seat includes
                 # Fable, a standard one pays for it with usage credits.
-                return _result(False, "credit_billed", f"{plan} includes this model on premium "
-                               "seats only, and Claude Code does not report the seat; on a "
-                               "standard seat it would spend usage credits without asking, so "
-                               "Haskap does not use it there.")
-            return _result(False, "credit_billed", f"{plan} pays for this model with usage "
-                           "credits, and Claude Code would spend them without asking, so "
-                           "Haskap does not use it there; Max and Ultra include it.")
+                return _result(False, "credit_billed", kept(saying(
+                    "{plan} includes this model on premium seats only, and Claude Code does not "
+                    "report the seat; on a standard seat it would spend usage credits without "
+                    "asking, so Haskap does not use it there.", plan=plan)))
+            return _result(False, "credit_billed", kept(saying(
+                "{plan} pays for this model with usage credits, and Claude Code would spend them "
+                "without asking, so Haskap does not use it there; Max and Ultra include it.",
+                plan=plan)))
     if not listed and route.offered is not None and providers.split(model)[1] not in route.offered:
-        return _result(False, "not_offered", f"{route.adapter.name} does not list this model "
-                       "for your account.")
+        return _result(False, "not_offered", kept(saying(
+            "{name} does not list this model for your account.", name=route.adapter.name)))
     if route.state == "limited":
-        return _result(False, "limited", _short(route.reason) or "At a usage limit.",
-                       route.limit)
+        return _result(False, "limited", _short(route.reason)
+                       or kept(saying("At a usage limit.")), route.limit)
     if not route.usable:
         kind = route.state if route.state in NEEDS_CONNECTION else "not_connected"
-        return _result(False, kind, _short(route.reason) or f"Connect {route.adapter.name}.")
+        return _result(False, kind, _short(route.reason)
+                       or kept(saying("Connect {name}.", name=route.adapter.name)))
     # An API key's provider refused this model only (``api_limits``: a model the
     # account is not given, a rate limit that named it): the key's other models
     # are untouched.
@@ -409,17 +442,20 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
         # The provider documents this model for some tiers only, and the
         # account's tier is not known: never assumed entitled. The person chooses
         # the plan on the card (or a metadata read reports it).
-        return _result(False, "tier_unknown", ml.get("reason") or "Choose your plan on the "
-                       "connection's card.", {k: v for k, v in ml.items() if k != "reason"})
+        return _result(False, "tier_unknown", ml.get("reason") or kept(saying(
+            "Choose your plan on the connection's card.")),
+            {k: v for k, v in ml.items() if k != "reason"})
     if ml and ml.get("problem") == "plan" and ml.get("limited"):
         # The account's plan does not include this model: the tier the
         # provider documents for it is above the account's, or the provider
         # refused it for this account (``accounts.plan_limits``). A saved
         # choice of it stays saved, never eligible, until that changes.
-        return _result(False, "not_in_plan", ml.get("reason") or "Not included in your plan.",
+        return _result(False, "not_in_plan",
+                       ml.get("reason") or kept(saying("Not included in your plan.")),
                        {k: v for k, v in ml.items() if k != "reason"})
     if ml and ml.get("limited"):
-        return _result(False, "limited", _short(ml.get("reason") or "") or "At a usage limit.",
+        return _result(False, "limited",
+                       _short(ml.get("reason") or "") or kept(saying("At a usage limit.")),
                        {k: v for k, v in ml.items() if k != "reason"})
     # The context window this account has for the model: as the connection's own
     # client reported it for the account (capabilities.limits), else where the
@@ -436,11 +472,12 @@ def of(selection: dict, needs=("tool_calls",), *, profile: str = "", rts=None) -
     want = (selection or {}).get("min_context")
     if ctx is not None and isinstance(want, int) and want > ctx:
         told = cap is not None and cap.limit_source.get("context") == capabilities.FROM_CLIENT
-        said = (f"{cap.reported_by} reports a {ctx // 1024}K-token context for this model on "
-                "your account" if told and cap.reported_by else
-                f"Your plan gives this model a {ctx // 1024}K-token context")
-        return {**_result(False, "context_limited", f"{said}; this needs {want // 1024}K."),
-                "context": ctx}
+        said = (saying("{who} reports a {n}K-token context for this model on your account; this "
+                       "needs {want}K.", who=cap.reported_by, n=ctx // 1024, want=want // 1024)
+                if told and cap.reported_by else
+                saying("Your plan gives this model a {n}K-token context; this needs {want}K.",
+                       n=ctx // 1024, want=want // 1024))
+        return {**_result(False, "context_limited", kept(said)), "context": ctx}
     out = _result(True, limit=route.limit or (
         {k: v for k, v in ml.items() if k != "reason"} if ml else None))
     return {**out, "context": ctx} if ctx is not None else out
@@ -456,23 +493,24 @@ def connection_status(route) -> dict:
         return {"available": False, "state": "Unavailable", "kind": route.state,
                 "reason": route.reason}
     if route.disconnected:
-        why = "Disconnected."
+        why = kept(saying("Disconnected."))
     elif route.state == "not_connected":
-        why = "Not connected."
+        why = kept(saying("Not connected."))
     elif route.state == "not_permitted":
-        why = "Turned off."
+        why = kept(saying("Turned off."))
     else:
-        why = _short(_here(route.reason)) or "Unavailable."
+        why = _short(_here(route.reason)) or kept(saying("Unavailable."))
     kind = route.state if route.state in NEEDS_CONNECTION | {"limited"} else "not_connected"
     return {"available": False, "state": "Unavailable", "kind": kind, "reason": why}
 
 
-# A reason without its pointer to the Model providers page (said on that page).
+# A reason without its pointer to the Model providers page (said on that page). One kept
+# with its saying (language.kept) that has no such pointer is kept as it is.
 def _here(text: str) -> str:
     t = " ".join((text or "").split())
     for tail in ("; connect it again in Settings, Models", " in Settings, Models"):
         t = t.replace(tail, "")
-    return t
+    return text if t == text else t
 
 
 # ------------------------------------------------------------------ an agent's status

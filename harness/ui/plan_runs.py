@@ -558,7 +558,7 @@ def plan_form(state, cid: str, version: int | None = None) -> tuple[int, dict]:
     try:
         from harness.runtime import approval_settings
 
-        approval = approval_settings.MODES[approval_settings.current()["mode"]][0]
+        approval = approval_settings.mode_words(approval_settings.current()["mode"])
     except Exception:  # noqa: BLE001 - the host applies the mode itself; this is only words
         approval = ""
     mine = v.get("connection") or ""
@@ -962,7 +962,7 @@ def _start(state, cid: str, body: dict) -> tuple[int, dict]:
         return 400, {"error": tr("Attach at most {n} documents.", n=host_runs.MAX_DOCUMENTS)}
     usd, why = host_runs._usd(body.get("max_usd"))
     if usd is None:
-        return 400, {"error": why}
+        return host_runs._both(400, why)
     which = str(body.get("workflow") or "plan")
     chosen = next((w for w in form["workflows"] if w["id"] == which), None)
     if chosen is None:

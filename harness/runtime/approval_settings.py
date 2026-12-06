@@ -23,23 +23,24 @@ import json
 import time
 
 from harness.runtime import private_json
+from harness.ui.words import N_
 
 NAME = "approval-mode.json"
 LOCK = "approval-mode.lock"
 DEFAULT = "ask"
 # Each mode, in the order Settings shows them, with its name and what it does.
 MODES: dict[str, tuple[str, str]] = {
-    "ask": ("Ask",
-            "I ask you before I keep anything."),
-    "auto_checks": ("Checks pass",
-                    "I keep it for you when all my checks pass. If one fails, I ask."),
-    "full_auto": ("Full auto",
-                  "I keep everything for you and tell you what the checks found."),
+    "ask": (N_("Ask"),
+            N_("I ask you before I keep anything.")),
+    "auto_checks": (N_("Checks pass"),
+                    N_("I keep it for you when all my checks pass. If one fails, I ask.")),
+    "full_auto": (N_("Full auto"),
+                  N_("I keep everything for you and tell you what the checks found.")),
 }
 # What asks whatever the mode, said where the mode is chosen (the chip's pop-up, Help).
-ALWAYS_ASKS = ("In every mode, Haskap asks for your approval before pushing to your GitHub "
-               "repository and before any action rated Very high risk: one that posts, pays "
-               "or can't be undone.")
+ALWAYS_ASKS = N_("In every mode, Haskap asks for your approval before pushing to your GitHub "
+                 "repository and before any action rated Very high risk: one that posts, pays "
+                 "or can't be undone.")
 # Risk tiers that always ask, whatever the mode: actions in the real world.
 ALWAYS_ASK_TIERS = frozenset({"R3"})
 # How many earlier choices are kept to decide runs that finished before the latest change.
@@ -96,14 +97,24 @@ def mode_at(t: float) -> str:
 
 
 # Returns: The page's view: the mode now, every mode with its words, the default, and the rule
-#   that real-world actions always ask.
+#   that real-world actions always ask; in the person's language.
 def view() -> dict:
+    from harness.ui.words import tr, translator
+
     now = current()
+    t = translator()
     return {**now, "default": DEFAULT,
-            "modes": [{"id": k, "name": v[0], "text": v[1]} for k, v in MODES.items()],
-            "always_asks": ALWAYS_ASKS,
-            "always_ask": ("Real-world actions, such as a live trade or a payment (Very high "
-                           "risk), always ask, whatever the mode.")}
+            "modes": [{"id": k, "name": t(v[0]), "text": t(v[1])} for k, v in MODES.items()],
+            "always_asks": t(ALWAYS_ASKS),
+            "always_ask": tr("Real-world actions, such as a live trade or a payment (Very high "
+                             "risk), always ask, whatever the mode.")}
+
+
+# Returns: The name of approval mode ``mode`` in the person's language ("" for none).
+def mode_words(mode: str) -> str:
+    from harness.ui.words import tr_known
+
+    return tr_known(MODES[mode][0]) if mode in MODES else ""
 
 
 # Saves the approval mode.

@@ -19,6 +19,8 @@ import json
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 from harness.decide import acceptance_gate, execution_evidence
 from harness.decide import completeness as cp
 from harness.models import Diff, Ticket
@@ -389,6 +391,41 @@ def test_criteria_are_classified_by_fixed_words_and_the_classification_is_record
     assert classify("The API returns the reviewers of a pull request")["kind"] == "behaviour"
     assert classify("Results are replicated with three seeds")["evidence_path"] is True
     assert classify("A checkpoint is saved after each milestone")["evidence_path"] is False
+
+
+# The criteria are in the person's language (the planner writes them in it): the same fixed
+# words are read in the other languages of Haskap's page, and a behaviour criterion in them stays
+# behaviour (a bug "reproduced" is not replication).
+@pytest.mark.parametrize("text, kind, aspects, scope, each", [
+    ("tests/test_acceptance.py bleibt unverändert.", "protected", ["protected"], [], False),
+    ("tests/test_acceptance.py 保持不变", "protected", ["protected"], [], False),
+    ("tests/test_acceptance.py は変更しない", "protected", ["protected"], [], False),
+    ("tests/test_acceptance.py permanece sin cambios", "protected", ["protected"], [], False),
+    ("src/app.py bleibt unverändert", "behaviour", [], [], False),
+    ("Es werden keine neuen Abhängigkeiten hinzugefügt", "process", ["dependencies"], [], False),
+    ("不引入新的依赖", "process", ["dependencies"], [], False),
+    ("새 의존성을 추가하지 않습니다", "process", ["dependencies"], [], False),
+    ("Aucune nouvelle dépendance", "process", ["dependencies"], [], False),
+    ("कोई नई निर्भरता नहीं", "process", ["dependencies"], [], False),
+    ("Nur README.md wird geändert", "process", ["scope"], ["README.md"], False),
+    ("只修改 README.md", "process", ["scope"], ["README.md"], False),
+    ("README.md のみ変更する", "process", ["scope"], ["README.md"], False),
+    ("Seuls README.md et docs/ sont modifiés", "process", ["scope"], ["README.md", "docs"], False),
+    ("Apenas README.md é alterado", "process", ["scope"], ["README.md"], False),
+    ("Jeder Meilenstein wird unabhängig geprüft", "process", ["review"], [], True),
+    ("每个里程碑都经过独立审查", "process", ["review"], [], True),
+    ("Die Ergebnisse werden mit drei Seeds repliziert", "process", ["replication"], [], False),
+    ("La tarea se delega a un ayudante", "process", ["delegation"], [], False),
+    ("バグを再現するテストがある", "behaviour", [], [], False),
+    ("La API devuelve los revisores de una solicitud", "behaviour", [], [], False),
+    ("The API returns the replica set's members", "behaviour", [], [], False),
+])
+def test_criteria_in_other_languages_are_classified_by_the_same_words(text, kind, aspects, scope,
+                                                                       each):
+    from harness.decide.criterion_kind import classify
+
+    k = classify(text, ["tests/test_acceptance.py"])
+    assert (k["kind"], k["aspects"], k["scope_paths"], k["each"]) == (kind, aspects, scope, each)
 
 
 # Writes a run with consensus records ((candidate, round, approved)) and ledger

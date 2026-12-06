@@ -415,16 +415,19 @@ def extra_job(state, entry, job: str) -> dict:
     d = host_runs._describe(host_runs.root_of(state) / job)
     st = str((d or {}).get("state") or "")
     status = (d or {}).get("status") or {}
+    from harness.ui.words import tr
+
+    # (Its words are the person's, in their language: Setup shows them as they are.)
     if d is None or st == "running" or (st == "interrupted" and host_runs._busy(job)):
         return {"job": job, "request": task, "state": "adding",
-                "words": f"Adding {task}: each file is checked against its lock's sha256, and "
-                         "what its lock pins only as source is built here…"}
+                "words": tr("Adding {task}: each file is checked against its lock's sha256, and "
+                            "what its lock pins only as source is built here…", task=task)}
     if st == "ended" and status.get("outcome") == "completed":
-        words = f"Added {task}. Each file was checked against its lock's sha256."
+        words = tr("Added {task}. Each file was checked against its lock's sha256.", task=task)
         return {"job": job, "request": task, "state": "added", "words": words}
     why = _step_failure(host_runs.root_of(state) / job) or str(
-        status.get("detail") or "it stopped before it finished")
-    words = f"Could not add {task}: {why}"
+        status.get("detail") or tr("it stopped before it finished"))
+    words = tr("Could not add {task}: {why}", task=task, why=why)
     return {"job": job, "request": task, "state": "failed", "words": words}
 
 

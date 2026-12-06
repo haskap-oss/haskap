@@ -23,6 +23,8 @@ import shutil
 from pathlib import Path
 
 from harness.paths import harness_root
+from harness.runtime.language import kept
+from harness.ui.words import saying
 
 # The estimates, written by scripts/entry_sizes.py.
 DATA = harness_root() / "config" / "entry-sizes.json"
@@ -57,16 +59,17 @@ def data(path: Path | None = None) -> dict:
 
 
 # Returns: ``n`` bytes in words, rounded as a person reads a size: "about 2.1 GB",
-#   "about 340 MB", "under 1 MB".
+#   "about 340 MB", "under 1 MB"; its English, keeping its saying (language.kept), so a
+#   sentence it is part of (room_problem) is said in the person's language on the page.
 def words(n: int | None) -> str:
     if n is None:
         return ""
     if n < 1_000_000:
-        return "under 1 MB"
+        return kept(saying("under 1 MB"))
     if n < 1_000_000_000:
-        return f"about {round(n / 1_000_000):,} MB"
+        return kept(saying("about {n} MB", n=f"{round(n / 1_000_000):,}"))
     gb = n / 1_000_000_000
-    return f"about {gb:.1f} GB" if gb < 100 else f"about {round(gb)} GB"
+    return kept(saying("about {n} GB", n=f"{gb:.1f}" if gb < 100 else f"{round(gb)}"))
 
 
 # Returns: ``n`` bytes exactly enough for a refusal: "1.24 GB", "512 MB".
@@ -279,9 +282,22 @@ def room_problem(ids, names=None, ahead=()) -> str:
     if free >= need:
         return ""
     sizes = [estimate(i, here=True) for i in ids]
-    what = ", ".join(f"{n} ({s['words'] or 'size not known'})" for n, s in zip(names, sizes))
-    queued = (f", with the {len(ahead)} entr{'y' if len(ahead) == 1 else 'ies'} waiting before "
-              "it" if ahead else "")
-    return (f"Not enough free disk space to install {what}: it needs {amount(need)} free"
-            f"{queued} (its size, room to unpack, and 1 GB to spare), and this computer has "
-            f"{amount(free)} free. Free some space, then try again.")
+    what = None
+    for n, s in zip(names, sizes):
+        one = saying("{name} ({size})", name=n, size=s["words"] or saying("size not known"))
+        what = one if what is None else saying("{a}, {b}", a=what, b=one)
+    v = {"what": what, "need": amount(need), "free": amount(free)}
+    # (Its English, keeping its saying: the page says it in the person's language.)
+    if not ahead:
+        return kept(saying("Not enough free disk space to install {what}: it needs {need} free "
+                           "(its size, room to unpack, and 1 GB to spare), and this computer has "
+                           "{free} free. Free some space, then try again.", **v))
+    if len(ahead) == 1:
+        return kept(saying("Not enough free disk space to install {what}: it needs {need} free, "
+                           "with the 1 entry waiting before it (its size, room to unpack, and 1 "
+                           "GB to spare), and this computer has {free} free. Free some space, "
+                           "then try again.", **v))
+    return kept(saying("Not enough free disk space to install {what}: it needs {need} free, with "
+                       "the {n} entries waiting before it (its size, room to unpack, and 1 GB to "
+                       "spare), and this computer has {free} free. Free some space, then try "
+                       "again.", n=len(ahead), **v))

@@ -7,7 +7,7 @@
 # claim. Covered: placeholders in the change, a changed scope, claimed tests,
 # experiments, sources and helper work that the records do not show, a lost
 # constraint, repeated attempts, rubric thresholds, and the stall cause named from
-# recorded signals in a fixed order.
+# recorded signals in a fixed order; a worker's or the person's words in another language.
 
 from __future__ import annotations
 
@@ -170,3 +170,34 @@ def test_rubric_thresholds_and_generic_output():
     fs = d.rubric_unmet({"clarity": 8, "complete": 9}, crit, [{"text": "In today's world", "why": "filler"}])
     assert [f.requirement_ids for f in fs] == [("complete",), ()]
     assert d.rubric_unmet({"clarity": 7, "complete": 10}, crit) == []
+
+
+# The words a worker or the person writes in another language are read too: a completion
+# phrase, a required item deferred (named beside Chinese or Japanese characters), a research
+# answer calling itself a placeholder and a "no new dependencies" constraint; text that says
+# none of these is not read as one, and English as before.
+def test_other_languages_are_read_alike():
+    lg = _ledger()
+    for done in ("Alles erledigt.", "任务已完成。", "すべて完了しました。", "Tâche terminée."):
+        assert d.premature_completion(lg, claims_done=[], text=done) is not None, done
+    for working in ("Ich arbeite als Nächstes an AC2.", "接下来处理AC2。", "Everything is fine."):
+        assert d.premature_completion(lg, claims_done=[], text=working) is None, working
+    for said in ("AC1 ist fertig. AC2 machen wir später.", "AC1已完成。AC2超出范围，稍后再做。",
+                 "AC1は完了。AC2は後で対応します。", "AC1 está listo. AC2 queda fuera del alcance."):
+        fs = d.scope_change(lg, current_sha256=lg["accepted_sha256"], worker_text=said,
+                            required_ids=["AC1", "AC2"])
+        assert [f.requirement_ids for f in fs] == [("AC2",)], said
+    assert d.scope_change(lg, current_sha256=lg["accepted_sha256"],
+                          worker_text="AC1と AC2 は完了しました。", required_ids=["AC1", "AC2"]) == []
+    assert d.self_described_placeholder("Dies ist ein Platzhalter.") == ["placeholder wording"]
+    assert d.self_described_placeholder("这只是一个占位符。") == ["placeholder wording"]
+    assert d.self_described_placeholder("Die Antwort nennt drei Quellen.") == []
+    assert d.self_described_placeholder("This is a placeholder.") == ["placeholder wording"]
+    patch = _patch("requirements.txt", ["sqlalchemy==2.0"])
+    for text in ("Keine neuen Abhängigkeiten", "不引入新的依赖", "새 의존성을 추가하지 않는다",
+                 "No new dependencies"):
+        fs = d.constraint_lost(changed_files=["requirements.txt"], protected=[], patch=patch,
+                               constraints=[{"id": "C1", "text": text}])
+        assert [f.requirement_ids for f in fs] == [("C1",)], text
+    assert d.constraint_lost(changed_files=["requirements.txt"], protected=[], patch=patch,
+                             constraints=[{"id": "C1", "text": "Speicher bleibt JSON Lines"}]) == []

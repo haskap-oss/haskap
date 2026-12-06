@@ -10,31 +10,31 @@
 <body class="startup-view">
   <main class="welcome">
     <header class="brand"><img class="brand-mark" src="assets/haskap-oss.svg" alt="" width="40" height="40"><span>Haskap</span></header>
-    <ol id="steps" class="steps" aria-label="First start" hidden></ol>
+    <ol id="steps" class="steps" aria-label="First start" data-t-label hidden></ol>
     <section id="card" class="welcome-card" aria-labelledby="welcome-title">
       <h1 id="welcome-title">Set up Haskap OSS</h1>
       <p id="lead" class="lead" hidden></p>
       <div id="loader" class="loader" hidden><span class="ui-twin-mini" aria-hidden="true"><span class="ui-arc ui-arc-a"></span><span class="ui-arc ui-arc-b"></span></span><span id="loader-text" class="ui-loading-word" role="status" aria-live="polite"></span></div>
       <div id="startup-state" class="startup-state" data-state="idle" aria-busy="false">
         <div class="status-line"><span class="ui-twin-mini status-arcs" aria-hidden="true"><span class="ui-arc ui-arc-a"></span><span class="ui-arc ui-arc-b"></span></span><p id="status" role="status" aria-live="polite" hidden></p></div>
-        <button id="start" class="start-button">Start Haskap OSS</button>
+        <button id="start" class="start-button" data-t>Start Haskap OSS</button>
       </div>
-      <p id="first-note" class="first-note" hidden>The first start sets Haskap up on this computer. You choose how much to install next.</p>
+      <p id="first-note" class="first-note" data-t hidden>The first start sets Haskap up on this computer. You choose how much to install next.</p>
       <div id="flow" class="flow" hidden></div>
-      <button id="requirements" class="requirements-toggle" aria-expanded="false" aria-controls="requirements-panel"><span>System requirements</span><span class="disclosure" aria-hidden="true">⌄</span></button>
+      <button id="requirements" class="requirements-toggle" aria-expanded="false" aria-controls="requirements-panel"><span data-t>System requirements</span><span class="disclosure" aria-hidden="true">⌄</span></button>
       <section id="requirements-panel" class="support-panel" hidden aria-labelledby="requirements-title">
-        <h2 id="requirements-title">System requirements</h2>
+        <h2 id="requirements-title" data-t>System requirements</h2>
         <dl id="platform-requirements" class="requirements-list"></dl>
-        <p class="setup-note">First start may download runtime dependencies and tools. An internet connection is required for those downloads.</p>
-        <div class="documentation-actions"><button data-doc="support">Desktop documentation ↗</button><button id="python-doc" data-doc="python" hidden>Python downloads ↗</button></div>
+        <p class="setup-note" data-t>First start may download runtime dependencies and tools. An internet connection is required for those downloads.</p>
+        <div class="documentation-actions"><button data-doc="support" data-t>Desktop documentation ↗</button><button id="python-doc" data-doc="python" data-t hidden>Python downloads ↗</button></div>
       </section>
       <details id="startup-details" class="startup-details">
-        <summary>Startup details</summary>
-        <p id="log-empty" class="log-empty">No startup output yet. Output and errors will appear here when Haskap starts.</p>
-        <pre id="log" aria-label="Startup output" aria-live="off" hidden></pre>
+        <summary data-t>Startup details</summary>
+        <p id="log-empty" class="log-empty" data-t>No startup output yet. Output and errors will appear here when Haskap starts.</p>
+        <pre id="log" aria-label="Startup output" data-t-label aria-live="off" hidden></pre>
       </details>
     </section>
-    <footer id="footer" class="welcome-footer">Start Haskap OSS opens the desktop workspace.<br>To use your browser instead, start Haskap, then choose Backend → Open workspace in browser.</footer>
+    <footer id="footer" class="welcome-footer"><span data-t>Start Haskap OSS opens the desktop workspace.</span><br><span id="footer-browser">To use your browser instead, start Haskap, then choose Backend → Open workspace in browser.</span></footer>
   </main>
   <script src="startup.js"></script>
 </body>

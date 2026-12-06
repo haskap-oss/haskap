@@ -42,7 +42,15 @@
       "en",
       "en-US",
       "en_GB",
-      "en-GB"
+      "en-GB",
+      "de",
+      "es",
+      "fr",
+      "hi",
+      "ja",
+      "ko",
+      "pt",
+      "zh"
     ],
     "directories": {
       "output": "dist",
@@ -58,6 +66,8 @@
       "local_backend.cjs",
       "runtime_manifest.cjs",
       "setup_flow.cjs",
+      "words.cjs",
+      "words/*.json",
       "backends/*.cjs",
       "startup/**/*",
       "package.json",
@@ -88,6 +98,14 @@
         "entry": {
           "Name": "Haskap OSS",
           "Comment": "Local agent workspace",
+          "Comment[de]": "Lokaler Arbeitsbereich für Agenten",
+          "Comment[es]": "Espacio de trabajo local para agentes",
+          "Comment[fr]": "Espace de travail local pour agents",
+          "Comment[hi]": "एजेंटों के लिए लोकल वर्कस्पेस",
+          "Comment[ja]": "エージェントのローカルワークスペース",
+          "Comment[ko]": "로컬 에이전트 작업 공간",
+          "Comment[pt]": "Espaço de trabalho local para agentes",
+          "Comment[zh]": "本地智能体工作区",
           "StartupWMClass": "Haskap"
         }
       },
@@ -134,7 +152,21 @@
       "category": "public.app-category.developer-tools",
       "minimumSystemVersion": "13.0",
       "hardenedRuntime": true,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "extendInfo": {
+        "CFBundleDevelopmentRegion": "en",
+        "CFBundleLocalizations": [
+          "en",
+          "de",
+          "es",
+          "fr",
+          "hi",
+          "ja",
+          "ko",
+          "pt",
+          "zh-Hans"
+        ]
+      }
     },
     "publish": null
   },

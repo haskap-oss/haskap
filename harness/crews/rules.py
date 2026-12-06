@@ -21,6 +21,7 @@ import json
 import time
 from pathlib import Path
 
+from harness.crews import store
 from harness.runtime import private_json
 from harness.ui.words import N_, known_saying, saying, tr_known, translator
 
@@ -159,14 +160,15 @@ def says(key: str, choice: str) -> str:
 # Errors: ValueError naming the first rule or choice that is not one.
 def changed(rules: dict[str, str], changes) -> dict[str, str]:
     if not isinstance(changes, dict) or not changes:
-        raise ValueError("Choose a rule to change.")
+        raise store.CrewWrong("Choose a rule to change.")
     out = dict(rules)
     for key, value in changes.items():
         rule = BY_KEY.get(key)
         if rule is None:
-            raise ValueError(f"{str(key)[:40]!r} is not a crew rule.")
+            raise store.CrewWrong("“{rule}” is not a crew rule.", rule=str(key)[:40])
         if value not in _keys(rule):
-            raise ValueError(f"{rule['name']} has no choice {str(value)[:40]!r}.")
+            raise store.CrewWrong("{rule} has no choice “{choice}”.", rule=known_saying(rule["name"]),
+                              choice=str(value)[:40])
         out[key] = value
     return out
 

@@ -7,8 +7,13 @@
 # refused ticket is recorded as TicketRejected and the run ends ticket_invalid before any
 # builder starts. It checks that a ticket is well-formed, not that it is a good idea: a
 # malformed ticket would otherwise occupy every builder and reviewer of a round before
-# anybody noticed. Matching of prose is by fixed patterns and can miss rephrasings. No
-# model calls (held to the harness.decide import rule).
+# anybody noticed. Matching of prose is by fixed patterns and can miss rephrasings. The
+# acceptance criteria's checks read them in any language (a criterion's length counts the
+# words of any script; a question ends in "?" or "？"; vague wording is known in English and
+# in each language Haskap's page is translated into). The promises that a file stays
+# unchanged are read in English only: in another language none is found, so none is refused
+# (protected_files, a list, is checked whatever the language). No model calls (held to the
+# harness.decide import rule).
 
 from __future__ import annotations
 
@@ -23,6 +28,8 @@ from pathlib import Path, PurePosixPath
 
 from harness.decide.gate import denylisted_paths
 from harness.models import Ticket
+from harness.runtime import text_words
+from harness.runtime.text_words import phrases
 
 # Backtick-quoted things that look like code identifiers or dotted paths.
 _SYMBOL = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)`")
@@ -1141,12 +1148,26 @@ _VAGUE = re.compile(
     r"|good\s+quality|seamless(?:ly)?)\b"
     r"|\betc\b\.?|\band\s+so\s+on\b|\bTBD\b|\bTODO\b",
     re.IGNORECASE)
+# The same in the other languages Haskap's page is translated into: the planner writes the
+# criteria in the person's language (read on text_words.plain).
+_VAGUE_OTHER = phrases((
+    "funktioniert korrekt", "funktioniert richtig", "funktioniert einwandfrei",
+    "funktioniert wie erwartet", "wie erwartet", "wie vorgesehen", "benutzerfreundlich", "usw",
+    "und so weiter", "fonctionne correctement", "fonctionne bien", "comme prévu",
+    "comme attendu", "convivial", "intuitif", "intuitive", "et ainsi de suite",
+    "funciona correctamente", "funciona bien", "como se espera", "como se esperaba",
+    "fácil de usar", "y así sucesivamente", "funciona corretamente", "funciona bem",
+    "como esperado", "conforme esperado", "fácil de usar", "e assim por diante", "正しく動作",
+    "正常に動作", "期待通り", "期待どおり", "使いやすい", "올바르게 작동", "제대로 작동", "정상적으로 작동",
+    "예상대로", "사용하기 쉬운", "등등", "正常工作", "正确运行", "正常运行", "按预期", "如预期", "符合预期",
+    "用户友好", "等等", "सही ढंग से काम", "ठीक से काम", "उम्मीद के मुताबिक", "अपेक्षा के अनुसार",
+    "उपयोगकर्ता के अनुकूल", "इत्यादि"))
 
 
 # Checks the acceptance criteria as Haskap must give them: at least one for a task
 #   that changes the repository, each a single statement long enough to say what is checked,
 #   not a question, not a repeat, and naming an observable result (not "works correctly",
-#   "as expected", "etc.").
+#   "as expected", "etc.", in English or in another language of Haskap's page: _VAGUE_OTHER).
 # Returns: The problems.
 def criteria_problems(ticket: Ticket, *, change: bool) -> list[TicketProblem]:
     from harness.decide.completeness import _inline_items
@@ -1167,14 +1188,17 @@ def criteria_problems(ticket: Ticket, *, change: bool) -> list[TicketProblem]:
         several = _inline_items(text)
         if not text:
             why = "is empty"
-        elif len(re.findall(r"\w+", text)) < 3:
+        elif sum(len(text_words.words(w)) if text_words.is_cjk(w) else 1
+                 for w in re.findall(r"\w+", text)) < 3:
+            # (Chinese, Japanese and Korean, written without spaces, count as pairs of characters.)
             why = "is too short to say what is checked"
-        elif text.rstrip().endswith("?"):
+        elif text.rstrip().endswith(("?", "？")):
             why = "is a question, not a statement a test or a reviewer can check"
         elif "\n" in raw.strip() or (several and len(several[1]) > 1):
             why = ("holds several criteria; list each as its own entry")
-        elif _VAGUE.search(text):
-            why = (f"says {_VAGUE.search(text).group(0).strip()!r}, which names no observable "
+        elif _VAGUE.search(text) or _VAGUE_OTHER.search(text_words.plain(text)):
+            vague = _VAGUE.search(text) or _VAGUE_OTHER.search(text_words.plain(text))
+            why = (f"says {vague.group(0).strip()!r}, which names no observable "
                    "result; state the input and the result a test or a reviewer can check")
         else:
             key = re.sub(r"\W+", " ", text.lower()).strip()

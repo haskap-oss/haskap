@@ -439,6 +439,7 @@ def test_a_step_that_breaks_while_starting_is_never_stuck(haskaps):
 
 def test_a_refusal_never_carries_this_computers_paths():
     from harness.crews import store, transport
+    from harness.ui.words import saying_text
 
     out = transport._refusal(OSError(2, "No such file", "/home/someone/.config/secret"))
     assert "/home" not in out["error"] and out["ok"] is False
@@ -448,9 +449,15 @@ def test_a_refusal_never_carries_this_computers_paths():
     assert transport._refusal(store.CrewsError("This Haskap is not in that crew."))["error"] == (
         "This Haskap is not in that crew.")
     # Another Haskap's words are shown as theirs, on one line, with no direction tricks.
-    assert node_mod.refused("only the lead\u202e does that\n.") == (
+    # (A saying: its English here; each person's Haskap says it in their language.)
+    english = lambda s: saying_text(s, english=True)
+    assert english(node_mod.refused("only the lead\u202e does that\n.")) == (
         "Their Haskap refused it: only the lead does that.")
-    assert node_mod.refused("") == "Their Haskap refused it."
+    assert english(node_mod.refused("")) == "Their Haskap refused it."
+    # A refusal sent as its saying is the saying (checked), not its text.
+    said = node_mod.refused("x", {"t": "you are not in that crew", "v": {}})
+    assert english(said) == "Their Haskap refused it: you are not in that crew"
+    assert english(node_mod.refused("x", {"t": 5})) == "Their Haskap refused it: x."
 
 
 def test_names_are_plain_and_one_per_person_in_a_crew():

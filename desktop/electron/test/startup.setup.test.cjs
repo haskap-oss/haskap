@@ -165,10 +165,10 @@ function host({profile,launch=async()=> 'http://127.0.0.1:8765/#setup=private',f
     close(){const e={prevented:false,preventDefault(){this.prevented=true;}};this.emit('close',e);if(!e.prevented){this.destroyed=true;this.emit('closed');}return e;}}
   class Note extends EventEmitter{constructor(options){super();this.options=options;notes.push(this);}show(){this.shown=true;}static isSupported(){return true;}}
   const app=new EventEmitter();Object.assign(app,{isPackaged:false,setPath(){},getPath:()=>profile,requestSingleInstanceLock:()=>true,whenReady:()=>Promise.resolve(),quit(){}});
-  const electron={app,BrowserWindow:Window,Notification:Note,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{}}};
+  const electron={app,BrowserWindow:Window,Notification:Note,Menu:{buildFromTemplate:x=>x,setApplicationMenu:value=>{menu=value;}},dialog:{showMessageBox:async()=>({response:0})},ipcMain:{handle:(name,fn)=>handlers.set(name,fn),on:(name,fn)=>handlers.set(name,fn)},protocol:{registerSchemesAsPrivileged(){},handle(){}},shell:{openExternal:async()=>{}}};
   const stub={backendFor:()=>'native',stopLocal:async()=>{},prepareRoot:()=>ROOT,launch:async(root,action,options)=>{launches.push({action,size:options.size||null});return launch(root,action,options);}};
   const main=path.join(__dirname,'../main.cjs');
-  const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?stub:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?{}:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./setup_flow.cjs'?flow:name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:async()=>({})}:require(name),__dirname:path.dirname(main),process:{platform:'linux',env:{HASKAP_SKIP_LEGACY_CHECK:'1'},resourcesPath:'',execPath:process.execPath,pid:1},setTimeout,URL,Response,console};
+  const context={require:name=>name==='electron'?electron:name==='./runtime.cjs'?stub:name==='./policy.cjs'?require('../policy.cjs'):name==='./removal.cjs'?{}:name==='./legacy.cjs'?{offerRemoval:async()=>'skipped'}:name==='./words.cjs'?require('../words.cjs'):name==='./setup_flow.cjs'?flow:name==='./signin.cjs'?{...require('../signin.cjs'),openTerminal:async()=>({})}:require(name),__dirname:path.dirname(main),process:{platform:'linux',env:{HASKAP_SKIP_LEGACY_CHECK:'1'},resourcesPath:'',execPath:process.execPath,pid:1},setTimeout,URL,Response,console};
   vm.runInNewContext(fs.readFileSync(main,'utf8'),context,{filename:'main.cjs'});
   const event=()=>{const w=windows.filter(x=>!x.destroyed&&String(x.url).startsWith('haskap://startup/')).at(-1);return{sender:w.webContents,senderFrame:w.webContents.mainFrame};};
   // The startup page's last status (a page load replays the current one, as the window does).
@@ -266,7 +266,9 @@ test('Linux commands: the check and a size are fixed arguments; other backends r
 test('the startup bridge stays minimal: fixed actions, and install takes one of three sizes',async()=>{
   let exposed;const invoked=[];
   vm.runInNewContext(fs.readFileSync(path.join(STARTUP,'preload.cjs'),'utf8'),{require:()=>({contextBridge:{exposeInMainWorld:(_n,api)=>{exposed=api;}},ipcRenderer:{invoke:(...a)=>{invoked.push(a);return Promise.resolve();},on(){},removeListener(){}}})});
-  assert.deepEqual(Object.keys(exposed).sort(),['cancelRemove','check','closeWindow','documentation','install','onRemoveRequest','onStatus','remove','start']);
+  assert.deepEqual(Object.keys(exposed).sort(),['cancelRemove','check','closeWindow','documentation','install','onRemoveRequest','onStatus','onWords','remove','start','words']);
+  // words: what main gave on haskap:words (the language's catalogue, plain text only); English when it gave nothing.
+  assert.deepEqual(structuredClone(exposed.words()),{code:'en',words:{}});
   await exposed.install('medium');await assert.rejects(exposed.install('medium; rm'),/Unknown install size/);
   await exposed.check();await exposed.closeWindow();
   assert.deepEqual(invoked,[['haskap:install','medium'],['haskap:check'],['haskap:close-window']]);

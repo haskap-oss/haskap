@@ -12,7 +12,8 @@
 #   notes file it reads (``notes_for``: harness.entries.step gives it to a host agent as its
 #   own notes file, outside the working copy, or to any other entry in its task).
 #   Nothing is kept or given while Settings, Memory's "Remember between runs" is off, or for a
-#   project left out (harness.memory.settings.is_on).
+#   project left out (harness.memory.settings.is_on). A message asks to remember in English or
+#   in any language Haskap's page is translated into (``asks_to_remember``).
 # Used by: harness.haskap_agents (planner, groupchat, designer), harness.ui.plan_runs,
 #   harness.ui.host_runs, harness.ui.memory_routes, harness.memory.settings (known_projects, for
 #   its migration), tests/memory.
@@ -34,6 +35,7 @@ from pathlib import Path
 from harness.haskap_agents.quoted import own_words
 from harness.memory import settings
 from harness.memory.store import FACT_KINDS, KINDS, Fact, SqliteStore
+from harness.runtime import text_words
 
 # How much one reader is given at most.
 PLANNER_FACTS, PLANNER_CHARS = 30, 8000
@@ -42,6 +44,27 @@ GUEST_FACTS, GUEST_CHARS = 12, 3000
 # Words in a person's message that ask Haskap to remember something.
 REMEMBER_WORDS = ("remember", "keep in mind", "don't forget", "do not forget", "note that",
                   "from now on", "for next time", "for future", "always ", "never ")
+# The same in the other languages of Settings, Language that Haskap's page is translated into
+#   (German, French, Spanish, Portuguese, Japanese, Korean, Chinese, Hindi), each a whole word
+#   or phrase (harness.runtime.text_words.phrases: "nie" is not found in "Linie").
+REMEMBER_OTHER = (
+    "merk dir", "merke dir", "merken Sie sich", "denk daran", "denke daran", "denken Sie daran",
+    "vergiss nicht", "vergessen Sie nicht", "nicht vergessen", "ab jetzt", "von nun an",
+    "künftig", "in Zukunft", "immer", "nie", "niemals",
+    "souviens-toi", "souvenez-vous", "rappelle-toi", "rappelez-vous", "retiens", "retenez",
+    "n'oublie pas", "n'oubliez pas", "note que", "notez que", "désormais",
+    "à partir de maintenant", "à l'avenir", "toujours", "jamais",
+    "recuerda", "recuerde", "recordad", "acuérdate", "no olvides", "no olvide", "ten en cuenta",
+    "tenga en cuenta", "a partir de ahora", "de ahora en adelante", "en el futuro", "siempre",
+    "nunca",
+    "lembre", "lembra", "lembre-se", "lembra-te", "não esqueça", "não se esqueça",
+    "tenha em mente", "a partir de agora", "de agora em diante", "no futuro", "sempre",
+    "覚えて", "覚えておいて", "忘れないで", "記憶して", "今後は", "これからは", "次回から", "常に", "いつも",
+    "기억해", "기억하세요", "기억해 줘", "잊지 마", "명심해", "앞으로", "항상",
+    "记住", "记得", "别忘了", "不要忘记", "以后", "今后", "从现在起", "总是", "始终", "永远不要",
+    "याद रखना", "याद रखें", "याद रखो", "मत भूलना", "भूलना मत", "ध्यान रखें", "ध्यान रखना", "अब से",
+    "हमेशा", "कभी नहीं", "कभी भी")
+_REMEMBER_OTHER = text_words.phrases(REMEMBER_OTHER)
 MAX_FILE_BYTES = 64 * 1024 * 1024
 # Memory kept for every project ("Notes for every project" in Settings): only what the person
 # asks Haskap to remember, given with the facts of every project that is not left out while
@@ -315,10 +338,12 @@ def notes_for(project: str, task: str, *, db: SqliteStore | None = None) -> str:
             + "\n".join(f"- {f.text} ({source_words(f)})" for f in facts) + "\n")
 
 
-# Returns: Whether ``text`` (a person's message) asks Haskap to remember something.
+# Returns: Whether ``text`` (a person's message) asks Haskap to remember something: in English
+#   (REMEMBER_WORDS) or another language of Haskap's page (REMEMBER_OTHER).
 def asks_to_remember(text: str) -> bool:
     t = " " + " ".join(str(text or "").lower().split()) + " "
-    return any(w in t for w in REMEMBER_WORDS)
+    return any(w in t for w in REMEMBER_WORDS) or bool(
+        _REMEMBER_OTHER.search(text_words.plain(text)))
 
 
 def _norm(text: str) -> str:

@@ -68,7 +68,7 @@ from urllib.parse import parse_qs, parse_qsl, urlparse
 from harness.config import PipelineConfig
 from harness.record import events
 from harness.record.jsonl import read_text_safely
-from harness.runtime import child_reaper
+from harness.runtime import child_reaper, language
 from harness.runtime.run_env import subprocess_env
 from harness.ui.words import tr, tr_n
 
@@ -2328,7 +2328,9 @@ class UIState:
                 continue
             st = accounts.limit_of(a.id)
             out.append({"route": a.id, "name": a.name, "limit": st,
-                        "reason": accounts.limit_reason(a, st) if st["limited"] else ""})
+                        # (Kept English with its saying: shown in the person's language.)
+                        "reason": language.shown(accounts.limit_reason(a, st))
+                        if st["limited"] else ""})
         return out
 
     # Handles POST /api/providers/<route>/quota (refresh, a provider read) and .../tier

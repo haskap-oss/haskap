@@ -106,7 +106,9 @@ def remove_leftover(entry_id: str) -> tuple[int, dict]:
 def remove(entry_id: str) -> tuple[int, dict]:
     known = _known()
     if known is None:
-        return 409, {"error": "The catalog could not be read, so nothing was removed."}
+        from harness.ui.words import tr
+
+        return 409, {"error": tr("The catalog could not be read, so nothing was removed.")}
     name = name_of(entry_id) if _ID.match(entry_id) else "It"
     folders = [d[entry_id] for d in (_strays(_root(), known),
                                      _strays(vendor_signins.root(), known)) if entry_id in d]

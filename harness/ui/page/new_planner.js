@@ -46,7 +46,7 @@ const NEWPLAN_CSS = `
 .np-msg[data-who=person]{background:var(--panel)}.np-msg[data-who=haskap]{background:transparent;border-style:dashed;color:var(--dim);font-size:13px}
 .np-who{font-size:12px;color:var(--dim);margin-bottom:3px}
 .np-tr-toggle{background:none;border:0;padding:2px 0;margin-top:4px;font:inherit;font-size:11.5px;color:var(--dim);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-.np-tr-toggle:hover{color:var(--text)}
+.np-tr-toggle:hover{color:var(--ink)}
 .np-msgs > .np-msg[data-who=shared]{background:var(--raised);border:1px solid var(--line);border-inline-start:3px solid var(--accent)}
 .np-ink-pic{display:block;max-width:100%;max-height:260px;border-radius:min(10px,var(--r-cap));border:1px solid var(--line-soft)}
 .np-deck-md{white-space:pre-wrap;font-size:12.5px;max-height:220px;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:min(8px,var(--r-cap));padding:8px}

@@ -54,8 +54,10 @@ from pathlib import Path, PurePosixPath
 from harness.entries.registry import Entry
 from harness.entries.upstream import move_dir
 from harness.runtime import mirror, toolchains
+from harness.runtime.language import kept as said_kept
 from harness.runtime.run_env import subprocess_env
 from harness.runtime.toolchain_install import INSTALLERS, InstallError, npm_ci, npm_run
+from harness.ui.words import N_, saying
 
 MARKER = ".haskap-entry.json"
 # The folder of an installation holding its other Python environments (install.environments).
@@ -144,8 +146,11 @@ def _say(phase: str = "", done: int = 0, total: int = 0) -> None:
 
 
 # The phase each method's installation starts in, in words.
-_PHASES = {"pip-venv": "Installing its Python packages", "npm-ci": "Installing its Node packages",
-           "release": "Downloading it", "binary": "Installing it", "none": "Checking it"}
+# (Marked for translators: the Catalog's card says them in the person's language,
+# harness.entries.install_queue.)
+_PHASES = {"pip-venv": N_("Installing its Python packages"),
+           "npm-ci": N_("Installing its Node packages"), "release": N_("Downloading it"),
+           "binary": N_("Installing it"), "none": N_("Checking it")}
 
 
 # Returns: ``pinned`` with the address of each file that its content already pins (a "url"
@@ -589,7 +594,7 @@ def _embedding_model() -> str:
     if pre["state"] == "unavailable":
         return ("\nHaskap's embedding model cannot run here (" + str(pre["detail"]).rstrip(".")
                 + "), so its embeddings need an OpenAI API key")
-    _say("Installing Haskap's embedding model")
+    _say(N_("Installing Haskap's embedding model"))
     try:
         return "\n" + ts_install.install_tool_search()
     except (ts_install.InstallError, OSError) as exc:
@@ -603,7 +608,7 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     if entry.source_dir is not None and upstream.missing_source(entry.source_dir):
         # The repository keeps only the entry's pin record: its source is fetched at the
         # pinned commit first, and kept only when its tree hash is the record's.
-        _say("Fetching its pinned source")
+        _say(N_("Fetching its pinned source"))
         try:
             source_from = upstream.restore_from(entry.source_dir)[1]
         except (ValueError, subprocess.CalledProcessError) as exc:
@@ -635,7 +640,7 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
     if installed(entry) is not None:
         done = f"{entry.manifest.name} is installed as pinned"
     else:
-        _say(_PHASES.get(m.method, "Installing it"))
+        _say(_PHASES.get(m.method, N_("Installing it")))
         done = METHODS[m.method](entry, index_url=index_url, **data)
         if source_from and m.method in ("pip-venv", "npm-ci", "release"):
             _note_source(install_dir(entry), source_from)
@@ -679,9 +684,9 @@ def install(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
 
     wants = set(entry.manifest.sandbox.needs)
     if wants & {"container", "container-engine", "service-stack"}:
-        _say("Fetching its container image")
+        _say(N_("Fetching its container image"))
     elif "display" in wants:
-        _say("Setting up its display")
+        _say(N_("Setting up its display"))
     try:
         return "\n".join([done, *needs.install_for(entry)])
     except (ImageError, DisplayError) as exc:
@@ -703,7 +708,7 @@ def _restore_skills_source(entry: Entry) -> None:
         _refuse(f"refused: {entry.manifest.name}'s skills are in {pack.skills_from}'s source, "
                 "which is not listed")
     if upstream.missing_source(other.source_dir):
-        _say("Fetching its skills' pinned source")
+        _say(N_("Fetching its skills' pinned source"))
         try:
             upstream.restore_from(other.source_dir)
         except (ValueError, subprocess.CalledProcessError) as exc:
@@ -758,10 +763,10 @@ def _pip_venv(entry: Entry, *, index_url: str = "", data_url: str = "") -> str:
         fetched: dict[str, str] = {}
         _fetch_data(entry, work, Path(tmp), data_url, fetched)
         if entry.manifest.install.node_packages:
-            _say("Installing its Node packages")
+            _say(N_("Installing its Node packages"))
             _adapter_node_packages(entry, work, Path(tmp))
         if entry.manifest.install.node_builds:
-            _say("Building its web pages")
+            _say(N_("Building its web pages"))
             _node_builds(entry, work, Path(tmp))
         _settle_for_mac(entry, work)
         _write_marker(entry, work, fetched)
@@ -887,7 +892,7 @@ def _environments_into(entry: Entry, uv, work: Path, tmp: Path, index_url: str =
     for n, (name, env, dest) in enumerate(jobs):
         python = python_for(env.python or m.python)
         if dest != work / "venv":
-            _say(f"Installing its {name} environment", n, len(jobs))
+            _say(said_kept(saying("Installing its {name} environment", name=name)), n, len(jobs))
             dest.parent.mkdir(parents=True, exist_ok=True)
             venv(name, dest, python, entry.adapter_dir / env.lockfile, layered=env.layered)
             if env.preload:
@@ -1024,9 +1029,10 @@ def install_gpu_environment(entry: Entry, installed_dir: Path, name: str,
         shutil.rmtree(partial, ignore_errors=True)
         dest = installed_dir / ENVS / name
         env = entry.manifest.install.environments[name]
-        _say(f"Installing its {name} environment"
-             + (" (for this computer's NVIDIA GPU)" if env.gpu else
-                f" (for its {env.with_data}, now it is here)"))
+        _say(said_kept(saying("Installing its {name} environment (for this computer's NVIDIA "
+                              "GPU)", name=name) if env.gpu else
+                       saying("Installing its {name} environment (for its {data}, now it is "
+                              "here)", name=name, data=env.with_data)))
         with tempfile.TemporaryDirectory(prefix=f"haskap-gpu-{entry.id}-",
                                          dir=str(installed_dir.parent)) as tmp:
             try:
@@ -1259,12 +1265,12 @@ def _npm_build_into(entry: Entry, work: Path, tmp: Path, toolchain_bin: Path,
     shutil.copyfile(lock, work / "package-lock.json")
     _fetch_data(entry, work, tmp, data_url, fetched)
     node_bin = _build_node_bin(entry, work, tmp, toolchain_bin)
-    _say("Installing its Node packages")
+    _say(N_("Installing its Node packages"))
     proc = npm_ci(work, node_bin, tmp, optional=True)
     if proc.returncode != 0:
         _refuse(f"refused: npm ci did not install {entry.manifest.name}: "
                 + (proc.stderr.strip().splitlines() or ["no detail"])[-1][:300])
-    _say("Building it")
+    _say(N_("Building it"))
     for script in m.build:
         proc = npm_run(work, node_bin, tmp, script)
         if proc.returncode != 0:
@@ -1776,7 +1782,7 @@ def _sha256_of(path: Path) -> str:
 def _fetch_data(entry: Entry, work: Path, tmp: Path, data_url: str = "",
                 fetched: dict[str, str] | None = None) -> None:
     if _data_of(entry):
-        _say("Downloading its data files")
+        _say(N_("Downloading its data files"))
     for d in _data_of(entry):
         kept = _stored(d, tmp, data_url, fetched)
         if d.unpack != "file":
@@ -1965,7 +1971,7 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         for b in m.builds.get(here, ()):
             from harness.entries import source_build
 
-            _say(f"Building {b.name} from its source")
+            _say(said_kept(saying("Building {name} from its source", name=b.name)))
             source_build.build(entry, b, work, dest, Path(tmp))
         prog = program(entry, work)
         if not prog.is_file() or prog.is_symlink():
@@ -1977,15 +1983,15 @@ def _release(entry: Entry, *, index_url: str = "") -> str:
         for tool in _pack_tools(entry, work, here):
             tool.chmod(tool.stat().st_mode | 0o555)
         if m.node_lockfile:
-            _say("Installing its Node packages")
+            _say(N_("Installing its Node packages"))
             _node_packages(entry, work / "node", Path(tmp))
         if m.node_packages:
-            _say("Installing its Node packages")
+            _say(N_("Installing its Node packages"))
             _adapter_node_packages(entry, work, Path(tmp))
         if m.lockfile:
             # Its own Python environment beside the downloads (its python links to the
             # interpreter it was made from; the broker lets the jail read that).
-            _say("Installing its Python packages")
+            _say(N_("Installing its Python packages"))
             uv = toolchains.uv()
             if uv is None:
                 _refuse("refused: the pinned uv is not installed (./setup.sh installs it)")

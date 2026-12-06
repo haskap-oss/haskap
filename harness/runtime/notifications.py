@@ -11,7 +11,9 @@
 #     {"version": 1, "rev": <int, bumped on every change>, "items": [item, ...] (oldest first),
 #      "seen": {<source>: <what it last read>}}
 # An item: {"id", "at" (time), "kind" ("needs" | "done"), "event" ("approval" | "question" |
-#   "failed" | "done"), "title", "words", "where", "action" (its button's words, needs only),
+#   "failed" | "done"), "title", "words", "where", "action" (its button's words, needs only;
+#   each kept with its saying when worded so, "<field>_say", and shown in the language in force
+#   when read), "name" (the conversation or entry it is about, as named),
 #   "open" ({"kind", "id"}: the page it opens), "conversation", "run", "key" (what it is about,
 #   so one open item per thing), "part" (the card's data-part), "bad", "read", "done" (a needs
 #   item that no longer needs the person)}.
@@ -92,12 +94,26 @@ def _text(v, limit: int = MAX_TEXT) -> str:
     return re.sub(r"\s+", " ", str(v or "")).strip()[:limit]
 
 
+# Returns: Field ``k`` of item ``i`` as the person is shown it now: its saying (kept when it was
+#   recorded, harness.ui.words.as_sayings) in the language in force, else the text kept.
+def _shown(i: dict, k: str, limit: int = MAX_TEXT) -> str:
+    say = i.get(f"{k}_say")
+    if isinstance(say, dict):
+        from harness.ui.words import saying_text
+
+        got = saying_text(say)
+        if got:
+            return _text(got, limit)
+    return _text(i.get(k), limit)
+
+
 def _public(i: dict) -> dict:
     return {"id": i["id"], "at": private_json.number(i.get("at")),
             "kind": i.get("kind") if i.get("kind") in ("needs", "done") else "done",
             "event": i.get("event") if i.get("event") in EVENTS else "done",
-            "title": _text(i.get("title")), "words": _text(i.get("words")),
-            "where": _text(i.get("where")), "action": _text(i.get("action"), 40),
+            "title": _shown(i, "title"), "words": _shown(i, "words"),
+            "where": _shown(i, "where"), "action": _shown(i, "action", 40),
+            "name": _text(i.get("name"), 200),
             "open": i.get("open") if isinstance(i.get("open"), dict) else None,
             "conversation": _text(i.get("conversation"), 80), "run": _text(i.get("run"), 80),
             "part": _text(i.get("part"), 40), "bad": bool(i.get("bad")),
@@ -116,17 +132,23 @@ def view() -> dict:
 # Makes an item (not saved). Errors: ValueError for an event Haskap does not know.
 def _item(event: str, title: str, words: str, where: str, *, key: str, open: dict | None,
           conversation: str, run: str, action: str, part: str, bad: bool, read: bool,
-          at: float | None) -> dict:
+          at: float | None, name: str = "") -> dict:
     if event not in EVENTS:
         raise ValueError(f"unknown event {event!r}")
     kind = EVENTS[event]
-    return {"id": "n-" + secrets.token_hex(8), "at": time.time() if at is None else float(at),
+    item = {"id": "n-" + secrets.token_hex(8), "at": time.time() if at is None else float(at),
             "kind": kind, "event": event, "title": _text(title), "words": _text(words),
             "where": _text(where), "action": _text(action, 40) if kind == "needs" else "",
             "open": dict(open) if isinstance(open, dict) else None,
             "conversation": _text(conversation, 80), "run": _text(run, 80), "key": _text(key, 200),
             "part": _text(part, 40), "bad": bool(bad or event == "failed"), "read": bool(read),
-            "done": False}
+            "done": False, "name": _text(name, 200)}
+    # (A text worded with its saying is kept with it, so the list says it in whatever language
+    # is in force when it is read: harness.ui.words.as_sayings.)
+    for k, v in (("title", title), ("words", words), ("where", where), ("action", action)):
+        if isinstance(getattr(v, "say", None), dict) and item[k]:
+            item[f"{k}_say"] = v.say
+    return item
 
 
 # Adds the items in ``adds`` and marks done the open items whose key is in ``resolves`` (the
@@ -154,9 +176,9 @@ def _apply(doc: dict, adds: list[dict], resolves: set[str]) -> list[dict]:
 def record(event: str, title: str, words: str = "", where: str = "", *, key: str = "",
            open: dict | None = None, conversation: str = "", run: str = "", action: str = "",
            part: str = "", bad: bool = False, read: bool = False,
-           at: float | None = None) -> dict | None:
+           at: float | None = None, name: str = "") -> dict | None:
     item = _item(event, title, words, where, key=key, open=open, conversation=conversation,
-                 run=run, action=action, part=part, bad=bad, read=read, at=at)
+                 run=run, action=action, part=part, bad=bad, read=read, at=at, name=name)
     with private_json.locked(LOCK):
         doc = _doc()
         added = _apply(doc, [item], set())
@@ -182,7 +204,8 @@ def observe(decide) -> list[dict]:
                                a.pop("where", ""), key=a.get("key", ""), open=a.get("open"),
                                conversation=a.get("conversation", ""), run=a.get("run", ""),
                                action=a.get("action", ""), part=a.get("part", ""),
-                               bad=a.get("bad", False), read=a.get("read", False), at=None))
+                               bad=a.get("bad", False), read=a.get("read", False), at=None,
+                               name=a.get("name", "")))
         was_items = json.dumps(doc["items"], sort_keys=True)
         was_seen = json.dumps(doc["seen"], sort_keys=True)
         added = _apply(doc, items, set(resolves or ()))

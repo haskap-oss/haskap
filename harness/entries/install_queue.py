@@ -26,24 +26,44 @@ import threading
 import time
 import urllib.error
 
+from harness.runtime.language import kept, shown
+from harness.ui.words import N_, saying, saying_text, tr_known
+
 QUEUED, INSTALLING, INSTALLED, FAILED = "queued", "installing", "installed", "failed"
 ACTIVE = (QUEUED, INSTALLING)
 # How often the worker measures the installation being made, in seconds.
 POLL = 1.5
 
 
-# Returns: Why ``exc`` stopped the installation of ``name``, in plain words.
+# Returns: Why ``exc`` stopped the installation of ``name``, in plain words: its English,
+#   keeping its saying (language.kept) for the card, which says it in the person's language
+#   (view). The installer's own words in it stay as they are.
 def plain_error(name: str, exc: BaseException) -> str:
     from harness.runtime.toolchain_install import InstallError
 
     if isinstance(exc, InstallError):
         text = str(exc).strip().removeprefix("refused: ").strip()
-        return f"{name} could not be installed: {text[:1].lower()}{text[1:]}".rstrip(".") + "."
+        text = f"{text[:1].lower()}{text[1:]}".rstrip(".")
+        return kept(saying("{name} could not be installed: {why}.", name=name, why=text))
     if isinstance(exc, (OSError, urllib.error.URLError)):
-        return (f"{name} could not be installed: the download or installation was interrupted "
-                f"({str(exc)[:200] or type(exc).__name__}). Check the connection and free space, "
-                "then try again.")
-    return f"{name} could not be installed: {type(exc).__name__}: {str(exc)[:200]}."
+        return kept(saying("{name} could not be installed: the download or installation was "
+                           "interrupted ({why}). Check the connection and free space, then try "
+                           "again.", name=name, why=str(exc)[:200] or type(exc).__name__))
+    return kept(saying("{name} could not be installed: {why}.", name=name,
+                       why=f"{type(exc).__name__}: {str(exc)[:200]}"))
+
+
+# Returns: (status, {"error": said in the person's language (the page's), "error_en": its English
+#   (what Haskap's model is told: harness.haskap_agents.planner), **more}).
+def _both(status: int, said: dict, **more) -> tuple[int, dict]:
+    return status, {"error": saying_text(said), "error_en": saying_text(said, english=True),
+                    **more}
+
+
+# Returns: A job's phase as the card shows it: in the person's language when it is a phase the
+#   installer marked for translators (harness.entries.install._say) or kept with its saying.
+def _phase(text) -> str:
+    return shown(text) if hasattr(text, "say") else tr_known(str(text or "")) if text else ""
 
 
 class Installs:
@@ -59,7 +79,9 @@ class Installs:
 
     # Returns: The job of ``entry_id`` as the page shows it, or None: {"entry", "name", "state"
     #   (queued, installing, installed, failed), "phase", "percent" (None when not known),
-    #   "error", "position" (its place in the queue, 1 next), "size" (sizes.estimate's words)}.
+    #   "error", "error_en", "position" (its place in the queue, 1 next), "size" (sizes.estimate's
+    #   words)}. Its phase and error are in the person's language; error_en is the error's
+    #   English (what a model or another Haskap is told).
     def view(self, entry_id: str) -> dict | None:
         with self.mu:
             j = self.jobs.get(entry_id)
@@ -67,6 +89,8 @@ class Installs:
                 return None
             out = {k: j[k] for k in ("entry", "name", "state", "phase", "percent", "error",
                                      "size", "line")}
+            out.update(phase=_phase(j["phase"]), error=shown(j["error"]),
+                       error_en=str(j["error"] or ""))
             waiting = [i for i in self.order if self.jobs[i]["state"] == QUEUED]
             out["position"] = waiting.index(entry_id) + 1 if entry_id in waiting else 0
             return out
@@ -93,15 +117,15 @@ class Installs:
             entry_id = registry.current(entry_id)
             e = registry.get(entry_id)
         except ValueError as exc:
-            return 409, {"error": f"The catalog could not be read: {str(exc)[:300]}"}
+            return _both(409, saying("The catalog could not be read: {why}", why=str(exc)[:300]))
         if e is None:
-            return 404, {"error": "There is no such entry in the catalog."}
+            return _both(404, saying("There is no such entry in the catalog."))
         with self.mu:
             active = (self.jobs.get(entry_id) or {}).get("state") in ACTIVE
             removing = entry_id in self.removing
         if removing:
-            return 409, {"error": f"{e.manifest.name} is being uninstalled. Install it again "
-                                  "once that is done.", "entry": entry_id}
+            return _both(409, saying("{name} is being uninstalled. Install it again once that is "
+                                     "done.", name=e.manifest.name), entry=entry_id)
         if active:
             return 200, self.view(entry_id)
         try:
@@ -114,11 +138,11 @@ class Installs:
             ahead = [i for i in self.order if self.jobs[i]["state"] in ACTIVE]
         why = sizes.room_problem([entry_id], [e.manifest.name], ahead=ahead)
         if why:
-            return 409, {"error": why, "entry": entry_id}
+            return 409, {"error": shown(why), "error_en": str(why), "entry": entry_id}
         with self.mu:
             self.jobs[entry_id] = {"entry": entry_id, "name": e.manifest.name, "state": QUEUED,
-                                   "phase": "Waiting for the install before it"
-                                   if ahead else "Starting", "percent": None, "error": "",
+                                   "phase": N_("Waiting for the install before it")
+                                   if ahead else N_("Starting"), "percent": None, "error": "",
                                    "size": sizes.estimate(entry_id, here=True)["words"],
                                    "line": "",
                                    "at": time.time()}
@@ -148,45 +172,51 @@ class Installs:
             entry_id = registry.current(entry_id)
             e = registry.get(entry_id)
         except ValueError as exc:
-            return 409, {"error": f"The catalog could not be read: {str(exc)[:300]}"}
+            return _both(409, saying("The catalog could not be read: {why}", why=str(exc)[:300]))
         if e is None:
-            return 404, {"error": "There is no such entry in the catalog."}
+            return _both(404, saying("There is no such entry in the catalog."))
         name = e.manifest.name
         if not install.removable(e):
-            why = ("is one of Haskap's own tools" if e.manifest.install.method == "binary"
-                   else "has nothing installed of its own to remove")
-            return 409, {"error": f"{name} {why}, so it can't be uninstalled here.",
-                         "entry": entry_id}
+            return _both(409, saying("{name} is one of Haskap's own tools, so it can't be "
+                                     "uninstalled here.", name=name)
+                         if e.manifest.install.method == "binary" else
+                         saying("{name} has nothing installed of its own to remove, so it can't "
+                                "be uninstalled here.", name=name), entry=entry_id)
         runs = [r for r in in_use if isinstance(r, dict)]
         if runs:
-            said = " and ".join(f"\u201c{r.get('title') or r.get('run_id')}\u201d"
-                                for r in runs[:2])
-            more = f" and {len(runs) - 2} more" if len(runs) > 2 else ""
-            which = f"the run {said}" if len(runs) == 1 else f"the runs {said}{more}"
-            return 409, {"error": f"{name} can't be uninstalled while {which} "
-                                  f"{'uses' if len(runs) == 1 else 'use'} it. Uninstall it "
-                                  f"once {'that run ends' if len(runs) == 1 else 'they end'}.",
-                         "entry": entry_id, "runs": runs}
+            titles = [f"\u201c{r.get('title') or r.get('run_id')}\u201d" for r in runs[:2]]
+            if len(runs) == 1:
+                said = saying("{name} can't be uninstalled while the run {run} uses it. "
+                              "Uninstall it once that run ends.", name=name, run=titles[0])
+            elif len(runs) == 2:
+                said = saying("{name} can't be uninstalled while the runs {run} and {other} use "
+                              "it. Uninstall it once they end.", name=name, run=titles[0],
+                              other=titles[1])
+            else:
+                said = saying("{name} can't be uninstalled while the runs {run} and {other} and "
+                              "{n} more use it. Uninstall it once they end.", name=name,
+                              run=titles[0], other=titles[1], n=len(runs) - 2)
+            return _both(409, said, entry=entry_id, runs=runs)
         with self.mu:
             if (self.jobs.get(entry_id) or {}).get("state") in ACTIVE:
-                return 409, {"error": f"{name} is being installed now. Uninstall it once that "
-                                      "is done.", "entry": entry_id}
+                return _both(409, saying("{name} is being installed now. Uninstall it once that "
+                                         "is done.", name=name), entry=entry_id)
             if entry_id in self.removing:
-                return 409, {"error": f"{name} is being uninstalled already.",
-                             "entry": entry_id}
+                return _both(409, saying("{name} is being uninstalled already.", name=name),
+                             entry=entry_id)
             self.removing.add(entry_id)
         gone = False
         try:
             removed = install.uninstall(e)
         except InstallError as exc:
             text = str(exc).strip().removeprefix("refused: ").strip()
-            return 409, {"error": f"{name} could not be uninstalled: {text.rstrip('.')}.",
-                         "entry": entry_id}
+            return _both(409, saying("{name} could not be uninstalled: {why}.", name=name,
+                                     why=text.rstrip(".")), entry=entry_id)
         except OSError as exc:
             why = str(exc)[:200] or type(exc).__name__
-            return 409, {"error": f"{name} could not be uninstalled: {why}. Check the folder's "
-                                  "permissions, then try again.",
-                         "entry": entry_id}
+            return _both(409, saying("{name} could not be uninstalled: {why}. Check the folder's "
+                                     "permissions, then try again.", name=name, why=why),
+                         entry=entry_id)
         finally:
             with self.mu:
                 self.removing.discard(entry_id)
@@ -199,8 +229,9 @@ class Installs:
                     if entry_id in self.order:
                         self.order.remove(entry_id)
         if not gone:
-            return 409, {"error": f"{name} is still installed: its installation is not where "
-                                  "Haskap keeps it, so it was left as it is.", "entry": entry_id}
+            return _both(409, saying("{name} is still installed: its installation is not where "
+                                     "Haskap keeps it, so it was left as it is.", name=name),
+                         entry=entry_id)
         try:
             from harness.haskap_agents import tool_search
 
@@ -219,10 +250,10 @@ class Installs:
                 if nxt is None:
                     self.worker = None
                     return
-                self.jobs[nxt].update(state=INSTALLING, phase="Starting", percent=0)
+                self.jobs[nxt].update(state=INSTALLING, phase=N_("Starting"), percent=0)
                 for i in self.order:
                     if self.jobs[i]["state"] == QUEUED:
-                        self.jobs[i]["phase"] = "Waiting for the install before it"
+                        self.jobs[i]["phase"] = N_("Waiting for the install before it")
             try:
                 self._install(nxt)
             except Exception as exc:  # noqa: BLE001 - a job must never stay installing
@@ -241,7 +272,8 @@ class Installs:
         e = registry.get(entry_id)
         name = e.manifest.name if e is not None else entry_id
         if e is None:
-            self._set(entry_id, state=FAILED, error=f"{name} is no longer in the catalog.")
+            self._set(entry_id, state=FAILED,
+                      error=kept(saying("{name} is no longer in the catalog.", name=name)))
             return
         why = sizes.room_problem([entry_id], [name])
         if why:
@@ -337,7 +369,7 @@ def remove_leftover(entry_id: str) -> tuple[int, dict]:
     except ValueError as exc:
         return 409, {"error": str(exc)}
     except OSError as exc:
-        return 409, {"error": f"It could not be removed: {exc.strerror or exc}."}
+        return _both(409, saying("It could not be removed: {why}.", why=exc.strerror or exc))
     return 200, {"removed": removed.name}
 
 

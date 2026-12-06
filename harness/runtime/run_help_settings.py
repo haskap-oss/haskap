@@ -18,14 +18,18 @@ import json
 import time
 
 from harness.runtime import private_json
+from harness.ui.words import N_, tr, translator
 
 NAME = "run-help.json"
 LOCK = "run-help.lock"
 # The basis of an estimate: your own runs first (then Haskap's tests), or Haskap's tests only.
-BASES = {"runs": "Your runs first, then Haskap's tests",
-         "tests": "Haskap's tests only"}
+# (Each name is said in the person's language where it is shown: view, harness.ui.run_help.)
+BASES = {"runs": N_("Your runs first, then Haskap's tests"),
+         "tests": N_("Haskap's tests only")}
 # The levels "Explain this" can ask for, in the order Settings shows them.
-LEVELS = {"short": "Short", "detailed": "Detailed", "beginner": "For a beginner"}
+LEVELS = {"short": N_("Short"),
+          "detailed": N_("Detailed"),
+          "beginner": N_("For a beginner")}
 DEFAULTS = {"estimates": {"show": True, "basis": "runs"},
             "explain": {"enabled": True, "level": "short"}}
 
@@ -49,29 +53,35 @@ def current() -> dict:
     basis = est.get("basis", DEFAULTS["estimates"]["basis"])
     enabled = exp.get("enabled", DEFAULTS["explain"]["enabled"])
     level = exp.get("level", DEFAULTS["explain"]["level"])
+    # (Said to the person: in their language.)
     if not isinstance(show, bool):
-        problems.append("the saved estimates switch")
+        problems.append(tr("the saved estimates switch could not be read, so its default is "
+                           "used"))
         show = DEFAULTS["estimates"]["show"]
     if basis not in BASES:
-        problems.append("the saved estimate basis")
+        problems.append(tr("the saved estimate basis could not be read, so its default is used"))
         basis = DEFAULTS["estimates"]["basis"]
     if not isinstance(enabled, bool):
-        problems.append("the saved Explain this switch")
+        problems.append(tr("the saved Explain this switch could not be read, so its default is "
+                           "used"))
         enabled = DEFAULTS["explain"]["enabled"]
     if level not in LEVELS:
-        problems.append("the saved explanation level")
+        problems.append(tr("the saved explanation level could not be read, so its default is "
+                           "used"))
         level = DEFAULTS["explain"]["level"]
     return {"estimates": {"show": show, "basis": basis},
             "explain": {"enabled": enabled, "level": level},
-            "problems": [f"{p} could not be read, so its default is used" for p in problems]}
+            "problems": problems}
 
 
-# Returns: The Settings card's view: current() with the choices and their words.
+# Returns: The Settings card's view: current() with the choices and their words, in the
+#   person's language.
 def view() -> dict:
-    return {**current(), "bases": [{"id": k, "name": v} for k, v in BASES.items()],
-            "levels": [{"id": k, "name": v} for k, v in LEVELS.items()],
-            "card_always": ("When a run stops and needs you, Haskap always shows a short card "
-                            "of what happened, written from the run's own records.")}
+    say = translator()
+    return {**current(), "bases": [{"id": k, "name": say(v)} for k, v in BASES.items()],
+            "levels": [{"id": k, "name": say(v)} for k, v in LEVELS.items()],
+            "card_always": tr("When a run stops and needs you, Haskap always shows a short card "
+                              "of what happened, written from the run's own records.")}
 
 
 # Saves the settings given in ``changes`` ({"estimates": {...}, "explain": {...}}, any part).
@@ -80,19 +90,22 @@ def view() -> dict:
 # Side effects: Holds run-help.lock; rewrites the file.
 def save(changes) -> dict:
     if not isinstance(changes, dict):
-        return {"ok": False, "error": "Nothing to save."}
+        return {"ok": False, "error": tr("Nothing to save.")}
     est = changes.get("estimates") or {}
     exp = changes.get("explain") or {}
     if not isinstance(est, dict) or not isinstance(exp, dict):
-        return {"ok": False, "error": "Nothing to save."}
+        return {"ok": False, "error": tr("Nothing to save.")}
+    say = translator()
     if "show" in est and not isinstance(est["show"], bool):
-        return {"ok": False, "error": "Estimates are either shown or not."}
+        return {"ok": False, "error": tr("Estimates are either shown or not.")}
     if "basis" in est and est["basis"] not in BASES:
-        return {"ok": False, "error": "Choose one of: " + ", ".join(BASES.values())}
+        return {"ok": False, "error": tr("Choose one of: {choices}",
+                                         choices=", ".join(map(say, BASES.values())))}
     if "enabled" in exp and not isinstance(exp["enabled"], bool):
-        return {"ok": False, "error": "Explain this is either on or off."}
+        return {"ok": False, "error": tr("Explain this is either on or off.")}
     if "level" in exp and exp["level"] not in LEVELS:
-        return {"ok": False, "error": "Choose one of: " + ", ".join(LEVELS.values())}
+        return {"ok": False, "error": tr("Choose one of: {choices}",
+                                         choices=", ".join(map(say, LEVELS.values())))}
     with private_json.locked(LOCK):
         now = current()
         doc = {"version": 1,

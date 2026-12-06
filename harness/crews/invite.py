@@ -40,6 +40,7 @@ import time
 from dataclasses import dataclass, field
 
 from harness.crews import store
+from harness.ui.words import saying, saying_text
 
 # How long a link works.
 LINK_SECONDS = 600
@@ -187,13 +188,13 @@ class Adding:
     state: str = "waiting"         # waiting, opened, done, failed
     confirmed_here: bool = False
     confirmed_there: bool = False
-    why: str = ""                  # for failed: in the person's words
+    why: object = ""               # for failed: a saying (or plain text), in the person's words
 
     def view(self, now: float) -> dict:
         return {"id": self.id, "side": self.side, "state": self.state,
                 "other": {"id": self.other_id, "name": self.other_name} if self.other_id
                 else None, "emoji": list(self.emoji), "confirmed_here": self.confirmed_here,
-                "confirmed_there": self.confirmed_there, "why": self.why,
+                "confirmed_there": self.confirmed_there, "why": saying_text(self.why),
                 "seconds_left": max(0, int(self.expires - now))}
 
 
@@ -208,9 +209,9 @@ class Addings:
     def _expire(self, now: float) -> None:
         for a in self.items.values():
             if a.state in ("waiting", "opened") and now >= a.expires:
-                a.state, a.why = "failed", ("The link stopped working before it was opened."
-                                            if a.state == "waiting" else
-                                            "The time to check the emoji ran out.")
+                a.state, a.why = "failed", (saying("The link stopped working before it was "
+                                                   "opened.") if a.state == "waiting" else
+                                            saying("The time to check the emoji ran out."))
         # Finished ones are kept a while for the page to show, then dropped.
         for k in [k for k, a in self.items.items()
                   if a.state in ("done", "failed") and now - a.expires > 3600]:
@@ -285,8 +286,8 @@ class Addings:
                 and hmac.compare_digest(commitment(nonce), a.commit_there)
             if not good:
                 a.state, a.secret = "failed", b""
-                a.why = ("Their Haskap's check did not hold, so no one was added. Start again "
-                         "with a new link.")
+                a.why = saying("Their Haskap's check did not hold, so no one was added. Start "
+                               "again with a new link.")
                 raise store.CrewsError("That check did not hold. The adding has ended.")
             a.emoji = sas(me, joiner, a.secret, a.nonce, nonce)
             return a
@@ -330,9 +331,9 @@ class Addings:
             self._expire(self.clock())
             a = self.items.get(aid)
             if a is None or a.state != "opened":
-                raise store.CrewsError("That adding has ended. Start again."
-                                       if a is None or a.state != "waiting" else
-                                       "The link has not been opened yet.")
+                if a is not None and a.state == "waiting":
+                    raise store.CrewsError("The link has not been opened yet.")
+                raise store.CrewsError("That adding has ended. Start again.")
             # (Nothing is matched before both sides' emoji exist.)
             if not a.emoji:
                 raise store.CrewsError("The emoji are not ready yet. Try again in a moment.")
@@ -345,9 +346,9 @@ class Addings:
                 return True
             return False
 
-    # Ends the adding ``aid`` as failed with ``why`` (a "They're different", a cancel, a lost
-    #   connection). One already done stays done.
-    def fail(self, aid: str, why: str) -> None:
+    # Ends the adding ``aid`` as failed with ``why`` (a saying or plain text: a "They're
+    #   different", a cancel, a lost connection). One already done stays done.
+    def fail(self, aid: str, why) -> None:
         with self.mu:
             a = self.items.get(aid)
             if a is not None and a.state != "done":

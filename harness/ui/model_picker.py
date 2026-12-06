@@ -95,6 +95,12 @@ SMALL = ("mini", "nano", "flash", "lite", "haiku", "small", "tiny", "luna", "air
          "free", "image", "audio", "tts", "embed", "guard", "vl", "ocr", "search", "realtime")
 
 
+def _language():
+    from harness.runtime import language
+
+    return language
+
+
 # A blocked model's tag in the list, by availability's kind; its full reason is in the row's
 # title and the picker's Help.
 # Returns: the tag in the language in force; "Unavailable" for a kind it does not name.
@@ -252,7 +258,8 @@ def _status(r, hosting: str = "") -> dict:
     state = r.state if r.switch else "not_permitted"
     reset = (r.limit or {}).get("reset_at") if state == "limited" else None
     return {"usable": False, "kind": state, "words": _state_words(state),
-            "reason": str(st.get("reason") or r.reason or ""),
+            # (A reason kept English with its saying is shown in the person's language.)
+            "reason": _language().shown(st.get("reason") or r.reason or ""),
             "reset_at": reset if isinstance(reset, int | float) else None}
 
 

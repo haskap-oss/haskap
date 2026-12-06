@@ -34,6 +34,9 @@ import time
 from datetime import UTC, datetime
 from pathlib import Path
 
+from harness.runtime.language import shown
+from harness.ui.words import tr
+
 ROUTES = ("chatgpt", "claude-code", "kimi-code", "glm-coding", "copilot")
 # Two refreshes of one connection closer than this answer from the snapshot.
 MIN_INTERVAL_S = 30.0
@@ -109,8 +112,8 @@ def _locked(route: str, wait: float = LOCK_WAIT_S):
                 break
             except BlockingIOError:
                 if time.monotonic() > until:
-                    raise QuotaError("busy", "Another refresh of this connection is still "
-                                             "running; try again shortly.") from None
+                    raise QuotaError("busy", tr("Another refresh of this connection is still "
+                                                "running; try again shortly.")) from None
                 time.sleep(0.1)
         try:
             yield
@@ -167,23 +170,25 @@ def account_key(route: str, cwd: Path | None = None) -> str:
 # Why ``route`` may not be read now: not a subscription route, not connected or
 # disconnected, turned off, restricted or unsupported, or ended (expired, another
 # sign-in method, not installed, rejected).
-# Returns: (code, sentence), or None when it may be read.
+# Returns: (code, sentence in the person's language: the card and its Refresh say it), or None
+#   when it may be read.
 def refusal(route: str, cwd: Path | None = None) -> tuple[str, str] | None:
     if route not in ROUTES:
-        return "unsupported", "Haskap reads quota only for subscription connections."
+        return "unsupported", tr("Haskap reads quota only for subscription connections.")
     from harness.providers import accounts
 
     r = accounts.routes(cwd=cwd).get(route)
     if r is None:
-        return "unsupported", "That connection does not exist."
+        return "unsupported", tr("That connection does not exist.")
+    name = r.adapter.name
     if r.disconnected or not r.connected:
-        return "not_connected", f"{r.adapter.name} is not connected, so nothing is read."
+        return "not_connected", tr("{name} is not connected, so nothing is read.", name=name)
     if not r.switch:
-        return "turned_off", f"{r.adapter.name} is turned off, so nothing is read."
+        return "turned_off", tr("{name} is turned off, so nothing is read.", name=name)
     if r.state in ("restricted", "unsupported"):
-        return r.state, r.reason or f"{r.adapter.name} is not available in Haskap."
+        return r.state, shown(r.reason) or tr("{name} is not available in Haskap.", name=name)
     if r.state in ("expired", "other_method", "not_installed", "rejected"):
-        return r.state, r.reason or f"{r.adapter.name} cannot be read now."
+        return r.state, shown(r.reason) or tr("{name} cannot be read now.", name=name)
     return None
 
 
@@ -203,7 +208,8 @@ def _reader(route: str):
     elif route == "copilot":
         from harness.providers import quota_copilot as m
     else:
-        raise QuotaError("unsupported", "Haskap reads quota only for subscription connections.")
+        raise QuotaError("unsupported",
+                         tr("Haskap reads quota only for subscription connections."))
     return m
 
 
@@ -310,10 +316,11 @@ def chosen_tier(route: str, cwd: Path | None = None) -> dict | None:
 def set_tier(route: str, tier: str, cwd: Path | None = None) -> dict | None:
     tier = str(tier or "").strip()
     if tier and tier not in tier_choices(route):
-        raise QuotaError("bad_tier", "Choose one of the listed plans.")
+        raise QuotaError("bad_tier", tr("Choose one of the listed plans."))
     who = account_key(route, cwd)
     if not who:
-        raise QuotaError("not_connected", "Connect it first: the plan is kept for that account.")
+        raise QuotaError("not_connected",
+                         tr("Connect it first: the plan is kept for that account."))
     with _locked("tiers", wait=10.0):
         try:
             data = json.loads(_tiers_path().read_text())

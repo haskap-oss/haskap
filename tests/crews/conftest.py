@@ -107,11 +107,16 @@ def host_round(h, crew_id):
         h.node.runs._host_round_now(h.crew(crew_id))
 
 
-# Waits until every member of crew ``crew_id`` has everything its host sent.
+# Waits until every member of crew ``crew_id`` has everything its host sent, and no member is
+#   still asking its host for a copy (a sync whose answer would write the crew's record after).
 def settled(host, members, crew_id, seconds=10.0):
+    import threading
+
     def done():
         seq = host.crew(crew_id)["seq"]
-        return all(m.crew(crew_id) and m.crew(crew_id)["seq"] == seq for m in members) and \
+        syncing = any(t.name == "crews-sync" and t.is_alive() for t in threading.enumerate())
+        return not syncing and \
+            all(m.crew(crew_id) and m.crew(crew_id)["seq"] == seq for m in members) and \
             all(v == seq for v in host.crew(crew_id)["sent"].values())
     until(done, seconds)
 

@@ -7,6 +7,20 @@ const state=$('startup-state'),details=$('startup-details');
 // page). Everything shown comes from the host as plain values and is set as text, never HTML.
 const card=$('card'),title=$('welcome-title'),lead=$('lead'),loader=$('loader'),loaderText=$('loader-text'),flow=$('flow'),steps=$('steps'),firstNote=$('first-note'),requirementsToggle=$('requirements'),footer=$('footer');
 const STEPS=['First start','Check this computer','Choose what to install','Installing','Set up the owner'];
+// The page's words in the person's language: the app's catalogue for it ({code, words}, from the
+// preload; haskap:words when the language changes). T(key, values) is key's translation, or its
+// English as written, with each {placeholder} filled; a key's closing {#hint} is never shown.
+let words={code:'en',words:{}};
+function T(key,values){const s=Object.hasOwn(words.words,key)?words.words[key]:String(key).replace(/\{#[^}]*\}$/,'');return values?s.replace(/\{(\w+)\}/g,(m,k)=>Object.hasOwn(values,k)?String(values[k]):m):s;}
+// Puts the page's fixed words in the language: each element marked data-t (its text) and
+// data-t-label (its aria-label), from the English it was written in; the page's lang.
+function translatePage(){
+  if(document.documentElement)document.documentElement.lang=words.code||'en';
+  if(typeof document.querySelectorAll!=='function')return;
+  for(const node of document.querySelectorAll('[data-t]')){if(node.dataset.en==null)node.dataset.en=node.textContent;node.textContent=T(node.dataset.en);}
+  for(const node of document.querySelectorAll('[data-t-label]')){if(node.dataset.enLabel==null)node.dataset.enLabel=node.getAttribute('aria-label')||'';node.setAttribute('aria-label',T(node.dataset.enLabel));}
+  const browser=$('footer-browser');if(browser)browser.textContent=T('To use your browser instead, start Haskap, then choose {command}.',{command:T('Backend')+' → '+T('Open workspace in browser')});
+}
 let requirementsKey='',setup={mode:'plain'},view='',offer=null,check=null,installed=null,chosen=null,samples=[],install=null;
 function updateLogVisibility(){
   const empty=!log.textContent.trim();
@@ -22,7 +36,7 @@ function renderRequirements(value){
     term.textContent=label;description.textContent=text;row.append(term,description);return row;
   });
   list.replaceChildren(...rows);
-  document.getElementById('requirements-title').textContent=value.platform+' requirements';
+  document.getElementById('requirements-title').textContent=T('{platform} requirements',{platform:value.platform});
   document.getElementById('python-doc').hidden=value.platform!=='Windows';
   requirementsKey=key;
 }
@@ -30,7 +44,7 @@ function render(message,busy,failed=false){
   status.textContent=message;
   status.hidden=!message.trim();
   start.disabled=busy;
-  start.textContent=busy?'Starting…':failed?'Try again':'Start Haskap OSS';
+  start.textContent=busy?T('Starting…'):failed?T('Try again'):T('Start Haskap OSS');
   state.dataset.state=busy?'busy':failed?'error':'idle';
   state.setAttribute('aria-busy',String(busy));
   if(failed)details.open=true;
@@ -45,57 +59,60 @@ function loading(words){loader.hidden=!words;loaderText.replaceChildren(String(w
 // The step pills and the card for step ``n`` (0-4), with its title and lead.
 function stepView(n,heading,words){
   steps.hidden=false;
-  steps.replaceChildren(...STEPS.map((name,i)=>{const pill=el('li',null,(i+1)+'. '+name);pill.dataset.on=String(i===n);pill.dataset.done=String(i<n);if(i===n)pill.setAttribute('aria-current','step');return pill;}));
+  steps.replaceChildren(...STEPS.map((name,i)=>{const pill=el('li',null,(i+1)+'. '+T(name));pill.dataset.on=String(i===n);pill.dataset.done=String(i<n);if(i===n)pill.setAttribute('aria-current','step');return pill;}));
   const left=n>0;card.className=left?'welcome-card flow-card':'welcome-card';
   title.textContent=heading;lead.textContent=words||'';lead.hidden=!words;
   state.hidden=left;firstNote.hidden=n!==0;flow.hidden=!left;requirementsToggle.hidden=left;footer.hidden=left;
   if(left){document.getElementById('requirements-panel').hidden=true;requirementsToggle.setAttribute('aria-expanded','false');}
   flow.replaceChildren();loading('');
 }
-function showFirst(){view='first';stepView(0,'Set up Haskap OSS','');}
+function showFirst(){view='first';stepView(0,T('Set up Haskap OSS'),'');}
 // Step 2: setup.sh's checks of this computer (nothing downloads), then the sizes.
 async function runCheck(){
-  view='check';stepView(1,'Checking this computer','Nothing has downloaded yet.');loading('Checking…');
+  view='check';stepView(1,T('Checking this computer'),T('Nothing has downloaded yet.'));loading(T('Checking…'));
   let result;
   try{result=await window.haskapDesktop.check();}
   catch(error){loading('');appendLog('\n'+String(error&&error.message||error)+'\n');details.open=true;
-    flow.replaceChildren(el('p','flow-error','The check could not run. See Startup details.'),button('Check again',true,()=>runCheck()));return;}
+    flow.replaceChildren(el('p','flow-error',T('The check could not run. See Startup details.')),button(T('Check again'),true,()=>runCheck()));return;}
   offer=result.sizes;check=result.check;installed=result.installed||null;
   if(setup.mode==='more'){showChoose();return;}
   renderCheck();
 }
 const MARKS={ok:'✓',warn:'!',fail:'✕'};
 function renderCheck(){
-  loading('');const list=el('ul','checks');list.setAttribute('aria-label','This computer');
+  loading('');const list=el('ul','checks');list.setAttribute('aria-label',T('This computer'));
   for(const item of check.checks){
     if(item.id==='packages'&&item.state==='ok')continue;
-    const row=el('li');row.dataset.state=item.state;const words=el('div');words.append(el('span','check-name',item.name));
-    if(item.detail)words.append(el('small',null,item.detail));
-    row.append(el('span','mark mark-'+item.state,MARKS[item.state]),words,el('span','check-value',item.value));list.append(row);
+    const row=el('li');row.dataset.state=item.state;const said=el('div');said.append(el('span','check-name',T(item.name)));
+    if(item.detail)said.append(el('small',null,T(item.detail)));
+    row.append(el('span','mark mark-'+item.state,MARKS[item.state]),said,el('span','check-value',T(item.value)));list.append(row);
   }
   flow.replaceChildren(list);
-  if(check.ok)flow.append(button('Continue',true,()=>showChoose()));
-  else flow.append(el('p','flow-error','Haskap cannot be installed on this computer yet. Do what the marked lines say, then check again.'),button('Check again',true,()=>runCheck()));
+  if(check.ok)flow.append(button(T('Continue'),true,()=>showChoose()));
+  else flow.append(el('p','flow-error',T('Haskap cannot be installed on this computer yet. Do what the marked lines say, then check again.')),button(T('Check again'),true,()=>runCheck()));
 }
 // What each size is, in words; the counts and sizes come from install_sizes.json.
 function sizeWords(id){
   const s=offer.sizes[id],entries=s.entries.length,part=pid=>(s.parts.find(p=>p.id===pid)||{bytes:0}).bytes;
   // Those it has only for Haskap's own agents are said apart from the hand-picked ones.
   const forAgents=(s.for_agents||[]).map(i=>(s.entries.find(e=>e.id===i)||{name:i}).name),picked=entries-forAgents.length;
-  const agents=[...forAgents,...(s.sources||[]).map(n=>'the '+n+' skills')];
-  const voice='Voice input, with its lightest speech model (about '+size(part('voice'))+', runs on this computer)';
-  const needed=agents.length?['What Haskap’s own agents need: '+agents.join(', ')]:[];
+  const agents=[...forAgents,...(s.sources||[]).map(n=>T('the {name} skills',{name:n}))];
+  const voice=T('Voice input, with its lightest speech model (about {size}, runs on this computer)',{size:size(part('voice'))});
+  const needed=agents.length?[T('What Haskap’s own agents need: {list}',{list:agents.join(T(', {#between the items of a list}'))})]:[];
+  const all=size(part('entries'));
   return{
-    light:{line:'Try Haskap. The model clients, '+picked+' catalog entries hand-picked across the shelves that run on a model connection alone, what Haskap’s own agents need, and voice input.',
-      has:['Haskap and its sandbox','The model clients: Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI','The '+picked+' catalog entries hand-picked across the shelves that run on a model connection alone',...needed,entries+' catalog entries in all (about '+size(part('entries'))+')',voice],
-      not:['Document readers, CAD and writing tools: installed the first time a task needs them','Tool search model: keyword search until it is installed']},
-    medium:{line:'Everyday use. '+picked+' everyday catalog entries across the shelves, the document readers and tool search.',
-      has:['Everything in Light','The '+picked+' everyday catalog entries (with those Haskap’s own agents need, '+entries+' entries, about '+size(part('entries'))+')','Document readers (PDF and Excel)','Tool search model (about '+size(part('tool-search'))+', runs on this computer)'],
-      not:['CAD and offline LaTeX: installed the first time a task needs them']},
-    full:{line:'Everything. Every catalog entry and every optional tool.',
-      has:['Everything in Medium','All '+entries+' catalog entries (about '+size(part('entries'))+')','CAD tools, offline LaTeX, Graphviz and Mermaid'],not:[]}
+    light:{line:T('Try Haskap. The model clients, {count} catalog entries hand-picked across the shelves that run on a model connection alone, what Haskap’s own agents need, and voice input.',{count:picked}),
+      has:[T('Haskap and its sandbox'),T('The model clients: Codex, Claude Code, the Kimi Code CLI, the GitHub Copilot CLI'),T('The {count} catalog entries hand-picked across the shelves that run on a model connection alone',{count:picked}),...needed,T('{count} catalog entries in all (about {size})',{count:entries,size:all}),voice],
+      not:[T('Document readers, CAD and writing tools: installed the first time a task needs them'),T('Tool search model: keyword search until it is installed')]},
+    medium:{line:T('Everyday use. {count} everyday catalog entries across the shelves, the document readers and tool search.',{count:picked}),
+      has:[T('Everything in Light'),T('The {count} everyday catalog entries (with those Haskap’s own agents need, {total} entries, about {size})',{count:picked,total:entries,size:all}),T('Document readers (PDF and Excel)'),T('Tool search model (about {size}, runs on this computer)',{size:size(part('tool-search'))})],
+      not:[T('CAD and offline LaTeX: installed the first time a task needs them')]},
+    full:{line:T('Everything. Every catalog entry and every optional tool.'),
+      has:[T('Everything in Medium'),T('All {count} catalog entries (about {size})',{count:entries,size:all}),T('CAD tools, offline LaTeX, Graphviz and Mermaid')],not:[]}
   }[id];
 }
+// A part's name from install_sizes.json in the language ("Catalog entries (58)" with its count).
+function partName(name){const m=/^Catalog entries \((\d+)\)$/.exec(name);return m?T('Catalog entries ({count})',{count:m[1]}):T(name);}
 const ORDER=['light','medium','full'];
 function smaller(id){return installed&&ORDER.indexOf(id)<=ORDER.indexOf(installed);}
 // Step 3: Light, Medium or Full, each with its size, what it is, whether it fits, and what it
@@ -103,29 +120,29 @@ function smaller(id){return installed&&ORDER.indexOf(id)<=ORDER.indexOf(installe
 function showChoose(){
   view='choose';const more=setup.mode==='more';
   if(!chosen||smaller(chosen))chosen=more?(ORDER.find(id=>!smaller(id))||null):offer.default;
-  stepView(2,more?'Install more':'How much should Haskap install?',more?'Choose a larger size. Installing more only adds: nothing installed is removed.':'You can add or remove catalog entries at any time from the Catalog. An entry a task needs is offered then.');
-  const group=el('div','sizes');group.setAttribute('role','radiogroup');group.setAttribute('aria-label','Install size');
+  stepView(2,more?T('Install more'):T('How much should Haskap install?'),more?T('Choose a larger size. Installing more only adds: nothing installed is removed.'):T('You can add or remove catalog entries at any time from the Catalog. An entry a task needs is offered then.'));
+  const group=el('div','sizes');group.setAttribute('role','radiogroup');group.setAttribute('aria-label',T('Install size'));
   const free=check.free_bytes;
   for(const id of ORDER){
     const s=offer.sizes[id],words=sizeWords(id),done=smaller(id);
     const option=el('button','size');option.type='button';option.setAttribute('role','radio');option.setAttribute('aria-checked',String(chosen===id));option.dataset.size=id;option.disabled=done;
-    const name=el('span','size-name',s.name);if(s.default)name.append(el('em',null,'Default'));
+    const name=el('span','size-name',s.name);if(s.default)name.append(el('em',null,T('Default')));
     const fits=free>=s.needs_bytes;
-    const fit=el('span','fit',done?'Installed':fits?'Fits: '+size(free)+' free on this computer.':'Needs about '+size(s.needs_bytes)+' free; this computer has '+size(free)+'.');fit.dataset.fits=String(done||fits);
-    option.append(el('span','dot'),name,el('span','size-bytes','about '+size(s.bytes)),el('span','size-line',words.line),fit);
+    const fit=el('span','fit',done?T('Installed'):fits?T('Fits: {free} free on this computer.',{free:size(free)}):T('Needs about {needs} free; this computer has {free}.',{needs:size(s.needs_bytes),free:size(free)}));fit.dataset.fits=String(done||fits);
+    option.append(el('span','dot'),name,el('span','size-bytes',T('about {size}',{size:size(s.bytes)})),el('span','size-line',words.line),fit);
     option.onclick=()=>{chosen=id;showChoose();};group.append(option);
   }
   flow.append(group);
-  if(!chosen){flow.append(el('p','flow-note','Everything is installed.'));return;}
+  if(!chosen){flow.append(el('p','flow-note',T('Everything is installed.')));return;}
   const s=offer.sizes[chosen],words=sizeWords(chosen),box=el('div','what');
-  box.append(el('h3',null,s.name+' includes'));const has=el('ul');for(const line of words.has)has.append(el('li',null,line));box.append(has);
-  if(words.not.length){box.append(el('h3',null,'Not included'));const not=el('ul','not');for(const line of words.not)not.append(el('li',null,line));box.append(not);}
-  const which=el('details','entries');which.append(el('summary',null,'Which catalog entries ('+s.entries.length+')'));
-  which.append(el('p','entry-names',s.entries.map(e=>e.name+(e.nonfree?' (non-free)':'')).join(', ')));
-  if(s.unknown_entries)which.append(el('p','flow-note',s.unknown_entries+' of these have no measured size yet and are not counted.'));
+  box.append(el('h3',null,T('{name} includes',{name:s.name})));const has=el('ul');for(const line of words.has)has.append(el('li',null,line));box.append(has);
+  if(words.not.length){box.append(el('h3',null,T('Not included')));const not=el('ul','not');for(const line of words.not)not.append(el('li',null,line));box.append(not);}
+  const which=el('details','entries');which.append(el('summary',null,T('Which catalog entries ({count})',{count:s.entries.length})));
+  which.append(el('p','entry-names',s.entries.map(e=>e.nonfree?T('{name} (non-free)',{name:e.name}):e.name).join(T(', {#between the items of a list}'))));
+  if(s.unknown_entries)which.append(el('p','flow-note',T('{count} of these have no measured size yet and are not counted.',{count:s.unknown_entries})));
   box.append(which);flow.append(box);
-  flow.append(el('p','flow-note','Some entries are labelled non-free (for example Claude Code). They are not part of Haskap and are installed only from their publisher.'));
-  const fits=free>=s.needs_bytes,go=button('Install '+s.name+' (about '+size(s.bytes)+')',true,()=>beginInstall(chosen));
+  flow.append(el('p','flow-note',T('Some entries are labelled non-free (for example Claude Code). They are not part of Haskap and are installed only from their publisher.')));
+  const fits=free>=s.needs_bytes,go=button(T('Install {name} (about {size})',{name:s.name,size:size(s.bytes)}),true,()=>beginInstall(chosen));
   go.disabled=!fits&&!more;go.id='install';flow.append(go);
 }
 async function beginInstall(id){
@@ -138,9 +155,9 @@ async function beginInstall(id){
 // says, nothing else. A part at its ceiling that is still writing says Finishing, its bar moving.
 function showInstall(id){
   view='install';chosen=id;samples=[];const name=offer?offer.sizes[id].name:id[0].toUpperCase()+id.slice(1);
-  stepView(3,'Installing '+name,'You can close this window. Installing carries on, and if it stops it picks up where it left off.');loading('Installing');
-  const bar=el('progress','overall');bar.max=100;bar.value=0;bar.setAttribute('aria-label','Installed so far');
-  const said=el('p','overall-said','Starting…'),rows=el('ul','parts'),stopped=el('div','stopped');stopped.hidden=true;
+  stepView(3,T('Installing {name}',{name}),T('You can close this window. Installing carries on, and if it stops it picks up where it left off.'));loading(T('Installing'));
+  const bar=el('progress','overall');bar.max=100;bar.value=0;bar.setAttribute('aria-label',T('Installed so far'));
+  const said=el('p','overall-said',T('Starting…')),rows=el('ul','parts'),stopped=el('div','stopped');stopped.hidden=true;
   install={bar,said,rows,stopped};
   flow.append(bar,said,rows,stopped);
   if(offer)paint({rows:offer.sizes[id].parts.map(p=>({...p,state:'waiting',done_bytes:0})),percent:0,done_bytes:0,total_bytes:offer.sizes[id].bytes});
@@ -148,34 +165,34 @@ function showInstall(id){
 function left(progress){
   const now=Date.now();samples.push({t:now,d:progress.done_bytes});samples=samples.filter(s=>now-s.t<=300000);
   const first=samples[0],rate=first&&now-first.t>=10000?(progress.done_bytes-first.d)/((now-first.t)/1000):0;
-  if(progress.percent>=100)return'';if(!(rate>0))return' · working out the time left';
+  if(progress.percent>=100)return'';if(!(rate>0))return' · '+T('working out the time left');
   const minutes=Math.ceil((progress.total_bytes-progress.done_bytes)/rate/60);
-  return minutes<=1?' · about a minute left':minutes<60?' · about '+minutes+' min left':' · about '+Math.floor(minutes/60)+' h '+(minutes%60)+' min left';
+  return' · '+(minutes<=1?T('about a minute left'):minutes<60?T('about {minutes} min left',{minutes}):T('about {hours} h {minutes} min left',{hours:Math.floor(minutes/60),minutes:minutes%60}));
 }
 function paint(progress){
   if(!install||!progress)return;
   install.bar.value=progress.percent;install.said.textContent=progress.percent+'%'+left(progress);
   install.rows.replaceChildren(...progress.rows.map(row=>{
     const item=el('li'),head=el('div','part'),done=row.state==='done';item.dataset.state=row.state;
-    const name=el('span','part-name');if(done)name.append(el('span','mark mark-ok','✓'));name.append(row.name);
-    const words=done?(row.failed?'done ('+row.failed+' did not install)':'done'):row.state==='failed'?'did not install':row.state==='active'?(row.finishing?'Finishing…':size(row.done_bytes)+' of '+size(row.bytes)):'waiting';
-    head.append(name,el('span','part-state',words));item.append(head);
+    const name=el('span','part-name');if(done)name.append(el('span','mark mark-ok','✓'));name.append(partName(row.name));
+    const state=done?(row.failed?T('done ({count} did not install)',{count:row.failed}):T('done')):row.state==='failed'?T('did not install'):row.state==='active'?(row.finishing?T('Finishing…'):T('{done} of {total}',{done:size(row.done_bytes),total:size(row.bytes)})):T('waiting');
+    head.append(name,el('span','part-state',state));item.append(head);
     if(row.state==='active'){const bar=el('progress');if(!row.finishing){bar.max=row.bytes||1;bar.value=row.done_bytes;}item.append(bar);}
     return item;}));
 }
 function showStopped(){
   if(!install)return;loading('');install.stopped.hidden=false;details.open=true;
-  install.stopped.replaceChildren(el('p','flow-error','Installing stopped before it finished. What finished is kept; it picks up where it left off. See Startup details.'),button('Try again',true,()=>beginInstall(chosen)));
+  install.stopped.replaceChildren(el('p','flow-error',T('Installing stopped before it finished. What finished is kept; it picks up where it left off. See Startup details.')),button(T('Try again'),true,()=>beginInstall(chosen)));
 }
 // Step 5: installed; the workspace opens on the owner's setup page (the startup window closes).
-function showOwner(){view='owner';install=null;stepView(4,'Set up the owner','Installed. The workspace opens on the owner setup: your Gmail address, a Haskap password, a Gmail app password, then a code emailed to you.');loading('Opening the workspace');}
+function showOwner(){view='owner';install=null;stepView(4,T('Set up the owner'),T('Installed. The workspace opens on the owner setup: your Gmail address, a Haskap password, a Gmail app password, then a code emailed to you.'));loading(T('Opening the workspace'));}
 function applySetup(value){
   setup=value.setup||{mode:'plain'};
   if(setup.installing&&view!=='install'&&view!=='owner'){showInstall(setup.size);}
   if(view==='install'){
     paint(value.progress);
     if(setup.failed&&!value.busy)showStopped();
-    else if(install&&!install.stopped.hidden&&value.busy){install.stopped.hidden=true;loading('Installing');}
+    else if(install&&!install.stopped.hidden&&value.busy){install.stopped.hidden=true;loading(T('Installing'));}
     if(!setup.installing&&!value.busy&&/workspace is ready/.test(value.message||''))showOwner();
     return;
   }
@@ -184,23 +201,24 @@ function applySetup(value){
   if(setup.mode==='first')showFirst();
   else view='classic';
 }
+// The host's status: message is its English (what is read here), said the same in the person's language (shown).
 window.haskapDesktop.onStatus(value=>{
-  const message=value.message||'';
+  const message=value.message||'',said=typeof value.said==='string'?value.said:message;
   const failed=!value.busy&&/could not|failed|stopped \(exit|could not complete|stopped responding/i.test(message);
-  render(failed?'Startup failed. See Startup details.':value.busy?(message||'Starting Haskap…'):/^Ready to start Haskap\.?$/.test(message)?'':message,Boolean(value.busy),failed);
-  if(value.log||failed)log.textContent=(log.textContent+(value.log||'\n'+message)).slice(-100000);
+  render(failed?T('Startup failed. See Startup details.'):value.busy?(said||T('Starting Haskap…')):/^Ready to start Haskap\.?$/.test(message)?'':said,Boolean(value.busy),failed);
+  if(value.log||failed)log.textContent=(log.textContent+(value.log||'\n'+said)).slice(-100000);
   updateLogVisibility();
   if(value.requirements)renderRequirements(value.requirements);
   applySetup(value);
 });
 start.onclick=async()=>{
   if(setup.mode==='first'){runCheck();return;}
-  render('Starting Haskap…',true);
+  render(T('Starting Haskap…'),true);
   try{await window.haskapDesktop.start();}
   catch(error){
     log.textContent=(log.textContent+'\n'+String(error.message||error)).slice(-100000);
     updateLogVisibility();
-    render('Startup failed. See Startup details.',false,true);
+    render(T('Startup failed. See Startup details.'),false,true);
   }
 };
 document.getElementById('requirements').onclick=()=>{
@@ -209,3 +227,12 @@ document.getElementById('requirements').onclick=()=>{
   document.getElementById('requirements').setAttribute('aria-expanded',String(!panel.hidden));
 };
 for(const link of document.querySelectorAll('[data-doc]'))link.onclick=()=>window.haskapDesktop.documentation(link.dataset.doc);
+// The words: the language's from the start, and again when it changes (the host then sends its
+// status again, which words the status, the requirements and the start button).
+function useWords(value){
+  if(!value||typeof value!=='object'||!value.words||typeof value.words!=='object')return;
+  words={code:String(value.code||'en'),words:value.words};requirementsKey='';translatePage();
+  if(!view||view==='classic')title.textContent=T('Set up Haskap OSS');
+}
+useWords(typeof window.haskapDesktop.words==='function'?window.haskapDesktop.words():null);
+if(typeof window.haskapDesktop.onWords==='function')window.haskapDesktop.onWords(useWords);

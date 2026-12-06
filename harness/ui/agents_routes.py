@@ -694,7 +694,7 @@ def _crew_say(handler, cid: str, said: str, body: dict) -> bool:
     try:
         got = crews_routes.host_say(cid, said)
     except store.CrewsError as exc:
-        handler._json(400, {"error": str(exc), "kind": "crew"})
+        handler._json(400, {"error": store.shown(exc), "kind": "crew"})
         return True
     if got is None or not got["only_people"]:
         return False

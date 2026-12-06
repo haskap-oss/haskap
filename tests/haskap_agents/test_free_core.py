@@ -127,7 +127,7 @@ def test_only_the_claude_plan_and_the_declared_exceptions_need_claude_code():
     # Each exception says why, and the docs name it.
     from pathlib import Path
 
-    doc = (Path(__file__).resolve().parents[2] / "docs" / "entries.md").read_text()
+    doc = (Path(__file__).resolve().parents[2] / "docs" / "guides" / "entries.md").read_text()
     for why in [*gateway.CLAUDE_CODE_ROUTES.values(), *hosting.CLAUDE_CODE_PLANS.values()]:
         assert "Messages API" in why
     assert "**Anthropic API key**" in doc and "**GLM Coding Plan**" in doc

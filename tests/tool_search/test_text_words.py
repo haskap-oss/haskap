@@ -3,7 +3,9 @@
 #   every script are words, Chinese, Japanese and Korean as pairs of characters, so tool search,
 #   the project index's fallback and the floor's topics find them; branch names stay ASCII with
 #   accents dropped; a new project's folder keeps its words; @mentions match "@José" (the page's
-#   pattern and floor.py's); and the page's Enter handlers wait for an input method.
+#   pattern and floor.py's); and the page's Enter handlers wait for an input method. Fixed
+#   phrases for decisions made by the person's words match whole words in any script (anywhere
+#   in Chinese, Japanese and Korean); tool search drops Latin accents.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -52,3 +54,29 @@ def test_mentions_and_input_methods():
     for line in text.splitlines():
         if re.search(r"(input|inp|ta|f|i)\.onkeydown\s*=\s*e\s*=>\s*\{\s*if\s*\(\s*e\.key\s*===?\s*'Enter'", line):
             assert "imeBusy(e)" in line or "isComposing" in line, line.strip()[:120]
+
+
+# Fixed phrases for the person's words: whole words in spaced scripts ("nie" is not in "Linie",
+# Hindi's vowel signs belong to its words), anywhere in Chinese, Japanese and Korean; curly
+# apostrophes read as straight ones.
+def test_phrases_match_whole_words_in_any_script():
+    p = text_words.phrases(["nie", "merk dir", "记住", "기억해", "याद रखना", "n'oublie pas"])
+    found = [t for t in ["Linie", "nie wieder", "Merk  dir das", "请记住这个", "기억해줘",
+                         "कृपया याद रखना कि", "कृपया याद रखनाहै", "immerhin",
+                         text_words.plain("N’oublie pas")] if p.search(text_words.plain(t))]
+    assert found == ["nie wieder", "Merk  dir das", "请记住这个", "기억해줘", "कृपया याद रखना कि",
+                     "N'oublie pas"]
+    assert text_words.words("कृपया याद रखना। परीक्षण") == ["कृपया", "याद", "रखना", "परीक्षण"]
+    assert text_words.word_count("Fix the bug") == 3 and text_words.word_count("修复登录错误") == 3
+    assert text_words.latin_folded("configuración") == "configuracion"
+    assert text_words.latin_folded("परीक्षण") == "परीक्षण" and text_words.latin_folded("数据") == "数据"
+
+
+# Tool search meets a Spanish or French word with or without its accents, as the project index
+# does; English words are stemmed as before; Chinese stays pairs of characters.
+def test_tool_search_drops_latin_accents_only():
+    assert tool_search.tokens("configuración") == tool_search.tokens("configuracion")
+    assert tool_search.tokens("Réviser les tests") == ["revis", "les", "test"]
+    assert tool_search.tokens("testing the parsers") == ["test", "pars"]
+    assert tool_search.tokens("数据分析") == ["数据", "据分", "分析"]
+    assert project_index._tokens("configuraciones") == project_index._tokens("Configuración")

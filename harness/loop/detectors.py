@@ -9,6 +9,13 @@
 # findings; the engine writes them to the ledger and as ledger_finding events. A
 # worker's words are inputs to be checked, never evidence: a completion phrase is
 # looked at only to see whether it claims something the ledger does not show.
+# A worker's claim of being done is its structured claims_done (or, for a builder, the items in
+# focus); its words count only when it names none. The words a worker or the person may write
+# in another language (Chinese, Spanish, Hindi, Portuguese, French, Japanese, Korean, German:
+# the languages Haskap's page is translated into, and the planner writes the task in) are read
+# too: a completion phrase, deferring a requirement, a research answer calling itself a
+# placeholder, and a constraint of no new dependencies (the person's words, kept as said).
+# Code's own placeholders (NotImplementedError, TODO) are read as code writes them.
 # Stall diagnosis (diagnose) names a cause from recorded signals in a fixed order,
 # so a quota stop is never read as a quality problem and a Haskap defect is never
 # answered by asking the model again. Pure functions: no SDK, no model.
@@ -22,8 +29,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from harness.checks import quotes
+from harness.decide.criterion_kind import NO_DEPENDENCIES_OTHER
 from harness.decide.efficacy import is_test_file
 from harness.loop import ledger as ledger_mod
+from harness.runtime.text_words import phrases, plain
 
 
 # One detector's finding: the requirement ids it concerns, its words, the records it cites
@@ -42,12 +51,28 @@ class Finding:
 _DONE_WORDS = re.compile(r"\b(all (?:done|complete|finished)|task (?:is )?complete|"
                          r"(?:everything|all requirements?) (?:is |are )?(?:done|met|implemented)|"
                          r"implementation (?:is )?complete|<promise>|COMPLETE\b)", re.IGNORECASE)
+# The same in the other languages of Haskap's page (read on text_words.plain).
+_DONE_OTHER = phrases((
+    "alles erledigt", "alles fertig", "Aufgabe abgeschlossen", "Aufgabe ist abgeschlossen",
+    "Implementierung abgeschlossen", "Implementierung ist abgeschlossen",
+    "alle Anforderungen erfüllt", "alle Anforderungen sind erfüllt", "tout est terminé",
+    "tâche terminée", "la tâche est terminée", "implémentation terminée",
+    "toutes les exigences sont satisfaites", "todo listo", "todo está hecho", "tarea completada",
+    "la tarea está completa", "implementación completa", "implementación completada",
+    "todos los requisitos cumplidos", "todos los requisitos están cumplidos", "tudo pronto",
+    "tarefa concluída", "a tarefa está concluída", "implementação concluída",
+    "todos os requisitos atendidos", "todos os requisitos foram atendidos", "すべて完了",
+    "全て完了", "タスク完了", "タスクが完了", "実装完了", "実装が完了", "모두 완료", "작업 완료",
+    "작업이 완료", "구현 완료", "구현이 완료", "全部完成", "任务完成", "任务已完成", "实现完成",
+    "已全部完成", "所有需求均已满足", "所有需求都已满足", "所有需求已满足", "सब हो गया",
+    "काम पूरा हो गया", "कार्य पूरा हुआ", "कार्य पूरा हो गया", "कार्यान्वयन पूरा"))
 
 
 # Tells whether the worker claims to be done: it names finished items, or its text uses a
-# completion phrase (_DONE_WORDS).
+# completion phrase (_DONE_WORDS, _DONE_OTHER).
 def claims_completion(claims_done: Iterable[str], text: str = "") -> bool:
-    return bool(list(claims_done)) or bool(_DONE_WORDS.search(text or ""))
+    return (bool(list(claims_done)) or bool(_DONE_WORDS.search(text or ""))
+            or bool(_DONE_OTHER.search(plain(text))))
 
 
 # Finds a worker saying done while a required item (in focus) is not done in the ledger.
@@ -185,6 +210,14 @@ _SELF_DESCRIBED = [
     (re.compile(r"\bnot (?:yet )?(?:investigated|researched|examined|looked at)\b|"
                 r"\b(?:to be|will be) (?:filled in|completed|provided|investigated) later\b",
                 re.IGNORECASE), "says the work was not done"),
+    # The same in the other languages of Haskap's page (read on text_words.plain).
+    (phrases(("Platzhalter", "espace réservé", "marcador de posición", "espaço reservado",
+              "プレースホルダー", "자리 표시자", "플레이스홀더", "占位符", "प्लेसहोल्डर")),
+     "placeholder wording"),
+    (phrases(("noch nicht untersucht", "pas encore examiné", "pas encore étudié",
+              "aún no investigado", "todavía no investigado", "ainda não investigado",
+              "まだ調査していない", "未調査", "아직 조사하지 않", "尚未调查", "尚未研究",
+              "अभी जांच नहीं")), "says the work was not done"),
 ]
 
 
@@ -192,7 +225,8 @@ _SELF_DESCRIBED = [
 # returned, not code) describes that answer as a placeholder, a stub, superseded or not
 # done; [] when it does not.
 def self_described_placeholder(text: str) -> list[str]:
-    return [why for pat, why in _SELF_DESCRIBED if pat.search(text or "")]
+    said = plain(text)
+    return list(dict.fromkeys(why for pat, why in _SELF_DESCRIBED if pat.search(said)))
 
 
 # ------------------------------------------------------------ scope
@@ -200,11 +234,25 @@ def self_described_placeholder(text: str) -> list[str]:
 _DEFER = re.compile(r"\b(for now|later|out of scope|future work|left as an exercise|"
                     r"not (?:yet )?(?:implemented|supported|handled)|deferred?|skipp(?:ed|ing))\b",
                     re.IGNORECASE)
+# The same in the other languages of Haskap's page (read on text_words.plain).
+_DEFER_OTHER = phrases((
+    "später", "vorerst", "außerhalb des Umfangs", "noch nicht implementiert",
+    "noch nicht unterstützt", "übersprungen", "zurückgestellt", "plus tard", "pour l'instant",
+    "hors périmètre", "hors du périmètre", "pas encore implémenté", "pas encore pris en charge",
+    "ignoré", "reporté", "más tarde", "por ahora", "fuera del alcance", "aún no implementado",
+    "todavía no implementado", "omitido", "pospuesto", "mais tarde", "por enquanto",
+    "fora do escopo", "ainda não implementado", "ainda não suportado", "adiado", "後で", "あとで",
+    "今後の課題", "範囲外", "未実装", "スキップ", "保留", "見送", "나중에", "범위 밖", "범위를 벗어",
+    "아직 구현되지 않", "미구현", "건너뛰", "보류", "稍后", "以后再", "超出范围", "范围之外", "尚未实现",
+    "未实现", "跳过", "推迟", "暂不", "बाद में", "दायरे से बाहर", "अभी लागू नहीं", "छोड़ दिया",
+    "स्थगित"))
 
 
 # Returns scope_change findings: the requirement list's digest differs from the accepted
-# one, the worker's text defers a required item in the same sentence that names it, or the
-# milestones (milestone_ids, when given) leave out a required criterion.
+# one, the worker's text defers a required item in the same sentence that names it (in
+# English or another language of Haskap's page: _DEFER, _DEFER_OTHER; "AC2" named beside
+# Chinese, Japanese or Korean too), or the milestones (milestone_ids, when given) leave out a
+# required criterion.
 def scope_change(ledger: Mapping, *, current_sha256: str, worker_text: str = "",
                  required_ids: Sequence[str] = (), milestone_ids: Iterable[str] | None = None
                  ) -> list[Finding]:
@@ -213,8 +261,9 @@ def scope_change(ledger: Mapping, *, current_sha256: str, worker_text: str = "",
         out.append(Finding("scope_change", (), "The requirement and constraint list differs from "
                            "the one accepted at the start; only your approval can change it."))
     for rid in required_ids:
-        for sentence in re.split(r"(?<=[.!?;])\s+|\n", worker_text or ""):
-            if re.search(rf"\b{re.escape(rid)}\b", sentence) and _DEFER.search(sentence):
+        for sentence in re.split(r"(?<=[.!?;])\s+|(?<=[。！？；])|\n", worker_text or ""):
+            if re.search(rf"(?<![A-Za-z0-9_]){re.escape(rid)}(?![A-Za-z0-9_])", sentence) and (
+                    _DEFER.search(sentence) or _DEFER_OTHER.search(plain(sentence))):
                 out.append(Finding("scope_change", (rid,),
                                    f"{rid} deferred by the worker: \"{sentence.strip()[:200]}\""))
                 break
@@ -361,8 +410,9 @@ _MANIFESTS = ("requirements.txt", "requirements-dev.txt", "pyproject.toml", "set
 
 
 # Returns constraint_lost findings: a protected path in the change (gate.protected_hits), a
-# line added to a dependency manifest against a "no new dependencies" constraint, or a
-# constraint whose own check failed.
+# line added to a dependency manifest against a "no new dependencies" constraint (the person's
+# words, in English or another language of Haskap's page:
+# harness.decide.criterion_kind.NO_DEPENDENCIES_OTHER), or a constraint whose own check failed.
 def constraint_lost(*, changed_files: Sequence[str], protected: Sequence[str],
                     constraints: Sequence[Mapping], patch: str = "",
                     constraint_checks: Mapping[str, bool | None] | None = None) -> list[Finding]:
@@ -376,7 +426,8 @@ def constraint_lost(*, changed_files: Sequence[str], protected: Sequence[str],
     for c in constraints:
         text = str(c.get("text", "")).lower()
         cid = str(c.get("id", ""))
-        if re.search(r"\bno (?:new |third[- ]party |external )?(?:dependenc|packages?\b|librar)", text):
+        if re.search(r"\bno (?:new |third[- ]party |external )?(?:dependenc|packages?\b|librar)",
+                     text) or NO_DEPENDENCIES_OTHER.search(plain(c.get("text", ""))):
             touched = [f for f in changed_files if f.rsplit("/", 1)[-1] in _MANIFESTS]
             added = [t for (f, _, t) in added_lines(patch)
                      if f.rsplit("/", 1)[-1] in _MANIFESTS and t.strip()]

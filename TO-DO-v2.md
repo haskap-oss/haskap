@@ -746,11 +746,14 @@ Settings and the page:
       plans, agents, conversations, crews, models), notifications, needs-you cards and voice
       errors. Never translated: text given to a model, logs, records matched later, codes, and
       text sent to another Haskap or to GitHub. `tests/ui/test_server_words.py`.
-      Left: text that reaches both a model and the page (run_changes refusals, steer_folder,
-      start errors that also reach the researcher, crews and services) stays English until the
-      server can give each its own words; text stored when it happens (notifications) stays in
-      the language of that moment; a few page lines still read the server's English words
-      (notifications' "Conversation · " prefix).
+      Text that reaches both a model and the page (2026-12-06): run-change refusals
+      (`run_changes.ChangeRefused`), a run's note (`steering.NoteRefused`, `steer_folder`'s
+      "error_en"), a run's start errors (`host_runs._both`: the Researcher reads "error_en"),
+      the start form's blockers, the approval mode words; a model is given the English, the page
+      the person's language. Notifications keep their sayings (Stored text below), and name the
+      conversation they are about ("name"), and the server's dates say the month in the
+      language (`clock.text`, `%b`). A sweep of the person-facing sentences outside harness/ui
+      (providers, runtime, entries, agents, host, machines, records).
       Crews in each reader's language (2026-12-05): a crew's lines (who joined, a rule that
       changed, where a step went, a yes to a plan) are kept as sayings, their English with the
       names and numbers in them (`words.saying`, nested and listed parts too; `N_` marks a
@@ -765,8 +768,10 @@ Settings and the page:
       steps and what is approved are never translated, and the original is what every Haskap
       sends. Settings, Crews, **Translate teammates' messages** (on until turned off).
       `tests/crews/test_crews_translate.py`, `test_crews_ui.py`.
-      Left: the crews code's own refusals (CrewsError, PermissionError: about 100 sentences, some
-      shown here and some sent back to another Haskap) are still English.
+      The crews code's own refusals (2026-12-06): about 150, each kept as its saying
+      (`store.CrewsError`, `CrewRefused`, `CrewWrong`), shown here in this person's language
+      (`store.shown`) and sent to another Haskap beside its English (the transport's "say"), so
+      the asker's Haskap shows it in its person's; a step's reasons and an adding's too.
 - [x] **Dates, numbers and plurals** (M): month and day names are hand-written English
       (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
       some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.
@@ -778,9 +783,9 @@ Settings and the page:
       `localeCompare` call; English is written exactly as before ("5 Dec 2026", "$1.50"). Plurals
       go through `Intl.PluralRules` (`plural`, `pluralS`: 74 of them; the rest choose whole
       sentences). `tests/ui/test_locale_formatting.py` checks English, French, German and
-      Brazilian Portuguese. Left: `clock.py`'s `%b` in the server's English sentences, with the
-      translation layer.
-- [ ] **Right-to-left languages** (M): about 389 physical CSS properties (left/right) to make
+      Brazilian Portuguese. `clock.py`'s `%b` (2026-12-06): the month's name and the date's order
+      in the person's language.
+- [x] **Right-to-left languages** (M): about 389 physical CSS properties (left/right) to make
       logical, `dir` handling, about 45 arrows to mirror; the bundled fonts are Latin-only.
       Done in part (2026-12-05): text people and agents write runs its own way now: each paragraph
       of a message (`.md`), a text box or an editable field takes the direction of its first
@@ -792,7 +797,10 @@ Settings and the page:
       Left for the translation layer, when the page's own text can be right to left: `<html
       dir>`, the positional left/right (the graph's canvas and coordinates computed in script
       stay physical; each menu and panel needs a look), and the arrows to mirror.
-- [ ] **Text matched by its English wording** (M): `platform_text.py` and the page's
+      Not needed (2026-12-06): none of the eight languages Haskap is translated into (the owner:
+      a sensible few, supported well) is written right to left; text people and agents write
+      already runs its own way. Reopen with a right-to-left page language.
+- [x] **Text matched by its English wording** (M): `platform_text.py` and the page's
       `platformText` rewrite exact English for the Mac, and the page matches backend sentences
       (`index.html` 6237, 7140, `voice_call.js`, `ambient_background.js`). Use codes instead.
       Done (2026-12-05), the page's matches: a Task Planner harness turn keeps its kind
@@ -808,8 +816,21 @@ Settings and the page:
       translation layer's catalogues), and Python that decides by Haskap's own words:
       `chain.with_refusals` ("install" in a refusal), `entries_routes` need probes,
       `server._refusal_words` (path guard reasons).
-- [ ] **Stored text** (M): transcripts and records keep finished English sentences, so earlier
+      Done (2026-12-06): what the server decides by Haskap's own words is kept English where it
+      is decided, and shown translated where it is shown: crews refusals and reasons travel as
+      sayings (`store.CrewsError`, `CrewRefused`, `CrewWrong`), route refusals stay English for
+      `chain.with_refusals`, `needs.problem` for `entries_routes._need_blocks`, the path guard's
+      reasons for `server._refusal_words`; the page's `platformText` goes with the catalogues
+      (`T.mac`).
+- [x] **Stored text** (M): transcripts and records keep finished English sentences, so earlier
       items can't be shown in another language; keep a code and its values beside the text.
+      Done (2026-12-06): a record keeps a saying beside its English (`words.saying`,
+      `words.as_sayings`, plurals too) and each reader is shown it in the language in force then:
+      notifications (`runtime/notifications.py` `<field>_say`), a crew's lines and refusals and
+      a step's reasons (`harness/crews`), a refused run change (`run_changes.proposals_shown`),
+      an adding's reason (`invite.Adding.why`), and a voice call's lines in the chat
+      (`voice/call.py`, shown by `translate.for_reader`). Transcripts given to models stay
+      English. Records made before this keep the words of their moment.
 
 Voice:
 
@@ -888,11 +909,17 @@ Voice:
       number words or lexicon pieces); sentences end at a danda (।) and before ¿ ¡; what a reply's
       code, links and files are called is said in its language; a link no longer swallows the
       full stop after it. Settings' Listen says each voice's sample in its own language.
-- [ ] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
+- [x] **Voice commands** (S): approve, stop, yes/no and "hey <name>" are English word lists
       (`call_actions.py`, `call.py`).
       Not done in the 2026-12-05 batch: the commands are a grammar (limits in dollars, moving steps), and a
       yes approves or merges, so each language's words need a speaker's check, not a guess; until then
       another language's words read as unclear and nothing happens.
+      Done (2026-12-06): `call_actions.answer` reads yes and no in the eight languages from closed
+      lists of whole answers (a mixed or unknown answer is asked again; "Yes?" too), `parse` the
+      common commands (approve, go on, fix, merge, stop, pause) as whole short phrases; other
+      wordings go to Haskap's model and its ask_to_do tool, which speaks its sentences in the
+      person's language. Everything the call says or shows is in it (`tests/voice/
+      test_voice_call_words.py`). Worth a native speaker's check of the word lists.
 - [x] **Turn-taking** (S): Smart Turn v3 covers about 23 languages; say which on the voice card.
       Done (2026-12-05): the Voice card's "Knowing when you've finished (Smart Turn)" row says what it does, that a 4-second pause always ends a turn, its 23 languages (`voice/speech.py` `TURN_LANGUAGES`, from upstream's README), and whether the person's language (Settings, System, Language) is one of them.
 
@@ -901,10 +928,20 @@ The model:
 - [x] **Answer in the person's language** (S): nothing tells the model to; add it to the prompts,
       with the setting.
       Done (2026-12-05): `hosting.open_session` (every agent session: Haskap, guests, Researcher, recall) adds one line naming the language unless it is English: answer in it unless the person writes in another, and keep code, commands, file names and quotes as they are.
-- [ ] **Decisions made by English keywords** (M): check kinds (`decide/criterion_kind.py`,
+- [x] **Decisions made by English keywords** (M): check kinds (`decide/criterion_kind.py`,
       `ticket_gate.py`), done detection (`loop/detectors.py`), remember-this
       (`memory/__init__.py`), standing requests and stop words (`haskap_agents/standing.py`,
       `floor.py`), openings, GitHub drafts, and English stemmers in tool and project search.
+      Done (2026-12-06): the person's words are read in the eight languages
+      (`runtime/text_words.phrases`, whole words in spaced scripts, anywhere in Chinese,
+      Japanese and Korean): check kinds (structured evidence first), the ticket gate (Chinese
+      and Japanese criteria were all "too short"), done detection (structured claims first),
+      remember-this and recall (any script), standing requests, the floor's stop words and
+      topics, GitHub drafts (the model is asked for English), and search (accents folded;
+      Chinese, Japanese, Korean and Hindi conversations are indexed now). Openings read only
+      Haskap's own English; their message is translated. Left: the ticket gate's
+      "stays unchanged" promise parser is English (another language finds no promise, never a
+      wrong refusal).
 - [x] **Search and names beyond ASCII** (S): project and tool search drop non-ASCII text
       (`[a-z0-9]+`), so Chinese, Japanese or Korean search finds nothing; project and branch
       slugs fall back to "project" or "change".
@@ -939,7 +976,7 @@ Everything else:
       <code>, en`. Plain sentences, "{minutes} min" (the same for any number), the page's names
       (Settings, Access) in English as the page shows them. The translations are Claude's:
       worth a native speaker's read, like the rest of the translation layer's text.
-- [ ] **The desktop app** (M): Electron menus, dialogs, tray, notifications and window titles;
+- [x] **The desktop app** (M): Electron menus, dialogs, tray, notifications and window titles;
       installer text (`package.json`, the Windows installer, macOS `CFBundleLocalizations`); the
       spellcheck language (`setSpellCheckerLanguages`); the startup and removal pages, including
       the typed "REMOVE HASKAP DATA".
@@ -949,10 +986,26 @@ Everything else:
       regional one, with American English beside it; none for a language with no dictionary). Not
       on macOS, where Electron's `setSpellCheckerLanguages` does nothing. Menus, dialogs, installer
       text and the startup and removal pages wait for the translation layer.
-- [ ] **Docs, Help and the catalog** (L): 27 docs (about 91k words), the Help page, catalog and
+      Done (2026-12-06): menus, tray, dialogs, the installed notification, the startup and
+      removal pages and the older app's dialog are in the language in force, from catalogues
+      bundled with the app (`desktop/electron/words.cjs`, `words/<code>.json`), so they are
+      translated before the server answers (the language saved from the server's header, else
+      the system's); the removal phrase stays REMOVE HASKAP DATA, explained in the language;
+      macOS `CFBundleLocalizations`, the Linux entry's comments and Electron's locales packed.
+      Not run for real here (no Electron binary in the checkout). Left: the Windows installer
+      (electron-builder's own languages; none for Hindi) and English logs.
+- [x] **Docs, Help and the catalog** (L): 27 docs (about 91k words), the Help page, catalog and
       model descriptions (`library.yaml`, `models.yaml`, profiles, `toolchains.yaml`). Licences
       stay in English.
-- [ ] **Crews across languages** (S): two Haskaps set to different languages each show the
+      Done for the catalog (2026-12-06): each entry's summary, outcome, ways of working, risk
+      reasons and what it doesn't support (`words.catalog_text`, `harness/ui/words/catalog/
+      <code>.json`), the shelves, groups, risk tiers, controls, connections and run steps.
+      Help is part of the page (translated). The docs stay English, the owner's decision
+      (2026-12-06), but for the README and the security model (`docs/i18n/`).
+- [x] **Crews across languages** (S): two Haskaps set to different languages each show the
       crew's chat lines in their own.
+      Done (2026-12-05/06): `harness/crews/translate.py` and the sayings above; two Haskaps in
+      different languages each show the crew's lines, refusals and reasons in their own, and
+      teammates' messages translated for each reader.
 - [ ] **Tests** (M): about 1,380 assertions check exact English text, and about 102 Playwright
       text selectors; test against message codes or the English catalogue.

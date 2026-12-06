@@ -225,7 +225,8 @@ def test_a_reveal_that_does_not_hold_to_its_commitment_ends_the_adding():
     inv.opened(B, secret, "Sam", me=A, commit=COMMIT)
     with pytest.raises(store.CrewsError, match="did not hold"):
         inv.revealed(B, b"x" * invite.NONCE_BYTES, me=A)
-    assert inv.get(a.id).state == "failed" and "check did not hold" in inv.get(a.id).why
+    assert inv.get(a.id).state == "failed" and \
+        "check did not hold" in inv.get(a.id).view(clock())["why"]
     with pytest.raises(store.CrewsError):
         inv.revealed(B, NJ, me=A)              # the right one, too late
     # Only the joiner of an adding may reveal, and only once its link was opened.

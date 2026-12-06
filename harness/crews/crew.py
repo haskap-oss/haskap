@@ -108,7 +108,7 @@ def add_member(doc: dict, person: dict) -> dict:
     if found is not None:
         return found
     if len(doc.get("members") or []) >= MAX_MEMBERS:
-        raise store.CrewsError(f"A crew has at most {MAX_MEMBERS} people.")
+        raise store.CrewsError("A crew has at most {n} people.", n=MAX_MEMBERS)
     row = {"id": person["id"], "name": unique_name(doc, person["name"]), "joined": time.time()}
     doc.setdefault("members", []).append(row)
     return row

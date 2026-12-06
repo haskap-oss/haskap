@@ -118,14 +118,26 @@ def steps_of(account) -> list[str]:
             "Haskap sees that you are signed in; nothing else is needed."]
 
 
-# Returns: Why a run of ``entry`` cannot start for its own account, in plain words ("Sign in to
-#   Steam first."), or "" when it has none, it is optional, or the person is signed in.
+# Returns: Why a run of ``entry`` cannot start for its own account, in the person's words
+#   ("Sign in to Steam first."), or "" when it has none, it is optional, or the person is
+#   signed in.
 def blocker(entry) -> str:
+    from harness.ui.words import saying_text
+
+    said = blocker_saying(entry)
+    return saying_text(said) if said else ""
+
+
+# Returns: blocker(entry) as its saying (harness.ui.words.saying: shown in each reader's
+#   language, as a crew's member's refusal is), or None.
+def blocker_saying(entry) -> dict | None:
+    from harness.ui.words import saying
+
     m = entry.manifest
     account = m.pack.account if m.pack is not None else None
     if account is None or not account.required or signed_in(account, folder(m.id)):
-        return ""
-    return f"Sign in to {vendor_of(account)} first."
+        return None
+    return saying("Sign in to {vendor} first.", vendor=vendor_of(account))
 
 
 # Returns: What an entry's card says of its own account, or None for one with none: {"name",

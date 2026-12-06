@@ -4,7 +4,8 @@
 # Used by: pytest (scripts/run_tests.py collects it).
 # A task that changes the repository must come with acceptance criteria (AC1, AC2, ...), each
 # testable on its own: one statement, long enough to say what is checked, not a question, not a
-# repeat, and naming an observable result instead of "works correctly" or "as expected". A
+# repeat, and naming an observable result instead of "works correctly" or "as expected", in
+# English or in the person's language (the planner writes them in it). A
 # report-only task may have none. The planner tests run Haskap's turn through the
 # production path (`spec.metered_run` and `advance`, the SDK, litellm, the egress proxy) to a
 # Kimi Code stand-in (tests.support.kimi_standin), on the dormant Kimi Code path lifted for
@@ -91,6 +92,30 @@ def test_concrete_criteria_with_numbers_and_code_pass():
             "An empty list has 0 pages.", "Pressing Add one once shows 1",
             "python -m pytest exits 0, including the new tests")
     assert _checks(_ticket(acceptance_criteria=good)) == []
+
+
+# Criteria in the person's language (the planner writes them in it) are checked the same way:
+# a short Chinese criterion is not "too short" for having no spaces, a full-width question mark
+# ends a question, and vague wording is known in other languages; English is read as before.
+@pytest.mark.parametrize("second, why", [
+    ("空列表返回零页", ""),
+    ("空のリストは0ページを返す", ""),
+    ("Eine leere Liste ergibt 0 Seiten", ""),
+    ("修复", "too short"),
+    ("空列表会返回零页吗？", "question"),
+    ("Die Funktion funktioniert korrekt für jede Eingabe", "names no observable result"),
+    ("该函数按预期处理所有输入", "names no observable result"),
+    ("入力はすべて期待通りに処理される", "names no observable result"),
+    ("La fonction fonctionne correctement", "names no observable result"),
+    ("Call foo_bar", "too short"),
+])
+def test_criteria_in_other_languages_are_checked_alike(second, why):
+    got = _checks(_ticket(acceptance_criteria=(CRITERIA[0], second, CRITERIA[2])))
+    if not why:
+        assert got == []
+    else:
+        [(check, detail)] = got
+        assert check == "criterion_untestable" and detail.startswith("AC2 ") and why in detail
 
 
 # `spec.validate` applies the criteria rule only for a change and only with criteria checking on;

@@ -38,6 +38,7 @@ import unicodedata
 from pathlib import Path
 
 from harness.runtime import private_json
+from harness.ui.words import Said, said_error_text
 
 # A Crew ID: an Iroh endpoint id, the hex of an Ed25519 public key.
 ID = re.compile(r"^[0-9a-f]{64}$")
@@ -50,9 +51,33 @@ MAX_INVITES = 50
 _MU = threading.RLock()
 
 
-# Crews cannot do what was asked (shown to the person as it is).
-class CrewsError(RuntimeError):
+# A refusal kept as its saying (harness.ui.words.Said): whoever reads it is shown it in their
+#   own language: the person here (shown), or the person on another Haskap a handler's refusal
+#   goes back to (the transport sends the saying beside its English). str() is its English.
+# Crews cannot do what was asked (shown to the person in their language).
+class CrewsError(Said, RuntimeError):
     pass
+
+
+# Another Haskap may not ask that of this one (a PermissionError, sent back as its saying).
+class CrewRefused(Said, PermissionError):
+    pass
+
+
+# What another Haskap asked is not right (a ValueError, sent back as its saying).
+class CrewWrong(Said, ValueError):
+    pass
+
+
+# Returns: An error's saying when it has one (a crews refusal), else its text.
+def saying_of(exc: BaseException):
+    return getattr(exc, "say", None) or str(exc)
+
+
+# Returns: An error as the person here is shown it: a crews refusal in their language, any
+#   other as it is.
+def shown(exc: BaseException) -> str:
+    return said_error_text(exc)
 
 
 # Returns: (True, "") when Crews can run on this computer, else (False, why in the person's
@@ -308,7 +333,7 @@ class Place:
         with _MU:
             people = [p for p in self.people() if p["id"] != pid]
             if len(people) >= MAX_PEOPLE:
-                raise CrewsError(f"You can add at most {MAX_PEOPLE} people.")
+                raise CrewsError("You can add at most {n} people.", n=MAX_PEOPLE)
             entry = {"id": pid, "name": name, "added": time.time(), "how": how, "relay": "",
                      "addrs": []}
             self._write("people.json", {"version": 1, "people": people + [entry]})
