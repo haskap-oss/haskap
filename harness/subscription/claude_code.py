@@ -6,7 +6,7 @@
 # (code.claude.com/docs/en/legal-and-compliance): the binary installed and run as
 # published, no built-in authentication method removed or restricted, each person
 # signing in with their own subscription or key, and sign-in completing through
-# Anthropic's own flow; docs/providers-policy.md maps each condition to what Haskap
+# Anthropic's own flow; docs/models/providers-policy.md maps each condition to what Haskap
 # does. Here: the pinned npm build (``config/toolchains.yaml``) is run as it is, its
 # binary's sha256 checked before each start (``binary_refusal``), with only flags and
 # environment variables Claude Code documents. Claude Code signs in, renews and signs

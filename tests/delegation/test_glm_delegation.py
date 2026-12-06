@@ -7,7 +7,7 @@
 # Runs through the production path where a model is involved (the SDK agent,
 # the egress proxy, the run's ledger, the Kimi Platform's documented API as a
 # stand-in) and on the engine's own types where only the rule is (see
-# docs/workflows.md, Delegation). The GLM API is no longer supported, so the API
+# docs/guides/workflows.md, Delegation). The GLM API is no longer supported, so the API
 # route here is the Kimi Platform. A Lead Builder's helpers work in copies of
 # their own, on their scopes, on the parent's route and model, inside the run's
 # one allowance and the route's shared limit. A Lead Reviewer's helper runs on

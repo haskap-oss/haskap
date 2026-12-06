@@ -27,7 +27,7 @@ VERSION = VERSION_LABEL       # pyproject.toml, through harness/__init__.py
 
 # The client identity sent to every provider: Haskap's own (``Haskap/<version>``).
 # Kimi's rules call a client that claims to be another tool a violation
-# (docs/providers-policy.md), and Haskap is not another tool.
+# (docs/models/providers-policy.md), and Haskap is not another tool.
 def user_agent() -> str:
     return f"{PRODUCT}/{VERSION}"
 

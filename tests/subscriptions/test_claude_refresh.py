@@ -26,7 +26,7 @@ from tests.subscriptions.test_claude_runtime import (  # noqa: F401 - the fixtur
 from tests.support.claude_standin import needs_claude_code
 
 # The dormant sign-in path the provider rules keep Haskap from using, exercised against the
-# stand-in only (docs/providers-policy.md).
+# stand-in only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
 

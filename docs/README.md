@@ -2,78 +2,85 @@
 
 Haskap runs on Linux (x86-64; ARM64 from source, not verified). To install and
 start it, see the [README](../README.md) and
-[Getting started](getting-started.md). The terms used in these pages are
-defined in the [glossary](glossary.md).
+[Getting started](install/getting-started.md). The terms used in these pages are
+defined in the [glossary](reference/glossary.md).
 
-## Getting started and configuration
+Each folder below is one part of the documentation:
 
-- [Getting started](getting-started.md): requirements, installing the desktop
+| Folder | What is in it |
+| --- | --- |
+| [install/](install/) | Installing and starting Haskap, signing in, remote access and troubleshooting |
+| [models/](models/) | Model providers, their rules, plan limits and billing |
+| [guides/](guides/) | Using Haskap: conversations and runs, the catalog, agents, crews, research and machines |
+| [reference/](reference/) | How Haskap works: architecture, the security model, run records and support status |
+| [testing/](testing/) | Beta testing and live end-to-end checks |
+| [i18n/](i18n/) | The README and the security model in other languages, one folder per language |
+
+## Install and start
+
+- [Getting started](install/getting-started.md): requirements, installing the desktop
   app or from source with `./setup.sh`, and the first start.
-- [Desktop app](desktop-app.md): the Linux desktop app (.deb).
-- [Signing in](access.md): the owner, the first run, signing in, recovery and
+- [Desktop app](install/desktop-app.md): the Linux desktop app (.deb).
+- [macOS](install/macos.md): the Mac app.
+- [Windows](install/windows.md): native Windows support (experimental, off by default).
+- [Signing in](install/access.md): the owner, the first run, signing in, recovery and
   signed-in browsers.
-- [Model providers](providers.md): connecting each provider, availability,
+- [Remote access](install/remote.md): the SSH tunnel, the HTTPS gateway and SSH hosts.
+- [Troubleshooting](install/troubleshooting.md): installation, sign-in, providers,
+  limits, the sandbox, runs and the commands from a terminal.
+
+## Models
+
+- [Model providers](models/providers.md): connecting each provider, availability,
   usage reads, the model registry and provider restrictions.
-- [Plan evidence](plan-evidence.md): the public sources for each plan tier
+- [Provider rules](models/providers-policy.md): each subscription connection against
+  its provider's terms.
+- [Plan evidence](models/plan-evidence.md): the public sources for each plan tier
   string and per-tier limit Haskap reads, with their dates and confidence.
-- [Billing and limits](billing-and-limits.md): subscription and API billing,
+- [Billing and limits](models/billing-and-limits.md): subscription and API billing,
   the API spending limit, usage limits and plan-limit pauses.
-- [Agents](agents.md): Haskap, its guests, the owner's own agents, agent
-  profiles, backups and tools.
-- [Web research](research.md): the Researcher, who may search, search routes,
-  search limits and paid search.
 
-## Catalog, conversations and runs
+## Guides
 
-- [Catalog entries](entries.md): the open-source projects Haskap runs unmodified
-  through tested adapters, with the same controls for every entry; where each
-  works today; how an entry is added and verified.
-- [Conversations, workflows and runs](workflows.md): Haskap and the proposed
+- [Conversations, workflows and runs](guides/workflows.md): Haskap and the proposed
   plan, saved workflows, projects and the conversation list, execution,
   stopping and resuming, review and approval, and publishing to GitHub.
-- [Crews](crews.md): working with people you trust, each on their own Haskap:
+- [Catalog entries](guides/entries.md): the open-source projects Haskap runs unmodified
+  through tested adapters, with the same controls for every entry; where each
+  works today; how an entry is added and verified.
+- [Agents](guides/agents.md): Haskap, its guests, the owner's own agents, agent
+  profiles, backups and tools.
+- [Crews](guides/crews.md): working with people you trust, each on their own Haskap:
   adding a person, a crew's conversation and its rules.
-- [Machines](machines.md) and [Compute resources](compute.md): other computers
-  a step can run on.
+- [Web research](guides/research.md): the Researcher, who may search, search routes,
+  search limits and paid search.
+- [Downloads and known sources](guides/sources.md): what an agent's commands may
+  download, and from where.
+- [Machines](guides/machines.md) and [Compute resources](guides/compute.md): other
+  computers a step can run on.
 
-## Technical reference
+## Reference
 
-- [Architecture](architecture.md): where each responsibility lives, and the
+- [Architecture](reference/architecture.md): where each responsibility lives, and the
   conversation stream.
-- [Security model](security.md): what is enforced, the sandbox, network
+- [Security model](reference/security.md): what is enforced, the sandbox, network
   permissions and the limitations.
-- [Run records](artifacts.md): what a run writes, and the Library.
-- [Provider rules](providers-policy.md): each subscription connection against
-  its provider's terms.
-- [Support status](capabilities.md): what is supported, experimental or not
+- [Run records](reference/artifacts.md): what a run writes, and the Library.
+- [Support status](reference/capabilities.md): what is supported, experimental or not
   supported, and how far each part is verified.
-
-## Operations
-
-- [Troubleshooting](troubleshooting.md): installation, sign-in, providers,
-  limits, the sandbox, runs and the commands from a terminal.
-- [Remote access](remote.md): the SSH tunnel, the HTTPS gateway and SSH hosts.
+- [Glossary](reference/glossary.md): the terms used in these pages.
 
 ## Testing
 
-- [Beta testing](beta-testing.md): who the beta is for, what to install, the
+- [Beta testing](testing/beta-testing.md): who the beta is for, what to install, the
   tasks to try, and how to report what happened.
-- [Live testing](live-testing.md): the runbook for a live end-to-end check on
-  each connection, with the commands, what passing looks like, and the matrix
-  cells each run confirms.
+- [Live testing](testing/live-testing.md): the runbook for a live end-to-end check on
+  each connection.
 
-## One authoritative section per subject
+## Other languages
 
-Other pages link to these sections and do not restate them.
-
-| Subject | Section |
-|---|---|
-| Billing and spending approval | [Subscription and API billing](billing-and-limits.md#subscription-and-api-billing), [API spending limit](billing-and-limits.md#api-spending-limit) |
-| Usage limits | [Plan-limit pauses](billing-and-limits.md#plan-limit-pauses) |
-| Web search | [Who may search](research.md#who-may-search), [Search limits](research.md#search-limits) |
-| Agent configuration | [Agent profiles](agents.md#agent-profiles), [Backups](agents.md#backups) |
-| Run execution | [Execution](workflows.md#execution), [Stopping, pausing and resuming](workflows.md#stopping-pausing-and-resuming) |
-| Approval | [Review and approval](workflows.md#review-and-approval) |
-| Git publishing | [Publishing](workflows.md#publishing), [Merging](workflows.md#merging), [Feedback from GitHub](workflows.md#feedback-from-github) |
-| Sandbox | [Sandbox](security.md#sandbox), [Network permissions](security.md#network-permissions) |
-| Run records | [Run records](artifacts.md#run-records), [Evidence](artifacts.md#evidence) |
+The README and the security model are translated into Simplified Chinese
+([zh-CN](i18n/zh-CN/)), Spanish ([es](i18n/es/)), Hindi ([hi](i18n/hi/)),
+Brazilian Portuguese ([pt-BR](i18n/pt-BR/)), French ([fr](i18n/fr/)), Japanese
+([ja](i18n/ja/)), Korean ([ko](i18n/ko/)) and German ([de](i18n/de/)). Where a
+translation and the English page differ, the English page is the one that counts.

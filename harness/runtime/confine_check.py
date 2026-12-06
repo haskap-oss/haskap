@@ -62,7 +62,7 @@ class ConfinementRefused(RuntimeError):
         self.site, self.problems = site, list(problems)
         super().__init__(f"Haskap will not start {SITES.get(site, site)} unconfined: "
                          + "; ".join(self.problems)
-                         + ". Nothing was run. See docs/security.md (Platforms).")
+                         + ". Nothing was run. See docs/reference/security.md (Platforms).")
 
 
 # Whether the kernel offers seccomp user notification (SECCOMP_GET_ACTION_AVAIL for

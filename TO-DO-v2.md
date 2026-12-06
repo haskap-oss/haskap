@@ -184,7 +184,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       GITHUB_COPILOT_PROMPT_MODE_EXTENSIONS=true`; launches approved by --allow-all as
       upstream's; an extension's request for the grant's variable denied by
       `--deny-tool=extension-env-access` (upstream's --allow-all otherwise grants it). Listed
-      in docs/entries.md and audit.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
+      in docs/guides/entries.md and audit.md; tested jailed (tests/entries/test_copilot_cli_adapter.py).
       Also given 2026-12-02 in an orchestrator's sessions (Bernstein, Ralph, Spec Kit) and in
       Gas City's terminal, the same way: host_agents reads the orchestrator's task for those
       lines (kept out of the orchestrator's task, as the trust lines are) and tells Copilot
@@ -336,7 +336,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       with Incus (unprivileged containers need no nested virtualization) or without it (the
       cloud-init snippet). Never run on one yet. To do, per provider:
       - add one and run steps on it, both kinds (with Incus, and without);
-      - a short guide on docs/machines.md: which image to pick, its SSH user, where its
+      - a short guide on docs/guides/machines.md: which image to pick, its SSH user, where its
         user-data (cloud-init) field is and whether its images read it, the firewall or
         security group to open (SSH only), and what it costs while stopped;
       - say plainly which offers cannot work and why (no root or systemd, a container rather
@@ -384,7 +384,7 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       repository settings and plugins are named, not given, on a machine. Needs the session
       service to write a folder the step's container sees read-only, inside the machine.
 - [x] **A local VM on a Linux PC** (M): code done offline 2026-12-04
-      (`harness/machines/kvm_vm.py`, docs/machines.md "This PC's Linux VM"): on a Linux PC with
+      (`harness/machines/kvm_vm.py`, docs/guides/machines.md "This PC's Linux VM"): on a Linux PC with
       a /dev/kvm the user can open (refused plainly otherwise, never sudo), the distribution's
       QEMU (>= 6.2, seccomp sandbox on, no default devices) boots the pinned Debian 13 amd64
       qcow2 (`linux_vm_image:`, the real-VM tests' image, size, sha256 and sha512 checked before
@@ -456,7 +456,7 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
       owner (2026-12-04): whether Haskap really works on each connection it says it supports,
       and whether each workflow's steps behave as they should on it, checked live rather than
       against stand-ins.
-      - Connections (docs/providers.md): Claude plan, ChatGPT plan, Kimi Code, GLM Coding Plan,
+      - Connections (docs/models/providers.md): Claude plan, ChatGPT plan, Kimi Code, GLM Coding Plan,
         GitHub Copilot, Anthropic API, OpenAI API, Kimi Platform API, GLM API, OpenRouter, and a
         local model. For each: connect, the model list, a Haskap conversation, a plan, a run,
         usage and limits read, disconnect.
@@ -475,7 +475,7 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
         rules); a step that waits too long (each choice); someone taken out, leaving, the crew
         ended; and "Don't wait".
       Record each result (connection x entry x check, solo or crew) in a table in
-      docs/live-testing.md, with the date and version. Extend the live scripts to drive
+      docs/testing/live-testing.md, with the date and version. Extend the live scripts to drive
       workflows and crews, rather than running thousands of combinations by hand. Needs: the
       owner's go-ahead and accounts for each connection (plan usage and API spend: a limit per
       connection), and a second Haskap for the crew runs (a second computer, or two on one).
@@ -511,7 +511,7 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
 
 ## 9. Crews (new)
 
-Working together on one conversation across people's own Haskaps ([docs/crews.md](docs/crews.md),
+Working together on one conversation across people's own Haskaps ([docs/guides/crews.md](docs/guides/crews.md),
 `harness/crews/`). Built on branch `feature/crews` (2026-12-03).
 
 - [x] **Turning it on** (S): off by default; on with the owner's password and an emailed code.
@@ -551,7 +551,7 @@ Working together on one conversation across people's own Haskaps ([docs/crews.md
       to the commitment (else the adding ends), and the emoji come from both keys, the secret and
       both values: one guess in 2^36. Links are version 2; an older Haskap is refused in words
       that say to update. The inviter's page waits for its emoji. `tests/crews/test_crews_core.py`,
-      `test_crews_node.py`; docs/security.md (and its translations) and docs/crews.md say so.
+      `test_crews_node.py`; docs/reference/security.md (and its translations) and docs/guides/crews.md say so.
 - [ ] **Two computers on different networks** (S): every check so far runs Haskaps on one computer
       (and the transport tests through Iroh on loopback). Needs: a second computer, to see a
       relayed connection and a step's offer, run and result across it.
@@ -594,10 +594,10 @@ Can break a crew:
       wait rule, as do the steps of someone who leaves or is taken out (at once). A member who
       leaves, is taken out or whose crew ends stops their runs of it.
 - [x] **Removing a person doesn't cut them off** (S): `authorize` still answers "crew" for anyone
-      who shares a crew with you, contrary to docs/crews.md ("they can no longer reach your
+      who shares a crew with you, contrary to docs/guides/crews.md ("they can no longer reach your
       Haskap").
-      Done: kept as the page already said (crews you share keep going) and docs/crews.md and
-      docs/security.md corrected to match; Take out cuts someone off from a crew.
+      Done: kept as the page already said (crews you share keep going) and docs/guides/crews.md and
+      docs/reference/security.md corrected to match; Take out cuts someone off from a crew.
 - [x] **Leaving can undo itself** (S): with the host unreachable, `leave()` marks the crew left
       only here, and the host's next members event (or an invite) reopens it.
       Done: leaving is kept here at once (`leaving`), the host is told now or on later rounds
@@ -633,7 +633,7 @@ Abuse and limits:
       timeout grows with its size (`runs.send_seconds`).
 - [x] **A teammate's message answered twice** (S): the ids already said are kept in memory only
       (and unlocked), so a message retried after the host restarts gets a second turn, contrary
-      to docs/crews.md.
+      to docs/guides/crews.md.
       Done: the ids taken are kept in the crew record, under its lock (`said_mids`), so a retry
       after a restart is said once.
 - [x] **Check what a teammate's Haskap says it has** (S): the `can` and `connections` of a hello

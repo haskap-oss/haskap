@@ -100,7 +100,7 @@ class AuditEvent(BaseModel):
 # (harness.agents.roles.build_agent). A run or spec turn records it at its
 # start. Records written before carry "": every version of the code that can
 # be inspected passed the instructions in a field the SDK ignored, and older
-# records cannot say what their code did (docs/architecture.md, Role instructions).
+# records cannot say what their code did (docs/reference/architecture.md, Role instructions).
 ROLE_INSTRUCTIONS = "agent-context"
 
 

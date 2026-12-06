@@ -210,7 +210,7 @@ def _render_partition(key: str, part: dict) -> list[str]:
                    "to a source state and are not pooled with any other partition.")
     if not given(part["provenance"]):
         out.append("OLD PROMPT CONFIGURATION: these trials were made before the harness recorded "
-                   "that role instructions reached the models (docs/architecture.md, Role instructions). Every "
+                   "that role instructions reached the models (docs/reference/architecture.md, Role instructions). Every "
                    "version that can be inspected failed to deliver them; the code that made "
                    "these may not be one of those, and the records cannot say. Do not read their "
                    "verdict rates, costs or agent behaviour as the instructed roles'. The "

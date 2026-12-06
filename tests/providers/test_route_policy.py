@@ -1,6 +1,6 @@
 # tests/providers/test_route_policy.py
 # Purpose: Checks the provider rules Haskap's connections are held to
-#   (docs/providers-policy.md, harness.providers.route_policy).
+#   (docs/models/providers-policy.md, harness.providers.route_policy).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # A way into a connection that its provider's rules do not let Haskap use is

@@ -7,7 +7,7 @@
 # The pinned, unmodified Claude Code runs each role against Z.ai's coding
 # endpoint (a loopback stand-in, tests/support/zai_coding_world.py), Haskap's
 # tool server hands it delegate, and the helper a builder asks for runs as a
-# Haskap role on the same plan route (docs/workflows.md, Delegation). The
+# Haskap role on the same plan route (docs/guides/workflows.md, Delegation). The
 # per-token route a covered limit may continue on is the Kimi Platform (the
 # stand-in of tests/support/kimi_standin.py); the GLM API is no longer
 # supported. Covered: a plan limit inside a helper pauses the run as for its

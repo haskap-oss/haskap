@@ -10,7 +10,7 @@
 # carries the SHA-256 digest of the one before it, so an edited or deleted span breaks
 # the chain and TraceLog.verify_chain reports where. The chain has no secret key, so a
 # writer that recomputes every later hash is not detected. This is the only chained
-# artifact; audit.jsonl is plain append (docs/security.md and docs/artifacts.md).
+# artifact; audit.jsonl is plain append (docs/reference/security.md and docs/reference/artifacts.md).
 # Constructing a Tracer refuses to start when an environment variable would activate the
 # OpenHands SDK's Laminar/OTLP export (assert_no_phone_home) and sets the SDK's
 # telemetry consent off.

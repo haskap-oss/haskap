@@ -34,7 +34,7 @@
 #                        "REGION_CN", phone country code "86") carries the Latin word too
 #                        (user_level_name "Vivace", beside a numeric user_level 30 and
 #                        goods_version 2). A name in Chinese characters is shown as it is.
-#                        (docs/plan-evidence.md)
+#                        (docs/models/plan-evidence.md)
 #   GLM Coding Plan      Z.ai's quota read ``data.level`` ("lite", "pro", "max"), kept in the
 #                        quota snapshot's tier (quota_zai). Z.ai also sells Team plan seats
 #                        (Standard, Premium; 团队标准版, 团队高级版), whose level, if the quota
@@ -130,7 +130,7 @@ def claude_tier(subscription: str, plan_tier: str = "") -> str:
 # plan, so it is never shown as Pro. GitHub sells Copilot Free, Student, Pro, Pro+, Max,
 # Business, Enterprise and Copilot access (https://docs.github.com/en/copilot/get-started/plans);
 # no client names Copilot access's ``copilot_plan`` (the seat API calls it "access"). Any other
-# word is shown title-cased as reported, and refuses nothing. (docs/plan-evidence.md)
+# word is shown title-cased as reported, and refuses nothing. (docs/models/plan-evidence.md)
 SKU_TIERS = {"free_limited_copilot": "Free", "free_educational_quota": "Student",
              "no_access": ""}
 PLAN_TIERS = {"free": "Free", "individual_edu": "Student", "individual": "Pro",

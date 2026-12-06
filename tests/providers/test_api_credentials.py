@@ -323,7 +323,7 @@ def test_the_guide_names_each_region_as_the_card_shows_it_and_where_requests_go(
     from harness import providers
 
     root = Path(__file__).resolve().parents[2]
-    guide = " ".join((root / "docs" / "providers.md").read_text().split())
+    guide = " ".join((root / "docs" / "models" / "providers.md").read_text().split())
     help_text = (root / "harness" / "ui" / "index.html").read_text()
     entries = {r["id"]: r for c in connections.cards() for r in c["routes"]}
     for route in ("kimi", "glm-coding", "glm"):

@@ -2,7 +2,7 @@
 # Purpose: Checks that every version Haskap shows a person is the one it pins: the model
 #   clients' version lines (the Connect pop-ups and Settings, Models), the setup check's
 #   toolchain rows, each catalog entry's pinned version (its card and page, its upstream
-#   record and docs/entries.md), the clients named in docs/providers.md, and Haskap's own
+#   record and docs/guides/entries.md), the clients named in docs/models/providers.md, and Haskap's own
 #   version in the desktop app and pyproject.toml.
 # Used by: pytest (scripts/run_tests.py collects it).
 
@@ -109,7 +109,7 @@ def test_every_catalog_entry_shows_its_manifest_s_pinned_version():
     assert status == 200 and page["credit"]["version"] == cards["hermes-agent"]["credit"]["version"]
 
 
-# Checks that each row of docs/entries.md's table names its entry's pinned version: its tag
+# Checks that each row of docs/guides/entries.md's table names its entry's pinned version: its tag
 # (with or without a leading "v" or a "<name>-" prefix) or its short commit.
 def test_docs_entries_table_names_the_pinned_versions():
     import yaml
@@ -122,7 +122,7 @@ def test_docs_entries_table_names_the_pinned_versions():
             by_repo.setdefault(up["repo"].rstrip("/").lower(), set()).add(
                 str(up.get("tag") or "") or str(up.get("commit") or "")[:7])
     stale = []
-    for line in (ROOT / "docs" / "entries.md").read_text(encoding="utf-8").splitlines():
+    for line in (ROOT / "docs" / "guides" / "entries.md").read_text(encoding="utf-8").splitlines():
         m = re.match(r"\| \[[^\]]+\]\((https://[^)]+)\) ?([^|]*?) ?\|", line)
         if not m or m.group(1).rstrip("/").lower() not in by_repo:
             continue
@@ -134,10 +134,10 @@ def test_docs_entries_table_names_the_pinned_versions():
     assert not stale, stale
 
 
-# Checks that docs/providers.md's table names the pinned client of each subscription route.
+# Checks that docs/models/providers.md's table names the pinned client of each subscription route.
 def test_docs_providers_table_names_the_pinned_clients():
     d = toolchains.declared()
-    text = (ROOT / "docs" / "providers.md").read_text(encoding="utf-8")
+    text = (ROOT / "docs" / "models" / "providers.md").read_text(encoding="utf-8")
     rows = {"Claude subscription": f"Claude Code {d['claude_code']['version']}",
             "GLM Coding Plan": f"Claude Code {d['claude_code']['version']}",
             "ChatGPT plan": f"Codex {d['codex']['version']}",

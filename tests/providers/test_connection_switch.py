@@ -46,7 +46,7 @@ from tests.support import limit_world as lw
 from tests.support.chain_world import agent, definition, entry
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]

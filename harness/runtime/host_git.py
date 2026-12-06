@@ -74,7 +74,7 @@ _ISOLATED = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
 # than the newest of them would run without one (an older git ignores
 # GIT_NO_LAZY_FETCH, reads ~/.gitconfig past GIT_CONFIG_GLOBAL, or takes
 # core.fsmonitor=false for the name of a hook to run), so it is not run at
-# all (``version_problem``). Sources: docs/security.md, "Git".
+# all (``version_problem``). Sources: docs/reference/security.md, "Git".
 MECHANISMS = (
     ((2, 9, 0), "core.hooksPath, and an empty credential.helper clearing the helpers"),
     ((2, 12, 0), "protocol.<name>.allow"),

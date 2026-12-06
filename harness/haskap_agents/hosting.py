@@ -27,7 +27,7 @@ RUNTIME_NAME = {"claude-code": "Claude Code", "chatgpt": "Codex CLI",
                 "glm-coding": "Claude Code (Z.ai settings)", "kimi-code": "Kimi Code CLI",
                 "copilot": "GitHub Copilot CLI"}
 # The plans other than the Claude plan (whose own client it is) on which Haskap's agents run on
-# Claude Code (non-free): declared exceptions (docs/entries.md, "Free and non-free entries"),
+# Claude Code (non-free): declared exceptions (docs/guides/entries.md, "Free and non-free entries"),
 # each with why. A connection that is not a plan has its own (gateway.CLAUDE_CODE_ROUTES).
 CLAUDE_CODE_PLANS = {"glm-coding": ("Z.ai's endpoint for the GLM Coding Plan speaks only "
                                     "Anthropic's Messages API")}
@@ -79,7 +79,7 @@ def refusal(ref: str) -> str:
     why = gateway.refusal(route)
     if why and route == "kimi-code":
         # The membership key is kept but not used by Haskap's own client
-        # (docs/providers-policy.md); Kimi Code's sign-in is.
+        # (docs/models/providers-policy.md); Kimi Code's sign-in is.
         return (why.rstrip(".") + ". Haskap's agents run on Kimi Code's sign-in: choose "
                 "Continue with Kimi in Model providers")
     return why

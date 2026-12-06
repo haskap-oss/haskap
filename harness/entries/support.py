@@ -56,7 +56,7 @@ NATIVE_CLIENTS = {"chatgpt_sub": "codex", "claude_sub": "claude-code"}
 # entry holds only its grant. "gate": through an allow-list gate to the plan's own hosts
 # alone (harness.subscription.zai_gate: CONNECT on port 443, the TLS session the client's
 # own), with the client's own sign-in in its sandbox (manifest Sandbox.signin), because the
-# plan's rules let only that client hold or send its credential (docs/providers-policy.md,
+# plan's rules let only that client hold or send its credential (docs/models/providers-policy.md,
 # Claude subscription through Claude Code). On a machine the gated plan's own client is relayed
 # instead (MACHINE_RELAY), its sign-in kept on this computer.
 NATIVE_WAY = {"chatgpt_sub": "relay", "claude_sub": "gate"}

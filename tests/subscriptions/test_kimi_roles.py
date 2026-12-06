@@ -35,7 +35,7 @@ from harness.subscription import classify, plan_role, policy
 from tests.support import chain_billing, kimi_standin
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 from tests.support.product import USER_AGENT
 

@@ -279,8 +279,8 @@ SURFACES = ("harness/ui/index.html", "harness/ui/page/search.js", "harness/ui/se
             # And the research code and the docs.
             "harness/providers/search/search.py", "harness/research/run.py",
             "harness/providers/search/routes.py", "harness/research/tools.py",
-            "harness/research/__init__.py", "docs/research.md", "docs/providers.md",
-            "docs/agents.md")
+            "harness/research/__init__.py", "docs/guides/research.md", "docs/models/providers.md",
+            "docs/guides/agents.md")
 
 
 # No page, setup, research or documentation file in SURFACES contains a BLANKET

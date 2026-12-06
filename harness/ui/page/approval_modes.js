@@ -5,7 +5,7 @@
 //   heading, then one row per mode: its icon, its name and one line under it, the default noted,
 //   a tick on the current one). When a change applies and the rules no mode changes (R3 always
 //   asks; a GitHub project is always yours to approve) are in Help (#help/approval-mode) and
-//   docs/entries.md, not in the pop-up. Settings no longer keeps a copy: this is the one place
+//   docs/guides/entries.md, not in the pop-up. Settings no longer keeps a copy: this is the one place
 //   the mode is chosen.
 // Used by: page/composer.js (window.HaskapApprovalMode); reads GET /api/approval-mode and saves
 //   with POST /api/approval-mode {mode} (harness.ui.entries_routes,

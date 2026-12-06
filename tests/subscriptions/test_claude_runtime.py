@@ -45,7 +45,7 @@ from tests.support.claude_standin import (
 from tests.support.claude_standin import tools_offered as offered
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]

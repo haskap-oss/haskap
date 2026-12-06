@@ -41,7 +41,7 @@ from tests.journeys.test_prelive_routes import (  # noqa: F401 - fixtures used b
 from tests.support import chain_world as cw
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
 SCORES = {"message": "scored", "criteria": [{"id": "clarity", "score": 7.5,

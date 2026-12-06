@@ -4744,7 +4744,7 @@ function kimiActions(r, row, msg, redraw){
   // plain button shows or hides it: Settings has no disclosure triangles.
   const keys = el('section', 'kimi-key'); keys.id = 'kimi-key';
   // Kimi's rules leave the key's use by Haskap's own client unresolved
-  // (docs/providers-policy.md): a saved key is kept and said so, never used,
+  // (docs/models/providers-policy.md): a saved key is kept and said so, never used,
   // and no new one is asked for.
   const keyPolicy = (r.policy || []).find(p => p.mode === 'client');
   if (keyPolicy) {
@@ -7572,7 +7572,7 @@ $('#send').onclick = async () => {
 function scrollEnd(){ const c = $('#chat'); c.scrollTop = c.scrollHeight; }
 
 // ----------------------------------------------------------------- stream
-// Haskap's reply as the provider sends it (docs/architecture.md, Conversation stream): a draft in
+// Haskap's reply as the provider sends it (docs/reference/architecture.md, Conversation stream): a draft in
 // the working bubble while the turn runs, never added to the transcript.
 // When the turn ends the saved reply replaces it, so it is never shown
 // twice; a reload or another tab picks the same turn's draft up again.

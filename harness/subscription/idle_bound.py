@@ -16,7 +16,7 @@
 # nothing until it ends; the Kimi Code CLI 2.1.1 streams its thinking
 # (``agent_thought_chunk``) and has no stream timeout of its own. Claude Code is not
 # watched here: it prints nothing while it thinks and has its own stream watchdog
-# (docs/billing-and-limits.md). ``DEFAULT_SECONDS`` (10 minutes) is above what Haskap
+# (docs/models/billing-and-limits.md). ``DEFAULT_SECONDS`` (10 minutes) is above what Haskap
 # assumes the runtimes' own clients treat as a dead stream (Codex
 # ``stream_idle_timeout_ms`` 5 minutes, Claude Code 3; not among models.yaml's
 # sources), and below the 15 minutes after which OpenAI was seen to close a stalled

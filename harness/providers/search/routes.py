@@ -87,7 +87,7 @@ BILLING_NOTES = {
                 "may be charged to its Extra Usage balance; Haskap can't read that setting."),
 }
 # How a run's search limit is kept on each route (``ENFORCEMENT`` below,
-# docs/research.md "Search limits"), in the words of its Model providers card.
+# docs/guides/research.md "Search limits"), in the words of its Model providers card.
 LIMIT_NOTES = {
     CHATGPT: ("Search limit: on GPT-6 and GPT-5.6, searches past a run's limit are refused "
               "before Codex sends them, while Haskap's search hook answers; on a model given "
@@ -228,7 +228,7 @@ _NO_SEARCH = {
 # ------------------------------------------------------------------ how a run's search limit is kept
 
 # How each route and model keeps a run's search limit: the one
-# record the cards, the docs (docs/research.md "Search limits") and Strict
+# record the cards, the docs (docs/guides/research.md "Search limits") and Strict
 # search limits read.
 #
 # * ``HARD``: Haskap answers before each search is sent, and a search it did

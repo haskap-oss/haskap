@@ -327,7 +327,7 @@ sys.exit(subprocess.run(cmd, env=confine.environment({"PATH": "/usr/bin:/bin"}, 
 """
 
 
-# Boundary: the tickets folder (docs/security.md). A run's sandbox shows a view
+# Boundary: the tickets folder (docs/reference/security.md). A run's sandbox shows a view
 # holding the run's own ticket and conversation (record_scope), so a confined
 # tool can neither read nor change another conversation or ticket, cannot plant
 # one, cannot change its own ticket, and reads no credential.

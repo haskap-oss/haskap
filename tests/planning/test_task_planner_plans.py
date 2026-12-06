@@ -40,7 +40,7 @@ from tests.support.planner_world import (
 
 # Imported for its autouse, module-scoped lift: the Kimi Code membership key sent by Haskap's
 # own client, a path the provider rules keep Haskap from using, exercised against stand-ins
-# only (docs/providers-policy.md).
+# only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]

@@ -155,7 +155,7 @@ PATHS: list[tuple[str, list[tuple[str, str, str]]]] = [
         ("chatgpt", "tests/subscriptions/test_subscription_codex.py::test_a_call_interrupted_mid_turn_keeps_its_thread_and_resumes_it", "R"),
         ("anthropic openai", "tests/providers/test_connection_switch.py::test_every_connection_off_pauses_with_work_saved_and_turning_on_starts_nothing", "P"),
     ]),
-    # The bounds of the first live tests (docs/billing-and-limits.md).
+    # The bounds of the first live tests (docs/models/billing-and-limits.md).
     ("live-test bounds: planner calls, output tokens, API retries, Stop", [
         ("anthropic openai", "tests/providers/test_live_bounds.py", "P"),
     ]),

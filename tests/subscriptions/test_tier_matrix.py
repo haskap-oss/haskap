@@ -36,7 +36,7 @@
 #              GitHub Copilot CLI's account.getCurrentAuth (copilot_plan, access_type_sku) and
 #              models.list. The plan strings are GitHub's VS Code client's (plan_names.SKU_TIERS):
 #              GitHub's docs and OpenAPI description name none of them.
-# Each string's sources, dates and confidence: docs/plan-evidence.md.
+# Each string's sources, dates and confidence: docs/models/plan-evidence.md.
 # Nothing leaves 127.0.0.1; no model turn is run.
 
 from __future__ import annotations
@@ -440,7 +440,7 @@ PREMIUM = ("claude-opus-5.5", "claude-fable-5.1")
 # getChatEntitlement and its simulated plans), read the same way by heikopanjas/token-torch
 # (PlanBranding.swift, with the annual SKUs), and seen in people's own reads of the endpoint
 # (Free: "individual" + "free_limited_copilot", anomalyco/opencode#56355; Student: "individual"
-# + "free_educational_quota", github community discussion 208758). docs/plan-evidence.md.
+# + "free_educational_quota", github community discussion 208758). docs/models/plan-evidence.md.
 COPILOT_TIERS = {
     "free": ("free", "free_limited_copilot", "GitHub Copilot Free", ("auto",)),
     "free-individual": ("individual", "free_limited_copilot", "GitHub Copilot Free", ("auto",)),
@@ -515,7 +515,7 @@ def test_copilot_plan_words(plan, sku, tier):
 
 # ------------------------------------------------------------------------------ K3.1 Pro limits
 
-# K3.1 Pro's limits as Kimi documents them (docs/plan-evidence.md): on the Kimi Platform a 1M
+# K3.1 Pro's limits as Kimi documents them (docs/models/plan-evidence.md): on the Kimi Platform a 1M
 # window and "max_completion_tokens ... can be set up to 1048576" (the quickstart, in English and
 # Chinese); on Kimi Code 1048576 from Pro / Allegretto up, no Plus / Moderato window stated (held
 # to 256K, provisional) and no output limit stated or declared by either CLI (none recorded). A

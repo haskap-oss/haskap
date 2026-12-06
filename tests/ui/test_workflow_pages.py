@@ -12,7 +12,7 @@
 # Real mouse clicks and keys throughout.
 # The Kimi Code key path is one the provider rules keep Haskap from using; the
 # module-scoped, autouse lift_kimi_key fixture lifts it against stand-ins only
-# (docs/providers-policy.md).
+# (docs/models/providers-policy.md).
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ from harness.runtime import confine
 from tests.journeys.test_ui_journey import CAN, CHROME, WHY
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 from tests.support.shots import shots_folder
 from tests.ui.test_settings_ui import TICKET

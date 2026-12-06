@@ -349,7 +349,7 @@ from harness.runtime import sandbox
 from tests.support import probes
 
 # The Kimi Code planner's dormant path, exercised against stand-ins only
-# (docs/providers-policy.md), as tests/planning/test_task_planner_plans.py does.
+# (docs/models/providers-policy.md), as tests/planning/test_task_planner_plans.py does.
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 
 CAN, WHY = sandbox.available()

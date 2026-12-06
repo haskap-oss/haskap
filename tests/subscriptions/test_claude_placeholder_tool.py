@@ -43,7 +43,7 @@ from tests.support.claude_standin import (
 )
 
 # The dormant sign-in relay the provider rules keep Haskap from using, lifted
-# for stand-ins only (docs/providers-policy.md).
+# for stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
 glm = glm_coding_fixture.glm

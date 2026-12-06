@@ -8,7 +8,7 @@ body:
       value: |
         Thank you for testing Haskap. Do not paste API keys, subscription tokens, your
         Haskap password, emailed codes, setup links or session ids. Read
-        [docs/beta-testing.md](https://github.com/haskap-oss/haskap/blob/main/docs/beta-testing.md)
+        [docs/testing/beta-testing.md](https://github.com/haskap-oss/haskap/blob/main/docs/testing/beta-testing.md)
         first.
   - type: input
     id: summary

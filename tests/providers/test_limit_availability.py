@@ -64,7 +64,7 @@ from tests.support.limit_world import (
 from tests.support.planner_world import api
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_kimi_key  # noqa: F401
 
 # ------------------------------------------------------------------ the rule

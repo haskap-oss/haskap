@@ -2,7 +2,7 @@
 # Purpose: One shared, cached, bounded quota and plan-tier snapshot per subscription connection, read as metadata only.
 # Used by: harness.ui.server, harness.providers (accounts, connections, usage_command, quota_claude, quota_codex,
 #   quota_kimi, quota_zai, quota_copilot), harness.subscription.kimi_signin.
-# What is read (docs/providers.md, "Usage and plan tier"): the ChatGPT plan's type from
+# What is read (docs/models/providers.md, "Usage and plan tier"): the ChatGPT plan's type from
 # a renewed Sign in with ChatGPT token (``quota_codex``; its windows only as Codex
 # reported them, ``usage_windows``); the Claude subscription through the pinned Claude
 # Code's own reads (``quota_claude``); Kimi Code through the Kimi Code CLI server

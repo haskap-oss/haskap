@@ -1363,7 +1363,7 @@ voice:
     # and slides in one deck.
     ink_per_turn: 12
     slides_per_deck: 10
-# This Mac's Linux VM (harness/machines/local_vm.py, docs/machines.md "This Mac's Linux VM"): what
+# This Mac's Linux VM (harness/machines/local_vm.py, docs/guides/machines.md "This Mac's Linux VM"): what
 # the Mac app runs the catalog entries in that macOS cannot hold natively (a virtual display,
 # Linux containers, the per-command exec check, the public web and interception, Linux-only
 # builds). Started as the person, no sudo, only when such an entry runs.
@@ -1427,7 +1427,7 @@ linux_vm_image:
   checked: "2026-12-02"          # sha512 against https://cloud.debian.org/images/cloud/trixie/20261123-2671/SHA512SUMS
   aarch64:
     unavailable: "this PC's Linux VM is pinned for x86_64 PCs only"
-# Machines (harness/machines, docs/machines.md): the steps of a run can be placed on this PC's
+# Machines (harness/machines, docs/guides/machines.md): the steps of a run can be placed on this PC's
 # own Incus or on another machine's, each in an Incus instance of its own with the same controls
 # as here. Incus (Apache-2.0, github.com/lxc/incus; its source at this tag in
 # system_upstream/incus) is driven by its own client, pinned here: the release's static

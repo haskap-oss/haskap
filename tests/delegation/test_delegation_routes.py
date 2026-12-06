@@ -22,7 +22,7 @@
 # membership key) run the production path, the SDK agent and the egress proxy.
 # The ChatGPT plan, Kimi Code sign-in, the Claude subscription and the GLM Coding
 # Plan run the pinned runtimes against stand-in accounts. See
-# docs/workflows.md, Delegation.
+# docs/guides/workflows.md, Delegation.
 
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ from tests.support import delegation_world as dw
 from tests.support import glm_coding_fixture, testroot
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import (  # noqa: F401
     lift_claude_relay,
     lift_kimi_key,

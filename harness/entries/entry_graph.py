@@ -12,7 +12,7 @@
 # that repeats on its own (a loop box round its card: a part at a time, a try again), and a
 # step that runs only on a condition. The ring is never written in a manifest: it is made
 # here from the entry point (its inputs and outputs), identical for every entry, as the
-# controls are. Authoring guide: docs/entries.md, "How an entry is built".
+# controls are. Authoring guide: docs/guides/entries.md, "How an entry is built".
 
 from __future__ import annotations
 

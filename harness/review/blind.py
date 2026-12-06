@@ -553,7 +553,7 @@ async def review_branch(
         # reviewer_coverage. There is no second level that changes family:
         # reviewers are already chosen from the families the builder is not,
         # so with three families the builder and two reviewers account for
-        # all of them and no spare exists (docs/agents.md, Reviewer routing).
+        # all of them and no spare exists (docs/guides/agents.md, Reviewer routing).
         last: Exception | None = None
         chain = spec.chain()
         for position, model in enumerate(chain, start=1):

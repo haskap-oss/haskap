@@ -638,7 +638,7 @@ class AllowListProxy:
                         "a package registry this process may reach. It reaches the package "
                         "registries only")
                 body = (f"Haskap: {target} is not {rule}"
-                        f"{f' ({why})' if why else ''}: see docs/security.md, "
+                        f"{f' ({why})' if why else ''}: see docs/reference/security.md, "
                         "\"Network by process\".\n").encode()
                 self.send_response(403)
                 self.send_header("Content-Type", "text/plain")

@@ -161,7 +161,7 @@ def code_from_page(world: ClaudeWorld, url: str) -> str:
 
 # Signs in as a person would: Claude Code's own `claude auth login --claudeai` in Haskap's
 # directory for it, approval on the stand-in page, and the code pasted into Claude Code's prompt.
-# The product has the person do that in a terminal (docs/providers-policy.md); here the same
+# The product has the person do that in a terminal (docs/models/providers-policy.md); here the same
 # command, in the same sandbox, is driven through the page's dormant relay, lifted for this one
 # sign-in in this local-only process (tests/support/policy_lift.py).
 # Returns: claude_signin.submit's result.

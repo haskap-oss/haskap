@@ -29,7 +29,7 @@ from tests.support.claude_standin import needs_claude_code
 from tests.support.plan_standin import needs_codex
 
 # Claude sign-in through the page is the dormant path the provider rules keep
-# Haskap from using, exercised against stand-ins only (docs/providers-policy.md).
+# Haskap from using, exercised against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
 ROOT = Path(__file__).resolve().parents[2]

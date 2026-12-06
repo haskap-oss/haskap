@@ -4,7 +4,7 @@
 #   directory.
 # Used by: pytest (scripts/run_tests.py collects it).
 # A run made without the role-instructions marker is unsupported and only read, never
-# rewritten (docs/architecture.md, Role instructions). Uses audit_fixture records, the
+# rewritten (docs/reference/architecture.md, Role instructions). Uses audit_fixture records, the
 # negative-control report.
 
 from __future__ import annotations

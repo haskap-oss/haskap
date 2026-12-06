@@ -540,7 +540,7 @@ def _select_by_policy(decision: SynthesisDecision, reviewable: Sequence[BuildRes
     # A concern the coordinator names is recorded and shown with the
     # candidate. It is not a block: blocking is the reviewers' and the gate's
     # authority, and giving the coordinator a veto is a policy decision not
-    # taken (docs/workflows.md, Execution).
+    # taken (docs/guides/workflows.md, Execution).
     flagged = {br: why for br, why in decision.concerns if br in {b.branch for b in eligible}}
     for b in eligible:
         if b.branch in flagged:

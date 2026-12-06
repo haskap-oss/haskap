@@ -1,6 +1,6 @@
 # tests/access/test_mail_repair_saves_after_send.py
 # Purpose: Checks that "Repair mail settings (advanced)" on a recovery link sends the first
-#   code with the new settings before it saves anything (docs/access.md, Recovery).
+#   code with the new settings before it saves anything (docs/install/access.md, Recovery).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Runs on the real UI server with the SMTP stand-in as the mail service

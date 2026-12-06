@@ -15,7 +15,7 @@ CodeQL, GitHub Copilot CLI, MotherDuck's extension, opengrep-rules, SteamCMD, th
 install and never carried.
 Nothing in Haskap requires any of them. Every entry ships its licence text word for word, in
 its upstream folder. Which licences are free is decided by one list,
-`harness/entries/areas.py` ([Free and non-free entries](docs/entries.md#free-and-non-free-entries)).
+`harness/entries/areas.py` ([Free and non-free entries](docs/guides/entries.md#free-and-non-free-entries)).
 
 ## Included in this repository
 
@@ -478,7 +478,7 @@ k2-fsa as its publisher.
 ## Machines (installed on request)
 
 `./setup.sh install incus` and `./setup.sh install ansible` install the two programs that place
-a run's steps on another computer ([Machines](docs/machines.md)). Each is run as a separate
+a run's steps on another computer ([Machines](docs/guides/machines.md)). Each is run as a separate
 program from its own folder under the toolchains, never imported, and neither is in this
 repository or the release archive. Their sources are pinned, unmodified, in `system_upstream/`
 (the repository keeps each record).
@@ -501,7 +501,7 @@ repository or the release archive. Their sources are pinned, unmodified, in `sys
 
 ## This Mac's Linux VM (the Mac app, installed on request)
 
-The Mac app sets its Linux VM up only when the person asks ([Machines](docs/machines.md#this-macs-linux-vm)).
+The Mac app sets its Linux VM up only when the person asks ([Machines](docs/guides/machines.md#this-macs-linux-vm)).
 Neither program is in this repository or the release archive; each is downloaded then, pinned
 by size and sha256 in `config/toolchains.yaml` (`vfkit`, `mac_vm_image`), and run unmodified.
 

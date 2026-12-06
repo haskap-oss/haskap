@@ -157,7 +157,7 @@ OWN_FILES_REMOVED = ("agents", "skills", "plugins", "hooks", "mcp.json", "AGENTS
                      "SYSTEM.md", "CLAUDE.md", ".agents", ".mcp.json", ".kimi-code")
 # ``identity`` too: its ``slug`` changes the CLI's User-Agent product token,
 # and Kimi counts an altered client identity as a violation
-# (docs/providers-policy.md); the CLI always sends its own.
+# (docs/models/providers-policy.md); the CLI always sends its own.
 CONFIG_TABLES_REMOVED = ("tools", "mcp", "hooks", "plugins", "permission", "agents", "skills",
                          "identity", "services")
 CONFIG_KEYS_REMOVED = ("extra_agent_dirs", "extra_skill_dirs", "telemetry",

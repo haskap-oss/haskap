@@ -482,7 +482,7 @@ class Policy:
                else "an address on the internet")
         with contextlib.suppress(OSError):
             os.write(2, (f"haskap: connection to {where} refused ({why}): this process "
-                         f"reaches {reach}. See docs/security.md, \"Network by process\".\n"
+                         f"reaches {reach}. See docs/reference/security.md, \"Network by process\".\n"
                          ).encode())
 
     # Decides a connect to a copied internet address by a socket of kind.

@@ -16,7 +16,7 @@ from tests.subscriptions.test_claude_runtime import _turn, world  # noqa: F401
 from tests.support.claude_standin import needs_claude_code
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md), as test_claude_runtime.
+# against stand-ins only (docs/models/providers-policy.md), as test_claude_runtime.
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
 pytestmark = [pytest.mark.toolchain, needs_claude_code()]

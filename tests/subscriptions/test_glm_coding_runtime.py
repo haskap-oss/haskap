@@ -46,7 +46,7 @@ from tests.support.glm_coding_fixture import (
 )
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 from tests.support.zai_coding_world import (
     KEY,

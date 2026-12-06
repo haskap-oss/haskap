@@ -5,7 +5,7 @@
 #
 # A localhost view of what the pipeline already writes down. The package adds no
 # instrumentation: every number it shows is read back from a run's artifacts
-# (docs/artifacts.md says what each one is). A fact the files do not hold is not shown.
+# (docs/reference/artifacts.md says what each one is). A fact the files do not hold is not shown.
 #
 # No module here writes a file itself: tests/ui/test_ui.py checks the package's ASTs
 # for write-mode open() and the Path/shutil/os write calls. The writes the server

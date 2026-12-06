@@ -3,7 +3,7 @@
 # Used by: harness.providers (accounts, connections), harness.runtime.dispatch_gate, harness.subscription
 #   (broker, claude_signin, kimi_signin), harness.agents.chain.
 # Which ways of reaching a provider Haskap may use under that provider's current rules
-# (docs/providers-policy.md records each source, the date read and the passages
+# (docs/models/providers-policy.md records each source, the date read and the passages
 # relied on). A connection, one way into it (``RUNTIME``: the provider's own runtime;
 # ``CLIENT``: Haskap's model client through the egress proxy), a run mode
 # (``INTERACTIVE``, ``UNATTENDED``, from the capability registry's ``modes``) or a
@@ -16,7 +16,7 @@
 # (``failure(route, "runtime")``); ``dispatch_gate.decide`` refuses a request for the
 # way in and for the work's mode (``execution_mode``) before it is sent. What was
 # saved for it (key, sign-in, profile entry, approval) is kept untouched. Lifting one
-# is a code change with its evidence in docs/providers-policy.md. Where a provider's
+# is a code change with its evidence in docs/models/providers-policy.md. Where a provider's
 # rules leave Haskap's use open without prohibiting it, the connection stays usable
 # with a Warning instead (``connections.WARNINGS``).
 
@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-DOC = "docs/providers-policy.md"
+DOC = "docs/models/providers-policy.md"
 # The Help question that summarises this for the page.
 HELP_TOPIC = "providers"
 PREFIX = "Not available in Haskap: "

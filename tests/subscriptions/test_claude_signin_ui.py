@@ -26,7 +26,7 @@ from tests.support.browser import CHROME
 from tests.support.claude_fixture import needs_claude
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 from tests.support.shots import shots_folder
 
@@ -194,7 +194,7 @@ def test_sign_in_with_claude_through_the_card_then_help_and_sign_out(claude, jou
                                 && document.getElementById('help-provider-claude-code'), 15000);
             return {text: document.getElementById('help-provider-claude-code').innerText}""")
         # Help describes the product's way in (Claude Code's own sign-in in a
-        # terminal, docs/providers-policy.md); this module drives the dormant relay.
+        # terminal, docs/models/providers-policy.md); this module drives the dormant relay.
         for line in ("Through Claude Code, unmodified",
                      "Haskap never sees your password, the code or the token",
                      "Usage credits (extra usage) are a separate setting in your Claude account",

@@ -6,14 +6,14 @@
 
 <p align="center">
   <b>English</b> ·
-  <a href="docs/README.zh-CN.md">简体中文</a> ·
-  <a href="docs/README.es.md">Español</a> ·
-  <a href="docs/README.hi.md">हिन्दी</a> ·
-  <a href="docs/README.pt-BR.md">Português (Brasil)</a> ·
-  <a href="docs/README.fr.md">Français</a> ·
-  <a href="docs/README.ja.md">日本語</a> ·
-  <a href="docs/README.ko.md">한국어</a> ·
-  <a href="docs/README.de.md">Deutsch</a>
+  <a href="docs/i18n/zh-CN/README.md">简体中文</a> ·
+  <a href="docs/i18n/es/README.md">Español</a> ·
+  <a href="docs/i18n/hi/README.md">हिन्दी</a> ·
+  <a href="docs/i18n/pt-BR/README.md">Português (Brasil)</a> ·
+  <a href="docs/i18n/fr/README.md">Français</a> ·
+  <a href="docs/i18n/ja/README.md">日本語</a> ·
+  <a href="docs/i18n/ko/README.md">한국어</a> ·
+  <a href="docs/i18n/de/README.md">Deutsch</a>
 </p>
 
 <p align="center">
@@ -35,23 +35,23 @@
 
 - **A catalog of open-source projects.** Coding agents, research tools, security scanners,
   skill packs and more, each pinned to a version and run exactly as its authors made it
-  ([Catalog entries](docs/entries.md)).
+  ([Catalog entries](docs/guides/entries.md)).
 - **One conversation.** Describe what you want. Haskap asks what it needs, proposes a plan
   using what is installed, and runs it when you press Start run.
 - **The same controls for every entry.** Each run is sandboxed, uses your connections,
   stays within your spending limit, has risky commands checked, and has what it made
-  checked. You approve the result before anything is kept ([Security](docs/security.md)).
+  checked. You approve the result before anything is kept ([Security](docs/reference/security.md)).
 - **Your own agents and workflows.** Ask Haskap to make an agent for a job you do often,
   then @mention it in any conversation or use it as a step in a workflow
-  ([Agents](docs/agents.md), [Workflows](docs/workflows.md)).
+  ([Agents](docs/guides/agents.md), [Workflows](docs/guides/workflows.md)).
 - **Your models.** Connect a Claude, ChatGPT, Kimi or GLM plan, OpenRouter, or an API key
-  in Settings, Models ([Model providers](docs/providers.md)).
+  in Settings, Models ([Model providers](docs/models/providers.md)).
 
 ## Install
 
 On Linux you need x86-64 with kernel 6.12 or later. ARM64 works from source but has not
-been verified end to end. For the Mac app, see [macOS](docs/macos.md). Native Windows
-support is experimental and opt-in; see [Windows](docs/windows.md).
+been verified end to end. For the Mac app, see [macOS](docs/install/macos.md). Native Windows
+support is experimental and opt-in; see [Windows](docs/install/windows.md).
 
 ### Desktop app (.deb)
 
@@ -68,7 +68,7 @@ choose. Then it asks you to set up the owner. To remove it: `sudo apt remove has
 ### Mac app
 
 The Mac app runs natively, with no virtual machine. Download it from
-[Releases](https://github.com/haskap-oss/haskap/releases), then read [macOS](docs/macos.md)
+[Releases](https://github.com/haskap-oss/haskap/releases), then read [macOS](docs/install/macos.md)
 for the first open, what runs on a Mac and how runs are confined.
 
 ### From source
@@ -82,25 +82,25 @@ cd haskap
 `setup.sh` installs what is missing, checks every download against its pinned hash, and
 opens Haskap in your browser. Run it again at any time to continue or repair an
 installation. `./setup.sh --required-only` skips the catalog entries, and
-`./setup.sh check` shows what is installed. Details: [Getting started](docs/getting-started.md).
+`./setup.sh check` shows what is installed. Details: [Getting started](docs/install/getting-started.md).
 
 ## First start
 
 1. Become the owner: your Gmail address, a Haskap password, a Gmail app password, then the
-   code Haskap emails you ([Signing in](docs/access.md)).
+   code Haskap emails you ([Signing in](docs/install/access.md)).
 2. Connect a model in **Settings, Models**.
 3. Describe what you want in a new conversation.
 
 ## Documentation
 
-- [Getting started](docs/getting-started.md)
-- [Catalog entries](docs/entries.md)
-- [Model providers](docs/providers.md) and [provider rules](docs/providers-policy.md)
-- [Billing and limits](docs/billing-and-limits.md)
-- [Security](docs/security.md)
-- [macOS](docs/macos.md)
-- [Windows (experimental)](docs/windows.md)
-- [Troubleshooting](docs/troubleshooting.md)
+- [Getting started](docs/install/getting-started.md)
+- [Catalog entries](docs/guides/entries.md)
+- [Model providers](docs/models/providers.md) and [provider rules](docs/models/providers-policy.md)
+- [Billing and limits](docs/models/billing-and-limits.md)
+- [Security](docs/reference/security.md)
+- [macOS](docs/install/macos.md)
+- [Windows (experimental)](docs/install/windows.md)
+- [Troubleshooting](docs/install/troubleshooting.md)
 - [All documentation](docs/README.md)
 
 ## Free and non-free
@@ -108,7 +108,7 @@ installation. `./setup.sh --required-only` skips the catalog entries, and
 Haskap, and everything in this repository outside `nonfree_upstream/`, is open source.
 Entries whose licence is not free (such as non-commercial only) live in
 `nonfree_upstream/` under their own licences, and Haskap asks before a plan uses one.
-Nothing in Haskap requires them. See [Free and non-free entries](docs/entries.md#free-and-non-free-entries)
+Nothing in Haskap requires them. See [Free and non-free entries](docs/guides/entries.md#free-and-non-free-entries)
 and [Compliance](COMPLIANCE.md).
 
 Licence: Apache-2.0 ([LICENSE](LICENSE)). [Third-party notices](THIRD_PARTY_NOTICES.md).

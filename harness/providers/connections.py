@@ -36,7 +36,7 @@ NO_ROLE = ()
 # of charging past the plan: usage credits, bought credits, Extra
 # Usage, a balance's automatic recharge). Nothing more is said on the card: each
 # card ends with one Learn more link to its provider's Help section
-# (``help_id``), where the detail lives, with docs/providers.md. Nothing here is
+# (``help_id``), where the detail lives, with docs/models/providers.md. Nothing here is
 # a promise that a provider cannot charge, and nothing here is a gate: no
 # acknowledgement is asked.
 WARNINGS: dict[str, str] = {
@@ -562,7 +562,7 @@ def route_entry(r: accounts.Route, rts: dict, *, cwd: Path | None = None) -> dic
             local["advanced"] = local_models.params_view()
         out["local"] = local
     # What the provider's rules keep Haskap from doing on this connection
-    # (harness.providers.route_policy, docs/providers-policy.md): the whole
+    # (harness.providers.route_policy, docs/models/providers-policy.md): the whole
     # connection, or one way into it (a membership key sent by Haskap's own
     # client) or one step of it (a sign-in relayed through this page).
     from harness.providers import route_policy

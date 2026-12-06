@@ -5,4 +5,4 @@
 #
 # There is one definition id, coding/pipeline, at version 4: a stack of
 # workflow blueprints with each agent's model chain (harness.workflow.v4). See
-# harness.workflow.definition and docs/workflows.md.
+# harness.workflow.definition and docs/guides/workflows.md.

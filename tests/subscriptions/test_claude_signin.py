@@ -33,7 +33,7 @@ from tests.support.claude_fixture import code_from_page, needs_claude, running
 from tests.support.claude_standin import CLIENT_ID
 
 # The dormant path the provider rules keep Haskap from using, exercised
-# against stand-ins only (docs/providers-policy.md).
+# against stand-ins only (docs/models/providers-policy.md).
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
 REAL = needs_claude()

@@ -211,7 +211,7 @@ class Session:
         from harness.providers import chain, route_policy
         from harness.runtime import switchgate
 
-        # The provider's rules, before anything starts (docs/providers-policy.md):
+        # The provider's rules, before anything starts (docs/models/providers-policy.md):
         # a restricted connection, or the way in this session would use, opens
         # nothing and sends nothing, whatever the run was handed.
         restricted = route_policy.failure(self.route, "runtime")

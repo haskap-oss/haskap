@@ -367,7 +367,7 @@ def via(cwd: Path | None = None) -> str:
     from harness.providers import route_policy
 
     if route_policy.restriction(ROUTE, "client") is not None:
-        # The membership key is kept but never used (docs/providers-policy.md).
+        # The membership key is kept but never used (docs/models/providers-policy.md).
         return ""
     from harness.runtime import provider_keys
 

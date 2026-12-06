@@ -629,7 +629,7 @@ class JourneyWorld:
             provider_keys.save(r, key)
 
     # Signs in with Claude through the pinned Claude Code's own sign-in command (its page simulated),
-    # driven as a terminal would (claude_fixture.sign_in, docs/providers-policy.md).
+    # driven as a terminal would (claude_fixture.sign_in, docs/models/providers-policy.md).
     # Returns: the connected account.
     # Errors: AssertionError without the Claude Code world (`plans`) or when not connected after.
     def sign_in_claude(self) -> dict:
@@ -638,7 +638,7 @@ class JourneyWorld:
 
         assert self.coding is not None
         # Claude Code's own sign-in command, driven as a terminal would
-        # (claude_fixture.sign_in, docs/providers-policy.md).
+        # (claude_fixture.sign_in, docs/models/providers-policy.md).
         with lifted("claude-code:signin_relay"):
             view = claude_signin.start()
             claude_signin.submit(self.coding.world.approve(view["url"]))

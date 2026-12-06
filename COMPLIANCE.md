@@ -3,7 +3,7 @@
 This document explains how Haskap handles licences, the AI subscriptions it connects to, and your
 data. It summarises the rules Haskap's code enforces. The full assessment of each provider's terms,
 with verbatim quotes, sources and the dates they were read, is in
-[Provider terms for subscription connections](docs/providers-policy.md).
+[Provider terms for subscription connections](docs/models/providers-policy.md).
 
 This document is not legal advice, and it is not a confirmation from any provider. You remain
 responsible for following the terms of the services you connect.
@@ -80,7 +80,7 @@ use.
 In every approval mode, Haskap asks for your approval before it pushes to your GitHub repository,
 and before any action rated Very high risk: one that posts, pays or cannot be undone. Every catalog
 entry runs inside the same sandbox, command check, limits and result checks, whichever entry it is.
-See [Security](docs/security.md).
+See [Security](docs/reference/security.md).
 
 ## Your data
 
@@ -91,7 +91,7 @@ See [Security](docs/security.md).
 - Provider keys and sign-ins are stored privately in Haskap's data folder. Keys are held by Haskap's
   model proxy and are never given to an agent or a catalog entry.
 - Haskap itself sends no analytics or telemetry.
-- Crews is off unless you turn it on ([Crews](docs/crews.md)). A crew's conversation is copied,
+- Crews is off unless you turn it on ([Crews](docs/guides/crews.md)). A crew's conversation is copied,
   end to end encrypted, to the Haskaps of the people in it, people you each added yourselves.
   Each person's Haskap runs on that person's own connections: no key, sign-in or subscription
   is ever shared with a teammate.
@@ -99,6 +99,6 @@ See [Security](docs/security.md).
 ## Unresolved questions
 
 Some provider terms leave questions open. Each is listed, with who can resolve it and what Haskap
-does until then, in [What remains unresolved](docs/providers-policy.md#what-remains-unresolved).
+does until then, in [What remains unresolved](docs/models/providers-policy.md#what-remains-unresolved).
 When a provider changes its terms, the assessment is updated and enforced in
 `harness/providers/route_policy.py`.

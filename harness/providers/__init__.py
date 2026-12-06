@@ -398,7 +398,7 @@ _ADAPTERS: tuple[Adapter, ...] = (
                      "(harness.providers.kimi_usage)"),
         notes=(("Runs through the pinned Kimi Code CLI after you sign in to your Kimi Code "
                 "membership in it. A membership key is kept but not used: Haskap's own "
-                "client may not send it (docs/providers-policy.md)."),),
+                "client may not send it (docs/models/providers-policy.md)."),),
         regions=KIMI_CODE_REGIONS),
     Adapter(
         id="glm", name="GLM API", card="glm", card_label="API",

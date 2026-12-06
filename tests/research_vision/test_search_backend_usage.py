@@ -266,9 +266,9 @@ def test_a_claude_helper_search_keeps_claude_codes_count_and_anthropics(monkeypa
 # ------------------------------------------------------------------ the run's pages
 
 
-# docs/research.md says backend searches are not capped and quotes the run line's
+# docs/guides/research.md says backend searches are not capped and quotes the run line's
 # wording.
-@pytest.mark.parametrize("path", ["docs/research.md"])
+@pytest.mark.parametrize("path", ["docs/guides/research.md"])
 def test_the_docs_say_the_backend_searches_are_not_capped(path):
     text = " ".join((Path(__file__).resolve().parents[2] / path).read_text().split())
     assert "backend searches are not capped" in text

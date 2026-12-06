@@ -2427,7 +2427,7 @@ class UIState:
         out = {**public, "attempt": claude_signin.view(), "usage_url": claude_signin.USAGE_URL}
         if why := claude_signin.relay_refusal():
             # Sign-in is Claude Code's own, in a terminal on the execution
-            # computer (docs/providers-policy.md#claude-sign-in-relayed-through-haskaps-page):
+            # computer (docs/models/providers-policy.md#claude-sign-in-relayed-through-haskaps-page):
             # the page shows the command.
             out.update(relay=False, relay_reason=why, terminal=claude_signin.terminal_command(),
                        terminal_where=claude_signin.terminal_where())

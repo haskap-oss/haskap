@@ -6,7 +6,7 @@
 # The oracle (`expected`) is written from the fallback rules, not from the implementation:
 # - a position is used, in order, only when its connection is connected and turned on, not
 #   at a recorded limit, may run the role unattended (every connection here may:
-#   docs/providers-policy.md), and, for a paid API at any position (the primary
+#   docs/models/providers-policy.md), and, for a paid API at any position (the primary
 #   included), the run approved an allowance;
 # - an exhausted allowance or a failed sign-in skips every later position on that
 #   connection without a request, as does a rate limit or outage on a subscription; on a

@@ -1,6 +1,6 @@
 # tests/providers/test_no_acknowledgement.py
 # Purpose: Checks that no acknowledgement gates a connection
-#   (harness.providers.route_policy, docs/providers-policy.md).
+#   (harness.providers.route_policy, docs/models/providers-policy.md).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Where a provider's rules leave Haskap's use open, the connection is usable and
