@@ -1,7 +1,8 @@
 // harness/ui/page/language.js
 // Purpose: Settings, System, Language (harness/runtime/language.py, GET/POST /api/language): the
 //   language Haskap's agents answer in and voice input listens for. Automatic follows this
-//   browser's language; the line under the menu says the one in force and what it covers.
+//   browser's language; the line under the menu says the one in force and what it covers. With
+//   German or Korean in force, their call voices (Supertonic, a licence to accept) are offered under it.
 // Used by: index.html drawSystemSection.
 
 // Returns: the Language card.
@@ -38,5 +39,8 @@ async function languageCard(){
   const f = el('div', 'set-field'); f.append(sel);
   const row = setRow(T('Language'), line, f, status); row.dataset.part = 'language-row';
   card.append(row);
+  // German or Korean in force: calls in it need Supertonic's voices, whose licence is accepted
+  // here (page/voice_settings.js; it hides itself where none are pinned).
+  if ((d.current === 'de' || d.current === 'ko') && typeof voiceSupertonicRow === 'function') card.append(voiceSupertonicRow({lang: d.current}));
   return card;
 }

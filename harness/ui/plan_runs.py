@@ -125,7 +125,7 @@ def crew_yes_blocker(v: dict, version: int) -> str:
         return ""
     from harness.crews import rules as crew_rules
 
-    rule = crew_rules.words("plan_change", (rec.get("rules") or {}).get("plan_change",
+    rule = crew_rules.words_shown("plan_change", (rec.get("rules") or {}).get("plan_change",
                                                                          "affected"))
     return tr("Waiting for a yes from {names} (this crew's rule for approving a new plan: "
               "{rule}).", names=_and(waiting), rule=rule)

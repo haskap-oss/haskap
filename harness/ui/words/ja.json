@@ -5539,5 +5539,16 @@
  "Accept and download ({n} MB)": "受け入れてダウンロード（{n} MB）",
  "Fetching the licence…": "ライセンスを取得しています…",
  "The licence could not be fetched.": "ライセンスを取得できませんでした。",
- "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro にはドイツ語と韓国語の音声がありません。Supertone の Supertonic 3 なら、この Mac上で両方を話せます。ドイツ語は Greta と Jonas、韓国語は Soyeon と Minjun です。"
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro にはドイツ語と韓国語の音声がありません。Supertone の Supertonic 3 なら、この Mac上で両方を話せます。ドイツ語は Greta と Jonas、韓国語は Soyeon と Minjun です。",
+ "Teammates’ messages, and what Haskap says on their Haskap, are shown in your language, translated by your own model, with the original a click away. What you approve is never translated.": "チームメイトのメッセージと、チームメイトの Haskap で Haskap が話した内容は、あなた自身のモデルで翻訳され、あなたの言語で表示されます。原文はクリックひとつで確認できます。あなたが承認する内容は翻訳されません。",
+ "Teammates’ messages are shown as they wrote them.": "チームメイトのメッセージは、書かれたとおりに表示されます。",
+ "Translate teammates’ messages": "チームメイトのメッセージを翻訳",
+ "Translated · Show original": "翻訳済み · 原文を表示",
+ "Original · Show translation": "原文 · 翻訳を表示",
+ "German voices for calls": "通話用のドイツ語の音声",
+ "Korean voices for calls": "通話用の韓国語の音声",
+ "Calls in German need Supertonic 3’s voices, by Supertone, on this computer: Greta and Jonas. Until then, German replies are said with the English voices.": "ドイツ語の通話には、このコンピューターに Supertone の Supertonic 3 の音声（Greta と Jonas）が必要です。それまでは、ドイツ語の返答は英語の音声で読み上げられます。",
+ "Calls in Korean need Supertonic 3’s voices, by Supertone, on this computer: Soyeon and Minjun. Until then, Korean replies are not said aloud.": "韓国語の通話には、このコンピューターに Supertone の Supertonic 3 の音声（Soyeon と Minjun）が必要です。それまでは、韓国語の返答は読み上げられません。",
+ "Calls in German need Supertonic 3’s voices, by Supertone, on this Mac: Greta and Jonas. Until then, German replies are said with the English voices.": "ドイツ語の通話には、この Mac に Supertone の Supertonic 3 の音声（Greta と Jonas）が必要です。それまでは、ドイツ語の返答は英語の音声で読み上げられます。",
+ "Calls in Korean need Supertonic 3’s voices, by Supertone, on this Mac: Soyeon and Minjun. Until then, Korean replies are not said aloud.": "韓国語の通話には、この Mac に Supertone の Supertonic 3 の音声（Soyeon と Minjun）が必要です。それまでは、韓国語の返答は読み上げられません。"
 }

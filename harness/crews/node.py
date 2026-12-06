@@ -44,6 +44,7 @@ from pathlib import Path
 from harness.crews import chat, invite, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
+from harness.ui.words import saying, saying_text, tr_known
 
 _log = logging.getLogger(__name__)
 # Events the host keeps in memory per crew, for members who missed some.
@@ -74,6 +75,19 @@ _CURRENT_MU = threading.Lock()
 
 # Returns: Another Haskap's refusal ``error`` as this page shows it: "Their Haskap refused it:
 #   <their words>." (their words cut, with no control or direction characters).
+# Returns: What appends ``line`` (a saying, or plain text) to a conversation's messages as a
+#   quiet crew line said at ``at``: its English, and the saying for each reader's language.
+def _line_adder(line, at: float):
+    text = saying_text(line, english=True)
+    say = line if isinstance(line, dict) else None
+
+    def fn(c):
+        c.setdefault("messages", []).append({"who": "system", "text": text, "at": at,
+                                             "crew_notice": True,
+                                             **({"say": say} if say else {})})
+    return fn
+
+
 def refused(error) -> str:
     words = store.plain_text(error)[:300].rstrip(". ").strip()
     return f"Their Haskap refused it: {words}." if words else "Their Haskap refused it."
@@ -528,8 +542,8 @@ class Node:
                    # Your Crew work mode here (held to the crew's most automatic), the steps
                    # offered to you, and the yes the plan's version waits for.
                    work_mode=self.runs.mode_of(doc),
-                   work_modes=[{"key": k, "words": crew_rules.words("max_auto", k),
-                                "says": crew_rules.MODE_SAYS[k],
+                   work_modes=[{"key": k, "words": crew_rules.words_shown("max_auto", k),
+                                "says": tr_known(crew_rules.MODE_SAYS[k]),
                                 "allowed": crew_rules.capped(k, doc.get("rules") or {}) == k}
                                for k in crew_rules.MODES],
                    offers=self.runs.offers_view(doc["id"]) if doc.get("role") == "member"
@@ -662,12 +676,12 @@ class Node:
             self._emit(doc, events)
             self.place.write_crew(doc)
 
-    # Says ``text`` in the host's conversation as a quiet crew line (who joined, a rule that
-    #   changed), which reaches every member with the conversation.
-    def _crew_line(self, doc: dict, text: str) -> None:
-        def fn(c):
-            c.setdefault("messages", []).append({"who": "system", "text": text,
-                                                 "at": self.clock(), "crew_notice": True})
+    # Says ``line`` in the host's conversation as a quiet crew line (who joined, a rule that
+    #   changed), which reaches every member with the conversation: a saying (harness.ui.words
+    #   .saying), kept as its English and as the saying, so each member's Haskap shows it in its
+    #   person's language (harness.haskap_agents.conversation's view).
+    def _crew_line(self, doc: dict, line) -> None:
+        fn = _line_adder(line, self.clock())
         with contextlib.suppress(Exception):
             chat.edit(self.conversations, doc["conversation"], fn)
 
@@ -725,8 +739,9 @@ class Node:
                     doc.setdefault("asked", {})[person["id"]] = {
                         "name": person["name"], "via": via, "at": self.clock()}
                     self.place.write_crew(doc)
-                self._crew_line(doc, f"{person['name']} was asked to join {doc['name']}: "
-                                     "they're in once they say yes.")
+                self._crew_line(doc, saying("{name} was asked to join {crew}: they're in once "
+                                            "they say yes.", name=person["name"],
+                                            crew=doc["name"]))
                 return
         doc = self._host_add(cid, person, via)
         try:
@@ -746,8 +761,10 @@ class Node:
             doc.setdefault("sent", {})[person["id"]] = 0
             self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
-        by = f" (brought in by {self._name_in(doc, via)})" if via else ""
-        self._crew_line(doc, f"{person['name']} joined {doc['name']}{by}.")
+        self._crew_line(doc, saying("{name} joined {crew} (brought in by {by}).",
+                                    name=person["name"], crew=doc["name"],
+                                    by=self._name_in(doc, via)) if via else
+                        saying("{name} joined {crew}.", name=person["name"], crew=doc["name"]))
         return doc
 
     # On the host: someone asked to join said yes (Join on their Haskap).
@@ -787,7 +804,8 @@ class Node:
             if asked is None and not out:
                 return {"t": "ok", "ok": True}
             self.place.write_crew(doc)
-        self._crew_line(doc, f"{name} said no to joining {doc['name']}.")
+        self._crew_line(doc, saying("{name} said no to joining {crew}.", name=name,
+                                    crew=doc["name"]))
         if out:
             self._gone(cid, peer, name)
         return {"t": "ok", "ok": True}
@@ -974,10 +992,19 @@ class Node:
     def _teammate_says(self, doc: dict, peer: str, name: str, text: str, mid: str) -> None:
         from harness.crews import hooks
 
+        self._translate_soon(doc["conversation"])
         try:
             hooks.teammate_says(self, doc, peer, name, text, mid)
         except Exception:  # noqa: BLE001 - a turn that failed is said in the conversation
             _log.exception("crews: a teammate's message could not be taken")
+
+    # Has crew conversation ``conv``'s new messages translated for this person in the background
+    #   (harness.crews.translate; nothing when they keep it off).
+    def _translate_soon(self, conv: str) -> None:
+        from harness.crews import translate
+
+        with contextlib.suppress(Exception):
+            translate.soon(self.conversations, conv, self.place.my_id)
 
     def _h_leave(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -989,7 +1016,7 @@ class Node:
             if not self._take_out(doc, peer):
                 return {"t": "ok", "ok": True}
             self.place.write_crew(doc)
-        self._crew_line(doc, f"{name} left {doc['name']}.")
+        self._crew_line(doc, saying("{name} left {crew}.", name=name, crew=doc["name"]))
         self._gone(cid, peer, name)
         return {"t": "ok", "ok": True}
 
@@ -1059,8 +1086,9 @@ class Node:
             tell = [x for x in doc.get("tell_removed") or [] if x != pid]
             doc["tell_removed"] = [*tell, pid][-50:]
             self.place.write_crew(doc)
-        self._crew_line(doc, why or f"{self._name_in(doc, by)} took {name} out of "
-                                     f"{doc['name']}.")
+        self._crew_line(doc, why or saying("{by} took {name} out of {crew}.",
+                                           by=self._name_in(doc, by), name=name,
+                                           crew=doc["name"]))
         self._gone(cid, pid, name)
 
     def _h_remove(self, peer, how, msg, body):
@@ -1106,15 +1134,15 @@ class Node:
             doc["state"] = "left"
             doc["removed"] = True
             self.place.write_crew(doc)
-        self._mirror_line(doc, f"You were taken out of {doc.get('name') or 'this crew'}.")
+        self._mirror_line(doc, saying("You were taken out of {crew}.", crew=doc["name"])
+                          if doc.get("name") else saying("You were taken out of this crew."))
         self._stop_mine(cid, "you were taken out of the crew")
         return {"t": "ok", "ok": True}
 
-    # On a member's Haskap: says ``text`` in crew ``doc``'s mirror as a crew line (never sent).
-    def _mirror_line(self, doc: dict, text: str) -> None:
-        def fn(c):
-            c.setdefault("messages", []).append({"who": "system", "text": text,
-                                                 "at": self.clock(), "crew_notice": True})
+    # On a member's Haskap: says ``line`` (a saying) in crew ``doc``'s mirror as a crew line
+    #   (never sent).
+    def _mirror_line(self, doc: dict, line) -> None:
+        fn = _line_adder(line, self.clock())
         with contextlib.suppress(Exception):
             chat.edit(self.conversations, doc["conversation"], fn)
 
@@ -1138,7 +1166,8 @@ class Node:
             raise store.CrewsError("Only its host's Haskap ends a crew: leave it instead.")
         if doc.get("state") == "ended":
             return self.crew_view(cid)
-        self._crew_line(doc, f"{self.me['name']} ended {doc['name']}.")
+        self._crew_line(doc, saying("{name} ended {crew}.", name=self.me["name"],
+                                    crew=doc["name"]))
         with self.mu:
             doc = self._crew(cid)
             doc["state"] = "ended"
@@ -1188,8 +1217,8 @@ class Node:
                 return
             self._emit(doc, [{"k": "rules", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
-        self._crew_line(doc, f"{self._name_in(doc, by)} changed the crew's rules: "
-                        + " ".join(lines))
+        self._crew_line(doc, saying("{name} changed the crew's rules: {changes}",
+                                    name=self._name_in(doc, by), changes=lines))
 
     def _h_rules(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -1228,8 +1257,8 @@ class Node:
             doc["lead"] = pid
             self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
-        self._crew_line(doc, f"{self._name_in(doc, by)} handed the lead to "
-                             f"{self._name_in(doc, pid)}.")
+        self._crew_line(doc, saying("{name} handed the lead to {to}.",
+                                    name=self._name_in(doc, by), to=self._name_in(doc, pid)))
 
     def _h_lead(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", r"crew-[0-9a-f]{16}")
@@ -1273,9 +1302,13 @@ class Node:
             self._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
         who = self._name_in(doc, by)
-        what = ("paused everything" if scope == "all" else "paused their steps") if on else (
-            "let everything go on" if scope == "all" else "let their steps go on")
-        self._crew_line(doc, f"{who} {what}.")
+        if scope == "all":
+            line = saying("{name} paused everything.", name=who) if on else \
+                saying("{name} let everything go on.", name=who)
+        else:
+            line = saying("{name} paused their steps.", name=who) if on else \
+                saying("{name} let their steps go on.", name=who)
+        self._crew_line(doc, line)
         for ext in self.extensions:
             with contextlib.suppress(Exception):
                 ext.paused(cid)
@@ -1361,6 +1394,14 @@ class Node:
     # Applies ``events`` from ``peer`` to crew ``cid``'s record and mirror.
     # Returns: The last seq this Haskap has of it (unchanged and a sync started, on a gap).
     def _apply_events(self, cid: str, peer: str, events: list) -> int:
+        seen: dict = {}
+        got = self._apply_events_held(cid, peer, events, seen)
+        # What was said, in this person's language (harness.crews.translate), outside the lock.
+        if seen.get("conversation"):
+            self._translate_soon(seen["conversation"])
+        return got
+
+    def _apply_events_held(self, cid: str, peer: str, events: list, seen: dict) -> int:
         with self.mu:
             doc = self._crew(cid)
             if doc.get("role") != "member" or doc.get("host") != peer:
@@ -1378,6 +1419,7 @@ class Node:
             try:
                 new_seq = chat.apply(self.conversations, doc["conversation"], have, events,
                                      doc.get("outbox") or [])
+                seen["conversation"] = doc["conversation"]
             except chat.Gap:
                 threading.Thread(target=self._sync_from_host, args=(cid,), daemon=True,
                                  name="crews-sync").start()

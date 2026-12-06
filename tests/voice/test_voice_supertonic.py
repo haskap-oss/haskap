@@ -284,3 +284,35 @@ def test_a_call_in_german_or_korean_says_where_its_voices_are(world, monkeypatch
     assert call_route.voices_hint("en") == "" == call_route.voices_hint("")
     monkeypatch.setattr(supertonic, "find", lambda: object())
     assert call_route.voices_hint("de") == ""
+
+
+# A call started before German and Korean were installed speaks with them from the next reply
+# once they are (the person accepted their licence on the call): its speaker starts again.
+def test_a_call_takes_the_voices_once_they_are_installed(monkeypatch):
+    made = []
+
+    class FakeSpeaker:
+        def __init__(self, rt, inst):
+            made.append(self)
+            self.closed = False
+
+        def say(self, text, v, cancel):
+            return iter([("x", 24000, b"")])
+
+        def close(self):
+            self.closed = True
+
+    ready = {"on": False}
+    monkeypatch.setattr(speech, "Speaker", FakeSpeaker)
+    monkeypatch.setattr(supertonic, "find", lambda: object() if ready["on"] else None)
+    eng = speech.LocalEngine.__new__(speech.LocalEngine)
+    eng.rt, eng.inst = object(), object()
+    eng.speaker = FakeSpeaker(None, None)
+    eng.with_supertonic = eng._supertonic_ready()
+    list(eng.say("Hallo.", None, None))
+    assert len(made) == 1
+    ready["on"] = True
+    list(eng.say("Hallo.", None, None))
+    assert len(made) == 2 and made[0].closed and eng.speaker is made[1]
+    list(eng.say("Hallo.", None, None))
+    assert len(made) == 2

@@ -604,3 +604,51 @@ def test_ask_before_joining_a_crew_shows_the_invite_with_join_and_decline(journe
     assert [m["name"] for m in sam.crew(crews[0])["members"]] == ["Sam Rivera", "Ray Lee"]
     assert any("Ray Lee said no to joining Side project." == m["text"]
                for m in sam.conv(sam.crew(crews[1])["conversation"])["messages"])
+
+
+# A teammate's message is shown in your language, translated by your Haskap, with Translated ·
+# Show original under it (and back); Translate teammates' messages in Settings, Crews turns it
+# off, and the message is then shown as written.
+def test_a_teammates_message_is_shown_translated_with_the_original(journey, tmp_path, sam):
+    from harness.crews import chat, translate
+    from harness.haskap_agents import conversation
+    from harness.runtime import language
+
+    node = _crews_on()
+    _added(node, sam)
+    host_cid = sam.conversation()
+    crew_id = sam.node.start_crew(host_cid, "Sam's crew")["id"]
+    sam.node.bring(crew_id, node.place.my_id())
+    until(lambda: node.place.crew_doc(crew_id))
+    chat.edit(sam.conversations, host_cid, lambda c: c["messages"].append(
+        {"who": "person", "text": "Bienvenue, Ray.", "at": time.time()}))
+    mirror = node.place.crew_doc(crew_id)["conversation"]
+    until(lambda: any(m.get("text") == "Bienvenue, Ray." for m in _conv(mirror)["messages"]))
+    translate._keep(conversation.store(), mirror, language.current(),
+                    {translate.key("Bienvenue, Ray."): "Welcome, Ray."})
+    page = _page(journey, tmp_path)
+    try:
+        page.js(f"location.hash = '#planner/{mirror}';"
+                " await until(() => document.querySelector('[data-part=np-tr-toggle]'), 15000); return 1")
+        msg = "const t = [...document.querySelectorAll('.np-msg')].find(m => m.querySelector('[data-part=np-tr-toggle]'));"
+        first = page.js(msg + " return {text: t.innerText, toggle: t.querySelector('[data-part=np-tr-toggle]').innerText};")
+        _shot(page, "crew-translated.png")
+        page.js(msg + " t.querySelector('[data-part=np-tr-toggle]').click(); return 1")
+        second = page.js(msg + " return {text: t.innerText, original: !!t.querySelector('[data-part=np-original]')};")
+        page.js("location.hash = '#settings/crews';"
+                " await until(() => document.getElementById('crews-translate'), 15000); return 1")
+        row = page.js("return document.getElementById('crews-translate-row').innerText")
+        page.js("document.getElementById('crews-translate').click();"
+                " await until(() => /as they wrote them/.test(document.getElementById('crews-translate-row').innerText), 15000); return 1")
+        page.js(f"location.hash = '#planner/{mirror}';"
+                " await until(() => [...document.querySelectorAll('.np-msg')].some(m => /Bienvenue, Ray\\./.test(m.innerText)), 15000); return 1")
+        off = page.js("return !!document.querySelector('[data-part=np-tr-toggle]')")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+    assert "Welcome, Ray." in first["text"] and "Bienvenue" not in first["text"]
+    assert first["toggle"] == "Translated · Show original"
+    assert "Bienvenue, Ray." in second["text"] and second["original"]
+    assert "Original · Show translation" in second["text"]
+    assert "translated by your own model" in row and "never translated" in row
+    assert node.place.me()["translate"] is False and off is False

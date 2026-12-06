@@ -1,8 +1,10 @@
 # harness/runtime/language.py
 # Purpose: The person's language (Settings, System, Language): which one Haskap's agents answer
 #   in and voice input listens for. "Automatic" follows the browser's language, which the page
-#   sends with every request (HEADER, beside the time zone's). The page's own words, Help and
-#   the docs stay in English for now; the setting says so.
+#   sends with every request (HEADER, beside the time zone's). Haskap's page, Help and the
+#   server's own words are shown in it where they are translated (harness.ui.words: eight
+#   languages); the docs stay in English for now, as the setting says. With German or Korean,
+#   the setting also offers their call voices (harness.voice.supertonic).
 # Used by: harness.ui.language_routes (Settings), harness.ui.server (the browser's language of
 #   each request), harness.haskap_agents.hosting (the line every agent session is told),
 #   harness.voice (the speech-to-text language when the page sends none).

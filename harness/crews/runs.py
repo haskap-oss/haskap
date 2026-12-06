@@ -50,6 +50,7 @@ from pathlib import Path
 from harness.crews import copies, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
+from harness.ui.words import known_saying, saying, saying_text
 
 _log = logging.getLogger(__name__)
 _STEP = r"[0-9a-f]{16}"
@@ -168,8 +169,9 @@ class Runs:
                 owner = str((sent or {}).get("to") or req.get("owner") or "")
                 if owner == pid:
                     self.after_wait(doc, folder, req, pid,
-                                    said=f"{name} is no longer in the crew, so "
-                                         f"{_label(req, lower=True)} can't be theirs")
+                                    said=saying("{name} is no longer in the crew, so the "
+                                                "step “{step}” can't be theirs", name=name,
+                                                step=_step(req)))
 
     # On the host: crew ``cid`` ended: each step offered to a teammate is taken back, and runs
     #   on this Haskap when its entry is installed here, else ends.
@@ -249,9 +251,9 @@ class Runs:
                     self._offer(doc, folder, req, str(req.get("owner") or ""))
                 elif crew_mod.member(doc, str(sent.get("to") or "")) is None:
                     self.after_wait(doc, folder, req, str(sent.get("to") or ""),
-                                    said=f"{sent.get('name') or 'Its owner'} is no longer in "
-                                         f"the crew, so {_label(req, lower=True)} can't be "
-                                         "theirs")
+                                    said=saying("{name} is no longer in the crew, so the "
+                                                "step “{step}” can't be theirs",
+                                                name=sent.get("name") or "?", step=_step(req)))
                     continue
                 else:
                     self._check_started(doc, folder, req, sent)
@@ -274,8 +276,9 @@ class Runs:
             if to and to != doc.get("host"):
                 # (Not theirs now: it goes on as the crew's rule says, never to them.)
                 self.after_wait(doc, folder, req, to,
-                                said=f"{to[:8]} is not in the crew, so "
-                                     f"{_label(req, lower=True)} can't be theirs")
+                                said=saying("{name} is not in the crew, so the step "
+                                            "“{step}” can't be theirs", name=to[:8],
+                                            step=_step(req)))
             else:
                 self._fail(folder, req, "its owner is not in the crew")
             return
@@ -316,7 +319,8 @@ class Runs:
             self._fail(folder, req, f"{name}'s Haskap did not take it: "
                                     f"{str(out.get('error') or '')[:300]}")
             return
-        self._line(doc, f"{_label(req)} went to {name}'s Haskap.")
+        self._line(doc, saying("The step “{step}” went to {name}'s Haskap.", step=_step(req),
+                               name=name))
 
     def _cancel(self, doc: dict, folder: Path, req: dict, sent: dict, why: str) -> None:
         from harness.host import crew_step
@@ -370,15 +374,17 @@ class Runs:
         if state == "declined":
             self._fail(folder, req, f"{name} declined it" + (f": {words}" if words else ""),
                        peer, name)
-            self._line(doc, f"{name} declined {_label(req, lower=True)}.")
+            self._line(doc, saying("{name} declined the step “{step}”.", name=name,
+                                   step=_step(req)))
         elif state == "out_of_usage":
             threading.Thread(target=self._out_of_usage, args=(cid, step, peer, words),
                              daemon=True, name="crews-move").start()
         elif state in ("accepted", "waiting_you") and state != was:
             # (Said once: the same word told again adds no line.)
-            self._line(doc, f"{name}'s Haskap {STATUS_WORDS[state]} {_label(req, lower=True)}"
+            self._line(doc, saying("{name}'s Haskap waits for its person's decision on the "
+                                   "step “{step}”.", name=name, step=_step(req))
                        if state == "waiting_you" else
-                       f"{name} accepted {_label(req, lower=True)}.")
+                       saying("{name} accepted the step “{step}”.", name=name, step=_step(req)))
         return {"t": "ok", "ok": True}
 
     # The owner ``peer`` of step ``step`` of crew ``cid`` said their Haskap doesn't have its
@@ -397,15 +403,18 @@ class Runs:
             if status.get("state") != "needs_install":
                 return
             name = self.node._name_in(doc, peer) or "Its owner"
-            said = (f"{name}'s Haskap doesn't have {_entry_name(str(req.get('entry') or ''))} "
-                    f"for {_label(req, lower=True)}")
+            said = saying("{name}'s Haskap doesn't have {entry} for the step “{step}”",
+                          name=name, entry=_entry_name(str(req.get("entry") or "")),
+                          step=_step(req))
             if self.can_here(req):
-                self._run_here(doc, folder, req, sent, said)
-                self._line(doc, f"{said}: it runs on {self.node.me['name']}'s Haskap instead.")
+                self._run_here(doc, folder, req, sent, saying_text(said, english=True))
+                self._line(doc, saying("{reason}: it runs on {name}'s Haskap instead.",
+                                       reason=said, name=self.node.me["name"]))
                 return
             to = self.mover(doc, req, exclude={peer, *(sent.get("tried") or [])})
             if to:
-                self._line(doc, f"{said}: it moves to {self.node._name_in(doc, to)}'s Haskap.")
+                self._line(doc, saying("{reason}: it moves to {name}'s Haskap.", reason=said,
+                                       name=self.node._name_in(doc, to)))
                 self._reoffer(doc, folder, req, sent, to, "your Haskap doesn't have its entry")
                 return
             self._line(doc, _wait_line("needs_install", name, req, status.get("words") or "",
@@ -426,18 +435,20 @@ class Runs:
         if folder is None or not sent or sent.get("to") != peer:
             return
         name = self.node._name_in(doc, peer)
-        label = _label(req, lower=True)
         if (doc.get("rules") or {}).get("move_steps", "on") != "on":
-            self._line(doc, f"{name} ran out of usage on {label}; it waits for them "
-                            "(this crew's rule is to wait for them).")
+            self._line(doc, saying("{name} ran out of usage on the step “{step}”; it waits for "
+                                   "them (this crew's rule is to wait for them).", name=name,
+                                   step=_step(req)))
             return
         to = self.mover(doc, req, exclude={peer, *(sent.get("tried") or [])})
         if not to:
-            self._line(doc, f"{name} ran out of usage on {label}, and no one else's Haskap "
-                            "can run it now: it waits for them.")
+            self._line(doc, saying("{name} ran out of usage on the step “{step}”, and no one "
+                                   "else's Haskap can run it now: it waits for them.",
+                                   name=name, step=_step(req)))
             return
         new_name = self.node._name_in(doc, to)
-        self._line(doc, f"{name} ran out of usage on {label}: it moves to {new_name}'s Haskap.")
+        self._line(doc, saying("{name} ran out of usage on the step “{step}”: it moves to "
+                               "{to}'s Haskap.", name=name, step=_step(req), to=new_name))
         self._reoffer(doc, folder, req, sent, to, "it moved to a teammate")
 
     # Takes the step in ``folder`` back from whoever has it (``sent``) and offers it to ``to``.
@@ -472,7 +483,6 @@ class Runs:
         if now - float(check.get("at") or 0) < CHECK_SECONDS:
             return
         name = self.node._name_in(doc, owner)
-        label = _label(req, lower=True)
         rules = doc.get("rules") or {}
         out = None
         if self.node._due(owner):
@@ -489,14 +499,16 @@ class Runs:
             if now - since >= crew_rules.wait_seconds(rules):
                 waited = crew_rules.words("wait_start", rules.get("wait_start", "1h"))
                 self.after_wait(doc, folder, req, owner,
-                                said=f"{name}'s Haskap could not be reached for {waited} "
-                                     f"while it ran {label}")
+                                said=saying("{name}'s Haskap could not be reached for {wait} "
+                                            "while it ran the step “{step}”", name=name,
+                                            wait=known_saying(waited), step=_step(req)))
             return
         _write(folder / "check.json", {"at": now})
         # (A Haskap that does not know step.check answers with a refusal: it is up.)
         if out.get("ok") is not False and out.get("state") in ("unknown", "cancelled"):
             self.after_wait(doc, folder, req, owner,
-                            said=f"{name}'s Haskap no longer has {label}")
+                            said=saying("{name}'s Haskap no longer has the step “{step}”",
+                                        name=name, step=_step(req)))
 
     # When the step in ``folder`` has waited for its owner to start it longer than the crew's
     #   rule allows, it goes on as the rule says (after_wait).
@@ -520,26 +532,28 @@ class Runs:
     #   crew's rule (or ``rule``), on this Haskap, moved to someone whose Haskap can run it, or
     #   ended; when the one chosen cannot be done, the next.
     def after_wait(self, doc: dict, folder: Path, req: dict, owner: str,
-                   rule: str = "", said: str = "") -> None:
+                   rule: str = "", said: dict | None = None) -> None:
         rules = doc.get("rules") or {}
         rule = rule or rules.get("after_wait", "here")
         order = {"here": ("here", "move", "end"), "move": ("move", "here", "end")}.get(
             rule, ("end",))
         name = self.node._name_in(doc, owner) or "its owner"
         waited = crew_rules.words("wait_start", rules.get("wait_start", "1h"))
-        label = _label(req, lower=True)
         sent = _read(folder / "sent.json")
-        said = said or f"{name}'s Haskap did not start {label} within {waited}"
+        said = said or saying("{name}'s Haskap did not start the step “{step}” within {wait}",
+                              name=name, step=_step(req), wait=known_saying(waited))
+        why = saying_text(said, english=True)
         for what in order:
             if what == "here" and self.can_here(req):
-                self._run_here(doc, folder, req, sent, f"{said} (this crew's rule)")
-                self._line(doc, f"{said}: it runs on {self.node.me['name']}'s Haskap instead.")
+                self._run_here(doc, folder, req, sent, f"{why} (this crew's rule)")
+                self._line(doc, saying("{reason}: it runs on {name}'s Haskap instead.",
+                                       reason=said, name=self.node.me["name"]))
                 return
             if what == "move":
                 to = self.mover(doc, req, exclude={owner, *((sent or {}).get("tried") or [])})
                 if to:
-                    self._line(doc, f"{said}: it moves to {self.node._name_in(doc, to)}'s "
-                                    "Haskap.")
+                    self._line(doc, saying("{reason}: it moves to {name}'s Haskap.",
+                                           reason=said, name=self.node._name_in(doc, to)))
                     self._reoffer(doc, folder, req, sent, to, "it waited too long for you")
                     return
             if what == "end":
@@ -549,9 +563,10 @@ class Runs:
                                        {"t": "step.cancel", "crew": doc["id"],
                                         "step": req["step"], "why": "it waited too long"},
                                        seconds=20)
-                self._fail(folder, req, f"{said} (this crew's rule), and no one else could run "
+                self._fail(folder, req, f"{why} (this crew's rule), and no one else could run "
                                         "it")
-                self._line(doc, f"{said}: no one else could run it, so it ended.")
+                self._line(doc, saying("{reason}: no one else could run it, so it ended.",
+                                       reason=said))
                 return
 
     # Returns: Whether this Haskap can run the step of ``req`` itself (its entry installed).
@@ -584,7 +599,8 @@ class Runs:
                                        "install it from the Catalog first, or give the step to "
                                        "someone whose Haskap has it.")
             self._run_here(doc, folder, req, sent, "the host chose to run it here")
-        self._line(doc, f"{_label(req)} runs on {self.node.me['name']}'s Haskap instead.")
+        self._line(doc, saying("The step “{step}” runs on {name}'s Haskap instead.",
+                               step=_step(req), name=self.node.me["name"]))
         return self.node.crew_view(cid)
 
     # The host chose: the step ``step`` of crew ``cid`` goes to ``to`` (a member) now.
@@ -598,8 +614,9 @@ class Runs:
                 raise store.CrewsError("Choose someone in the crew (Run it here runs it on yours).")
             if sent and sent.get("to") == to:
                 raise store.CrewsError("It is theirs already.")
-            self._line(doc, f"{self.node.me['name']} gave {_label(req, lower=True)} to "
-                            f"{self.node._name_in(doc, to)}'s Haskap.")
+            self._line(doc, saying("{name} gave the step “{step}” to {to}'s Haskap.",
+                                   name=self.node.me["name"], step=_step(req),
+                                   to=self.node._name_in(doc, to)))
             self._reoffer(doc, folder, req, sent, to, "the host gave it to someone else")
         return self.node.crew_view(cid)
 
@@ -687,9 +704,10 @@ class Runs:
                 _log.exception("crews: keeping the result of step %s", step)
                 return {"t": "ok", "ok": False, "retry": True,
                         "error": "the host's Haskap could not keep it just now"}
-        self._line(doc, f"{name}'s Haskap finished {_label(req, lower=True)}." if
-                   status == "completed" else
-                   f"{_label(req)} did not finish on {name}'s Haskap: {detail[:300]}")
+        self._line(doc, saying("{name}'s Haskap finished the step “{step}”.", name=name,
+                               step=_step(req)) if status == "completed" else
+                   saying("The step “{step}” did not finish on {name}'s Haskap: {detail}",
+                          step=_step(req), name=name, detail=detail[:300]))
         return {"t": "ok", "ok": True}
 
     # ---- votes
@@ -739,8 +757,10 @@ class Runs:
             self.node._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
         name = self.node._name_in(doc, pid)
-        self._line(doc, f"{name} said yes to plan version {version}." if yes else
-                   f"{name} took back their yes to plan version {version}.")
+        self._line(doc, saying("{name} said yes to plan version {version}.", name=name,
+                               version=version) if yes else
+                   saying("{name} took back their yes to plan version {version}.", name=name,
+                          version=version))
 
     def _h_vote(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", _CREW)
@@ -778,9 +798,12 @@ class Runs:
             self.node._emit(doc, [{"k": "members", "crew": crew_mod.public(doc)}])
             self.place.write_crew(doc)
         names = [self.node._name_in(doc, p) for p in missing]
-        who = ", ".join(names[:-1]) + (" and " if len(names) > 1 else "") + names[-1]
-        self._line(doc, f"{self.node._name_in(doc, by)} chose not to wait for {who}'s yes to "
-                        f"plan version {version}.")
+        who = names[0] if len(names) == 1 else saying("{names} and {last}",
+                                                      names=", ".join(names[:-1]),
+                                                      last=names[-1])
+        self._line(doc, saying("{name} chose not to wait for {who}'s yes to plan version "
+                               "{version}.", name=self.node._name_in(doc, by), who=who,
+                               version=version))
 
     def _h_go_ahead(self, peer, how, msg, body):
         cid = wire.token(msg, "crew", _CREW)
@@ -1527,17 +1550,22 @@ def _entry_name(eid: str) -> str:
 
 # Returns: The crew chat's line for a step's owner's word ``state`` (needs_install,
 #   installing, blocked) about the step of ``req``, from ``name``, with ``words``.
-def _wait_line(state: str, name: str, req: dict, words: str, doc: dict) -> str:
+def _wait_line(state: str, name: str, req: dict, words: str, doc: dict) -> dict:
     rules = doc.get("rules") or {}
-    waited = crew_rules.words("wait_start", rules.get("wait_start", "1h")).lower()
+    wait = known_saying(crew_rules.words("wait_start", rules.get("wait_start", "1h")))
     entry = _entry_name(str(req.get("entry") or ""))
     if state == "needs_install":
-        return (f"{name}'s Haskap needs {entry} installed to run {_label(req, lower=True)}: "
-                f"it waits up to {waited} for them.")
+        return saying("{name}'s Haskap needs {entry} installed to run the step “{step}”: it "
+                      "waits up to {wait} for them.", name=name, entry=entry, step=_step(req),
+                      wait=wait)
     if state == "installing":
-        return f"{name} is installing {entry} for {_label(req, lower=True)}."
-    return (f"{_label(req)} waits for {name}" + (f": {words.rstrip('.')}" if words else "")
-            + f" (up to {waited}).")
+        return saying("{name} is installing {entry} for the step “{step}”.", name=name,
+                      entry=entry, step=_step(req))
+    if words:
+        return saying("The step “{step}” waits for {name}: {why} (up to {wait}).",
+                      step=_step(req), name=name, why=words.rstrip("."), wait=wait)
+    return saying("The step “{step}” waits for {name} (up to {wait}).", step=_step(req),
+                  name=name, wait=wait)
 
 
 def crew_step_base() -> str:
@@ -1560,9 +1588,9 @@ def _write(path: Path, data) -> None:
 
 
 # Returns: How a step's request is named in the chat ("Step "write the tests"").
-def _label(req: dict, lower: bool = False) -> str:
-    label = str(req.get("label") or req.get("entry") or "a step")[:120]
-    return f"{'the' if lower else 'The'} step “{label}”"
+# Returns: The step's name as a crew line names it: its label, else its entry.
+def _step(req: dict) -> str:
+    return str(req.get("label") or req.get("entry") or "?")[:120]
 
 
 # Returns: What entry ``eid``'s manifest asks the person to confirm before it runs ("" for

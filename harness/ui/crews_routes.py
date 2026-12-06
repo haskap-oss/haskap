@@ -23,6 +23,8 @@
 # POST /api/crews/match {adding}        "They match"
 # POST /api/crews/different {adding}    "They're different" (or Cancel)
 # POST /api/crews/remove {person}       remove one of your people
+# POST /api/crews/ask-first {on}        "Ask before joining a crew"
+# POST /api/crews/translate {on}        "Translate teammates' messages" (harness.crews.translate)
 # POST /api/crews/defaults {changes}    the rules new crews start with
 # POST /api/crews/start {conversation, name}   make a conversation of yours a crew
 # POST /api/crews/c/<crew id>/bring {person}
@@ -79,7 +81,7 @@ def state_view(node) -> dict:
     d = rules.defaults(node.place.root)
     return {"available": ok, "why": why, "running": node.running(),
             "me": {"on": me["on"], "name": me["name"], "id": me["id"],
-                   "ask_first": me["ask_first"]},
+                   "ask_first": me["ask_first"], "translate": me["translate"]},
             # The crews you were asked to join, waiting for Join or Decline.
             "invites": [{"crew": r["crew"], "name": r["name"], "host_name": r["host_name"],
                          "at": r["at"], "joining": r["joining"]} for r in node.place.invites()],
@@ -198,6 +200,9 @@ def _post(handler, node, action: str, body: dict):
         return 200, {"ok": True, **state_view(node)}
     if action == "ask-first":
         node.place.set_ask_first(body.get("on") is True)
+        return 200, {"ok": True, **state_view(node)}
+    if action == "translate":
+        node.place.set_translate(body.get("on") is True)
         return 200, {"ok": True, **state_view(node)}
     if not node.running():
         # (409, as post answers a refusal that Crews is off.)

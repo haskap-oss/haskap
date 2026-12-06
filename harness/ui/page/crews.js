@@ -238,6 +238,17 @@ function crewSwitchCard(d, redraw){
     }, 'crews-ask-first');
     const ar = setRow(T('Ask before joining a crew'), askLine, ask);
     ar.id = 'crews-ask-first-row'; ar.querySelector('.set-grow').append(said); card.append(ar);
+    // Whether your teammates' messages are shown in your language (harness.crews.translate).
+    const trLine = setSays({true: T('Teammates’ messages, and what Haskap says on their Haskap, are shown in your language, translated by your own model, with the original a click away. What you approve is never translated.'),
+      false: T('Teammates’ messages are shown as they wrote them.')}, d.me.translate !== false);
+    const trSaid = setStatus('crews-translate-said');
+    const trSw = setSwitch(d.me.translate !== false, T('Translate teammates’ messages'), async next => {
+      const r = await post('/api/crews/translate', {on: next}).catch(err => reachError(err));
+      if (!r.ok) { trSaid.textContent = r.error || T('Not changed.'); return false; }
+      crewsNote(r); trLine.say(next); trSaid.textContent = ''; return true;
+    }, 'crews-translate');
+    const tr = setRow(T('Translate teammates’ messages'), trLine, trSw);
+    tr.id = 'crews-translate-row'; tr.querySelector('.set-grow').append(trSaid); card.append(tr);
   }
   return card;
 }

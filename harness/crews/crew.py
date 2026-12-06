@@ -27,6 +27,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import hashlib
 import json
@@ -239,7 +240,8 @@ SHED_FIELDS = ("plan_history", "runs", "workflow_notes", "surveys", "questions",
                "alternatives", "setup", "guests", "workflow")
 # The fields of a message a member's mirror reads (read_message), kept when one is too large.
 _MESSAGE_KEYS = ("who", "text", "at", "from", "name", "guest", "stop", "floor", "turn", "card",
-                 "mid", "agent_name", "kind", "spoken", "opening", "crew_notice", "agent_def")
+                 "mid", "agent_name", "kind", "spoken", "opening", "crew_notice", "agent_def",
+                 "say")
 
 
 # Returns: How many bytes ``value`` takes as JSON on the wire.
@@ -396,7 +398,42 @@ def read_message(raw) -> dict:
             out[key] = True
     if isinstance(raw.get("agent_def"), dict):
         out["agent_def"] = _agent_def(raw["agent_def"])
+    # A crew line as its English and values (harness.ui.words.saying), so it is shown in this
+    #   person's language; one that is not well formed is left out (the line's text stays).
+    if raw.get("say") is not None:
+        with contextlib.suppress(wire.BadMessage):
+            out["say"] = read_saying(raw["say"])
     return out
+
+
+# Returns: A crew line's saying ({"t", "v"}) checked: its English at most 600 characters; at
+#   most 12 values, each a word or number (at most 400 characters), a saying, or a list of at
+#   most 12 sayings; nested at most 3 deep.
+# Errors: wire.BadMessage for one that is not.
+def read_saying(raw, depth: int = 0) -> dict:
+    if depth > 3 or not isinstance(raw, dict) or not isinstance(raw.get("t"), str) \
+            or len(raw["t"]) > 600:
+        raise wire.BadMessage("a saying must be {t, v}")
+    values = raw.get("v") if raw.get("v") is not None else {}
+    if not isinstance(values, dict) or len(values) > 12:
+        raise wire.BadMessage("a saying's values must be an object")
+    out: dict = {}
+    for k, v in values.items():
+        if not isinstance(k, str) or not re.fullmatch(r"\w{1,30}", k):
+            raise wire.BadMessage("a saying's value has no name")
+        if isinstance(v, bool) or v is None:
+            raise wire.BadMessage("a saying's value must be words, a number or a saying")
+        if isinstance(v, (int, float)):
+            out[k] = v
+        elif isinstance(v, str):
+            out[k] = v[:400]
+        elif isinstance(v, dict):
+            out[k] = read_saying(v, depth + 1)
+        elif isinstance(v, list) and len(v) <= 12:
+            out[k] = [read_saying(x, depth + 1) for x in v]
+        else:
+            raise wire.BadMessage("a saying's value must be words, a number or a saying")
+    return {"t": raw["t"], "v": out}
 
 
 # Returns: A teammate's agent definition (what "Save a copy" imports) checked for size and

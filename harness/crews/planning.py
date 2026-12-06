@@ -137,8 +137,9 @@ def install_waits(rec: dict, node, plan: list[dict]) -> list[dict]:
                     "owner": {"id": owner["id"], "name": str(owner.get("name") or "")},
                     "others": others, "here": s.get("entry") in here,
                     "stuck": not others and s.get("entry") not in here,
-                    "wait": crew_rules.words("wait_start", rules.get("wait_start", "1h")),
-                    "after": crew_rules.says("after_wait", rules.get("after_wait", "here"))})
+                    "wait": crew_rules.words_shown("wait_start", rules.get("wait_start", "1h")),
+                    "after": crew_rules.says_shown("after_wait",
+                                                   rules.get("after_wait", "here"))})
     return out
 
 
@@ -179,10 +180,13 @@ def reown(node, cid: str, version: int, n: int, to: str) -> dict:
         planner.reown_step(rec["conversation"], version, n, owner, root=node.conversations)
     except AgentError as exc:
         raise store.CrewsError(str(exc)) from None
-    who = f"{owner['name']}'s Haskap" if owner else f"{node.me['name']}'s Haskap"
+    from harness.ui.words import saying
+
     with contextlib.suppress(Exception):
-        node._crew_line(rec, f"{node.me['name']} gave step {n} to {who}: plan version "
-                             f"{version + 1}.")
+        node._crew_line(rec, saying("{name} gave step {n} to {to}'s Haskap: plan version "
+                                    "{version}.", name=node.me["name"], n=n,
+                                    to=owner["name"] if owner else node.me["name"],
+                                    version=version + 1))
     return node.crew_view(cid)
 
 

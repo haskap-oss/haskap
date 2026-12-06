@@ -5539,5 +5539,16 @@
  "Accept and download ({n} MB)": "Accepter et télécharger ({n} Mo)",
  "Fetching the licence…": "Récupération de la licence…",
  "The licence could not be fetched.": "La licence n’a pas pu être récupérée.",
- "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro n’a pas de voix allemandes ni coréennes. Supertonic 3, de Supertone, parle les deux sur ce Mac : l’allemand avec Greta et Jonas, le coréen avec Soyeon et Minjun."
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro n’a pas de voix allemandes ni coréennes. Supertonic 3, de Supertone, parle les deux sur ce Mac : l’allemand avec Greta et Jonas, le coréen avec Soyeon et Minjun.",
+ "Teammates’ messages, and what Haskap says on their Haskap, are shown in your language, translated by your own model, with the original a click away. What you approve is never translated.": "Les messages de vos coéquipiers, et ce que Haskap dit sur leur Haskap, s’affichent dans votre langue, traduits par votre propre modèle, l’original à un clic. Ce que vous approuvez n’est jamais traduit.",
+ "Teammates’ messages are shown as they wrote them.": "Les messages de vos coéquipiers s’affichent tels qu’ils les ont écrits.",
+ "Translate teammates’ messages": "Traduire les messages des coéquipiers",
+ "Translated · Show original": "Traduit · Voir l’original",
+ "Original · Show translation": "Original · Voir la traduction",
+ "German voices for calls": "Voix allemandes pour les appels",
+ "Korean voices for calls": "Voix coréennes pour les appels",
+ "Calls in German need Supertonic 3’s voices, by Supertone, on this computer: Greta and Jonas. Until then, German replies are said with the English voices.": "Les appels en allemand nécessitent les voix de Supertonic 3, de Supertone, sur cet ordinateur : Greta et Jonas. D’ici là, les réponses en allemand sont lues avec les voix anglaises.",
+ "Calls in Korean need Supertonic 3’s voices, by Supertone, on this computer: Soyeon and Minjun. Until then, Korean replies are not said aloud.": "Les appels en coréen nécessitent les voix de Supertonic 3, de Supertone, sur cet ordinateur : Soyeon et Minjun. D’ici là, les réponses en coréen ne sont pas lues à voix haute.",
+ "Calls in German need Supertonic 3’s voices, by Supertone, on this Mac: Greta and Jonas. Until then, German replies are said with the English voices.": "Les appels en allemand nécessitent les voix de Supertonic 3, de Supertone, sur ce Mac : Greta et Jonas. D’ici là, les réponses en allemand sont lues avec les voix anglaises.",
+ "Calls in Korean need Supertonic 3’s voices, by Supertone, on this Mac: Soyeon and Minjun. Until then, Korean replies are not said aloud.": "Les appels en coréen nécessitent les voix de Supertonic 3, de Supertone, sur ce Mac : Soyeon et Minjun. D’ici là, les réponses en coréen ne sont pas lues à voix haute."
 }

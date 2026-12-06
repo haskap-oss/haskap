@@ -14,6 +14,8 @@ import copy
 import logging
 import time
 
+from harness.ui.words import saying
+
 _log = logging.getLogger(__name__)
 # How long a teammate's message waits for Haskap to finish a turn before it is answered.
 BUSY_RETRY = 2.0
@@ -84,12 +86,10 @@ def teammate_says(node, doc: dict, peer: str, name: str, text: str, mid: str) ->
     allowed, first_refusal = node.turn_allowed(doc["id"], peer)
     if not allowed:
         if first_refusal:
-            chat.edit(root, cid, lambda c: c["messages"].append(
-                {"who": "system", "text": f"{name} has asked Haskap {node.TURNS_MOST} times in "
-                                          f"{int(node.TURN_WINDOW // 60)} minutes, so Haskap "
-                                          "doesn't answer their messages for a few minutes. "
-                                          "Their messages still reach everyone.",
-                 "at": time.time(), "crew_notice": True}))
+            node._crew_line(doc, saying(
+                "{name} has asked Haskap {n} times in {minutes} minutes, so Haskap doesn't "
+                "answer their messages for a few minutes. Their messages still reach everyone.",
+                name=name, n=node.TURNS_MOST, minutes=int(node.TURN_WINDOW // 60)))
         return
     deadline = time.monotonic() + WAIT_SECONDS
     while True:
@@ -103,7 +103,5 @@ def teammate_says(node, doc: dict, peer: str, name: str, text: str, mid: str) ->
             if time.monotonic() > deadline:
                 break
             time.sleep(BUSY_RETRY)
-    chat.edit(root, cid, lambda c: c["messages"].append(
-        {"who": "system", "text": f"Haskap was busy, so it did not answer {name}'s message. "
-                                  "Mention @Haskap to ask again.",
-         "at": time.time(), "crew_notice": True}))
+    node._crew_line(doc, saying("Haskap was busy, so it did not answer {name}'s message. "
+                                "Mention @Haskap to ask again.", name=name))

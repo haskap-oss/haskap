@@ -228,6 +228,24 @@ message makes a copy of it one of your agents ("Reviewer from Ray"). The copy is
 agent file you import: it gains no project context, no Web access, no model chain and no
 authorization.
 
+## Each in their own language
+
+A crew has no shared language: each person reads it in the language they chose (Settings,
+System, Language), on their own Haskap.
+
+- **The crew's lines** (who joined, a rule that changed, where a step went) travel between
+  Haskaps as their English and the names and numbers in them, so each Haskap shows them in its
+  own person's language. So does Settings, Crews, and the rules.
+- **What people write** is shown translated. Each person's Haskap translates the others'
+  messages for them with that person's own model, on their own connection. On a member's copy
+  of a crew, it also translates what the host's Haskap and its agents said. A short burst of
+  messages is one request, and a message already in your language is left as it is.
+  **Translated · Show original** under a message shows what was written; the original is always
+  kept and is what every Haskap sends. Code, commands, file names and addresses are kept as they
+  are. Plans, steps and anything you approve are never translated: you approve what will run.
+  **Translate teammates' messages** in Settings, Crews turns it off (it is on until you do).
+- Haskap answers each person in the language they wrote to it in.
+
 ## Rules
 
 Each crew has rules. Under each rule, Settings says what the chosen button does, and the line

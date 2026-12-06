@@ -45,6 +45,8 @@ const NEWPLAN_CSS = `
 .np-msgs{display:grid;gap:10px}.np-msg{border-radius:var(--r-box);padding:8px 12px;background:var(--raised);border:1px solid var(--line-soft)}
 .np-msg[data-who=person]{background:var(--panel)}.np-msg[data-who=haskap]{background:transparent;border-style:dashed;color:var(--dim);font-size:13px}
 .np-who{font-size:12px;color:var(--dim);margin-bottom:3px}
+.np-tr-toggle{background:none;border:0;padding:2px 0;margin-top:4px;font:inherit;font-size:11.5px;color:var(--dim);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+.np-tr-toggle:hover{color:var(--text)}
 .np-msgs > .np-msg[data-who=shared]{background:var(--raised);border:1px solid var(--line);border-inline-start:3px solid var(--accent)}
 .np-ink-pic{display:block;max-width:100%;max-height:260px;border-radius:min(10px,var(--r-cap));border:1px solid var(--line-soft)}
 .np-deck-md{white-space:pre-wrap;font-size:12.5px;max-height:220px;overflow:auto;background:var(--code);color:var(--code-ink);border-radius:min(8px,var(--r-cap));padding:8px}
@@ -415,7 +417,20 @@ function npMessage(m){
   const doing = m.who !== 'guest' ? '' : m.joined_in ? ' · ' + T('joined in (it saw something in its area)')
     : m.takes && m.topic ? ' · ' + T('takes “{topic}”', {topic: m.topic}) : '';
   // Said on a voice call: marked spoken, with the voice that said it.
-  d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · ' + T('spoken') + (m.voice ? ' · ' + m.voice : '') : '')), md(m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '')));
+  const said = m.who === 'card' ? ((m.card || {}).summary || '') : (m.text || '');
+  // A teammate's message (or, on your copy of a crew, what the host's Haskap said) translated
+  // into your language by your Haskap (harness.crews.translate): shown translated, with its
+  // original a click away.
+  if (m.translated && m.who !== 'card') {
+    let body = md(m.translated); body.dataset.part = 'np-translated';
+    const tog = el('button', 'np-tr-toggle', T('Translated · Show original')); tog.type = 'button'; tog.dataset.part = 'np-tr-toggle';
+    tog.setAttribute('aria-pressed', 'false');
+    tog.onclick = () => { const orig = tog.getAttribute('aria-pressed') !== 'true';
+      const next = md(orig ? said : m.translated); next.dataset.part = orig ? 'np-original' : 'np-translated';
+      body.replaceWith(next); body = next; tog.setAttribute('aria-pressed', String(orig));
+      tog.textContent = orig ? T('Original · Show translation') : T('Translated · Show original'); };
+    d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · ' + T('spoken') + (m.voice ? ' · ' + m.voice : '') : '')), body, tog);
+  } else d.append(el('div', 'np-who', who + doing + (m.spoken ? ' · ' + T('spoken') + (m.voice ? ' · ' + m.voice : '') : '')), md(said));
   if ((m.files || []).length) { const f = el('div', 'dim', T('Attached: {files}', {files: m.files.join(', ')})); f.dataset.part = 'np-files'; d.append(f); }
   const copy = typeof crewAgentCopy === 'function' ? crewAgentCopy(m) : null;
   if (copy) d.append(copy);

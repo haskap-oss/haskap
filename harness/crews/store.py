@@ -11,7 +11,8 @@
 #                  leaves this computer; your Crew ID is its public half.
 #   me.json        {"version": 1, "on": bool, "name": <the name teammates see>,
 #                   "turned_on_at", "relay": <a relay address of your own, "" for Iroh's
-#                   public relays>, "ask_first": bool (an invite to a crew waits for your
+#                   public relays>, "translate": bool (teammates' messages translated for you;
+#                   on unless false), "ask_first": bool (an invite to a crew waits for your
 #                   Join; off, as before, you are in a crew as soon as someone brings you)}
 #   invites.json   {"version": 1, "invites": [{"crew", "name", "host", "host_name", "via",
 #                   "at", "joining" (Join was pressed; the host's invite is taken)}]}: the crews
@@ -127,7 +128,8 @@ class Place:
         relay = doc.get("relay") if isinstance(doc.get("relay"), str) else ""
         return {"on": doc.get("on") is True, "name": name[:MAX_NAME],
                 "turned_on_at": private_json.number(doc.get("turned_on_at")),
-                "relay": relay[:300], "id": self.my_id(), "ask_first": doc.get("ask_first") is True}
+                "relay": relay[:300], "id": self.my_id(), "ask_first": doc.get("ask_first") is True,
+                "translate": doc.get("translate") is not False}
 
     # Returns: Your key's 32 secret bytes, made on first use (0600, never rewritten).
     def secret(self) -> bytes:
@@ -207,6 +209,15 @@ class Place:
         with _MU:
             doc = self._read("me.json")
             doc.update(version=1, ask_first=bool(on))
+            self._write("me.json", doc)
+        return self.me()
+
+    # Sets whether your teammates' messages are translated into your language ("Translate
+    #   teammates' messages", harness.crews.translate; on until turned off).
+    def set_translate(self, on: bool) -> dict:
+        with _MU:
+            doc = self._read("me.json")
+            doc.update(version=1, translate=bool(on))
             self._write("me.json", doc)
         return self.me()
 

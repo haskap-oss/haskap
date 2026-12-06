@@ -128,6 +128,9 @@
 .vc-pill span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-pill i{width:8px;height:8px;border-radius:min(50%,var(--r-cap));background:var(--st-completed);flex:none}
 .vc-pill[hidden]{display:none}
+.vc-voices{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:4;width:min(560px,calc(100% - 28px));max-height:calc(100% - 80px);overflow:auto;background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));padding:6px 10px 12px;box-shadow:var(--shadow-md)}
+.vc-voices .set-row{border:0}
+.vc-voices-x{float:right;margin:8px 6px 0 0}
 .vc-reqs{display:grid;gap:8px}
 .vc-req{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 12px;border:1px solid var(--accent-ring);background:var(--accent-soft);border-radius:min(12px,var(--r-cap))}
 .vc-req p{margin:0;flex:1 1 220px;min-width:0}.vc-req small{display:block;color:var(--dim)}
@@ -981,7 +984,7 @@
       for (;;) {
         if (this.closed) return;
         const r = await send({op: 'start', c: this.cid, language: ''});
-        if (r && r.call) { this.voicesHint = r.voices_hint || ''; this.accept(r); break; }
+        if (r && r.call) { this.voicesHint = r.voices_hint || ''; this.voicesLang = r.voices_lang || ''; this.accept(r); break; }
         const sp = r && r.speech;
         if (sp && sp.state === 'installing') {
           const mb = n => Math.round((n || 0) / 1048576);
@@ -998,8 +1001,10 @@
       this.runTimer = setInterval(() => this.watchRun(), RUN_MS); this.watchRun();
       await this.openMic();
       this.draw();
-      // (A call in German or Korean with no voices of its language here: where to get them.)
-      if (this.voicesHint) this.say(this.voicesHint, 10000);
+      // (A call in German or Korean with no voices of its language here: their licence and
+      // download offered on the call itself; the call speaks with them once they are ready.)
+      if (this.voicesLang && typeof voiceSupertonicRow === 'function') this.offerVoices(this.voicesLang);
+      else if (this.voicesHint) this.say(this.voicesHint, 10000);
     }
 
     accept(r) {
@@ -1119,6 +1124,17 @@
       else if (e.type === 'acted') { this.convAt = 0; setTimeout(() => this.watchRun(), 400); }
       else if (e.type === 'chat') { if (this.panel === 'chat') this.loadChat(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }
       else if (e.type === 'ended') { this.close(); }
+    }
+    // Shows the card of lang's voices (page/voice_settings.js voiceSupertonicRow) over the stage,
+    //   with Close; it closes itself once they are downloaded.
+    offerVoices(lang) {
+      const card = mk('div', 'vc-voices'); card.dataset.part = 'vc-voices'; card.setAttribute('role', 'region');
+      const close = mk('button', 'ghost vc-voices-x', T('Close')); close.type = 'button'; close.dataset.part = 'vc-voices-close';
+      close.onclick = () => { card.remove(); window.removeEventListener('haskap-voices-changed', done); };
+      const done = () => setTimeout(() => close.onclick(), 2500);
+      window.addEventListener('haskap-voices-changed', done);
+      card.append(voiceSupertonicRow({lang}), close);
+      (this.stage.parentNode || this.root).append(card);
     }
     say(text, ms) {
       this.pill.querySelector('span').textContent = text; this.pill.hidden = false;

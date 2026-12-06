@@ -342,8 +342,74 @@ def tr(text: str, /, **values) -> str:
     return out
 
 
-# Returns: (keys, problems): every English text the server gives tr(...) (harness/**/*.py), and
-#   where a tr( is not given a plain string literal ("path:line").
+# Returns: tr_known for the language in force now, worked out once: for many texts at a time
+#   (a table's names and choices).
+def translator():
+    try:
+        from harness.runtime import language
+
+        code = "en" if _ENGLISH.get() else language.current()
+    except Exception:  # noqa: BLE001 - English as written
+        code = "en"
+    cat = server_catalogue(code)
+    if not cat:
+        return lambda text: _HINT.sub("", text)
+    return lambda text: tr_known(text) if text in cat else _HINT.sub("", text)
+
+
+# Returns: text, unchanged: marks an English literal for translators where it is written (a
+#   table's names, a phrase kept in a record), so server_keys_tr finds it; tr_known translates
+#   it where it is shown.
+def N_(text: str, /) -> str:
+    return text
+
+
+# Returns: text (English already marked with N_ or saying(), or read from a record) in the
+#   language in force, as tr gives it; for a text that is not a literal here.
+def tr_known(text: str, /, **values) -> str:
+    return tr(text, **values)
+
+
+# Returns: {"t": text, "v": values}: a sentence kept in a record (a crew's line, which every
+#   member's Haskap reads) as its English and the values that fill it, so each reader is shown it
+#   in their own language (saying_text). A value may be a word or number, another saying (a part
+#   of the sentence), or a list of sayings (said one after another).
+def saying(text: str, /, **values) -> dict:
+    return {"t": text, "v": values}
+
+
+# Returns: A saying of text with no values: a phrase marked with N_ where it is written (a table's
+#   words, "1 hour"), as a part of another saying, so it is shown in the reader's language too.
+def known_saying(text: str) -> dict:
+    return {"t": str(text), "v": {}}
+
+
+# Returns: saying s as words: in the language in force, or in English (english=True). A value
+#   that is a saying is said the same way; a list of them, one after another. A saying that is
+#   not one (an older record's plain text) is said as it is.
+def saying_text(s, english: bool = False, _depth: int = 0) -> str:
+    if isinstance(s, str):
+        return s
+    if not isinstance(s, dict) or not isinstance(s.get("t"), str) or _depth > 4:
+        return ""
+
+    def value(v):
+        if isinstance(v, dict):
+            return saying_text(v, english, _depth + 1)
+        if isinstance(v, list):
+            return " ".join(saying_text(x, english, _depth + 1) for x in v)
+        return str(v)
+    values = {str(k): value(v) for k, v in (s.get("v") or {}).items()} \
+        if isinstance(s.get("v"), dict) else {}
+    if english:
+        out = _HINT.sub("", s["t"])
+        return re.sub(r"\{(\w+)\}", lambda m: values.get(m.group(1), m.group(0)), out)
+    return tr_known(s["t"], **values)
+
+
+# Returns: (keys, problems): every English text the server gives tr(...), tr_n(...), N_(...)
+#   or saying(...) (harness/**/*.py), and where one is not given a plain string literal
+#   ("path:line").
 def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
     import ast
 
@@ -351,8 +417,11 @@ def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
     keys: dict[str, None] = {}
     problems = []
     for f in sorted(root.rglob("*.py")):
+        # (This file defines them: tr_known passes on a text that is not a literal here.)
+        if f.resolve() == Path(__file__).resolve():
+            continue
         text = f.read_text(encoding="utf-8")
-        if "tr(" not in text and "tr_n(" not in text:
+        if not any(w in text for w in ("tr(", "tr_n(", "N_(", "saying(")):
             continue
         try:
             tree = ast.parse(text)
@@ -362,10 +431,10 @@ def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
             if not isinstance(node, ast.Call):
                 continue
             fn = node.func
-            if not (isinstance(fn, ast.Name) and fn.id in ("tr", "tr_n")):
+            if not (isinstance(fn, ast.Name) and fn.id in ("tr", "tr_n", "N_", "saying")):
                 continue
             # (tr's text is its first argument; tr_n's, its second and third: one and other.)
-            args = node.args[:1] if fn.id == "tr" else node.args[1:3]
+            args = node.args[1:3] if fn.id == "tr_n" else node.args[:1]
             for arg in args or [None]:
                 if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
                     keys.setdefault(arg.value, None)

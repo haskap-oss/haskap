@@ -5539,5 +5539,16 @@
  "Accept and download ({n} MB)": "接受并下载（{n} MB）",
  "Fetching the licence…": "正在获取许可证…",
  "The licence could not be fetched.": "无法获取许可证。",
- "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro 没有德语或韩语声音。Supertone 的 Supertonic 3 可以在这台 Mac上说这两种语言：德语由 Greta 和 Jonas 说，韩语由 Soyeon 和 Minjun 说。"
+ "Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this Mac: German with Greta and Jonas, Korean with Soyeon and Minjun.": "Kokoro 没有德语或韩语声音。Supertone 的 Supertonic 3 可以在这台 Mac上说这两种语言：德语由 Greta 和 Jonas 说，韩语由 Soyeon 和 Minjun 说。",
+ "Teammates’ messages, and what Haskap says on their Haskap, are shown in your language, translated by your own model, with the original a click away. What you approve is never translated.": "队友的消息，以及 Haskap 在他们的 Haskap 上说的话，会以你的语言显示，由你自己的模型翻译，点一下即可查看原文。你批准的内容永远不会被翻译。",
+ "Teammates’ messages are shown as they wrote them.": "队友的消息会按他们写的原样显示。",
+ "Translate teammates’ messages": "翻译队友的消息",
+ "Translated · Show original": "已翻译 · 显示原文",
+ "Original · Show translation": "原文 · 显示译文",
+ "German voices for calls": "通话用的德语声音",
+ "Korean voices for calls": "通话用的韩语声音",
+ "Calls in German need Supertonic 3’s voices, by Supertone, on this computer: Greta and Jonas. Until then, German replies are said with the English voices.": "德语通话需要这台电脑上有 Supertone 的 Supertonic 3 声音：Greta 和 Jonas。在此之前，德语回复会用英语声音朗读。",
+ "Calls in Korean need Supertonic 3’s voices, by Supertone, on this computer: Soyeon and Minjun. Until then, Korean replies are not said aloud.": "韩语通话需要这台电脑上有 Supertone 的 Supertonic 3 声音：Soyeon 和 Minjun。在此之前，韩语回复不会朗读出来。",
+ "Calls in German need Supertonic 3’s voices, by Supertone, on this Mac: Greta and Jonas. Until then, German replies are said with the English voices.": "德语通话需要这台 Mac 上有 Supertone 的 Supertonic 3 声音：Greta 和 Jonas。在此之前，德语回复会用英语声音朗读。",
+ "Calls in Korean need Supertonic 3’s voices, by Supertone, on this Mac: Soyeon and Minjun. Until then, Korean replies are not said aloud.": "韩语通话需要这台 Mac 上有 Supertone 的 Supertonic 3 声音：Soyeon 和 Minjun。在此之前，韩语回复不会朗读出来。"
 }

@@ -136,7 +136,8 @@ def test_turning_crews_on_needs_the_password_and_the_emailed_code(auth):
     st, done = _post(w, sid, "/api/crews/turn-on/verify", {"pending": sent["pending"],
                                                             "code": code})
     assert st == 200 and done["me"] == {"on": True, "name": "Ray Lee",
-                                        "id": node_mod.current().place.my_id(), "ask_first": False}
+                                        "id": node_mod.current().place.my_id(), "ask_first": False,
+                                        "translate": True}
     assert done["running"] is True and len(done["me"]["id"]) == 64
     # The key stays on this computer, readable by its owner only.
     key = node_mod.current().place.root / "key"

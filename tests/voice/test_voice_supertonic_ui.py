@@ -15,6 +15,7 @@ import pytest
 from harness.runtime import toolchains
 from harness.voice import supertonic
 from tests.support import browser, owner_auth_world
+from tests.support.shots import shots_folder
 from tests.voice.settings_world import open_voice, shots, voice_world  # noqa: F401
 
 auth = owner_auth_world.auth
@@ -96,5 +97,37 @@ def test_the_licence_is_read_and_accepted_before_the_download(auth, st_world, tm
         assert not supertonic.accepted() and supertonic.find() is None
         page.js("await until(() => ![...document.querySelectorAll('#haskap-voice-row select "
                 "option')].some(o => o.value === 'greta'), 10000); return 1")
+    finally:
+        page.close()
+
+
+# With German in force (Settings, System, Language), German's call voices are offered under the
+# language menu, in German, with the same Read the licence; English offers none there.
+def test_the_language_card_offers_german_voices(auth, st_world, tmp_path):
+    from harness.runtime import language
+    from harness.ui import words
+    from tests.support import signin
+
+    auth.enroll()
+    session = auth.sign_in()
+    language.save("de")
+    page = browser.Page(tmp_path / "profile", width=1440, height=1100)
+    try:
+        signin.open_signed_in(page, auth.base, "/#settings/system", session=session)
+        got = page.js("""await until(() => { const r = document.querySelector('#settings-language [data-part=voice-supertonic-row]');
+              return r && !r.hidden; }, 20000);
+            const r = document.querySelector('#settings-language [data-part=voice-supertonic-row]');
+            return {head: r.querySelector('.set-t').textContent,
+                    read: !r.querySelector('[data-part=voice-supertonic-read]').hidden};""", timeout=40)
+        cat = words.catalogue("de")
+        assert got["head"] == cat.get("German voices for calls", "German voices for calls")
+        assert got["read"]
+        if shots_folder("voice-settings").name:
+            page.shot(shots_folder("voice-settings") / "supertonic-language-de.png")
+        language.save("en")
+        signin.open_signed_in(page, auth.base, "/#settings/system", session=session)
+        page.js("await until(() => document.querySelector('#settings-language [data-part=language-row]'), 20000); return 1",
+                timeout=40)
+        assert page.js("return !document.querySelector('#settings-language [data-part=voice-supertonic-row]')")
     finally:
         page.close()

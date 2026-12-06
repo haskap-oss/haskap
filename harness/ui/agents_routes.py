@@ -102,6 +102,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import secrets
@@ -216,6 +217,12 @@ def view(cid: str) -> tuple[int, dict]:
         # A deep research whose run ended takes its report (harness.haskap_agents.researcher).
         researcher.settle(cid)
         out = planner.get(cid)
+        # A crew's lines in this person's language, and teammates' messages translated for them.
+        with contextlib.suppress(Exception):
+            from harness.crews import translate
+            from harness.haskap_agents import conversation
+
+            translate.for_reader(out, conversation.store(None))
         from harness.catalog import agent_trash
 
         # A guest the person deleted (in Trash) cannot be invited: it is not on the roster.

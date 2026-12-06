@@ -751,6 +751,22 @@ Settings and the page:
       server can give each its own words; text stored when it happens (notifications) stays in
       the language of that moment; a few page lines still read the server's English words
       (notifications' "Conversation · " prefix).
+      Crews in each reader's language (2026-12-05): a crew's lines (who joined, a rule that
+      changed, where a step went, a yes to a plan) are kept as sayings, their English with the
+      names and numbers in them (`words.saying`, nested and listed parts too; `N_` marks a
+      table's words, `tr_known` says them), so each member's Haskap shows them in its own
+      person's language (`translate.for_reader`); another Haskap's saying is checked before it
+      is kept (`crew.read_saying`). The crew rules, their choices and Crew work modes are shown
+      translated (they were English everywhere). Teammates' messages, and on a member's copy
+      what the host's Haskap and its agents said, are translated for each reader by their own
+      model on their own connection (`harness/crews/translate.py`: batched after a burst, kept
+      beside the conversation by the text's sha256, "" when already in the language, a small
+      request and spending limit, no tools), shown with **Translated · Show original**; plans,
+      steps and what is approved are never translated, and the original is what every Haskap
+      sends. Settings, Crews, **Translate teammates' messages** (on until turned off).
+      `tests/crews/test_crews_translate.py`, `test_crews_ui.py`.
+      Left: the crews code's own refusals (CrewsError, PermissionError: about 100 sentences, some
+      shown here and some sent back to another Haskap) are still English.
 - [x] **Dates, numbers and plurals** (M): month and day names are hand-written English
       (`index.html` `MONTHS`, `graph.js`, `trash.js`, `notifications.js`, `clock.py`'s `%b`);
       some numbers are forced to `en-US` or `en-GB`; about 140 plurals are `=== 1 ? '' : 's'`.

@@ -15,6 +15,7 @@ import stat
 import pytest
 
 from harness.crews import crew, invite, rules, store, wire
+from harness.ui.words import saying_text
 
 A = "a" * 64
 B = "b" * 64
@@ -71,7 +72,9 @@ def test_the_crews_most_automatic_caps_everyones_chip(mode, top, want):
 def test_change_lines_name_only_what_changed():
     old = rules.factory()
     new = {**old, "pause_all": "anyone"}
-    assert rules.change_lines(old, new) == ["Pausing the whole crew is now Anyone."]
+    lines = rules.change_lines(old, new)
+    # (Each a saying, said in each reader's language: harness.ui.words.)
+    assert [saying_text(x, english=True) for x in lines] == ["Pausing the whole crew is now Anyone."]
 
 
 # ------------------------------------------------------------------ you and your people

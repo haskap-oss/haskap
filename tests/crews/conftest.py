@@ -4,7 +4,8 @@
 #   network (harness.crews.transport.MemoryTransport), or on real Iroh bound to 127.0.0.1 with
 #   no relay and no discovery (``iroh_haskaps``); and the small helpers the tests share
 #   (until, settled, notices, can, later, reachable_again, host_round). A crew whose steps
-#   run between Haskaps: tests/crews/step_world.py.
+#   run between Haskaps: tests/crews/step_world.py. No test asks a model to translate
+#   (_no_translator).
 # Used by: tests/crews/*.
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import time
 import pytest
 
 from harness.crews import node as node_mod
-from harness.crews import store, transport
+from harness.crews import store, translate, transport
 
 
 class Haskap:
@@ -113,6 +114,18 @@ def settled(host, members, crew_id, seconds=10.0):
         return all(m.crew(crew_id) and m.crew(crew_id)["seq"] == seq for m in members) and \
             all(v == seq for v in host.crew(crew_id)["sent"].values())
     until(done, seconds)
+
+
+# The translator's own model call (harness.crews.translate._ask), before the stand-in below.
+REAL_ASK = translate._ask
+
+
+# No crew test asks a model to translate: the conversations here name a connection
+#   (claude-code/x) that would otherwise open a real session in the background. A test of the
+#   call puts REAL_ASK back with its own stand-in session.
+@pytest.fixture(autouse=True)
+def _no_translator(monkeypatch):
+    monkeypatch.setattr(translate, "_ask", lambda *a, **k: None)
 
 
 @pytest.fixture

@@ -461,10 +461,16 @@ function voiceSpeechLine(){
 //   off removes the download and the yes. Reads GET /api/voice/voices (supertonic) and writes
 //   POST /api/voice/voices {op: "supertonic_terms" | "supertonic_accept" (sha256) |
 //   "supertonic_off"}; while it downloads, it is read again every second.
-function voiceSupertonicRow(){
-  const row = el('div', 'set-row vs-block'); row.id = 'voice-supertonic-row'; row.dataset.part = 'voice-supertonic-row';
-  const head = el('p', 'set-t', T('German and Korean voices'));
-  const how = el('p', 'set-d', T('Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun.'));
+//   opts.lang ('de' or 'ko'): the same row for one language, where that language is chosen
+//   (Settings, System, Language) or a call in it starts; it says what calls in it lack until then.
+function voiceSupertonicRow(opts){
+  const lang = (opts || {}).lang || '';
+  const row = el('div', 'set-row vs-block'); row.dataset.part = 'voice-supertonic-row';
+  if (!lang) row.id = 'voice-supertonic-row';
+  const head = el('p', 'set-t', lang === 'de' ? T('German voices for calls') : lang === 'ko' ? T('Korean voices for calls') : T('German and Korean voices'));
+  const how = el('p', 'set-d', lang === 'de' ? T('Calls in German need Supertonic 3’s voices, by Supertone, on this computer: Greta and Jonas. Until then, German replies are said with the English voices.')
+    : lang === 'ko' ? T('Calls in Korean need Supertonic 3’s voices, by Supertone, on this computer: Soyeon and Minjun. Until then, Korean replies are not said aloud.')
+    : T('Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun.'));
   const terms = el('p', 'vs-note', T('Its model is under the BigScience OpenRAIL-M licence, which forbids some uses: among them, pretending to be someone without their consent, harming or misleading people, and giving medical advice. So it downloads only once you have read the licence and accepted it.'));
   const line = el('p', 'set-d'); line.dataset.part = 'voice-supertonic-state'; line.setAttribute('role', 'status');
   const text = el('pre', 'vs-terms'); text.hidden = true; text.tabIndex = 0; text.dataset.part = 'voice-supertonic-terms';

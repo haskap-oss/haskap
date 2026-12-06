@@ -1161,7 +1161,11 @@ class LocalEngine:
         rt, inst = runtime.find(), find()
         if rt is None or inst is None:
             raise WorkerError(state()["detail"])
+        self.rt, self.inst = rt, inst
         self.speaker = Speaker(rt, inst)
+        # Whether German and Korean (Supertonic) were installed when the speaker started: once
+        # they are installed during the call, the next reply starts a speaker with them.
+        self.with_supertonic = self._supertonic_ready()
         # The person's language (a Whisper code from their browser, "" lets the model tell):
         # short or noisy clips are otherwise often heard as another language.
         self.language = ""
@@ -1182,7 +1186,21 @@ class LocalEngine:
             except Exception:  # noqa: BLE001 - Smart Turn is optional; fall back to pure VAD
                 self.smart_turn = None
 
+    @staticmethod
+    def _supertonic_ready() -> bool:
+        from harness.voice import supertonic
+
+        try:
+            return supertonic.find() is not None
+        except Exception:  # noqa: BLE001 - said without it, as before
+            return False
+
     def say(self, text: str, v: Voice, cancel: threading.Event):
+        if not self.with_supertonic and self._supertonic_ready():
+            old, self.speaker = self.speaker, Speaker(self.rt, self.inst)
+            self.with_supertonic = True
+            with contextlib.suppress(Exception):
+                old.close()
         return self.speaker.say(text, v, cancel)
 
     def hear(self, pcm: bytes) -> dict:

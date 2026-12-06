@@ -248,7 +248,8 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
         except WorkerError as exc:
             return 500, {"error": tr("The call could not start: {error}", error=exc)}
         hint = voices_hint(lang)
-        return 200, {**c.view(0), **({"voices_hint": hint} if hint else {})}
+        return 200, {**c.view(0), **({"voices_hint": hint, "voices_lang": lang[:2]}
+                                     if hint else {})}
     c = call.get(cid)
     if c is None:
         return 404, {"call": None, "kind": "no_call",
