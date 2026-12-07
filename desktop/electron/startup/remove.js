@@ -16,10 +16,12 @@ let pending=false;
 let words={code:'en',words:{}};
 function T(key,values){const s=Object.hasOwn(words.words,key)?words.words[key]:String(key).replace(/\{#[^}]*\}$/,'');return values?s.replace(/\{(\w+)\}/g,(m,k)=>Object.hasOwn(values,k)?String(values[k]):m):s;}
 // Puts the page's fixed words (elements marked data-t, from the English each was written in), the
-// phrase's label, the title and lang in the language.
+// phrase's label, the title and lang in the language, and the page's direction (right to left
+// for Arabic, Hebrew, Persian and Urdu, as harness.ui.words.RTL).
+const RTL=new Set(['ar','he','fa','ur']);
 function useWords(value){
   if(value&&typeof value==='object'&&value.words&&typeof value.words==='object')words={code:String(value.code||'en'),words:value.words};
-  if(document.documentElement)document.documentElement.lang=words.code||'en';
+  if(document.documentElement){document.documentElement.lang=words.code||'en';document.documentElement.dir=RTL.has(words.code.split('-')[0])?'rtl':'ltr';}
   if(typeof document.querySelectorAll==='function')for(const node of document.querySelectorAll('[data-t]')){if(node.dataset.en==null)node.dataset.en=node.textContent;node.textContent=T(node.dataset.en);}
   const label=document.getElementById('phrase-label');if(label)label.textContent=T('Type {phrase} to confirm',{phrase});
   if('title' in document)document.title=T('Remove Haskap');

@@ -79,13 +79,13 @@ const ENTRY_RUN_CSS = `
 .er-diff-lines .t{white-space:pre;padding-inline-end:14px}
 .er-diff-lines .dl-add{background:color-mix(in srgb,var(--st-completed) 15%,transparent)}.er-diff-lines .dl-add .s{color:var(--st-completed)}
 .er-diff-lines .dl-del{background:color-mix(in srgb,var(--st-failed) 15%,transparent)}.er-diff-lines .dl-del .s{color:var(--st-failed)}
-.er-diff-lines .dl-hunk{color:var(--dim);background:var(--panel)}.er-diff-lines .dl-hunk .t{padding:2px 14px 2px 0}
+.er-diff-lines .dl-hunk{color:var(--dim);background:var(--panel)}.er-diff-lines .dl-hunk .t{padding-block:2px;padding-inline:0 14px}
 .er-diff-lines .dl-note .t{color:var(--dim);font-style:italic}
 .er-diff-file > .er-diff-more,.er-diff-file > .er-diff-said{margin:0;padding:8px 12px;font-size:13px}
 .er-diff-file > .er-diff-more{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line-soft)}
 .er-panel{display:grid;gap:10px;min-width:0}
 .er-chat{display:grid;gap:12px;padding:4px 2px}
-.er-note{display:grid;gap:2px;margin-top:8px;padding:8px 10px;border-inline-start:2px solid var(--accent);background:var(--accent-soft);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;font-size:13px;overflow-wrap:anywhere}
+.er-note{display:grid;gap:2px;margin-top:8px;padding:8px 10px;border-inline-start:2px solid var(--accent);background:var(--accent-soft);border-start-start-radius:0;border-start-end-radius:min(8px,var(--r-cap));border-end-end-radius:min(8px,var(--r-cap));border-end-start-radius:0;font-size:13px;overflow-wrap:anywhere}
 .er-note b{font-size:13.5px}.er-note > span{color:var(--dim)}.er-note .er-actions{margin-top:6px;gap:6px}
 /* A run's own page: its chat box at the foot, the question panel just above it. */
 .er-page > .composer.cmp-own{position:sticky;bottom:0}
@@ -99,7 +99,7 @@ const ENTRY_RUN_CSS = `
 .er-dd-chev{width:12px;height:12px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:var(--dim);transition:transform .18s ease}
 .er-dd[open] .er-dd-chev{transform:rotate(180deg)}
 @media(prefers-reduced-motion:reduce){.er-dd-chev{transition:none}}
-.er-dd-menu{position:absolute;right:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:220px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
+.er-dd-menu{position:absolute;inset-inline-end:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:220px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
 .er-dd-opt{display:block;text-align:start;border:0;background:transparent;padding:6px 10px;border-radius:min(6px,var(--r-cap));font:inherit;color:inherit;cursor:pointer}
 .er-dd-opt[aria-checked=true]{background:var(--accent-soft)}.er-dd-opt[role=menuitemcheckbox]::before{content:'☐ '}.er-dd-opt[role=menuitemcheckbox][aria-checked=true]::before{content:'☑ '}
 .er-totals{margin:0;font-size:13px}

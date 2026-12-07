@@ -155,6 +155,12 @@
 .g-canvas{position:relative;height:min(70vh,760px);min-height:420px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--bg);overflow:hidden;overflow:clip;
   background-image:radial-gradient(var(--line-soft) 1px,transparent 1px);background-size:22px 22px}
 .g-canvas svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+/* A graph is drawn left to right on every page: on a right-to-left page its drawing (and its
+   map) stays left to right, each label still reading its own way (unicode-bidi:plaintext), while
+   the toolbar, the overview column, the stages list and the details panel are mirrored with the
+   page (the column on the left, the panel at the left edge). */
+.g-canvas svg,.g-mini svg{direction:ltr}
+.g-canvas svg text{unicode-bidi:plaintext}
 .g-canvas svg.g-dragging{cursor:grabbing}
 .g-canvas svg:focus{outline:none}
 .g-legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--dim);align-items:center}
@@ -210,11 +216,11 @@
 .g-node.k-io .g-bar-l,.g-node.k-io .g-glyph{display:none}
 .g-node.k-io .g-title{font-weight:700}
 .g-node.g-haskap .g-card{fill:var(--panel);stroke-dasharray:none}
-.g-panel{position:absolute;top:10px;right:10px;bottom:10px;width:340px;max-width:calc(100% - 20px);overflow:auto;background:var(--raised);
+.g-panel{position:absolute;top:10px;inset-inline-end:10px;bottom:10px;width:340px;max-width:calc(100% - 20px);overflow:auto;background:var(--raised);
   border:1px solid var(--line);border-radius:var(--r-card);box-shadow:var(--shadow-lg);padding:14px 16px;font-size:13.5px;z-index:3}
 .g-panel[hidden]{display:none}
 .g-panel h3{margin:0;font-size:16px;display:flex;align-items:center;gap:8px;padding-inline-end:34px}
-.g-panel .g-close{position:absolute;top:8px;right:8px;width:32px;min-height:32px;padding:0;font-size:18px;line-height:1}
+.g-panel .g-close{position:absolute;top:8px;inset-inline-end:8px;width:32px;min-height:32px;padding:0;font-size:18px;line-height:1}
 .g-panel dl{display:grid;grid-template-columns:96px 1fr;gap:6px 10px;margin:12px 0 0}
 .g-panel dt{color:var(--dim);font-size:12.5px} .g-panel dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .g-panel .g-sub{color:var(--dim);font-size:12.5px;margin-top:3px}
@@ -226,7 +232,7 @@
 .g-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (max-width:640px){
   .g-canvas{height:62vh;min-height:360px}
-  .g-panel{position:fixed;left:0;right:0;bottom:0;top:auto;width:auto;max-width:none;max-height:58vh;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) 0 0;z-index:40;padding:14px 16px 20px}
+  .g-panel{position:fixed;inset-inline:0;bottom:0;top:auto;width:auto;max-width:none;max-height:58vh;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) 0 0;z-index:40;padding:14px 16px 20px}
   .g-tools button{min-height:36px} .g-tools .g-long{display:none}
 }
 @media (prefers-reduced-motion: reduce){
@@ -239,8 +245,13 @@
 .g-more[hidden]{display:none}
 .g-more[data-dir=right]{right:calc(8px + var(--g-side,0px));top:50%;transform:translateY(-50%)} .g-more[data-dir=left]{left:8px;top:50%;transform:translateY(-50%)}
 .g-more[data-dir=down]{bottom:8px;left:calc((100% - var(--g-side,0px)) / 2);transform:translateX(-50%)}
+.g-more{direction:ltr}
 .g-canvas:has(.g-more[data-dir=right]:not([hidden]))::after{content:'';position:absolute;top:0;right:var(--g-side,0px);bottom:0;width:36px;pointer-events:none;
   background:linear-gradient(to right,transparent,color-mix(in srgb,var(--ink) 9%,transparent))}
+/* Right to left, the overview column is on the left: the drawing's right edge is the canvas's. */
+[dir=rtl] .g-more[data-dir=right]{right:8px} [dir=rtl] .g-more[data-dir=left]{left:calc(8px + var(--g-side,0px))}
+[dir=rtl] .g-more[data-dir=down]{left:calc(var(--g-side,0px) + (100% - var(--g-side,0px)) / 2)}
+[dir=rtl] .g-canvas:has(.g-more[data-dir=right]:not([hidden]))::after{right:0}
 .g-empty[hidden]{display:none}
 /* The overview of a graph too large to read whole (placeOverview), never over
    the drawing: on a wide view a column beside it (its map, "Whole graph" and
@@ -2242,13 +2253,17 @@ body.g-full-open{overflow:hidden}
     const p = st.pos.get(id); if (!p) return;
     const {w, h: hh0, r} = box(st), k = st.t.k;
     const open = !st.panel.hidden, sheet = open && window.innerWidth <= 640;
-    // The details beside: what of the drawing they cover (the overview column under them).
-    const panelW = open && !sheet ? Math.max(0, r.right - st.panel.getBoundingClientRect().left + 10) : 0;
+    // The details beside: what of the drawing they cover (the overview column under them), at its
+    // right edge, or at its left on a right-to-left page (the panel is at the inline end).
+    const pr = open && !sheet ? st.panel.getBoundingClientRect() : null;
+    const onLeft = pr && pr.left + pr.width / 2 < r.left + r.width / 2;
+    const panelW = pr && !onLeft ? Math.max(0, r.right - pr.left + 10) : 0;
+    const panelL = pr && onLeft ? Math.max(0, pr.right - r.left + 10) : 0;
     // On a phone the details are a sheet over the bottom of the screen: the node stays above it.
     const hh = sheet ? Math.max(120, Math.min(hh0, st.panel.getBoundingClientRect().top - r.top)) : hh0;
     const x0 = p.x * k + st.t.x, y0 = p.y * k + st.t.y, x1 = x0 + p.w * k, y1 = y0 + p.h * k;
     let dx = 0, dy = 0;
-    if (x0 < 16) dx = 16 - x0; else if (x1 > w - panelW - 16) dx = (w - panelW - 16) - x1;
+    if (x0 < panelL + 16) dx = panelL + 16 - x0; else if (x1 > w - panelW - 16) dx = (w - panelW - 16) - x1;
     if (y0 < 16) dy = 16 - y0; else if (y1 > hh - 16) dy = (hh - 16) - y1;
     if (dx || dy) { st.t = {k, x: st.t.x + dx, y: st.t.y + dy}; st.auto = ''; apply(st); }
   }

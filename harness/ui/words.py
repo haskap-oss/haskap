@@ -596,9 +596,11 @@ def server_keys_tr(root: Path | None = None) -> tuple[list[str], list[str]]:
 
 
 # The languages whose "one" form covers 0 as well as 1 (CLDR: French, Portuguese, Hindi), and those
-# with no "one" form at all (Chinese, Japanese, Korean); any other uses "one" for 1 alone.
+# with no "one" form at all (Chinese, Japanese, Korean, Indonesian); any other (Arabic and Hebrew
+# among them: their other forms are written to read right for every count above one) uses "one"
+# for 1 alone, as the page's Intl.PluralRules does.
 _ONE_WITH_ZERO = frozenset({"fr", "pt", "hi"})
-_NO_ONE = frozenset({"zh", "ja", "ko"})
+_NO_ONE = frozenset({"zh", "ja", "ko", "id"})
 
 
 # Returns: tr(one, n=n, **values) when n takes the "one" form in the language in force, else

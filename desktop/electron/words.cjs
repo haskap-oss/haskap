@@ -16,7 +16,10 @@
 const fs=require('node:fs'),path=require('node:path');
 
 // The languages translated, as harness/ui/words (English is the text as written).
-const LANGUAGES=Object.freeze(['zh','es','hi','pt','fr','ja','ko','de']);
+const LANGUAGES=Object.freeze(['zh','es','hi','pt','fr','ja','ko','de','he','ar','id']);
+// Each language a person can choose at the first start, in its own name (harness.runtime.language's
+// own names), English first; "auto" (Automatic) follows this computer's language.
+const CHOICES=Object.freeze([['en','English'],['zh','中文'],['es','Español'],['hi','हिन्दी'],['pt','Português'],['fr','Français'],['ja','日本語'],['ko','한국어'],['de','Deutsch'],['he','עברית'],['ar','العربية'],['id','Bahasa Indonesia']]);
 const FOLDER=path.join(__dirname,'words');
 const REMEMBERED='desktop-language.json';
 const cache=new Map();
@@ -48,17 +51,35 @@ function remembered(profile){try{const raw=JSON.parse(fs.readFileSync(path.join(
 function remember(profile,code){try{fs.mkdirSync(profile,{recursive:true});const file=path.join(profile,REMEMBERED),temporary=file+'.'+process.pid;fs.writeFileSync(temporary,JSON.stringify({version:1,language:code})+'\n',{mode:0o600});fs.renameSync(temporary,file);return true;}catch{return false;}}
 // Returns: the app's words for one run: {code() (the language shown), t(key, values) (key in it),
 //   use(tag) (the server's language in force: switches and remembers it; returns whether it changed),
-//   bundle() ({code, words}: what the startup pages are given)}. profile is the app's profile folder;
+//   choose(value) (the person's choice at the first start: a code of CHOICES, or "auto" for this
+//   computer's language; remembered; returns whether it was one), asking() (whether no language
+//   was ever remembered here: the first start asks), bundle() ({code, words, ask, choices}: what
+//   the startup pages are given)}. profile is the app's profile folder;
 //   system() the system's preferred languages (Electron's app.getPreferredSystemLanguages).
 function create({profile,system=()=>[],folder=FOLDER}={}){
   let code=profile?remembered(profile):null;
-  if(!code){let first='';try{first=[].concat(system()||[])[0]||'';}catch{first='';}code=pick(first);}
+  const ask=Boolean(profile)&&!code;
+  const systemCode=()=>{let first='';try{first=[].concat(system()||[])[0]||'';}catch{first='';}return pick(first);};
+  if(!code)code=systemCode();
   let words=catalogue(code,folder);
   return{
     code:()=>code,
     t:(key,values)=>lookup(words,key,values),
     use(tag){const next=pick(tag);if(!primary(tag))return false;if(profile&&remembered(profile)!==next)remember(profile,next);if(next===code)return false;code=next;words=catalogue(code,folder);return true;},
-    bundle:()=>({code,words:{...words}})
+    choose(value){const next=value==='auto'?systemCode():CHOICES.some(([c])=>c===value)?value:null;if(!next)return false;if(profile)remember(profile,next);code=next;words=catalogue(code,folder);return true;},
+    asking:()=>ask,
+    bundle:()=>({code,words:{...words},ask,choices:CHOICES.map(([c,name])=>({code:c,name}))})
   };
 }
-module.exports={LANGUAGES,REMEMBERED,primary,pick,catalogue,shown,fill,lookup,remembered,remember,create};
+// Writes the person's first-start choice (a code of CHOICES, or "auto") as the backend's language
+//   setting (harness.runtime.language: <data home>/config/language.json, private), unless the
+//   backend already has one (replace: one this start wrote, as the person changes their mind):
+//   Haskap then opens in it, and Settings, System, Language changes it later. Returns whether it
+//   was written.
+function backendLanguage(dataHome,value,{replace=false,now=Date.now()}={}){
+  if(value!=='auto'&&!CHOICES.some(([c])=>c===value))return false;
+  const folder=path.join(dataHome,'config'),file=path.join(folder,'language.json');
+  if(!replace&&fs.existsSync(file))return false;
+  try{fs.mkdirSync(folder,{recursive:true,mode:0o700});const temporary=file+'.'+process.pid;fs.writeFileSync(temporary,JSON.stringify({version:1,language:value,saved_at:now/1000})+'\n',{mode:0o600});fs.renameSync(temporary,file);return true;}catch{return false;}
+}
+module.exports={LANGUAGES,CHOICES,REMEMBERED,backendLanguage,primary,pick,catalogue,shown,fill,lookup,remembered,remember,create};

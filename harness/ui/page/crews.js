@@ -64,7 +64,7 @@ const CREWS_CSS = `
 .crew-members li:first-child{border-top:0}
 .crew-members .n{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}
 .np-msgs > .np-msg[data-who=teammate]{position:relative;margin-inline-start:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);
-  border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
+  border-start-start-radius:min(4px,var(--r-cap));border-start-end-radius:min(16px,var(--r-cap));border-end-end-radius:min(16px,var(--r-cap));border-end-start-radius:min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=teammate][data-mark]::before{--c:var(--accent);background:color-mix(in srgb,var(--c) 14%,var(--raised));color:var(--c);box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--c) 70%,transparent)}
 .np-msgs > .np-msg[data-who=teammate][data-mark][data-tone="1"]::before{--c:var(--st-completed)}
 .np-msgs > .np-msg[data-who=teammate][data-mark][data-tone="2"]::before{--c:var(--st-warning)}
@@ -873,11 +873,14 @@ function crewSettings(c, refresh){
     const modeLine = setSays(modeSays, c.work_mode, T('Never past what this crew lets run without asking.'));
     const ml = el('p', 'set-d'); ml.append(modeLine);
     mw.append(el('p', 'set-t', T('Your Crew work')), ml);
+    // (Back to Ask after a long quiet: said until you choose your Crew work again.)
+    const lowered = c.mode_lowered ? el('p', 'set-d', c.mode_lowered) : null;
+    if (lowered) { lowered.dataset.part = 'crew-mode-lowered'; mw.append(lowered); }
     const seg = crewSeg(T('Your Crew work'), (c.work_modes || []).map(m => ({key: m.key, words: m.words})), c.work_mode, async key => {
       status.textContent = '';
       const r = await post('/api/crews/c/' + c.id + '/mode', {mode: key}).catch(err => reachError(err));
       if (!r.ok) { status.textContent = r.error || T('Not changed.'); return false; }
-      modeLine.say(key); after(r); return true;
+      modeLine.say(key); if (lowered) lowered.remove(); after(r); return true;
     });
     for (const b of seg.children) { const m = (c.work_modes || []).find(x => x.key === b.dataset.value); if (m && !m.allowed) { b.disabled = true; b.title = T('Past what this crew lets run without asking'); } }
     seg.id = 'crew-mode';

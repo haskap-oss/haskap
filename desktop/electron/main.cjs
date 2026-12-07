@@ -7,6 +7,8 @@ if(path.basename(profile)==='Haskap OSS')app.setPath('userData',path.join(path.d
 const policy=require('./policy.cjs'),runtime=require('./runtime.cjs'),signin=require('./signin.cjs'),removal=require('./removal.cjs'),legacy=require('./legacy.cjs'),setupFlow=require('./setup_flow.cjs');
 // The app's own words in the person's language (words.cjs): the one Haskap's server last named, remembered in the profile;
 // before it ever answered, the system's preferred language. t(English, values) is the text shown.
+// (Whether this start wrote the backend's language: the person may change it again before Start.)
+let languageWritten=false;
 const wordsModule=require('./words.cjs'),words=wordsModule.create({profile:app.getPath('userData'),system:()=>typeof app.getPreferredSystemLanguages==='function'?app.getPreferredSystemLanguages():[]});
 const t=(key,values)=>words.t(key,values);
 // An error's message in the person's language when it is one of the app's known texts (else as it is), redacted.
@@ -234,6 +236,9 @@ if(!app.requestSingleInstanceLock())app.quit();else{
     ipcMain.handle('haskap:start',event=>{verifySender(event);return startBackend();});
     // The startup views' words in the language in force, asked once as their preload starts (startup/preload.cjs);
     // haskap:words sends them again when it changes. Only the startup window is answered.
+    // The person's language at the first start (a code, or "auto"): the startup page, menus and
+    // tray switch now, and the backend opens in it (words.backendLanguage).
+    ipcMain.handle('haskap:language',(event,value)=>{verifySender(event);if(!words.choose(value))throw Error('Unknown language.');if(wordsModule.backendLanguage(dataHome,value,{replace:languageWritten}))languageWritten=true;languageChanged();return words.bundle();});
     ipcMain.on('haskap:words',event=>{event.returnValue=startup&&!startup.isDestroyed()&&event.sender===startup.webContents?words.bundle():{code:'en',words:{}};});
     // The first start's steps (native Linux only): the computer check with the sizes on offer,
     // installing one size (one of three fixed words), and hiding the window while it installs.

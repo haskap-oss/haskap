@@ -82,12 +82,13 @@ def test_the_curated_tiers_are_valid():
     assert set(setup_sizes.chosen("light")) <= set(setup_sizes.chosen("medium"))
 
 
-# Checks which parts each size installs: Light the model clients and what they run on, Medium
-# also the document readers and tool search, Full every catalog entry; Google
+# Checks which parts each size installs: Light the model clients, what they run on and tool
+# search (its GPT Researcher makes embeddings with it), Medium also the document readers, Full
+# every catalog entry; Google
 # Chrome (installed with sudo) only where sudo may be asked; and that the sizes grow.
 def test_each_size_installs_its_parts():
     clients = ["node", "codex", "kimi-code", "claude-code", "copilot"]
-    assert setup_sizes.components("light", sudo=False) == [*clients, "voice"]
+    assert setup_sizes.components("light", sudo=False) == [*clients, "tool-search", "voice"]
     assert setup_sizes.components("medium", sudo=False) == [*clients, "documents", "tool-search",
                                                             "voice"]
     assert setup_sizes.components("full", sudo=False) == [*clients, "documents", "tool-search",
@@ -106,7 +107,7 @@ def test_each_size_installs_its_parts():
     assert light["bytes"] < medium["bytes"] < full["bytes"]
     assert all(s["needs_bytes"] > s["bytes"] for s in (light, medium, full))
     assert data["min_needs_bytes"] == light["needs_bytes"]
-    assert [p["id"] for p in light["parts"]] == ["haskap", "clients", "voice", "entries"]
+    assert [p["id"] for p in light["parts"]] == ["haskap", "clients", "tool-search", "voice", "entries"]
     assert [p["id"] for p in full["parts"]][-1] == "entries"
     assert sum(p["bytes"] for p in medium["parts"]) == medium["bytes"]
     assert medium["default"] and not light["default"]
@@ -121,7 +122,7 @@ def test_each_size_installs_its_parts():
     assert [x["id"] for x in medium["sources"]] == ["scientific-skills"]
     assert full["sources"] == []
     assert light["parts"][-1]["bytes"] == setup_sizes.source_bytes("scientific-skills") + sum(
-        sizes.estimate(e["id"])["bytes"] or 0 for e in light["entries"])
+        sizes.estimate(e["id"], model=False)["bytes"] or 0 for e in light["entries"])
 
 
 # ------------------------------------------------------------------ run --size
@@ -173,10 +174,10 @@ def _run_size(tmp_path, monkeypatch, size, *, ready=(), desktop=False):
 # Light's entries, and nothing of Medium's or Full's further parts.
 def test_run_size_light_installs_exactly_light(tmp_path, monkeypatch):
     asked, entries, prog = _run_size(tmp_path, monkeypatch, "light")
-    assert asked == [*install.TOOLCHAINS, "chrome", "voice"]
+    assert asked == [*install.TOOLCHAINS, "chrome", "tool-search", "voice"]
     assert entries == [["entry:" + i for i in setup_sizes.entry_ids("light")]]
     assert prog["size"] == "light" and prog["state"] == "done" and prog["percent"] == 100
-    assert [p["id"] for p in prog["parts"]] == ["haskap", "clients", "voice", "entries"]
+    assert [p["id"] for p in prog["parts"]] == ["haskap", "clients", "tool-search", "voice", "entries"]
     assert all(p["state"] == "done" for p in prog["parts"])
 
 
@@ -378,8 +379,9 @@ def test_the_progress_file_shows_real_progress(tmp_path):
 
 
 # Checks that an item counts the folders it makes in the install root (not other programs' disk
-# writes, which move the free space), and that at its 95% ceiling, still writing, its part
-# says "finishing" instead of standing still.
+# writes, which move the free space), and that past its 95% ceiling, still writing (more than
+# estimated), it and its part stretch to what it writes, its part saying "finishing", so the bar
+# keeps moving rather than standing still.
 def test_progress_counts_the_items_own_folders_and_says_finishing(tmp_path):
     root = tmp_path / "toolchains"
     (root / "entries" / "old").mkdir(parents=True)
@@ -399,13 +401,14 @@ def test_progress_counts_the_items_own_folders_and_says_finishing(tmp_path):
     part = setup_progress.read(tmp_path / "p.json")["parts"][0]
     assert part["done_bytes"] == 300 and not part.get("finishing"), part
     (stage / "b.bin").write_bytes(b"x" * 700)
-    prog.sample_once()                # past its ceiling and still writing: finishing
+    prog.sample_once()                # past its ceiling and still writing: stretches, finishing
     part = setup_progress.read(tmp_path / "p.json")["parts"][0]
-    assert part["done_bytes"] == 950 and part["finishing"] is True, part
+    assert part["done_bytes"] == 1000 and part["bytes"] > 1000 and part["finishing"] is True, part
     (stage / "c.bin").write_bytes(b"x" * 100)
     prog.sample_once()
     part = setup_progress.read(tmp_path / "p.json")["parts"][0]
-    assert part["done_bytes"] == 950 and part["finishing"] is True, part
+    assert part["done_bytes"] == 1100 and part["finishing"] is True, part
+    assert part["done_bytes"] < part["bytes"], part
     prog.sample_once()                # nothing new written: not finishing, just at the ceiling
     assert not setup_progress.read(tmp_path / "p.json")["parts"][0]["finishing"]
     prog.finish("tool-search")
@@ -428,7 +431,8 @@ def test_an_entry_with_others_to_come_is_not_finishing(tmp_path):
     (one / "b").write_bytes(b"x" * 50)
     prog.sample_once()
     part = setup_progress.read(tmp_path / "p.json")["parts"][0]
-    assert part["done_bytes"] == 95 and not part["finishing"], part
+    # (More than its 100 estimated: it stretches, and the bar keeps moving.)
+    assert part["done_bytes"] == 250 and part["bytes"] > 1000 and not part["finishing"], part
 
 
 # Checks that a failed entry counts nothing and is told in its part's "failed".

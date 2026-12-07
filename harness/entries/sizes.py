@@ -13,7 +13,10 @@
 # pinned container images (toolchains/images/<digest>/). A file linked from two of them (a data
 # file kept once in the shared data store) is counted once. An entry not installed where the
 # estimates were measured is estimated from an earlier pin of it there when one is, else its
-# size is unknown, and said so: its lockfile pins hashes, not sizes.
+# size is unknown, and said so: its lockfile pins hashes, not sizes. An entry that makes
+# embeddings (network.embeddings) installs Haskap's embedding model with it when it is not here
+# yet: its estimate then counts the model too (embedding_bytes), so its install's progress moves
+# through that download and its size is said truly.
 
 from __future__ import annotations
 
@@ -86,7 +89,9 @@ def amount(n: int) -> str:
 #   shows in the person's language (shown()).
 #   The vendor programs it needs (manifest pack.requires: Google's Android SDK) are counted in;
 #   ``here``: without those installed on this computer already, which Install does not fetch.
-def estimate(entry_id: str, here: bool = False) -> dict:
+# (model: whether Haskap's embedding model, when it comes with the entry, is counted: False for a
+#   size that installs it as a part of its own, harness.setup_sizes.)
+def estimate(entry_id: str, here: bool = False, model: bool = True) -> dict:
     d = data()
     rows = d.get("entries") or {}
     row = rows.get(entry_id) or {}
@@ -100,6 +105,8 @@ def estimate(entry_id: str, here: bool = False) -> dict:
             else None
 
     n, own = count(row.get("bytes")), count(row.get("install"))
+    if n is not None and model:
+        n += embedding_bytes(entry_id)
     out = {"bytes": n, "words": words(n), "known": n is not None,
            "measured": str(d.get("measured") or ""), "basis": str(row.get("basis") or "unknown"),
            "frees": words(own if own else n)}
@@ -137,6 +144,32 @@ def _nvidia_here() -> bool:
 
 
 # Returns: The vendor programs entry ``entry_id`` needs (its manifest's pack.requires).
+# Returns: The bytes Haskap's embedding model takes (its pinned files, and about 800 MB for its
+#   PyTorch), when entry ``entry_id`` makes embeddings (network.embeddings) and the model is not
+#   installed yet and can be here; else 0.
+def embedding_bytes(entry_id: str) -> int:
+    from harness.entries import registry
+
+    try:
+        e = registry.get(entry_id)
+        if e is None or not getattr(e.manifest.network, "embeddings", False):
+            return 0
+        from harness.tool_search import install as ts_install
+        from harness.tool_search import runtime as ts_runtime
+
+        if ts_runtime.find() is not None or ts_runtime.preflight()["state"] == "unavailable":
+            return 0
+        decl = ts_runtime.declared()
+        return sum(f[2] for f in ts_install.wanted(decl)) + ENGINE_BYTES if decl else 0
+    except Exception:  # noqa: BLE001 - an estimate without it, as before
+        return 0
+
+
+# About how much the embedding model's runtime (PyTorch for the CPU and its packages) takes, as
+# harness.tool_search.install says it.
+ENGINE_BYTES = 800 << 20
+
+
 def _requirements(entry_id: str) -> tuple:
     from harness.entries import install, registry
 

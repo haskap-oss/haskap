@@ -243,5 +243,9 @@
  "Start Haskap OSS opens the desktop workspace.": "“Haskap OSS 시작”을 누르면 데스크톱 작업 공간이 열립니다.",
  "Remove the app, keep your data": "앱을 제거하고 데이터는 유지",
  "Remove app · keep data": "앱 제거 · 데이터 유지",
- "Remove the app and its local data": "앱과 로컬 데이터 제거"
+ "Remove the app and its local data": "앱과 로컬 데이터 제거",
+ "Language": "언어",
+ "You can change it later in Settings, System, Language.": "나중에 설정의 시스템 > 언어에서 바꿀 수 있습니다.",
+ "Automatic (this computer’s language)": "자동 (이 컴퓨터의 언어)",
+ "Choose your language": "언어를 선택하세요"
 }

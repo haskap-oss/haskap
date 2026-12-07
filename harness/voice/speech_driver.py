@@ -26,12 +26,16 @@
 #       misaki's Japanese reader (cutlet: MeCab through fugashi with UniDic), loaded here from
 #       tts.japanese (its packages' folders) at the first Japanese sentence; without it, or
 #       when it does not load, a Japanese sentence is said as before (its kanji in Mandarin).
-#       A sentence in German or Korean is said by Supertonic (tts.supertonic: its files,
+#       A sentence in German, Korean, Arabic or Indonesian is said by Supertonic (tts.supertonic: its files,
 #       "by_lang" {language: speaker}, "langs"), loaded here at the first sentence that needs
 #       it, with the first voice of that language; a member whose voice is Supertonic's
 #       ("engine": "supertonic", "voice_lang") has its English sentences and its own language's
 #       said by Supertonic with its own speaker. Without Supertonic (or when it does not load)
-#       a German sentence is said as English is, and a Korean one as before.
+#       a German sentence is said as English is, and a Korean one as before. A sentence in
+#       Hebrew is said by the Hebrew voice (tts.hebrew: kokoro-hebrew-nc's files, renikud's
+#       code folder and the voice's style), from the phonemes renikud's G2P gives it, loaded here
+#       at the first Hebrew sentence; without it a Hebrew sentence is left out (no other voice
+#       reads Hebrew letters).
 #   {"op": "hear", "pcm": base64 16-bit mono at 16 kHz} -> {"op": "heard", "speech": bool (a
 #       voice now), "segments": [base64 16-bit, each a whole utterance that ended]}
 #   {"op": "reset"} -> {"op": "reset"} (what was heard so far is forgotten)
@@ -118,9 +122,58 @@ class Speaker:
         # Japanese's reader: its packages' folders, and the reader once loaded.
         self.japanese = [str(p) for p in cfg.get("japanese") or []]
         self.cutlet = None
-        # German and Korean's model (Supertonic): what to load, and the model once loaded.
+        # German, Korean, Arabic and Indonesian's model (Supertonic): what to load, and the model once loaded.
         self.st_cfg = cfg.get("supertonic") or None
         self.st = None
+        # Hebrew's voice: what to load, and (G2P, model session, styles, vocabulary) once loaded.
+        self.he_cfg = cfg.get("hebrew") or None
+        self.he = None
+
+    # Returns: (renikud's G2P, the model's session, its voice's styles, its vocabulary), loaded
+    #   the first time (None when it is not here or does not load: then never tried again).
+    def _hebrew(self):
+        if self.he is not None or not self.he_cfg:
+            return self.he
+        c = self.he_cfg
+        try:
+            import numpy as np
+            import onnxruntime as ort
+
+            if str(c["code"]) not in sys.path:
+                sys.path.append(str(c["code"]))
+            from renikud_onnx import G2P
+
+            opts = ort.SessionOptions()
+            opts.intra_op_num_threads = max(1, min(4, int(c.get("threads") or 2)))
+            with open(str(c["config"]), encoding="utf-8") as fh:
+                vocab = json.load(fh)["vocab"]
+            styles = np.load(str(c["voices"]))[str(c.get("style") or "he_shaul")]
+            self.he = (G2P(str(c["g2p"])), ort.InferenceSession(str(c["model"]), opts), styles,
+                       vocab)
+        except MemoryError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - Hebrew is then left out
+            self.he_cfg = None
+            sys.stderr.write(f"haskap speech: the Hebrew voice did not load: "
+                             f"{type(exc).__name__}: {str(exc)[:300]}\n")
+        return self.he
+
+    # Returns: The Hebrew voice's samples (24 kHz) for a sentence, or None when it cannot say it.
+    def _say_hebrew(self, said: str, speed: float):
+        he = self._hebrew()
+        if he is None:
+            return None
+        import numpy as np
+
+        g2p, sess, styles, vocab = he
+        ids = [vocab[ch] for ch in g2p.phonemize(said) if ch in vocab][:510]
+        if not ids:
+            return None
+        style = styles[len(ids)].reshape(1, -1).astype(np.float32)
+        wav = sess.run(None, {"input_ids": np.array([[0, *ids, 0]], dtype=np.int64),
+                              "style": style,
+                              "speed": np.array([speed], dtype=np.float32)})[0]
+        return np.asarray(wav, dtype=np.float32).reshape(-1)
 
     # Returns: Supertonic's model, loaded the first time (None when it is not here or does not
     #   load: then never tried again).
@@ -204,6 +257,16 @@ class Speaker:
             if rid in cancelled:
                 stopped = True
                 break
+            if lang == "he":
+                samples = self._say_hebrew(said, g.speed)
+                if rid in cancelled:
+                    stopped = True
+                    break
+                if samples is not None and len(samples):
+                    _answer({"op": "audio", "id": rid, "n": n, "shown": shown, "lang": lang,
+                             "rate": 24000,
+                             "pcm": base64.b64encode(_pcm(samples)).decode()})
+                continue
             if lang in self._st_langs() or (own_st and lang in own and self.st_cfg):
                 st = self._supertonic()
                 if st is not None:

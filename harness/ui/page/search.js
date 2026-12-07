@@ -16,7 +16,7 @@ fieldset.search-ctl legend{font-weight:600;font-size:14px;padding:0 4px}
 .search-now .search-bill{color:var(--dim);font-size:13px}
 .search-now button{margin-inline-start:auto}
 .search-paid{margin:6px 0 0}
-.search-limit{margin:6px 0 0;font-size:13.5px;border-inline-start:3px solid var(--st-warning);padding:4px 10px;background:var(--panel);border-radius:0 var(--r-ctl) var(--r-ctl) 0}
+.search-limit{margin:6px 0 0;font-size:13.5px;border-inline-start:3px solid var(--st-warning);padding:4px 10px;background:var(--panel);border-start-start-radius:0;border-start-end-radius:var(--r-ctl);border-end-end-radius:var(--r-ctl);border-end-start-radius:0}
 .search-limit .search-alts{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;align-items:center}
 .search-agents{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:2px;font-size:13px;color:var(--dim)}
 .search-agents b{color:var(--ink);font-weight:600}

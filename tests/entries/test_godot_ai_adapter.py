@@ -4,7 +4,8 @@
 #   server and stdio bridge. Its manifest and pinned source (v4.4.1, unchanged, MIT, its
 #   controls its hosts'); Godot pinned to godogen's 4.7.2 download; the server's hash-locked
 #   environment holding exactly the versions the server demands; the server named to each
-#   host with every tool but client_manage, its telemetry off, and the tools that write
+#   host with every tool (client_manage for its read-only status alone), its telemetry off,
+#   and the tools that write
 #   scripts or files or run code (game evaluation, other add-ons' tools) checked first by
 #   Haskap's hook as GDScript; the shim's project preparation (the
 #   plugin copied, enabled, a project written when there is none) and its private
@@ -39,8 +40,10 @@ GODOT = "bin/Godot_v4.7.2-stable_linux.x86_64"
 CODE_TOOLS = {"script_create": "content", "script_patch": "new_text",
               "filesystem_manage": "params", "batch_execute": "commands",
               "editor_manage": "params", "custom_manage": "params"}
-# Tools of Godot AI's server the host is never given: it writes other AI clients' settings.
-WITHHELD = ("client_manage",)
+# Godot AI's client_manage, offered for its read-only status alone: its configure and remove
+# write other AI clients' settings, and Haskap connects its host to the server itself.
+CHECKED = {**{t: {"arg": a, "language": "gdscript"} for t, a in CODE_TOOLS.items()},
+           "client_manage": {"ops": ["status"]}}
 # Offered since the full-functionality work: its test runner, the editor's own tools (game
 # evaluation among them), other add-ons' tools, plugin reload and the session list.
 RESTORED = ("test_run", "test_manage", "editor_manage", "custom_manage",
@@ -132,12 +135,9 @@ def test_its_server_is_named_with_only_its_offered_tools_and_no_telemetry(tmp_pa
                            str(e.source_dir)]
     assert srv["env"] == {"GODOT_AI_DISABLE_TELEMETRY": "true", "DISABLE_TELEMETRY": "true",
                           "FASTMCP_CHECK_FOR_UPDATES": "off"}
-    for withheld in WITHHELD:
-        assert withheld not in srv["tools"]
-    assert set(RESTORED) <= set(srv["tools"])
+    assert set(RESTORED) <= set(srv["tools"]) and "client_manage" in srv["tools"]
     assert {"editor_state", "node_create", "scene_save", "editor_screenshot"} <= set(srv["tools"])
-    assert srv["code_tools"] == {t: {"arg": a, "language": "gdscript"}
-                                 for t, a in CODE_TOOLS.items()}
+    assert srv["code_tools"] == CHECKED
 
 
 def test_claude_code_checks_its_script_writes_with_the_hook(tmp_path, monkeypatch):
@@ -147,9 +147,8 @@ def test_claude_code_checks_its_script_writes_with_the_hook(tmp_path, monkeypatc
     settings = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": []}]}}
     args, code = _claude_runner_module()._pack_mcp(
         SimpleNamespace(pack="godot-ai", scratch=tmp_path), settings, "HOOK")
-    assert "mcp__godot__editor_state" in args and "mcp__godot__client_manage" not in args
-    assert code == {f"mcp__godot__{t}": {"arg": a, "language": "gdscript"}
-                    for t, a in CODE_TOOLS.items()}
+    assert "mcp__godot__editor_state" in args and "mcp__godot__client_manage" in args
+    assert code == {f"mcp__godot__{t}": spec for t, spec in CHECKED.items()}
     assert set(settings["hooks"]["PreToolUse"][-1]["matcher"].split("|")) == set(code)
 
 
@@ -161,10 +160,10 @@ def test_codex_checks_its_script_writes_with_the_hook(tmp_path, monkeypatch):
     got = _settings(plan.argv)
     assert 'mcp_servers.godot.env.GODOT_AI_DISABLE_TELEMETRY="true"' in got
     enabled = next(s for s in got if s.startswith("mcp_servers.godot.enabled_tools="))
-    assert '"editor_state"' in enabled and '"client_manage"' not in enabled
+    assert '"editor_state"' in enabled and '"client_manage"' in enabled
     hooks = next(s for s in got if s.startswith("hooks.PreToolUse="))
-    assert ("mcp__godot__batch_execute|mcp__godot__custom_manage|mcp__godot__editor_manage|"
-            "mcp__godot__filesystem_manage|") in hooks
+    assert ("mcp__godot__batch_execute|mcp__godot__client_manage|mcp__godot__custom_manage|"
+            "mcp__godot__editor_manage|mcp__godot__filesystem_manage|") in hooks
     assert json.loads(plan.env["HASKAP_CODE_TOOLS"])["mcp__godot__script_create"] == {
         "arg": "content", "language": "gdscript"}
 
@@ -505,3 +504,32 @@ def test_the_jail_runs_godot_ais_tests_game_eval_and_plugin_reload(tmp_path):
     assert not got[("editor_reload_plugin", "")]["error"], got[("editor_reload_plugin", "")]
     assert not replies[-1]["error"] and '"godot_version":"4.7.2-stable' in replies[-1]["text"]
     assert _entry().source_refusal() == "", "the jail wrote into the pinned source"
+
+
+# client_manage runs for its status alone: the hook refuses configure, remove or no op before
+# anything is asked, and lets status run with no question (it runs no code).
+def test_the_hook_lets_client_manage_report_status_and_nothing_else(tmp_path):
+    from tests.entries.test_blender_mcp_adapter import _hook, _Risk
+
+    risk = _Risk(tmp_path / "r.sock", True)
+    tools = {"mcp__godot__client_manage": {"ops": ["status"]}}
+    for op in ("configure", "remove", None):
+        got = _hook({"tool_name": "mcp__godot__client_manage",
+                     "tool_input": {"op": op, "params": {"client": "cursor"}}},
+                    tmp_path / "r.sock", tools)
+        assert got.returncode == 2 and "only for status" in got.stderr, (op, got.stderr)
+    got = _hook({"tool_name": "mcp__godot__client_manage", "tool_input": {"op": "status"}},
+                tmp_path / "r.sock", tools)
+    assert got.returncode == 0 and risk.asked == []
+
+
+def test_a_pack_tools_ops_must_be_its_tools_each_named_once():
+    from harness.entries.manifest import PackMcp
+
+    base = {"command": "venv/bin/python", "tools": ["client_manage"]}
+    assert PackMcp(**base, ops={"client_manage": ["status"]}).ops == {"client_manage": ("status",)}
+    for bad in ({"other_tool": ["status"]}, {"client_manage": []},
+                {"client_manage": ["status", "status"]}, {"client_manage": ["no spaces"]}):
+        with pytest.raises(ValueError):
+            PackMcp(**base, ops=bad)
+

@@ -79,14 +79,14 @@
 .vc-av .mark{width:62%;height:62%;border-radius:0}
 .vc-tile.speaking .vc-av{animation:vcPulse 1.2s ease-out infinite}
 @keyframes vcPulse{0%{box-shadow:0 0 0 0 var(--accent-ring)}100%{box-shadow:0 0 0 16px transparent}}
-.vc-name{position:absolute;left:10px;bottom:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 20px);background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line-soft);padding:3px 9px;border-radius:min(8px,var(--r-cap));font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vc-name{position:absolute;inset-inline-start:10px;bottom:10px;display:flex;align-items:center;gap:7px;max-width:calc(100% - 20px);background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line-soft);padding:3px 9px;border-radius:min(8px,var(--r-cap));font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .vc-name .v{color:var(--dim)}
-.vc-state{position:absolute;right:10px;top:10px;font-size:11.5px;color:var(--dim);background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line-soft);padding:2px 8px;border-radius:min(999px,var(--r-cap))}
+.vc-state{position:absolute;inset-inline-end:10px;top:10px;font-size:11.5px;color:var(--dim);background:color-mix(in srgb,var(--bg) 82%,transparent);border:1px solid var(--line-soft);padding:2px 8px;border-radius:min(999px,var(--r-cap))}
 .vc-tile.hand{border-color:var(--st-warning)}
 /* What the member does now, under its name (two rows: the name, then the action with the app's
    working arcs); quieter while it speaks, the failed colour when a step failed, the warning colour
    (and the tile's border) while it waits for the person's yes. In the strip, cut short. */
-.vc-name.two{display:grid;grid-template-columns:minmax(0,auto);row-gap:2px;padding:4px 10px 5px 9px;white-space:nowrap}
+.vc-name.two{display:grid;grid-template-columns:minmax(0,auto);row-gap:2px;padding-block:4px 5px;padding-inline:9px 10px;white-space:nowrap}
 .vc-who{display:flex;align-items:center;gap:7px;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .vc-act{display:flex;align-items:center;gap:6px;min-width:0;font-size:12px;color:var(--ink);line-height:1.35}
 .vc-act-w{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -108,7 +108,7 @@
 .vc-strip{display:flex;gap:10px;overflow-x:auto;flex:none;padding-bottom:2px}
 .vc-strip .vc-tile{flex:0 0 150px;height:96px;min-height:0}
 .vc-strip .vc-av{width:44px;font-size:16px}
-.vc-strip .vc-name{font-size:11.5px;left:6px;bottom:6px}
+.vc-strip .vc-name{font-size:11.5px;inset-inline-start:6px;bottom:6px}
 .vc-strip .vc-state{display:none}
 .vc-strip .vc-tile.has-act{place-items:start center;padding-top:7px}
 .vc-strip .vc-tile.has-act .vc-av{width:34px;font-size:13px}
@@ -130,7 +130,7 @@
 .vc-pill[hidden]{display:none}
 .vc-voices{position:absolute;top:58px;left:50%;transform:translateX(-50%);z-index:4;width:min(560px,calc(100% - 28px));max-height:calc(100% - 80px);overflow:auto;background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));padding:6px 10px 12px;box-shadow:var(--shadow-md)}
 .vc-voices .set-row{border:0}
-.vc-voices-x{float:right;margin:8px 6px 0 0}
+.vc-voices-x{float:inline-end;margin-block:8px 0;margin-inline:0 6px}
 .vc-reqs{display:grid;gap:8px}
 .vc-req{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:10px 12px;border:1px solid var(--accent-ring);background:var(--accent-soft);border-radius:min(12px,var(--r-cap))}
 .vc-req p{margin:0;flex:1 1 220px;min-width:0}.vc-req small{display:block;color:var(--dim)}
@@ -152,10 +152,10 @@
 /* Each turn's Timeline in the Chat panel (the chat's own, page/new_planner.js npTimeline, compact),
    tighter to fit the panel. */
 .vc-msgs .np-tl{margin:4px 0 4px;gap:2px}
-.vc-msgs .np-tl-head{font-size:12.5px;min-height:26px;padding:3px 6px 3px 2px;gap:6px}
+.vc-msgs .np-tl-head{font-size:12.5px;min-height:26px;padding-block:3px;padding-inline:2px 6px;gap:6px}
 .vc-msgs .np-tl-timer{font-size:12px}
-.vc-msgs .np-rail{margin:0 0 2px 7px;padding-inline-start:12px}
-.vc-msgs .np-step > .np-mk{left:-20px;top:5px}
+.vc-msgs .np-rail{margin-block:0 2px;margin-inline:7px 0;padding-inline-start:12px}
+.vc-msgs .np-step > .np-mk{inset-inline-start:-20px;top:5px}
 .vc-msgs .np-step-line{font-size:12.5px;line-height:1.4;padding:2px 5px;gap:5px}
 .vc-msgs .np-step-line .ui-chev{margin-top:3px}
 .vc-msgs .np-line code{font-size:11.5px;padding:0 4px}
@@ -166,7 +166,7 @@
 .vc-msgs .np-term-body{max-height:130px}
 .vc-msgs .np-term-foot{font-size:11px}
 .vc-msgs .np-step-body .er-diff-lines{max-height:200px;font-size:11px}
-.vc-msgs .np-tl-changed{margin:0 0 2px 22px}
+.vc-msgs .np-tl-changed{margin-block:0 2px;margin-inline:22px 0}
 .vc-msgs .np-tl-chip-btn{white-space:normal;overflow-wrap:anywhere;text-align:start;max-width:100%;line-height:16px;padding:1px 7px}
 .vc-msgs .np-tl-failed{padding:5px 8px}
 .vc-msg .np-tl + .md{margin-top:2px}
@@ -208,8 +208,8 @@
 .vc-pages button{min-width:28px}
 .vc-share-head button[aria-pressed=true]{background:var(--accent-soft);color:var(--link);border-color:var(--accent)}
 .vc-present{display:grid;gap:8px}.vc-present .vc-deck{max-height:70vh}
-.vc-mini{position:fixed;right:max(16px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));z-index:69;display:flex;align-items:center;gap:10px;
-  max-width:calc(100vw - 32px);padding:8px 10px 8px 14px;border-radius:min(999px,var(--r-cap));background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow-lg);font-size:13px}
+.vc-mini{position:fixed;inset-inline-end:max(16px,env(safe-area-inset-right,0px));top:max(12px,env(safe-area-inset-top,0px));z-index:69;display:flex;align-items:center;gap:10px;
+  max-width:calc(100vw - 32px);padding-block:8px;padding-inline:14px 10px;border-radius:min(999px,var(--r-cap));background:var(--raised);color:var(--ink);border:1px solid var(--line);box-shadow:var(--shadow-lg);font-size:13px}
 .vc-mini > span:nth-child(2){min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-voice-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
 .vc-voice-row label{font-weight:500}.vc-voice-row select{min-width:0;max-width:100%;min-height:36px}
@@ -1001,8 +1001,9 @@
       this.runTimer = setInterval(() => this.watchRun(), RUN_MS); this.watchRun();
       await this.openMic();
       this.draw();
-      // (A call in German or Korean with no voices of its language here: their licence and
-      // download offered on the call itself; the call speaks with them once they are ready.)
+      // (A call in German, Korean, Arabic, Indonesian or Hebrew with no voices of its language
+      // here: their licence, or Hebrew's non-commercial word, and download offered on the call
+      // itself; the call speaks with them once they are ready.)
       if (this.voicesLang && typeof voiceSupertonicRow === 'function') this.offerVoices(this.voicesLang);
       else if (this.voicesHint) this.say(this.voicesHint, 10000);
     }
@@ -1125,7 +1126,8 @@
       else if (e.type === 'chat') { if (this.panel === 'chat') this.loadChat(); if (typeof npRefresh === 'function' && npRefresh) npRefresh(); }
       else if (e.type === 'ended') { this.close(); }
     }
-    // Shows the card of lang's voices (page/voice_settings.js voiceSupertonicRow) over the stage,
+    // Shows the card of lang's voices (page/voice_settings.js voiceSupertonicRow, or voiceHebrewRow
+    //   for Hebrew) over the stage,
     //   with Close; it closes itself once they are downloaded.
     offerVoices(lang) {
       const card = mk('div', 'vc-voices'); card.dataset.part = 'vc-voices'; card.setAttribute('role', 'region');
@@ -1133,7 +1135,7 @@
       close.onclick = () => { card.remove(); window.removeEventListener('haskap-voices-changed', done); };
       const done = () => setTimeout(() => close.onclick(), 2500);
       window.addEventListener('haskap-voices-changed', done);
-      card.append(voiceSupertonicRow({lang}), close);
+      card.append(lang === 'he' && typeof voiceHebrewRow === 'function' ? voiceHebrewRow({lang}) : voiceSupertonicRow({lang}), close);
       (this.stage.parentNode || this.root).append(card);
     }
     say(text, ms) {
@@ -2013,7 +2015,7 @@
     const said = mk('span', 'vc-voice-said'); said.setAttribute('role', 'status');
     const voices = body => call('/api/voice/voices', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})
       .catch(() => ({error: T('Could not reach Haskap. Check it is still running, then try again.')}));
-    // (Filled again when the voices change: German and Korean ones downloaded or turned off.)
+    // (Filled again when the voices change: German, Korean, Arabic and Indonesian ones downloaded or turned off.)
     const fill = () => call('/api/voice/voices').then(d => {
       sel.replaceChildren();
       for (const v of (d && d.voices) || []) { const o = mk('option', null, v.name + (v.sounds ? ' · ' + v.sounds : '')); o.value = v.id; sel.append(o); }

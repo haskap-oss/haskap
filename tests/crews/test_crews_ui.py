@@ -167,7 +167,8 @@ def test_settings_crews_turns_on_adds_a_person_and_keeps_your_defaults(journey, 
                            ["How much runs without asking", "Checks pass"],
                            ["When someone doesn't have the agent a step needs", "Use what's installed"],
                            ["Time to start a step", "1 hour"],
-                           ["If they don't start it in time", "Host runs it"]]
+                           ["If they don't start it in time", "Host runs it"],
+                           ["When the crew is inactive", "30 days"]]
     assert emoji["e"] == [x["emoji"] for x in joined["emoji"]] and "Sam Rivera" in emoji["text"]
     assert "Not by text message" in emoji["text"] and "[object" not in emoji["text"]
     assert "Sam Rivera is one of your people now" in added["t"] and added["people"] == ["Sam Rivera"]

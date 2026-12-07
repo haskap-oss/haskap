@@ -2239,10 +2239,12 @@ offering them freely would break a rule:
   * Kokoro TTS's Hebrew model (kokoro-hebrew-nc, trained on SASPEECH, whose terms allow
     non-commercial use only): Kokoro reads Hebrew only when the task says
     `non-commercial: yes` (fetched once, by sha256); otherwise it refuses, quoting those terms.
-* **What cannot be controlled:**
-  * Godot AI's `client_manage`, which writes other AI clients' settings outside the sandbox.
+* **What Haskap does in their place:**
+  * Godot AI's `client_manage` configure and remove, which write other AI clients' settings
+    outside the sandbox: Haskap connects its host to Godot AI's server itself. Its read-only
+    `status` is offered (`pack.mcp.ops`).
   * self-updates (Godot AI, text-to-cad's install script, Typst's `typst update`), which
-    would replace a pinned program.
+    would replace a pinned program: a newer release comes as a new pin in Haskap's catalog.
 
 ## How an entry is built
 

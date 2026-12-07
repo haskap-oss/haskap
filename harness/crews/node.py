@@ -44,7 +44,7 @@ from pathlib import Path
 from harness.crews import chat, invite, store, transport, wire
 from harness.crews import crew as crew_mod
 from harness.crews import rules as crew_rules
-from harness.ui.words import saying, saying_text, tr_known
+from harness.ui.words import saying, saying_text, tr, tr_known
 
 _log = logging.getLogger(__name__)
 # Events the host keeps in memory per crew, for members who missed some.
@@ -68,9 +68,27 @@ SEEN_MIDS = 500
 # again when they could not be reached.
 HELLO_EVERY = 600.0
 HELLO_RETRY = 120.0
+# How long before a crew ends for inactivity (its "When the crew is inactive" rule) everyone is
+# told, in seconds.
+IDLE_WARN = 86400.0
+# How long a crew can sit with no activity before your Crew work in it goes back to Ask (your
+# own safeguard, on your Haskap, whatever the crew allows), in seconds.
+IDLE_ASK = 7 * 86400.0
 
 _CURRENT: Node | None = None
 _CURRENT_MU = threading.Lock()
+
+
+# Returns: Whether crew event ``ev`` is activity: everything but a quiet crew line (who joined,
+#   that the crew ends tomorrow), a notice, and the crew's end; a message, a plan change, a step,
+#   the rules or the members are.
+def counts(ev: dict) -> bool:
+    k = ev.get("k")
+    if k in ("notice", "ended"):
+        return False
+    if k == "msg":
+        return not (ev.get("msg") or {}).get("crew_notice")
+    return True
 
 
 # Returns: Another Haskap's refusal ``error`` as this page shows it: "Their Haskap refused it:
@@ -571,6 +589,10 @@ class Node:
                    # Your Crew work mode here (held to the crew's most automatic), the steps
                    # offered to you, and the yes the plan's version waits for.
                    work_mode=self.runs.mode_of(doc),
+                   # Why it is Ask now, when it went back to Ask for inactivity (_ask_if_idle).
+                   mode_lowered=tr("Your Crew work went back to Ask after {n} days with no "
+                                   "activity.", n=round(IDLE_ASK / 86400))
+                   if doc.get("mode_lowered_at") else "",
                    work_modes=[{"key": k, "words": crew_rules.words_shown("max_auto", k),
                                 "says": tr_known(crew_rules.MODE_SAYS[k]),
                                 "allowed": crew_rules.capped(k, doc.get("rules") or {}) == k}
@@ -683,6 +705,8 @@ class Node:
         if not events:
             return
         q = self.recent.setdefault(doc["id"], collections.deque(maxlen=RECENT))
+        if any(counts(ev) for ev in events):
+            doc["active_at"] = self.clock()
         for ev in events:
             doc["seq"] = int(doc.get("seq") or 0) + 1
             ev["seq"] = doc["seq"]
@@ -1192,14 +1216,15 @@ class Node:
     #   teammates are taken back, and nothing more is sent but that. The conversation stays,
     #   yours alone again.
     # Returns: The crew's view.
-    def end_crew(self, cid: str) -> dict:
+    # line: what the conversation says (a saying); who ended it when not given.
+    def end_crew(self, cid: str, line=None) -> dict:
         doc = self._crew(cid)
         if doc.get("role") != "host":
             raise store.CrewsError("Only its host's Haskap ends a crew: leave it instead.")
         if doc.get("state") == "ended":
             return self.crew_view(cid)
-        self._crew_line(doc, saying("{name} ended {crew}.", name=self.me["name"],
-                                    crew=doc["name"]))
+        self._crew_line(doc, line or saying("{name} ended {crew}.", name=self.me["name"],
+                                            crew=doc["name"]))
         with self.mu:
             doc = self._crew(cid)
             doc["state"] = "ended"
@@ -1456,6 +1481,10 @@ class Node:
                 threading.Thread(target=self._sync_from_host, args=(cid,), daemon=True,
                                  name="crews-sync").start()
                 return have
+            if any(isinstance(ev, dict) and int(ev.get("seq") or 0) > have and counts(ev)
+                   for ev in events):
+                doc["active_at"] = self.clock()
+                self.place.write_crew(doc)
             for ev in events:
                 if not isinstance(ev, dict):
                     continue
@@ -1529,6 +1558,15 @@ class Node:
                 continue
             if doc.get("role") == "host" and doc.get("tell_removed"):
                 self._tell_removed(doc)
+            if doc.get("state") == "open":
+                try:
+                    if doc.get("role") == "host":
+                        self._end_if_idle(cid)
+                    else:
+                        self._ask_if_idle(cid)
+                except Exception:  # noqa: BLE001 - one crew's trouble never stops the rest
+                    _log.exception("crews: the inactivity check of %s", cid)
+                doc = self.place.crew_doc(cid) or doc
             if doc.get("role") == "member" and doc.get("leaving") and self._due(doc["host"]):
                 if self.clock() - float(doc.get("left_at") or self.clock()) > LEAVING_SECONDS:
                     # (A host gone for good: it is not told, and nothing of it is taken.)
@@ -1555,6 +1593,65 @@ class Node:
         for ext in self.extensions:
             with contextlib.suppress(Exception):
                 ext.deliver()
+
+    # Ends crew ``cid`` (hosted here) once it has had no activity for as long as its "When the
+    #   crew is inactive" rule allows, after telling everyone a day before (a quiet line in its
+    #   conversation, which is not activity itself), and no sooner than a day after that (a
+    #   computer that was off tells first); anything that is activity after the warning keeps it
+    #   open, and a later warning is given again. A crew with no activity recorded yet starts
+    #   counting now.
+    def _end_if_idle(self, cid: str) -> None:
+        now = self.clock()
+        with self.mu:
+            doc = self._crew(cid)
+            limit = crew_rules.IDLE_SECONDS.get(str((doc.get("rules") or {}).get("end_idle")))
+            if doc.get("state") != "open" or not limit:
+                return
+            if not doc.get("active_at"):
+                doc["active_at"] = now
+                self.place.write_crew(doc)
+                return
+            since = float(doc["active_at"])
+            if now - since < limit - IDLE_WARN:
+                return
+            days = round(limit / 86400)
+            warned_at = float(doc.get("idle_warned_at") or 0)
+            # (Told after the last activity, and a full day ago: it ends. Else it is told now,
+            # and ends no sooner than a day later, even after a computer that was off.)
+            ending = warned_at >= since and now - since >= limit and now - warned_at >= IDLE_WARN
+            if not ending and warned_at >= since:
+                return
+            if not ending:
+                doc["idle_warned_at"] = now
+                self.place.write_crew(doc)
+        if ending:
+            self.end_crew(cid, saying("{crew} ended after {n} days with no activity.",
+                                      crew=doc["name"], n=days))
+        else:
+            self._crew_line(doc, saying("{crew} ends tomorrow, after {n} days with no activity. "
+                                        "Send a message to keep it open.", crew=doc["name"],
+                                        n=days))
+
+    # Puts your Crew work in crew ``cid`` (a member's copy) back to Ask once the crew has had no
+    #   activity for IDLE_ASK (and you have not chosen your Crew work since): steps offered after
+    #   a long quiet wait for your yes again. Said on
+    #   the crew's page (crew_view "mode_lowered") until you choose your Crew work again.
+    def _ask_if_idle(self, cid: str) -> None:
+        now = self.clock()
+        with self.mu:
+            doc = self._crew(cid)
+            if doc.get("state") != "open":
+                return
+            if not doc.get("active_at"):
+                doc["active_at"] = now
+                self.place.write_crew(doc)
+                return
+            quiet_since = max(float(doc["active_at"]), float(doc.get("mode_set_at") or 0))
+            if str(doc.get("work_mode") or "ask") == "ask" or now - quiet_since < IDLE_ASK:
+                return
+            doc["work_mode"] = "ask"
+            doc["mode_lowered_at"] = now
+            self.place.write_crew(doc)
 
     # Says hello (in the background) to each of your people not heard from in HELLO_EVERY,
     #   at most once per HELLO_RETRY each: what their Haskap can run stays known.

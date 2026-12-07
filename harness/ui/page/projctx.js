@@ -12,7 +12,7 @@
 
 const PROJCTX_CSS = `
 .ctx-switch{display:flex;gap:8px;align-items:baseline;font-weight:500}
-.ctx-hint{margin:2px 0 0 24px;font-size:13px}
+.ctx-hint{margin-block:2px 0;margin-inline:24px 0;font-size:13px}
 .ctx-ready{font-size:13px;margin:10px 0 4px}
 .ctx-group{margin-top:14px}
 .ctx-group h4{margin:0 0 6px;font-size:13.5px}

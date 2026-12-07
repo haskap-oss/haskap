@@ -9,7 +9,7 @@
 //   screen), whose pop-up opens upward from it, right-aligned to it, about 420px wide: a small
 //   "Approval" heading and one row per mode (icon, name, a line under it, a tick on the current
 //   one), saving a choice at once (page/approval_modes.js, the one place the mode is chosen). Nothing is drawn under the
-//   composer. In the bar, left to right: Attach, the model, the box's note, the approval mode,
+//   composer. In the bar, from the start (left to right; mirrored on a right-to-left page): Attach, the model, the box's note, the approval mode,
 //   the round button. Spread models is not here: it is set only on Agents and workflows (each
 //   agent's pill in its View agent, and the button for all, page/myagents.js).
 // Used by: index.html (the page's own composer: HaskapComposer.attach on #box), and any page that
@@ -75,7 +75,7 @@
 .cmp-wave-said:empty{display:none}
 @keyframes cmpWave{0%,100%{height:6px}50%{height:22px}}
 @media (prefers-reduced-motion:reduce){.cmp-wave > i{animation:none;height:12px}}
-.cmp-mention{position:absolute;left:0;right:0;bottom:calc(100% + 8px);z-index:40;display:grid;padding:4px;max-height:330px;overflow:auto;
+.cmp-mention{position:absolute;inset-inline-start:0;inset-inline-end:0;bottom:calc(100% + 8px);z-index:40;display:grid;padding:4px;max-height:330px;overflow:auto;
   background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md)}
 .cmp-mention-opt{display:grid;grid-template-columns:18px auto 1fr;align-items:center;gap:10px;min-height:32px;padding:0 10px;border:0;border-radius:min(6px,var(--r-cap));
   background:transparent;color:var(--ink);text-align:start;font-size:14px;font-weight:400;justify-content:stretch;cursor:pointer}
@@ -96,10 +96,10 @@
 .box-bar .cmp-approval svg{width:15px;height:15px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .box-bar .cmp-approval:not([hidden]) ~ .send,.box-bar .cmp-approval:not([hidden]) ~ .cmp-voice-ctl{margin-inline-start:0}
 @media (max-width:420px){.box-bar .cmp-approval .cmp-approval-word{display:none}.box-bar .cmp-approval{padding-inline-start:8px;padding-inline-end:8px}}
-.cmp-model-menu{position:absolute;left:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
+.cmp-model-menu{position:absolute;inset-inline-start:0;bottom:calc(100% + 8px);z-index:41;min-width:min(340px,100%);max-width:100%;padding:10px 12px;display:grid;gap:8px;
   background:var(--raised);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));box-shadow:var(--shadow-md);font-size:13px;color:var(--ink)}
 .cmp-model-menu:empty{display:none}
-.cmp-approval-menu{left:auto;right:0;width:min(420px,calc(100vw - 16px));min-width:0;max-width:none;padding:6px;gap:2px;
+.cmp-approval-menu{inset-inline-start:auto;inset-inline-end:0;width:min(420px,calc(100vw - 16px));min-width:0;max-width:none;padding:6px;gap:2px;
   max-height:min(72vh,560px);overflow:auto}
 .cmp-apm-head{padding:6px 10px 4px;font-size:12px;font-weight:500;color:var(--dim)}
 .cmp-apm-list{display:grid;gap:2px}
@@ -390,7 +390,8 @@
           uiMenuOpen(menu, picker, {from: 'bottom', side: 'left'});
           menu.addEventListener('keydown', e => { if (e.key === 'Escape') { closeMenu(); picker.focus(); } });
         };
-        // On the left, right after Attach (first in the bar when there is no Attach).
+        // At the start (the left; the right on a right-to-left page), right after Attach (first in
+        // the bar when there is no Attach).
         const attachBtn = bar.querySelector('#attach, .cmp-attach');
         if (attachBtn) attachBtn.after(picker); else bar.prepend(picker);
       }
@@ -403,14 +404,21 @@
     // The owner's approval mode, a chip by the round button (page/approval_modes.js).
     let chip = null, apMenu = null, unwatch = null;
     const AP = () => window.HaskapApprovalMode;
-    // The pop-up opens upward from the chip, its right edge on the chip's (moved left no further
-    // than keeps it 8px inside the window on a narrow screen), about 420px wide.
+    // The pop-up opens upward from the chip, its inline-end edge on the chip's (the right edge, the
+    // left on a right-to-left page; moved toward the start no further than keeps it 8px inside the
+    // window on a narrow screen), about 420px wide.
     function placeApproval() {
       if (!apMenu || !chip) return;
       const box = inner.getBoundingClientRect(), c = chip.getBoundingClientRect(), w = apMenu.offsetWidth;
+      if (getComputedStyle(inner).direction === 'rtl') {
+        let left = c.left;
+        if (left + w > innerWidth - 8) left = Math.max(8, innerWidth - 8 - w);
+        apMenu.style.insetInlineEnd = Math.round(left - box.left) + 'px';
+        return;
+      }
       let right = c.right;
       if (right - w < 8) right = Math.min(innerWidth - 8, w + 8);
-      apMenu.style.right = Math.round(box.right - right) + 'px';
+      apMenu.style.insetInlineEnd = Math.round(box.right - right) + 'px';
     }
     function closeApproval(back) {
       if (!apMenu) return;

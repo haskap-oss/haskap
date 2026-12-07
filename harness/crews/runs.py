@@ -907,6 +907,9 @@ class Runs:
                 raise store.CrewsError("In this crew Crew work goes at most to {mode}.",
                                        mode=known_saying(crew_rules.words("max_auto", top)))
             doc["work_mode"] = mode
+            # (Chosen now: the quiet a safeguard counts starts again, node._ask_if_idle.)
+            doc["mode_set_at"] = self.node.clock()
+            doc.pop("mode_lowered_at", None)
             self.place.write_crew(doc)
         self.node.kick()
         return self.node.crew_view(cid)

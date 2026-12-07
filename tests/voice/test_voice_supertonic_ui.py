@@ -64,6 +64,9 @@ def test_the_licence_is_read_and_accepted_before_the_download(auth, st_world, tm
     page = browser.Page(tmp_path / "profile", width=1440, height=1100)
     try:
         open_voice(page, auth, session)
+        # (Folded under Voices for more languages, closed: opened to read and accept.)
+        page.js("await until(() => document.querySelector('[data-part=voice-more-languages]'), 15000);"
+                " document.querySelector('[data-part=voice-more-languages]').open = true; return 1")
         page.js("await until(() => { const r = document.getElementById('voice-supertonic-row');"
                 " return r && !r.hidden; }, 15000); return 1")
         got = _row(page)
@@ -101,33 +104,41 @@ def test_the_licence_is_read_and_accepted_before_the_download(auth, st_world, tm
         page.close()
 
 
-# With German in force (Settings, System, Language), German's call voices are offered under the
-# language menu, in German, with the same Read the licence; English offers none there.
-def test_the_language_card_offers_german_voices(auth, st_world, tmp_path):
+# Choosing German in Settings, System, Language offers its call voices in a dialog (in German,
+# with the same Read the licence); Continue closes it, then Haskap says it restarts in German and
+# the page reloads in it. English offers none.
+def test_choosing_german_offers_its_voices_then_restarts_in_it(auth, st_world, tmp_path):
     from harness.runtime import language
     from harness.ui import words
     from tests.support import signin
 
     auth.enroll()
     session = auth.sign_in()
-    language.save("de")
     page = browser.Page(tmp_path / "profile", width=1440, height=1100)
     try:
         signin.open_signed_in(page, auth.base, "/#settings/system", session=session)
-        got = page.js("""await until(() => { const r = document.querySelector('#settings-language [data-part=voice-supertonic-row]');
-              return r && !r.hidden; }, 20000);
-            const r = document.querySelector('#settings-language [data-part=voice-supertonic-row]');
+        page.js("await until(() => document.getElementById('language-choice'), 20000);"
+                " const s = document.getElementById('language-choice'); s.value = 'de';"
+                " s.dispatchEvent(new Event('change')); return 1", timeout=40)
+        got = page.js("""await until(() => { const d = document.querySelector('[data-part=language-dialog] [data-part=voice-supertonic-row]');
+              return d && !d.hidden; }, 20000);
+            const r = document.querySelector('[data-part=language-dialog] [data-part=voice-supertonic-row]');
             return {head: r.querySelector('.set-t').textContent,
                     read: !r.querySelector('[data-part=voice-supertonic-read]').hidden};""", timeout=40)
-        cat = words.catalogue("de")
-        assert got["head"] == cat.get("German voices for calls", "German voices for calls")
-        assert got["read"]
+        assert got["read"] and got["head"] == "German voices for calls"
+        assert language.choice() == "de"
         if shots_folder("voice-settings").name:
             page.shot(shots_folder("voice-settings") / "supertonic-language-de.png")
-        language.save("en")
-        signin.open_signed_in(page, auth.base, "/#settings/system", session=session)
-        page.js("await until(() => document.querySelector('#settings-language [data-part=language-row]'), 20000); return 1",
-                timeout=40)
-        assert page.js("return !document.querySelector('#settings-language [data-part=voice-supertonic-row]')")
+        page.js("[...document.querySelectorAll('[data-part=language-dialog] button')]"
+                ".find(b => b.textContent === 'Continue').click(); return 1")
+        restarting = page.js("await until(() => /Restarting Haskap in/.test((document.querySelector("
+                             "'[data-part=language-dialog] h2') || {}).textContent || ''), 10000);"
+                             " return document.querySelector('[data-part=language-dialog] h2').textContent")
+        assert "Deutsch" in restarting
+        # The page comes back in German.
+        page.js("await until(() => document.documentElement.lang === 'de', 20000); return 1", timeout=40)
+        title = page.js("await until(() => document.querySelector('#settings-language'), 20000);"
+                        " return document.getElementById('settings-language-h').textContent", timeout=40)
+        assert title == words.catalogue("de")["Language"]
     finally:
         page.close()

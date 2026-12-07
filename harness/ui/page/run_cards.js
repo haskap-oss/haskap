@@ -36,7 +36,7 @@ const RUN_CARDS_CSS = `
 .rc-ask textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px;min-height:0}
 .rc-ask input[type=number]{width:120px}
 .rc-more{position:relative}
-.rc-menu{position:absolute;left:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:180px;padding:4px;background:var(--raised);
+.rc-menu{position:absolute;inset-inline-start:0;top:calc(100% + 4px);z-index:30;display:grid;min-width:180px;padding:4px;background:var(--raised);
   border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
 .rc-menu[hidden]{display:none}
 .rc-menu button{justify-content:flex-start;text-align:start;border:0;background:transparent;padding:7px 10px;border-radius:min(6px,var(--r-cap));font:inherit;color:inherit;cursor:pointer}

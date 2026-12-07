@@ -1,13 +1,14 @@
 # harness/access/mail_words.py
 # Purpose: The code email's words in each language of Settings, Language (harness/runtime/language.py),
-#   so the email arrives in the person's language; the English original always follows it
-#   (harness.access.mailer.body), so a reader who doubts a translation has the original beside it.
+#   so the email arrives in the person's language when Haskap's page is shown in it
+#   (harness.access.mailer.body: that language alone; any other gets the English, as its page is).
 # Used by: harness.access.mailer (subject, body), tests/access/test_mail_words.py.
 #
 # Each language: "subject" and "code" (with {name}, the code's name, and {code}), the six code
 #   names (PURPOSES' keys), where to enter it ("mac", "app", "local" and "page" with {origin},
 #   "here"), "expires" (with {minutes}: written "{minutes} min", the same for any number) and
-#   "warn". The page's own names (Settings, Access) stay in English, as the page shows them.
+#   "warn". Its "Settings, Access" is replaced by the page's own names in that language
+#   (mailer._words).
 #   Plain sentences, the same in every language, so the English below matches line for line.
 
 from __future__ import annotations

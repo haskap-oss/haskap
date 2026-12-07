@@ -24,11 +24,13 @@
 # test_manage: the project's own res://tests suites, run in the editor like the game), the
 # editor's own tools (editor_manage: selection, monitors, logs, quitting, and GDScript
 # evaluated in the running game), other add-ons' tools (custom_manage), reloading its plugin
-# (editor_reload_plugin), listing editor sessions (session_manage) and screenshots. Every
+# (editor_reload_plugin), listing editor sessions (session_manage), the AI clients' status
+# (client_manage, its status op alone: pack.mcp.ops) and screenshots. Every
 # script or file it writes and every piece of code it has run (script_create, script_patch,
 # filesystem_manage, batch_execute, editor_manage's game_eval, custom_manage's calls into
 # other add-ons) is shown to Haskap's command check first, as the GDScript it is. Not
-# offered: client_manage (it writes other AI clients' configuration, outside the sandbox).
+# offered: client_manage's configure and remove, which write other AI clients' configuration
+# (Haskap itself connects its host to Godot AI's server).
 # Its telemetry and FastMCP's update check are off; its self-update is not offered (it would
 # replace the pinned plugin), and the jail has no network for it.
 schema: 1
@@ -94,7 +96,10 @@ pack:
               particle_manage, animation_manage, audio_manage, game_manage, autoload_manage,
               api_manage, tilemap_manage, tileset_manage, gridmap_manage, navigation_manage,
               test_run, test_manage, editor_manage, custom_manage, editor_reload_plugin,
-              session_manage]
+              session_manage, client_manage]
+      # client_manage for its read-only status alone (configure and remove are refused).
+      ops:
+        client_manage: [status]
       code_tools:
         script_create: content
         script_patch: new_text

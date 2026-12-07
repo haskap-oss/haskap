@@ -5,7 +5,8 @@
 #   crew, what happens to a step given to someone whose Haskap doesn't have its entry (an
 #   entry like it, or where it's installed; or they are asked to install it), and how long a
 #   step waits for its owner to start it (to accept it, sign in, or install its entry) before
-#   it runs on the host's Haskap, moves, or ends.
+#   it runs on the host's Haskap, moves, or ends, and how long the crew stays open with no
+#   activity before it ends on its own (harness.crews.node: everyone told a day before).
 #   Your defaults (Settings, Crews: "New crews start with") are kept here; a crew you
 #   start copies them when it starts, and its lead changes them for that crew alone.
 # Used by: harness.crews.crew (a crew's rules), harness.ui.crews_routes (Settings, Crews and
@@ -93,6 +94,13 @@ RULES: tuple[dict, ...] = (
                      "can.")),
                  ("end", N_("End it"), N_("The step ends without running."))),
      "default": "here"},
+    {"key": "end_idle", "name": N_("When the crew is inactive"),
+     "note": N_("A day before, everyone is told. Any message, step or change keeps it open."),
+     "choices": (("off", N_("Stays open"), N_("The crew stays open until someone ends it.")),
+                 ("7d", N_("7 days"), N_("The crew ends after 7 days with no activity.")),
+                 ("30d", N_("30 days"), N_("The crew ends after 30 days with no activity.")),
+                 ("90d", N_("90 days"), N_("The crew ends after 90 days with no activity."))),
+     "default": "30d"},
 )
 # What each Crew work mode does on your Haskap (Crew settings, Your Crew work).
 MODE_SAYS = {
@@ -103,6 +111,9 @@ MODE_SAYS = {
 }
 # How long each "Time to start a step" choice is, in seconds.
 WAIT_SECONDS = {"15m": 900.0, "1h": 3600.0, "4h": 14400.0, "1d": 86400.0}
+# How long each "When the crew is inactive" choice lets a crew sit with no activity, in seconds
+#   ("off": no limit).
+IDLE_SECONDS = {"7d": 7 * 86400.0, "30d": 30 * 86400.0, "90d": 90 * 86400.0}
 BY_KEY = {r["key"]: r for r in RULES}
 # Crew work modes, least automatic first (the same three as the approval modes:
 # harness.runtime.approval_settings.MODES).

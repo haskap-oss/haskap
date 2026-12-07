@@ -186,18 +186,18 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
 .app > .side,.app > .main{min-height:0}
 .menu{display:none}
 .scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:39}
-.side .close-nav{display:none;float:inline-end;margin:-4px -4px 0 0}
+.side .close-nav{display:none;float:inline-end;margin-block:-4px 0;margin-inline:0 -4px}
 /* Narrow screens: the list is a drawer behind the menu button. Qualified by
    body so it outranks the .side rule below. */
 @media (max-width:860px){.app{grid-template-columns:1fr}
-  body .side{display:none;position:fixed;inset:0 auto 0 0;width:min(300px,85vw);z-index:40;
+  body .side{display:none;position:fixed;inset-block:0;inset-inline:0 auto;width:min(300px,85vw);z-index:40;
     box-shadow:var(--shadow-lg)}
   body.nav-open .side{display:flex}
   body.nav-open .scrim{display:block}
   .menu{display:inline-block}
   .side .close-nav{display:inline-block}
   .tabs{flex-wrap:wrap}
-  .toasts{left:12px;right:12px;bottom:12px;max-width:none}
+  .toasts{inset-inline-start:12px;inset-inline-end:12px;bottom:12px;max-width:none}
   .hdr{padding:10px 14px} .hdr .right .chip{display:none} .thread{padding:0 14px}
   .summary{padding:14px}}
 
@@ -258,9 +258,9 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
 .side-search{padding:2px 12px 6px;position:relative;
   /* Its box is drawn by the script: the list below starts where it will stay. */
   min-height:48px;box-sizing:border-box}
-.side-search input{width:100%;font-size:14px;padding:6px 34px 6px 10px;min-height:34px}
+.side-search input{width:100%;font-size:14px;padding-block:6px;padding-inline:10px 34px;min-height:34px}
 .side-search input::-webkit-search-cancel-button{display:none}
-.side-search .search-clear{position:absolute;right:16px;top:4px;min-height:30px;width:28px;padding:0;font-size:16px}
+.side-search .search-clear{position:absolute;inset-inline-end:16px;top:4px;min-height:30px;width:28px;padding:0;font-size:16px}
 .search-hd{display:flex;gap:6px;align-items:baseline}
 .search-hd .n{font-weight:500}
 .search-proj{display:flex;align-items:center;gap:8px;width:100%;text-align:start;background:none;border:0;
@@ -281,7 +281,7 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
 .proj-count{font-size:12px;color:var(--faint);font-weight:500}
 .proj-more{min-height:30px;padding:0 8px}
 .proj .conv{margin-inline-start:12px}
-.proj-empty{font-size:12.5px;padding:2px 10px 8px 32px}
+.proj-empty{font-size:12.5px;padding-block:2px 8px;padding-inline:32px 10px}
 .group.sub{padding-top:8px}
 .proj-choices{display:flex;flex-direction:column;gap:8px;margin-bottom:12px}
 .proj-newin{font-size:13px;padding:0 0 6px}
@@ -361,7 +361,7 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
 .msg-edit-note:empty{display:none}
 .msg-edit-note{margin-top:6px}
 .msg-edit-note .msg-edit-current{margin-top:6px;font-size:14px;white-space:pre-wrap;word-break:break-word;
-  border-inline-start:2px solid var(--line);padding:2px 0 2px 10px;color:var(--dim)}
+  border-inline-start:2px solid var(--line);padding-block:2px;padding-inline:10px 0;color:var(--dim)}
 .working{margin-inline-start:40px;font-size:14px;color:var(--dim);display:flex;flex-direction:column;gap:4px}
 .working .head{display:flex;gap:8px;align-items:center;color:var(--ink);font-weight:500}
 /* Rendered Markdown: model prose, built as elements, never as markup. */
@@ -381,6 +381,11 @@ h1[tabindex="-1"]:focus-visible,h2[tabindex="-1"]:focus-visible,h3[tabindex="-1"
 .md p,.md li,.md h1,.md h2,.md h3,.md h4,.md blockquote,.md td,.md th,
 textarea,input[type=text],input[type=search],input:not([type]),[contenteditable=true]{unicode-bidi:plaintext}
 .md pre,.md code{unicode-bidi:isolate;direction:ltr}
+/* What is not words keeps left to right on a right-to-left page too, isolated from the sentence
+   around it: code, commands, file paths, terminal and log output, diffs, addresses and keys. */
+pre,code,kbd,samp,.mono,.pre,.crumb,.files,.diff,.dfile-head,.dlines,.hash code,.er-diff-path,.er-diff-lines,
+.er-feed-text,.mm-fn,.np-term,.ws-folder,.es-mono,.es-signin-log,.set-mono,.access-suggest-pick{direction:ltr;unicode-bidi:isolate}
+input[type=url],input[type=email],input[type=password]{direction:ltr}
 .md .md-table{overflow-x:auto;margin:.2em 0 .6em}
 .md table{border-collapse:collapse;font-size:.92em}
 .md th,.md td{border:1px solid var(--line);padding:3px 8px;text-align:start;vertical-align:top;overflow-wrap:normal}
@@ -447,7 +452,7 @@ summary:hover{color:var(--ink)}
 
 /* ---------------------------------------------------------------- lanes */
 .stage{display:flex;flex-direction:column;gap:10px}
-.stage.round{border-inline-start:2px solid var(--line);border-radius:0;padding:4px 0 4px 18px;
+.stage.round{border-inline-start:2px solid var(--line);border-radius:0;padding-block:4px;padding-inline:18px 0;
   background:transparent}
 .verdict{border-top:1px solid var(--line-soft);padding-top:10px;font-size:13px;
   overflow-wrap:anywhere}
@@ -549,7 +554,7 @@ summary:hover{color:var(--ink)}
 .wz-copy{display:flex;gap:8px;align-items:center;margin:6px 0 2px}
 .wz-copy code{flex:1;min-width:0;padding:6px 8px;border:1px solid var(--line-soft);border-radius:var(--r-box);
   font-family:var(--mono);font-size:12.5px;word-break:break-all;user-select:all}
-.wz-note{font-size:13px;border-inline-start:3px solid var(--line);padding:2px 0 2px 10px}
+.wz-note{font-size:13px;border-inline-start:3px solid var(--line);padding-block:2px;padding-inline:10px 0}
 .wz-note b{display:block;font-weight:600} .wz-note .fix{color:var(--dim)}
 .wz-note.ok{border-color:var(--st-completed)} .wz-note.ok b{color:var(--st-completed)}
 .wz-note.warn{border-color:var(--st-warning)} .wz-note.warn b{color:var(--st-warning)}
@@ -649,7 +654,7 @@ summary:hover{color:var(--ink)}
 .chip.ok{border-color:var(--st-completed);color:var(--st-completed)} .chip.err{border-color:var(--st-failed);color:var(--st-failed)}
 .chip.run{border-color:var(--st-running);color:var(--st-running)}
 .why{font-size:15px}
-.unresolved{border-inline-start:3px solid var(--st-failed);padding:6px 12px;font-size:14px;background:var(--panel);border-radius:0 var(--r-box) var(--r-box) 0}
+.unresolved{border-inline-start:3px solid var(--st-failed);padding:6px 12px;font-size:14px;background:var(--panel);border-start-start-radius:0;border-start-end-radius:var(--r-box);border-end-end-radius:var(--r-box);border-end-start-radius:0}
 .evidence{list-style:none;margin:0;padding:0;font-size:14px}
 .evidence .ev{display:grid;grid-template-columns:18px minmax(0,1fr);gap:4px 8px;padding:6px 0;border-top:1px solid var(--line-soft);overflow-wrap:anywhere}
 .evidence .ev:first-child{border-top:0}
@@ -664,9 +669,9 @@ summary:hover{color:var(--ink)}
 /* ---------------------------------------------------------------- toasts */
 /* --toasts-lift (placeToasts): the height of the composer or action bar below the conversation,
    so the notices never cover it. */
-.toasts{position:absolute;right:20px;bottom:calc(20px + var(--toasts-lift, 0px));display:flex;flex-direction:column;
+.toasts{position:absolute;inset-inline-end:20px;bottom:calc(20px + var(--toasts-lift, 0px));display:flex;flex-direction:column;
   gap:10px;z-index:20;width:min(360px, calc(100vw - 40px))}
-@media (max-width:860px){.toasts{left:12px;right:12px;bottom:calc(12px + var(--toasts-lift, 0px));width:auto}}   /* after the rule above, so it wins */
+@media (max-width:860px){.toasts{inset-inline-start:12px;inset-inline-end:12px;bottom:calc(12px + var(--toasts-lift, 0px));width:auto}}   /* after the rule above, so it wins */
 .toast{background:var(--raised);border:1px solid var(--line);border-radius:var(--r-card);
   box-shadow:var(--shadow-lg);padding:13px 15px;display:flex;gap:11px;align-items:flex-start;
   cursor:pointer;animation:rise .18s ease-out}
@@ -675,10 +680,11 @@ summary:hover{color:var(--ink)}
 /* Its life (toastLife): a thin bar draining along the bottom edge. A pointer on the toast, or focus
    in it, holds it: the bar stops, turns the accent and "Paused" shows, so it is plain it stays. */
 .toast{position:relative;overflow:hidden}
-.toast .toast-life{position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--faint);opacity:.6;
+.toast .toast-life{position:absolute;inset-inline-start:0;inset-inline-end:0;bottom:0;height:2px;background:var(--faint);opacity:.6;
   transform-origin:left;animation:toast-life linear forwards}
+[dir=rtl] .toast .toast-life{transform-origin:right}
 .toast.held .toast-life{animation-play-state:paused;background:var(--accent);opacity:1}
-.toast .toast-held{position:absolute;right:10px;bottom:4px;font-size:10.5px;line-height:1;color:var(--dim);
+.toast .toast-held{position:absolute;inset-inline-end:10px;bottom:4px;font-size:10.5px;line-height:1;color:var(--dim);
   letter-spacing:.02em;visibility:hidden;opacity:0;transition:opacity .12s,visibility .12s;pointer-events:none}
 .toast.held .toast-held{visibility:visible;opacity:1}
 @keyframes toast-life{from{transform:scaleX(1)}to{transform:scaleX(0)}}
@@ -736,16 +742,16 @@ body.demo .app{flex:1;min-height:0;height:auto}
 /* On a phone the conversation's title gets the room: no project part. */
 @media (max-width:620px){.rcrumb .rcrumb-project,.rcrumb .rcrumb-project + .rcrumb-sep{display:none}
   .rcrumb .rcrumb-conv{min-width:4em}}
-.turn-error{border-inline-start:3px solid var(--st-failed);background:var(--panel);border-radius:0 var(--r-box) var(--r-box) 0;
+.turn-error{border-inline-start:3px solid var(--st-failed);background:var(--panel);border-start-start-radius:0;border-start-end-radius:var(--r-box);border-end-end-radius:var(--r-box);border-end-start-radius:0;
   padding:8px 12px;display:flex;flex-direction:column;gap:4px;font-size:14px;max-width:640px}
 .turn-error-actions{gap:10px;flex-wrap:wrap;margin-top:4px;align-items:center}
 /* An agent turn's activity, inside its reply: a vertical guide with a marker
    per step, drawn by borders rather than characters. */
-.msg.agent .who .dot{margin:0 6px 0 10px;vertical-align:1px}
-.activity{list-style:none;margin:6px 0 8px 2px;padding:0 0 0 14px;border-inline-start:2px solid var(--line);
+.msg.agent .who .dot{margin-block:0;margin-inline:10px 6px;vertical-align:1px}
+.activity{list-style:none;margin-block:6px 8px;margin-inline:2px 0;padding-block:0;padding-inline:14px 0;border-inline-start:2px solid var(--line);
   font-size:13.5px;color:var(--dim);display:flex;flex-direction:column;gap:3px}
 .activity .act{position:relative;overflow-wrap:anywhere}
-.activity .act-mark{position:absolute;left:-19px;top:.45em;width:8px;height:8px;border-radius:min(50%,var(--r-cap));
+.activity .act-mark{position:absolute;inset-inline-start:-19px;top:.45em;width:8px;height:8px;border-radius:min(50%,var(--r-cap));
   background:var(--bg);border:2px solid var(--line)}
 .activity .act.done .act-mark{border-color:var(--st-completed);background:var(--st-completed)}
 .activity .act.going .act-mark{border-color:var(--st-running);background:var(--st-running);animation:act-going 1.15s ease-in-out infinite}
@@ -760,7 +766,7 @@ body.demo .app{flex:1;min-height:0;height:auto}
    turn ends. */
 .activity .act.working{color:var(--accent)}
 /* (Not a status glyph: none of page/status.js's mask and colour.) */
-.activity .act.working .act-mark{width:20px;height:20px;left:-25px;top:0;display:grid;place-items:center;
+.activity .act.working .act-mark{width:20px;height:20px;inset-inline-start:-25px;top:0;display:grid;place-items:center;
   background:transparent;border:0;border-radius:0;-webkit-mask:none;mask:none}
 .conn-problems ul{margin:4px 0 2px;padding-inline-start:18px}.conn-problems li{margin:2px 0}
 .msg.agent .draft{margin:2px 0 4px}
@@ -783,7 +789,7 @@ button.small{font-size:13px;padding:3px 10px}
 .hash{display:inline-flex;gap:6px;align-items:center} .hash code{font-family:var(--mono);font-size:12.5px}
 /* What stands in the way, shown without opening anything. */
 .attention{display:flex;flex-direction:column;gap:10px}
-.attn{border-inline-start:3px solid var(--st-failed);padding:6px 12px;background:var(--panel);border-radius:0 var(--r-box) var(--r-box) 0;font-size:14px}
+.attn{border-inline-start:3px solid var(--st-failed);padding:6px 12px;background:var(--panel);border-start-start-radius:0;border-start-end-radius:var(--r-box);border-end-end-radius:var(--r-box);border-end-start-radius:0;font-size:14px}
 .attn > b{display:block;margin-bottom:2px}
 .attn ul{margin:4px 0 0;padding-inline-start:18px}
 .evidence.compact .ev{padding:4px 0}
@@ -879,10 +885,10 @@ button.switch{background:transparent;border-color:transparent;min-height:44px;pa
 button.switch:hover:not(:disabled){background:var(--panel);border-color:transparent}
 .switch-track{position:relative;display:inline-block;width:40px;height:24px;border-radius:min(12px,var(--r-cap));flex:none;
   background:var(--line);border:1px solid var(--faint);transition:background .15s ease-out}
-.switch-thumb{position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:min(50%,var(--r-cap));background:var(--ink);
+.switch-thumb{position:absolute;top:2px;inset-inline-start:2px;width:18px;height:18px;border-radius:min(50%,var(--r-cap));background:var(--ink);
   transition:left .15s ease-out}
 button.switch[aria-checked=true] .switch-track{background:var(--st-completed);border-color:var(--st-completed)}
-button.switch[aria-checked=true] .switch-thumb{left:18px;background:#fff}
+button.switch[aria-checked=true] .switch-thumb{inset-inline-start:18px;background:#fff}
 @media (max-width:600px){.pactions .use{margin-inline-start:0;width:100%}}
 .pform{display:flex;gap:8px;flex-wrap:wrap}
 .pform input{flex:1 1 260px;min-width:0}
@@ -978,7 +984,7 @@ fieldset.continuation{border:1px solid var(--line);border-radius:var(--r-box);pa
 .tag{font-size:12.5px;padding:2px 8px;border-radius:var(--r-ctl);background:var(--panel);color:var(--dim)}
 .thread.wide{max-width:1180px}
 /* Delegated work under the agent that asked, one line until opened. */
-.helpers{list-style:none;margin:6px 0 0;padding:0 0 0 12px;border-inline-start:2px solid var(--line);display:flex;flex-direction:column;gap:8px}
+.helpers{list-style:none;margin:6px 0 0;padding-block:0;padding-inline:12px 0;border-inline-start:2px solid var(--line);display:flex;flex-direction:column;gap:8px}
 .helper .dot{width:8px;height:8px;border-radius:min(50%,var(--r-cap));background:var(--pend);flex:0 0 auto;align-self:center}
 .helper .dot.ok{background:var(--st-completed)} .helper .dot.err{background:var(--st-failed)} .helper .dot.warn{background:var(--st-warning)} .helper .dot.run{background:var(--st-running)}
 .row.steer{margin-bottom:6px}
@@ -1083,7 +1089,7 @@ input[type=password],input[type=url]{font:inherit;font-size:15px;color:inherit;b
   border:1px solid var(--line);border-radius:var(--r-box);min-height:42px;padding:0 12px;width:100%}
 textarea::placeholder,input::placeholder{color:var(--faint);opacity:1}
 input[type=radio],input[type=checkbox]{accent-color:var(--accent-fill)}
-.skip-link{position:fixed;top:18px;left:300px;z-index:100;transform:translateY(-160%);padding:10px 16px;
+.skip-link{position:fixed;top:18px;inset-inline-start:300px;z-index:100;transform:translateY(-160%);padding:10px 16px;
   color:var(--on-accent);background:var(--accent-fill);border-radius:var(--r-ctl);font-size:14px;text-decoration:none}
 .skip-link:focus{transform:none}
 body:has(.modal) .skip-link{display:none}
@@ -1128,7 +1134,7 @@ body:has(.modal) .skip-link{display:none}
 .composer .box:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-ring),var(--shadow-md)}
 .msg .txt{padding:16px 20px;line-height:1.75}.msg .who{font-size:12px;margin-bottom:7px}
 .msg.agent .txt{background:transparent;border-color:transparent;padding:4px 0}
-.msg.me .txt{border-radius:min(18px,var(--r-cap)) min(18px,var(--r-cap)) min(5px,var(--r-cap)) min(18px,var(--r-cap));padding:10px 16px}
+.msg.me .txt{border-start-start-radius:min(18px,var(--r-cap));border-start-end-radius:min(18px,var(--r-cap));border-end-end-radius:min(5px,var(--r-cap));border-end-start-radius:min(18px,var(--r-cap));padding:10px 16px}
 .msg.me .msg-editor{width:min(100%,44rem)}
 .card,.pcard,.summary{background:var(--raised)}
 .card,.summary{padding:22px 24px}.summary .headline{font-size:26px;letter-spacing:-.035em;line-height:1.25}
@@ -1155,10 +1161,10 @@ body:has(.modal) .skip-link{display:none}
 @media (max-width:1100px){.app{grid-template-columns:236px minmax(0,1fr)}.thread{padding:0 28px}.composer{padding-inline-start:28px;padding-inline-end:28px}
   .empty .step{padding:14px 11px;gap:7px}.empty h2{font-size:40px}}
 @media (max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:8px;gap:0}.hdr{border-radius:min(17px,var(--r-cap));padding:9px 12px;min-height:56px}
-  body .side{inset:8px auto 8px 8px;border-radius:min(22px,var(--r-cap));width:min(300px,86vw)}
-  .side .top{padding-top:20px}.side .close-nav{display:inline-flex;position:absolute;right:18px;top:18px}
+  body .side{inset-block:8px;inset-inline:8px auto;border-radius:min(22px,var(--r-cap));width:min(300px,86vw)}
+  .side .top{padding-top:20px}.side .close-nav{display:inline-flex;position:absolute;inset-inline-end:18px;top:18px}
   .brand{padding-inline-end:30px}.thread{padding:0 22px}.composer{padding:10px 22px 8px}
-  .skip-link{left:20px}.empty{padding:34px 0 12px}.empty h2{font-size:40px}}
+  .skip-link{inset-inline-start:20px}.empty{padding:34px 0 12px}.empty h2{font-size:40px}}
 @media (max-width:760px){.settings{grid-template-columns:minmax(0,1fr);gap:16px}.settings-nav{position:static}}
 @media (max-width:560px){.thread{padding:0 16px}.composer{padding:10px 16px 8px}.composer .box{border-radius:min(20px,var(--r-cap));padding:10px}
   .main:has([data-part=welcome]) .chat{align-items:flex-start;padding-bottom:0}.empty{padding:28px 0 8px}
@@ -1194,7 +1200,7 @@ button,a.button,input,textarea,select{font-family:inherit}
 textarea,input{caret-color:var(--accent)}
 .app{grid-template-columns:246px minmax(0,1fr);gap:24px;padding:18px}
 .side{border:0;border-radius:var(--r-side);background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome);box-shadow:inset 0 1px 0 var(--pearl-glint),inset 1px 0 0 var(--pearl-glint),inset 0 -1px 0 var(--pearl-rim-shadow),8px 18px 40px var(--pearl-depth);backdrop-filter:blur(24px) saturate(1.6);-webkit-backdrop-filter:blur(24px) saturate(1.6)}
-.side .top{padding:25px 16px 4px}.brand{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:29px;font-weight:400;line-height:1.1;letter-spacing:-.02em;margin-top:-4px;padding:4px 9px 29px;gap:8px;white-space:nowrap}.brand .mark{width:40px;height:40px;margin:-4px 0 -4px -3px}.brand{text-decoration:none}.brand:hover{text-decoration:none;color:var(--ink)}
+.side .top{padding:25px 16px 4px}.brand{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:29px;font-weight:400;line-height:1.1;letter-spacing:-.02em;margin-top:-4px;padding:4px 9px 29px;gap:8px;white-space:nowrap}.brand .mark{width:40px;height:40px;margin-block:-4px;margin-inline:-3px 0}.brand{text-decoration:none}.brand:hover{text-decoration:none;color:var(--ink)}
 .side .top #newchat{color:var(--ink);background:var(--pearl-glass);border-color:var(--line-soft);border-radius:min(10px,var(--r-cap));min-height:40px;font-size:13px;font-weight:500;box-shadow:none}
 .side .top #newchat:hover{background:var(--raised);border-color:var(--line)}
 .side .mainnav{margin:16px 0 10px;gap:2px}.side .mainnav a{font-size:12px;min-height:36px;padding:8px 11px;color:var(--dim)}
@@ -1203,7 +1209,7 @@ textarea,input{caret-color:var(--accent)}
 .group{font-size:10px;letter-spacing:.035em;text-transform:none;font-weight:500;padding-top:25px;color:var(--faint)}
 .conv{padding:9px 10px;border-radius:min(8px,var(--r-cap))}.conv .l{font-size:12px;font-weight:450}.conv .m{font-size:11px;margin-top:4px}
 .side .foot{margin:0 14px 13px;padding-top:12px}.side .foot .repo-switch{border-radius:min(9px,var(--r-cap))}.settings-link{font-size:12px}
-.hdr{padding:0 20px 0 9px;min-height:47px;border:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:0}
+.hdr{padding-block:0;padding-inline:9px 20px;min-height:47px;border:0;background:transparent;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;border-radius:0}
 .main > .hdr .title{font-size:12px;font-weight:500;letter-spacing:0;color:var(--dim)}
 .hdr .title.page-named{visibility:hidden}
 .access-suggest{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 2px}.access-suggest .set-d{margin:0}
@@ -1220,7 +1226,7 @@ textarea,input{caret-color:var(--accent)}
 .empty h2{font-family:"Instrument Serif",Georgia,serif;font-weight:400;font-style:italic;font-size:clamp(46px,4.9vw,68px);line-height:1.08;letter-spacing:-.025em;max-width:19ch;margin:0 0 22px;text-wrap:balance}
 .empty .welcome-copy{font-size:14px;line-height:1.8;max-width:48ch;margin:0;color:var(--dim);white-space:pre-line}
 .empty .steps{display:flex;flex-wrap:wrap;gap:0;max-width:none;margin:32px 0 0;background:none;border:0;border-top:1px solid var(--line);border-radius:0;overflow:visible}
-.empty .step{display:flex;flex:1;min-width:145px;align-items:flex-start;gap:9px;padding:18px 12px 16px 0;background:none;border:0!important;box-shadow:none!important;border-radius:0}
+.empty .step{display:flex;flex:1;min-width:145px;align-items:flex-start;gap:9px;padding-block:18px 16px;padding-inline:0 12px;background:none;border:0!important;box-shadow:none!important;border-radius:0}
 .empty .step .n{width:18px;height:18px;margin-top:1px;border:1px solid var(--line);background:transparent;color:var(--dim);font-size:10px;flex:none}
 .empty .step.done .n{background:var(--accent-soft);color:var(--link)}
 .empty .step .what{flex:1;min-width:0}.empty .step .step-title{font-size:11px;line-height:1.7;font-weight:500;color:var(--dim)}
@@ -1237,16 +1243,16 @@ textarea,input{caret-color:var(--accent)}
 .composer textarea{font-size:14px;min-height:50px;padding:5px 3px}.composer .box-note{font-size:11px}.composer .send{width:34px;height:34px;min-width:34px;min-height:34px;border-radius:min(10px,var(--r-cap));box-shadow:none}
 .composer .opts{font-size:11px;margin-top:14px;gap:8px}.composer .hint{font-size:11px;margin-top:6px}.composer select{border-radius:min(8px,var(--r-cap));background:transparent;font-size:11px}
 .card,.pcard,.summary{border-radius:min(12px,var(--r-cap));box-shadow:none;background:var(--raised)}
-.msg .txt{font-size:14px;line-height:1.8}.msg.me .txt{border-radius:min(14px,var(--r-cap)) min(14px,var(--r-cap)) min(4px,var(--r-cap)) min(14px,var(--r-cap))}.msg.agent .txt{max-width:72ch}.msg.me .body{max-width:min(82%,34rem)}
+.msg .txt{font-size:14px;line-height:1.8}.msg.me .txt{border-start-start-radius:min(14px,var(--r-cap));border-start-end-radius:min(14px,var(--r-cap));border-end-end-radius:min(4px,var(--r-cap));border-end-start-radius:min(14px,var(--r-cap))}.msg.agent .txt{max-width:72ch}.msg.me .body{max-width:min(82%,34rem)}
 .tabs{border:0;background:var(--accent-soft);border-radius:min(10px,var(--r-cap));padding:4px}.tabs button{border-radius:min(7px,var(--r-cap));font-size:12px;min-height:32px}
 .settings{gap:36px;padding-top:27px;grid-template-columns:166px minmax(0,1fr)}.settings-body h2,.libpage > h2,.page > h2{font-size:26px;font-weight:500;letter-spacing:-.03em}
 .settings-nav a{font-size:12px;border-radius:min(8px,var(--r-cap))}.settings-body .pcard{border-radius:min(12px,var(--r-cap))}.settings-body > .lead{font-size:13px}.settings-body label.check{font-size:13px}
 .modal:not(.locked){background:rgba(24,38,29,.24)}.modal.locked{background:var(--bg);background-image:radial-gradient(ellipse at 70% 80%,var(--pearl-atmosphere),transparent 60%)}
 .modal.signin .sheet{border:0;border-radius:min(20px,var(--r-cap));background:var(--raised);backdrop-filter:blur(28px);-webkit-backdrop-filter:blur(28px);box-shadow:inset 0 1px 0 var(--pearl-glint),var(--shadow-lg)}
-.modal.signin .sheet > h3{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:39px;letter-spacing:-.025em}.modal.signin .sheet > h3 > .mark{width:52px;height:52px;margin:0 0 0 1px;vertical-align:-11px}.modal.signin .sheet > .foot2 button.primary{border-radius:min(10px,var(--r-cap));font-size:13px}
+.modal.signin .sheet > h3{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:39px;letter-spacing:-.025em}.modal.signin .sheet > h3 > .mark{width:52px;height:52px;margin-block:0;margin-inline:1px 0;vertical-align:-11px}.modal.signin .sheet > .foot2 button.primary{border-radius:min(10px,var(--r-cap));font-size:13px}
 :focus-visible{outline-color:var(--link)!important;outline-offset:3px}a{text-underline-offset:3px}::selection{background:var(--accent-soft);color:var(--ink)}
 @media(max-width:1100px){.app{grid-template-columns:224px minmax(0,1fr);gap:16px;padding:14px}.thread{padding:0 30px}.composer{padding:10px 30px 18px}.empty h2{font-size:56px}.empty .step{min-width:130px}.empty .step .what .dim{font-size:10px}}
-@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:min(9px,var(--r-cap))}body .side{inset:10px auto 10px 10px;width:min(284px,86vw);border-radius:min(18px,var(--r-cap));background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
+@media(max-width:860px){.app{grid-template-columns:minmax(0,1fr);padding:10px;gap:0}.hdr{min-height:48px;padding:0 12px}.hdr .menu{border:0;background:var(--chrome);border-radius:min(9px,var(--r-cap))}body .side{inset-block:10px;inset-inline:10px auto;width:min(284px,86vw);border-radius:min(18px,var(--r-cap));background:linear-gradient(135deg,var(--pearl-sheen),transparent 60%),var(--chrome)}.thread{padding:0 30px}.composer{padding:10px 30px 16px}.main:has([data-part=welcome]) .thread{max-width:690px}.empty h2{font-size:59px}.settings{grid-template-columns:150px minmax(0,1fr);gap:22px}}
 @media(max-width:620px){.chat{padding-top:24px}.settings{grid-template-columns:minmax(0,1fr);gap:18px}.settings-nav ul{display:flex;flex-wrap:wrap;gap:2px}.settings-nav a{padding:7px 9px}.thread{padding:0 18px}.composer{padding:10px 18px 12px}.empty h2{font-size:48px;max-width:14ch;margin-bottom:18px}.empty .welcome-copy{font-size:13px;max-width:36ch}.empty .steps{margin-top:25px;display:flex;flex-direction:column}.empty .step{flex:none;width:100%;min-width:0;padding:10px 0;gap:10px;align-items:center}.empty .step .what{display:flex;flex-direction:column;align-items:flex-start;gap:2px}.empty .step .what .dim{font-size:11px;margin:0;flex:none;line-height:1.55}.empty .step .step-title{font-size:11px}.empty .step > button{align-self:center}.prompt-ideas{margin-top:14px;gap:8px 0}.prompt-ideas button{font-size:11px;padding:0 9px;min-height:36px}.composer .box{border-radius:min(16px,var(--r-cap));padding:12px}.composer textarea{font-size:16px;min-height:46px}input[type=text],input[type=email],input[type=password],input[type=url],input[type=search],select{font-size:16px}.composer .opts,.composer .hint{font-size:10px}.main:has([data-part=welcome]) .chat{align-items:safe center}.empty{padding:26px 0 18px}.modal.signin .sheet{border-radius:min(18px,var(--r-cap))}}
 @media(max-height:740px) and (min-width:861px){.empty{padding:12px 0}.empty h2{font-size:52px;margin-bottom:16px}.empty .steps{margin-top:23px}.prompt-ideas{margin-top:12px}.composer{padding-bottom:12px}}
 @media(max-height:600px) and (min-width:861px){.side .top{padding:8px 12px 2px}.brand{padding-bottom:10px}.side .mainnav{margin:6px 0 4px}.side-search{padding-top:2px;padding-bottom:2px;min-height:44px}.side .foot{margin-bottom:6px;padding-top:6px}}
@@ -1385,6 +1391,14 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 // tests/ui/test_page_words.py can find every one. An English word with two meanings on the page
 // is two texts, each ending in a hint for its translators that is never shown: T('Medium{#weight}')
 // and T('Medium{#confidence}') both show "Medium" in English.
+// Whether the page runs right to left (a Hebrew or Arabic page: the server sets <html dir="rtl">).
+const uiRtl = () => document.documentElement?.dir === 'rtl';
+// The arrow for back (forward false) or forward (true) as the page reads: ← and → left to right,
+// → and ← right to left (arrows are not mirrored by the browser, unlike ‹ and ›).
+const uiArrow = forward => uiRtl() !== !!forward ? '→' : '←';
+// The arrow key that moves to the next item in a row (ArrowRight; ArrowLeft right to left), and
+// the one that moves to the previous: uiNextKey(e) is 1, -1 or 0 for a key event.
+const uiNextKey = e => e.key === 'ArrowRight' ? (uiRtl() ? -1 : 1) : e.key === 'ArrowLeft' ? (uiRtl() ? 1 : -1) : 0;
 const WORDS = window.HASKAP_WORDS && typeof window.HASKAP_WORDS === 'object' ? window.HASKAP_WORDS : {};
 function T(text, vars){
   // (In the Mac app, a text's Mac wording, platformText's, when the language has it translated:
@@ -3597,7 +3611,7 @@ async function drawSystemSection(page, mine, tab){
 // sidebar's width (page/appearance_studio.js; Create a theme and Change background open the
 // theme pop-up, page/theme_wizard.js); then the Voice card: under its heading and its one line on
 // privacy, Haskap's voice on calls first (page/voice_call.js's ready-made row, with Kokoro's download state under it:
-// voiceSpeechLine; then German and Korean voices, voiceSupertonicRow), then the speech models, the microphone's state, the noise filter and the
+// voiceSpeechLine; then the voices for more languages, folded: voiceMoreLanguages), then the speech models, the microphone's state, the noise filter and the
 // two voice filters (page/voice_settings.js).
 // The old address #settings/look/customize opens the theme pop-up.
 async function drawLookSettings(page, mine, tab){
@@ -3617,8 +3631,8 @@ async function drawLookSettings(page, mine, tab){
       ...(typeof voiceSpeechLine === 'function' ? [voiceSpeechLine()] : []),
       el('p', 'set-d', T('Everyone else on a call gets a different voice of their own.')));
     r.append(g); voice.append(r);
-    // German and Korean voices (Supertonic), which wait for a yes to their licence.
-    if (typeof voiceSupertonicRow === 'function') voice.append(voiceSupertonicRow());
+    // German, Korean, Arabic and Indonesian voices (Supertonic), which wait for a yes to their licence.
+    if (typeof voiceMoreLanguages === 'function') voice.append(voiceMoreLanguages());
   }
   if (typeof drawVoiceSettings !== 'function') return;
   // drawVoiceSettings adds the privacy line at once (before it loads): it stays the card's
@@ -5117,6 +5131,7 @@ const HELP = [
     T('**Your people.** Only people you add can reach your Haskap. **Add a person** makes a link: send it in any chat you already use. It works once and stops working in 10 minutes. They choose **Open a link** in their Settings, Crews and paste it. You both then see six emoji: check together, in person or on a call, that they are the same six in the same order, and choose **They match**. Not by text message: someone in between could change both.'),
     T('**Starting a crew.** In a conversation of yours, @mention one of your people (or choose **Make it a crew** from its ⋯ menu): it becomes a crew and they are brought in. The conversation stays on your Haskap, the crew’s host; each member’s Haskap keeps a copy that follows it, and what they say there comes to yours. A message that @mentions only people goes to them without Haskap answering it.'),
     T('**Rules.** **New crews start with** in Settings, Crews holds the rules a crew you start begins with, and under each one says what the chosen choice does: who must say yes to a new version of the plan (when someone is away, the host or the lead can choose **Don’t wait**), who may pause everything, who may bring people in, whether a step moves to a teammate when its owner runs out of usage, the most automatic Crew work anyone may choose, what happens when someone’s Haskap doesn’t have a step’s entry, and how long a step waits for its owner to start it (to accept it or sign in) before it runs on the host’s Haskap, moves to someone who can run it, or ends. The crew’s lead changes them for that crew alone in **Crew settings** (the strip at the top of the conversation, or its ⋯ menu), and can hand the lead to someone else or **Take out** anyone but the host (their steps go on as the crew’s rule for a step that waited too long says). Anyone can pause their own steps. A member can leave, the lead too (the lead goes back to the host); their steps stop, and the host hears now or once it can be reached. The host ends the crew instead: the steps given to teammates come back, and the conversation is theirs alone again.'),
+    T('**A quiet crew ends.** A crew with no activity ends on its own after the time its rule **When the crew is inactive** says (30 days for a new crew, or 7 or 90; **Stays open** never ends it). Everyone is told the day before, in the conversation, and any message, step or change keeps it open. On your own Haskap, your Crew work in a crew goes back to Ask after 7 quiet days, so a step offered after a long silence waits for your yes.'),
     T('**A step someone’s Haskap can’t run yet.** Nobody waits for an install: a step given to someone whose Haskap doesn’t have its catalog entry uses one like it that theirs has (a coding agent for a coding agent), or else runs on a Haskap that has it, the host’s first. The plan card says so, and on their copy offers the install for next time. A crew can choose **Ask them to install it** instead (the rule “When someone doesn’t have the agent a step needs”): then the step stays theirs, their yes says **Yes, and install**, the step offered to them says **Install and run**, and it waits for them as the crew’s rule says. Nothing installs without their click, unless they turn on **Install what this crew’s steps need** in Crew settings. The host’s plan card says who still needs what, with **Run it here instead** and **Give it to** someone who has it.'),
     T('Haskaps reach each other end to end encrypted (Iroh), directly or through a public relay that sees only ciphertext.')],
    links: [[T('Crews'), 'settings', 'crews']]},
@@ -5394,8 +5409,8 @@ function renderHelp(topic){
   }
   // The topics before and after this one.
   const steps = el('nav', 'help-steps'); steps.setAttribute('aria-label', T('Other topics')); steps.dataset.part = 'help-steps';
-  if (at > 0) steps.append(link(groups[at - 1][0], '← ' + groups[at - 1][0].q));
-  if (at < groups.length - 1) steps.append(link(groups[at + 1][0], groups[at + 1][0].q + ' →'));
+  if (at > 0) steps.append(link(groups[at - 1][0], uiArrow(false) + ' ' + groups[at - 1][0].q));
+  if (at < groups.length - 1) steps.append(link(groups[at + 1][0], groups[at + 1][0].q + ' ' + uiArrow(true)));
   page.append(steps);
   if (meta.version) { const v = el('p', 'help-version', 'Haskap ' + meta.version); v.id = 'help-version'; page.append(v); }
   $('#thread').append(page);

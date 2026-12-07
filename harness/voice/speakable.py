@@ -25,8 +25,14 @@
 # A sentence in German (by its small words, when the person's language is German) or Korean (by
 # its Hangul) is for Supertonic, which reads letters: a German sentence's numbers become German
 # words first (Supertonic says digits unreliably in German: "5. Mai", "14:30"); a Korean one is
-# kept as written (Supertonic reads Korean numbers with their counters). Where Supertonic is not
-# installed (without), a German sentence is said as English is.
+# kept as written (Supertonic reads Korean numbers with their counters). A sentence in Arabic
+# (by its letters) or Indonesian (by its small words, when the person's language is Indonesian)
+# is for Supertonic too, its numbers written as words of its language first (Supertonic reads
+# Arabic digits wrongly, and Indonesian times and decimals: "14.30", "3,5"). A sentence in
+# Hebrew letters is "he", for the Hebrew voice, its numbers written as Hebrew words first (its
+# G2P leaves digits out). Where Supertonic is not installed (without), a German or Indonesian
+# sentence is said as English is; an Arabic or Korean one keeps its language (no voice here says
+# it).
 
 from __future__ import annotations
 
@@ -63,8 +69,11 @@ _KANA = re.compile(r"[\u3040-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
 _DEVANAGARI = re.compile(r"[\u0900-\u097f]")
 # Hangul (Korean): syllables, jamo and compatibility jamo.
 _HANGUL = re.compile(r"[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]")
+# Arabic letters (the Arabic block and its supplements and presentation forms) and Hebrew ones.
+_ARABIC = re.compile(r"[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff]")
+_HEBREW = re.compile(r"[\u0590-\u05ff\ufb1d-\ufb4f]")
 # The languages said by Supertonic (harness.voice.supertonic), when it is installed.
-SUPERTONIC = ("de", "ko")
+SUPERTONIC = ("de", "ko", "ar", "id")
 # The languages said through eSpeak NG, by the code harness.runtime.language gives them, each
 # with the eSpeak NG voice Kokoro's pipeline asks for (misaki: Portuguese is Brazil's).
 ESPEAK = {"es": "es", "fr": "fr-fr", "hi": "hi", "it": "it", "pt": "pt-br"}
@@ -91,6 +100,10 @@ _SMALL = {
            "im", "sind", "wird", "kann", "oder", "aber", "wenn", "noch", "nur", "schon", "hat",
            "haben", "bitte", "jetzt", "dass", "werden", "diese", "dieser", "ihre", "ihr",
            "möchtest", "soll", "habe", "keine", "kein", "wurde", "alle", "beim", "zum", "zur"},
+    "id": {"yang", "dan", "ke", "dari", "ini", "itu", "untuk", "dengan", "tidak", "akan",
+           "saya", "anda", "kamu", "kita", "kami", "sudah", "belum", "bisa", "apakah",
+           "adalah", "pada", "juga", "atau", "tetapi", "karena", "jika", "sekarang", "lagi",
+           "semua", "dalam", "oleh", "harus", "ingin", "tolong", "berhasil", "berkas", "ada"},
 }
 _LETTERS = re.compile(r"[^\W\d_]+")
 # What a reply's code, links and files are called when said, in each language said.
@@ -105,12 +118,16 @@ _WORDS = {
     "ja": ("（コードはチャットにあります）", "チャットのリンク", "ファイル"),
     "de": ("(der Code steht im Chat)", "ein Link im Chat", "eine Datei"),
     "ko": ("(코드는 채팅에 있습니다)", "채팅의 링크", "파일"),
+    "ar": ("(الشيفرة في المحادثة)", "رابط في المحادثة", "ملف"),
+    "he": ("(הקוד נמצא בצ'אט)", "קישור בצ'אט", "קובץ"),
+    "id": ("(kodenya ada di obrolan)", "tautan di obrolan", "sebuah berkas"),
 }
 
 
 # Returns: The language a sentence is said in: "ja" when it holds kana (or Han characters when the
 #   person's language is Japanese), "zh" when it holds Han characters, "hi" when it holds
-#   Devanagari, "ko" when it holds Hangul, the person's language (hint, one of _SMALL) when it
+#   Devanagari, "ko" when it holds Hangul, "ar" when it holds Arabic letters, "he" when it holds
+#   Hebrew ones, the person's language (hint, one of _SMALL) when it
 #   is in Latin letters
 #   and its small words are not more English than that language's, else "en". A sentence with
 #   no such small words at all is English when the English lexicon (known) has every word.
@@ -124,6 +141,10 @@ def language_of(sentence: str, hint: str = "", known=None) -> str:
         return "hi"
     if _HANGUL.search(sentence):
         return "ko"
+    if _ARABIC.search(sentence):
+        return "ar"
+    if _HEBREW.search(sentence):
+        return "he"
     if hint in _SMALL and hint != "en":
         words = [w.lower() for w in _LETTERS.findall(sentence)]
         mine = sum(w in _SMALL[hint] for w in words)
@@ -334,6 +355,183 @@ def german_numbers(text: str) -> str:
     return text
 
 
+_ID_ONES = ["nol", "satu", "dua", "tiga", "empat", "lima", "enam", "tujuh", "delapan",
+            "sembilan"]
+
+
+# Returns: n (0 or more) in Indonesian words ("dua puluh lima", "seribu dua ratus").
+def indonesian_words(n: int) -> str:
+    if n < 10:
+        return _ID_ONES[n]
+    if n < 20:
+        return {10: "sepuluh", 11: "sebelas"}.get(n) or _ID_ONES[n - 10] + " belas"
+    if n < 100:
+        return _ID_ONES[n // 10] + " puluh" + (" " + _ID_ONES[n % 10] if n % 10 else "")
+    for size, one, many in ((10**12, "satu triliun", "triliun"), (10**9, "satu miliar", "miliar"),
+                            (10**6, "satu juta", "juta"), (1000, "seribu", "ribu"),
+                            (100, "seratus", "ratus")):
+        if n >= size:
+            k, rest = divmod(n, size)
+            head = one if k == 1 else indonesian_words(k) + " " + many
+            return head + (" " + indonesian_words(rest) if rest else "")
+    return str(n)
+
+
+# Returns: text (an Indonesian sentence) with its numbers as Indonesian words: a time ("14:30",
+#   "pukul 14.30"), money (Rp, $), a percentage, a decimal with its comma ("3,5"), thousands
+#   with their dots ("1.000"), and any other whole number.
+def indonesian_numbers(text: str) -> str:
+    def time(m: re.Match) -> str:
+        h, mi = int(m.group(2)), int(m.group(3))
+        return (m.group(1) or "") + indonesian_words(h) + (" " + indonesian_words(mi) if mi else "")
+
+    def number(raw: str) -> str:
+        whole, _sep, frac = raw.partition(",")
+        whole = whole.replace(".", "")
+        if len(whole) > 15:
+            return " ".join(_ID_ONES[int(d)] for d in whole)
+        out = indonesian_words(int(whole))
+        if frac:
+            out += " koma " + " ".join(_ID_ONES[int(d)] for d in frac)
+        return out
+
+    text = re.sub(r"((?:pukul|jam)\s+)(\d{1,2})[.:](\d\d)\b", time, text, flags=re.IGNORECASE)
+    text = re.sub(r"()\b(\d{1,2}):(\d\d)\b", time, text)
+    text = re.sub(r"\bRp\.?\s?(\d[\d.]*(?:,\d+)?)", lambda m: number(m.group(1)) + " rupiah", text)
+    text = re.sub(r"\$(\d[\d.]*(?:,\d+)?)", lambda m: number(m.group(1)) + " dolar", text)
+    text = re.sub(r"(\d(?:[\d.,]*\d)?)\s?%", lambda m: number(m.group(1)) + " persen", text)
+    return re.sub(r"\b\d{1,3}(?:\.\d{3})+(?:,\d+)?\b|\b\d+(?:,\d+)?\b",
+                  lambda m: number(m.group(0)), text)
+
+
+_AR_ONES = ["صفر", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة",
+            "عشرة"]
+_AR_TENS = ["", "", "عشرون", "ثلاثون", "أربعون", "خمسون", "ستون", "سبعون", "ثمانون", "تسعون"]
+_AR_HUNDREDS = ["", "مائة", "مائتان", "ثلاثمائة", "أربعمائة", "خمسمائة", "ستمائة", "سبعمائة",
+                "ثمانمائة", "تسعمائة"]
+# (Each scale: its one, its two, its plural for 3 to 10, its form for 11 and up.)
+_AR_SCALES = ((10**9, ("مليار", "ملياران", "مليارات", "مليار")),
+              (10**6, ("مليون", "مليونان", "ملايين", "مليون")),
+              (1000, ("ألف", "ألفان", "آلاف", "ألف")))
+# Arabic-Indic and Eastern Arabic-Indic digits, as the Western ones.
+_AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹٫٬", "01234567890123456789.,")
+
+
+# Returns: n (0 or more) in Arabic words, as a number is said on its own (masculine,
+#   nominative: "خمسة وعشرون", "ثلاثة آلاف ومائتان").
+def arabic_words(n: int) -> str:
+    if n <= 10:
+        return _AR_ONES[n]
+    if n < 20:
+        return {11: "أحد عشر", 12: "اثنا عشر"}.get(n) or _AR_ONES[n - 10] + " عشر"
+    if n < 100:
+        return (_AR_ONES[n % 10] + " و" if n % 10 else "") + _AR_TENS[n // 10]
+    if n < 1000:
+        rest = n % 100
+        return _AR_HUNDREDS[n // 100] + (" و" + arabic_words(rest) if rest else "")
+    for size, (one, two, few, many) in _AR_SCALES:
+        if n >= size:
+            k, rest = divmod(n, size)
+            head = (one if k == 1 else two if k == 2 else
+                    arabic_words(k) + " " + (few if k <= 10 else many))
+            return head + (" و" + arabic_words(rest) if rest else "")
+    return str(n)
+
+
+# Returns: text (an Arabic sentence) with its numbers as Arabic words: its digits read whichever
+#   way they are written (٢٥ or 25), a time ("14:30"), money ($), a percentage, a decimal, and
+#   thousands with their commas.
+def arabic_numbers(text: str) -> str:
+    text = text.translate(_AR_DIGITS)
+
+    def number(raw: str) -> str:
+        whole, _sep, frac = raw.replace(",", "").partition(".")
+        if len(whole) > 12:
+            return " ".join(_AR_ONES[int(d)] for d in whole)
+        out = arabic_words(int(whole))
+        if frac:
+            out += " فاصلة " + " ".join(_AR_ONES[int(d)] for d in frac)
+        return out
+
+    def time(m: re.Match) -> str:
+        h, mi = int(m.group(1)), int(m.group(2))
+        return arabic_words(h) + (" و" + arabic_words(mi) + " دقيقة" if mi else "")
+
+    text = re.sub(r"\b(\d{1,2}):(\d\d)\b", time, text)
+    text = re.sub(r"\$\s?(\d[\d,]*(?:\.\d+)?)", lambda m: number(m.group(1)) + " دولار", text)
+    text = re.sub(r"(\d(?:[\d.,]*\d)?)\s?[%٪]", lambda m: number(m.group(1)) + " بالمئة", text)
+    return re.sub(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?", lambda m: number(m.group(0)), text)
+
+
+# Hebrew's counting numbers (feminine, as a number is said on its own) and its tens and
+# hundreds.
+_HE_ONES = ["אפס", "אחת", "שתיים", "שלוש", "ארבע", "חמש", "שש", "שבע", "שמונה", "תשע", "עשר"]
+_HE_TEENS = ["", "אחת עשרה", "שתים עשרה", "שלוש עשרה", "ארבע עשרה", "חמש עשרה", "שש עשרה",
+             "שבע עשרה", "שמונה עשרה", "תשע עשרה"]
+_HE_TENS = ["", "", "עשרים", "שלושים", "ארבעים", "חמישים", "שישים", "שבעים", "שמונים", "תשעים"]
+_HE_HUNDREDS = ["", "מאה", "מאתיים", "שלוש מאות", "ארבע מאות", "חמש מאות", "שש מאות",
+                "שבע מאות", "שמונה מאות", "תשע מאות"]
+_HE_THOUSANDS = ["", "אלף", "אלפיים", "שלושת אלפים", "ארבעת אלפים", "חמשת אלפים", "ששת אלפים",
+                 "שבעת אלפים", "שמונת אלפים", "תשעת אלפים", "עשרת אלפים"]
+
+
+# Returns: The parts of n (0 < n) in Hebrew, largest first ("מאה", "עשרים", "חמש").
+def _hebrew_parts(n: int) -> list[str]:
+    out: list[str] = []
+    for size, one, two, name in ((10**9, "מיליארד", "שני מיליארד", "מיליארד"),
+                                 (10**6, "מיליון", "שני מיליון", "מיליון")):
+        if n >= size:
+            k, n = divmod(n, size)
+            out.append(one if k == 1 else two if k == 2 else hebrew_words(k) + " " + name)
+    if n >= 1000:
+        k, n = divmod(n, 1000)
+        out.append(_HE_THOUSANDS[k] if k <= 10 else hebrew_words(k) + " אלף")
+    if n >= 100:
+        k, n = divmod(n, 100)
+        out.append(_HE_HUNDREDS[k])
+    if 10 < n < 20:
+        out.append(_HE_TEENS[n - 10])
+    elif n >= 20:
+        out.append(_HE_TENS[n // 10])
+        if n % 10:
+            out.append(_HE_ONES[n % 10])
+    elif n:
+        out.append(_HE_ONES[n])
+    return out
+
+
+# Returns: n (0 or more) in Hebrew words, "and" (ו) before the last part ("מאה עשרים וחמש").
+def hebrew_words(n: int) -> str:
+    parts = _hebrew_parts(n) if n else [_HE_ONES[0]]
+    if len(parts) > 1:
+        parts[-1] = "ו" + parts[-1]
+    return " ".join(parts)
+
+
+# Returns: text (a Hebrew sentence) with its numbers as Hebrew words: a time ("14:30"), money
+#   ($, ₪), a percentage, a decimal, thousands with their commas, and any other whole number.
+def hebrew_numbers(text: str) -> str:
+    def number(raw: str) -> str:
+        whole, _sep, frac = raw.replace(",", "").partition(".")
+        if len(whole) > 12:
+            return " ".join(_HE_ONES[int(d)] for d in whole)
+        out = hebrew_words(int(whole))
+        if frac:
+            out += " נקודה " + " ".join(_HE_ONES[int(d)] for d in frac)
+        return out
+
+    def time(m: re.Match) -> str:
+        h, mi = int(m.group(1)), int(m.group(2))
+        return hebrew_words(h) + (" ו" + hebrew_words(mi) + " דקות" if mi else "")
+
+    text = re.sub(r"\b(\d{1,2}):(\d\d)\b", time, text)
+    text = re.sub(r"\$\s?(\d[\d,]*(?:\.\d+)?)", lambda m: number(m.group(1)) + " דולר", text)
+    text = re.sub(r"₪\s?(\d[\d,]*(?:\.\d+)?)|(\d[\d,]*(?:\.\d+)?)\s?₪",
+                  lambda m: number(m.group(1) or m.group(2)) + " שקלים", text)
+    text = re.sub(r"(\d(?:[\d.,]*\d)?)\s?%", lambda m: number(m.group(1)) + " אחוז", text)
+    return re.sub(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?", lambda m: number(m.group(0)), text)
+
+
 # Returns: text written for the chat (Markdown) as plain words to say: code blocks, links and
 #   addresses named rather than read (a file's path is named in what is said, prepare), Markdown's marks, list bullets and table rules
 #   left out, one space between words.
@@ -352,7 +550,7 @@ def plain(text: str, lang: str = "en") -> str:
         line = re.sub(r"^#{1,6}\s+", "", line)
         line = re.sub(r"^(?:[-*+•]|\d{1,3}[.)])\s+", "", line)
         line = line.replace("|", ", ")
-        if line and not re.search(r"[.!?:;,。！？；：，、।॥）]$", line):
+        if line and not re.search(r"[.!?:;,。！？；：，、।॥）؟،؛]$", line):
             line += "."
         lines.append(line)
     text = " ".join(lines)
@@ -369,7 +567,7 @@ def plain(text: str, lang: str = "en") -> str:
 #   after a one-letter initial), a short one joined to the next, a long one cut at a comma,
 #   semicolon or space before MAX_SENTENCE.
 def sentences(text: str, hint: str = "") -> list[str]:
-    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+(?=[\"'(0-9¿¡]|[^\W\d_a-z])|(?<=[。！？])|"
+    parts = [p.strip() for p in re.split(r"(?<=[.!?؟])\s+(?=[\"'(0-9¿¡]|[^\W\d_a-z])|(?<=[。！？])|"
                                          r"(?<=[।॥])\s*", text)
              if p.strip()]
     out: list[str] = []
@@ -454,7 +652,7 @@ def known_form(word: str, known) -> str:
 # Returns: The language a whole reply is in, for what its code, links and files are called:
 #   the person's language (hint) when the reply is in it (language_of), else English.
 def reply_language(text: str, hint: str = "") -> str:
-    if hint in ("zh", "hi", "ja", "ko"):
+    if hint in ("zh", "hi", "ja", "ko", "ar", "he"):
         return hint if language_of(text, hint) == hint else "en"
     return language_of(text, hint) if hint in _WORDS else "en"
 
@@ -494,12 +692,18 @@ def prepare_in(text: str, known=None, hint: str = "",
     for raw in sentences(words, hint):
         shown = raw.replace(ORDINAL_DOT, ".")
         lang = language_of(shown, hint, known)
-        if lang == "de" and "de" in without:
+        if lang in ("de", "id") and lang in without:
             lang = "en"
         if lang == "en":
             said = english(shown, known)
         elif lang == "de":
             said = german_numbers(_PATH.sub(_WORDS["de"][2], raw))
+        elif lang == "ar":
+            said = arabic_numbers(_PATH.sub(_WORDS["ar"][2], shown))
+        elif lang == "id":
+            said = indonesian_numbers(_PATH.sub(_WORDS["id"][2], shown))
+        elif lang == "he":
+            said = hebrew_numbers(_PATH.sub(_WORDS["he"][2], shown))
         else:
             said = _PATH.sub(_WORDS.get(lang, _WORDS["en"])[2], shown)
             if lang == "zh" and known is not None:

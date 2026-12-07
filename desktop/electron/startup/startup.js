@@ -2,24 +2,26 @@
 const $=id=>document.getElementById(id);
 const status=$('status'),log=$('log'),start=$('start');
 const state=$('startup-state'),details=$('startup-details');
-// The Linux app's first start (the host's status says setup.mode): 1 First start, 2 Check this
+// The Linux app's first start (the host's status says setup.mode): 1 Language, 2 Check this
 // computer, 3 Choose what to install, 4 Installing, 5 Set up the owner (the workspace's own
-// page). Everything shown comes from the host as plain values and is set as text, never HTML.
+// page). On another platform, a first launch asks the language before the Start card. Everything shown comes from the host as plain values and is set as text, never HTML.
 const card=$('card'),title=$('welcome-title'),lead=$('lead'),loader=$('loader'),loaderText=$('loader-text'),flow=$('flow'),steps=$('steps'),firstNote=$('first-note'),requirementsToggle=$('requirements'),footer=$('footer');
-const STEPS=['First start','Check this computer','Choose what to install','Installing','Set up the owner'];
+const STEPS=['Language','Check this computer','Choose what to install','Installing','Set up the owner'];
 // The page's words in the person's language: the app's catalogue for it ({code, words}, from the
 // preload; haskap:words when the language changes). T(key, values) is key's translation, or its
 // English as written, with each {placeholder} filled; a key's closing {#hint} is never shown.
 let words={code:'en',words:{}};
 function T(key,values){const s=Object.hasOwn(words.words,key)?words.words[key]:String(key).replace(/\{#[^}]*\}$/,'');return values?s.replace(/\{(\w+)\}/g,(m,k)=>Object.hasOwn(values,k)?String(values[k]):m):s;}
 // Puts the page's fixed words in the language: each element marked data-t (its text) and
-// data-t-label (its aria-label), from the English it was written in; the page's lang.
+// data-t-label (its aria-label), from the English it was written in; the page's lang, and its
+// direction (right to left for Arabic, Hebrew, Persian and Urdu, as harness.ui.words.RTL).
+const RTL=new Set(['ar','he','fa','ur']);
 function translatePage(){
-  if(document.documentElement)document.documentElement.lang=words.code||'en';
+  if(document.documentElement){document.documentElement.lang=words.code||'en';document.documentElement.dir=RTL.has(String(words.code||'').split('-')[0])?'rtl':'ltr';}
   if(typeof document.querySelectorAll!=='function')return;
   for(const node of document.querySelectorAll('[data-t]')){if(node.dataset.en==null)node.dataset.en=node.textContent;node.textContent=T(node.dataset.en);}
   for(const node of document.querySelectorAll('[data-t-label]')){if(node.dataset.enLabel==null)node.dataset.enLabel=node.getAttribute('aria-label')||'';node.setAttribute('aria-label',T(node.dataset.enLabel));}
-  const browser=$('footer-browser');if(browser)browser.textContent=T('To use your browser instead, start Haskap, then choose {command}.',{command:T('Backend')+' → '+T('Open workspace in browser')});
+  const browser=$('footer-browser');if(browser)browser.textContent=T('To use your browser instead, start Haskap, then choose {command}.',{command:T('Backend')+(document.documentElement&&document.documentElement.dir==='rtl'?' ← ':' → ')+T('Open workspace in browser')});
 }
 let requirementsKey='',setup={mode:'plain'},view='',offer=null,check=null,installed=null,chosen=null,samples=[],install=null;
 function updateLogVisibility(){
@@ -56,20 +58,45 @@ function button(words,primary,action){const node=el('button',primary?'start-butt
 function size(n){n=Number(n)||0;if(n>=10e9)return Math.round(n/1e9)+' GB';if(n>=1e9)return (n/1e9).toFixed(1)+' GB';return Math.max(1,Math.round(n/1e6))+' MB';}
 // The loader's words, its dots stepping as the app's do (. .. ...), kept in their place.
 function loading(words){loader.hidden=!words;loaderText.replaceChildren(String(words||'').replace(/(…|\.\.\.)$/,''));if(words)for(let i=0;i<3;i++){const d=el('span','ui-dot','.');d.setAttribute('aria-hidden','true');loaderText.append(d);}loaderText.setAttribute('aria-label',words||'');}
-// The step pills and the card for step ``n`` (0-4), with its title and lead.
+// The step pills (none: n is null) and a flow card with its title and lead.
 function stepView(n,heading,words){
-  steps.hidden=false;
-  steps.replaceChildren(...STEPS.map((name,i)=>{const pill=el('li',null,(i+1)+'. '+T(name));pill.dataset.on=String(i===n);pill.dataset.done=String(i<n);if(i===n)pill.setAttribute('aria-current','step');return pill;}));
-  const left=n>0;card.className=left?'welcome-card flow-card':'welcome-card';
+  steps.hidden=n==null;
+  if(n!=null)steps.replaceChildren(...STEPS.map((name,i)=>{const pill=el('li',null,(i+1)+'. '+T(name));pill.dataset.on=String(i===n);pill.dataset.done=String(i<n);if(i===n)pill.setAttribute('aria-current','step');return pill;}));
+  card.className='welcome-card flow-card';
   title.textContent=heading;lead.textContent=words||'';lead.hidden=!words;
-  state.hidden=left;firstNote.hidden=n!==0;flow.hidden=!left;requirementsToggle.hidden=left;footer.hidden=left;
-  if(left){document.getElementById('requirements-panel').hidden=true;requirementsToggle.setAttribute('aria-expanded','false');}
+  state.hidden=true;firstNote.hidden=true;flow.hidden=false;requirementsToggle.hidden=true;footer.hidden=true;
+  document.getElementById('requirements-panel').hidden=true;requirementsToggle.setAttribute('aria-expanded','false');
   flow.replaceChildren();loading('');
 }
-function showFirst(){view='first';stepView(0,T('Set up Haskap OSS'),'');}
+// The Start card as the page was written (another platform, or a later start).
+function showClassic(){
+  view='classic';steps.hidden=true;card.className='welcome-card';title.textContent=T('Set up Haskap OSS');lead.hidden=true;
+  state.hidden=false;flow.hidden=true;flow.replaceChildren();requirementsToggle.hidden=false;footer.hidden=false;firstNote.hidden=true;loading('');
+}
+// The language, first of all (step 1 of a Linux first start; before the Start card elsewhere):
+// Automatic (this computer's) and each language in its own name, as large buttons. A choice
+// switches the page (and the app's menus) at once, and Haskap opens in it (main.cjs
+// haskap:language); Continue goes on (next). Settings, System, Language changes it later.
+let choices=[],picked='auto';
+function showLanguage(next){
+  view='language';languageNext=next;
+  stepView(setup.mode==='first'?0:null,T('Choose your language'),T('You can change it later in Settings, System, Language.'));
+  const list=el('div','language-list');list.setAttribute('role','group');list.setAttribute('aria-label',T('Language'));
+  for(const c of [{code:'auto',name:T('Automatic (this computer’s language)')},...choices]){
+    const b=el('button','language-choice',c.name);b.type='button';if(c.code!=='auto')b.lang=c.code;
+    b.setAttribute('aria-pressed',String(c.code===picked));
+    b.onclick=async()=>{picked=c.code;for(const x of list.children)x.disabled=true;
+      try{useWords(await window.haskapDesktop.language(c.code));}catch(_){/* the page stays as it is */}
+      showLanguage(languageNext);const again=[...(flow.children[0]||{children:[]}).children].find(x=>x.getAttribute&&x.getAttribute('aria-pressed')==='true');if(again&&typeof again.focus==='function')again.focus();};
+    list.append(b);
+  }
+  flow.replaceChildren(list,button(T('Continue'),true,()=>{asking=false;languageNext();}));
+}
+let languageNext=()=>{};
+function showFirst(){if(asking||setup.mode==='first')showLanguage(()=>runCheck());else runCheck();}
 // Step 2: setup.sh's checks of this computer (nothing downloads), then the sizes.
 async function runCheck(){
-  view='check';stepView(1,T('Checking this computer'),T('Nothing has downloaded yet.'));loading(T('Checking…'));
+  view='check';stepView(1,T('Checking this computer'),T('The first start sets Haskap up on this computer. You choose how much to install next.')+' '+T('Nothing has downloaded yet.'));loading(T('Checking…'));
   let result;
   try{result=await window.haskapDesktop.check();}
   catch(error){loading('');appendLog('\n'+String(error&&error.message||error)+'\n');details.open=true;
@@ -193,12 +220,15 @@ function applySetup(value){
     paint(value.progress);
     if(setup.failed&&!value.busy)showStopped();
     else if(install&&!install.stopped.hidden&&value.busy){install.stopped.hidden=true;loading(T('Installing'));}
-    if(!setup.installing&&!value.busy&&/workspace is ready/.test(value.message||''))showOwner();
+    // (Every part done: step 5 at once, while Haskap starts and makes the owner's setup link,
+    // rather than the finished bars until the workspace opens and this window closes.)
+    if((value.progress&&value.progress.state==='done'&&!setup.failed)||(!setup.installing&&!value.busy&&/workspace is ready/.test(value.message||'')))showOwner();
     return;
   }
   if(setup.mode==='more'){if(view!=='check'&&view!=='choose')runCheck();return;}
   if(view)return;
   if(setup.mode==='first')showFirst();
+  else if(asking)showLanguage(()=>showClassic());
   else view='classic';
 }
 // The host's status: message is its English (what is read here), said the same in the person's language (shown).
@@ -227,11 +257,15 @@ document.getElementById('requirements').onclick=()=>{
   document.getElementById('requirements').setAttribute('aria-expanded',String(!panel.hidden));
 };
 for(const link of document.querySelectorAll('[data-doc]'))link.onclick=()=>window.haskapDesktop.documentation(link.dataset.doc);
+// Whether the desktop never remembered a language (its first launch): the language is asked first.
+let asking=false;
 // The words: the language's from the start, and again when it changes (the host then sends its
 // status again, which words the status, the requirements and the start button).
 function useWords(value){
   if(!value||typeof value!=='object'||!value.words||typeof value.words!=='object')return;
   words={code:String(value.code||'en'),words:value.words};requirementsKey='';translatePage();
+  if(Array.isArray(value.choices))choices=value.choices.filter(c=>c&&typeof c.code==='string'&&typeof c.name==='string');
+  if(value.ask===true&&!view)asking=true;
   if(!view||view==='classic')title.textContent=T('Set up Haskap OSS');
 }
 useWords(typeof window.haskapDesktop.words==='function'?window.haskapDesktop.words():null);

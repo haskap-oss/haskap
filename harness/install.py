@@ -713,13 +713,38 @@ def _holds_port(pid: int, port: int) -> bool:
     return False
 
 
-# Returns: True when pid's command line names harness.cli, ui and the port and
-#   its working directory is this checkout (root).
+# Returns: The HASKAP_HOME in process pid's environment (resolved), or "" when it has none or it
+#   cannot be read.
+def _home_of(pid: int) -> str:
+    try:
+        env = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    except OSError:
+        return ""
+    for item in env:
+        if item.startswith(b"HASKAP_HOME="):
+            value = item[len(b"HASKAP_HOME="):].decode(errors="replace")
+            return os.path.realpath(value) if value else ""
+    return ""
+
+
+# Returns: True when pid's command line names harness.cli, ui and the port, and it is this
+#   Haskap: its working directory is this checkout (root), or (when this process has a
+#   HASKAP_HOME) it serves the same Haskap home from another folder, as an earlier version the
+#   desktop app unpacked into a folder of its own does (from_elsewhere).
 def is_haskap_ui(pid: int, port: int, root: Path | None = None) -> bool:
     root = Path(root or harness_root()).resolve()
     cmd = _cmdline(pid)
-    return ("harness.cli" in cmd and "ui" in cmd and str(int(port)) in cmd
-            and _cwd(pid) == str(root))
+    if not ("harness.cli" in cmd and "ui" in cmd and str(int(port)) in cmd):
+        return False
+    return _cwd(pid) == str(root) or from_elsewhere(pid, root)
+
+
+# Returns: True when pid serves this process's HASKAP_HOME from a folder other than root (an
+#   earlier version of the desktop app's Haskap, its own copy of the code).
+def from_elsewhere(pid: int, root: Path | None = None) -> bool:
+    root = Path(root or harness_root()).resolve()
+    mine = os.environ.get("HASKAP_HOME") or ""
+    return bool(mine) and _cwd(pid) != str(root) and _home_of(pid) == os.path.realpath(mine)
 
 
 # Returns: The first port in PORT_RANGE where this checkout's UI listens,

@@ -261,6 +261,7 @@ changes when you pick another.
 | When someone doesn't have the agent a step needs | Use what's installed (one like it, or where it's installed), Ask them to install it | Use what's installed |
 | Time to start a step (to accept it, sign in, or install when asked) | 15 minutes, 1 hour, 4 hours, 1 day | 1 hour |
 | If they don't start it in time | Host runs it, Give it to a teammate, End it | Host runs it |
+| When the crew is inactive: how long it stays open with no activity | Stays open, 7 days, 30 days, 90 days | 30 days |
 
 **New crews start with** in Settings, Crews holds your defaults: a crew you start copies them.
 In a crew someone else starts, theirs apply. The crew's **lead** (at first the person who
@@ -275,6 +276,14 @@ host's Haskap is told now or, when it can't be reached, later (for up to a week)
 cannot leave their own crew: **End** it instead. Everyone's copy then says it ended, and each
 step given to a teammate comes back: it runs on the host's Haskap when its entry is installed
 there, or ends. The conversation stays, the host's alone again.
+
+A crew with no activity ends on its own, as **When the crew is inactive** says. Messages, plan
+changes, steps, rule changes and people joining or leaving are activity; the crew's own quiet
+lines are not. The day before, everyone is told in the conversation ("ends tomorrow"), and any
+activity keeps it open. A host's Haskap that was off past the limit tells first and ends it no
+sooner than a day later. On a member's Haskap, Crew work in a crew goes back to **Ask** after 7
+days with no activity (unless you chose it again since), so a step offered after a long silence
+waits for your yes; the strip says so until you choose your Crew work again.
 
 ## How Haskaps reach each other
 

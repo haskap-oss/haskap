@@ -18,7 +18,9 @@
 //   A skill pack's MCP tool that runs code (HASKAP_CODE_TOOLS: {OpenCode's tool id: the argument
 //   holding the code, or {arg, language}}) is asked about the same way first, its code shown as
 //   the command it is (`python3 -c '<code>'`, or GDScript as Godot runs it), exactly as Claude
-//   Code's hook shows it (adapters/_shared/injail/pretooluse_hook.py).
+//   Code's hook shows it (adapters/_shared/injail/pretooluse_hook.py). A tool offered for some
+//   of its ops alone (a spec with `ops`: Godot AI's client_manage, status only) is rejected for
+//   any other op (its input's `op`) before anything is asked, as that hook rejects it.
 // Used by: adapters/opencode_adapter/runner.py (named in the run's OpenCode configuration,
 //   "plugins"). Runs inside the entry's jail, in OpenCode's own runtime; imports only Node's
 //   standard modules, so nothing is installed for it.
@@ -123,6 +125,15 @@ export function shownCode(spec, input) {
   return "python3 -c " + shQuote(typeof code === "string" ? code : (code === undefined ? "" : text))
 }
 
+// Returns: The op a call's input names (its "op"), or undefined.
+export function opOf(input) {
+  let value = input
+  if (typeof value === "string") {
+    try { value = JSON.parse(value) } catch { value = {} }
+  }
+  return value && typeof value === "object" ? value.op : undefined
+}
+
 // Returns: The working directory a shell call names, or `fallback`.
 function workdirOf(input, fallback) {
   const value = typeof input === "string" ? (() => { try { return JSON.parse(input) } catch { return {} } })() : input
@@ -196,7 +207,15 @@ export default {
     })
     await ctx.tool.hook("execute.before", async (event) => {
       if (Object.prototype.hasOwnProperty.call(coded, event.tool)) {
-        const { allowed, reason } = await ask(shownCode(coded[event.tool], event.input), home)
+        const spec = coded[event.tool]
+        if (spec && typeof spec === "object" && Array.isArray(spec.ops)) {
+          const op = opOf(event.input)
+          if (!spec.ops.includes(op)) {
+            throw new Error(`Haskap offers ${event.tool} only for ${spec.ops.join(", ")}, not ${JSON.stringify(op ?? null)}; not run.`)
+          }
+          if (spec.arg === undefined) return
+        }
+        const { allowed, reason } = await ask(shownCode(spec, event.input), home)
         if (!allowed) throw new Error(`Haskap's safety check did not allow this code: ${reason}`)
         return
       }

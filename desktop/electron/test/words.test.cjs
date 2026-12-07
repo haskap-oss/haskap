@@ -65,8 +65,34 @@ test('the language: the server’s last one remembered, else the system’s; Eng
   assert.equal(words.create({profile,system:()=>['de-DE']}).code(),'ja');
   // A language Haskap's server offers but this app has no catalogue for is English; text that is no tag changes nothing.
   assert.equal(german.use('it'),true);assert.equal(german.code(),'en');assert.equal(german.use('<b>'),false);assert.equal(german.code(),'en');
-  assert.deepEqual(words.create({profile:temp(),system:()=>{throw Error('no locale');}}).bundle(),{code:'en',words:{}});
+  const fresh=words.create({profile:temp(),system:()=>{throw Error('no locale');}}).bundle();
+  assert.deepEqual({code:fresh.code,words:fresh.words,ask:fresh.ask},{code:'en',words:{},ask:true});
+  assert.deepEqual(fresh.choices.map(c=>c.code),['en','zh','es','hi','pt','fr','ja','ko','de','he','ar','id']);
   assert.equal(words.create({profile:temp(),system:()=>['ko-KR']}).bundle().words['Cancel'],catalogue('ko')['Cancel']);
+});
+
+// The first start asks (no language was ever remembered here); a choice is shown at once and
+// remembered, Automatic is this computer's language, and the backend opens in it: its language
+// setting is written once, again only by the same start (the person changing their mind), never
+// over one the backend already had.
+test('the first start asks for the language and the backend opens in it',()=>{
+  const profile=temp();
+  const first=words.create({profile,system:()=>['de-DE']});
+  assert.equal(first.asking(),true);assert.equal(first.code(),'de');
+  assert.equal(first.choose('he'),true);assert.equal(first.code(),'he');assert.equal(first.t('Cancel'),catalogue('he')['Cancel']);
+  assert.equal(first.choose('auto'),true);assert.equal(first.code(),'de');
+  assert.equal(first.choose('it'),false);assert.equal(first.choose('../de'),false);assert.equal(first.code(),'de');
+  const later=words.create({profile,system:()=>['ko-KR']});
+  assert.equal(later.asking(),false);assert.equal(later.code(),'de');assert.equal(later.bundle().ask,false);
+  const data=temp(),file=path.join(data,'config','language.json');
+  assert.equal(words.backendLanguage(data,'ar',{now:1000}),true);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file,'utf8')),{version:1,language:'ar',saved_at:1});
+  assert.equal(fs.statSync(file).mode&0o777,0o600);
+  assert.equal(words.backendLanguage(data,'id'),false);
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).language,'ar');
+  assert.equal(words.backendLanguage(data,'auto',{replace:true}),true);
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).language,'auto');
+  assert.equal(words.backendLanguage(data,'klingon',{replace:true}),false);
 });
 
 // main.cjs on stand-in Electron: the profile, the system's languages and the platform are given.
@@ -95,13 +121,27 @@ const plain=value=>structuredClone(value);
 const labels=menu=>plain(menu.map(item=>item.label));
 const item=(menu,top,label)=>menu.find(entry=>entry.label===top).submenu.find(entry=>entry.label===label);
 
+// Through main.cjs: the startup page's choice switches the page's words at once and is the
+// backend's language when it first starts (<profile>/backend-data/config/language.json).
+test('the startup page’s language choice reaches the words and the backend',async()=>{
+  const h=await host({system:['en-US']});
+  assert.equal(h.words().ask,true);
+  const got=await h.ask('haskap:language','ar');
+  assert.equal(got.code,'ar');assert.equal(got.words['Cancel'],catalogue('ar')['Cancel']);
+  const file=path.join(h.profile,'backend-data','config','language.json');
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).language,'ar');
+  await h.ask('haskap:language','auto');
+  assert.equal(JSON.parse(fs.readFileSync(file,'utf8')).language,'auto');
+  await assert.rejects(async()=>h.ask('haskap:language','../etc'),/Unknown language/);
+});
+
 test('English menus, statuses and words are as written; Electron’s own items keep Electron’s words',async()=>{
   const h=await host({system:['en-US']});
   assert.deepEqual(labels(h.menu),['File',undefined,'View','Backend',undefined]);
   assert.deepEqual(plain(h.menu[1]),{role:'editMenu'});assert.deepEqual(plain(h.menu.at(-1)),{role:'windowMenu'});
   assert(item(h.menu,'Backend','Start / reconnect'));assert(item(h.menu,'Backend','Remove Haskap…'));
   assert(h.menu[0].submenu.some(entry=>entry.role==='quit'&&!('label' in entry)),'Quit keeps Electron’s own label');
-  assert.deepEqual(plain(h.words()),{code:'en',words:{}});
+  const got=plain(h.words());assert.deepEqual({code:got.code,words:got.words},{code:'en',words:{}});
   h.windows[0].webContents.emit('did-finish-load');const sent=h.windows[0].sent.at(-1).value;
   assert.equal(sent.message,'Ready to start Haskap.');assert.equal(sent.said,'Ready to start Haskap.');
   assert.equal(sent.requirements.items[0][0],'Architecture');
@@ -164,7 +204,7 @@ test('the tray and the dialogs are in the language in force, and the tray follow
 function node(tag,text=''){return{tagName:String(tag).toUpperCase(),className:'',hidden:false,disabled:false,textContent:text,value:'',dataset:{},attributes:{},children:[],open:false,
   append(...c){this.children.push(...c);},replaceChildren(...c){this.children=c;},setAttribute(k,v){this.attributes[k]=String(v);},getAttribute(k){return this.attributes[k];},focus(){}};}
 function page(file,bundle,{marked=[],extra={}}={}){
-  const ids=['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer','footer-browser','remove-app','remove-all','phrase','phrase-label','cancel'];
+  const ids=['status','log','log-empty','start','platform-requirements','requirements-title','python-doc','requirements-panel','requirements','startup-state','startup-details','card','welcome-title','lead','loader','loader-text','flow','steps','first-note','footer','footer-browser','remove-app','remove-all','phrase','phrase-label','cancel','language-pick','language-select'];
   const elements=Object.fromEntries(ids.map(id=>[id,node('div')]));Object.assign(elements,extra);
   const document={createElement:node,getElementById:id=>elements[id],querySelector:()=>elements['startup-details'],querySelectorAll:selector=>selector==='[data-t]'?marked:[],documentElement:{lang:'en'},title:''};
   let onStatus,removed=[];

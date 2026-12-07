@@ -29,7 +29,7 @@ const WS_CSS = `
 /* The bar is a row of its own above the conversation there (title_gutter.js lets a page without it
    run to the top), so the button covers nothing of what scrolls; beside an open panel, not under it. */
 @media (min-width:861px){.main.gutter-title:has(> .hdr .ws-open) > .hdr{position:relative}}
-.ws-note{margin:0 0 0 40px;color:var(--dim);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
+.ws-note{margin-block:0;margin-inline:40px 0;color:var(--dim);font-size:13px;line-height:1.45;overflow-wrap:anywhere}
 .ws-note[data-ok=false]{color:var(--st-failed)}
 .ws-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:10px var(--cr-pad,14px);border-bottom:1px solid var(--line-soft)}
 .ws-head h2{margin:0;font-size:15px;flex:1;min-width:0}

@@ -62,11 +62,11 @@ const NEWPLAN_CSS = `
 /* Who said what, at a glance (the mockup's group chat): you on the right; Haskap and guests on the
    left, each with its round mark and its name above its words. */
 .np-msgs > .np-msg{justify-self:start;max-width:min(680px,88%);min-width:0;overflow-wrap:anywhere}
-.np-msgs > .np-msg[data-who=person]{justify-self:end;background:var(--bubble-me);border-color:transparent;border-radius:min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(4px,var(--r-cap)) min(16px,var(--r-cap))}
+.np-msgs > .np-msg[data-who=person]{justify-self:end;background:var(--bubble-me);border-color:transparent;border-start-start-radius:min(16px,var(--r-cap));border-start-end-radius:min(16px,var(--r-cap));border-end-end-radius:min(4px,var(--r-cap));border-end-start-radius:min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=person] > .np-who{display:none}
-.np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-inline-start:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-radius:min(4px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap)) min(16px,var(--r-cap))}
+.np-msgs > .np-msg[data-who=planner],.np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{position:relative;margin-inline-start:40px;max-width:min(680px,calc(88% - 40px));background:var(--raised);border:1px solid var(--line);border-start-start-radius:min(4px,var(--r-cap));border-start-end-radius:min(16px,var(--r-cap));border-end-end-radius:min(16px,var(--r-cap));border-end-start-radius:min(16px,var(--r-cap))}
 .np-msgs > .np-msg[data-who=guest],.np-msgs > .np-msg[data-who=card]{border-inline-start:3px solid var(--st-warning)}
-.np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;left:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
+.np-msgs > .np-msg[data-mark]::before{content:attr(data-mark);position:absolute;inset-inline-start:-40px;top:0;width:30px;height:30px;box-sizing:border-box;border-radius:min(50%,var(--r-cap));display:grid;place-items:center;font-size:11.5px;font-weight:700;background:var(--accent-fill);color:var(--on-accent)}
 .np-msgs > .np-msg[data-logo]::before{background:var(--raised) url("/assets/haskap-oss.svg") center/18px auto no-repeat;box-shadow:inset 0 0 0 1px var(--line)}
 .np-msgs > .np-msg[data-who=guest]::before,.np-msgs > .np-msg[data-who=card]::before{background:var(--panel);color:var(--st-warning);border:1.5px solid var(--st-warning)}
 .np-notice{display:flex;align-items:center;gap:12px;margin:2px 0;color:var(--link);font-size:13px;font-weight:600;text-align:center}
@@ -78,7 +78,7 @@ const NEWPLAN_CSS = `
 .np-here{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:8px 12px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-sm,none)}
 .np-here-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
 .np-here-label{font-size:12px;color:var(--dim);margin-inline-end:2px}
-.np-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding:2px 4px 2px 9px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));background:var(--panel);font-size:13px;color:var(--ink);max-width:100%;min-width:0}
+.np-chip{display:inline-flex;align-items:center;gap:6px;min-height:28px;padding-block:2px;padding-inline:9px 4px;border:1px solid var(--line);border-radius:min(999px,var(--r-cap));background:var(--panel);font-size:13px;color:var(--ink);max-width:100%;min-width:0}
 .np-chip[data-agent=haskap]{padding-inline-end:10px}
 .np-chip > span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np-chip-logo{width:16px;height:16px;flex:none;background:url("/assets/haskap-oss.svg") center/contain no-repeat}
@@ -129,7 +129,7 @@ const NEWPLAN_CSS = `
    live while it works, folded to one line when it ends; failures, refusals and changed files stay
    in view under the fold. */
 .np-tl{display:grid;grid-template-columns:minmax(0,1fr);gap:4px;margin:0 0 6px;min-width:0}
-.np-tl-head{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;flex-wrap:nowrap;min-height:30px;height:auto;padding:5px 8px 5px 4px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;font-weight:400;line-height:1.4;border-radius:min(8px,var(--r-cap));text-align:start;justify-self:start;max-width:100%;min-width:0}
+.np-tl-head{display:flex;align-items:flex-start;justify-content:flex-start;gap:8px;flex-wrap:nowrap;min-height:30px;height:auto;padding-block:5px;padding-inline:4px 8px;border:0;background:transparent;color:var(--dim);font:inherit;font-size:13px;font-weight:400;line-height:1.4;border-radius:min(8px,var(--r-cap));text-align:start;justify-self:start;max-width:100%;min-width:0}
 .np-tl-head > .ui-chev,.np-tl-head > .st-ic,.np-tl-head > .ui-twin-mini{flex:none;margin-top:2px}
 .np-tl-head > .np-tl-words{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
 button.np-tl-head{cursor:pointer}
@@ -137,10 +137,10 @@ button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
 .np-tl-head .np-tl-t{color:var(--ink);font-weight:500}
 .np-tl-attn{color:var(--st-warning);font-weight:600}.np-tl-attn[data-tone=bad]{color:var(--st-failed)}
 .np-tl-timer{font-variant-numeric:tabular-nums;color:var(--dim);font-size:12.5px}
-.np-rail{list-style:none;margin:0 0 2px 10px;padding:0 0 0 14px;border-inline-start:2px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
+.np-rail{list-style:none;margin-block:0 2px;margin-inline:10px 0;padding-block:0;padding-inline:14px 0;border-inline-start:2px solid var(--line);display:grid;grid-template-columns:minmax(0,1fr);gap:2px;min-width:0}
 .np-rail.np-rail-attn{border-inline-start-color:transparent}
 .np-step{position:relative;min-width:0}
-.np-step > .np-mk{position:absolute;left:-22px;top:6px;width:14px;height:14px;display:grid;place-items:center;background:var(--raised)}
+.np-step > .np-mk{position:absolute;inset-inline-start:-22px;top:6px;width:14px;height:14px;display:grid;place-items:center;background:var(--raised)}
 .np-step > .np-mk .st-ic{width:12px;height:12px}
 .np-step > .np-mk .ui-twin-mini{width:14px;height:14px}
 .np-step > .np-mk .ui-twin-mini .ui-arc-a{width:14px;height:14px}.np-step > .np-mk .ui-twin-mini .ui-arc-b{width:9px;height:9px}
@@ -165,11 +165,11 @@ button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
 .np-tl-chip[data-tone=deleted]{color:var(--st-failed)}
 .np-step-body{padding:2px 0 8px;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;font-size:13px}
 .np-step-body p{margin:0}
-.np-step-kids{list-style:none;margin:2px 0 4px;padding:0 0 0 12px;display:grid;grid-template-columns:minmax(0,1fr);gap:1px;border-inline-start:1px dashed var(--line);min-width:0}
-.np-step-kids .np-step > .np-mk{left:-19px;top:6px;width:10px;height:10px}
+.np-step-kids{list-style:none;margin:2px 0 4px;padding-block:0;padding-inline:12px 0;display:grid;grid-template-columns:minmax(0,1fr);gap:1px;border-inline-start:1px dashed var(--line);min-width:0}
+.np-step-kids .np-step > .np-mk{inset-inline-start:-19px;top:6px;width:10px;height:10px}
 .np-step-kids .np-step > .np-mk .st-ic{width:9px;height:9px}
-.np-tl-refused{border-inline-start:3px solid var(--st-warning);padding:6px 10px;background:color-mix(in srgb,var(--st-warning) 9%,transparent);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;overflow-wrap:anywhere}
-.np-tl-failed{border-inline-start:3px solid var(--st-failed);padding:6px 10px;background:color-mix(in srgb,var(--st-failed) 8%,transparent);border-radius:0 min(8px,var(--r-cap)) min(8px,var(--r-cap)) 0;overflow-wrap:anywhere}
+.np-tl-refused{border-inline-start:3px solid var(--st-warning);padding:6px 10px;background:color-mix(in srgb,var(--st-warning) 9%,transparent);border-start-start-radius:0;border-start-end-radius:min(8px,var(--r-cap));border-end-end-radius:min(8px,var(--r-cap));border-end-start-radius:0;overflow-wrap:anywhere}
+.np-tl-failed{border-inline-start:3px solid var(--st-failed);padding:6px 10px;background:color-mix(in srgb,var(--st-failed) 8%,transparent);border-start-start-radius:0;border-start-end-radius:min(8px,var(--r-cap));border-end-end-radius:min(8px,var(--r-cap));border-end-start-radius:0;overflow-wrap:anywhere}
 .np-term{border-radius:min(8px,var(--r-cap));background:var(--code);color:var(--code-ink);font-family:var(--mono);font-size:12px;line-height:1.5;min-width:0;overflow:hidden}
 .np-term-head{display:flex;gap:8px;align-items:center;padding:6px 10px;border-bottom:1px solid color-mix(in srgb,var(--code-ink) 14%,transparent);flex-wrap:wrap}
 .np-term-head .np-term-cmd{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -189,7 +189,7 @@ button.np-tl-head:hover{background:var(--accent-soft);color:var(--ink)}
 .np-tl-rows .np-tl-site{margin-inline-start:auto;color:var(--dim);font-size:12px}
 .np-step-body .er-diff-file{margin:0}
 .np-step-body .er-diff-lines{max-height:260px;overflow:auto}
-.np-tl-changed{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin:0 0 4px 32px}
+.np-tl-changed{display:flex;flex-wrap:wrap;gap:4px 6px;align-items:center;margin-block:0 4px;margin-inline:32px 0}
 .np-tl-changed .np-tl-m{color:var(--dim);font-size:12.5px}
 .np-tl-chip-btn{min-height:0;height:auto;cursor:pointer;font-family:var(--mono);font-size:11.5px}
 .np-tl-chip-btn:hover{background:var(--accent-soft)}
@@ -1105,8 +1105,9 @@ function npAskPanel(holder, pages, opts){
     const q = qs[st.i], n = parseInt(e.key, 10);
     if (n >= 1 && n <= (q.options || []).length) { pick({choice: n - 1}); e.preventDefault(); }
     else if (n === (q.options || []).length + 1) { const f = panel.querySelector('[data-part=np-survey-other]'); if (f) f.focus(); e.preventDefault(); }
-    else if (e.key === 'ArrowRight' && st.i < qs.length - 1) { st.i++; draw('next'); e.preventDefault(); }
-    else if (e.key === 'ArrowLeft' && st.i > 0) { st.i--; draw('prev'); e.preventDefault(); }
+    // The next question is toward the inline end: → left to right, ← right to left.
+    else if (uiNextKey(e) > 0 && st.i < qs.length - 1) { st.i++; draw('next'); e.preventDefault(); }
+    else if (uiNextKey(e) < 0 && st.i > 0) { st.i--; draw('prev'); e.preventDefault(); }
   };
   panel.tabIndex = -1;
   npSurveyKeys = panel.keys;

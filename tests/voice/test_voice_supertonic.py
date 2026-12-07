@@ -34,7 +34,7 @@ def test_the_pin_and_the_speech_digest():
     assert "/resolve/" in p["terms"]["url"] and len(p["terms"]["sha256"]) == 64
     assert set(supertonic.PARTS) <= set(p["files"])
     st = [v for v in speech.voices(decl, usable=False) if v.engine == "supertonic"]
-    assert sorted({v.lang for v in st}) == ["de", "ko"] == sorted(p["languages"])
+    assert sorted({v.lang for v in st}) == ["ar", "de", "id", "ko"] == sorted(p["languages"])
     assert all(0 <= v.speaker <= 9 for v in st)
     assert {v.id for v in st}.isdisjoint(v.id for v in speech.voices(decl, usable=False)
                                          if v.engine == "kokoro")
@@ -118,7 +118,7 @@ def test_the_install_and_turn_off(world, monkeypatch):
     assert (home / supertonic.TERMS).read_bytes() == TERMS
     assert supertonic.find() is not None and supertonic.state()["state"] == "ready"
     assert [v.id for v in speech.voices() if v.engine == "supertonic"] == \
-        ["greta", "jonas", "soyeon", "minjun"]
+        ["greta", "jonas", "soyeon", "minjun", "layla", "karim", "sari", "budi"]
     supertonic.turn_off()
     assert not home.exists() and supertonic.record() is None
     assert supertonic.state()["state"] == "ask" and supertonic.find() is None
@@ -155,6 +155,12 @@ def test_the_routes_settings_uses(world, monkeypatch):
     ("The tests passed and the build is green.", "de", "en"),
     ("빌드는 12분 걸렸습니다.", "", "ko"),
     ("빌드는 12분 걸렸습니다.", "de", "ko"),
+    ("استغرق البناء 12 دقيقة.", "", "ar"),
+    ("استغرق البناء 12 دقيقة.", "de", "ar"),
+    ("בנייה הסתיימה.", "", "he"),
+    ("Proses ini sudah berhasil dijalankan.", "id", "id"),
+    ("Proses ini sudah berhasil dijalankan.", "", "en"),
+    ("The tests passed and the build is green.", "id", "en"),
 ])
 def test_which_sentences_are_german_or_korean(text, hint, want):
     assert speakable.language_of(text, hint) == want
@@ -266,7 +272,8 @@ def test_the_speaker_passes_supertonic(monkeypatch, tmp_path):
     base = int(speech.declared().get("memory_mb") or 3072)
     speech.Speaker(rt, inst, supertonic=st)
     cfg = seen["tts"]["supertonic"]
-    assert cfg["by_lang"] == {"de": 2, "ko": 1} and cfg["langs"] == ["de", "ko"]
+    assert cfg["by_lang"] == {"de": 2, "ko": 1, "ar": 2, "id": 0}
+    assert cfg["langs"] == ["de", "ko", "ar", "id"]
     assert cfg["voice_style"] == str(st.files["voice_style"])
     assert seen["memory_mb"] == base + int(supertonic.pin()["memory_mb"])
     assert st.home in seen["shown"] and st.files["vocoder"] in seen["shown"]
@@ -308,7 +315,7 @@ def test_a_call_takes_the_voices_once_they_are_installed(monkeypatch):
     eng = speech.LocalEngine.__new__(speech.LocalEngine)
     eng.rt, eng.inst = object(), object()
     eng.speaker = FakeSpeaker(None, None)
-    eng.with_supertonic = eng._supertonic_ready()
+    eng.with_extra = eng._extra_ready()
     list(eng.say("Hallo.", None, None))
     assert len(made) == 1
     ready["on"] = True
@@ -316,3 +323,31 @@ def test_a_call_takes_the_voices_once_they_are_installed(monkeypatch):
     assert len(made) == 2 and made[0].closed and eng.speaker is made[1]
     list(eng.say("Hallo.", None, None))
     assert len(made) == 2
+
+
+# An Arabic or Indonesian sentence's numbers are words of its language first (Supertonic misreads
+# Arabic digits, and Indonesian times and decimals), Arabic-Indic digits too; a file is named in
+# the language; without Supertonic, Indonesian is said as English is and Arabic keeps its
+# language (no voice says it then).
+def test_how_arabic_and_indonesian_sentences_are_said():
+    got = speakable.prepare_in("السعر 25 دولارا في الساعة 14:30 يوم ٥ مايو. راجع `main.py`؟",
+                               None, "ar")
+    assert got == [("السعر 25 دولارا في الساعة 14:30 يوم ٥ مايو.",
+                     "السعر خمسة وعشرون دولارا في الساعة أربعة عشر وثلاثون دقيقة يوم خمسة مايو.",
+                     "ar"),
+                   ("راجع main.py؟", "راجع ملف؟", "ar")]
+    assert speakable.arabic_words(1_234) == "ألف ومائتان وأربعة وثلاثون"
+    assert speakable.arabic_words(3_000) == "ثلاثة آلاف" and speakable.arabic_words(2_000) == "ألفان"
+    assert speakable.arabic_numbers("3.5% و 1,200") == "ثلاثة فاصلة خمسة بالمئة و ألف ومائتان"
+    got = speakable.prepare_in("Harganya Rp 25.000 pada pukul 14.30, sudah 3,5% dari 12 langkah.",
+                               None, "id")
+    assert got == [("Harganya Rp 25.000 pada pukul 14.30, sudah 3,5% dari 12 langkah.",
+                    ("Harganya dua puluh lima ribu rupiah pada pukul empat belas tiga puluh, sudah "
+                     "tiga koma lima persen dari dua belas langkah."), "id")]
+    assert speakable.indonesian_words(1_234) == "seribu dua ratus tiga puluh empat"
+    assert speakable.indonesian_words(2_500_000) == "dua juta lima ratus ribu"
+    plain = speakable.prepare_in("Proses ini sudah 12 langkah.", None, "id", without=["id"])
+    assert plain[0][2] == "en"
+    kept = speakable.prepare_in("استغرق البناء 12 دقيقة.", None, "ar", without=["ar"])
+    assert kept[0][2] == "ar"
+

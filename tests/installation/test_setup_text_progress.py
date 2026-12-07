@@ -78,3 +78,32 @@ def test_sample_off_starts_no_thread(tmp_path):
     with sp.text_meter(lines.append, "X", 10_000_000, sample=0, root=lambda: tmp_path):
         _write(tmp_path / "entries" / "x" / "a.bin", 5_000_000)
     assert lines == []
+
+
+# More written than estimated: the size it says grows with it (never "1.87 GB of 1.23 GB").
+def test_more_than_estimated_says_a_size_that_grows(tmp_path):
+    before = sp._tops(tmp_path)
+    _write(tmp_path / "entries" / "g" / "a.bin", 200_000_000)
+    line = sp._progress_line("GPT Researcher", tmp_path, before, 100_000_000, None, {})
+    assert line == "    GPT Researcher: 200 MB of 211 MB (94%)", line
+
+
+# Nothing new for a while, but still running: a "still working" note says so (with how long it
+# has taken), then again only after another quiet spell.
+def test_a_quiet_spell_says_it_is_still_working(tmp_path, monkeypatch):
+    now = {"t": 1000.0}
+    monkeypatch.setattr(sp.time, "monotonic", lambda: now["t"])
+    before = sp._tops(tmp_path)
+    _write(tmp_path / "entries" / "g" / "a.bin", 30_000_000)
+    shown = {}
+    word = lambda: "Installing Haskap's embedding model"
+    assert sp._progress_line("G", tmp_path, before, 342_000_000, word, shown) is not None
+    now["t"] += 10
+    assert sp._progress_line("G", tmp_path, before, 342_000_000, word, shown) is None
+    now["t"] += sp.QUIET_SECONDS + 65
+    assert sp._progress_line("G", tmp_path, before, 342_000_000, word, shown) == (
+        "    G: Installing Haskap's embedding model — still working, 30 MB written "
+        "(1 min 45 s so far)")
+    now["t"] += 5
+    assert sp._progress_line("G", tmp_path, before, 342_000_000, word, shown) is None
+

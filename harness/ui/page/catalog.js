@@ -120,6 +120,8 @@ const CATALOG_CSS = `
 .entry-install-bar>span{display:block;height:100%;width:0;background:var(--accent);border-radius:min(2px,var(--r-cap));transition:width .4s ease}
 .entry-install-bar.waiting>span{width:30%;opacity:.45;animation:entry-install-wait 1.4s ease-in-out infinite alternate}
 @keyframes entry-install-wait{from{transform:translateX(0)}to{transform:translateX(233%)}}
+[dir=rtl] .entry-install-bar.waiting>span{animation-name:entry-install-wait-rtl}
+@keyframes entry-install-wait-rtl{from{transform:translateX(0)}to{transform:translateX(-233%)}}
 .entry-install-said{color:var(--dim);overflow-wrap:anywhere}
 .entry-install .problem{margin:0}.entry-install-retry{justify-self:start}
 @media(max-width:620px){.modal.cat-pop{padding:12px}.cat-pop-head{padding:14px 14px 0}.cat-pop-credit{padding:4px 14px 0}
@@ -144,7 +146,7 @@ const CATALOG_CSS = `
    they read in every theme. Once met, a quiet chip ("✓ Unity account connected") and quiet
    rows; a box with every need met turns quiet too. */
 .cat-needs{display:flex;flex-wrap:wrap;gap:5px;min-width:0}
-.cat-need{display:inline-flex;align-items:center;gap:7px;max-width:100%;box-sizing:border-box;padding:2px 10px 2px 3px;border:1px solid color-mix(in srgb,var(--st-warning) 70%,var(--line));
+.cat-need{display:inline-flex;align-items:center;gap:7px;max-width:100%;box-sizing:border-box;padding-block:2px;padding-inline:3px 10px;border:1px solid color-mix(in srgb,var(--st-warning) 70%,var(--line));
   border-radius:min(999px,var(--r-pill));background:color-mix(in srgb,var(--st-warning) 14%,var(--raised));color:color-mix(in srgb,var(--st-warning) 40%,var(--ink));font-size:12.5px;font-weight:600;line-height:1.4;overflow-wrap:anywhere}
 .cat-need::before,.cat-needbox>summary>h5::before{content:"!";content:"!"/"";flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:var(--r-dot);
   background:var(--st-warning);color:var(--st-on);font-size:11px;font-weight:700;line-height:1}
@@ -745,8 +747,8 @@ async function renderCatalog(entryId, tab){
   tabs.addEventListener('keydown', ev => {
     const all = [...tabs.querySelectorAll('[role=tab]:not([hidden])')], at = all.indexOf(document.activeElement);
     if (at < 0) return;
-    const to = {ArrowRight: (at + 1) % all.length, ArrowLeft: (at - 1 + all.length) % all.length,
-      Home: 0, End: all.length - 1}[ev.key];
+    const step = uiNextKey(ev);   // the next tab is to the left on a right-to-left page
+    const to = step ? (at + step + all.length) % all.length : {Home: 0, End: all.length - 1}[ev.key];
     if (to == null) return;
     ev.preventDefault(); catalogSelect(all[to].dataset.tab, true);
   });

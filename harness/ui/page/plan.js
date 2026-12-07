@@ -36,7 +36,7 @@
 
 const PLAN_CSS = `
 .plan-card{background:var(--raised);border:1px solid var(--line);border-radius:var(--r-card);padding:14px 16px;
-  margin:4px 0 14px 42px;display:flex;flex-direction:column;gap:10px;min-width:0}
+  margin-block:4px 14px;margin-inline:42px 0;display:flex;flex-direction:column;gap:10px;min-width:0}
 .plan-card .plan-hd{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:2px 12px}
 .plan-card .plan-hd h2{margin:0;font-size:15px;font-weight:600}
 .plan-card .plan-hd .ctx-used{margin-top:0}
@@ -73,7 +73,7 @@ const PLAN_CSS = `
 .plan-card details.plan-more > summary{cursor:pointer;color:var(--dim);font-size:13.5px}
 .plan-card details.plan-more[open] > summary{margin-bottom:8px}
 .plan-card .plan-loading{color:var(--dim);font-size:13.5px}
-.plan-started{margin:4px 0 14px 42px;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r-card);
+.plan-started{margin-block:4px 14px;margin-inline:42px 0;padding:10px 14px;border:1px solid var(--line);border-radius:var(--r-card);
   font-size:14px;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;min-width:0}
 .plan-started b{font-weight:600}
 .plan-started .dim{overflow-wrap:anywhere}

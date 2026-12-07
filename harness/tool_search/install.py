@@ -197,6 +197,8 @@ def install_tool_search() -> str:
         if problems:
             raise InstallError("refused: the search model's runtime would hold parts outside "
                                "the declared licence policy: " + "; ".join(problems[:5]))
+        print(f"    tool search: PyTorch installed; downloading {model.get('name')}'s files "
+              f"({total} MB)", flush=True)
         for rel, url, size, sha256 in files:
             target = home / runtime.MODEL / rel
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -212,6 +214,10 @@ def install_tool_search() -> str:
                              revision=str(model["revision"]),
                              query_prompt=str(model.get("query_prompt") or ""),
                              name=str(model.get("name") or ""))
+        # (Loading the model and answering a few searches with it takes a minute or so on a CPU,
+        # writing nothing: said, so the install never looks stuck.)
+        print(f"    tool search: checking {model.get('name')} on this computer (it loads the model "
+              "and answers a few searches; about a minute)", flush=True)
         checked = self_check(rt, check)
         info = {"format": 1, "digest": digest, "versions": versions,
                 "model": {k: model.get(k) for k in ("name", "licence", "source", "revision")},

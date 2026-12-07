@@ -167,7 +167,7 @@ const AW_CSS = `
 .aw-split > button.aw-more{width:34px;padding:0;display:grid;place-items:center}
 .aw-more svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s ease}
 .aw-more[aria-expanded=true] svg{transform:rotate(180deg)}
-.aw-menu{position:absolute;right:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
+.aw-menu{position:absolute;inset-inline-end:0;top:calc(100% + 6px);z-index:30;display:grid;min-width:230px;padding:4px;background:var(--raised);border:1px solid var(--line);border-radius:min(12px,var(--r-cap));box-shadow:var(--shadow-md)}
 .aw-menu button{justify-content:flex-start;text-align:start;border:0;background:transparent;min-height:36px;padding:0 12px;font-weight:400}
 .aw-menu button:hover,.aw-menu button:focus-visible{background:var(--accent-soft)}
 .aw-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:12px;margin-top:14px}
@@ -226,7 +226,7 @@ const AW_CSS = `
 .aw-roster{display:grid;gap:8px;margin-top:18px;padding-top:12px;border-top:1px solid var(--line-soft)}
 .aw-roster h4{margin:0;font-size:14px;font-weight:600;color:var(--ink)}
 .aw-roster-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:min(12px,var(--r-cap));overflow:hidden;background:var(--raised)}
-.aw-roster-row{display:flex;align-items:center;gap:8px;min-height:40px;padding:4px 6px 4px 12px;border-top:1px solid var(--line-soft);font-size:14px}
+.aw-roster-row{display:flex;align-items:center;gap:8px;min-height:40px;padding-block:4px;padding-inline:12px 6px;border-top:1px solid var(--line-soft);font-size:14px}
 .aw-roster-row:first-child{border-top:0}
 .aw-roster-row[data-dragging=true]{opacity:.5}
 .aw-roster-row[data-over=true]{box-shadow:inset 0 2px 0 var(--accent)}
@@ -241,7 +241,7 @@ const AW_CSS = `
 .aw-roster > button{justify-self:start}
 .aw-roster-said{margin:0;font-size:12.5px;color:var(--dim)}.aw-roster-said:empty{display:none}
 .aw-card{position:relative}
-.aw-card .aw-card-more{position:absolute;top:10px;right:10px;width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:var(--r-box);
+.aw-card .aw-card-more{position:absolute;top:10px;inset-inline-end:10px;width:28px;height:28px;min-height:0;padding:0;border:0;border-radius:var(--r-box);
   background:none;color:var(--dim);font-size:16px;line-height:1;display:grid;place-items:center;cursor:pointer}
 .aw-card .aw-card-more:hover,.aw-card .aw-card-more[aria-expanded=true]{background:var(--line-soft);color:var(--ink)}
 .aw-card .aw-card-more:focus-visible{outline:2px solid var(--link);outline-offset:1px}
@@ -253,7 +253,7 @@ const AW_CSS = `
 .aw-pop .aw-joins{margin:0;padding:0;background:none;border-radius:0;font-size:13px;color:var(--link)}
 .aw-pop .aw-lead{margin:0;font-size:15.5px;color:var(--ink)}
 .aw-pop .aw-instr summary{cursor:pointer;color:var(--dim);font-size:13.5px}
-.aw-pop .aw-instr p{margin:8px 0 0;padding:4px 0 4px 12px;border-inline-start:2px solid var(--accent-ring);white-space:pre-wrap;font-size:14px;color:var(--dim)}
+.aw-pop .aw-instr p{margin:8px 0 0;padding-block:4px;padding-inline:12px 0;border-inline-start:2px solid var(--accent-ring);white-space:pre-wrap;font-size:14px;color:var(--dim)}
 .aw-pop .aw-row{grid-template-columns:190px minmax(0,1fr);gap:4px 18px;padding:12px 0}
 .aw-pop .aw-row > h4{font-size:14px;color:var(--ink)}
 .aw-pop .aw-row ul{list-style:none;padding:0;gap:6px}
@@ -319,7 +319,9 @@ function awTip(anchor, fill){
     const r = anchor.getBoundingClientRect(), m = 8, gap = 8;
     tip.style.width = Math.min(320, innerWidth - m * 2) + 'px';
     const h = Math.min(tip.scrollHeight, innerHeight - m * 2), w = Math.min(tip.offsetWidth, innerWidth - m * 2);
-    const left = Math.max(m, Math.min(r.left, innerWidth - w - m));
+    // Its inline start on the anchor's (the right edge on a right-to-left page).
+    const start = getComputedStyle(anchor).direction === 'rtl' ? r.right - w : r.left;
+    const left = Math.max(m, Math.min(start, innerWidth - w - m));
     const top = r.bottom + gap + h <= innerHeight - m ? r.bottom + gap : Math.max(m, r.top - h - gap);
     tip.style.left = Math.round(left) + 'px'; tip.style.top = Math.round(top) + 'px';
   };
@@ -602,7 +604,7 @@ const AW_VIEWS_CSS = `
 .aw-ctx > summary::-webkit-details-marker{display:none}
 .aw-ctx > summary .ui-chev{flex:none;transition:transform .15s}
 .aw-ctx[open] > summary .ui-chev{transform:rotate(90deg)}
-.aw-ctx > p{margin:4px 0 6px 20px;color:var(--dim);font-size:13.5px}
+.aw-ctx > p{margin-block:4px 6px;margin-inline:20px 0;color:var(--dim);font-size:13.5px}
 @media (prefers-reduced-motion:reduce){.aw-ctx > summary .ui-chev{transition:none}}
 .aw-cv > dt{color:var(--dim);font-weight:500}
 .aw-cv > dd{margin:0;min-width:0;overflow-wrap:anywhere}
@@ -1075,7 +1077,8 @@ function awAnchoredMenu(btn, sheetEl, label, part, fill){
     if (!menu) return;
     const r = btn.getBoundingClientRect(), m = 8, gap = 6, w = Math.min(460, innerWidth - 2 * m);
     const below = innerHeight - r.bottom - gap - m, above = r.top - gap - m, down = below >= 260 || below >= above;
-    menu.style.width = w + 'px'; menu.style.left = Math.round(Math.max(m, Math.min(r.left, innerWidth - w - m))) + 'px';
+    const start = getComputedStyle(btn).direction === 'rtl' ? r.right - w : r.left;   // inline start
+    menu.style.width = w + 'px'; menu.style.left = Math.round(Math.max(m, Math.min(start, innerWidth - w - m))) + 'px';
     menu.style.maxHeight = Math.round(Math.max(160, Math.min(560, down ? below : above))) + 'px';
     if (down) { menu.style.top = Math.round(r.bottom + gap) + 'px'; menu.style.bottom = 'auto'; }
     else { menu.style.bottom = Math.round(innerHeight - r.top + gap) + 'px'; menu.style.top = 'auto'; }

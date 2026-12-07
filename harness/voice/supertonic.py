@@ -1,7 +1,7 @@
 # harness/voice/supertonic.py
-# Purpose: German and Korean on calls: Supertone's Supertonic 3 voices (voice.speech.supertonic), whose model is under terms of its own (the BigScience OpenRAIL-M licence), fetched only once the person has read those terms and said yes in Settings, Voice; the record of that yes, the install into a folder of its own, its check, and where it stands.
+# Purpose: German, Korean, Arabic and Indonesian on calls: Supertone's Supertonic 3 voices (voice.speech.supertonic), whose model is under terms of its own (the BigScience OpenRAIL-M licence), fetched only once the person has read those terms and said yes in Settings, Voice; the record of that yes, the install into a folder of its own, its check, and where it stands.
 # Used by: harness.voice.speech (its voices, and the files the speech driver loads),
-#   harness.voice.call_route (Settings' German and Korean voices: the terms, Accept, Turn off),
+#   harness.voice.call_route (Settings' German, Korean, Arabic and Indonesian voices: the terms, Accept, Turn off),
 #   tests/voice/test_voice_supertonic.py.
 #
 # As every download under terms of its own (harness.entries.optional_terms, harness.entries
@@ -109,7 +109,7 @@ def terms_text(p: dict | None = None) -> str:
 
     p = pin() if p is None else p
     if not p:
-        raise NotAccepted(tr("This Haskap pins no German or Korean voices."))
+        raise NotAccepted(tr("This Haskap pins no German, Korean, Arabic or Indonesian voices."))
     t = p["terms"]
     kept = toolchains.install_root() / f".{PREFIX}terms-{str(t['sha256'])[:16]}.txt"
     try:
@@ -152,7 +152,7 @@ def accept(sha256: str, who: str = "") -> dict:
     return doc
 
 
-# Turns German and Korean voices off: the record of the yes and every installed folder go
+# Turns German, Korean, Arabic and Indonesian voices off: the record of the yes and every installed folder go
 #   (the person is asked again before anything is fetched).
 def turn_off() -> None:
     record_path().unlink(missing_ok=True)
@@ -208,14 +208,14 @@ _INSTALL: dict = {}
 _LOCK = threading.Lock()
 
 
-# Returns: Where German and Korean voices stand: {"state": "not_pinned" | "ask" (never
+# Returns: Where German, Korean, Arabic and Indonesian voices stand: {"state": "not_pinned" | "ask" (never
 #   accepted) | "changed" (the terms changed since) | "installing" | "ready" | "failed",
 #   "detail" (in words), "done", "total" (bytes), "languages", "terms": {"name", "url",
 #   "sha256"}, "accepted_by", "accepted_at"}.
 def state() -> dict:
     p = pin()
     if not p:
-        return {"state": "not_pinned", "detail": tr("This Haskap pins no German or Korean "
+        return {"state": "not_pinned", "detail": tr("This Haskap pins no German, Korean, Arabic or Indonesian "
                                                     "voices."), "done": 0, "total": 0}
     total = int(p["archive"]["size"])
     got = record() or {}
@@ -257,7 +257,7 @@ def install(progress=None) -> str:
     if not accepted(p):
         raise NotAccepted("refused: its licence is not accepted")
     if find() is not None:
-        return f"German and Korean voices are installed at {home_dir(p)}"
+        return f"German, Korean, Arabic and Indonesian voices are installed at {home_dir(p)}"
     rt = runtime.find()
     if rt is None:
         raise InstallError(f"refused: voice input is not installed; {runtime.install_clause()}")
@@ -289,7 +289,7 @@ def install(progress=None) -> str:
         (home / toolchains.MARKER).write_text(digest(p) + "\n")
         shutil.rmtree(dest, ignore_errors=True)
         home.rename(dest)
-    return f"German and Korean voices are installed at {dest}"
+    return f"German, Korean, Arabic and Indonesian voices are installed at {dest}"
 
 
 # Says CHECK with the first voice of its language through these files, in the confined speech

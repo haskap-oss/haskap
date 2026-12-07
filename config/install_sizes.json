@@ -10,8 +10,8 @@
   "light": {
    "name": "Light",
    "default": false,
-   "bytes": 10090380515,
-   "needs_bytes": 11627253987,
+   "bytes": 12138568931,
+   "needs_bytes": 13724357859,
    "unknown_entries": 0,
    "parts": [
     {
@@ -23,6 +23,11 @@
      "id": "clients",
      "name": "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
      "bytes": 1380610048
+    },
+    {
+     "id": "tool-search",
+     "name": "Tool search model",
+     "bytes": 2048188416
     },
     {
      "id": "voice",
@@ -41,6 +46,7 @@
     "kimi-code",
     "claude-code",
     "copilot",
+    "tool-search",
     "voice"
    ],
    "entries": [
@@ -1139,5 +1145,5 @@
    "sources": []
   }
  },
- "min_needs_bytes": 11627253987
+ "min_needs_bytes": 13724357859
 }

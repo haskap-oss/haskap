@@ -52,8 +52,10 @@ PARTS = (
     ("voice", "Voice input", ("voice",)),
     ("entries", "Catalog entries", ()),
 )
+# (Light installs the tool search model too: its GPT Researcher makes embeddings with it, so it
+# is installed, counted and shown as a part of its own rather than in the middle of an entry.)
 SIZE_PARTS = {
-    "light": ("haskap", "clients", "voice", "entries"),
+    "light": ("haskap", "clients", "tool-search", "voice", "entries"),
     "medium": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
     "full": ("haskap", "clients", "documents", "tool-search", "voice", "entries"),
 }
@@ -209,7 +211,8 @@ def parts(size: str, listed: dict | None = None) -> list[dict]:
             continue
         if pid == "entries":
             out.append({"id": pid, "name": f"{name} ({len(ids)})",
-                        "bytes": sum(sizes.estimate(i)["bytes"] or 0 for i in ids)
+                        # (The embedding model is its own part here: not counted again.)
+                        "bytes": sum(sizes.estimate(i, model=False)["bytes"] or 0 for i in ids)
                         + sum(source_bytes(i) or 0 for i in sources(ids, listed))})
         else:
             out.append({"id": pid, "name": name, "bytes": part_bytes(pid)})
@@ -226,7 +229,7 @@ def totals(size: str, listed: dict | None = None) -> dict:
 
     listed = registry.entries() if listed is None else listed
     ids = entry_ids(size, listed)
-    entry_bytes = [sizes.estimate(i)["bytes"] for i in ids] + [
+    entry_bytes = [sizes.estimate(i, model=False)["bytes"] for i in ids] + [
         source_bytes(i) for i in sources(ids, listed)]
     known = [n for n in entry_bytes if n is not None]
     rest = [part_bytes(p) for p in SIZE_PARTS[size] if p != "entries"]

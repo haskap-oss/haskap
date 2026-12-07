@@ -273,7 +273,7 @@ function memoryFilePop(title, load, back){
   const doc = el('div', 'mem-doc'); doc.dataset.part = 'memory-doc'; s.body.append(doc);
   Promise.resolve(typeof load === 'function' ? load() : load).then(text => doc.append(md(text || '')))
     .catch(e => doc.append(el('p', 'problem', T('Could not read it. {error}', {error: e && e.message || e}))));
-  if (back) { const b = el('button', null, '← ' + T('All files')); b.type = 'button'; b.dataset.part = 'memory-file-back';
+  if (back) { const b = el('button', null, uiArrow(false) + ' ' + T('All files')); b.type = 'button'; b.dataset.part = 'memory-file-back';
     b.onclick = () => { s.close(); back(); }; s.foot.append(b); }
   s.foot.append(el('span', 'mm-sp'));
   const d = el('button', 'primary', T('Done')); d.type = 'button'; d.onclick = s.close; s.foot.append(d);

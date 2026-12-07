@@ -83,7 +83,7 @@ pre.code.set-code{white-space:pre;overflow:auto;max-width:100%;max-height:260px;
 .set-fold-toggle:has(.set-route-why)>.ui-chev{align-self:flex-start;margin-top:4px}
 /* Turned off with its own switch: its state on the switch's line (the row keeps its shape). */
 .set-route-off{white-space:nowrap}
-.set-fold-body{padding:0 20px 16px 46px;display:grid;gap:10px;font-size:13px;min-width:0}
+.set-fold-body{padding-block:0 16px;padding-inline:46px 20px;display:grid;gap:10px;font-size:13px;min-width:0}
 .set-fold-body[hidden]{display:none}
 .set-fold-body>*{margin:0;min-width:0}
 /* The chevron: New agent's ⌄, pointing right while closed and turned down when open. */
@@ -99,6 +99,9 @@ details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{content
   transition:transform .18s ease}
 details[open]>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{transform:rotate(90deg)}
 @media(prefers-reduced-motion:reduce){details>summary::before{transition:none}}
+/* Right to left, a closed chevron points left (toward the inline end, mirrored by scale, which
+   composes with the transform that turns it); open, it still turns down. */
+[dir=rtl] .ui-chev,[dir=rtl] .cmp-mm-chev,[dir=rtl] details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{scale:-1 1}
 .proj-toggle>.ui-chev{width:12px;height:12px}
 @media(forced-colors:active){details>summary:not(:has(svg)):not(.no-chev):not(.er-dd>summary)::before{background:CanvasText}}
 /* A list in a fold: one line each, with its state on the right. */

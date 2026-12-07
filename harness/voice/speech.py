@@ -111,8 +111,9 @@ class Voice:
     # The language it speaks ("en", "zh"): a sentence in another language is said by a voice
     # of that language (speech_driver), when there is one.
     lang: str = "en"
-    # Which model says it: "kokoro", or "supertonic" (German and Korean, harness.voice
-    # .supertonic; speaker is then its number in Supertonic's voice.bin).
+    # Which model says it: "kokoro", "supertonic" (German, Korean, Arabic and Indonesian,
+    # harness.voice.supertonic; speaker is then its number in Supertonic's voice.bin) or
+    # "hebrew" (harness.voice.hebrew: kokoro-hebrew-nc's one voice).
     engine: str = "kokoro"
     # Its name as its sample says it, when not as written (a Korean voice's in Hangul).
     said: str = ""
@@ -163,16 +164,21 @@ def declared() -> dict:
 
 
 # Returns: The pinned voices, in their order (a voice whose pin is incomplete is left out):
-#   Kokoro's, then Supertonic's German and Korean ones (voice.speech.supertonic) when they can
-#   be used now (accepted and installed, harness.voice.supertonic), or always with usable=False.
+#   Kokoro's, then Supertonic's German, Korean, Arabic and Indonesian ones (voice.speech.supertonic) when they can
+#   be used now (accepted and installed, harness.voice.supertonic), then the Hebrew one
+#   (voice.speech.hebrew) when the person said their use is non-commercial and it is installed
+#   (harness.voice.hebrew); or always with usable=False.
 def voices(decl: dict | None = None, usable: bool = True) -> list[Voice]:
-    from harness.voice import supertonic
+    from harness.voice import hebrew, supertonic
 
     decl = declared() if decl is None else decl
     out = []
     st = supertonic.pin(decl)
     more = [(v, "supertonic") for v in (st.get("voices") or [])] \
         if st and (not usable or supertonic.find() is not None) else []
+    he = hebrew.pin(decl)
+    more += [(v, "hebrew") for v in (he.get("voices") or [])] \
+        if he and (not usable or hebrew.find() is not None) else []
     for v, engine in [(v, "kokoro") for v in decl.get("voices") or []] + more:
         if isinstance(v, dict) and v.get("id") and v.get("name") and isinstance(
                 v.get("speaker"), int) and all(o.id != v["id"] for o in out):
@@ -280,11 +286,12 @@ def phonemizer_files(decl: dict | None = None) -> tuple[dict, dict]:
     return wheel, copying
 
 
-# Returns: The sha256 of the pins (voice.speech and LAYOUT; not voice.speech.supertonic, which
-#   is installed into a folder of its own once accepted, harness.voice.supertonic).
+# Returns: The sha256 of the pins (voice.speech and LAYOUT; not voice.speech.supertonic or
+#   voice.speech.hebrew, each installed into a folder of its own once the person said yes,
+#   harness.voice.supertonic and harness.voice.hebrew).
 def digest(decl: dict | None = None) -> str:
     decl = declared() if decl is None else decl
-    decl = {k: v for k, v in decl.items() if k != "supertonic"}
+    decl = {k: v for k, v in decl.items() if k not in ("supertonic", "hebrew")}
     return hashlib.sha256(json.dumps({"layout": LAYOUT, "speech": decl},
                                      sort_keys=True).encode()).hexdigest()
 
@@ -374,6 +381,17 @@ def _supertonic_cfg(st) -> dict | None:
     langs = [str(x) for x in supertonic.pin().get("languages") or [] if x in by_lang]
     return {**{k: str(f) for k, f in st.files.items()}, "by_lang": by_lang, "langs": langs,
             "threads": 2}
+
+
+# Returns: What the speech driver loads of the Hebrew voice (its files, renikud's code folder and
+#   its voice's style), or None when it is not given (he None).
+def _hebrew_cfg(he) -> dict | None:
+    if he is None:
+        return None
+    v = next((x for x in (declared().get("hebrew") or {}).get("voices") or []
+              if isinstance(x, dict)), {})
+    return {**{k: str(f) for k, f in he.files.items()}, "code": str(he.code),
+            "style": str(v.get("style") or "he_shaul"), "threads": 2}
 
 
 # Returns: {language: eSpeak NG voice} for each language read through eSpeak NG that a pinned
@@ -915,18 +933,23 @@ def wav(pcm: bytes, rate: int) -> bytes:
 
 # Kokoro in its own confined driver: says a text sentence by sentence.
 class Speaker:
-    # supertonic: German and Korean's installed model (harness.voice.supertonic.Installed); the
-    #   one installed and accepted when not given (False: none).
-    def __init__(self, rt: runtime.Runtime, inst: Installed, supertonic=None):
+    # supertonic: German, Korean, Arabic and Indonesian's installed model
+    #   (harness.voice.supertonic.Installed); the one installed and accepted when not given
+    #   (False: none). hebrew: the Hebrew voice's (harness.voice.hebrew.Installed), the same way.
+    def __init__(self, rt: runtime.Runtime, inst: Installed, supertonic=None, hebrew=None):
+        from harness.voice import hebrew as he_mod
         from harness.voice import supertonic as st_mod
         from harness.voice.worker import Worker
 
         st = st_mod.find() if supertonic is None else (supertonic or None)
+        he = he_mod.find() if hebrew is None else (hebrew or None)
         more = int(st_mod.pin().get("memory_mb") or 0) if st is not None else 0
+        more += int(he_mod.pin().get("memory_mb") or 0) if he is not None else 0
         self.mu = threading.Lock()
         self.worker = Worker("speech", engine=rt.engine,
                              shown=[inst.home, *inst.files(),
-                                    *([st.home, *st.paths()] if st is not None else [])],
+                                    *([st.home, *st.paths()] if st is not None else []),
+                                    *([he.home, *he.paths()] if he is not None else [])],
                              tts={"model": str(inst.model), "voices": str(inst.voices),
                                   "tokens": str(inst.tokens),
                                   # (English's lexicon, then each other language's: the engine
@@ -941,9 +964,11 @@ class Speaker:
                                   "espeak": _espeak_languages(inst),
                                   # Japanese's reader: its packages' folders, read in the driver.
                                   "japanese": [str(p) for p in inst.japanese],
-                                  # German and Korean (Supertonic), loaded at the first
+                                  # German, Korean, Arabic and Indonesian (Supertonic), loaded at the first
                                   # sentence that needs it; None when not installed.
                                   "supertonic": _supertonic_cfg(st),
+                                  # Hebrew (kokoro-hebrew-nc), loaded the same way.
+                                  "hebrew": _hebrew_cfg(he),
                                   "threads": 2},
                              memory_mb=int(declared().get("memory_mb") or 3072) + more,
                              # (mojimoji's two conversions, as Japanese's reader imports them.)
@@ -1164,9 +1189,10 @@ class LocalEngine:
             raise WorkerError(state()["detail"])
         self.rt, self.inst = rt, inst
         self.speaker = Speaker(rt, inst)
-        # Whether German and Korean (Supertonic) were installed when the speaker started: once
-        # they are installed during the call, the next reply starts a speaker with them.
-        self.with_supertonic = self._supertonic_ready()
+        # Whether German, Korean, Arabic and Indonesian (Supertonic) and Hebrew were installed
+        # when the speaker started: once one is installed during the call, the next reply starts
+        # a speaker with it.
+        self.with_extra = self._extra_ready()
         # The person's language (a Whisper code from their browser, "" lets the model tell):
         # short or noisy clips are otherwise often heard as another language.
         self.language = ""
@@ -1187,19 +1213,24 @@ class LocalEngine:
             except Exception:  # noqa: BLE001 - Smart Turn is optional; fall back to pure VAD
                 self.smart_turn = None
 
+    # Returns: (whether Supertonic is installed, whether the Hebrew voice is).
     @staticmethod
-    def _supertonic_ready() -> bool:
-        from harness.voice import supertonic
+    def _extra_ready() -> tuple[bool, bool]:
+        from harness.voice import hebrew, supertonic
 
-        try:
-            return supertonic.find() is not None
-        except Exception:  # noqa: BLE001 - said without it, as before
-            return False
+        out = []
+        for mod in (supertonic, hebrew):
+            try:
+                out.append(mod.find() is not None)
+            except Exception:  # noqa: BLE001 - said without it, as before
+                out.append(False)
+        return out[0], out[1]
 
     def say(self, text: str, v: Voice, cancel: threading.Event):
-        if not self.with_supertonic and self._supertonic_ready():
+        now = self._extra_ready()
+        if any(b and not a for a, b in zip(self.with_extra, now, strict=True)):
             old, self.speaker = self.speaker, Speaker(self.rt, self.inst)
-            self.with_supertonic = True
+            self.with_extra = now
             with contextlib.suppress(Exception):
                 old.close()
         return self.speaker.say(text, v, cancel)

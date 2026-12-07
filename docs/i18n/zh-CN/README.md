@@ -13,7 +13,10 @@
   <a href="../fr/README.md">Français</a> ·
   <a href="../ja/README.md">日本語</a> ·
   <a href="../ko/README.md">한국어</a> ·
-  <a href="../de/README.md">Deutsch</a>
+  <a href="../de/README.md">Deutsch</a> ·
+  <a href="../he/README.md">עברית</a> ·
+  <a href="../ar/README.md">العربية</a> ·
+  <a href="../id/README.md">Bahasa Indonesia</a>
 </p>
 
 <p align="center">本文是英文文档 <a href="../../../README.md">README.md</a> 的译文；两者如有出入，以英文版为准。</p>

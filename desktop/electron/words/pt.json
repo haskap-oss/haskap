@@ -243,5 +243,9 @@
  "Start Haskap OSS opens the desktop workspace.": "“Iniciar o Haskap OSS” abre o espaço de trabalho no desktop.",
  "Remove the app, keep your data": "Remover o app e manter seus dados",
  "Remove app · keep data": "Remover o app · manter os dados",
- "Remove the app and its local data": "Remover o app e os dados locais dele"
+ "Remove the app and its local data": "Remover o app e os dados locais dele",
+ "Language": "Idioma",
+ "You can change it later in Settings, System, Language.": "Você pode mudá-lo depois em Configurações, Sistema, Idioma.",
+ "Automatic (this computer’s language)": "Automático (o idioma deste computador)",
+ "Choose your language": "Escolha seu idioma"
 }

@@ -243,5 +243,9 @@
  "Start Haskap OSS opens the desktop workspace.": "“启动 Haskap OSS”会打开桌面工作区。",
  "Remove the app, keep your data": "移除应用，保留你的数据",
  "Remove app · keep data": "移除应用 · 保留数据",
- "Remove the app and its local data": "移除应用及其本地数据"
+ "Remove the app and its local data": "移除应用及其本地数据",
+ "Language": "语言",
+ "You can change it later in Settings, System, Language.": "之后可以在“设置”的“系统”中更改“语言”。",
+ "Automatic (this computer’s language)": "自动（这台电脑的语言）",
+ "Choose your language": "选择你的语言"
 }

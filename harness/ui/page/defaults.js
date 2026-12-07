@@ -33,7 +33,7 @@
 // metadata only, never a model request) and says one line per connection; the page asks for
 // the connections that are due once when it opens.
 const DEF_CSS = `
-.def-notice{margin:0 0 8px;padding:6px 10px;border-inline-start:3px solid var(--st-completed);background:var(--panel);border-radius:0 var(--r-ctl) var(--r-ctl) 0;font-size:.9rem}
+.def-notice{margin:0 0 8px;padding:6px 10px;border-inline-start:3px solid var(--st-completed);background:var(--panel);border-start-start-radius:0;border-start-end-radius:var(--r-ctl);border-end-end-radius:var(--r-ctl);border-end-start-radius:0;font-size:.9rem}
 .def-notice.def-bad{border-inline-start-color:var(--st-failed)}
 .def-foot{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
 dialog.def-dialog{border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);color:inherit;padding:16px 18px;max-width:min(36rem,calc(100vw - 24px));width:100%;box-shadow:var(--shadow-sm)}
@@ -51,17 +51,18 @@ dialog.def-dialog h3{margin:0 0 6px;font-size:1.05rem}
 dialog.def-preview{max-width:min(60rem,calc(100vw - 24px))}
 .def-lead{margin:0 0 10px;color:var(--dim);font-size:.9rem}
 .def-gaps{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:6px}
-.def-gaps li{border-inline-start:3px solid var(--st-warning);background:var(--panel);padding:6px 10px;border-radius:0 var(--r-ctl) var(--r-ctl) 0;font-size:.9rem}
+.def-gaps li{border-inline-start:3px solid var(--st-warning);background:var(--panel);padding:6px 10px;border-start-start-radius:0;border-start-end-radius:var(--r-ctl);border-end-end-radius:var(--r-ctl);border-end-start-radius:0;font-size:.9rem}
 .def-sec{margin:12px 0 4px;font-size:.95rem}
 .def-rows{list-style:none;margin:0;padding:0;display:grid;gap:4px}
 .def-row{border:1px solid var(--line-soft);border-radius:var(--r-box);font-size:.9rem;min-width:0}
 .def-row[data-action=keep],.def-row[data-action=unknown]{border-style:dashed}
-.def-sum{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding:2px 10px 2px 2px}
+.def-sum{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;padding-block:2px;padding-inline:2px 10px}
 .def-tog{flex:1 1 0;min-width:min(100%,24rem);display:grid;grid-template-columns:1em minmax(6rem,11rem) minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;
   background:none;border:0;border-radius:var(--r-ctl);padding:6px 8px;min-height:40px;text-align:start;color:inherit;font:inherit;cursor:pointer}
 .def-tog:hover{background:var(--panel)}
 .def-tog .def-chev{color:var(--faint);transition:transform .12s}
 .def-tog[aria-expanded=true] .def-chev{transform:rotate(90deg)}
+[dir=rtl] .def-tog[aria-expanded=true] .def-chev{transform:rotate(-90deg)}   /* the › is drawn ‹ right to left */
 .def-tog .def-prim{min-width:0;overflow-wrap:anywhere}
 .def-tog .def-prim .kb{margin-inline-start:6px}
 .def-tog .def-nb{color:var(--dim);white-space:nowrap}
@@ -69,7 +70,7 @@ dialog.def-preview{max-width:min(60rem,calc(100vw - 24px))}
 .def-mark{color:var(--dim);font-size:.85rem}
 .def-row[data-action=fill] .def-mark,.def-row[data-action=update] .def-mark,.def-row[data-action=replace] .def-mark{color:var(--ink);font-weight:600}
 .def-sum label{display:inline-flex;gap:6px;align-items:center;cursor:pointer;font-size:.85rem;min-height:32px}
-.def-full{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:baseline;padding:4px 10px 10px 36px;border-top:1px solid var(--line-soft)}
+.def-full{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;align-items:baseline;padding-block:4px 10px;padding-inline:36px 10px;border-top:1px solid var(--line-soft)}
 .def-full[hidden]{display:none}
 .def-row .def-name{font-weight:600;min-width:0;overflow-wrap:anywhere}
 .def-row .k{color:var(--faint);font-size:.82rem}
@@ -109,7 +110,7 @@ dialog.def-preview{max-width:min(60rem,calc(100vw - 24px))}
   .def-tog{grid-template-columns:1em minmax(0,1fr) auto}
   .def-tog .def-prim{grid-column:2 / -1;grid-row:2}
   .def-full{grid-template-columns:1fr;padding-inline-start:12px}
-  .def-side{padding:0 0 4px 34px}
+  .def-side{padding-block:0 4px;padding-inline:34px 0}
   .def-row .k{margin-top:4px}
 }`;
 // Adds DEF_CSS to the page head once, when this script loads.

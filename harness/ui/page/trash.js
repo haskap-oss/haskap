@@ -16,14 +16,14 @@
 const TRASH_CSS = `
 .conv{position:relative}
 .conv .conv-more{flex:none;align-self:center;display:flex;align-items:center;justify-content:center;
-  width:0;height:26px;margin:-4px 0 -4px -9px;overflow:hidden;opacity:0;border-radius:var(--r-box);color:var(--dim);
+  width:0;height:26px;margin-block:-4px;margin-inline:-9px 0;overflow:hidden;opacity:0;border-radius:var(--r-box);color:var(--dim);
   font-size:16px;line-height:1;transition:width .18s ease,margin .18s ease,opacity .14s ease}
 /* Hidden, it takes no room (its negative margin cancels the row's gap). On hover, focus or while its
    menu is open, the ⋯ slides in and the title gives way to it. */
-.conv:hover .conv-more,.conv:focus-within .conv-more,.conv.menu-open .conv-more{width:26px;margin:-4px -4px -4px 0;opacity:1}
+.conv:hover .conv-more,.conv:focus-within .conv-more,.conv.menu-open .conv-more{width:26px;margin-block:-4px;margin-inline:0 -4px;opacity:1}
 .conv .conv-more:hover{background:var(--line-soft);color:var(--ink)}
 .conv .conv-more::before{content:"\\22EF"}
-@media (hover:none),(max-width:860px){.conv .conv-more{width:26px;margin:-4px -4px -4px 0;opacity:1}}
+@media (hover:none),(max-width:860px){.conv .conv-more{width:26px;margin-block:-4px;margin-inline:0 -4px;opacity:1}}
 @media (prefers-reduced-motion:reduce){.conv .conv-more{transition:none}}
 .conv .pin-mark{color:var(--dim);margin-inline-end:5px;display:inline-block;vertical-align:-1px}
 .convmenu{position:fixed;z-index:60;min-width:220px;max-width:calc(100vw - 16px);background:var(--raised);
@@ -111,7 +111,10 @@ function openConvMenu(row, it, x, y){
   document.body.append(menu);
   row.classList.add('menu-open');
   const r = row.getBoundingClientRect(), w = menu.offsetWidth, h = menu.offsetHeight;
-  const px = x == null ? r.right - w : x, py = y == null ? r.bottom + 2 : y;
+  // Under the row, at its inline end (its right edge, its left on a right-to-left page); at a
+  // pointer, toward the inline end from it.
+  const rtl = getComputedStyle(row).direction === 'rtl';
+  const px = x == null ? (rtl ? r.left : r.right - w) : (rtl ? x - w : x), py = y == null ? r.bottom + 2 : y;
   menu.style.left = Math.max(8, Math.min(px, innerWidth - w - 8)) + 'px';
   menu.style.top = Math.max(8, py + h > innerHeight - 8 ? py - h : py) + 'px';
   uiMenuOpen(menu, row);

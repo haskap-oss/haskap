@@ -9,7 +9,10 @@
 #   about that code, shown to it as the Python it is (`python3 -c '<code>'`); a tool whose
 #   code is in another language maps to {"arg", "language"} instead, and GDScript is shown as
 #   the script Godot runs (`godot --headless --script /dev/stdin <<'GDSCRIPT' ...`). Code
-#   that is not text (a list of editor commands) is shown as its JSON.
+#   that is not text (a list of editor commands) is shown as its JSON. A tool offered for some
+#   of its ops alone (a spec with "ops": Godot AI's client_manage, status only) is refused
+#   for any other op (the call's "op" argument) before anything is asked; with no "arg" it
+#   runs no code, and an allowed op runs.
 #   An allowed command's answer may carry a steering note from the person or Haskap
 #   (harness.entries.steering, on a connection whose requests do not pass Haskap's proxy): with
 #   HASKAP_HOOK_NOTES=1 (set by a host whose hooks read it: Claude Code's PreToolUse
@@ -89,7 +92,15 @@ def main() -> int:
         # checked as the command line it may be; a call that types nothing is not a command.
         input_tools = json.loads(os.environ.get("HASKAP_INPUT_TOOLS") or "{}")
         if tool in code_tools:
-            command = _shown(code_tools[tool], event.get("tool_input") or {})
+            spec, tool_input = code_tools[tool], event.get("tool_input") or {}
+            if isinstance(spec, dict) and "ops" in spec:
+                op = tool_input.get("op")
+                if op not in spec["ops"]:
+                    return _refuse(f"Haskap offers {tool} only for {', '.join(spec['ops'])}, "
+                                   f"not {op!r}; not run.")
+                if "arg" not in spec:
+                    return 0
+            command = _shown(spec, tool_input)
         elif tool in input_tools:
             command = (event.get("tool_input") or {}).get(input_tools[tool])
             if command is None or command == "":
@@ -115,7 +126,11 @@ def main() -> int:
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse",
                                                      "additionalContext": note}}))
         return 0
-    why = f"Haskap's safety check did not allow this command: {reason}"
+    return _refuse(f"Haskap's safety check did not allow this command: {reason}")
+
+
+# Refuses the call with ``why``, as the host shows a hook's reason. Returns: the exit code.
+def _refuse(why: str) -> int:
     if os.environ.get("HASKAP_HOOK_DENY_JSON") == "1":
         # GitHub Copilot CLI gives the model a hook's reason only from Claude Code's JSON
         # answer on stdout with exit 0 (with exit 2 it says only the exit code); its pinned

@@ -24,9 +24,12 @@ button:disabled{opacity:.45;cursor:default}
 details{margin:28px 0}summary{cursor:pointer}
 /* The page's chevron on every disclosure, never the filled triangle: right while closed, down when open. */
 details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}
-details>summary::before{content:"";display:inline-block;width:6px;height:6px;margin:0 9px 1px 2px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;opacity:.7;transform:rotate(-45deg);transition:transform .16s ease-out}
+details>summary::before{content:"";display:inline-block;width:6px;height:6px;margin-block:0 1px;margin-inline:2px 9px;border-right:1.8px solid currentColor;border-bottom:1.8px solid currentColor;opacity:.7;transform:rotate(-45deg);transition:transform .16s ease-out}
 details[open]>summary::before{transform:rotate(45deg)}
-pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace;padding:16px;background:var(--panel);border-radius:12px}
+/* Right to left, a closed one points left (toward the inline end); open, it points down all the same. */
+[dir=rtl] details:not([open])>summary::before{transform:rotate(135deg)}
+pre,code{direction:ltr;unicode-bidi:isolate}
+pre{text-align:left;max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 ui-monospace,monospace;padding:16px;background:var(--panel);border-radius:12px}
 .note{color:var(--dim);font-size:12px;margin-top:32px}
 .welcome{width:min(560px,100%);margin:auto}
 .brand{display:flex;align-items:center;justify-content:center;gap:11px;font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-size:29px;font-weight:400;line-height:1.1;letter-spacing:-.02em;margin:0 0 32px}
@@ -45,11 +48,11 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .status-line .status-arcs{display:none}
 .startup-state[data-state="busy"] .status-line:has(#status:not([hidden])) .status-arcs{display:inline-grid}
 .startup-state[data-state="error"] #status{color:var(--error)}
-.requirements-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:20px;padding:12px 0;background:transparent;border:0;border-top:1px solid var(--line-soft);border-radius:0;font-size:13px;color:var(--dim);text-align:left}
+.requirements-toggle{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:20px;padding:12px 0;background:transparent;border:0;border-top:1px solid var(--line-soft);border-radius:0;font-size:13px;color:var(--dim);text-align:start}
 .requirements-toggle:hover:not(:disabled){background:transparent;color:var(--ink)}
 .disclosure{font-size:18px;line-height:1;transition:transform .16s ease-out}
 .requirements-toggle[aria-expanded="true"] .disclosure{transform:rotate(180deg)}
-.support-panel{text-align:left;background:var(--bg);border:1px solid var(--line-soft);border-radius:12px;padding:18px;margin:4px 0 16px}
+.support-panel{text-align:start;background:var(--bg);border:1px solid var(--line-soft);border-radius:12px;padding:18px;margin:4px 0 16px}
 .support-panel h2{font-size:14px;font-weight:600;margin:0 0 12px}
 .requirements-list{margin:0}
 .requirements-list>div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:12px;padding:12px 0;border-top:1px solid var(--line-soft);font-size:12px;line-height:1.65}
@@ -59,9 +62,9 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .documentation-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:16px}
 .documentation-actions button{background:transparent;border:0;border-radius:0;min-height:28px;padding:0;color:var(--berry);font-size:12px;text-decoration:underline;text-underline-offset:3px}
 .documentation-actions button:hover:not(:disabled){background:transparent;text-decoration-thickness:2px}
-.startup-details{margin:12px 0 0;text-align:left;border-top:1px solid var(--line-soft);padding-top:16px;color:var(--dim);font-size:13px}
+.startup-details{margin:12px 0 0;text-align:start;border-top:1px solid var(--line-soft);padding-top:16px;color:var(--dim);font-size:13px}
 .log-empty{margin:14px 0 0;padding:14px 16px;border:1px solid var(--line-soft);border-radius:12px;font-size:12px;line-height:1.65;color:var(--dim)}
-.welcome pre{color:var(--ink);max-height:180px;text-align:left;font-size:12px}
+.welcome pre{color:var(--ink);max-height:180px;text-align:left;direction:ltr;unicode-bidi:isolate;font-size:12px}
 .welcome-footer{text-align:center;font-size:12px;line-height:1.7;color:var(--dim);margin-top:22px}
 @keyframes startup-spin{to{transform:rotate(360deg)}}
 /* The first start's steps. */
@@ -70,8 +73,12 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .steps li[data-on="true"]{background:var(--berry-tint);border-color:var(--berry);color:var(--ink);font-weight:500}
 .steps li[data-done="true"]{color:var(--ink)}
 .first-note{font-size:12px;color:var(--dim);margin:12px 0 0}
-.flow-card{text-align:left}
-.welcome-card.flow-card h1{margin-left:0;font-size:clamp(32px,4.2vw,44px)}
+.language-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:8px;margin:6px 0 20px}
+.language-choice{min-height:44px;font-size:15px;text-align:start;padding-inline:16px}
+.language-choice[aria-pressed=true]{border-color:var(--accent-fill);box-shadow:inset 0 0 0 1px var(--accent-fill);font-weight:600}
+.language-choice:first-child{grid-column:1/-1}
+.flow-card{text-align:start}
+.welcome-card.flow-card h1{margin-inline-start:0;font-size:clamp(32px,4.2vw,44px)}
 .lead{color:var(--dim);margin:-6px 0 18px}
 /* The loading animation: Haskap working, exactly as the app draws it (harness/ui/index.html
    UI_LOADING_CSS, uiWorkingLine): two arcs with fading tails, the outer clockwise in 1.3s
@@ -100,24 +107,24 @@ pre{max-height:260px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;f
 .checks small{display:block;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
 .check-value{color:var(--dim);font-size:12.5px;white-space:nowrap}
 .mark{font-weight:700}.mark-ok{color:var(--leaf)}.mark-warn{color:var(--warn);font-weight:800}.mark-fail{color:var(--error);font-weight:800}
-.part-name .mark{margin-right:6px}
+.part-name .mark{margin-inline-end:6px}
 .flow-error{color:var(--error);font-size:13px}
 .flow-note{font-size:12.5px;color:var(--dim);margin:8px 0 14px}
 .sizes{display:grid;gap:10px;margin:0 0 14px}
-.size{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 12px;align-items:start;text-align:left;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--raised);min-height:0;width:100%}
+.size{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 12px;align-items:start;text-align:start;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--raised);min-height:0;width:100%}
 .size:hover:not(:disabled){border-color:var(--berry);background:var(--raised)}
 .size[aria-checked="true"],.size[aria-checked="true"]:hover:not(:disabled){border-color:var(--berry);box-shadow:0 0 0 1px var(--berry) inset;background:var(--berry-tint)}
 .size .dot{width:16px;height:16px;border-radius:50%;border:1.5px solid var(--line);margin-top:3px}
 .size[aria-checked="true"] .dot{border-color:var(--berry);background:var(--berry);box-shadow:inset 0 0 0 3px var(--berry-tint)}
 .size-name{font-weight:600;font-size:15px}
-.size-name em{font-style:normal;font-weight:500;font-size:11.5px;color:var(--berry);border:1px solid var(--berry);border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:1px}
+.size-name em{font-style:normal;font-weight:500;font-size:11.5px;color:var(--berry);border:1px solid var(--berry);border-radius:999px;padding:1px 8px;margin-inline-start:8px;vertical-align:1px}
 .size-bytes{font-weight:600;white-space:nowrap}
 .size-line{grid-column:2/4;color:var(--dim);font-size:13px}
 .fit{grid-column:2/4;font-size:12px;color:var(--dim)}
 .fit[data-fits="false"]{color:var(--error)}
 .what{background:var(--bg);border:1px solid var(--line-soft);border-radius:12px;padding:12px 16px;margin:0 0 12px;font-size:13px}
 .what h3{font-size:13px;margin:4px 0 6px}
-.what ul{margin:0 0 8px;padding-left:18px}.what li{margin:2px 0}
+.what ul{margin:0 0 8px;padding-inline-start:18px}.what li{margin:2px 0}
 .what .not li{color:var(--dim)}
 .what details{margin:6px 0 0}.what summary{font-size:12.5px;color:var(--berry)}
 .entry-names{font-size:12.5px;color:var(--dim);margin:8px 0 0}

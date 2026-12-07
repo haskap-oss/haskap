@@ -10,7 +10,7 @@
 //   microphone sends it, so what gets typed with every setting above, with what the model wrote
 //   when a filter changed it); and the state of Haskap's own voice (Kokoro).
 // Used by: inlined into the page by harness.ui.server.page_bytes; index.html drawLookSettings
-//   (drawVoiceSettings, voiceSpeechLine, voiceSupertonicRow).
+//   (drawVoiceSettings, voiceSpeechLine, voiceSupertonicRow, voiceHebrewRow).
 //
 // Reads GET /api/voice/status (harness.voice.route.status: the pinned models with their states,
 // the one in use, whether the microphone is ready, the noise filter) and writes through POST
@@ -24,6 +24,12 @@
 // script, so it uses the page's helpers (el, api, post, sentence, announce) and settings_kit.js.
 const VOICE_SETTINGS_CSS = `
 .vs-block{display:block}
+.vs-more{margin:6px 0 0}
+.vs-more>summary{cursor:pointer;font-weight:600;padding:10px 0;list-style-position:inside}
+.vs-more>summary::marker{color:var(--dim)}
+.lang-dialog{max-width:min(560px,92vw);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));padding:20px 22px;background:var(--raised);color:var(--ink)}
+.lang-dialog::backdrop{background:rgba(0,0,0,.35)}
+.lang-dialog .lang-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .vs-models{list-style:none;margin:8px 0 0;padding:0;border:1px solid var(--line-soft);border-radius:min(12px,var(--r-cap));overflow:hidden}
 .vs-model{display:flex;align-items:center;gap:8px 12px;padding:10px 12px;border-top:1px solid var(--line-soft);flex-wrap:wrap;min-width:0}
 .vs-model:first-child{border-top:0}
@@ -44,7 +50,7 @@ const VOICE_SETTINGS_CSS = `
 .vs-prog{flex-basis:100%;height:6px;width:100%;accent-color:var(--accent)}
 .vs-err{flex-basis:100%;color:var(--st-failed);font-size:12.5px;margin:0}
 .vs-note{font-size:12.5px;color:var(--dim);margin:8px 0 0}
-.vs-terms{max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+.vs-terms{max-height:260px;overflow:auto;white-space:pre-wrap;font-size:12px;line-height:1.5;margin:10px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:min(8px,var(--r-cap));background:var(--panel)}
 .vs-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:10px}
 .vs-ready{display:flex;align-items:center;gap:8px;font-size:13px;margin:8px 0 0}
 .vs-model-line{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap;font-size:12.5px;color:var(--dim);margin:4px 0 0}
@@ -416,21 +422,7 @@ async function drawVoiceSettings(card){
     const note = el('p', 'vs-note', T('A model must be downloaded before you can pick it. Each is pinned and checked before it’s used. The microphone button says “Getting voice ready…” until the chosen one is ready.'));
     box.append(head, list, note, readyLine());
     if (d.notice) { const n = el('p', 'notice', d.notice); n.id = 'voice-settings-notice'; box.append(n); }
-    wrap.append(box, ...turnRows(), ...denoiseRows(), ...filterRows(), ...testRow(), setRow(null, null, said));
-  };
-  // Returns: the row saying how a call tells you've finished (Smart Turn) and the languages it
-  //   knows, with whether yours (Settings, System, Language) is one of them.
-  const turnRows = () => {
-    const t = d.turn; if (!t || !(t.languages || []).length) return [];
-    const box = el('div', 'set-row vs-block'); box.dataset.part = 'voice-turn-row'; box.id = 'voice-turn-row';
-    const head = el('p', 'set-t', T('Knowing when you’ve finished (Smart Turn)'));
-    const how = el('p', 'set-d', T('On a call, Smart Turn listens to how you said your last words to tell a pause from the end of what you’re saying, so Haskap doesn’t cut in mid-thought. A pause of {n} seconds always ends your turn.', {n: t.max_wait}));
-    const langs = el('p', 'vs-note', T('It was trained on {n} languages: {list}.', {n: t.languages.length, list: t.languages.join(', ')}) + ' ');
-    langs.dataset.part = 'voice-turn-languages';
-    langs.append(t.covered ? T('Your language, {language}, is one of them.', {language: t.yours})
-      : T('Your language, {language}, isn’t one of them: it still listens, but may take a pause for the end sooner or later than it should.', {language: t.yours}));
-    box.append(head, how, langs);
-    return [box];
+    wrap.append(box, ...denoiseRows(), ...filterRows(), ...testRow(), setRow(null, null, said));
   };
   paint();
   poll();
@@ -453,7 +445,7 @@ function voiceSpeechLine(){
   return p;
 }
 
-// Returns: the "German and Korean voices" row of Settings' Voice card: Kokoro has none, and
+// Returns: the voices for German, Korean, Arabic and Indonesian row of Settings' Voice card: Kokoro has none, and
 //   Supertone's Supertonic 3 (on this computer) is under a licence with use restrictions, so it
 //   is downloaded only once the person has read that licence and accepted it (Read the licence
 //   shows its text, read from its pinned address; Accept and download records the yes with the
@@ -461,16 +453,19 @@ function voiceSpeechLine(){
 //   off removes the download and the yes. Reads GET /api/voice/voices (supertonic) and writes
 //   POST /api/voice/voices {op: "supertonic_terms" | "supertonic_accept" (sha256) |
 //   "supertonic_off"}; while it downloads, it is read again every second.
-//   opts.lang ('de' or 'ko'): the same row for one language, where that language is chosen
+//   opts.lang ('de', 'ko', 'ar' or 'id'): the same row for one language, where that language is chosen
 //   (Settings, System, Language) or a call in it starts; it says what calls in it lack until then.
 function voiceSupertonicRow(opts){
   const lang = (opts || {}).lang || '';
   const row = el('div', 'set-row vs-block'); row.dataset.part = 'voice-supertonic-row';
   if (!lang) row.id = 'voice-supertonic-row';
-  const head = el('p', 'set-t', lang === 'de' ? T('German voices for calls') : lang === 'ko' ? T('Korean voices for calls') : T('German and Korean voices'));
+  const head = el('p', 'set-t', lang === 'de' ? T('German voices for calls') : lang === 'ko' ? T('Korean voices for calls')
+    : lang === 'ar' ? T('Arabic voices for calls') : lang === 'id' ? T('Indonesian voices for calls') : T('German, Korean, Arabic and Indonesian voices'));
   const how = el('p', 'set-d', lang === 'de' ? T('Calls in German need Supertonic 3’s voices, by Supertone, on this computer: Greta and Jonas. Until then, German replies are said with the English voices.')
     : lang === 'ko' ? T('Calls in Korean need Supertonic 3’s voices, by Supertone, on this computer: Soyeon and Minjun. Until then, Korean replies are not said aloud.')
-    : T('Kokoro has no German or Korean voices. Supertonic 3, by Supertone, says both on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun.'));
+    : lang === 'ar' ? T('Calls in Arabic need Supertonic 3’s voices, by Supertone, on this computer: Layla and Karim. Until then, Arabic replies are not said aloud.')
+    : lang === 'id' ? T('Calls in Indonesian need Supertonic 3’s voices, by Supertone, on this computer: Sari and Budi. Until then, Indonesian replies are said with the English voices.')
+    : T('Kokoro has no German, Korean, Arabic or Indonesian voices. Supertonic 3, by Supertone, says them on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun, Arabic with Layla and Karim, Indonesian with Sari and Budi.'));
   const terms = el('p', 'vs-note', T('Its model is under the BigScience OpenRAIL-M licence, which forbids some uses: among them, pretending to be someone without their consent, harming or misleading people, and giving medical advice. So it downloads only once you have read the licence and accepted it.'));
   const line = el('p', 'set-d'); line.dataset.part = 'voice-supertonic-state'; line.setAttribute('role', 'status');
   const text = el('pre', 'vs-terms'); text.hidden = true; text.tabIndex = 0; text.dataset.part = 'voice-supertonic-terms';
@@ -532,4 +527,85 @@ function voiceSupertonicRow(opts){
   row.hidden = true;
   load();
   return row;
+}
+
+// Returns: the Hebrew voice row of Settings' Voice card: Kokoro-82M and Supertonic have no Hebrew,
+//   and kokoro-hebrew-nc's voice is for non-commercial use only (its training data's terms), so
+//   it is downloaded only once the person confirms their use is non-commercial (the statement,
+//   as the server words it, shown here; Confirm and download records the yes with its sha256,
+//   then downloads). Once ready its voice (Shaul) is in "Haskap's voice" too, and Turn off
+//   removes the download and the yes. Reads GET /api/voice/voices (hebrew) and writes
+//   POST /api/voice/voices {op: "hebrew_accept" (sha256) | "hebrew_off"}; while it downloads, it
+//   is read again every second. opts.lang ('he'): the same row where Hebrew is chosen or a call
+//   in it starts.
+function voiceHebrewRow(opts){
+  const forLang = ((opts || {}).lang || '') === 'he';
+  const row = el('div', 'set-row vs-block'); row.dataset.part = 'voice-hebrew-row';
+  if (!forLang) row.id = 'voice-hebrew-row';
+  const head = el('p', 'set-t', forLang ? T('Hebrew voice for calls') : T('Hebrew voice'));
+  const how = el('p', 'set-d', T('Kokoro has no Hebrew voice. Kokoro’s Hebrew model says it on this computer, with Shaul, read from the phonemes of renikud’s Hebrew reader. Until then, Hebrew replies are not said aloud.'));
+  const terms = el('p', 'vs-note', T('Its model was trained on recordings whose terms allow non-commercial use only, so it downloads only once you confirm that your use is non-commercial.'));
+  const said = el('blockquote', 'vs-terms'); said.dataset.part = 'voice-hebrew-statement'; said.hidden = true;
+  const line = el('p', 'set-d'); line.dataset.part = 'voice-hebrew-state'; line.setAttribute('role', 'status');
+  const btns = el('div', 'vs-actions');
+  const accept = el('button', 'primary', ''); accept.type = 'button'; accept.dataset.part = 'voice-hebrew-accept'; accept.hidden = true;
+  const off = el('button', 'ghost', T('Turn off')); off.type = 'button'; off.dataset.part = 'voice-hebrew-off'; off.hidden = true;
+  btns.append(accept, off);
+  row.append(head, how, terms, said, line, btns);
+  let sha = '', timer = 0, was = '';
+  const mb = n => Math.round((n || 0) / 1048576);
+  const paint = st => {
+    if (!st || st.state === 'not_pinned') { row.hidden = true; return; }
+    row.hidden = false;
+    const s = st.state;
+    sha = st.sha256 || sha;
+    line.replaceChildren(
+      s === 'ready' ? setTag('✓ ' + T('Downloaded'), 'ok')
+        : s === 'installing' ? setTag(T('Downloading · {n}%', {n: st.total ? Math.min(100, Math.round(100 * (st.done || 0) / st.total)) : 0}), 'warn')
+        : s === 'failed' ? setTag(T('Failed'), 'warn') : setTag(T('Not downloaded')),
+      ' · ' + (s === 'ready' || s === 'installing' || s === 'not_installed'
+        ? T('You confirmed your use is non-commercial on {when}.', {when: whenText(st.accepted_at) || st.accepted_at})
+        : st.detail || ''));
+    if (s === 'failed' && st.detail) line.append(' ' + sentence(st.detail));
+    const asking = s === 'ask' || s === 'changed';
+    said.textContent = st.statement || ''; said.hidden = !asking;
+    accept.hidden = !(asking || s === 'failed' || s === 'not_installed');
+    accept.textContent = asking ? T('Confirm and download ({n} MB)', {n: mb(st.total)}) : T('Download ({n} MB)', {n: mb(st.total)});
+    off.hidden = asking;
+    clearTimeout(timer);
+    if (s === 'installing') timer = setTimeout(load, 1000);
+    if (was && was !== s && (s === 'ready' || was === 'ready')) window.dispatchEvent(new Event('haskap-voices-changed'));
+    was = s;
+  };
+  let placed = false;
+  const load = () => api('/api/voice/voices').then(v => { if (placed && !row.isConnected) return; placed = placed || row.isConnected; paint(v && v.hebrew); })
+    .catch(e => { if (e && e.message === 'locked') throw e; });
+  const ask = async body => { const r = await post('/api/voice/voices', body).catch(e => ({error: String(e && e.message || e)})); return r || {}; };
+  accept.onclick = async () => {
+    accept.disabled = true;
+    const r = await ask({op: 'hebrew_accept', sha256: sha}); accept.disabled = false;
+    if (r.error) { line.textContent = r.error; return; }
+    paint(r.hebrew);
+  };
+  off.onclick = async () => {
+    off.disabled = true;
+    const r = await ask({op: 'hebrew_off'}); off.disabled = false;
+    if (r.error) { line.textContent = r.error; return; }
+    paint(r.hebrew);
+  };
+  row.hidden = true;
+  load();
+  return row;
+}
+
+// Returns: the voices of the languages Kokoro has none for (German, Korean, Arabic, Indonesian:
+//   voiceSupertonicRow; Hebrew: voiceHebrewRow), folded under one closed "Voices for more
+//   languages", so the Voice card stays short for people who don't need them. Choosing such a
+//   language in Settings, System, Language offers its voices in a dialog (page/language.js).
+function voiceMoreLanguages(){
+  const more = el('details', 'vs-more'); more.dataset.part = 'voice-more-languages';
+  more.append(el('summary', null, T('Voices for more languages')));
+  if (typeof voiceSupertonicRow === 'function') more.append(voiceSupertonicRow());
+  if (typeof voiceHebrewRow === 'function') more.append(voiceHebrewRow());
+  return more;
 }

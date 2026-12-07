@@ -28,7 +28,7 @@ def test_factory_rules_are_the_owners_defaults():
     assert rules.factory() == {"plan_change": "affected", "pause_all": "lead",
                                "add_people": "anyone", "move_steps": "on",
                                "max_auto": "auto_checks", "missing_entry": "use",
-                               "wait_start": "1h", "after_wait": "here"}
+                               "wait_start": "1h", "after_wait": "here", "end_idle": "30d"}
 
 
 def test_defaults_saved_and_read_back(tmp_path):

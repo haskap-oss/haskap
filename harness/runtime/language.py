@@ -3,7 +3,7 @@
 #   in and voice input listens for. "Automatic" follows the browser's language, which the page
 #   sends with every request (HEADER, beside the time zone's). Haskap's page, Help and the
 #   server's own words are shown in it where they are translated (harness.ui.words: eight
-#   languages); the docs stay in English for now, as the setting says. With German or Korean,
+#   languages); the docs stay in English for now, as the setting says. With German, Korean, Arabic or Indonesian,
 #   the setting also offers their call voices (harness.voice.supertonic).
 # Used by: harness.ui.language_routes (Settings), harness.ui.server (the browser's language of
 #   each request), harness.haskap_agents.hosting (the line every agent session is told),

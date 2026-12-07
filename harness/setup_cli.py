@@ -671,6 +671,11 @@ def _run(args: argparse.Namespace) -> int:
         _say("")
         _say(why)
     rec = install.running(port)
+    # The desktop app's earlier version of Haskap (its own folder, this same Haskap home): an
+    # upgrade replaces it, once it is idle, rather than starting a second one beside it.
+    if rec and not args.restart and desktop_host.kind() == desktop_host.NATIVE_LINUX \
+            and install.from_elsewhere(int(rec["pid"])):
+        args.restart = True
     if rec and args.restart:
         if install.busy(int(rec["pid"])):
             _say("")

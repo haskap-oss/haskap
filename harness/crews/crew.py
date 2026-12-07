@@ -22,7 +22,12 @@
 #    "outbox": [{"mid", "text", "at"}] your messages the host has not taken yet (member),
 #    "pause": {"all": bool, "people": [<Crew ID>...]} who paused,
 #    "votes": {"version", "needed", "yes"} the yes the plan's version needs (NO_VOTES: none),
-#    "work_mode": your Crew work mode in this crew (ask | auto_checks | full_auto; member)}
+#    "work_mode": your Crew work mode in this crew (ask | auto_checks | full_auto; member),
+#    "active_at": the last activity (a message, a plan change, a step, a rule, the members:
+#     harness.crews.node.counts; on the host as it emits, on a member as it applies),
+#    "idle_warned_at": when everyone was told the crew ends tomorrow (host),
+#    "mode_set_at": when you last chose your Crew work here (member),
+#    "mode_lowered_at": when your Crew work went back to Ask for inactivity (member)}
 # Pure functions on records; the caller holds the crew's lock and writes it.
 
 from __future__ import annotations

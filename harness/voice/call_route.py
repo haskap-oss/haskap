@@ -97,9 +97,12 @@ def get(path: str, query: dict, state=None):
                                   "voices": [v.row() for v in src.voices()]}
                                  for src in speech.SOURCES.values()],
                      "speech": speech.state(),
-                     # German and Korean voices (Supertonic), which wait for the person's yes
+                     # German, Korean, Arabic and Indonesian voices (Supertonic), which wait for the person's yes
                      # to their licence (harness.voice.supertonic).
-                     "supertonic": supertonic_state()}
+                     "supertonic": supertonic_state(),
+                     # The Hebrew voice, which waits for the person's word that their use is
+                     # non-commercial (harness.voice.hebrew).
+                     "hebrew": hebrew_state()}
     if path not in ("/api/voice/call", "/api/voice/call/clip", "/api/voice/call/file"):
         return None
     c = call.get(_cid(one("c")))
@@ -140,29 +143,65 @@ def get(path: str, query: dict, state=None):
     return 200, data, ctype
 
 
-# Returns: What a call in German or Korean (lang) says when there are no voices of that language
-#   here yet (Supertonic, whose licence is accepted in Settings, Voice); "" otherwise.
+# Returns: What a call in German, Korean, Arabic, Indonesian or Hebrew (lang) says when there are
+#   no voices of that language here yet (Supertonic, whose licence is accepted in Settings,
+#   Voice; the Hebrew voice, turned on there with the person's word that their use is
+#   non-commercial); "" otherwise.
 def voices_hint(lang: str) -> str:
-    from harness.voice import supertonic
+    from harness.voice import hebrew, speakable, supertonic
 
     code = str(lang or "")[:2]
-    if code not in ("de", "ko") or not supertonic.pin() or supertonic.find() is not None:
+    if code == "he":
+        if not hebrew.pin() or hebrew.find() is not None:
+            return ""
+        return tr("Hebrew replies are not said aloud yet. Its voice is for non-commercial use "
+                  "only: to turn it on, confirm that in Settings, Voice and look.")
+    if code not in speakable.SUPERTONIC or not supertonic.pin() or supertonic.find() is not None:
         return ""
     if code == "de":
         return tr("German replies are said with the English voices. For German voices, read and "
                   "accept Supertonic 3’s licence in Settings, Voice and look.")
+    if code == "id":
+        return tr("Indonesian replies are said with the English voices. For Indonesian voices, "
+                  "read and accept Supertonic 3’s licence in Settings, Voice and look.")
+    if code == "ar":
+        return tr("Arabic replies are not said aloud yet. For Arabic voices, read and accept "
+                  "Supertonic 3’s licence in Settings, Voice and look.")
     return tr("Korean replies are not said aloud yet. For Korean voices, read and accept "
               "Supertonic 3’s licence in Settings, Voice and look.")
 
 
-# Returns: Where German and Korean voices stand (harness.voice.supertonic.state).
+# Returns: Where the Hebrew voice stands (harness.voice.hebrew.state).
+def hebrew_state() -> dict:
+    from harness.voice import hebrew
+
+    return hebrew.state()
+
+
+# Answers Settings' Hebrew voice: "hebrew_accept" ({"sha256": of the statement shown}: recorded,
+#   then the voice is downloaded in the background) and "hebrew_off" (the record and the
+#   download removed). Returns: (status, body).
+def _hebrew(op: str, body: dict) -> tuple[int, dict]:
+    from harness.voice import hebrew
+
+    if op == "hebrew_off":
+        hebrew.turn_off()
+        return 200, {"hebrew": hebrew.state()}
+    try:
+        hebrew.accept(str(body.get("sha256") or ""))
+    except hebrew.NotAccepted as exc:
+        return 409 if hebrew.pin() else 404, {"error": str(exc)}
+    return 202, {"hebrew": hebrew.start_install()}
+
+
+# Returns: Where German, Korean, Arabic and Indonesian voices stand (harness.voice.supertonic.state).
 def supertonic_state() -> dict:
     from harness.voice import supertonic
 
     return supertonic.state()
 
 
-# Answers Settings' German and Korean voices: "supertonic_terms" (the licence's text, read from
+# Answers Settings' German, Korean, Arabic and Indonesian voices: "supertonic_terms" (the licence's text, read from
 #   its pinned address: {"name", "sha256", "text"}), "supertonic_accept" ({"sha256": of the text
 #   shown}: recorded, then the voices are downloaded in the background) and "supertonic_off"
 #   (the record and the download removed). Returns: (status, body).
@@ -174,7 +213,7 @@ def _supertonic(op: str, body: dict) -> tuple[int, dict]:
         return 200, {"supertonic": supertonic.state()}
     p = supertonic.pin()
     if not p:
-        return 404, {"error": tr("This Haskap pins no German or Korean voices.")}
+        return 404, {"error": tr("This Haskap pins no German, Korean, Arabic or Indonesian voices.")}
     try:
         if op == "supertonic_terms":
             return 200, {"name": str(p["terms"].get("name") or ""),
@@ -217,6 +256,8 @@ def post(path: str, length: int, stream, state=None) -> tuple[int, dict]:
                          {"member": mid, **pick, "name": v.name})
         if op in ("supertonic_terms", "supertonic_accept", "supertonic_off"):
             return _supertonic(op, body)
+        if op in ("hebrew_accept", "hebrew_off"):
+            return _hebrew(op, body)
         if op == "listen":
             v = speech.voice(str(body.get("voice") or ""))
             if v is None:

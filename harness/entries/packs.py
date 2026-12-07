@@ -1240,11 +1240,28 @@ def brief(pack: registry.Entry, outputs_dir: Path, workdir: Path | None = None,
     return text.replace("{outputs}", str(outputs_dir)).strip() + "\n"
 
 
+# Returns: What the host's pre-tool check sees of MCP server ``server``'s tools (mcp_servers'
+#   "code_tools").
+def _checked_tools(server) -> dict:
+    out: dict = {t: arg if server.code_language == "python"
+                 else {"arg": arg, "language": server.code_language}
+                 for t, arg in server.code_tools.items()}
+    for t, ops in server.ops.items():
+        spec = out.get(t)
+        if isinstance(spec, str):
+            spec = {"arg": spec, "language": "python"}
+        out[t] = {**(spec or {}), "ops": list(ops)}
+    return out
+
+
 # Returns: The MCP servers ``pack`` gives its host, by name, each as {"command", "args",
 #   "env", "tools", "code_tools"} with its folders filled in ("{install}", "{source}",
-#   "{adapter}"); {} for a pack without any. Each code tool maps to the argument holding its
-#   code (Python), or to {"arg", "language"} for code in another language (GDScript), as the
-#   shared pre-tool hook (adapters/_shared/injail/pretooluse_hook.py) reads it. What of a
+#   "{adapter}"); {} for a pack without any. "code_tools" holds what the host's pre-tool check
+#   sees: each code tool maps to the argument holding its code (Python), or to {"arg",
+#   "language"} for code in another language (GDScript), and a tool offered for some of its
+#   ops alone (its ops) to {"ops"} (with "arg" and "language" when it runs code too), as the
+#   shared pre-tool hook (adapters/_shared/injail/pretooluse_hook.py) and OpenCode's plugin
+#   read it. What of a
 #   server needs one of the pack's accounts (its by_account) is in it only when the person
 #   connected that account: those tools added, those variables of its env left out. A server
 #   whose tool waits for the person (its asks) has the run's ask socket in its env and
@@ -1290,9 +1307,7 @@ def mcp_servers(pack: registry.Entry) -> dict[str, dict]:
         out[name] = {"command": str(command), "args": [fill(a) for a in server.args],
                      "env": {k: fill(v) for k, v in server.env.items() if k not in unset},
                      "tools": [*server.tools, *(t for a in mine for t in a.tools)],
-                     "code_tools": {t: arg if server.code_language == "python"
-                                    else {"arg": arg, "language": server.code_language}
-                                    for t, arg in server.code_tools.items()}}
+                     "code_tools": _checked_tools(server)}
         if server.asks:
             # A tool of it waits for the person's answer to its sender's question
             # (harness.entries.senders): the run's ask socket, and as long as a question waits.

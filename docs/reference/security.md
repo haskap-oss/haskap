@@ -1,6 +1,6 @@
 # Security model
 
-**English** · [简体中文](../i18n/zh-CN/security.md) · [Español](../i18n/es/security.md) · [हिन्दी](../i18n/hi/security.md) · [Português (Brasil)](../i18n/pt-BR/security.md) · [Français](../i18n/fr/security.md) · [日本語](../i18n/ja/security.md) · [한국어](../i18n/ko/security.md) · [Deutsch](../i18n/de/security.md)
+**English** · [简体中文](../i18n/zh-CN/security.md) · [Español](../i18n/es/security.md) · [हिन्दी](../i18n/hi/security.md) · [Português (Brasil)](../i18n/pt-BR/security.md) · [Français](../i18n/fr/security.md) · [日本語](../i18n/ja/security.md) · [한국어](../i18n/ko/security.md) · [Deutsch](../i18n/de/security.md) · [עברית](../i18n/he/security.md) · [العربية](../i18n/ar/security.md) · [Bahasa Indonesia](../i18n/id/security.md)
 
 This page says what Haskap enforces, how, and what it does not protect
 against. The code is the authority: where this page and the code disagree, the

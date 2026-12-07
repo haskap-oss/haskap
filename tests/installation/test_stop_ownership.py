@@ -31,10 +31,12 @@ LISTEN = ("import socket, sys, time\n"
 IDLE = "import time; time.sleep(300)\n"
 
 
-# Returns: a process running code with the command line of this checkout's UI on port, in cwd.
-def _like_ui(code: str, port: int, cwd: Path) -> subprocess.Popen:
+# Returns: a process running code with the command line of this checkout's UI on port, in cwd
+#   (env: its environment, this one's when not given).
+def _like_ui(code: str, port: int, cwd: Path, env: dict | None = None) -> subprocess.Popen:
     return subprocess.Popen([sys.executable, "-c", code, "-m", "harness.cli", "ui", "--port", str(port)],
-                            cwd=cwd, stdout=subprocess.PIPE, text=True, start_new_session=True)
+                            cwd=cwd, stdout=subprocess.PIPE, text=True, start_new_session=True,
+                            env=env)
 
 
 # Records every signal other than 0 sent through os.kill, os.killpg or signal.pidfd_send_signal
@@ -143,3 +145,32 @@ def test_stop_after_the_recorded_ui_ended_signals_nothing(monkeypatch):
             p.kill()
             p.wait()
             p.stdout.close()
+
+
+# Checks that the desktop app's earlier version of Haskap (its own folder, this same Haskap home)
+#   is this Haskap's UI, so an upgrade finds and stops it rather than starting a second Haskap on
+#   the next port; one serving another Haskap home from another folder is not.
+def test_an_earlier_version_serving_this_haskap_home_is_this_haskaps(tmp_path, monkeypatch):
+    home = tmp_path / "backend-data"
+    home.mkdir()
+    old_folder, other_folder = tmp_path / "native-0ld", tmp_path / "elsewhere"
+    old_folder.mkdir()
+    other_folder.mkdir()
+    monkeypatch.setenv("HASKAP_HOME", str(home))
+    port = testroot.free_port()
+    earlier = _like_ui(LISTEN, port, old_folder, env={**os.environ, "HASKAP_HOME": str(home)})
+    other = _like_ui(IDLE, port, other_folder, env={**os.environ, "HASKAP_HOME": str(tmp_path / "x")})
+    try:
+        assert earlier.stdout.readline().strip() == "ready"
+        assert install.from_elsewhere(earlier.pid) and install.is_haskap_ui(earlier.pid, port)
+        assert not install.from_elsewhere(other.pid) and not install.is_haskap_ui(other.pid, port)
+        assert install.running(port)["pid"] == earlier.pid
+        assert install.stop(port)
+        assert earlier.wait(timeout=20) == -signal.SIGTERM
+        assert other.poll() is None
+    finally:
+        for p in (earlier, other):
+            p.kill()
+            p.wait()
+            p.stdout.close()
+

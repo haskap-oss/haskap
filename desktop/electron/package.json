@@ -50,7 +50,10 @@
       "ja",
       "ko",
       "pt",
-      "zh"
+      "zh",
+      "he",
+      "ar",
+      "id"
     ],
     "directories": {
       "output": "dist",
@@ -164,7 +167,10 @@
           "ja",
           "ko",
           "pt",
-          "zh-Hans"
+          "zh-Hans",
+          "he",
+          "ar",
+          "id"
         ]
       }
     },

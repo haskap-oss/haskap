@@ -33,7 +33,7 @@ const NOTIF_CSS = `
 button.notif-bell{position:relative;border:0;background:none;cursor:pointer;font:inherit}
 button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .notif-bell svg{flex:none}
-.notif-count{position:absolute;top:1px;right:1px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:min(8px,var(--r-cap));
+.notif-count{position:absolute;top:1px;inset-inline-end:1px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:min(8px,var(--r-cap));
   font-size:10.5px;font-weight:700;line-height:16px;text-align:center;color:var(--st-on,#fff);background:var(--accent-fill);font-style:normal}
 .notif-count.needs{background:var(--st-warning)}
 .notif-count[hidden]{display:none}
@@ -54,7 +54,7 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .notif-sec{font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint);padding:10px 14px 4px}
 .notif-row{display:flex;gap:10px;align-items:flex-start;padding:9px 14px;cursor:pointer;position:relative}
 .notif-row:hover,.notif-row:focus-visible{background:var(--panel)}
-.notif-row[data-read=false]::after{content:"";position:absolute;right:14px;top:14px;width:7px;height:7px;border-radius:var(--r-dot,50%);background:var(--accent)}
+.notif-row[data-read=false]::after{content:"";position:absolute;inset-inline-end:14px;top:14px;width:7px;height:7px;border-radius:var(--r-dot,50%);background:var(--accent)}
 .notif-row .notif-text{flex:1;min-width:0;padding-inline-end:14px}
 .notif-row .notif-t{font-size:13.5px;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
 .notif-row[data-read=true] .notif-t{font-weight:500}
@@ -62,7 +62,7 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
 .notif-row .notif-m{font-size:11.5px;color:var(--faint);margin-top:3px}
 .notif-acts{display:flex;gap:6px;margin-top:7px;flex-wrap:wrap;align-items:center}
 .notif-acts button{min-height:26px;padding:0 10px;font-size:12px}
-.notif-row .notif-x{position:absolute;right:8px;bottom:8px;opacity:0;font-size:12px;min-height:22px;padding:0 6px;color:var(--dim)}
+.notif-row .notif-x{position:absolute;inset-inline-end:8px;bottom:8px;opacity:0;font-size:12px;min-height:22px;padding:0 6px;color:var(--dim)}
 .notif-row:hover .notif-x,.notif-row:focus-within .notif-x{opacity:1}
 @media (hover:none){.notif-row .notif-x{opacity:1}}
 .notif-empty{padding:18px 14px;color:var(--dim);font-size:13px;margin:0}
@@ -77,7 +77,7 @@ button.notif-bell[aria-expanded=true]{background:var(--panel);color:var(--ink)}
   box-shadow:var(--shadow-md);cursor:pointer;color:var(--ink);min-height:0}
 /* Saved: a short line of its own, centred above the message box, never in the stack. */
 .saved-line{position:fixed;z-index:46;transform:translateX(-50%);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 24px);box-sizing:border-box;
-  padding:8px 10px 8px 14px;border-radius:var(--r-pill);background:var(--ink);color:var(--bg);font-size:13px;box-shadow:var(--shadow-lg);animation:saved-rise .15s ease-out;
+  padding-block:8px;padding-inline:14px 10px;border-radius:var(--r-pill);background:var(--ink);color:var(--bg);font-size:13px;box-shadow:var(--shadow-lg);animation:saved-rise .15s ease-out;
   pointer-events:none}
 /* At phone width: at the top, centred (whatever the last placing said). */
 @media (max-width:860px){.saved-line{left:50%!important;top:64px!important;bottom:auto!important}}
@@ -291,7 +291,9 @@ function notifPlacePanel(){
   if (!r.width || r.right <= 0 || r.left >= innerWidth || r.bottom <= 0 || r.top >= innerHeight) {
     p.style.left = Math.max(12, (innerWidth - w) / 2) + 'px'; p.style.bottom = '12px'; return;
   }
-  p.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px';
+  // Its inline start on the bell's (the right edge on a right-to-left page).
+  const start = getComputedStyle(b).direction === 'rtl' ? r.right - w : r.left;
+  p.style.left = Math.max(12, Math.min(start, innerWidth - w - 12)) + 'px';
   p.style.bottom = Math.max(12, innerHeight - r.top + 8) + 'px';
 }
 // Opens or closes the list.

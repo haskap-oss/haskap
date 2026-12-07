@@ -34,7 +34,7 @@
 .vc-btn[aria-pressed="true"] .vc-dot{background:currentColor}
 .vc-meter{position:relative;width:56px;height:6px;border-radius:min(3px,var(--r-cap));background:var(--line-soft);overflow:hidden}
 .vc-meter[hidden]{display:none}
-.vc-level{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--accent);transition:width 60ms linear}
+.vc-level{position:absolute;inset-inline-start:0;top:0;bottom:0;width:0;background:var(--accent);transition:width 60ms linear}
 .vc-keep{min-height:24px;padding:0 8px;font-size:12px;flex:none}
 .vc-said{font-size:12.5px;color:var(--dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .vc-go{font-size:12.5px;white-space:nowrap}

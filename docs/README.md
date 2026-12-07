@@ -82,5 +82,6 @@ Each folder below is one part of the documentation:
 The README and the security model are translated into Simplified Chinese
 ([zh-CN](i18n/zh-CN/)), Spanish ([es](i18n/es/)), Hindi ([hi](i18n/hi/)),
 Brazilian Portuguese ([pt-BR](i18n/pt-BR/)), French ([fr](i18n/fr/)), Japanese
-([ja](i18n/ja/)), Korean ([ko](i18n/ko/)) and German ([de](i18n/de/)). Where a
+([ja](i18n/ja/)), Korean ([ko](i18n/ko/)), German ([de](i18n/de/)), Hebrew ([he](i18n/he/)),
+Arabic ([ar](i18n/ar/)) and Indonesian ([id](i18n/id/)). Where a
 translation and the English page differ, the English page is the one that counts.
