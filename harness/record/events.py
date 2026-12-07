@@ -173,16 +173,14 @@ class Verdict(AuditEvent):
     # why this slot's first answer was rejected; non-empty means this is the
     # retry, and the rejected answer is in `review_invalid`. `invalid`: why
     # this answer fails too; set only on a pass, which is then incomplete.
-    # Defaulted: runs before the contract carry neither.
     retry_reasons: list[str] = []
     invalid: list[str] = []
     # Lost protection the ticket's approved requirement changes excuse, moved
-    # out of `test_changes_lost` by the orchestrator. Defaulted for old runs.
+    # out of `test_changes_lost` by the orchestrator.
     test_changes_approved: list[str] = []
     # Approved tests whose loss the approval could not excuse, with why.
     approval_not_applied: list[str] = []
     # The acceptance criteria the reviewer says it verified (its account).
-    # Defaulted: runs before criteria were recorded carry none.
     criteria_verified: list[str] = []
 
 
@@ -226,7 +224,7 @@ class Consensus(AuditEvent):
     missing: list[Role]
     # Verdicts that were not one reviewer role's own (a helper's, a role's
     # second): never counted as reviews, and a set that carries one cannot
-    # approve. Defaulted: logs written before it existed have none.
+    # approve.
     foreign: list[Role] = []
 
 
@@ -234,8 +232,8 @@ class DependencyCheck(AuditEvent):
     """The dependency check's answer on the selected candidate: not only
     whether it approved, but what it said. ``specs``: each change as the
     manifest has it ("flask>=2.2 (requirements.txt)"); ``risk``, ``findings``
-    and ``unknown_packages`` are the check's own answer (empty in older
-    records, or when the stage gave only a yes or no).
+    and ``unknown_packages`` are the check's own answer (empty when the stage
+    gave only a yes or no).
 
     ``when``: ``gate``, on the selected candidate; ``baseline``,
     on a revision's repair baseline before the next round, so a refusal
@@ -257,14 +255,13 @@ class DependencyCheck(AuditEvent):
     # Caveats that do not block the change (residual
     # uncertainty, upgrade or compatibility notes); ``unknown_packages`` is
     # then only what it could not establish (its answer's ``unverified``).
-    # Older records have none: there, everything was put in ``unknown_packages``.
     notes: list[str] = []
     when: Literal["gate", "baseline"] = "gate"
     same_as_round: int = 0
     # ``approved``; ``refused`` (a risk it showed); ``incomplete``
     # (it could not assess what ``unknown_packages`` names and showed no
     # risk: the check could not complete, not a refusal of the change); ""
-    # in older records.
+    # when not given.
     outcome: Literal["", "approved", "refused", "incomplete"] = ""
 
 
@@ -356,8 +353,7 @@ class AdapterControl(AuditEvent):
     target and why); or what the run noted of its way out and limits as it ran (its
     requests counted by Haskap's meter, its memory, the hosts and public web pages it
     reached and the web limit, its browser's limit and approvals, the hosts its run's inputs
-    named that its way out allowed: hosts_allowed; the version a self-updating program
-    updated itself to: self_update, written only by runs of earlier versions; its model cache checked before it
+    named that its way out allowed: hosts_allowed; its model cache checked before it
     started and what it kept after, a file that changed deleted and downloaded again:
     model_cache, harness.entries.entry_cache), each with ``reason`` in words; or a hold
     at one of its own steps' boundaries (step_boundary: the step it
@@ -370,7 +366,7 @@ class AdapterControl(AuditEvent):
     control: Literal["pause", "resume", "stop", "gate_refused", "requests_counted",
                      "memory_limit", "memory_used", "hosts_reached", "web_reached",
                      "web_limit", "browser_limit", "browser_approval", "browser_answer",
-                     "step_boundary", "spending_cap", "hosts_allowed", "self_update",
+                     "step_boundary", "spending_cap", "hosts_allowed",
                      "grant_isolation", "model_cache",
                      # What the run notes of its accounts' keys and passwords (put in, or
                      # withheld and why), its servers and ports (exposed, inbound, a local
@@ -418,8 +414,7 @@ class AdapterGrantRevoked(AuditEvent):
     refused because it had already ended are not counted); and why it ended: the entry
     finished, was stopped or failed (for a safety check: finished when its request was
     answered, failed otherwise), or the grant had expired (its keep-alive lapsed) before it
-    was revoked. An entry's grants are revoked before its adapter_finished. Runs recorded
-    before this event existed have none, and are read as they are."""
+    was revoked. An entry's grants are revoked before its adapter_finished."""
 
     EVENT = "adapter_grant_revoked"
     ticket_id: str

@@ -130,14 +130,13 @@ def _run(doc: dict, run_id: str) -> dict | None:
 
 # Returns: The Library file named name (or its id), from the call's UI state, or None.
 def library_file(state, name: str) -> dict | None:
-    from pathlib import Path
-
     from harness.record import library
 
     if state is None or not name:
         return None
-    roots = [Path(d) for _kind, d in getattr(state, "roots", [])]
-    rows = library.index(roots, state.tickets_root)
+    from harness.ui import library_view
+
+    rows = library.index(library_view.roots(state), state.tickets_root)
     low = name.strip().lower()
     return next((r for r in rows if r["id"] == name or r["name"].lower() == low), None) or \
         next((r for r in rows if low and low in r["name"].lower()), None)

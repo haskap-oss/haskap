@@ -154,13 +154,12 @@ def test_a_single_agent_imports_as_one_host_agent_turn():
     assert wf.node("helper").task == "Tidy the README."
 
 
-# A custom workflow of stages or a run's workflow.json is refused with what to do instead:
-# those formats are no longer read.
+# A file that is neither a host workflow nor an Agent Spec document is refused with what to do.
 @pytest.mark.parametrize("doc", ['{"name": "x", "stages": []}', '{"parameters": {"steps": []}}'])
-def test_an_older_workflow_file_is_refused_with_what_to_do(tmp_path, doc):
+def test_another_workflow_file_is_refused_with_what_to_do(tmp_path, doc):
     from harness.host import cli
 
     f = tmp_path / "w.json"
     f.write_text(doc, encoding="utf-8")
-    with pytest.raises(hw.HostWorkflowError, match="no longer read: make it again with New"):
+    with pytest.raises(hw.HostWorkflowError, match="make one with New workflow"):
         cli.load_any(f)

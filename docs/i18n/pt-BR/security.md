@@ -9,753 +9,755 @@ A autoridade é o código: onde esta página e o código divergirem, o código
 está certo. O que foi verificado, e até que ponto, está em
 [capabilities.md](../../reference/capabilities.md).
 
-## O que o Haskap impõe
+## O que é imposto
 
-**Seu repositório só muda por etapas que você aprova.** Uma execução copia o
-repositório (um clone do seu repositório no GitHub, ou um checkout local) para uma
-cópia de trabalho e trabalha nela. Suas branches locais, remotes e arquivos não são
-alterados. Depois da revisão, cada etapa de Git no GitHub é uma aprovação separada: fazer push
-do commit final para uma branch, abrir um pull request (rascunho ou pronto), marcá-lo como
-pronto, fazer o merge, ou fazer commit diretamente na branch padrão (avançado). O Haskap
-executa cada etapa como aprovada, ou a recusa. Ele nunca faz force-push, só atualiza
-uma branch existente por fast-forward e só faz merge quando você
-aprova o merge. Em um repositório vazio, o primeiro push também cria a
-branch padrão sobre um commit base vazio. Veja
+**Seu repositório só muda por etapas que você aprova.** Uma execução trabalha em
+uma cópia própria do seu repositório, feita na pasta da execução
+(`harness/host/cli.py`): um clone do estado com commit, ou uma cópia de uma
+pasta que não é um repositório Git. Sua árvore de trabalho, seu índice e a branch
+em checkout nunca são gravados. Uma mudança de código só pode ser aprovada quando
+as verificações do Haskap sobre exatamente essa mudança passaram e nada na cópia
+mudou desde então (`harness/host/apply.py`). Uma mudança aprovada vira uma branch
+`haskap/<run>` no seu repositório, contendo o commit verificado. Para um projeto
+no GitHub, **Approve** (aprovar) também faz push dessa branch e abre um pull
+request, a menos que **When you approve, open a pull request** esteja desligado;
+**Merge** é uma etapa separada. O Haskap nunca faz force-push, nunca usa a branch
+padrão como branch head, só atualiza uma branch existente por fast-forward (uma
+rodada seguinte no mesmo pull request) e só faz merge quando o GitHub informa que
+todas as pré-condições de merge foram atendidas, só enquanto o head do pull
+request ainda é o commit aprovado, e sem bypass de administrador
+(`harness/host/publish.py`). A
+única exceção a um clique por etapa é um pedido permanente que você fez na
+conversa, como "faça o merge quando estiver verde": o Haskap então faz o merge
+assim que essas pré-condições valerem (`harness/ui/run_finish.py`). Veja
 [Publishing](../../guides/workflows.md#publishing).
 
-Quando a pasta de dados está dentro do checkout do Haskap (`<checkout>/haskap-data`),
-o Haskap grava um `pytest.ini` no topo das pastas de cópias de trabalho,
-worktrees, snapshots e projetos ali, e também o mostra dentro do sandbox.
-O pytest para de procurar configurações nesse arquivo, então os testes do seu projeto
-nunca carregam o `conftest.py` do próprio Haskap nem as configurações de pytest dele.
+**Seu modo de aprovação nunca aprova tudo.** O modo (**Ask**, **Checks pass** ou
+**Full auto**) decide quando o Haskap pergunta a você
+(`harness/runtime/approval_settings.py`). Qualquer que seja o modo, o Haskap
+pergunta a você no caso de uma execução cujas entradas podem agir no mundo real
+(nível de risco R3), de uma mudança que nenhum modelo de outra família revisou e
+de uma mudança em um projeto com origin no GitHub. A aprovação nunca substitui
+uma verificação: uma mudança cujas verificações não passaram não pode ser
+aplicada.
 
-**A instalação é fixada.** `./setup.sh` confere o uv que baixa com um
-sha256 fixado, instala os pacotes Python a partir de `requirements.lock` com cada
-pacote conferido com seu hash, e instala cada runtime (Node, Codex,
-Kimi Code CLI, Claude Code, GitHub Copilot CLI, pnpm) e cada entrada do catálogo
-só depois de conferir os digests em
-`config/toolchains.yaml`. O Google Chrome vem do repositório apt do Google,
-cuja chave de assinatura é fixada pela impressão digital. O setup usa sudo só para o apt.
+**A instalação é fixada.** `./setup.sh` confere o uv que baixa com um sha256
+fixado, instala os pacotes Python a partir de `requirements.lock` com cada pacote
+conferido com seu hash, e instala cada runtime (Node, Codex, Kimi Code CLI,
+Claude Code, GitHub Copilot CLI, pnpm) e cada entrada do catálogo só depois de
+conferir os digests em `config/toolchains.yaml`. O Google Chrome vem do
+repositório apt do Google, cuja chave de assinatura é fixada pela impressão
+digital. O setup usa sudo só para pacotes do sistema e para a configuração
+inicial, feita uma única vez, do Incus.
 
-**Os agentes trabalham em um sandbox.** Todo comando que executa agentes roda dentro
-do bubblewrap. O terminal de um agente, seu editor de arquivos e seu leitor de arquivos compactados, os
-testes do alvo, as verificações do Haskap, os exemplos da documentação e o git em uma cópia
-de trabalho também rodam sob Landlock e um filtro seccomp. Os
-runtimes dos provedores (Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI) rodam cada um em um sandbox
-bubblewrap próprio, sem Landlock nem seccomp. As ferramentas web
-(`web_search`, `fetch_url`) rodam no próprio processo do Haskap. Onde o confinamento não pode ser
-estabelecido, nada é iniciado. Veja [Sandbox](#sandbox).
+**Todo agente e toda entrada do catálogo roda em um jail.** Cada entrada do
+catálogo, cada turno de um agente host (Claude Code, Codex e os outros), cada
+turno de um agente salvo e cada agente extraído de uma entrada roda em um jail
+próprio, iniciado pelo broker de entradas da execução
+(`harness/entries/broker.py`, `harness/runtime/jail.py`). No Linux, o jail é o
+bubblewrap; no macOS, uma política Seatbelt que nega por padrão; no Windows
+(experimental, desligado por padrão), um AppContainer dentro de um job object.
+Os agentes do próprio Haskap (o planejador e os convidados de uma conversa)
+executam o cliente do seu plano em um sandbox bubblewrap próprio, só com as
+ferramentas do Haskap. Onde um jail não pode ser criado, nada é iniciado. Veja
+[Sandbox](#sandbox).
 
-**As entradas do catálogo rodam sob os mesmos controles.** Cada entrada do catálogo é um
-projeto de código aberto fixado e não modificado, iniciado pelo supervisor da execução em um
-jail próprio (`harness/entries/broker.py`). É o broker, e não a execução, que decide
-o que o jail pode ler e gravar: a instalação da entrada, sua pasta de adaptador
-e os locais graváveis da própria execução. As requisições de modelo da entrada passam pelo
-proxy de modelos do Haskap com uma concessão que expira se não for mantida viva e é revogada
-quando a entrada termina, então os limites de gastos e de requisições se aplicam. Seus comandos passam
-pela mesma verificação de comandos arriscados que os de todo agente
-(`harness/entries/risk_service.py`), que falha em modo fechado (fail closed). Uma entrada que precisa
-alcançar hosts próprios recebe exatamente os hosts que seu manifesto nomeia, por uma única
-saída com lista de permissões (`harness/entries/way_out.py`); todo o resto é recusado
-e registrado. Um login, pagamento ou compra que o navegador de uma entrada está prestes a
-fazer interrompe a entrada até você responder, qualquer que seja o modo de aprovação
-(`harness/entries/browser_approval.py`). O corpo da requisição é lido conforme diz seu
-Content-Type, e um corpo que não pode ser lido conta como login. Uma aprovação
-cobre o mesmo tipo de ação para a mesma origem por 30 segundos. Veja
-[entries.md](../../guides/entries.md).
+**As entradas do catálogo rodam sob os mesmos controles.** Cada entrada do
+catálogo é um projeto de código aberto fixado e não modificado. É o broker, e não
+a execução, que decide o que o jail dela pode ler e gravar: a instalação da
+entrada, sua pasta de adaptador e os locais graváveis da própria execução. As
+requisições de modelo da entrada passam pelo proxy de modelos do Haskap com uma
+concessão que expira se não for mantida viva e é revogada quando a entrada
+termina, então os limites de gastos e de requisições se aplicam. Seus comandos
+passam pela verificação de comandos arriscados do Haskap
+(`harness/entries/risk_service.py`), que falha em modo fechado (fail closed); uma
+entrada sem hook para ela é verificada no kernel, a cada programa que inicia
+(`harness/runtime/execve_guard.py`). Uma entrada que precisa alcançar hosts
+próprios recebe exatamente os hosts que seu manifesto nomeia, por uma única saída
+com lista de permissões (`harness/entries/way_out.py`); todo o resto é recusado e
+registrado. Um login, pagamento ou compra que o navegador de uma entrada está
+prestes a fazer interrompe a entrada até você responder, qualquer que seja o modo
+de aprovação (`harness/entries/browser_approval.py`). O corpo da requisição é
+lido conforme diz seu Content-Type, e um corpo que não pode ser lido conta como
+login. Uma aprovação cobre o mesmo tipo de ação para a mesma origem por 30
+segundos. Veja
+[What every entry gets](../../guides/entries.md#what-every-entry-gets).
 
-**O acesso à rede é uma permissão nomeada.** Cada processo que o Haskap inicia sobre código em que
-não confia recebe uma permissão de rede, decidida pelo que o processo é.
-Veja [Permissões de rede](#permissões-de-rede).
+**O acesso à rede é uma permissão nomeada.** Um jail não tem rede própria, só a
+sua única saída. Cada processo que o próprio Haskap inicia sobre código em que
+não confia recebe uma permissão de rede, decidida pelo que o processo é. Veja
+[Permissões de rede](#permissões-de-rede).
 
-**As credenciais nunca chegam a um agente.** As chaves dos provedores ficam no proxy de saída,
-as credenciais de assinatura ficam com seu runtime fora do sandbox, e o
-token do GitHub fica com o publicador. Veja [Credenciais](#credenciais).
+**As chaves dos provedores e o token do GitHub nunca chegam a um agente.** As
+chaves dos provedores ficam no proxy de modelos, que dá a uma entrada só um token
+de concessão; o token do GitHub fica com a publicação. Um login de plano é uma
+exceção: o Claude Code no plano Claude guarda o próprio login no seu jail. Veja
+[Credenciais](#credenciais).
 
-**A revisão do build é cega e independente por padrão.** Cada revisor trabalha em um
-snapshot sem histórico do git, nomes de branches ou autor, sob um id opaco de
-candidato, e não vê o veredito do outro revisor. Seu terminal e seu editor de arquivos
-não conseguem ler o snapshot de outro revisor, a cópia de trabalho de um construtor, a pasta de rascunho de outra
-chamada nem os registros da execução: dentro do sandbox da execução, o Landlock
-deixa as ferramentas de um agente lerem só o próprio local delas, os arquivos de programa do Haskap e os
-do sistema ([O que o kernel impõe](#o-que-o-kernel-impõe)). Um construtor ainda
-consegue ler o que outros candidatos da execução fizeram commit, pelo histórico do git compartilhado da cópia
-de trabalho. Um fluxo de trabalho pode definir uma etapa de revisão ou julgamento com um valor de
-Communication diferente de Blind, mas o Haskap avisa que a revisão não é mais
-independente e registra o aviso. A separação por família de modelos continua valendo: um
-candidato nunca é revisado pela família do seu construtor, nem pela de qualquer auxiliar cujo
-trabalho o construtor aproveitou, em qualquer profundidade. Para um candidato de revisão, que contém código
-escrito por construtores anteriores, é preferida uma família que não escreveu nenhuma parte dele;
-quando não há uma família assim disponível, o revisor ainda assim nunca é da família
-do construtor atual. Os auxiliares do próprio revisor são evidência para o seu único
-veredito e nunca contam como revisões independentes adicionais.
+**Os limites de gastos e de requisições valem no proxy.** Toda requisição com uma
+chave de API passa pelo proxy de modelos do Haskap (`harness/runtime/proxy.py`),
+que reserva o pior caso da requisição contra o limite de gastos da execução antes
+de enviá-la e cobra o que a resposta informa. Pode ser definido um teto diário
+para tudo o que é enviado com as suas chaves de API
+(`harness/runtime/key_spend_cap.py`), e cada execução de entrada tem um limite de
+requisições de modelo (`harness/runtime/request_limit.py`). Uma requisição que
+ultrapassaria um limite é recusada sem ser enviada. Veja
+[billing-and-limits.md](../../models/billing-and-limits.md).
 
-**Todo bloqueio conta.** O bloqueio de um revisor impede a aprovação daquele candidato
-na rodada, qualquer que seja sua evidência. O Haskap executa de novo a evidência do bloqueio em
-um snapshot limpo e registra o resultado (`reproduced`, `witness_passed` ou
-`inconclusive`), mas o resultado não muda a decisão.
+**Uma mudança de código é verificada antes de poder ser aprovada.** A etapa de
+verificação de uma execução faz commit da mudança e a congela em um repositório
+que pertence ao Haskap, e então verifica esse commit congelado
+(`harness/host/checks.py`): a suíte de testes nos arquivos dele, a verificação de
+reverter e reexecutar, que confere se seus testes falham sem a mudança, os testes
+que a tarefa indica como falhando antes e passando depois, uma varredura de
+segredos, a verificação de dependências, caminhos da lista de bloqueio, caminhos
+protegidos, limites de tamanho, cobertura de revisores e consenso. Fora as
+revisões abaixo, as verificações não consultam nenhum modelo. O gate que decide
+(`harness/checks/gate.py`) é código simples que não importa nenhum SDK de modelo
+nem cliente HTTP (`tests/review_gate/test_gate_is_deterministic.py`). Todo
+caminho de decisão falha em modo fechado: um tempo esgotado, um erro ou uma saída
+que não pode ser analisada é uma recusa.
 
-**As verificações de uma mudança de código não fazem chamadas a modelos.** As verificações de uma
-mudança de código em uma execução do host (`harness/host/checks.py`) e o gate que decide sobre ela
-(`harness/checks/gate.py`) são código simples que não importa nenhum SDK de modelo nem cliente
-HTTP. As verificações incluem a suíte de testes no candidato congelado, a verificação de que o
-novo teste do candidato falha com a correção revertida, uma varredura de segredos, caminhos da
-lista de bloqueio, arquivos protegidos, limites de tamanho, cobertura de revisores e consenso. Todo caminho de decisão falha em modo fechado: um tempo esgotado,
-um erro ou uma saída que não pode ser analisada é uma recusa.
+**A revisão é feita por outra família de modelos, sem saber quem fez a
+mudança.** Até dois revisores leem, cada um, a mudança em uma cópia de trabalho
+própria e escrevem um veredito. Um revisor nunca é da família de nenhum modelo
+que trabalhou na mudança (`harness/review/families.py`). A mudança lhe é
+mostrada sem os nomes dos modelos e das entradas que a fizeram, e sem os arquivos
+da lista de bloqueio, que são indicados como retidos (`harness/review/blind.py`).
+Ele não vê o veredito do outro revisor. Quando nenhum modelo de outra família
+está conectado, a mudança é marcada como não revisada, e só você pode aprová-la.
+Resultados que não são código (um documento, um relatório) também são revisados
+por um modelo de outra família, e as citações de um relatório são procuradas nas
+fontes que ele cita (`harness/host/graph.py`).
 
-**As configurações e os modelos ficam vinculados à execução.** Cada execução salva a definição de fluxo de
-trabalho que executa, com um digest de cada configuração com que roda. Uma execução, ou
-a retomada de uma, se recusa a iniciar se uma configuração mudou desde que a definição foi
-resolvida. Uma execução congela, no Start, o modelo e a conexão de cada agente com
-seus substitutos. Uma chamada só troca de modelo ao longo dessa lista e só quando seu modelo
-está indisponível ou num limite ([agents.md](../../guides/agents.md#backups)).
+**Todo bloqueio conta.** O bloqueio de um revisor impede a aprovação daquela
+mudança, qualquer que seja sua evidência.
 
-**Uma execução alcança os próprios registros e nada mais.** Veja
-[Escopo dos registros](#escopo-dos-registros).
+**Uma execução mantém seu fluxo de trabalho.** Uma execução salva o fluxo de
+trabalho que executa, com seu digest, e seu modelo, seus limites e suas
+configurações de verificação (`host/run.json`); uma retomada continua esse fluxo
+salvo, não uma edição posterior dele. Todo laço em um fluxo de trabalho é
+limitado, e o número total de etapas da execução também
+(`harness/host/workflow.py`).
 
-**A saída das ferramentas é mostrada sob demanda, com dados sensíveis ocultados.** A visualização ao vivo da página da execução mostra um
-resumo de uma linha de cada chamada de ferramenta, nunca sua saída. Quem abre uma
-chamada em **Activity** busca a saída dela (`/api/run/<id>/tool-output`), com dados ocultados
-por `harness/record/redaction.py` e cortada em 12.000 caracteres, com o corte
-indicado. O relatório de solução de problemas usa a mesma ocultação
-([troubleshooting.md](../../install/troubleshooting.md)).
+**O que o Haskap mostra e lembra tem os dados sensíveis ocultados.** O registro
+que o Haskap mantém das próprias chamadas de ferramentas guarda um resumo curto
+dos argumentos de cada chamada, nunca o conteúdo de um arquivo, com as strings
+com formato de segredo removidas (`harness/haskap_agents/activity.py`). O
+contexto de projeto é montado a partir dos registros das execuções com a mesma
+ocultação, e nunca a partir de logs de requisições, chaves, concessões ou do
+conteúdo das saídas (`harness/context/project_sources.py`). Os dois usam
+`harness/record/redaction.py`.
 
-**Documentos anexados são dados.** Um PDF ou arquivo de texto anexado a uma conversa
-é lido por um worker sob o mesmo confinamento Landlock que o shell de um agente,
-sem rede, com limite de tempo e limite de espaço de endereçamento. O Haskap
-recebe o texto rotulado como material de referência que não pode mudar suas
-instruções nem permissões.
+**Documentos anexados são dados.** Um PDF, imagem ou arquivo de texto anexado a
+uma conversa é lido por um worker confinado com Landlock e seccomp, sem rede,
+gravando só na própria pasta, com limite de tempo e limite de espaço de
+endereçamento (`harness/documents/attach_worker.py`). O Haskap recebe o texto
+rotulado como material de referência que não pode mudar suas instruções nem
+permissões.
 
-**As ferramentas de Documents leem e consultam; elas não alteram arquivos.** Cada chamada de
-Read documents, Query data ou Make charts é um novo processo confinado: sem rede, o escopo de leitura do agente, gravações só na própria pasta
-de rascunho, e limites de tempo de CPU, memória, tempo, saída e tamanho de arquivo. Um arquivo precisa
-estar na própria cópia do agente. Um banco SQLite é aberto somente para leitura, e um
-autorizador recusa toda instrução que grava, anexa um banco ou carrega uma
-extensão. O Haskap grava um gráfico na cópia de trabalho só para um agente que
-pode alterar arquivos ali.
+**As ferramentas de arquivos do próprio Haskap leem e consultam.** Cada chamada
+de `read_document` ou `query_data` é um novo processo confinado: sem rede, lendo
+só os anexos da conversa e o workspace dela, gravando só em uma pasta de rascunho
+própria, com limites de tempo de CPU, memória, tempo, saída e tamanho de arquivo
+(`harness/documents/confined.py`). Um banco SQLite é aberto somente para leitura,
+e um autorizador recusa toda instrução que grava, anexa um banco ou carrega uma
+extensão. Um comando no workspace do Haskap passa primeiro pela verificação de
+comandos arriscados e depois roda confinado: só grava no workspace, não tem rede
+e não consegue ler os dados nem as configurações do Haskap, nem a sua pasta
+pessoal (`harness/haskap_agents/workspace.py`,
+`harness/runtime/confined_driver.py`).
 
-**Agentes e fluxos de trabalho personalizados não recebem mais do que os embutidos.** Um agente personalizado
-roda no mesmo sandbox que todo agente, com os mesmos arquivos
-protegidos, a mesma permissão de rede, o mesmo tratamento de credenciais e a mesma contabilização de requisições. Ele
-recebe só as ferramentas que tem, e em uma etapa só aquelas que o papel da etapa
-permite; sua configuração **Downloads** deixa seus comandos Offline, limitados aos
-registros de pacotes ou Open, com ou sem **Web access**. Suas instruções são texto depois das instruções do próprio Haskap: nenhum
-texto define uma ferramenta, um caminho, uma permissão de rede ou uma autorização de gasto. Um
-fluxo de trabalho personalizado é uma lista de etapas: ele não pode remover a revisão independente, as
-verificações finais nem a sua aprovação, e não carrega nenhuma autorização. Um arquivo
-importado ou um fluxo de trabalho rascunhado é verificado pelo mesmo validador e nunca traz uma
-cadeia de modelos, Web search, contexto de projeto, uso de API paga ou autorização de Git.
+**Agentes e fluxos de trabalho salvos não recebem mais do que os embutidos.** O
+turno de um agente salvo é o turno de um agente host no mesmo jail, com os mesmos
+controles. Suas capacidades, lidas de uma lista fechada e nunca de texto, só
+restringem as ferramentas do agente host, e seus limites podem baixar os limites
+de uma etapa, nunca aumentá-los (`harness/host/saved_agents.py`). Sem **Edit
+files**, ele trabalha em uma cópia própria, não na da execução. Um agente
+importado nunca traz contexto de projeto nem acesso à Web
+(`harness/catalog/custom.py`). Um fluxo de trabalho salvo é uma lista de etapas:
+ele não carrega nenhuma autorização, e uma mudança de código vinda dele ainda só
+chega ao seu repositório pelas verificações do Haskap e por uma aprovação. Uma
+importação é verificada primeiro e não grava nada até você escolher **Import**.
 Veja [Custom agents](../../guides/agents.md#custom-agents) e
 [Custom workflows](../../guides/workflows.md#custom-workflows).
 
-**Toda requisição precisa da sessão do proprietário.** Toda rota, exceto as etapas de
-login, precisa da sessão do proprietário, no computador de execução, por um túnel
-SSH e pelo gateway HTTPS da mesma forma. Uma sessão precisa da senha do proprietário
-e de um código enviado por e-mail para o endereço do proprietário. Veja
-[access.md](../../install/access.md#signing-in).
+**Toda requisição precisa da sessão do proprietário.** Toda rota, exceto as
+etapas de login, precisa da sessão do proprietário, no computador de execução,
+por um túnel SSH e pelo gateway HTTPS da mesma forma. Uma sessão precisa da senha
+do proprietário e de um código enviado por e-mail para o endereço do
+proprietário. Veja [access.md](../../install/access.md#signing-in).
+
+**O gateway só deixa entrar dispositivos com um certificado.** O gateway HTTPS
+pede a cada navegador um certificado de dispositivo durante o handshake TLS e só
+aceita um que a própria autoridade certificadora do Haskap tenha assinado e que
+ainda esteja na lista do Haskap. Sem ele, o handshake falha e nada do Haskap
+responde, nem mesmo a página de login; o login continua valendo além disso. A
+chave privada da autoridade fica na pasta de configurações do Haskap (modo 0600),
+escondida de todos os agentes. A chave de um dispositivo vai uma única vez para
+um arquivo `.p12` protegido por senha e não é guardada. Revogar um certificado
+vale na hora: o Haskap o recusa na próxima requisição, e o gateway é reiniciado
+com a nova lista. Veja [remote.md](../../install/remote.md#device-certificates).
 
 ## Sandbox
 
-### O sandbox da execução
+### Jails
 
-Todo comando interno que executa agentes ou código do repositório (uma execução, um
-turno de conversa, `sandbox-check` e as verificações do alvo; `SANDBOXED_COMMANDS`
-em `harness/cli.py`) se reexecuta dentro do bubblewrap antes de fazer
-qualquer coisa (`harness/runtime/sandbox.py`):
+No Linux, um jail é um sandbox bubblewrap montado por `harness/runtime/jail.py`
+e verificado por `confine_check.jailed` antes de iniciar:
 
-* **Uma raiz vazia e somente leitura** que mostra só os locais do sistema de que uma execução precisa
-  (`harness/runtime/host_view.py`): `/usr` e os links ao lado dele, as entradas de `/etc`
-  que suas ferramentas leem (cada uma listada com o motivo) e o resolvedor de DNS onde
-  há rede.
-  `/etc/passwd` e `/etc/group` nomeiam só root, você e nobody. Nada em
-  `/opt`, `/srv`, `/mnt`, `/media`, `/var` ou no diretório home de outra pessoa
-  é mostrado.
-* **Pastas que guardam credenciais são negadas por inteiro.** Onde quer que a visão fosse
-  mostrar uma delas, `/root`, `/home`, `/run` (sockets de daemons, `/run/user/<uid>` com
-  D-Bus, chaveiros e o agente SSH, segredos montados), `/etc/ssl/private`, as
-  pastas de chaves privadas em `/etc/pki`, `/etc/ssh` e as pastas de contêineres, clusters
-  e credenciais em `/etc` e `/var/lib` são uma pasta vazia somente leitura.
-  O que a execução precisa abaixo de uma delas é montado de volta por cima. Um segredo fica
-  oculto por causa da pasta em que está, não porque seu nome está listado.
-* **Seu diretório home é um tmpfs vazio**, para onde quer que `$HOME` aponte: tanto
-  `$HOME` quanto o diretório home que o banco de usuários nomeia ficam ocultos.
-* **A pasta de dados do Haskap é substituída por uma vazia**, onde quer que esteja, e só
-  o que a execução precisa é recolocado: os próprios registros da execução, sua cópia de trabalho e
-  worktrees, seus próprios registros salvos ([Escopo dos registros](#escopo-dos-registros)), seu
-  ambiente Python e as toolchains fixadas. Os registros, configurações, chaves de provedores
-  e logins de outras execuções não ficam visíveis. Um arquivo de credenciais que ainda
-  ficaria visível é substituído por um arquivo vazio, e o sandbox se recusa a
-  iniciar se algum puder ser lido.
-* **O repositório alvo é mostrado somente leitura**, com seus arquivos dotenv de nível
-  superior e seus arquivos parecidos com segredos que o git não rastreia (nomes que casam com
-  `gate.secret_paths`, como `certs/dev.key` ou `config/.env.local`) mostrados como
-  arquivos vazios. A cópia de trabalho é feita só com arquivos rastreados, então nenhuma verificação
-  precisa deles. Um arquivo rastreado parecido com segredo fica na cópia de trabalho, onde
-  pode ser lido.
-* **Um `/tmp` privado e um novo namespace de PID**, para que nenhum processo do host (o servidor
-  da UI, o publicador) fique visível em `/proc`.
-* **Um ambiente com lista de permissões.** O processo da execução não recebe
-  variáveis cujos nomes indicam ou levam a um segredo (`*_TOKEN`, `*_SECRET`,
-  `*_PASSWORD`, `*_API_KEY`, `AWS_*`, `KUBECONFIG`, `DOCKER_*` e outras),
-  `GITHUB_TOKEN`, `SSH_AUTH_SOCK` nem `DBUS_SESSION_BUS_ADDRESS`. As ferramentas dos agentes
-  e as verificações recebem só as variáveis em `PASSED_ENV`
-  (`harness/runtime/confine.py`). Um agente não consegue ler o ambiente de outro processo
-  por `/proc`.
+* **Namespaces próprios.** Ele morre com o processo pai e tem uma sessão e
+  namespaces de PID, IPC e UTS próprios, com `/proc`, `/dev`, `/tmp` e `/run`
+  novos, para que nenhum processo do host (o servidor da UI, o supervisor da
+  execução) fique visível em `/proc`.
+* **Só os locais do sistema de que precisa, somente leitura**
+  (`harness/runtime/host_view.py`): `/usr` e os links ao lado dele e as entradas
+  de `/etc` que suas ferramentas leem, cada uma listada com o motivo. No jail de
+  uma entrada, `/etc/passwd` e `/etc/group` nomeiam só root, você e nobody. Nada
+  em `/opt`, `/srv`, `/mnt`, `/media`, `/var` ou no diretório home de outra
+  pessoa é mostrado.
+* **Pastas que guardam credenciais ficam ocultas por inteiro.** Onde quer que a
+  visão fosse mostrar uma delas, `/root`, `/home`, `/run`, `/etc/ssl/private`, as
+  pastas de chaves privadas em `/etc/pki`, `/etc/ssh` e as pastas de contêineres,
+  clusters e credenciais em `/etc` e `/var/lib` são uma pasta vazia. Um segredo
+  fica oculto por causa da pasta em que está, não porque seu nome está listado.
+* **Seu diretório home é uma pasta vazia.** As pastas de dados e de configurações
+  do Haskap não são mostradas; só os caminhos que o broker nomeia são montados: a
+  instalação da entrada, seu código-fonte fixado e seu adaptador, e os locais da
+  própria execução.
+* **Sem rede própria.** Sua única saída é um socket Unix atrás de um encaminhador
+  (veja [Rede por processo](#rede-por-processo)). Sem rede, o resolvedor do host
+  também fica oculto.
+* **Um ambiente que o Haskap escreve.** O programa recebe seu ambiente por um
+  descritor de arquivo herdado, então nem o bubblewrap nem o encaminhador carregam
+  um token no ambiente deles. Nenhuma das variáveis do seu shell chega ao
+  programa, a menos que o adaptador as nomeie.
+* **Sem core dumps.** Nenhum processo no jail, e nada que o Haskap inicie para
+  ele, pode gravar um, que conteria sua memória e seus tokens.
+* **O que seu manifesto precisa, ou nada.** A imagem fixada de um contêiner como
+  sua raiz, os nós de dispositivo de uma GPU, um display próprio ou um navegador
+  são adicionados só a partir do manifesto (`harness/entries/needs.py`). Uma
+  necessidade que este computador não consegue atender faz a entrada ser
+  recusada; ela nunca é deixada de fora.
 
-Lá dentro, `sandbox.verify` confere tudo isso do lado do próprio processo em sandbox,
-e o comando se recusa a iniciar se algo ainda estiver alcançável.
-`make sandbox-check` imprime o que está e o que não está alcançável, e a plataforma
+Os clientes de plano que executam os agentes do próprio Haskap
+(`harness/subscription/claude_code.py`, `codex_runtime.py` e os outros) recebem
+um sandbox bubblewrap do mesmo tipo, com um home vazio e uma pasta própria. Um
+cliente que chama o próprio provedor (o Claude Code no plano Claude) compartilha
+a rede do computador; suas próprias ferramentas ficam desligadas, então o modelo
+não tem shell ali.
+
+No macOS, o mesmo jail é uma política Seatbelt que nega por padrão, iniciada por
+`sandbox-exec` como você (`harness/runtime/macos_jail.py`); no Windows, é um
+AppContainer próprio daquele lançamento dentro de um job object
+(`harness/runtime/windows_jail.py`). Nenhum dos dois tem namespaces, então o que
+o bubblewrap faz posicionando as coisas é feito nomeando-as, e o que a plataforma
+não tem como expressar é recusado antes que qualquer coisa inicie. Veja
+[macos.md](../../install/macos.md) e [windows.md](../../install/windows.md).
+
+Uma etapa colocada em uma máquina roda ali em uma instância Incus própria, com os
+mesmos controles ([machines.md](../../guides/machines.md)).
+
+**Como verificar.** `make sandbox-check` (`harness sandbox-check`) roda dentro do
+sandbox bubblewrap do Haskap (`harness/runtime/sandbox.py`) e imprime o que está e
+o que não está alcançável ali, depois inicia uma sonda por cada confinamento e
+confere o que cada uma relata sobre si mesma (`harness/runtime/confine_check.py`).
+Uma sonda que falha é relatada como não contida. Ele também imprime a plataforma
 desta máquina ao lado da verificada.
 
-**PATH.** O sandbox mantém só as entradas do PATH que ele mostra. Uma entrada relativa, uma
-pasta oculta ou a pasta de um snap é descartada, e o primeiro registro da execução lista
-cada uma com o motivo (`run_start.path_dropped`). Snaps não conseguem rodar em um
-sandbox: uma ferramenta básica (`sh`, `bash`, `git`, `env`) que seja um snap é recusada,
-e o comando de qualquer outro snap não é encontrado dentro de uma execução.
+### Confinamento dos processos do próprio Haskap
 
-**Hosts que a lista de permissões não comporta.** Em um computador cujas ferramentas básicas estão
-instaladas fora de `/usr` (Nix, Guix), as execuções são recusadas até que
-`HASKAP_SANDBOX_WHOLE_ROOT` seja definida com um motivo. O sandbox então mostra a raiz
-inteira somente leitura, com as pastas de credenciais ainda ocultas, e o primeiro
-registro da execução diz isso (`run_start.host_view`). O Haskap nunca escolhe isso sozinho.
+O Haskap confina os processos que ele mesmo inicia sobre código em que não
+confia, fora de qualquer jail, com Landlock e um filtro seccomp
+(`harness/runtime/confine.py`): a suíte de testes de uma mudança e suas
+reexecuções (`harness/runtime/testing.py`, `harness/checks/efficacy.py`), as
+instalações dos pacotes Python declarados de um projeto para uma entrada
+(`adapters/_shared/project_deps.py`), o leitor de anexos, as ferramentas de
+documentos, os leitores de arquivos compactados, os comandos no workspace do
+Haskap, o git em uma cópia de trabalho e o servidor de modelo de um modelo local.
 
-**Índices de pacotes.** `/etc/pip.conf`, `/etc/uv` e as suas próprias configurações de pip e uv
-não são mostrados em uma execução, porque podem conter a senha de um índice. Para
-instalar a partir de um espelho, defina `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`
-(separados por espaço) ou `HASKAP_PYTHON_TRUSTED_HOST` no ambiente do Haskap.
-O Haskap os passa ao uv e ao pip em toda execução. Uma URL que traz um nome de usuário ou
-senha não é usada (`harness/runtime/python_index.py`).
-
-### Confinamento das ferramentas dos agentes
-
-Tudo o que um agente controla inicia primeiro por `harness/runtime/confine_check.py`:
-o terminal de um agente, seu editor de arquivos e seu leitor de arquivos compactados, os testes do alvo
-e as verificações do Haskap, os exemplos da documentação, o git em uma cópia de trabalho e
-os sandboxes dos runtimes dos provedores. O Landlock e o filtro seccomp abaixo
-se aplicam ao terminal, ao editor de arquivos, ao leitor de arquivos compactados, aos testes e verificações,
-aos exemplos da documentação e ao git. Os sandboxes dos runtimes são só bubblewrap.
-
-* **Landlock ABI 6 ou posterior** limita as gravações à própria cópia de trabalho do processo
-  ou snapshot de revisão e a um diretório de rascunho, e restringe sinais e sockets Unix
-  abstratos ao mesmo confinamento. No sandbox de uma execução, ele também limita o que
-  o terminal, o editor de arquivos e os exemplos da documentação de um agente leem: não as
-  outras cópias de trabalho, snapshots e pastas de rascunho da execução, seus registros, sua
-  pasta de tarefas nem o `/tmp` privado da execução; só o próprio local deles, a pasta do git
-  da própria worktree, o checkout, o interpretador, as toolchains
-  e os arquivos do sistema. O local de um papel que só lê o repositório
-  (pesquisa, o planejador, um Evaluator sem candidato) é a cópia de trabalho
-  da execução. Ele não consegue ler as worktrees dos construtores dentro dela (a pasta de trabalho
-  de cada candidato, inclusive arquivos sem commit, desta execução e de execuções pausadas).
-  Ele consegue listar os nomes nelas, porque o Landlock dá o direito de listar uma
-  pasta a tudo o que está abaixo dela. Ele consegue ler os commits do histórico do git
-  da cópia. Um revisor lê só o snapshot do candidato que recebeu.
-* **Um filtro seccomp com notificação ao espaço de usuário (user notification)** envia todo `connect`, `bind`
-  e `listen` a um supervisor fora do processo
+* **Landlock ABI 6 ou posterior** limita as gravações à própria pasta do processo
+  e a uma pasta de rascunho, e restringe sinais e sockets Unix abstratos ao mesmo
+  confinamento. As ferramentas de documentos e os comandos do workspace também
+  não conseguem ler os dados, as configurações e o estado do Haskap, a sua pasta
+  pessoal nem `/tmp` (`harness/runtime/confined_driver.py`).
+* **Um filtro seccomp com notificação ao espaço de usuário (user notification)**
+  envia todo `connect`, `bind` e `listen` a um supervisor fora do processo
   ([O que o kernel impõe](#o-que-o-kernel-impõe)).
-* **Falha em modo fechado.** Onde o bubblewrap está ausente ou falha, o Landlock está abaixo da ABI 6,
-  não há filtro seccomp para a máquina ou não há notificação ao espaço de usuário do seccomp,
-  ou a visão do host não pode ser restringida e nenhuma alternativa foi declarada, o início é
-  recusado com o motivo (`ConfinementRefused`) e nada roda.
-* **Verificado depois do início.** O processo confinado confere se `no_new_privs`
-  está definido e se seu domínio Landlock lhe recusa enviar um sinal a quem o iniciou, e
-  se recusa a executar seu comando caso contrário. O terminal de um agente é verificado de
-  fora assim que seu shell está no ar.
-* **Uma sonda.** `harness sandbox-check` inicia uma sonda por cada
-  confinamento (sem rede, só com registros de pacotes e aberto) e confere o que cada
-  uma relata sobre si mesma: `no_new_privs` definido, o filtro seccomp ligado e uma gravação
-  fora do seu local recusada (`harness/runtime/confine_check.py`). Uma sonda que falha
-  é relatada como não contida.
+* **Um ambiente com lista de permissões.** O processo não recebe variáveis cujos
+  nomes indicam ou levam a um segredo (`*_TOKEN`, `*_SECRET`, `*_PASSWORD`,
+  `*_API_KEY`, `AWS_*`, `KUBECONFIG`, `DOCKER_*` e outras), `GITHUB_TOKEN`,
+  `SSH_AUTH_SOCK` nem `DBUS_SESSION_BUS_ADDRESS`; ele recebe só as variáveis em
+  `PASSED_ENV` (`harness/runtime/confine.py`).
+* **Falha em modo fechado.** Onde o Landlock está abaixo da ABI 6, não há filtro
+  seccomp para a máquina ou não há notificação ao espaço de usuário do seccomp, o
+  início é recusado com o motivo (`ConfinementRefused`) e nada roda.
+* **Verificado depois do início.** O processo confinado confere se
+  `no_new_privs` está definido e se seu domínio Landlock lhe recusa enviar um
+  sinal a quem o iniciou, e se recusa a executar seu comando caso contrário.
+
+**Índices de pacotes.** `/etc/pip.conf`, `/etc/uv` e as suas próprias
+configurações de pip e uv não são lidos por essas instalações, porque podem
+conter a senha de um índice. Para instalar a partir de um espelho, defina
+`HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX` (separados por espaço) ou
+`HASKAP_PYTHON_TRUSTED_HOST` no ambiente do Haskap. Uma URL que traz um nome de
+usuário ou senha não é usada (`harness/runtime/python_index.py`).
 
 ### Onde o Haskap inicia processos
 
-"Conteúdo de agente" é qualquer coisa que um agente ou o repositório decide: seus arquivos, sua
-configuração do git, os comandos de um modelo, um pacote baixado.
+"Conteúdo de agente" é qualquer coisa que um agente ou o repositório decide: seus
+arquivos, sua configuração do git, os comandos de um modelo, um pacote baixado.
 
 | O que inicia | Conteúdo de agente | Fronteira |
 |---|---|---|
-| Uma execução, uma retomada, um turno de conversa | inicia agentes | sandbox de execução do bubblewrap (`--unshare-pid --unshare-ipc --die-with-parent --new-session`) |
-| `sandbox-check` e as verificações do alvo | o código do alvo | o mesmo sandbox de execução; não fazem chamada a modelo e não recebem chave de provedor |
-| O terminal de um agente, no início e depois de cada reset | sim | `confine.py` (Landlock, seccomp) sob o supervisor de conexões dele; verificado depois do início |
-| O editor de arquivos e o leitor de arquivos compactados | os arquivos que leem | `confine.py` sem rede |
-| Os testes do alvo, as verificações do Haskap e suas reexecuções, as instalações Python da execução, os leitores de anexos (`harness/runtime/untrusted.py`) | sim | `confine.py` com a rede do seu tipo |
-| Exemplos da documentação e `--help` documentado | sim | `confine.py` sem rede |
-| git em uma cópia de trabalho ou worktree | sua configuração e seus atributos | `host_git.run_confined` (Landlock, sem rede), inclusive leituras. `host_git.run` (configurações de comando desligadas, sem configuração global) é usado só em repositórios que o Haskap criou: clones gerenciados, cópias limpas e o armazenamento de commits |
-| Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI | saída do modelo | cada um em seu próprio sandbox bubblewrap (`--unshare-pid --unshare-ipc --die-with-parent --new-session`, home oculto), sem Landlock nem seccomp, na rede do computador (GLM: só `api.z.ai`) |
-| Uma entrada do catálogo | sim | seu próprio jail, iniciado pelo broker de entradas da execução fora do sandbox da execução, com a verificação de comandos arriscados e o proxy de modelos ([As entradas do catálogo rodam sob os mesmos controles](#o-que-o-haskap-impõe)) |
-| Uma etapa de Git (push, pull request, merge) | não | a sua conta; ela guarda o token do GitHub |
-| Setup: uv, os runtimes fixados, o Chrome por `sudo apt-get` | não (digests fixados) | o seu shell, quando você executa `./setup.sh` |
+| Uma execução (`harness host run`), seu supervisor | inicia entradas e agentes; não executa nada da saída deles | a sua conta, fora de qualquer sandbox; ela guarda o proxy de modelos, o broker de entradas e a verificação de comandos arriscados |
+| Uma entrada do catálogo, o turno de um agente host, o turno de um agente salvo, um agente extraído, o turno de um revisor | sim | seu próprio jail, iniciado pelo broker de entradas da execução, com a verificação de comandos arriscados e o proxy de modelos ([Jails](#jails)) |
+| Os agentes do próprio Haskap (o planejador, os convidados de uma conversa) | saída do modelo | o cliente do plano em seu próprio sandbox bubblewrap (home oculto), com as próprias ferramentas desligadas, só com as ferramentas do Haskap |
+| A suíte de testes de uma mudança e suas reexecuções; instalações dos pacotes declarados de um projeto | sim | `confine.py` (Landlock, seccomp) só com registros de pacotes, conforme `harness/runtime/untrusted.py` |
+| O leitor de anexos, as ferramentas de documentos, os leitores de arquivos compactados, os comandos do workspace | os arquivos que leem; um comando do workspace | `confine.py` sem rede |
+| git em uma cópia de trabalho | sua configuração e seus atributos | `host_git.run_confined` (Landlock, sem rede). `host_git.run` (configurações de comando desligadas, sem configuração global) é usado só em repositórios que o Haskap criou, como candidatos congelados e o armazenamento de commits |
+| O servidor de modelo de um modelo local | não | `confine.py` só com loopback, em um escopo do systemd limitado à memória do modelo |
+| A etapa de uma crew para um colega de equipe | sim | o Haskap da pessoa, sob os controles dela ([Crews](#crews)) |
+| Uma etapa de publicação no Git (push, pull request, merge) | não | a sua conta; ela guarda o token do GitHub |
+| Setup: uv, os runtimes fixados, o Chrome por `sudo apt` | não (digests fixados) | o seu shell, quando você executa `./setup.sh` |
 | O servidor da UI, a demo | não | a sua conta |
 
-### Escopo dos registros
+### Caminhos protegidos e a lista de bloqueio
 
-Antes de um sandbox iniciar, seu supervisor decide para quais registros salvos o comando
-é (`harness/runtime/record_scope.py`). O sandbox mostra uma visão da
-pasta de tickets que contém só esses:
-
-| Comando | Pasta de tickets dentro | Pasta de execuções dentro | Locais de trabalho compartilhados dentro |
-|---|---|---|---|
-| um turno de conversa | sua própria transcrição, respostas transmitidas e anexos; sua tarefa, se tiver uma | sua própria execução de especificação | seu repositório alvo (ou novo projeto), somente leitura |
-| uma execução | a tarefa a partir da qual foi iniciada, a conversa que a escreveu e seus anexos, somente leitura | sua própria execução | seu repositório alvo, somente leitura; sua cópia de trabalho, worktrees e pasta de snapshots, graváveis |
-| uma retomada | a tarefa que sua origem registrou, com aquela conversa e seus anexos, somente leitura | sua própria execução; as execuções que ela continua, somente leitura | como uma execução, na cópia de trabalho que sua origem usou |
-| `sandbox-check` e as verificações do alvo | nada | nada | o repositório alvo, somente leitura |
-
-As cópias de trabalho, worktrees, snapshots de revisão, novos projetos e
-clones gerenciados de todas as outras execuções ficam ocultos.
-
-Dentro do sandbox, uma busca por id (uma conversa, um
-anexo) também é conferida com a lista do comando: um id conhecido ou adivinhado
-é recusado e registrado no `record_refusals.jsonl` da execução. O que um turno grava
-que precisa da pasta inteira (o número de série de uma nova tarefa, a transcrição verificada)
-é feito pelo supervisor fora do sandbox. O histórico da UI, fora de todo
-sandbox e atrás da sessão do proprietário, ainda lista todas as conversas.
-
-**Contexto de projeto.** Um turno de conversa não consegue abrir o índice do projeto nem
-outra conversa. Seu supervisor responde às requisições do turno por
-[contexto de projeto](../../guides/workflows.md#project-context) fora do sandbox, só para
-a própria conversa do turno, e confere naquele momento se a conversa
-e cada fonte estão no mesmo projeto, não estão na Trash, não foram excluídas e continuam
-compartilhadas. Um turno não pode nomear outra conversa ou projeto. Os itens são
-texto citado com os segredos removidos. Eles não dão nenhuma permissão: ferramentas, provedores,
-gastos, busca na web, aprovações e autorização de Git são decididos por código que
-não os lê.
-
-### Arquivos protegidos
-
-Os arquivos e pastas que a tarefa lista em *Protected files* são montados somente leitura
-em todo workspace onde aparecem (as worktrees dos construtores e dos auxiliares, a do
-engenheiro de testes, os snapshots dos revisores, as árvores em que rodam as verificações do candidato)
-antes que o shell de um agente, seu editor de arquivos ou uma verificação inicie ali. As pastas
-acima de um caminho protegido viram pontos de montagem, então não podem ser renomeadas. Nenhum
-processo consegue alterar, truncar, substituir, renomear ou excluir um arquivo protegido: a
-gravação falha com "Read-only file system" ou "Device or resource busy". As
-montagens são feitas de fora pelo supervisor do sandbox; nenhum processo lá dentro
-tem os direitos de fazê-las ou desfazê-las (`harness/runtime/protected_fs.py`,
-`protect_mounts.py`). Onde elas não podem ser feitas, o agente não é iniciado.
-O sandbox pode mostrar uma pasta do host em dois caminhos (uma pasta de dados alcançada
-por um link simbólico que o sandbox não mostra é montada como escrita e
-como resolvida). O supervisor então monta o arquivo somente leitura em cada caminho: ele
-os encontra pelo número de dispositivo e de inode, não pelo nome.
-
-A verificação final `protected_files` (que recusa um candidato cujo diff toca um
-caminho protegido) continua como salvaguarda.
-
-Limites: o supervisor precisa ter permissão para entrar nos namespaces do sandbox (uma política
-do host que negue isso interrompe os agentes de uma tarefa com arquivos protegidos); uma
-renomeação através de um desses pontos de montagem falha com EXDEV, então `mv` e `git mv`
-para a pasta de um arquivo protegido copiam ou falham; um caminho protegido que é um
-link simbólico protege seu destino, mas o link pode ser substituído (a verificação
-final pega isso). Lockfiles, arquivos de CI e os outros caminhos da lista de bloqueio não são
-somente leitura em um workspace: a verificação final `denylist_paths` recusa um candidato
-que altere um deles. Uma
-mudança que o git registra sem mudança no disco (por exemplo
-`git update-index` com `--skip-worktree`) é recusada pela verificação final
-`protected_files`. As máscaras para arquivos não rastreados parecidos com segredos no repositório
-alvo cobrem só nomes em `gate.secret_paths`; elas não cobrem um
-link simbólico, um arquivo não rastreado em um repositório git aninhado, nem
-o próprio checkout do Haskap quando ele é o alvo.
-
-### O ambiente Python da execução
-
-Cada execução tem seu próprio ambiente Python, criado com o uv fixado em
-`haskap-data/run-envs/<run>/` (uma retomada continua no da sua primeira execução). Só o
-sandbox daquela execução o monta (`harness/runtime/run_python.py`). Agentes com
-terminal o têm em primeiro lugar no PATH e podem instalar nele (`uv pip install`,
-ou `pip`, que ali é o pip do uv). O Haskap instala nele o que uma árvore declara
-antes do primeiro agente e antes das verificações de cada candidato, confinado como qualquer
-outra execução do código do alvo. Cada candidato tem seu próprio ambiente
-(`run-envs/<run>/candidates/<candidate>/venv`), então candidatos construídos ao mesmo
-tempo não conseguem alterar os pacotes uns dos outros. As verificações veem seu ambiente
-somente leitura, e toda verificação registra o ambiente em que rodou. Um lockfile Python
-na árvore é instalado nas versões exatas; em uma passagem de bastão, o Haskap reconstrói o
-ambiente do candidato entregue a partir da árvore dele e bloqueia em uma dependência que é
-usada mas não declarada, ou declarada mas não instalada. Exclua `run-envs/<run>`
-para recuperar o espaço quando a execução terminar.
+Os caminhos protegidos de uma execução (`harness host run --protected`, ou os da
+própria etapa de verificação) e os caminhos da lista de bloqueio do gate
+(`gate.denylist_paths` em `config/pipeline.yaml`: arquivos de CI, Dockerfiles,
+definições de implantação, chaves) são verificados na mudança: uma mudança que
+toque, exclua ou mova um deles é recusada pela verificação final
+`protected_files` ou `denylist_paths`. A correspondência de caminhos falha em
+modo fechado: um padrão ambíguo corresponde. Esses caminhos não são somente
+leitura enquanto o trabalho é feito: uma entrada pode alterá-los na sua cópia, e
+a verificação então recusa a mudança.
 
 ### Tempo de vida dos processos
 
-Tudo no sandbox de uma execução termina com a execução: o namespace de PID do sandbox
-morre com seu supervisor. O grupo de processos de uma verificação, e qualquer processo que
-porte seu token, é morto quando a verificação termina. Uma verificação e o git confinado também
-terminam, com tudo o que iniciaram, assim que o processo que os iniciou deixa de existir
-(`confine.py --parent`). Os jobs em segundo plano do terminal de um agente terminam quando seu shell
-termina. O sandbox de um runtime de provedor morre com o processo que o iniciou.
+Um jail morre com o processo que o iniciou, e tudo o que está nele morre com seu
+namespace de PID. Stop encerra o jail inteiro. Uma pausa primeiro retém a saída
+da entrada (novas requisições esperam sem ser enviadas) e depois para a árvore de
+processos inteira do jail; uma pausa dura no máximo uma hora, e passado esse
+tempo a entrada é encerrada. Um processo confinado, e qualquer processo que porte
+seu token, é morto quando seu comando termina ou quando o processo que o iniciou deixa de
+existir (`confine.py --parent`).
 
-**Stop** envia SIGTERM a uma execução, para que ela possa gravar seu registro, e mata o que
-ainda estiver rodando cinco minutos depois. Uma execução sobrevive à UI que a iniciou. A UI
-registra a identidade de processo de cada execução (pid, o horário de início desse pid segundo o kernel,
-o boot id e um token que só aquele processo tem) e mantém um lock sobre ela
-(`harness/runtime/run_control.py`); uma UI posterior assume o controle de uma execução cuja
-UI deixou de existir (`control_reattached`), e uma execução cujo processo deixou de existir sem seu
-`run_end` é registrada como `run_orphaned` e recebe a oferta de **Resume**. Um processo que nenhum registro comprove ser da execução não recebe sinal. O Haskap só envia sinal a um processo de uma
-execução depois de conferir a identidade do processo por um pidfd. Em um
-kernel sem sinais de grupo por pidfd, ele sinaliza o grupo pelo número só enquanto
-o processo conferido ainda roda.
-A UI recolhe os filhos que inicia assim que eles terminam
-(`harness/runtime/child_reaper.py`).
+Uma execução sobrevive à página que a iniciou. **Stop** envia SIGTERM ao processo
+da execução, para que ela possa gravar seu registro, e mata a árvore inteira dele
+10 segundos depois. O Haskap só envia sinal a uma execução depois de identificar o
+processo como aquele que a executa: seu pid junto com o horário de início segundo
+o kernel e o boot id, conferidos e sinalizados por um pidfd
+(`harness/runtime/run_control.py`). A UI recolhe os filhos que inicia assim que
+eles terminam (`harness/runtime/child_reaper.py`).
 
 ## Permissões de rede
 
 ### Rede por processo
 
-Todo processo que o Haskap inicia sobre código em que não confia recebe uma permissão de
-um conjunto fixo, decidida pelo que o processo é (`harness/runtime/untrusted.py`,
-`NETWORK` e `permissions()`). O lugar onde ele roda não lhe dá nada a mais.
+Um jail não tem rede própria. Sua única saída é um socket Unix para um gate da
+execução:
+
+* **O proxy de modelos.** As requisições de modelo de toda entrada vão para o
+  proxy do Haskap com a concessão da execução. Ferramentas que um provedor
+  executaria por conta própria (sua busca na web, execução de código) são
+  recusadas, a menos que a entrada tenha permissão para elas.
+* **Hosts próprios.** Uma entrada cujo manifesto nomeia hosts (um banco de dados
+  de vulnerabilidades, um registro de pacotes) alcança exatamente esses, na porta
+  443, por `harness/entries/way_out.py`. Os hosts de provedores de modelos nunca
+  podem ser nomeados.
+* **Um alvo confirmado.** Um scanner de segurança alcança o endereço exato do app
+  que você confirmou, em qualquer porta.
+* **A web pública.** Uma entrada que precisa ler por si mesma páginas públicas
+  arbitrárias (manifesto `network.web: public`) recebe um namespace de rede cuja
+  única saída é o gate da execução (`harness/runtime/netjail.py`): só endereços
+  públicos, portas 80 e 443, cada conexão contada contra o limite de web da
+  execução e registrada.
+* **O próprio cliente de um plano com o próprio login** (o Claude Code no plano
+  Claude) alcança só os hosts desse plano, por um gate com lista de permissões.
+
+Todo o resto é recusado. As conexões aos hosts próprios de uma entrada e à web
+pública, permitidas ou recusadas, são registradas no `hosts.jsonl` da execução.
+Veja [What every entry gets](../../guides/entries.md#what-every-entry-gets).
+
+Todo processo que o próprio Haskap confina recebe uma permissão de um conjunto
+fixo, decidida pelo que o processo é (`harness/runtime/untrusted.py`, `NETWORK`).
+O lugar onde ele roda não lhe dá nada a mais.
 
 * **none**: nenhum socket de internet (nem TCP, nem UDP, nem raw), e sockets Unix
   só nos seus próprios locais.
-* **registries**: os registros de pacotes, por nome, pelo proxy com lista de permissões
-  do Haskap (`terminal_net.AllowListProxy`): o PyPI e
+* **registries**: os registros de pacotes, por nome, pelo proxy com lista de
+  permissões do Haskap (`terminal_net.AllowListProxy`): o PyPI e
   `files.pythonhosted.org`, o registro npm, e os índices que
   `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`, `HASKAP_NPM_UPSTREAM` e
-  `UV_DEFAULT_INDEX` nomeiam. Um índice configurado no loopback é alcançado diretamente,
-  e no loopback o processo alcança o que ele mesmo escuta. Sem UDP e sem
-  DNS próprio: o proxy resolve os nomes dos registros.
-* **open**: a rede do sandbox da execução, com os limites abaixo. Só o
-  terminal de um agente cuja configuração **Downloads** efetiva é **Open** a recebe.
-* **loopback**: só as portas de loopback em que a sua própria árvore de processos escuta (ela pode
-  escutar no loopback, e seus processos auxiliares podem conversar entre si ali);
-  nenhum endereço de internet, nenhum endereço de LAN, nenhum outro serviço deste computador. Só
-  o servidor de modelo de um modelo local que o Haskap executa a recebe
-  (`harness/local_llm/server.py`), que além disso só grava em sua pasta de rascunho,
-  não lê nada do Haskap além das pastas do seu runtime e do seu modelo, e roda em um
-  escopo do systemd limitado à memória do modelo. O proxy de modelos do Haskap é seu único
-  cliente: toda requisição ainda passa pelos limites e registros do proxy.
+  `UV_DEFAULT_INDEX` nomeiam. Um índice configurado no loopback é alcançado
+  diretamente, e no loopback o processo alcança o que ele mesmo escuta. Sem UDP e
+  sem DNS próprio: o proxy resolve os nomes dos registros.
+* **loopback**: só as portas de loopback em que a sua própria árvore de processos
+  escuta; nenhum endereço de internet, nenhum endereço de LAN, nenhum outro
+  serviço deste computador. Só o servidor de modelo de um modelo local que o
+  Haskap executa a recebe (`harness/local_llm/server.py`). O proxy de modelos do
+  Haskap é seu único cliente: toda requisição ainda passa pelos limites e
+  registros do proxy.
 
 | O que roda | Permissão |
 |---|---|
-| A suíte de testes do alvo, a testemunha de um revisor, e as reexecuções de qualquer um deles pelo Haskap (eficácia, evidência, medição, completude, relatório de testes) | registries |
-| As instalações, pelo Haskap, do que uma árvore declara | registries |
-| Criar o ambiente Python da execução, o `--version` de um executor, ler um anexo | none |
-| Exemplos da documentação e `--help` documentado | none |
-| git em uma cópia de trabalho (e qualquer filtro que ele nomeie), o editor de arquivos, o leitor de arquivos compactados | none |
-| O terminal de um agente | none (Downloads Offline), registries (Downloads Registries only), open (Downloads Open) |
+| A suíte de testes de uma mudança, e as reexecuções dela pelo Haskap (reverter e reexecutar, fail-to-pass) | registries |
+| As instalações dos pacotes Python declarados de um projeto para uma entrada | registries |
+| O `--version` de um executor, ler um anexo, as ferramentas de documentos, os comandos do workspace | none |
+| git em uma cópia de trabalho (e qualquer filtro que ele nomeie), o leitor de arquivos compactados | none |
+| O servidor de modelo de um modelo local | loopback |
 
-A configuração de busca na web da execução não decide nenhuma dessas linhas: a busca na web e o
-leitor de páginas são ferramentas do próprio Haskap ([research.md](../../guides/research.md#who-may-search)),
-e só **Downloads** abre o terminal de um agente. Desligada, a busca
-na web não tira nenhuma instalação; ligada, não dá a nenhuma verificação nem
-terminal nada a mais. Nenhuma lista de permissões contém um
-provedor de modelos nem um provedor de busca, e nenhuma verificação recebe uma chave de provedor nem um
-segredo de sessão. Um endereço de metadados de nuvem (`169.254.169.254`, `169.254.170.2`,
-`fd00:ec2::254`, `100.100.100.200`) é recusado em todos os modos, inclusive no terminal
-open. Um início que não nomeie rede, ou um tipo de processo para o qual o Haskap
-não tem entrada, é recusado antes que qualquer coisa rode.
+Nenhuma lista de permissões contém um provedor de modelos nem um provedor de
+busca, e nenhum desses processos recebe uma chave de provedor nem um segredo de
+sessão. Um endereço de metadados de nuvem (`169.254.169.254`, `169.254.170.2`,
+`fd00:ec2::254`, `100.100.100.200`) é recusado em todos os modos. Um início que
+não nomeie rede, ou um tipo de processo para o qual o Haskap não tem entrada, é
+recusado antes que qualquer coisa rode.
 
-Uma conexão recusada é informada na própria saída de erro do processo, uma vez por
-endereço, por exemplo: `haskap: connection to 10.20.30.40:80 refused (a private
-or local network address): ...`. O início de uma execução registra a tabela e os
-registros de pacotes que ela alcança (`run_start.network`, `run_start.network_hosts`), lidos
-de novo a cada início, inclusive o de uma retomada. Cada chamada de agente registra o modo do seu terminal
-e o que ele permite (`role_started.terminal_network`, `terminal_hosts`,
-`terminal_private_hosts`, `terminal_notes`).
-
-As requisições de modelo não passam por um terminal. As requisições em uma API paga passam
-pelo proxy de saída, que guarda a chave. Os runtimes de assinatura chamam seu
-provedor diretamente a partir do próprio sandbox ([Credenciais](#credenciais)).
-
-### Terminais dos agentes
-
-* **none**: um agente cujo **Downloads** efetivo é **Offline**.
-* **registries**: um agente cujo **Downloads** efetivo é **Registries only**,
-  qualquer que seja seu **Web access**, a busca na web da execução e o que Settings permite, e um
-  terminal que nenhuma chamada decidida configurou (o registro da sua chamada diz isso). Instalações com `pip`, `uv`
-  e `npm` funcionam; `curl` para uma página web não funciona, e nem uma
-  conexão com outro programa neste computador.
-* **open**: um agente cujo **Downloads** efetivo é **Open** naquela etapa.
-  A execução mantém o valor que tinha no Start. `pip`, `git` e `curl` funcionam, e UDP também. Isso está dentro da política dele; não é uma fronteira
-  de saída. No loopback, ele ainda alcança só o que seus próprios processos escutam,
-  e a porta 53 em qualquer endereço de loopback (consultas de nomes), e sockets Unix só nos
-  seus próprios locais e na pasta do resolvedor do sistema, então nunca
-  o orquestrador do Haskap, o proxy de modelos nem os sockets do Haskap. Sockets raw, SCTP e
-  UDP-Lite são recusados.
-
-O terminal de um auxiliar nunca recebe mais do que o do seu líder. Em todos os modos, um servidor que o
-terminal inicia escuta só no loopback. Um socket UDP ainda pode fazer bind na porta 0 em
-qualquer endereço.
+Uma conexão recusada é informada na própria saída de erro do processo, uma vez
+por endereço, por exemplo: `haskap: connection to 10.20.30.40:80 refused (a private
+or local network address): ...`.
 
 ### O que o kernel impõe
 
 `harness/runtime/confine_net.py` instala um filtro seccomp na árvore de processos
-e executa um supervisor fora dela:
+confinada e executa um supervisor fora dela:
 
-* O supervisor decide todo `connect`, `bind` e `listen`. Ele copia o
-  socket e o endereço e faz a chamada ele mesmo na sua cópia, então uma thread
-  que altere o endereço depois da verificação não ganha nada.
-* Para um processo só com registros de pacotes, uma conexão de internet é feita só para o
-  endereço e a porta exatos do proxy, ou para um endereço de loopback em que todo
-  socket em escuta que poderia aceitá-la pertence a um processo deste terminal ou
-  verificação. Não para outra porta de loopback, o resolvedor local (`127.0.0.53`), os próprios serviços do Haskap, os servidores de outro
-  agente, nem um endereço privado, link-local, CGNAT ou público. Um processo sem
-  rede não faz conexão de internet nenhuma.
-* Um `bind` em `0.0.0.0` ou `::` é feito no loopback em vez disso, então uma aplicação
-  funciona por `127.0.0.1` e `localhost` e nenhum outro computador a alcança. Um
-  `bind` em um endereço de LAN ou público deste computador é recusado (EACCES).
-* Um socket Unix só é conectado quando seu arquivo fica abaixo de um local em que o
-  processo pode gravar. O supervisor abre o arquivo e conecta por esse
-  arquivo aberto, então um caminho alterado depois da verificação não alcança mais nada.
-* Processos só com registros de pacotes e sem rede: nada de UDP, raw ou outras famílias de sockets,
-  nada de sockets Unix de datagrama, netlink só para informações de roteamento. Todos os modos:
-  nada de io_uring e nada de TCP Fast Open.
-* As configurações de proxy são definidas pelo Haskap, e as herdadas são descartadas. Um processo que
-  as remova, ou as aponte para outro proxy, não alcança nada a mais: a
-  fronteira é o filtro, não a configuração.
-* Se o supervisor falhar, a chamada é recusada. Se o supervisor for morto,
-  o shell vai junto. Sem notificação ao espaço de usuário do seccomp, o processo não
-  inicia; ele nunca recai para o modo aberto.
+* O supervisor decide todo `connect`, `bind` e `listen`. Ele copia o socket e o
+  endereço e faz a chamada ele mesmo na sua cópia, então uma thread que altere o
+  endereço depois da verificação não ganha nada.
+* Para um processo só com registros de pacotes, uma conexão de internet é feita
+  só para o endereço e a porta exatos do proxy, ou para um endereço de loopback em
+  que todo socket em escuta que poderia aceitá-la pertence a um processo da mesma
+  árvore. Não para outra porta de loopback, o resolvedor local (`127.0.0.53`), os
+  próprios serviços do Haskap, nem um endereço privado, link-local, CGNAT ou
+  público. Um processo sem rede não faz conexão de internet nenhuma.
+* Um `bind` em `0.0.0.0` ou `::` é feito no loopback em vez disso, então uma
+  aplicação funciona por `127.0.0.1` e `localhost` e nenhum outro computador a
+  alcança. Um `bind` em um endereço de LAN ou público deste computador é recusado
+  (EACCES).
+* Um socket Unix só é conectado quando seu arquivo fica abaixo de um local em que
+  o processo pode gravar. O supervisor abre o arquivo e conecta por esse arquivo
+  aberto, então um caminho alterado depois da verificação não alcança mais nada.
+* Processos só com registros de pacotes e sem rede: nada de UDP, raw ou outras
+  famílias de sockets, nada de sockets Unix de datagrama, netlink só para
+  informações de roteamento. Todos os modos: nada de io_uring e nada de TCP Fast
+  Open.
+* As configurações de proxy são definidas pelo Haskap, e as herdadas são
+  descartadas. Um processo que as remova, ou as aponte para outro proxy, não
+  alcança nada a mais: a fronteira é o filtro, não a configuração.
+* Se o supervisor falhar, a chamada é recusada. Se o supervisor for morto, a
+  árvore de processos vai junto. Sem notificação ao espaço de usuário do seccomp,
+  o processo não inicia; ele nunca recai para uma rede aberta.
 
 ### O que o proxy com lista de permissões impõe
 
-`terminal_net.AllowListProxy`, no orquestrador, atende os terminais só com registros de pacotes
-e verifica:
+`terminal_net.AllowListProxy` atende os processos só com registros de pacotes e
+verifica:
 
-* O destino do `CONNECT`, ou o host de uma requisição HTTP simples, é comparado por nome
-  com a lista de permissões depois da normalização (maiúsculas e minúsculas, um ponto final, IDNA). Um
-  endereço literal em qualquer forma é recusado, a menos que um índice configurado seja nomeado por
-  esse literal.
-* O proxy resolve o nome uma vez e o recusa quando qualquer endereço é de loopback,
-  privado, link-local, CGNAT, multicast, reservado ou não especificado. Ele se conecta ao
-  endereço que verificou, então DNS rebinding não ganha nada. Um espelho corporativo em um
-  endereço privado só é alcançado quando `HASKAP_PRIVATE_INDEXES` o nomeia.
-* Porta 443 para os registros públicos; para um índice configurado, a porta que sua URL
-  nomeia.
-* Um túnel precisa transportar TLS cujo ClientHello nomeie o próprio host do túnel (SNI)
-  exatamente uma vez e não peça um ClientHello criptografado (ECH ou ESNI).
-  Caso contrário, o proxy fecha o túnel e o registro não recebe nada. Isso
+* O destino do `CONNECT`, ou o host de uma requisição HTTP simples, é comparado
+  por nome com a lista de permissões depois da normalização (maiúsculas e
+  minúsculas, um ponto final, IDNA). Um endereço literal em qualquer forma é
+  recusado, a menos que um índice configurado seja nomeado por esse literal.
+* O proxy resolve o nome uma vez e o recusa quando qualquer endereço é de
+  loopback, privado, link-local, CGNAT, multicast, reservado ou não especificado.
+  Ele se conecta ao endereço que verificou, então DNS rebinding não ganha nada. Um
+  espelho corporativo em um endereço privado só é alcançado quando
+  `HASKAP_PRIVATE_INDEXES` o nomeia.
+* Porta 443 para os registros públicos; para um índice configurado, a porta que
+  sua URL nomeia.
+* Um túnel precisa transportar TLS cujo ClientHello nomeie o próprio host do
+  túnel (SNI) exatamente uma vez e não peça um ClientHello criptografado (ECH ou
+  ESNI). Caso contrário, o proxy fecha o túnel e o registro não recebe nada. Isso
   impede domain fronting por SNI.
 * Um redirecionamento é devolvido ao cliente, nunca seguido.
 
 ### O que não é garantido
 
-* Dentro de um túnel, só o primeiro ClientHello é lido. O Haskap não descriptografa
-  TLS, então uma CDN que roteia pelo `Host` HTTP criptografado ainda pode servir
-  outro dos seus sites. É o cliente, não o proxy, que verifica o
-  certificado do servidor.
-* Um registro permitido pode servir qualquer pacote que hospede, e uma instalação executa o
-  próprio código do pacote dentro do processo confinado.
-* O servidor de loopback de um agente fica protegido dos terminais de outros agentes, não de
-  programas fora do confinamento do Haskap no mesmo computador.
-* A posse no loopback é verificada no momento do `connect`: um socket repassado a outro
-  processo, ou uma porta compartilhada com `SO_REUSEPORT` depois da verificação, não é
-  distinguido.
+* Dentro de um túnel, só o primeiro ClientHello é lido. O Haskap não
+  descriptografa TLS, então uma CDN que roteia pelo `Host` HTTP criptografado
+  ainda pode servir outro dos seus sites. É o cliente, não o proxy, que verifica
+  o certificado do servidor.
+* Um registro permitido pode servir qualquer pacote que hospede, e uma instalação
+  executa o próprio código do pacote dentro do processo confinado.
+* O servidor de loopback de um processo confinado fica protegido de outros
+  processos confinados, não de programas fora do confinamento do Haskap no mesmo
+  computador.
+* A posse no loopback é verificada no momento do `connect`: um socket repassado a
+  outro processo, ou uma porta compartilhada com `SO_REUSEPORT` depois da
+  verificação, não é distinguido.
 * Um socket Unix que outra coisa crie abaixo dos próprios locais do processo é
   alcançável.
-* Em um terminal open, os datagramas UDP não são verificados (`sendto` não precisa de
-  `connect`), e endereços privados e de LAN são alcançáveis. Um serviço de outro
-  programa com bind em todas as interfaces é alcançável pelo endereço de rede
-  deste computador.
 * Buscar uma interface pelo nome (`if_nametoindex`, um literal IPv6 com escopo)
-  precisa de um socket de datagrama e falha em processos só com registros de pacotes e sem rede.
+  precisa de um socket de datagrama e falha em processos só com registros de
+  pacotes e sem rede.
 
 ### Crews
 
-O Crews ([crews.md](../../guides/crews.md), `harness/crews/`) fica desligado a menos que o proprietário o ligue, o que
-exige a senha do proprietário e um código enviado por e-mail para o endereço do proprietário (a mesma verificação de uma
-troca de senha; um código iniciado para uma nunca é aceito para a outra). O Haskap então escuta
-com Iroh (QUIC com TLS 1.3, cada Haskap identificado por uma chave Ed25519 guardada na pasta
-de configurações, modo 600, que todo sandbox oculta). Nada que uma execução inicie consegue alcançá-lo.
+O Crews ([crews.md](../../guides/crews.md), `harness/crews/`) fica desligado a
+menos que o proprietário o ligue, o que exige a senha do proprietário e um código
+enviado por e-mail para o endereço do proprietário (a mesma verificação de uma
+troca de senha; um código iniciado para uma nunca é aceito para a outra). O
+Haskap então escuta com Iroh (QUIC com TLS 1.3, cada Haskap identificado por uma
+chave Ed25519 guardada na pasta de configurações, modo 600, que não é mostrada a
+nenhum jail). Nada que uma execução inicie consegue alcançá-lo.
 
-* **Quem pode se conectar.** Toda requisição em uma conexão é conferida com a chave que a fez
-  (`node.authorize`): uma pessoa que o proprietário adicionou ("trusted"); para uma crew, seu host no
-  Haskap de um membro e seus membros no do host ("crew"), ou alguém que uma pessoa de confiança apresentou a uma
-  crew; ou, só enquanto um link está aberto ou uma adição está em andamento, as mensagens de adição e
-  nada mais. A conexão de qualquer outra chave é fechada antes que uma mensagem seja lida. Remover uma
-  pessoa das suas pessoas deixa só as crews que vocês compartilham; alguém retirado de uma crew, ou que
-  saiu dela, ou cuja crew terminou, deixa de ser admitido por ela, e o Haskap de um membro que saiu
-  não recebe mais nada da crew, mesmo antes de o host ficar sabendo.
-* **Adicionar uma pessoa.** Um link carrega um segredo de uso único de 128 bits e deixa de funcionar depois de 10
-  minutos ou de um uso; o segredo é comparado em tempo constante, e uma chave que envie cinco segredos
-  errados em uma hora é recusada pelo resto dela. As duas pessoas comparam seis emojis derivados das
-  duas chaves e do segredo (36 bits) antes que uma adicione a outra, então quem tiver alterado o
-  link no caminho é percebido.
-  Os emojis também incluem um valor aleatório de cada Haskap: o Haskap que entra envia primeiro só um hash do seu valor (um compromisso) e o revela depois de receber o de quem convida, que o confere com o compromisso (`harness/crews/invite.py`). Nenhum valor pode ser escolhido depois que o do outro é conhecido, então alguém no meio não consegue procurar uma chave ou um valor que faça os emojis dos dois lados coincidirem: tem uma única chance em 2^36. Os dois Haskaps precisam desta versão (os links são da versão 2); um mais antigo é recusado com uma mensagem pedindo para atualizar.
-* **O que atravessa.** As mensagens são JSON com prefixo de tamanho, de no máximo 2 MiB, com campos verificados; um
-  arquivo enviado junto tem no máximo 512 MiB e é conferido com seu SHA-256; só a cópia de uma etapa e
-  seu resultado podem levar um, no máximo dois de cada vez a partir de um Haskap (oito no total), e só
-  quando restar 1 GiB livre no disco. O Haskap de um membro mantém no máximo 20 etapas de uma crew
-  aguardando decisão, e remove as cópias de uma etapa concluída depois de uma hora e seu registro
-  depois de uma semana. Só o Haskap do host
-  envia a conversa de uma crew, e o Haskap de um membro só a aceita desse host. A mensagem de um membro
-  é dita no Haskap do host como sendo dele (marcada com sua chave e seu nome), e o Haskap
-  é informado de quem a disse. Nenhuma chave, login, assinatura ou arquivo do proprietário vai para um
-  colega de equipe. O que o Haskap de um colega diz que consegue executar chega ao planejador só como nomes das
-  formas que uma entrada do catálogo e uma conexão têm; uma recusa devolvida traz suas palavras só no caso de uma
-  recusa (não permitido, malformado), nunca o texto de um erro, que pode nomear arquivos deste
-  computador; e a recusa de outro Haskap é mostrada marcada como sendo dele, em uma linha.
-* **A etapa de um colega.** Uma etapa oferecida ao Haskap de um membro vem só do host daquela crew,
-  com campos verificados e uma cópia da cópia de trabalho da execução como um tar de arquivos regulares e pastas
-  (nunca `.git`, um link ou um arquivo especial; cada caminho verificado antes de ser gravado, no máximo
-  50.000 arquivos). Ela roda ali como qualquer execução, no sandbox daquele Haskap, com as próprias
-  conexões daquela pessoa. Uma entrada que pede confirmação antes de rodar nunca é iniciada sem a
-  confirmação da pessoa, qualquer que seja o Crew work dela. No Haskap do host, um resultado só é aceito
-  do Haskap ao qual a etapa foi oferecida, e só o primeiro. Sua mudança é um patch do Git
-  verificado antes de o `git apply` rodar (confinado, como toda chamada de Git de uma execução): nenhum caminho absoluto, nenhum
-  `..`, nada em `.git`, nenhum link criado. Suas saídas são arquivos regulares em nomes verificados, e
-  as verificações do Haskap então verificam a etapa como verificam qualquer etapa.
-* **Instalar para a etapa de um colega.** Uma etapa oferecida ao Haskap de um membro cuja entrada não está
-  instalada ali nunca instala nada sozinha: a pessoa escolhe **Install and run** (ou
-  **Yes, and install**), a menos que tenha ligado **Install what this crew's steps need** para aquela
-  crew, desligado por padrão. De qualquer forma, é a instalação do próprio Catalog de uma entrada do catálogo (as mesmas
-  verificações, o mesmo instalador), nunca algo que o host envie; uma licença, um login ou a
-  confirmação de uma entrada continuam perguntando à pessoa. Uma etapa que espera demais pelo seu dono roda no
-  Haskap do host só pela própria execução do host, como qualquer uma das etapas dele (seu próprio sandbox e conexões).
-  Um agente de programação que substitui outro (a regra padrão da crew, para que ninguém instale) é uma
-  entrada do catálogo já instalada no Haskap daquele membro, escolhida a partir do que o Haskap dele disse que
-  tem, e oferecida a ele como qualquer etapa: o Haskap dele verifica a oferta e a executa sob o próprio
-  Crew work, modo de aprovação e conexões.
-* **O agente de um colega.** A definição de um agente salvo vai junto com a conversa da crew para que seus
-  membros possam usar **Save a copy**; a cópia é importada como qualquer arquivo de agente
-  (`custom.import_agent`), então não ganha contexto de projeto, Web access, cadeia de modelos nem
-  autorização.
-* **Relays.** Quando dois Haskaps não conseguem se alcançar diretamente, os relays públicos da n0 transportam o
-  tráfego criptografado; eles veem as duas chaves e o tamanho e o momento do tráfego, não o seu conteúdo.
+* **Quem pode se conectar.** Toda requisição em uma conexão é conferida com a
+  chave que a fez (`node.authorize`): uma pessoa que o proprietário adicionou
+  ("trusted"); para uma crew, seu host no Haskap de um membro e seus membros no do
+  host ("crew"), ou alguém que uma pessoa de confiança apresentou a uma crew; ou,
+  só enquanto um link está aberto ou uma adição está em andamento, as mensagens de
+  adição e nada mais. A conexão de qualquer outra chave é fechada antes que uma
+  mensagem seja lida. Remover uma pessoa das suas pessoas deixa só as crews que
+  vocês compartilham; alguém retirado de uma crew, ou que saiu dela, ou cuja crew
+  terminou, deixa de ser admitido por ela, e o Haskap de um membro que saiu não
+  recebe mais nada da crew, mesmo antes de o host ficar sabendo.
+* **Adicionar uma pessoa.** Um link carrega um segredo de uso único de 128 bits e
+  deixa de funcionar depois de 10 minutos ou de um uso; o segredo é comparado em
+  tempo constante, e uma chave que envie cinco segredos errados em uma hora é
+  recusada pelo resto dela. As duas pessoas comparam seis emojis (36 bits)
+  derivados das duas chaves, do segredo e de um valor aleatório de cada Haskap
+  antes que uma adicione a outra, então quem tiver alterado o link no caminho é
+  percebido. O Haskap de quem entra envia só um hash do seu valor (um compromisso)
+  e revela o valor depois de ter recebido o de quem convida, que é conferido com o
+  compromisso (`harness/crews/invite.py`): o valor de nenhum dos lados pode ser
+  escolhido depois que o do outro é conhecido, então alguém no meio não consegue
+  procurar uma chave ou um valor que faça os emojis dos dois lados coincidirem, e
+  tem uma única chance em 2^36. Os dois Haskaps precisam desta versão (os links
+  são da versão 2); um mais antigo é recusado com uma mensagem que diz para
+  atualizar.
+* **O que atravessa.** As mensagens são JSON com prefixo de tamanho, de no máximo
+  2 MiB, com campos verificados; um arquivo enviado junto tem no máximo 512 MiB e
+  é conferido com seu SHA-256; só a cópia de uma etapa e seu resultado podem levar
+  um, no máximo dois de cada vez a partir de um Haskap (oito no total), e só
+  quando restar 1 GiB livre no disco. O Haskap de um membro mantém no máximo 20
+  etapas de uma crew aguardando decisão, e remove as cópias de uma etapa concluída
+  depois de uma hora e seu registro depois de uma semana. Só o Haskap do host
+  envia a conversa de uma crew, e o Haskap de um membro só a aceita desse host. A
+  mensagem de um membro é dita no Haskap do host como sendo dele (marcada com sua
+  chave e seu nome), e o Haskap é informado de quem a disse. Nenhuma chave, login,
+  assinatura ou arquivo do proprietário vai para um colega de equipe. O que o
+  Haskap de um colega diz que consegue executar chega ao planejador só como nomes
+  das formas que uma entrada do catálogo e uma conexão têm; uma recusa devolvida
+  traz suas palavras só no caso de uma recusa (não permitido, malformado), nunca o
+  texto de um erro, que pode nomear arquivos deste computador; e a recusa de outro
+  Haskap é mostrada marcada como sendo dele, em uma linha.
+* **A etapa de um colega.** Uma etapa oferecida ao Haskap de um membro vem só do
+  host daquela crew, com campos verificados e uma cópia da cópia de trabalho da
+  execução como um tar de arquivos regulares e pastas (nunca `.git`, um link ou um
+  arquivo especial; cada caminho verificado antes de ser gravado, no máximo 50.000
+  arquivos). Ela roda ali como qualquer execução, nos jails daquele Haskap, com as
+  próprias conexões daquela pessoa. Uma entrada que pede confirmação antes de
+  rodar nunca é iniciada sem a confirmação da pessoa, qualquer que seja o Crew
+  work dela. No Haskap do host, um resultado só é aceito do Haskap ao qual a etapa
+  foi oferecida, e só o primeiro. Sua mudança é um patch do Git verificado antes
+  de o `git apply` rodar (confinado, como toda chamada de Git de uma execução):
+  nenhum caminho absoluto, nenhum `..`, nada em `.git`, nenhum link criado. Suas
+  saídas são arquivos regulares em nomes verificados, e as verificações do Haskap
+  então verificam a etapa como verificam qualquer etapa.
+* **Instalar para a etapa de um colega.** Uma etapa oferecida ao Haskap de um
+  membro cuja entrada não está instalada ali nunca instala nada sozinha: a pessoa
+  escolhe **Install and run** (ou **Yes, and install**), a menos que tenha ligado
+  **Install what this crew's steps need** para aquela crew, desligado por padrão.
+  De qualquer forma, é a instalação do próprio Catalog de uma entrada do catálogo
+  (as mesmas verificações, o mesmo instalador), nunca algo que o host envie; uma
+  licença, um login ou a confirmação de uma entrada continuam perguntando à
+  pessoa. Uma etapa que espera demais pelo seu dono roda no Haskap do host só pela
+  própria execução do host, como qualquer uma das etapas dele (seus próprios jails
+  e conexões). Um agente de programação que substitui outro (a regra padrão da
+  crew, para que ninguém instale) é uma entrada do catálogo já instalada no Haskap
+  daquele membro, escolhida a partir do que o Haskap dele disse que tem, e
+  oferecida a ele como qualquer etapa: o Haskap dele verifica a oferta e a executa
+  sob o próprio Crew work, modo de aprovação e conexões.
+* **O agente de um colega.** A definição de um agente salvo vai junto com a
+  conversa da crew para que seus membros possam usar **Save a copy**; a cópia é
+  importada como qualquer arquivo de agente (`custom.import_agent`), então não
+  ganha contexto de projeto, Web access, cadeia de modelos nem autorização.
+* **Relays.** Quando dois Haskaps não conseguem se alcançar diretamente, os relays
+  públicos da n0 transportam o tráfego criptografado; eles veem as duas chaves e o
+  tamanho e o momento do tráfego, não o seu conteúdo.
 
 ## Credenciais
 
-**Chaves dos provedores.** As requisições de API paga passam pelo proxy de saída
-(`harness/runtime/proxy.py`), que guarda as chaves. Um agente recebe uma concessão
-por execução que não significa nada fora do processo que a emitiu. Toda requisição
-que o proxy encaminha é registrada em `proxy.jsonl`. O trabalho iniciado pela página usa a chave salva em **Settings > Models**
-(`haskap-data/config/provider-keys.json`, modo 600, oculto do sandbox),
-nunca uma chave exportada em um shell.
-A página nunca recebe
-uma chave de volta, só seus primeiros caracteres e os quatro últimos, e salvar uma chave não envia
-nada ao provedor. Uma conexão desconectada não é reativada por uma chave
-exportada no shell até que uma chave seja salva ou a conta faça login de novo
+**Chaves dos provedores.** As requisições com uma chave de API passam pelo proxy
+de modelos (`harness/runtime/proxy.py`), que guarda as chaves. Uma entrada, ou um
+agente do próprio Haskap em uma conexão que não é um plano
+(`harness/haskap_agents/gateway.py`), recebe um token de concessão que não
+significa nada fora do proxy que o emitiu. Toda requisição que o proxy encaminha
+é registrada no `proxy.jsonl` da execução. O trabalho iniciado pela página usa a
+chave salva em **Settings > Models** (`provider-keys.json` na pasta de
+configurações, modo 600, oculto de todo jail), nunca uma chave exportada em um
+shell. A página nunca recebe uma chave de volta, só seus primeiros caracteres e
+os quatro últimos, e salvar uma chave não envia nada ao provedor. Uma conexão
+desconectada não é reativada por uma chave exportada no shell até que uma chave
+seja salva ou a conta faça login de novo
 ([providers.md](../../models/providers.md)).
 
-**Runtimes de assinatura.** Claude Code, Codex, Kimi Code CLI e GitHub Copilot CLI rodam fora do
-sandbox da execução, iniciados pelo supervisor dela, cada um em um sandbox bubblewrap
-próprio com um home vazio. Seus logins ficam guardados em arquivos e pastas que todo
-sandbox de execução oculta, e a execução só alcança um runtime por um socket com uma
-chave por execução que as ferramentas dos seus agentes não têm. O Claude Code guarda o login do Claude
-na própria pasta de configuração; o Haskap nunca o lê.
-As ferramentas próprias do runtime ficam desligadas: as ferramentas do papel são as do Haskap, servidas
-por MCP de dentro do sandbox da execução, pelos mesmos executores e
-confinamento. O Haskap grava a configuração do runtime e ignora
-instruções, hooks, skills e plugins plantados no seu home ou diretório
-de trabalho. A página recebe o e-mail, o plano e o status da conta, nunca um
-token. As configurações do Claude Code gerenciadas pela organização continuam valendo dentro do próprio
+**Logins de plano.** O Claude Code, o Codex, o Kimi Code CLI e o GitHub Copilot
+CLI guardam seus logins em pastas que o próprio Haskap mantém para eles, que não
+são mostradas a nenhum outro jail. Quando um deles executa os agentes do próprio
+Haskap, ele roda em um sandbox bubblewrap próprio com um home vazio; suas
+próprias ferramentas ficam desligadas e suas únicas ferramentas são as do Haskap,
+servidas por MCP. O Haskap grava a configuração do runtime e ignora instruções,
+hooks, skills e plugins plantados no seu home ou diretório de trabalho. A página
+recebe o e-mail, o plano e o status da conta, nunca um token. As configurações do
+Claude Code gerenciadas pela organização continuam valendo dentro do próprio
 sandbox do Claude Code.
 
-**Chave do GLM Coding Plan.** A chave fica com o supervisor da execução e é dada a um único
-processo do Claude Code, como `ANTHROPIC_AUTH_TOKEN`, nunca a uma execução, a uma ferramenta ou
-à ponte MCP. Esse processo tem sua própria pasta de configuração, nunca lê o
-login do Claude e roda em um sandbox cuja única saída se conecta a `api.z.ai`.
+Quando o cliente de um plano roda como uma entrada do catálogo em uma execução,
+ele só tem a concessão da execução e alcança seu plano pelo proxy do Haskap, com
+uma exceção: o Claude Code no plano Claude, neste computador, usa o próprio
+login, então a pasta que o guarda é montada no seu jail, onde os comandos que ele
+executa poderiam lê-lo. Seu jail alcança só a Anthropic. Em uma máquina, seu
+login fica neste computador, e o proxy do Haskap envia as requisições dele com o
+token de acesso do plano (`harness/subscription/claude_relay.py`).
 
-**Token do GitHub.** O token nunca fica visível em um sandbox. **Disconnect** exclui
-o token armazenado e registra a desconexão, então nem esse token nem um
-`GITHUB_TOKEN` exportado é usado de novo até você conectar. Todo detentor confere de novo
-antes de enviar o token (`harness.github.auth.require_current`), então
-publicar, buscar, clonar e a lista de repositórios são recusados sem que uma
-requisição chegue ao GitHub. O Haskap não revoga o token no GitHub; exclua-o
-nas configurações de tokens do GitHub.
+**Chave do GLM Coding Plan.** A chave é dada a um único processo do Claude Code,
+como `ANTHROPIC_AUTH_TOKEN`, nunca a uma execução, a uma ferramenta ou a uma
+entrada. Esse processo tem sua própria pasta de configuração, nunca lê o login do
+Claude e roda em um sandbox cuja única saída é um gate com lista de permissões
+para o endpoint de programação da Z.ai.
+
+**Token do GitHub.** O token nunca fica visível em um jail. **Disconnect**
+(desconectar) exclui o token armazenado e registra a desconexão, então nem esse
+token nem um `GITHUB_TOKEN` exportado é usado de novo até você conectar. Todo
+detentor confere de novo antes de enviar o token
+(`harness.github.auth.require_current`), então publicar, buscar, clonar e a lista
+de repositórios são recusados sem que uma requisição chegue ao GitHub. O Haskap
+não revoga o token no GitHub; exclua-o nas configurações de tokens do GitHub.
 
 ## Limitações
 
 ### Plataformas
 
 Verificado em um computador: Ubuntu 26.04.1 LTS, x86_64, kernel 7.0, bubblewrap
-0.11.1, Landlock ABI 8, com notificação ao espaço de usuário do seccomp e user namespaces
-sem privilégios. `make sandbox-check` imprime as versões desta máquina ao lado das
-verificadas.
+0.11.1, Landlock ABI 8, com notificação ao espaço de usuário do seccomp e user
+namespaces sem privilégios. `make sandbox-check` imprime as versões desta máquina
+ao lado das verificadas.
 
-Suportados, mas não verificados: outros sistemas Linux x86_64, e sistemas Linux ARM64
-(aarch64), com kernel 6.12 ou posterior (Landlock ABI 6), bubblewrap e user namespaces sem privilégios. Em um
-host assim, uma ferramenta pode precisar de uma entrada de `/etc` que falta na lista de permissões; definir
-`HASKAP_SANDBOX_WHOLE_ROOT=<reason>` mostra a raiz inteira somente leitura, o que fica registrado
-em cada execução.
+Suportados, mas não verificados: outros sistemas Linux x86_64, e sistemas Linux
+ARM64 (aarch64), com kernel 6.12 ou posterior (Landlock ABI 6), bubblewrap e user
+namespaces sem privilégios. Em um host assim, uma ferramenta pode precisar de uma
+entrada de `/etc` que falta na lista de permissões.
+
+macOS (o app para Mac, alpha): os jails são políticas Seatbelt. O macOS não tem
+namespace de rede nem verificação de cada programa que um processo inicia, então
+uma entrada que precise de um desses, de um display, de contêineres, de uma GPU,
+da web pública ou de interceptação é recusada ali, ou roda na VM Linux opcional.
+A Apple descontinuou o `sandbox-exec`; o Haskap o testa na inicialização e se
+recusa a executar comandos sem ele ([macos.md](../../install/macos.md)).
+
+Windows: experimental, desligado por padrão e ainda não verificado em um PC
+Windows real ([windows.md](../../install/windows.md)).
 
 Recusados em vez de rodar com confinamento mais fraco:
 
-* macOS e Windows: não suportados. O confinamento do Haskap é o do Linux
-  (Landlock, seccomp, namespaces).
-* Kernels com Landlock abaixo da ABI 6 ou sem notificação ao espaço de usuário do seccomp, e
-  hosts que proíbem user namespaces sem privilégios (o bubblewrap não consegue iniciar).
-* Nix e Guix, a menos que `HASKAP_SANDBOX_WHOLE_ROOT` esteja definida.
+* Kernels Linux com Landlock abaixo da ABI 6 ou sem notificação ao espaço de
+  usuário do seccomp, e hosts que proíbem user namespaces sem privilégios (o
+  bubblewrap não consegue iniciar).
+* Sistemas cujas ferramentas básicas estão instaladas fora de `/usr` (Nix,
+  Guix): um jail mostra só os locais do sistema da sua lista de permissões.
 
-Não suportados e não testados: WSL, contêineres que executam o Haskap, e arquiteturas
-de processador além de x86-64 e ARM64. O sandbox tem os números de syscall de aarch64, mas
-não foi executado em ARM64.
+Não suportados e não testados: WSL, contêineres que executam o Haskap, e
+arquiteturas de processador além de x86-64 e ARM64. O confinamento tem os números
+de syscall de aarch64, mas não foi executado em Linux ARM64.
 
-Restrições conhecidas: comandos instalados via snap não rodam em uma execução, e a configuração de pip e uv
-do host não é lida.
+Restrições conhecidas: comandos instalados via snap não rodam em um jail, e a
+configuração de pip e uv do host não é lida.
 
 ### Git
 
-O git do Haskap (`harness/runtime/host_git.py`) precisa do git 2.45.1 ou posterior. Ele
-depende de configurações que impedem um repositório de nomear um comando a executar:
-`core.hooksPath` e um `credential.helper` vazio (git 2.9),
+O git do Haskap (`harness/runtime/host_git.py`) precisa do git 2.45.1 ou
+posterior. Ele depende de configurações que impedem um repositório de nomear um
+comando a executar: `core.hooksPath` e um `credential.helper` vazio (git 2.9),
 `protocol.<name>.allow` (2.12), `GIT_CONFIG_GLOBAL` (2.32), `core.fsmonitor=false`
-lido como desligado (2.36), `GIT_NO_LAZY_FETCH` (2.45.0), e a recusa do upload-pack em
-buscar de forma preguiçosa (lazy fetch) junto com a verificação de propriedade do clone local (CVE-2024-32004, 2.45.1). Um
-git que informe uma versão mais antiga, ou nenhuma, não é executado: as chamadas de git falham com o
-motivo, e uma execução é recusada na verificação de início. Um git mais antigo de uma distribuição com
-as correções portadas (backport) também é recusado. O git do Ubuntu 26.04 (2.53) é recente
-o bastante. Onde o git do computador é mais antigo (o Ubuntu 24.04 tem o 2.43), `./setup.sh`
-compila o git 2.53.0 a partir do tarball de código-fonte, conferido com o sha256 no
-`sha256sums.asc` assinado do kernel.org, em uma pasta própria dentro da pasta de
-toolchains (`harness/runtime/own_git.py`). As chamadas de git do Haskap passam então a usar esse build,
-que tem a versão verificada como qualquer git, e os remotes https usam libcurl com os
-certificados de CA do sistema. O build é montado somente leitura nos sandboxes. Fontes: as notas de versão do git (2.9.0, 2.12.0, 2.32.0, 2.45.0, 2.45.1,
-2.39.4) e os manuais git, git-config e git-upload-pack em git-scm.com.
+lido como desligado (2.36), `GIT_NO_LAZY_FETCH` (2.45.0), e a recusa do
+upload-pack em buscar de forma preguiçosa (lazy fetch) junto com a verificação de
+propriedade do clone local (CVE-2024-32004, 2.45.1). Um git que informe uma
+versão mais antiga, ou nenhuma, não é executado: as chamadas de git falham com o
+motivo. Um git mais antigo de uma distribuição com as correções portadas
+(backport) também é recusado. O git do Ubuntu 26.04 (2.53) é recente o bastante.
+Onde o git do computador é mais antigo (o Ubuntu 24.04 tem o 2.43), `./setup.sh`
+compila o git 2.53.0 a partir do tarball de código-fonte, conferido com o sha256
+no `sha256sums.asc` assinado do kernel.org, em uma pasta própria dentro da pasta
+de toolchains (`harness/runtime/own_git.py`). As chamadas de git do Haskap passam
+então a usar esse build, que tem a versão verificada como qualquer git, e os
+remotes https usam libcurl com os certificados de CA do sistema. Fontes: as notas
+de versão do git (2.9.0, 2.12.0, 2.32.0, 2.45.0, 2.45.1, 2.39.4) e os manuais
+git, git-config e git-upload-pack em git-scm.com.
 
 **Submódulos.** Toda chamada de git do Haskap fixa `diff.submodule=short` e
-`status.submoduleSummary=false`, então ler uma mudança nunca inicia o git dentro de um
-submódulo, e um diff driver ou outro comando que a própria configuração de um submódulo
-nomeie não roda. Um submódulo movido aparece como seus ids de commit antigo e novo
-(`tests/security/test_git_submodule_diff.py`). Os fetches do Haskap
-para os próprios repositórios usam `--no-recurse-submodules`, e o Haskap nunca pede ao
-git para buscar ou atualizar um submódulo. O que um submódulo contém não é revisado
-nem verificado.
+`status.submoduleSummary=false`, então ler uma mudança nunca inicia o git dentro
+de um submódulo, e um diff driver ou outro comando que a própria configuração de
+um submódulo nomeie não roda. Um submódulo movido aparece como seus ids de commit
+antigo e novo (`tests/security/test_git_submodule_diff.py`). O Haskap nunca pede
+ao git para buscar ou atualizar um submódulo. O que um submódulo contém não é
+revisado nem verificado.
 
-**Autorizações de Git.** O digest de uma autorização registrada não usa chave: a
-autorização é protegida só pelas permissões de arquivo do registro de
-publicação da execução, fora de toda pasta gravável por agentes. As verificações do candidato,
-do repositório e do remote são executadas de novo quando ela é realizada.
+**Registros de publicação.** O diário de publicação, as decisões de aprovação e o
+registro da mudança verificada são protegidos só pelas permissões de arquivo da
+pasta da execução, que não é mostrada a nenhum jail. Eles não são assinados.
+Antes de cada etapa de publicação, o Haskap lê de novo a mudança verificada, a
+branch e o remote.
 
 ### Outras limitações
 
-**O sandbox reduz o risco; ele não é um isolamento absoluto.** Isso vale tanto para
-agentes embutidos quanto para personalizados. Um agente personalizado não consegue mais acesso do que
-a sua base, mas suas instruções podem fazê-lo usar esse acesso mal, por
-exemplo para escrever código ruim na própria cópia ou para dar um relato errado. As
-verificações, a revisão independente e a sua aprovação existem para isso.
+**Um jail reduz o risco; ele não é um isolamento absoluto.** Isso vale tanto para
+entradas embutidas quanto para agentes salvos. Um agente salvo não consegue mais
+acesso do que o seu agente host, mas suas instruções podem fazê-lo usar esse
+acesso mal, por exemplo para escrever código ruim na própria cópia ou para dar um
+relato errado. As verificações, a revisão independente e a sua aprovação existem
+para isso.
 
-**O conteúdo obtido não é confiável.** O README de uma dependência ou uma mensagem de erro
-remota pode conter instruções. O Landlock limita onde uma instrução injetada
-consegue gravar no disco. Nada limita o que um construtor pode ser
-persuadido a escrever dentro da própria cópia de trabalho, que depois vai para revisão como
-qualquer outra mudança. Os agentes relatam suspeitas de tentativas de injeção, e a UI as mostra,
-mas essas são alegações dos próprios agentes, não um detector.
+**As verificações que o Haskap faz de uma mudança podem ler seus arquivos.** No
+Linux, a suíte de testes de uma mudança, o leitor de anexos e as instalações de
+pacotes de um projeto só gravam nas próprias pastas e só alcançam o que sua
+permissão de rede permite, mas o Landlock não limita o que eles leem: eles podem
+ler o que a sua conta pode ler. A suíte de testes é código que um agente pode ter
+escrito. No macOS, a política Seatbelt também nega as pastas de credenciais.
 
-**Revisores de duas famílias de modelos se correlacionam.** Com Anthropic e OpenAI como
-as únicas famílias revisoras, os dois revisores de um candidato vêm da família
-que não o construiu, então seus vereditos se correlacionam. A evidência de um revisor muitas vezes
-não se reproduz quando o Haskap a executa de novo; a reexecução é um registro, não um
-filtro.
+**O que é copiado para uma execução fica visível para as entradas dela.** A cópia
+que a execução faz de um repositório Git contém os arquivos com commit, inclusive
+um arquivo parecido com segredo que o git rastreia. Uma pasta que não é um
+repositório Git é copiada inteira, inclusive arquivos de segredo não rastreados.
+A varredura de segredos verifica a mudança, não o que a cópia já continha.
 
-**Uma indisponibilidade de provedor remove revisores.** Se o provedor da família revisora estiver
-fora do ar e os substitutos do revisor se esgotarem, a revisão fica parcial, as verificações
-finais recusam, e a execução é escalada para você.
+**O conteúdo obtido não é confiável.** O README de uma dependência, uma página web
+ou uma mensagem de erro remota pode conter instruções. O jail limita onde uma
+instrução injetada pode gravar e o que ela pode alcançar. Nada limita o que um
+agente pode ser persuadido a escrever dentro da própria cópia de trabalho, que
+depois vai para as verificações e para a revisão como qualquer outra mudança.
 
-**Os limites de gastos e de requisições têm brechas.** O que o Haskap não consegue limitar está em
+**Revisores de poucas famílias de modelos se correlacionam.** Com duas ou três
+famílias conectadas, todo revisor de uma mudança vem das poucas famílias que não
+a fizeram, então seus vereditos se correlacionam.
+
+**Uma indisponibilidade deixa uma mudança sem revisão.** Se nenhum modelo de
+outra família estiver conectado ou utilizável, a mudança é marcada como não
+revisada, e só você pode aprová-la.
+
+**Os limites de gastos e de requisições têm brechas.** O que o Haskap não
+consegue limitar está em
 [billing-and-limits.md](../../models/billing-and-limits.md#what-haskap-cannot-limit).
 
-**Uma parada espera uma suíte de testes em andamento.** Uma parada durante a execução de testes de um construtor
-só tem efeito quando a suíte retorna.
+**Os locks são locais.** Os locks do Haskap usam `flock`, que não coordena dois
+computadores que compartilham uma mesma pasta de dados.
 
-**Os locks são locais.** O controle de execuções usa `flock`, que não coordena dois
-computadores que compartilham uma mesma pasta de execuções.
-
-**O log de auditoria não é à prova de adulteração.** `audit.jsonl` é só de acréscimo, com um fsync por linha, o que sobrevive a uma falha mas
-não a uma edição.
+**O log de auditoria não é à prova de adulteração.** `audit.jsonl` é só de
+acréscimo, com um fsync por linha, o que sobrevive a uma falha mas não a uma
+edição.
 
 **O uso remoto depende do seu gateway.** A configuração do Caddy gerada serve
-HTTPS com sua própria autoridade certificadora e recusa endereços não privados depois
-do handshake TLS; o firewall do host é o perímetro real. A sessão de um dispositivo é uma
-credencial de portador (bearer) no armazenamento daquele navegador. O Haskap não foi feito para ficar exposto à
-internet ([remote.md](../../install/remote.md#https-gateway)).
+HTTPS com sua própria autoridade certificadora, exige um certificado de
+dispositivo no handshake TLS e recusa endereços não privados depois dele; o
+firewall do host é o perímetro real. Um certificado de dispositivo e a sessão de
+um dispositivo são credenciais de portador (bearer) no repositório de
+certificados e no armazenamento do navegador daquele dispositivo. O Haskap não
+foi feito para ficar exposto à internet
+([remote.md](../../install/remote.md#https-gateway)).
 
-**Um só proprietário.** A UI foi feita para uma pessoa. O código por e-mail só é tão
-forte quanto a caixa de correio do proprietário e a conta de e-mail que envia os códigos: proteja
-as duas ([access.md](../../install/access.md)).
+**Um só proprietário.** A UI foi feita para uma pessoa. O código por e-mail só é
+tão forte quanto a caixa de correio do proprietário e a conta de e-mail que envia
+os códigos: proteja as duas ([access.md](../../install/access.md)).

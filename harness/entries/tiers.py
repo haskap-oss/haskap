@@ -2,12 +2,9 @@
 # Purpose: The risk tier of a catalog entry and of a run: the highest tier of the entries it
 #   ran, from their pinned manifests.
 # Used by: harness.host.apply (a host run's tier, for its approval mode),
-#   harness.ui.entries_routes (an entry's page), harness.ui.approval_mode (which re-exports
-#   these for a loop run's approval).
+#   harness.ui.entries_routes (an entry's page).
 #
-# Moved from harness.ui.approval_mode unchanged, so the host reads a run's tier without the
-# loop run's approval code. An entry this build does not list is R3 (its tier cannot be read,
-# so the run always asks).
+# An entry this build does not list is R3 (its tier cannot be read, so the run always asks).
 
 from __future__ import annotations
 

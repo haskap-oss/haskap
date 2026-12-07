@@ -23,8 +23,6 @@ import stat
 from collections.abc import Sequence
 from pathlib import Path
 
-from harness.record.statuses import PUBLISHABLE  # noqa: F401 - re-exported
-
 PUBLICATION = "publication.jsonl"
 LOCK = "publication.lock"
 

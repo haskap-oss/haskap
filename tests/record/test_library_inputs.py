@@ -27,26 +27,14 @@ from harness.record import library_inputs
 from tests.haskap_agents.test_haskap_agents import CLAUDE, opener
 
 
-# Records the run output at run_dir/store (named name, of kind) the way a run's record holds it
-# (artifacts.jsonl and the version's snapshot), as the Library reads it
-# (harness.record.artifacts.listing).
+# Records the run output at run_dir/store (named name, of kind) the way a host run's audit log
+# holds a step's output (adapter_finished), as the Library reads it
+# (harness.record.library.run_outputs).
 def _recorded(run_dir: Path, *, name: str, kind: str, store: str) -> None:
-    import hashlib
-    import json
-    from datetime import UTC, datetime
+    from tests.support import host_records
 
-    data = (run_dir / store).read_bytes()
-    digest = hashlib.sha256(data).hexdigest()
-    aid = f"{kind}-{name}"
-    snap = f"artifact-versions/{aid}/v000001-{digest}"
-    (run_dir / snap).parent.mkdir(parents=True, exist_ok=True)
-    (run_dir / snap).write_bytes(data)
-    version = {"version": 1, "at": datetime.now(UTC).isoformat(timespec="seconds"),
-               "step": "build", "store": store, "sha256": digest, "run_id": run_dir.name,
-               "snapshot": snap, "content_status": "recorded", "update_key": digest}
-    with (run_dir / "artifacts.jsonl").open("a", encoding="utf-8") as f:
-        f.write(json.dumps({"event": "artifact", "id": aid, "name": name, "kind": kind,
-                            "step": "build", "version": version}) + "\n")
+    host_records.output(run_dir, name=name, kind=kind, path=store)
+
 
 PDF = b"%PDF-1.4\n% a report\n%%EOF\n"
 

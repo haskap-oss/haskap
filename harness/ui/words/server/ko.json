@@ -2294,5 +2294,10 @@
  "{name} cannot expose port {port}": "{name}은(는) 포트 {port}을(를) 노출할 수 없습니다",
  "{name} may reach only the local servers its manifest names, not port {port}": "{name}은(는) 매니페스트에 적힌 로컬 서버에만 연결할 수 있고 포트 {port}에는 연결할 수 없습니다",
  "{name}: {error}": "{name}: {error}",
- "{name}'s {point} cannot reach its jail on the machine from this computer: {error}": "{name}의 {point}은(는) 이 컴퓨터에서 머신에 있는 격리 환경에 연결할 수 없습니다: {error}"
+ "{name}'s {point} cannot reach its jail on the machine from this computer: {error}": "{name}의 {point}은(는) 이 컴퓨터에서 머신에 있는 격리 환경에 연결할 수 없습니다: {error}",
+ "No device has a certificate yet. The gateway lets in only devices with one, so make a certificate for a device first.": "아직 인증서가 있는 기기가 없습니다. 게이트웨이는 인증서가 있는 기기만 들여보내므로 먼저 기기용 인증서를 만드세요.",
+ "Give the device a name, for example “Alex’s phone”, of at most {n} characters.": "기기에 이름을 붙이세요(예: “Alex의 휴대폰”, 최대 {n}자).",
+ "A device certificate with that name already exists. Revoke it first, or choose another name.": "같은 이름의 기기 인증서가 이미 있습니다. 먼저 폐기하거나 다른 이름을 고르세요.",
+ "That device certificate is not on the list any more.": "그 기기 인증서는 더 이상 목록에 없습니다.",
+ "That device certificate was already revoked.": "그 기기 인증서는 이미 폐기되었습니다."
 }

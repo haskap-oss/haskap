@@ -1,6 +1,6 @@
 # harness/record/lineage.py
 # Purpose: Resolves a run's lineage: the run and every run it continues, nearest first.
-# Used by: harness.cli (register_config), harness.record.{artifacts,interruptions},
+# Used by: harness.cli (register_config), harness.record.interruptions,
 #   harness.ui.server.
 # The one resolver of "the runs this run continues": every lineage walk (the graph, the
 # context view, the evidence, the working copy, successors) uses it, with one limit

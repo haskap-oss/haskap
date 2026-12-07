@@ -69,15 +69,14 @@ def call(ui: dict, method: str, path: str, body=None, *, session: bool = True):
         return exc.code, json.loads(exc.read() or b"{}")
 
 
-# A custom agent's life on the page: created from its capabilities, listed with where it can
-# work and the saved workflows using it (none), disabled and deleted.
+# A custom agent's life on the page: created from its capabilities, listed with the saved
+# workflows using it (none), disabled and deleted.
 def test_agent_routes(ui):
     status, got = call(ui, "POST", "/api/custom/agents",
                        {"name": "Comparative Evaluator", "capabilities": ["project_context"]})
     assert status == 200 and got["ok"]
     cid = got["agent"]["id"]
-    ok = {e["protocol"] for e in got["agent"]["eligible_for"] if e["ok"]}
-    assert "coordinator" in ok and "writer" not in ok
+    assert got["agent"]["capabilities"] == ["project_context"]
     status, got = call(ui, "POST", "/api/custom/agents",
                        {"name": "Shell only", "capabilities": ["run_commands"]})
     assert status == 422 and got["problems"] == [{"field": "capabilities", "message": (
@@ -87,7 +86,6 @@ def test_agent_routes(ui):
     # Only the person's saved workflows count (harness.record.saved_workflows).
     assert row["used_by"] == []
     assert {c["id"] for c in got["capabilities"]} >= {"read_files", "run_commands"}
-    assert "builder" in {t["id"] for t in got["templates"]} and got["protocols"]
 
     # A built-in agent's Duplicate went with its editor: its route is not found.
     assert call(ui, "POST", "/api/agent-profiles/builder/duplicate", {})[0] == 404

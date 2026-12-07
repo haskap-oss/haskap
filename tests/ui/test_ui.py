@@ -138,6 +138,9 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "remote_access.enable": "turns remote access on for one address",
         "remote_access.disable": "turns it off",
         "remote_access.save_caddyfile": "saves the gateway's Caddyfile unless it was customised",
+        "remote_access.apply_device_change": "rewrites the gateway's device-certificate files and "
+                                             "restarts the gateway after a device certificate "
+                                             "was made or revoked (harness.access.device_certs)",
         # Agent profiles and settings a person saves.
         "agent_profiles.save": "saves a profile's chain",
         "profile_defaults.apply": "writes the recommended profiles a person applied",

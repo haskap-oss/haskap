@@ -1603,16 +1603,12 @@ def save_profiles() -> None:
         return {"route": "openai", "model": f"openai/{model}"}
 
     plan = {
-        "spec": claude("claude-opus-5"), "planner": claude("claude-opus-5"),
-        "research": gpt("gpt-5.6-terra"), "lead-researcher": gpt("gpt-5.6-terra"),
-        "research-helper": gpt("gpt-5.6-terra"),
-        "builder": claude("claude-sonnet-5"), "lead-builder": claude("claude-sonnet-5"),
-        "builder-helper": claude("claude-sonnet-5"),
+        "spec": claude("claude-opus-5"),
+        "research": gpt("gpt-5.6-terra"),
+        "builder": claude("claude-sonnet-5"),
         "reviewer-security": gpt("gpt-5.6-terra"), "reviewer-architecture": gpt("gpt-5.6-terra"),
-        "lead-reviewer": gpt("gpt-5.6-terra"), "reviewer-helper": gpt("gpt-5.6-terra"),
         "evaluator": gpt("gpt-5.6-terra"),
-        "coordinator": claude("claude-opus-5"), "dependency-check": claude("claude-sonnet-4-6"),
-        "escalation": claude("claude-sonnet-5"), "test-engineer": claude("claude-sonnet-5"),
+        "coordinator": claude("claude-opus-5"), "test-engineer": claude("claude-sonnet-5"),
         "browser-acceptance": claude("claude-sonnet-5"),
         "visual-inspector": claude("claude-sonnet-5"),
         # The Documentation role, on the builders' side (Anthropic).

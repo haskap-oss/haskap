@@ -28,8 +28,9 @@ from harness.ui.words import tr
 # Returns: The Library's items (harness.record.library.index) for ``state``'s places.
 def _rows(state) -> list[dict]:
     from harness.record import library
+    from harness.ui import library_view
 
-    return library.index([Path(d) for _k, d in state.roots], state.tickets_root)
+    return library.index(library_view.roots(state), state.tickets_root)
 
 
 # Returns: An item as a draft's Library chip keeps it: {id, name, kind_name, size}.

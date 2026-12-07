@@ -560,8 +560,7 @@ def _here(text: str) -> str:
 #   run itself found unusable).
 
 
-REVIEWER_PROFILES = frozenset({"reviewer-security", "reviewer-architecture", "lead-reviewer",
-                               "reviewer-helper", "evaluator"})
+REVIEWER_PROFILES = frozenset({"reviewer-security", "reviewer-architecture", "evaluator"})
 KIND_WORD = {"subscription": "Subscription", "api": "API"}
 
 

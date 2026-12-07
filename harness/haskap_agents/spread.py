@@ -27,11 +27,6 @@
 #   set_model, propose_task, modifiers_of), harness.ui.agents_page (rosters and pills on Agents
 #   and workflows), harness.ui.agents_routes (the pills' and rosters' saves, the button for all),
 #   tests/haskap_agents/test_spread.py.
-#
-# A conversation saved while the message box had a Spread models pill may hold its choice
-# (``doc["spread"]``), and an earlier plan its hidden "spread reviewers" answer
-# (setup["spread_reviewers"]): neither is read, since nothing shows or changes them now. An
-# earlier general switch saved off turns every pill off once, then is dropped (_migrate).
 
 from __future__ import annotations
 
@@ -49,7 +44,7 @@ OFF_FOR_AGENT = "Spread off for this agent"
 # The agent profile whose ORDERS kind ranks a built-in guest's default roster (the hints the code
 # already has for its job: profile_defaults.ROLE_ORDER); Haskap's needs are a guest's, since it
 # runs as one of Haskap's agents.
-GUEST_WORK = {"critic": "lead-reviewer", "red-team": "reviewer-security",
+GUEST_WORK = {"critic": "evaluator", "red-team": "reviewer-security",
               "assumptions": "reviewer-architecture", "reviewer": "evaluator",
               "explainer": "documentation", "researcher": "research"}
 
@@ -175,7 +170,7 @@ def default_roster(agent_id: str, planner: str = "", options=None) -> list[dict]
     spec = ap.BY_ID.get(PROFILE)
     needs = spec.needs if spec is not None else ("tool_calls",)
     seat = Seat(id=agent_id, profile=PROFILE, name=agent_id, side="other", needs=needs,
-                kind=pd.kind_of(GUEST_WORK.get(agent_id, "lead-reviewer")))
+                kind=pd.kind_of(GUEST_WORK.get(agent_id, "evaluator")))
     try:
         got = pd.propose([seat], {PROFILE: opts}, allow_api=False, evidence=None)
         chain = list((got.get("agents") or [{}])[0].get("proposed") or [])
@@ -311,26 +306,11 @@ def agent_ids() -> list[str]:
     return ids
 
 
-# An earlier build had a general Spread models switch ("spread_models" in the person's settings)
-# besides each agent's pill. Saved off, it turns every agent's pill off once; either way it is
-# then dropped (agent_profiles.drop_spread_general). An unreadable or unwritable settings file
-# is tried again next time.
-def _migrate() -> None:
-    from harness.runtime import agent_profiles as ap
-
-    try:
-        if "spread_models" in ap.settings():
-            ap.drop_spread_general(agent_ids())
-    except Exception:  # noqa: BLE001 - tried again on the next read
-        return
-
-
 # Returns: Whether agent ``agent_id``'s own Spread models pill is on (default on; "spec" is
 #   Haskap's profile, so Haskap's).
 def takes_part(agent_id: str) -> bool:
     from harness.runtime import agent_profiles as ap
 
-    _migrate()
     try:
         return ap.spread_agent(HASKAP if agent_id == PROFILE else agent_id)
     except Exception:  # noqa: BLE001 - an unreadable settings file: on, the default
@@ -338,8 +318,8 @@ def takes_part(agent_id: str) -> bool:
 
 
 # Returns: Whether Spread models is on for conversation record ``doc``'s plan: Haskap's own pill
-#   (a plan's steps, and its run's reviewers, follow it). A saved ``doc["spread"]`` or
-#   setup["spread_reviewers"] is not read. (``doc`` is kept so callers say which conversation.)
+#   (a plan's steps, and its run's reviewers, follow it). (``doc`` is kept so callers say which
+#   conversation.)
 def is_on(doc: dict | None) -> bool:
     del doc
     return takes_part(HASKAP)
@@ -358,7 +338,6 @@ def anyone(doc: dict | None) -> bool:
 def set_takes_part(agent_id: str, on: bool) -> None:
     from harness.runtime import agent_profiles as ap
 
-    _migrate()
     _profile(agent_id)
     ap.set_spread_agent(HASKAP if agent_id == PROFILE else agent_id, bool(on))
     repick_open()
@@ -368,7 +347,6 @@ def set_takes_part(agent_id: str, on: bool) -> None:
 def state() -> dict:
     from harness.runtime import agent_profiles as ap
 
-    _migrate()
     try:
         saved = ap.spread_agents()
     except Exception:  # noqa: BLE001 - an unreadable settings file: every pill on
@@ -382,7 +360,6 @@ def state() -> dict:
 def set_all(on: bool) -> dict:
     from harness.runtime import agent_profiles as ap
 
-    _migrate()
     ap.set_spread_agents({a: bool(on) for a in agent_ids()})
     repick_open()
     return state()

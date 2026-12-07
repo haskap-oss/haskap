@@ -49,7 +49,9 @@ proven on every provider and computer.
   repositories. Organization rules, branch protection and GitHub Enterprise
   were not tested on real GitHub.
 * **Remote access.** The SSH tunnel and the HTTPS gateway were tested against
-  real OpenSSH and Caddy in Docker on the same computer.
+  real OpenSSH and Caddy in Docker on the same computer. The gateway's device
+  certificates were tested with curl against Caddy 2.11; importing a `.p12` file
+  on a real phone was not tested.
 
 ## Supported
 
@@ -66,9 +68,9 @@ proven on every provider and computer.
   ([providers.md](../models/providers.md)).
 * **Limits**: the API spending limit, request limits, token limits and
   plan-limit pauses ([billing-and-limits.md](../models/billing-and-limits.md)).
-* **Sandbox and network**: bubblewrap, Landlock, seccomp, the network
-  permissions, the egress proxy and record scope
-  ([security.md](security.md)).
+* **Sandbox and network**: each entry's and agent's bubblewrap jail, Landlock
+  and seccomp for Haskap's own processes, the network permissions and the
+  egress proxy ([security.md](security.md)).
 * **Access**: owner password and emailed code, the first-run setup link,
   recovery, signed-in browsers, Gmail SMTP for codes; the SSH tunnel
   ([access.md](../install/access.md), [remote.md](../install/remote.md#ssh-tunnel)).
@@ -79,9 +81,8 @@ proven on every provider and computer.
 * **Command line**: `.venv/bin/harness` with `access`, `setup`, `models`,
   `profiles`, `usage`, `ui`, `sandbox-check`, `entries`, `host` and `machines`
   (each has `--help`).
-* **Run records and troubleshooting**: the records under `runs/<run_id>/` and
-  the troubleshooting report ([artifacts.md](artifacts.md),
-  [troubleshooting.md](../install/troubleshooting.md)).
+* **Run records**: the records under `host-runs/<run_id>/`
+  ([artifacts.md](artifacts.md)).
 
 ## Experimental
 

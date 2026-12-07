@@ -1,7 +1,8 @@
 # tests/record/test_run_dirs.py
 # Purpose: Holds harness.record.run_dirs to finding only the run folders Haskap made (a symlinked
-#   folder is never followed, a live copy wins over its archived one) and to holding back the
-#   Library's delete of a file an active run uses.
+#   folder is never followed, a live copy wins over its archived one), to telling whether a host
+#   run is still going (live, waiting, paused) or not (ended, interrupted, a loop engine's
+#   folder), and to holding back the Library's delete of a file an active run uses.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Moved from the old run page's reader (tests/ui/test_ui.py read run folders through it).
 
@@ -38,24 +39,34 @@ def test_only_folders_with_an_audit_log_are_runs_and_a_symlink_is_never_followed
     assert run_dirs.find_run([("live", live)], "run-zzz") is None
 
 
-def test_a_run_is_going_until_its_records_say_it_ended(tmp_path):
-    going = _run(tmp_path / "run-going", "run_start")
-    assert run_dirs.is_running(going)
-    assert not run_dirs.is_running(_run(tmp_path / "run-ended", "run_start", "run_end"))
-    assert not run_dirs.is_running(_run(tmp_path / "run-orphan", "run_start", "run_orphaned"))
-    # A log it cannot read is never taken for a run that ended.
-    unreadable = tmp_path / "run-unreadable"
-    unreadable.mkdir()
-    (unreadable / "audit.jsonl").mkdir()
-    assert run_dirs.is_running(unreadable)
+# A host run is going while a process drives it, it waits for the person or it is paused; not
+# once it ended or when it was interrupted (no process, no safe point). A host run whose folder
+# is still being made is taken as going; a folder of the deleted loop engine never is.
+def test_whether_a_host_run_is_still_going(tmp_path):
+    from tests.support import host_records as hr
+
+    root = tmp_path / "host-runs"
+    live = hr.write_run(root, "host-live", status={"status": "ended"}, pid=hr.live_pid())
+    waiting = hr.write_run(root, "host-waiting", status={"status": "waiting", "node": "approve"})
+    paused = hr.write_run(root, "host-paused", status={"status": "paused", "reason": "owner"})
+    ended = hr.write_run(root, "host-ended", status={"status": "ended", "outcome": "completed"})
+    interrupted = hr.write_run(root, "host-crashed")
+    dead = hr.write_run(root, "host-dead-pid", pid=2 ** 22 + 12345)
+    assert [run_dirs.is_running(d) for d in (live, waiting, paused)] == [True] * 3
+    assert [run_dirs.is_running(d) for d in (ended, interrupted, dead)] == [False] * 3
+    starting = root / "host-starting"
+    (starting / "host").mkdir(parents=True)
+    assert run_dirs.is_running(starting)
+    assert not run_dirs.is_running(_run(tmp_path / "runs" / "run-old", "run_start"))
 
 
 # The Library holds back deleting a file a run still going uses, and lets it go once it ended.
 def test_the_library_holds_back_a_file_an_active_run_uses(tmp_path):
-    runs = tmp_path / "runs"
-    _run(runs / "run-1", "run_start")
-    row = {"uses": [{"run_id": "run-1"}, {"run_id": "run-gone"}, {"run_id": ""}]}
-    assert library.active_uses([runs], row) == ["run-1"]
-    with (runs / "run-1" / "audit.jsonl").open("a") as fh:
-        fh.write(json.dumps({"ts": "2026-11-01T00:01:00+00:00", "event": "run_end"}) + "\n")
-    assert library.active_uses([runs], row) == []
+    from tests.support import host_records as hr
+
+    root = tmp_path / "host-runs"
+    d = hr.write_run(root, "host-1", status={"status": "waiting", "node": "approve"})
+    row = {"uses": [{"run_id": "host-1"}, {"run_id": "host-gone"}, {"run_id": ""}]}
+    assert library.active_uses([root], row) == ["host-1"]
+    (d / "host" / "status.json").write_text(json.dumps({"status": "ended"}))
+    assert library.active_uses([root], row) == []

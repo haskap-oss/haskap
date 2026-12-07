@@ -48,19 +48,16 @@ PLANNING, RESEARCH, BUILD, REVIEW, DOCUMENTATION = (
     "planning", "research", "build", "review", "documentation")
 # Other agents, by their actual work: combining whole reviews and findings
 # (the Coordinator), a browser session whose screenshots and page states
-# accumulate, and one bounded look (a dependency check, an escalation
-# summary, a screenshot description).
+# accumulate, and one bounded look (a screenshot description, a safety check).
 SYNTHESIS, BROWSER, SHORT = "synthesis", "browser", "short"
-KIND = {"spec": PLANNING, "planner": PLANNING,
-        "research": RESEARCH, "lead-researcher": RESEARCH, "research-helper": RESEARCH,
-        "builder": BUILD, "lead-builder": BUILD, "builder-helper": BUILD, "test-engineer": BUILD,
-        "reviewer-security": REVIEW, "reviewer-architecture": REVIEW, "lead-reviewer": REVIEW,
-        "reviewer-helper": REVIEW, "evaluator": REVIEW,
+KIND = {"spec": PLANNING,
+        "research": RESEARCH,
+        "builder": BUILD, "test-engineer": BUILD,
+        "reviewer-security": REVIEW, "reviewer-architecture": REVIEW, "evaluator": REVIEW,
         "documentation": DOCUMENTATION, "attacker": BUILD,
         "coordinator": SYNTHESIS,
         "browser-acceptance": BROWSER,
-        "dependency-check": SHORT, "escalation": SHORT, "visual-inspector": SHORT,
-        "risk-checker": SHORT}
+        "visual-inspector": SHORT, "risk-checker": SHORT}
 # Auto: the behaviour by what the role needs and how complex the task is.
 AUTO_POLICY = {
     # Goals, constraints and decisions, not the whole conversation again: the

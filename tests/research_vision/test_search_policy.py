@@ -65,14 +65,12 @@ EXAMPLES = [
 # ------------------------------------------------------------------ settings and migration
 
 # Every agent's Web search is On, with no search limit (the owner's decision, 2026-11-20): the
-# declared Auto and Off defaults are not applied, and a per-agent choice cannot be saved.
+# declared Auto and Off defaults are not applied.
 def test_every_agent_searches_and_no_per_agent_choice_is_saved(world):
     s = ss.current()
     assert s.fallback == "" and s.paid_enabled is False and "enabled" not in s.view()
     assert s.limit_per_run is None is routes.MAX_SEARCHES_PER_RUN
     assert {s.mode_of(p.id) for p in ap.PROFILES} == {"on"}
-    for mode in ("auto", "off", "on"):
-        assert not ss.save_profile("reviewer-security", mode)["ok"]
     from harness.runtime import private_json
 
     assert not (private_json.config_dir() / ss.NAME).exists()
@@ -82,7 +80,6 @@ def test_every_agent_searches_and_no_per_agent_choice_is_saved(world):
 def test_switching_models_never_changes_web_search(world):
     rts = world["rts"]
     tw.save("research", sel(CLAUDE_SUB, CLAUDE), rts=rts)
-    ss.save_profile("research", "on")
     tw.save("research", sel(OPENAI_API, GPT), sel(ANTHROPIC_API, CLAUDE), rts=rts)
     assert ss.current().mode_of("research") == "on"
     ap.clear("research")

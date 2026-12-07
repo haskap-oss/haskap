@@ -1,7 +1,7 @@
 # harness/ui/conversation_list.py
 # Purpose: Builds the sidebar's light list of conversations and Projects: titles, project membership, repository, relations, with automatic grouping on strong signals.
 # Used by: harness.ui.server, harness.ui.run_naming (run_facts, ticket_headline),
-#   harness.ui.conversation_care, harness.context (project_index, project_sources).
+#   harness.ui.conversation_care.
 # Light by design: a conversation with Haskap is read from its record's project alone (never
 # its messages), a run from the few audit records that say what it is (its start, its working
 # copy's origin, a revision's parent), read once per run and then only as the run's log grows.

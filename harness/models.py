@@ -86,16 +86,9 @@ REVIEWER_ROLES: frozenset[Role] = frozenset(
 # Only phases that produce a span or a skip. The gate is not here because it is
 # code, not a call; evidence re-runs are subprocesses, recorded as their own
 # audit event.
-Stage = Literal[
-    "spec", "plan", "compare", "build", "review", "dependency_check",
-    "synthesize", "escalate",
-    # Specialist stages, each with a threshold that is a share of the run's.
-    "test_design", "acceptance", "inspection",
-    # The evaluator's calls.
-    "evaluate",
-    # The Documentation role's calls, after a builder.
-    "document",
-]
+# "spec" is the conversation with Haskap, whose ceiling (budget.stage_usd.spec) its gateway reads
+# by name (harness.haskap_agents.gateway).
+Stage = Literal["spec", "build", "dependency_check"]
 
 
 # An existing test whose requirement the ticket makes obsolete, approved per

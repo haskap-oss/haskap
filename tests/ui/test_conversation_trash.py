@@ -1,15 +1,17 @@
 # tests/ui/test_conversation_trash.py
 # Purpose: Checks conversation deletion through the real UI server: Trash, Undo and restore,
 #   permanent deletion only from Trash and only when confirmed, what it removes and keeps,
-#   the protections, the "Don't ask me again" preference, the 30-day retention of a run's own
-#   entry, the automatic cleanup settings, and that permanent deletion drops a run's entry from
-#   the project context.
+#   the protections (a run of a conversation's plan still going), the "Don't ask me again"
+#   preference, the 30-day retention of a run's own entry, the automatic cleanup settings, and
+#   that permanent deletion drops a conversation's runs from the project context.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The world is tests/support/github_world.py's (the real UI server with
 # GitHub stood in, signed in). Conversations with Haskap are saved records written into
 # Haskap's conversation store; runs started without a conversation are audit logs written by the
-# real writers (tests/support/audit_fixture.py). Times are moved with the `now` the cleanup
+# real writers (tests/support/audit_fixture.py); a plan's runs are host runs' records
+# (tests/support/host_records.py) in the test's own host runs folder. Times are moved with the
+# `now` the cleanup
 # functions take (a fake clock), never by waiting. No model is asked anything and nothing
 # reaches GitHub.
 
@@ -28,6 +30,7 @@ from harness.record import conversation_trash as ct
 from harness.record import conversations as conv
 from harness.ui import conversation_care as care
 from tests.support import audit_fixture as af
+from tests.support import host_records as hr
 from tests.support.github_world import (
     get,
     post,
@@ -125,34 +128,42 @@ def test_trash_restore_and_permanent_deletion_remove_only_the_conversation(ui):
     assert code == 200 and r["already"]
 
 
-# Permanent deletion of a run's own entry drops it from the project context at once: its rows in
-# the derived index and the person's knowledge overrides of them go, another run's stay, and a
-# later index pass never brings them back although the run folder stays on disk.
-def test_permanent_deletion_forgets_the_project_context(ui):
+# Permanent deletion of a conversation with Haskap drops its runs from the project context at
+# once: their rows in the derived index and the person's knowledge overrides of them go, another
+# conversation's stay, and a later index pass never brings them back although the run folders
+# stay on disk.
+def test_permanent_deletion_forgets_the_project_context(ui, tmp_path, monkeypatch):
     from harness.context import project_index, project_knowledge
 
     root = ui["state"].tickets_root
-    roots = ui["state"].roots
-    rid, keep = "run-20261019-pc01", "run-20261019-pc02"
-    run_dir = _run(ui, rid, objective="Export the word counts as CSV with a header row.")
-    _run(ui, keep, objective="Keep this export run.")
+    hosts = tmp_path / "host-runs"
+    monkeypatch.setattr(ui["state"], "host_runs_root", hosts, raising=False)
+    roots = [("host", hosts)]
+    sid, keep = "planner-00000000000000c1", "planner-00000000000000c2"
+    rid, other = "host-20261019-000000-0000c1", "host-20261019-000000-0000c2"
+    run_dir = hr.write_run(hosts, rid, conversation=sid, status={"status": "ended"},
+                           goal="Export the word counts as CSV with a header row.")
+    hr.write_run(hosts, other, conversation=keep, status={"status": "ended"},
+                 goal="Keep this export run.")
+    hr.planner(sid, runs=(rid,))
+    hr.planner(keep, runs=(other,))
     ix = project_index.Index.open(root)
     ix.scan(root, roots, budget_s=60)
-    assert ix.items_of({rid}) and ix.items_of({keep})
-    key = ix.items_of({rid})[0]["key"]
+    assert ix.items_of({sid}) and ix.items_of({keep})
+    key = ix.items_of({sid})[0]["key"]
     other_key = ix.items_of({keep})[0]["key"]
     for k, action in ((key, "exclude"), (other_key, "remove")):
         project_knowledge.set_override(root, k, action)
-    post(ui, f"/api/conversation/{rid}/trash", {})
-    code, r = post(ui, f"/api/conversation/{rid}/purge", {"confirm": True})
+    post(ui, f"/api/conversation/{sid}/trash", {})
+    code, r = post(ui, f"/api/conversation/{sid}/purge", {"confirm": True})
     assert code == 200 and r["deleted"] and r["kept_runs"] == [rid], r
-    assert ix.items_of({rid}) == []
+    assert ix.items_of({sid}) == []
     assert set(project_knowledge.read(root)["overrides"]) == {other_key}
     ix.scan(root, roots, budget_s=60)
     reopened = project_index.Index.open(root)
     reopened.scan(root, roots, budget_s=60)
     for index in (ix, reopened):
-        assert index.items_of({rid}) == [] and index.item(key) is None
+        assert index.items_of({sid}) == [] and index.item(key) is None
         assert index.items_of({keep})
     assert (run_dir / "audit.jsonl").is_file()
     ix.close()
@@ -183,16 +194,24 @@ def test_dont_ask_again_is_saved_and_reversible(ui):
 
 
 # Unfinished work blocks Trash and permanent deletion with its state and what to do; nothing is
-# approved, published or changed by the attempt: a run started without a conversation that is
-# still going blocks its own entry, and Haskap answering blocks its conversation.
+# approved, published or changed by the attempt: a run of a conversation's plan still going (a
+# live process drives it) blocks its conversation, and so does Haskap answering in it.
 @pytest.mark.parametrize("kind", ["running", "turn_running"])
-def test_unfinished_work_blocks_trash_and_deletion(ui, kind):
+def test_unfinished_work_blocks_trash_and_deletion(ui, kind, tmp_path, monkeypatch, request):
     st, root = ui["state"], ui["state"].tickets_root
+    sid = _planner("planner-0000000000000cc1")
     if kind == "running":
-        sid = "run-20261019-go01"
-        _run(ui, sid, status=None, end=False)
-    else:
-        sid = _planner("planner-0000000000000cc1")
+        import subprocess
+        import sys
+
+        hosts, rid = tmp_path / "host-runs", "host-20261019-000000-00cc01"
+        monkeypatch.setattr(st, "host_runs_root", hosts, raising=False)
+        # A process whose command line says it is `harness host` driving the run.
+        proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", "host",
+                                 "resume", rid])
+        request.addfinalizer(lambda: (proc.kill(), proc.wait()))
+        hr.write_run(hosts, rid, conversation=sid, pid=proc.pid)
+        hr.planner(sid, runs=(rid,))
     records_before = read_publication("run-1")
     calls_before = list(ui["fake"].calls)
 
@@ -210,8 +229,7 @@ def test_unfinished_work_blocks_trash_and_deletion(ui, kind):
     assert get(ui, "/api/conversation-settings")["ask_before_delete"] is True, \
         "a refused deletion saves no preference"
     # Already in Trash (moved before the work started): still not deleted, by you or by retention.
-    conv.update(root, sid, kind="run" if kind == "running" else "planner",
-                trashed_at=ct.stamp(ct.now_utc() - 40 * DAY))
+    conv.update(root, sid, kind="planner", trashed_at=ct.stamp(ct.now_utc() - 40 * DAY))
     code, r = attempt(f"/api/conversation/{sid}/purge", {"confirm": True})
     assert code == 409 and r["kind"] == "blocked"
     if kind == "running":
@@ -286,6 +304,37 @@ def test_pins_and_the_cleanup_settings(ui):
     assert care.sweep(st, now=t0 + 99 * DAY)["deleted"] == []
     assert care.sweep(st, now=t0 + 101 * DAY)["deleted"] == [idle]
     assert not care.planner_conv(idle) and care.planner_conv(pinned)
+
+
+# A plan's host runs count as their conversation's activity (when each started and ended) and
+# say whether they are still going: a run that ended after the conversation's own last change
+# keeps it from automatic cleanup until that end is old too; an interrupted run (no process, no
+# safe point) is not going; a run waiting for the person's decision is, and holds its
+# conversation.
+def test_a_plans_host_runs_count_for_cleanup(ui, tmp_path, monkeypatch):
+    import os
+
+    st = ui["state"]
+    hosts = tmp_path / "host-runs"
+    monkeypatch.setattr(st, "host_runs_root", hosts, raising=False)
+    t0 = ct.now_utc()
+    ended, crashed, waiting = ("host-20261019-000000-0000e1", "host-20261019-000000-0000e2",
+                               "host-20261019-000000-0000e3")
+    old = hr.planner("planner-0000000000000ee1", runs=(ended,))
+    cut = hr.planner("planner-0000000000000ee2", runs=(crashed,))
+    held = hr.planner("planner-0000000000000ee3", runs=(waiting,))
+    d = hr.write_run(hosts, ended, conversation=old, status={"status": "ended"},
+                     started=ct.stamp(t0 + 10 * DAY))
+    os.utime(d / "host" / "status.json", (time.time() + 11 * 86400,) * 2)
+    hr.write_run(hosts, crashed, conversation=cut, started=ct.stamp(t0 - 30 * DAY))
+    hr.write_run(hosts, waiting, conversation=held, started=ct.stamp(t0 - 30 * DAY),
+                 status={"status": "waiting", "node": "approve"})
+    rows = {r["run_id"]: r for r in care.run_rows(st) if r["source"] == "host"}
+    assert {k: r["running"] for k, r in rows.items()} == {ended: False, crashed: False,
+                                                          waiting: True}
+    assert rows[ended]["ended"] and not rows[crashed]["ended"]
+    assert care.eligible(st, 7, t0 + 15 * DAY) == [cut]
+    assert care.eligible(st, 7, t0 + 19 * DAY) == [old, cut]
 
 
 # The settings and Trash survive a restart, and the new server's startup sweep deletes a run's

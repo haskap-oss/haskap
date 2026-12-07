@@ -20,8 +20,7 @@ from harness.runtime import search_settings
 
 
 # Returns the ids of the agent profiles whose role can be given web search: profiles
-# whose catalogue base profile lists the web_search tool or has exec.web_when_allowed,
-# plus the children of lead profiles among them (a helper has what its lead has).
+# whose catalogue base profile lists the web_search tool or has exec.web_when_allowed.
 def capable_profiles() -> set[str]:
     from harness import catalog as cat_mod
     from harness.runtime import agent_profiles as ap
@@ -32,9 +31,6 @@ def capable_profiles() -> set[str]:
         base = cat.profiles.get(p.variant_of or p.id)
         if base is not None and ("web_search" in base.tools or base.exec.web_when_allowed):
             out.add(p.id)
-    for p in ap.PROFILES:
-        if p.lead and p.id in out:
-            out.update(p.children)
     return out
 
 

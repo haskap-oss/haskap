@@ -14,7 +14,7 @@
 
 from __future__ import annotations
 
-from harness.record.saved_workflows import RUN_ONLY, strip_run_only  # noqa: F401
+from harness.record.saved_workflows import strip_run_only
 from harness.ui.words import tr, tr_n
 
 # Haskap's own agents are made by Haskap OSS; a person's are by their GitHub user.
@@ -475,7 +475,7 @@ IMPORTED_DIR = "imported-workflows"
 # of a step, tests that must pass, the reviewers' models), that hold a project's own memory
 # (notes) or that name the person's Library items for one run. A saved or exported workflow
 # never holds them: they are left out, and said (harness.record.saved_workflows.RUN_ONLY,
-# strip_run_only, imported at the top).
+# strip_run_only).
 
 
 # Returns: Every imported workflow record ({"id", "workflow", "imported_at", "inputs"?}), oldest

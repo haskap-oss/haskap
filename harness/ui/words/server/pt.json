@@ -2294,5 +2294,10 @@
  "{name} cannot expose port {port}": "{name} não pode expor a porta {port}",
  "{name} may reach only the local servers its manifest names, not port {port}": "{name} só pode acessar os servidores locais que o manifesto dele nomeia, não a porta {port}",
  "{name}: {error}": "{name}: {error}",
- "{name}'s {point} cannot reach its jail on the machine from this computer: {error}": "{point} de {name} não consegue chegar à jaula dele na máquina a partir deste computador: {error}"
+ "{name}'s {point} cannot reach its jail on the machine from this computer: {error}": "{point} de {name} não consegue chegar à jaula dele na máquina a partir deste computador: {error}",
+ "No device has a certificate yet. The gateway lets in only devices with one, so make a certificate for a device first.": "Nenhum dispositivo tem certificado ainda. O gateway só deixa entrar dispositivos que tenham um, então crie primeiro um certificado para um dispositivo.",
+ "Give the device a name, for example “Alex’s phone”, of at most {n} characters.": "Dê um nome ao dispositivo, por exemplo “Celular do Alex”, com no máximo {n} caracteres.",
+ "A device certificate with that name already exists. Revoke it first, or choose another name.": "Já existe um certificado de dispositivo com esse nome. Revogue-o primeiro ou escolha outro nome.",
+ "That device certificate is not on the list any more.": "Esse certificado de dispositivo não está mais na lista.",
+ "That device certificate was already revoked.": "Esse certificado de dispositivo já foi revogado."
 }

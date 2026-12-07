@@ -138,7 +138,9 @@ Every other read, write, download and live update needs the session: runs, conve
 
 A write must also come from Haskap's own page. It must have a JSON body, and an `Origin` header, when it has one, must name this server. A write from another site, or from another port on `127.0.0.1`, is refused. Browsers send `Origin` with every write from another site.
 
-Some actions also need a browser on the execution computer that connects directly (not through the gateway): enrolling the owner, recovery, turning browser access from other devices on or off, checking the gateway, and connecting a ChatGPT plan.
+Some actions also need a browser on the execution computer that connects directly (not through the gateway): enrolling the owner, recovery, turning browser access from other devices on or off, checking the gateway, making or revoking device certificates, and connecting a ChatGPT plan.
+
+Through the HTTPS gateway, a browser also needs one of Haskap's device certificates before it reaches even the sign-in page ([remote.md](remote.md#device-certificates)).
 
 ## Where it is kept
 
@@ -156,7 +158,10 @@ The files are in `haskap-data/config/` in the checkout (`$HASKAP_HOME/config` wh
 | `smtp-password` | The Gmail app password (or another service's credential), read only to send a code |
 | `install.json` | The port setup chose |
 | `remote-access.json` | Whether browser access from other devices is on, and its address ([remote.md](remote.md#https-gateway)) |
+| `device-ca.key`, `device-ca.crt` | The device certificate authority's private key and certificate ([remote.md](remote.md#device-certificates)) |
+| `device-check.key`, `device-check.crt` | Haskap's own certificate for **Check the gateway** |
+| `device-certs.json` | Each device certificate: its name, certificate (public), fingerprint, when it was made, expires, was last seen and was revoked. No key or password |
 
-Codes and sign-ins in progress exist only in the memory of the running Haskap, as keyed hashes. Haskap does not write a password, mail credential, code, session id or setup token to a log, a request URL or a command line, and the troubleshooting report does not contain them ([troubleshooting.md](troubleshooting.md#what-is-removed-from-the-report)).
+Codes and sign-ins in progress exist only in the memory of the running Haskap, as keyed hashes. Haskap does not write a password, mail credential, code, session id or setup token to a log, a request URL or a command line.
 
 The demo (`make demo-empty`) and `make dev` send no email: the code arrives in a simulated mailbox page whose address the command prints.

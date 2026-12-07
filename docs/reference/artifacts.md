@@ -51,9 +51,10 @@ jq -r .event audit.jsonl | sort | uniq -c
 
 ## Library and storage
 
-The main **Library** page lists recorded run outputs, uploads and recorded
-downloads, including known-source caches. Items with the same SHA-256 appear
-once with every run, conversation or source use. Search covers names, runs,
+The main **Library** page lists the files each step of a run ended with (the
+latest of each of its outputs, linked to the run), uploads and known-source
+caches. Items with the same SHA-256 appear once with every run, conversation or
+source use. Search covers names, runs,
 conversations and projects. **Recent** and **Biggest** are the only sorts, and
 grid and list views use the same records.
 

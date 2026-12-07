@@ -147,8 +147,7 @@ def usable_subscriptions(pid: str, rts, out, primary: dict) -> set[str]:
     reviewers_f = set(out["families"]["reviewers"])
     side = pd._side(seat(pid))
     return {o.route for o in options_for(pid, rts) if o.billing == "subscription"
-            and not (side == "writer" and pid not in pd.DUAL_READERS
-                     and o.family in reviewers_f - {fam(primary)})}
+            and not (side == "writer" and o.family in reviewers_f - {fam(primary)})}
 
 
 # ------------------------------------------------------------------ invariants
@@ -201,8 +200,7 @@ def test_every_role_has_a_valid_six_position_chain_quality_ordered_first(
                                                                 chain[1]["model"]))
             others = [o for o in opts if o.billing == "subscription" and suited(o, pid)
                       and o.route != chain[0]["route"] and o.key != p.key
-                      and not (side == "writer" and o.family in out["families"]["reviewers"]
-                               and pid not in pd.DUAL_READERS)]
+                      and not (side == "writer" and o.family in out["families"]["reviewers"])]
             if others:
                 assert b1.route != chain[0]["route"] and suited(b1, pid), (
                     name, pid, chain[:2])
@@ -259,8 +257,6 @@ def test_review_stays_independent_of_every_writer_position(monkeypatch, name):
         assert fam(rv[0]) not in w_prim, (name, rv[0], w_prim)
     for p in WRITERS:
         for e in rows[p]["proposed"] or ():
-            if p in pd.DUAL_READERS and fam(e) in out["families"]["reviewers"]:
-                continue        # its Lead Reviewer's entry; refused under a Lead Builder at run time
             written = w_prim | {fam(e)}
             for rv in reviewers:
                 assert any(fam(x) not in written for x in rv), (name, p, e, rv)

@@ -194,9 +194,10 @@ def _literal_strings(kw_name: str) -> set[str]:
     return out
 
 
-# Checks that every declared Stage value is passed as `stage=` somewhere in harness/.
+# Checks that every declared Stage value is passed as `stage=` somewhere in harness/, except
+# "spec", whose ceiling Haskap's conversation gateway reads by name.
 def test_every_declared_stage_is_one_the_code_uses():
-    unused = set(typing.get_args(Stage)) - _literal_strings("stage")
+    unused = set(typing.get_args(Stage)) - _literal_strings("stage") - {"spec"}
     assert not unused, f"declared and never used: {sorted(unused)}"
 
 

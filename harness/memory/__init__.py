@@ -15,8 +15,7 @@
 #   project left out (harness.memory.settings.is_on). A message asks to remember in English or
 #   in any language Haskap's page is translated into (``asks_to_remember``).
 # Used by: harness.haskap_agents (planner, groupchat, designer), harness.ui.plan_runs,
-#   harness.ui.host_runs, harness.ui.memory_routes, harness.memory.settings (known_projects, for
-#   its migration), tests/memory.
+#   harness.ui.host_runs, harness.ui.memory_routes, tests/memory.
 #
 # The store is SQLite in Haskap's data folder (memory/memory.sqlite3) behind the MemoryStore
 # interface, so an open-source memory engine can replace it (Graphiti, Mem0 and Cognee were
@@ -496,7 +495,7 @@ def _when(value) -> float:
 # Returns: The projects Haskap knows, by key: {"project", "name", "used" (when it was last
 #   used, a Unix time, 0 when not known)}: the ones memory holds facts for (EVERYWHERE among
 #   them), and the folders conversations with Haskap were started on; a folder that is gone is
-#   left out of the latter. Reads no settings (harness.memory.settings.migrate uses it).
+#   left out of the latter. Reads no settings.
 def known_projects() -> dict[str, dict]:
     import contextlib
     import json

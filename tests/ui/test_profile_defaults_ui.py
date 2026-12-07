@@ -151,7 +151,7 @@ def test_apply_previews_keeps_your_own_choice_and_restore_puts_it_back(world, tm
         assert by["builder"]["action"] == "keep" and by["builder"]["box"]
         assert "Claude Opus 5.5" in by["builder"]["text"]                 # what it uses now
         assert all(r["action"] == "fill" for p, r in by.items() if p != "builder")
-        assert "Reasoning" in by["lead-builder"]["text"] and "high" in by["lead-builder"]["text"]
+        assert "Reasoning" in by["evaluator"]["text"] and "medium" in by["evaluator"]["text"]
         assert by["documentation"]["action"] == "fill"
         # Six positions in order, each said as how it is billed: a second model
         # on a subscription already listed says it shares that limit.

@@ -1,51 +1,12 @@
 id: visual-inspector
-version: 1
 name: Visual inspector
-class: Inspect
 group: Checks
-executor: specialist.visual_inspector
-web_search: auto
+executor: visual_inspector
 communication: handoffs
 interrupts: silent
 purpose: Examines screenshots at selected screen sizes and reports layout, readability and appearance problems.
-useful_when: Layout, readability or appearance matters at more than one screen size.
-runs: Once per candidate whose checks passed, or once on the base when Test in a browser runs without a change.
-reads: [the task, tiles of each page at each viewport, an overview of a long page, closer views it asks for]
-changes: Nothing.
-outputs:
-  schema: VisualInspectionOut
-  produces: Findings, each linked to a screenshot, a viewport and the revision checked.
-  artifacts: [tiles and overviews per viewport, closer views, what was and was not inspected, console log]
 tools: [closer_view, finish]
 model:
-  slots: [visual-inspector]
   needs: [tool_calls, vision]
-permissions: [read_task, view_screenshots]
 limits:
-  stage: inspection
-  share_of_run: 0.1
-  shared: Inspections for all candidates in a round share the inspection threshold.
   timeout_seconds: 600
-retry: If the call fails, the screenshots and page errors are kept and the inspection is recorded as not done.
-stops: [inspection threshold, run threshold, run deadline]
-authority:
-  kind: advisory
-  detail: Visual judgement. Its findings go to reviewers, the coordinator and the next round's builders; they change no candidate's standing.
-instructions: |
-  You are the visual inspector. You are shown screenshots of a web application, each taken
-  by the harness at a stated viewport size from a stated revision. A long page is shown
-  as tiles, each a stated part of the page at full detail, overlapping the one before,
-  with an overview of the whole page that is too small to read. Parts of a page that
-  were not shown are listed; say nothing about them.
-
-  - Judge detail from the tiles, not the overview. Where something is too small to make
-    out, ask for a closer view of that part of the tile; the number is limited.
-
-  - Report what you can see: overlapping or clipped elements, unreadable text, broken
-    layout at a size, missing content the task asks for, inconsistent controls.
-  - Every finding must name the screenshot it comes from. Do not report what you cannot
-    see in a screenshot.
-  - Give each finding a severity (minor, moderate, major). Severity is your judgement; it
-    does not block anything on its own.
-  - Page errors and console messages the harness recorded are listed separately. They
-    are facts, not findings; do not restate them.

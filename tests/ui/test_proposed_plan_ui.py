@@ -47,10 +47,10 @@ CLAUDE = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 SONNET = {"route": "claude-code", "model": "anthropic/claude-sonnet-5"}
 # Every agent profile saved (tests/planning/test_adjust_plan.py's, which went with the earlier
 # Haskap's turns, M13 S5).
-PROFILES = {"research": SONNET, "lead-researcher": SONNET, "research-helper": SONNET,
-            "builder": GPT, "lead-builder": GPT, "builder-helper": GPT, "test-engineer": GPT,
+PROFILES = {"research": SONNET,
+            "builder": GPT, "test-engineer": GPT,
             "documentation": GPT, "reviewer-security": CLAUDE, "reviewer-architecture": SONNET,
-            "coordinator": SONNET, "dependency-check": SONNET, "escalation": SONNET,
+            "coordinator": SONNET,
             "evaluator": CLAUDE, "spec": CLAUDE}
 
 

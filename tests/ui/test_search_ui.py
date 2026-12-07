@@ -37,10 +37,9 @@ pytestmark = [pytest.mark.browser,
 SHOTS = shots_folder("search-ui")
 OPUS = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 KIMI_K3 = {"route": "kimi", "model": "kimi/kimi-k3"}
-TEAM = {"spec": OPUS, "research": KIMI_K3, "builder": OPUS, "lead-builder": OPUS,
-        "builder-helper": OPUS, "reviewer-security": OPUS, "reviewer-architecture": OPUS,
-        "coordinator": OPUS, "test-engineer": OPUS, "documentation": OPUS,
-        "dependency-check": OPUS, "escalation": OPUS}
+TEAM = {"spec": OPUS, "research": KIMI_K3, "builder": OPUS,
+        "reviewer-security": OPUS, "reviewer-architecture": OPUS,
+        "coordinator": OPUS, "test-engineer": OPUS, "documentation": OPUS}
 CLAUDE_SEARCH = "Claude subscription search (Claude Code WebSearch)"
 RUNTIMES = ("codex", "claude", "kimi")
 
@@ -72,7 +71,6 @@ def world(journey, monkeypatch):
     from harness.runtime import search_settings
 
     search_settings.save({"paid_enabled": True})
-    search_settings.save_profile("research", "on")
     searches: list[str] = []
     from harness.providers.search import helper_search, search
 

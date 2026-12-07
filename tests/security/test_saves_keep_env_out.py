@@ -165,8 +165,8 @@ def test_removing_the_variable_restores_the_default_when_nothing_is_saved(monkey
 # nothing handed in.
 def test_concurrent_saves_from_threads_keep_every_field_and_no_handed_value(monkeypatch):
     _hand_in(monkeypatch)
-    profiles = ["builder", "research", "spec", "documentation", "coordinator", "planner",
-                "test-engineer", "lead-builder"]
+    profiles = ["builder", "research", "spec", "documentation", "coordinator", "evaluator",
+                "test-engineer", "reviewer-security"]
     jobs = [lambda p=p: cs.save_profile(p, "conserve") for p in profiles]
     jobs += [lambda: ss.save({"paid_enabled": True}), lambda: ss.save({"fallback": ""})]
     threads = [threading.Thread(target=j) for j in jobs * 2]

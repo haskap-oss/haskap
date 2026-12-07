@@ -109,14 +109,9 @@ def _sel(route, model):
 PROFILES = {
     "research": (_sel("anthropic", "anthropic/claude-sonnet-5"), []),
     "builder": (_sel("glm-coding", "glm-coding/glm-5.3"), [_sel("kimi", "kimi/kimi-k3")]),
-    "lead-builder": (_sel("glm-coding", "glm-coding/glm-5.3"), [_sel("kimi", "kimi/kimi-k2.6")]),
-    "builder-helper": (_sel("kimi", "kimi/kimi-k2.7-code"), []),
-    "research-helper": (_sel("openai", "openai/gpt-5.6-sol"), []),
     "reviewer-security": (_sel("openai", "openai/gpt-5.6-terra"), [_sel("anthropic", "anthropic/claude-opus-5")]),
     "reviewer-architecture": (_sel("anthropic", "anthropic/claude-opus-5"), [_sel("openai", "openai/gpt-5.6-sol")]),
     "coordinator": (_sel("anthropic", "anthropic/claude-sonnet-4-6"), []),
-    "dependency-check": (_sel("anthropic", "anthropic/claude-sonnet-4-6"), []),
-    "escalation": (_sel("anthropic", "anthropic/claude-sonnet-4-6"), []),
     # The Documentation role writes part of the candidate, so it is on
     # the builders' side (GLM, Kimi), outside both reviewers' families.
     "documentation": (_sel("glm-coding", "glm-coding/glm-5.3"), [_sel("kimi", "kimi/kimi-k3")]),

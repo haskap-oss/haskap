@@ -189,21 +189,8 @@ WORDING: list[tuple[str, str]] = [
     # Compute (harness.compute.resources, routing, ui.server): the Mac is "this Mac".
     (r"\bThis PC\b", "This Mac"),
     (r"\bthis PC\b", "this Mac"),
-    # What enforces a restriction (harness.catalog.enforcement): the native port's
-    # Seatbelt broker, or nothing at all where no macOS path exists.
-    (r"bubblewrap --unshare-net and a fresh browser profile \(harness\.specialists\.browser\)",
-     ("not available in the Mac app: browser roles have no macOS sandbox yet, so they do not "
-     "run")),
-    (r"bubblewrap --unshare-net \(harness\.specialists\.browser\)",
-     ("not available in the Mac app: browser roles have no macOS sandbox yet, so they do not "
-     "run")),
-    (r"the app-scoped terminal mode: a confined shell[\s\S]*",
-     ("not available in the Mac app: the sealed network namespace this mode needs exists only "
-     "on Linux, so the mode is refused")),
-    # Catalog entries (harness.entries.support, needs): the Mac runs them behind Seatbelt
-    # now; an older answer's Linux-only wording says what the Mac does instead.
-    (r"which Haskap gives only on Linux so far",
-     "which the Mac app cannot give (it needs Linux)"),
+    # Catalog entries (harness.entries.support): the exec check's Linux-only wording says what
+    # the Mac does instead.
     ((r"checks every command at exec, which needs Linux seccomp user notification, and this "
       r"computer's kernel does not offer it"),
      ("checks every command before it runs, which needs Linux seccomp user notification; "
@@ -234,8 +221,7 @@ def localize(value):
     if isinstance(value, str):
         return mac_text(value) if ("setup.sh" in value or "computer" in value or "PC" in value
                                    or "bubblewrap" in value or "Landlock" in value
-                                   or "apt" in value or "app-scoped" in value
-                                   or "Linux so far" in value) else value
+                                   or "apt" in value or "seccomp" in value) else value
     if isinstance(value, dict):
         return {k: localize(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

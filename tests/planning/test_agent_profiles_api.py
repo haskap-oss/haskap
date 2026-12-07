@@ -499,24 +499,15 @@ def test_an_unreadable_file_is_kept_aside_before_a_save_replaces_it(journey):
 
 # ------------------------------------------------------------------ page order
 
-# A lead sits with its own helper, right after the role it leads (agent_profiles.ORDER); there
-# is no Designer profile: agents and workflows are made through Haskap.
-def test_a_lead_sits_with_its_helper_and_there_is_no_designer():
+# The page lists Haskap first, then the built-in profiles in agent_profiles.ORDER; there is no
+# Designer profile, and no lead, helper or planner profile: agents and workflows are made
+# through Haskap.
+def test_the_page_order_and_there_is_no_designer():
     ids = [p.id for p in agent_profiles.PROFILES]
-    assert "designer" not in ids and "designer" not in agent_profiles.BY_ID
-    pos = {pid: ids.index(pid) for pid in (
-        "spec", "planner", "research", "lead-researcher", "research-helper",
-        "builder", "lead-builder", "builder-helper", "reviewer-security", "reviewer-architecture",
-        "lead-reviewer", "reviewer-helper")}
-    # Each lead group is three (or four, for review) consecutive positions, in this order.
-    assert pos["research"] + 1 == pos["lead-researcher"] and \
-        pos["lead-researcher"] + 1 == pos["research-helper"], pos
-    assert pos["builder"] + 1 == pos["lead-builder"] and \
-        pos["lead-builder"] + 1 == pos["builder-helper"], pos
-    assert pos["reviewer-security"] + 1 == pos["reviewer-architecture"] and \
-        pos["reviewer-architecture"] + 1 == pos["lead-reviewer"] and \
-        pos["lead-reviewer"] + 1 == pos["reviewer-helper"], pos
-    assert pos["spec"] < pos["planner"] < pos["research"], pos
+    for gone in ("designer", "planner", "lead-builder", "builder-helper", "escalation"):
+        assert gone not in ids and gone not in agent_profiles.BY_ID, gone
+    assert ids[0] == "spec"
+    assert ids.index("reviewer-security") + 1 == ids.index("reviewer-architecture"), ids
 
 
 # Architecture reviewer is reviewer-architecture's display name now ("Design reviewer" read as

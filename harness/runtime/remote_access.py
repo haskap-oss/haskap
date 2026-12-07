@@ -1,6 +1,6 @@
 # harness/runtime/remote_access.py
-# Purpose: The remote access setting (the HTTPS address other devices use) and the gateway configuration and check.
-# Used by: harness.ui.server.
+# Purpose: The remote access setting (the HTTPS address other devices use) and the gateway configuration, its device-certificate trust files, reload and check.
+# Used by: harness.ui.server, harness.access.commands.
 # Remote access: opening Haskap on the execution computer from another device's
 # browser. The execution computer runs everything (conversations, runs, model calls,
 # tools); another device needs only a browser. The UI server keeps listening on 127.0.0.1
@@ -11,8 +11,10 @@
 # request: only a browser on the execution computer connected directly may turn it on or
 # off, and while it is on the server also accepts that origin's host in Host (with a
 # forwarding header, never from a sandboxed caller) and in Origin, besides loopback.
-# Turning it on lets another device reach the sign-in, nothing more: every browser signs
-# in with the account's password and an emailed code (harness.access).
+# The gateway requires a device certificate (mutual TLS): a browser without one of Haskap's
+# device certificates (harness.access.device_certs) fails the TLS handshake and reaches nothing,
+# not even the sign-in. With one, it reaches the sign-in, nothing more: every browser signs in
+# with the account's password and an emailed code (harness.access).
 # Not covered here: if the gateway runs on the execution computer, other devices see only
 # a connection error while that computer is off; exposing the gateway to the internet is a
 # separate decision this module does not take (the generated configuration aborts
@@ -24,8 +26,10 @@ import ipaddress
 import json
 import os
 import re
+import shutil
 import socket
 import ssl
+import subprocess
 import tempfile
 import time
 import urllib.error
@@ -187,27 +191,64 @@ def suggestions(port: int = 8443) -> list[str]:
 
 # Returns a Caddyfile for the gateway on this computer.
 # Returns: Configuration text for origin: Caddy's admin API off, HTTPS with Caddy's internal
-#   certificate authority, requests from outside private_ranges aborted, a reverse proxy
-#   to 127.0.0.1:upstream_port with health checks on /healthz, a 503 page of its own when
-#   the UI does not answer, and access logs discarded. The health check marks Haskap down
-#   only at its HEALTH_FAILS-th failed check (a check fails when /healthz does not answer
-#   2xx within HEALTH_TIMEOUT), so one slow answer from a busy Haskap does not show the
-#   503 page; one passing check marks it up again. Caddy counts failed checks since
-#   Haskap was last marked up or down, not only checks in a row. The last line is a
+#   certificate authority, a device certificate required of every browser (client_auth, below),
+#   requests from outside private_ranges aborted, a reverse proxy to 127.0.0.1:upstream_port
+#   that passes the device certificate's SHA-256 on (CERT_HEADER) and health checks on
+#   /healthz, a 503 page of its own when the UI does not answer, and access logs discarded.
+#   The health check marks Haskap down only at its HEALTH_FAILS-th failed check (a check fails
+#   when /healthz does not answer 2xx within HEALTH_TIMEOUT), so one slow answer from a busy
+#   Haskap does not show the 503 page; one passing check marks it up again. Caddy counts failed
+#   checks since Haskap was last marked up or down, not only checks in a row. The last line is a
 #   checksum of the text above it (see deployed).
+# Client certificates (Caddy 2.11, the caddy:2 image docker_command runs; documented at
+#   https://caddyserver.com/docs/caddyfile/directives/tls#client_auth): mode require_and_verify
+#   makes the TLS handshake fail without a certificate that chains to the trust pool, here only
+#   Haskap's device authority (trust_pool file); the leaf verifier then accepts only a
+#   certificate on the pinned list (verifier leaf, loader file), so revoking one device is taking
+#   it off that list and restarting the gateway (apply_device_change). Caddy has no CRL check
+#   (the docs leave revocation to a custom verifier module), and trusted_leaf_cert(_file) is
+#   deprecated in favour of the leaf verifier.
+#   Caddy chooses the TLS settings by the name the browser sends (SNI), and a browser sends
+#   none for an IP address (RFC 6066, section 3), so default_sni makes the settings with
+#   client_auth also cover a handshake without a name; a handshake for any other name finds no
+#   certificate and fails. Because client auth is configured, Caddy also requires the name sent
+#   to equal the Host header (strict_sni_host, 421 otherwise); for an IP address that can never
+#   hold (no name is sent), so for an IP origin it is turned off: every handshake that succeeds
+#   has passed client_auth either way.
+#   https://caddyserver.com/docs/caddyfile/options#default-sni
+#   https://caddyserver.com/docs/caddyfile/options#strict-sni-host
 # Errors: ValueError through normalise_origin.
 def caddyfile(origin: str, upstream_port: int) -> str:
     o = normalise_origin(origin)
     u = urlsplit(o)
     port = u.port or 443
+    try:
+        ipaddress.ip_address(u.hostname)
+        strict = ("\tservers {\n\t\t# A browser sends no server name for an IP address.\n"
+                  "\t\tstrict_sni_host insecure_off\n\t}\n")
+    except ValueError:
+        strict = ""
     body = f"""# Haskap remote access gateway, generated for {o}.
 # The execution computer runs Haskap on 127.0.0.1:{upstream_port}; this terminates HTTPS on port {port}.
 {{
 \tadmin off
-}}
+\t# A handshake without a server name gets this site's settings, client_auth included.
+\tdefault_sni {u.hostname}
+{strict}}}
 
 {o} {{
-\ttls internal
+\ttls internal {{
+\t\t# Every browser must show one of Haskap's device certificates (Settings >
+\t\t# Access & devices); without one the TLS handshake fails and nothing answers.
+\t\t# https://caddyserver.com/docs/caddyfile/directives/tls#client_auth
+\t\tclient_auth {{
+\t\t\tmode require_and_verify
+\t\t\ttrust_pool file {CONTAINER_DIR}/{CLIENT_CA_FILE}
+\t\t\tverifier leaf {{
+\t\t\t\tfile {CONTAINER_DIR}/{DEVICES_FILE}
+\t\t\t}}
+\t\t}}
+\t}}
 \t# Private network addresses only. Exposing this to the internet is a
 \t# separate decision: a public name, a certificate and port forwarding.
 \t@outside not remote_ip private_ranges
@@ -220,6 +261,9 @@ def caddyfile(origin: str, upstream_port: int) -> str:
 \t\thealth_fails {HEALTH_FAILS}
 \t\t# The client's own address, not a list the client wrote: the sign-in limits key on it.
 \t\theader_up X-Forwarded-For {{remote_host}}
+\t\t# Which device certificate the browser showed, replacing any value the client wrote:
+\t\t# Haskap refuses one that was revoked even before the gateway restarts.
+\t\theader_up {CERT_HEADER} {{http.request.tls.client.fingerprint}}
 \t}}
 \thandle_errors 502 503 504 {{
 \t\trespond "Haskap is not responding on the execution computer. If that computer is on, start Haskap again there; work already running on it is not affected by this page." 503
@@ -230,6 +274,19 @@ def caddyfile(origin: str, upstream_port: int) -> str:
 }}
 """
     return body + _MARK + _checksum(body) + "\n"
+
+
+# The header the gateway sets to the SHA-256 (hex) of the browser's device certificate
+# (Caddy's {http.request.tls.client.fingerprint}); harness.ui.server accepts a request
+# through the gateway only with an active one (harness.access.device_certs.device_allowed).
+CERT_HEADER = "X-Haskap-Client-Cert"
+# Where the gateway's container sees the gateway folder (docker_command mounts it there), and
+# the trust files Haskap writes in it: the device authority's certificate and the pinned list.
+CONTAINER_DIR = "/etc/caddy"
+CLIENT_CA_FILE = "client-ca.pem"
+DEVICES_FILE = "devices.pem"
+# The gateway's container name (docker_command).
+CONTAINER = "haskap-gateway"
 
 
 # Active health check of the generated gateway: how often, how long one check may take,
@@ -281,18 +338,58 @@ def deployed(origin: str, upstream_port: int) -> dict:
     return {"path": str(path), "state": "customised"}
 
 
+# Writes the gateway's trust files in gateway_dir(): the device authority's certificate
+# (CLIENT_CA_FILE) and the pinned device certificates (DEVICES_FILE, harness.access.device_certs
+# .pinned_pems). Both hold certificates only, never a key.
+# Returns: The folder.
+# Errors: OSError through mkdir, mkstemp, write or replace (the temporary file is removed).
+# Side effects: Makes the device authority on first use; creates the folder; writes each file
+#   atomically, 0644 so the gateway's container can read it.
+def write_trust_files() -> Path:
+    from harness.access import device_certs
+
+    folder = gateway_dir()
+    folder.mkdir(parents=True, exist_ok=True)
+    _write_public(folder / CLIENT_CA_FILE, device_certs.ca_pem().decode())
+    _write_public(folder / DEVICES_FILE, "".join(device_certs.pinned_pems()))
+    return folder
+
+
+# Writes text to path atomically (temporary file in the same folder, then os.replace), 0644.
+def _write_public(path: Path, text: str) -> None:
+    fd, tmp = tempfile.mkstemp(prefix=".tmp-", dir=path.parent)
+    try:
+        os.fchmod(fd, 0o644)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
 # Saves caddyfile(origin, upstream_port) as the gateway's Caddyfile unless the file there
-# was customised (deployed): a customised file is never replaced.
-# Returns: {"ok", "state", "path", "detail"}; state as deployed before saving; ok False
-#   only for a customised file, with the words that say how to update it by hand.
+# was customised (deployed): a customised file is never replaced. The trust files
+# (write_trust_files) are written first in every case but the first.
+# Returns: {"ok", "state", "path", "detail"}; state as deployed before saving; ok False for a
+#   customised file, with the words that say how to update it by hand, and, with "reason"
+#   "no_device_cert", when no device certificate is active yet: without one no browser could
+#   pass the gateway, so it is not set up until one is made.
 # Errors: ValueError through normalise_origin; OSError through mkdir, mkstemp, write or
 #   replace (the temporary file is removed).
 # Side effects: Creates the folder if missing; writes the file atomically (0644, so the
 #   gateway's container can read it).
 def save_caddyfile(origin: str, upstream_port: int) -> dict:
+    from harness.access import device_certs
+
     found = deployed(origin, upstream_port)
     path = Path(found["path"])
-    restart = "Restart the gateway to use it: docker restart haskap-gateway"
+    if not device_certs.any_active():
+        return {"ok": False, **found, "reason": "no_device_cert",
+                "detail": "No device has a certificate yet. The gateway lets in only devices "
+                          "with one, so make a certificate for a device first."}
+    write_trust_files()
+    restart = f"Restart the gateway to use it: docker restart {CONTAINER}"
     if found["state"] == "customised":
         return {"ok": False, **found,
                 "detail": f"{path} was changed after Haskap wrote it (or Haskap did not write "
@@ -316,10 +413,62 @@ def save_caddyfile(origin: str, upstream_port: int) -> dict:
     return {"ok": True, **found, "detail": f"Updated {path}. {restart}."}
 
 
+# Restarts the gateway's container so it reads its trust files again. The generated
+# configuration turns Caddy's admin API off, so `caddy reload` (which goes through that API)
+# is not available; a restart rereads everything and takes about a second, and open pages
+# reconnect.
+# Returns: {"reloaded", "state", "detail"}; state "restarted", "not_running" (no container, or
+#   a stopped one: it reads the files when it starts), "no_docker" or "failed" (with docker's
+#   words).
+# Side effects: Runs `docker inspect` and, for a running container, `docker restart`.
+def reload_gateway(timeout: float = 60.0) -> dict:
+    from harness.runtime.run_env import subprocess_env
+
+    docker = shutil.which("docker")
+    if not docker:
+        return {"reloaded": False, "state": "no_docker",
+                "detail": "Docker is not on this computer. If you run the gateway yourself, "
+                          "restart it so it uses the new list of device certificates."}
+    env = subprocess_env()
+    try:
+        got = subprocess.run([docker, "inspect", "-f", "{{.State.Running}}", CONTAINER],
+                             capture_output=True, text=True, timeout=20, env=env, check=False)
+        if got.returncode != 0 or got.stdout.strip() != "true":
+            return {"reloaded": False, "state": "not_running",
+                    "detail": "The gateway is not running. It uses the new list of device "
+                              "certificates when it starts."}
+        done = subprocess.run([docker, "restart", "-t", "5", CONTAINER], capture_output=True,
+                              text=True, timeout=timeout, env=env, check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"reloaded": False, "state": "failed",
+                "detail": f"The gateway could not be restarted ({exc}). Run docker restart "
+                          f"{CONTAINER}."}
+    if done.returncode != 0:
+        why = (done.stderr or done.stdout).strip()[:300]
+        return {"reloaded": False, "state": "failed",
+                "detail": f"The gateway could not be restarted ({why}). Run docker restart "
+                          f"{CONTAINER}."}
+    return {"reloaded": True, "state": "restarted",
+            "detail": "The gateway was restarted and uses the new list of device certificates."}
+
+
+# After a device certificate was made or revoked: writes the trust files again, when the
+# gateway is in use (remote access on, or its folder exists), and restarts the gateway.
+# Haskap itself refuses a revoked certificate at once either way (harness.ui.server, through
+# CERT_HEADER).
+# Returns: reload_gateway()'s answer, or state "unused" when the gateway is not in use.
+# Errors: OSError through write_trust_files.
+def apply_device_change() -> dict:
+    if not (load().enabled or gateway_dir().exists()):
+        return {"reloaded": False, "state": "unused", "detail": ""}
+    write_trust_files()
+    return reload_gateway()
+
+
 # Returns the docker run command line that starts Caddy with conf_dir as its read-only
 # configuration, on the host network. It is shown to the person, not run here.
 def docker_command(conf_dir: str) -> str:
-    return ("docker run -d --name haskap-gateway --restart unless-stopped --network host "
+    return (f"docker run -d --name {CONTAINER} --restart unless-stopped --network host "
             f"-v {conf_dir}:/etc/caddy:ro -v haskap_caddy_data:/data -v haskap_caddy_config:/config "
             "caddy:2")
 
@@ -327,7 +476,9 @@ def docker_command(conf_dir: str) -> str:
 # Checks from the execution computer, through the gateway, that it answers for origin and
 # that Haskap answers behind it (GET <origin>/healthz).
 # Inputs: ca_file is Caddy's root certificate; without it the certificate and host name
-#   are not verified, and the result says so.
+#   are not verified, and the result says so. The request shows Haskap's own check
+#   certificate (harness.access.device_certs.check_identity), which the gateway's pinned list
+#   always holds.
 # Returns: {"ok", "verified", "detail"}; ok only when /healthz returned a JSON object with a
 #   true "ok". An answer that is not a JSON object (in its first 4096 bytes) says that the
 #   gateway did not answer with Haskap. An unreadable ca_file, HTTP errors, certificate
@@ -346,6 +497,14 @@ def check_gateway(origin: str, ca_file: str = "", timeout: float = 8.0) -> dict:
     if not ca_file:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
+    try:
+        from harness.access import device_certs
+
+        crt, key = device_certs.check_identity()
+        ctx.load_cert_chain(str(crt), str(key))
+    except (OSError, ValueError, ssl.SSLError) as exc:
+        return {"ok": False, "verified": False,
+                "detail": f"Haskap's check certificate could not be used ({exc})."}
     u = urlsplit(o)
     req = urllib.request.Request(o + "/healthz", method="GET")
     # Requested from the execution computer: the name is resolved here, as
@@ -369,13 +528,23 @@ def check_gateway(origin: str, ca_file: str = "", timeout: float = 8.0) -> dict:
                     "detail": f"The gateway is running for {o}, but Haskap did not answer it (HTTP {exc.code})."}
         return {"ok": False, "verified": verified, "detail": f"The gateway answered HTTP {exc.code}."}
     except ssl.SSLError as exc:
-        return {"ok": False, "verified": verified,
-                "detail": f"The gateway's certificate was not accepted ({exc.reason or exc})."}
+        return {"ok": False, "verified": verified, "detail": _tls_failure(exc)}
     except (urllib.error.URLError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
         if isinstance(reason, ssl.SSLError):
-            return {"ok": False, "verified": verified,
-                    "detail": f"The gateway's certificate was not accepted ({reason.reason or reason})."}
+            return {"ok": False, "verified": verified, "detail": _tls_failure(reason)}
         return {"ok": False, "verified": verified,
                 "detail": f"Nothing answered at {u.hostname}:{u.port or 443} ({reason}). Start the "
                           "gateway, or check the address."}
+
+
+# Returns: What a TLS failure says: the gateway refused Haskap's check certificate (it runs
+#   with older trust files: restart it), or the gateway's own certificate was not accepted.
+def _tls_failure(exc: ssl.SSLError) -> str:
+    why = str(exc.reason or exc)
+    if any(w in why.upper() for w in ("CERTIFICATE_REQUIRED", "BAD_CERTIFICATE",
+                                      "UNKNOWN_CA", "CERTIFICATE_UNKNOWN")):
+        return (f"The gateway refused Haskap's check certificate ({why}). It may be running "
+                f"with older trust files: save its file again and run docker restart "
+                f"{CONTAINER}.")
+    return f"The gateway's certificate was not accepted ({why})."

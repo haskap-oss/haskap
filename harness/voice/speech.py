@@ -770,10 +770,8 @@ def start_install() -> dict:
 # voice no other member has. No two members of a call share a voice, whatever its source: every
 # voice of every source has its own id and name (OTHER_NAMES).
 
-# Returns: {"source", "voice"} from a raw setting (an older plain voice id is a local voice).
+# Returns: {"source", "voice"} from a raw setting ("voice" "" when it is not one).
 def _choice_of(raw) -> dict:
-    if isinstance(raw, str):
-        return {"source": LOCAL, "voice": raw}
     if isinstance(raw, dict):
         return {"source": str(raw.get("source") or LOCAL), "voice": str(raw.get("voice") or "")}
     return {"source": LOCAL, "voice": ""}

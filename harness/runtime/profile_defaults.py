@@ -64,19 +64,11 @@ IMAGE_ROUTES = capabilities.image_routes()
 # What each profile asks of its model: light, standard or deep, with its
 # reasoning setting and the guidance it follows (``role_setup.TIERS``).
 DEMAND: dict[str, str] = {pid: t.demand for pid, t in role_setup.TIERS.items()}
-# A role that contributes to a candidate when it sits under a Lead Builder
-# (``workflow.agents.allowed_children``: a reader serves any lead).
-CONTRIBUTING_READERS = ("research-helper", "lead-researcher")
-# A reader that serves a Lead Reviewer too: after its builders'-family
-# entries it may hold one of the reviewers' family (a move to it from under a
-# Lead Builder is refused at run time, ``chain.independence_gap``).
-DUAL_READERS = ("research-helper",)
 # The writers whose families a reviewer's Backup 1 also stays outside.
-CORE_WRITERS = ("builder", "lead-builder", "documentation")
-# The reviewers whose family the helpers and readers leave free: a review
-# helper takes what is left (its findings carry no veto), so the reviewers'
-# family stays one and the writers keep every other.
-MAIN_REVIEWERS = ("reviewer-security", "reviewer-architecture", "lead-reviewer", "evaluator")
+CORE_WRITERS = ("builder", "documentation")
+# The reviewers whose family the other writers leave free, so the reviewers' family stays one
+# and the writers keep every other.
+MAIN_REVIEWERS = ("reviewer-security", "reviewer-architecture", "evaluator")
 
 # The public evidence the orders rest on, read 2026-10-16 unless said.
 # Vendor-reported figures are the vendor's own; the Artificial Analysis index
@@ -178,14 +170,13 @@ EVIDENCE: dict[str, tuple[str, str, tuple[str, ...], bool]] = {
 # The order each kind of role tries models in, by tiers (harness.runtime.model_orders, where
 # they moved: a run's safety check reads them too).
 ROLE_ORDER: dict[str, str] = {
-    "spec": "conversation", "planner": "split",
-    "research": "deep", "lead-researcher": "deep", "lead-builder": "deep",
-    "reviewer-security": "deep", "reviewer-architecture": "deep", "lead-reviewer": "deep",
+    "spec": "conversation",
+    "research": "deep",
+    "reviewer-security": "deep", "reviewer-architecture": "deep",
     "evaluator": "deep",
     "builder": "code", "documentation": "code", "test-engineer": "code",
-    "builder-helper": "light", "research-helper": "light", "reviewer-helper": "light",
-    "coordinator": "light", "dependency-check": "light", "risk-checker": "light",
-    "escalation": "light", "browser-acceptance": "vision", "visual-inspector": "vision",
+    "coordinator": "light", "risk-checker": "light",
+    "browser-acceptance": "vision", "visual-inspector": "vision",
     # Haskap's own capability agents (harness.catalog.custom.builtin_agents).
     "attacker": "deep",
 }
@@ -311,14 +302,9 @@ def eligible(options: list[Option], a: Seat, *, allow_api: bool = True) -> list[
             if eligibility.option_ok(o, a, allow_api=allow_api, image_routes=IMAGE_ROUTES)]
 
 
-# Returns the seat's side for independence: its own "writer" or "reviewer"; else "writer" for
-# a CONTRIBUTING_READERS seat whose id is its profile (the profiles' own scope); else "other".
+# Returns the seat's side for independence: its own "writer" or "reviewer"; else "other".
 def _side(a: Seat) -> str:
-    if a.side in ("writer", "reviewer"):
-        return a.side
-    if a.profile in CONTRIBUTING_READERS and a.id == a.profile:
-        return "writer"
-    return "other"
+    return a.side if a.side in ("writer", "reviewer") else "other"
 
 
 # Returns the model families of a saved chain's entries (dicts with a model); "" for a model
@@ -454,17 +440,13 @@ def _model(o: Option) -> str:
     return re.sub(r"\s*\((Kimi Code|Coding Plan)\)$", "", name)
 
 
-WORK = {"spec": "planning the task", "research": "research", "lead-researcher": "leading research",
-        "lead-builder": "architecture and integration", "reviewer-security": "security review",
-        "reviewer-architecture": "design review", "lead-reviewer": "leading review",
+WORK = {"spec": "planning the task", "research": "research",
+        "reviewer-security": "security review", "reviewer-architecture": "design review",
         "evaluator": "independent evaluation",
-        "builder": "implementation", "test-engineer": "tests", "planner": "splitting objectives",
+        "builder": "implementation", "test-engineer": "tests",
         "documentation": "documentation",
         "coordinator": "summaries", "browser-acceptance": "browser checks",
-        "visual-inspector": "visual inspection",
-        "builder-helper": "a helper's part",
-        "research-helper": "a helper's question", "reviewer-helper": "a helper's review part",
-        "dependency-check": "dependency checks", "escalation": "short explanations"}
+        "visual-inspector": "visual inspection"}
 
 
 # Returns the EVIDENCE of an option's model for a seat: (sentence, cited figures, source keys,
@@ -581,8 +563,8 @@ def _reason(a: Seat, chain: list[Option], w: list[str], r: list[str]) -> tuple[s
 #   (proposed None when nothing suits), labels, billing, positions, reason, evidence, the
 #   reasoning settings and sources, and "changed" when the proposal differs from the saved
 #   chain. A kept seat still gets a proposal; plan decides it is not written.
-# Order of choice: the writers' primaries (builder, Lead Builder, Documentation, then the
-# helpers and readers), each in a family the writers already use or one that still leaves every
+# Order of choice: the writers' primaries (builder, Documentation, then the other writers),
+# each in a family the writers already use or one that still leaves every
 # unkept reviewer a model outside them; then reviewers and the Evaluator outside every writer
 # primary family (none, and a gap, when impossible); then the rest, Research outside the
 # Evaluator's family when it can. Chains come from _chain with those families as constraints.
@@ -707,12 +689,8 @@ def propose(agents: list[Seat], options: dict[str, list[Option]], *, aux=(), nee
         kw: dict[str, Any] = {"long_context": long_context}
         if side[a.id] == "writer":
             # Never the reviewers' family: no writer's fallback can leave a
-            # reviewer without an independent model. A reader that serves a
-            # Lead Reviewer too may hold it last.
-            if a.profile in DUAL_READERS:
-                kw["late"] = frozenset(r)
-            else:
-                kw["exclude"] = frozenset(r) - {p.family}
+            # reviewer without an independent model.
+            kw["exclude"] = frozenset(r) - {p.family}
         elif side[a.id] == "reviewer":
             kw["b1_avoid"] = frozenset(core)
             kw["soft_avoid"] = frozenset(w)

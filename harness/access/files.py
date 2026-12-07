@@ -1,7 +1,7 @@
 # harness/access/files.py
-# Purpose: Paths and private (0600) file writes for the sign-in settings, credentials, owner and sessions.
-# Used by: harness.access.config, harness.access.mailer, harness.access.owner,
-#   harness.access.sessions, harness.access.setup, harness.install.
+# Purpose: Paths and private (0600) file writes for the sign-in settings, credentials, owner, sessions and device certificates.
+# Used by: harness.access.config, harness.access.device_certs, harness.access.mailer,
+#   harness.access.owner, harness.access.sessions, harness.access.setup, harness.install.
 #
 # The files live in Haskap's settings folder beside the GitHub token
 # (harness.paths.config_dir(); <checkout>/haskap-data/config by default), which

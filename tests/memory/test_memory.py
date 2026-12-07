@@ -9,7 +9,7 @@
 #   is the only reader; agents you invite get only the kinds Settings both keeps and shares
 #   (project facts by default); "don't use memory" turns it off for a conversation and a run,
 #   leaving a project out turns it off for that project, and Remember between runs off turns it
-#   off everywhere; a version 1 settings file is migrated keeping what each project was given.
+#   off everywhere.
 #   A message asks to remember, and recall finds a fact, in the person's language too.
 # Used by: pytest (scripts/run_tests.py collects it).
 
@@ -500,62 +500,6 @@ def test_memory_is_on_by_default_and_a_project_can_be_left_out():
     assert not ms.save(project="*", left_out=True)["ok"]
     assert not ms.save(share={"claims": True})["ok"]
     assert not ms.save(kinds={"claims": True})["ok"]
-
-
-# The settings file of version 1 (the setting for new projects, each project's own On or Off,
-# "guests") is read once as version 2, keeping what each project was given.
-def _v1(doc: dict) -> dict:
-    from harness.runtime import private_json
-
-    private_json.write_json(private_json.config_dir() / ms.NAME, {"version": 1, **doc})
-    now = ms.current()
-    saved = json.loads((private_json.config_dir() / ms.NAME).read_text())
-    assert saved["version"] == 2 and "default_on" not in saved and "guests" not in saved
-    assert saved["left_out"] == sorted(now["left_out"])
-    return now
-
-
-def test_migration_on_for_new_projects_leaves_out_the_projects_switched_off(monkeypatch):
-    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {"/k": {}})
-    now = _v1({"default_on": True, "projects": {"/a": False, "/b": True, "*": True},
-               "guests": "facts", "kinds": {"checks": False}})
-    assert now["on"] is True and now["left_out"] == {"/a"}
-    assert ms.is_on("/b") and ms.is_on("/k") and ms.is_on("/new") and not ms.is_on("/a")
-    assert now["kinds"]["checks"] is False and ms.shares_on() == (
-        "test_command", "build", "protected_paths")
-    assert now["migrated"]["everywhere_was_off"] is False
-
-
-def test_migration_off_for_new_projects_with_none_switched_on_is_off(monkeypatch):
-    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {"/k": {}})
-    now = _v1({"default_on": False, "projects": {"/a": False}, "guests": "facts"})
-    assert now["on"] is False and now["left_out"] == {"/a"}
-    assert not ms.is_on("/k")
-    # Turned on again later, the project switched off stays out.
-    ms.save(on=True)
-    assert ms.is_on("/k") and not ms.is_on("/a")
-
-
-def test_migration_off_for_new_projects_keeps_only_those_switched_on(monkeypatch):
-    monkeypatch.setattr(memory, "known_projects",
-                        lambda tickets_root=None: {"/k": {}, "/b": {}, "*": {}})
-    now = _v1({"default_on": False, "projects": {"/a": False, "/b": True, "/c": True,
-                                                 "*": False},
-               "guests": "facts_and_decisions", "kinds": {"decision": False}})
-    assert now["on"] is True and now["left_out"] == {"/a", "/k"}
-    assert ms.is_on("/b") and ms.is_on("/c") and not ms.is_on("/k") and not ms.is_on("/a")
-    # Everywhere's own switch is gone (its notes now go with every project): said once.
-    assert "*" not in now["left_out"] and now["migrated"]["everywhere_was_off"] is True
-    # Facts and decisions: every kind kept, never one that is not.
-    assert ms.shares_on() == ("test_command", "build", "protected_paths", "checks", "remembered")
-    assert ms.share_choice() == "all"
-
-
-def test_migration_reads_a_broken_file_as_the_defaults(monkeypatch):
-    monkeypatch.setattr(memory, "known_projects", lambda tickets_root=None: {})
-    now = _v1({"default_on": "yes", "projects": ["/a"], "guests": "everything"})
-    assert now["on"] is True and now["left_out"] == frozenset()
-    assert ms.share_choice() == "facts"
 
 
 def test_recall_ranks_the_facts_a_request_is_about_first(tmp_path, db):

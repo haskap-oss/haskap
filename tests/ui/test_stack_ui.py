@@ -44,9 +44,9 @@ CLAUDE = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 SONNET = {"route": "claude-code", "model": "anthropic/claude-sonnet-5"}
 # Builders on the ChatGPT plan, reviewers on the Claude subscription (another
 # family), the checks that read screenshots on Claude.
-PROFILES = {"research": SONNET, "builder": GPT, "lead-builder": GPT, "builder-helper": GPT,
+PROFILES = {"research": SONNET, "builder": GPT,
             "test-engineer": GPT, "reviewer-security": CLAUDE, "reviewer-architecture": SONNET,
-            "coordinator": SONNET, "dependency-check": SONNET, "escalation": SONNET,
+            "coordinator": SONNET,
             "browser-acceptance": CLAUDE, "visual-inspector": CLAUDE,
             # The Documentation role, on the builders' side.
             "documentation": GPT}

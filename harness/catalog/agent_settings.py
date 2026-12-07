@@ -7,7 +7,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-AUTO, ON, OFF = "auto", "on", "off"
+ON = "on"
 OFFLINE, REGISTRIES, OPEN = "offline", "registries", "open"
 BLIND, HANDOFFS, BOARD = "blind", "handoffs", "board"
 SILENT, NOTIFY, ASK, APPROVAL, APPROVE_ALL = "silent", "notifies", "asks", "approval", "approve_all"
@@ -49,12 +49,9 @@ class Trait:
 
 TRAITS = {
     # Web search is on for every agent that can search, with no search limit (the owner's
-    # decision, 2026-11-20): Auto and Off are kept only to read older records, and a
-    # profile's or a workflow's choice is not applied (effective, workflow_view).
+    # decision, 2026-11-20): there is no other choice.
     "web_search": Trait("web_search", "Web search", ON, (
-        Choice(AUTO, "Auto", "Searches when the task needs current outside information."),
         Choice(ON, "On", "May search the web when the run allows it."),
-        Choice(OFF, "Off", "Does not search unless this run explicitly allows it."),
     )),
     "downloads": Trait("downloads", "Downloads", OPEN, (
         Choice(OFFLINE, "Offline", "Commands cannot download, including from package registries."),
@@ -94,35 +91,14 @@ def interrupts_allow(value: str, required: str) -> bool:
     return value in levels and required in levels and levels.index(value) >= levels.index(required)
 
 
+# Returns: The catalogue profile whose declarations profile_id reads: itself when it is one, else
+#   the home profile its agent definition names (agent_profiles.ProfileDef.variant_of).
 def _base_id(profile_id: str, cat, ap) -> str:
-    seen = set()
-    current = profile_id
-    while current and current not in seen:
-        seen.add(current)
-        if current in cat.profiles:
-            return current
-        if current in cat.variants:
-            current = cat.variants[current].variant_of[0]
-            continue
-        definition = ap.BY_ID.get(current)
-        current = definition.variant_of if definition is not None else ""
-    return profile_id
-
-
-# Returns: A profile's declared Web-search default, before any saved per-profile choice.
-def declared_web_search(profile_id: str) -> str:
-    from harness import catalog as cat_mod
-    from harness.catalog import custom
-    from harness.runtime import agent_profiles as ap
-
-    cat = cat_mod.catalog()
-    agent = cat.custom.get(profile_id) or custom.builtin_agent(profile_id)
-    base = _base_id(agent.home if agent is not None else profile_id, cat, ap)
-    profile = cat.profiles.get(base)
+    if profile_id in cat.profiles:
+        return profile_id
     definition = ap.BY_ID.get(profile_id)
-    own = agent or profile or definition
-    return str(getattr(own, "web_search", "") or getattr(
-        profile or definition, "web_search", TRAITS["web_search"].default))
+    return definition.variant_of if definition is not None and definition.variant_of \
+        else profile_id
 
 
 # Returns: A profile's declared values before saved per-profile choices.
@@ -137,7 +113,7 @@ def declared_values(profile_id: str) -> dict[str, str]:
     profile = cat.profiles.get(base)
     definition = ap.BY_ID.get(profile_id)
     own = agent or profile or definition
-    return {key: str(getattr(own, key, "") or getattr(
+    return {key: ON if key == "web_search" else str(getattr(own, key, "") or getattr(
         profile or definition, key, TRAITS[key].default)) for key in FIELDS}
 
 

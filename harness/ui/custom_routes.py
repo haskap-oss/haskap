@@ -10,8 +10,8 @@
 # exported here. Nothing here starts a run, authorizes spending or chooses a model; a model
 # chain is saved only through the Agent profiles routes.
 #
-#   GET    /api/custom/agents                 {"agents", "unusable", "capabilities", "templates",
-#                                              "protocols", "artifacts", "problems"}
+#   GET    /api/custom/agents                 {"agents", "unusable", "capabilities",
+#                                              "setting_choices", "artifacts", "problems"}
 #   POST   /api/custom/agents                 create  -> {"ok", "agent"} | 422 {"ok", "problems"}
 #   PUT    /api/custom/agents/<id>            edit
 #   DELETE /api/custom/agents/<id>            delete (409 while a workflow uses it)
@@ -145,7 +145,7 @@ def _users(cid: str) -> list[str]:
 #   them; meta keys it never takes from a page are left out).
 def _fields(body: dict) -> dict:
     meta = {"id", "schema", "version", "enabled", "created", "saved_at", "history", "usable",
-            "problems", "reason", "effective", "used_by", "side", "needs", "eligible_for",
+            "problems", "reason", "used_by", "side", "needs",
             "missing", "agent_settings"}
     return {k: v for k, v in body.items() if k not in meta}
 

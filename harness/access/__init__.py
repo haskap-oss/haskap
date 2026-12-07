@@ -13,7 +13,9 @@
 # once an owner exists nothing makes another. passwords hashes the password
 # (scrypt); mailer emails the code with the mail settings in config (for a new
 # owner, their own Gmail account with an app password, mail_presets). web is
-# what the UI server calls; commands is `harness access`.
+# what the UI server calls; commands is `harness access`. device_certs keeps the HTTPS
+# gateway's device certificates: the gateway lets in only a browser with one, before the
+# sign-in.
 #
 # This is separate from connecting model-provider accounts
 # (harness.subscription): signing in says who may use this instance, not which

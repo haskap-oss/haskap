@@ -1,7 +1,6 @@
 # harness/ui/run_naming.py
 # Purpose: Names runs one way for every view: how a run relates to earlier runs, where its work continues, and its title.
-# Used by: harness.ui.conversation_list, harness.ui.conversation_care,
-#   harness.context (project_index, project_sources).
+# Used by: harness.ui.conversation_list, harness.ui.conversation_care.
 # Read from authoritative records only, never from a model, and no record is changed:
 # - A run is its own entry (a run started from a terminal): it is named by its task, and no
 #   conversation is made up for it.

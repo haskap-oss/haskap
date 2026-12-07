@@ -96,12 +96,5 @@ Do not paste any of these into an issue:
 * your Haskap password, an emailed sign-in code, a setup link, or a session id;
 * the `haskap-data/` folder, or files from it.
 
-A troubleshooting report from a conversation can be downloaded
-([Troubleshooting a conversation](../install/troubleshooting.md#troubleshooting-a-conversation)).
-Its redaction removes known key formats and secret fields, but it cannot find a
-secret written in plain prose or inside your project's files. The report also
-names your computer's host name and project folder. Read it before you share
-it.
-
 If you find a security problem, do not describe it in a public issue. Contact
 the maintainer directly first.

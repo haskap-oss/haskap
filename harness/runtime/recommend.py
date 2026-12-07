@@ -26,25 +26,13 @@ LONG_CONTEXT = 500_000
 # a backup on that account rank later (unknown usage is neutral).
 TIGHT_PERCENT = 90.0
 
-# Profiles whose work becomes the candidate (``harness.workflow.agents._contributing``:
-# a builder and everything below it), and the reviewers who must be independent
-# of it (``harness.providers.availability.REVIEWER_PROFILES``).
-# The Documentation role's Markdown changes become part of the candidate too,
-# so it is a writer: reviewers stay outside its family.
-WRITERS = ("lead-builder", "builder", "builder-helper", "documentation")
-# The Evaluator of a loop workflow judges the work as a reviewer does, and is
-# held to the same independence (``harness.agents.chain.is_reviewer``).
-REVIEWERS = ("reviewer-security", "reviewer-architecture", "lead-reviewer", "reviewer-helper",
-             "evaluator")
-# A research helper can serve any lead (``agents.allowed_children``): its
-# primary stays with the builders' families, so under a Lead Builder it adds no
-# new writer, and its backups include a reviewer family, for a Lead Reviewer.
-READER_HELPERS = ("research-helper",)
-# The Evaluator of a loop workflow judges what Research produced as much as a
-# candidate (``harness.workflow.agents._judged``): Start refuses it when every
-# model in its list shares a family with Research's primary or with that of a
-# helper under Research. Research then begins outside the Evaluator's family
-# (``judged_seats``).
+# Profiles whose work becomes the candidate (the builder, and Documentation, whose Markdown
+# changes become part of it too), and the reviewers who must be independent of it
+# (``harness.providers.availability.REVIEWER_PROFILES``), the Evaluator among them.
+WRITERS = ("builder", "documentation")
+REVIEWERS = ("reviewer-security", "reviewer-architecture", "evaluator")
+# The Evaluator judges what Research produced as much as a candidate: Research then begins
+# outside the Evaluator's family (``judged_seats``).
 EVALUATOR = "evaluator"
 
 
@@ -131,14 +119,12 @@ def search_aux_line(x: Aux, *, excluded: bool) -> tuple[str, bool]:
              "connect a subscription that can search, or select paid search for one run."), True)
 
 
-# Returns which side of the work a profile is on: "writer", "reviewer", "reader" or "other".
+# Returns which side of the work a profile is on: "writer", "reviewer" or "other".
 def side_of(profile: str) -> str:
     if profile in WRITERS:
         return "writer"
     if profile in REVIEWERS:
         return "reviewer"
-    if profile in READER_HELPERS:
-        return "reader"
     return "other"
 
 

@@ -494,11 +494,6 @@ def test_haskaps_voice_is_a_setting_with_a_sample(monkeypatch):
         200, {"haskap_voice": {"source": "local", "voice": "iris"}, "name": "Iris"})
     assert call_route.get("/api/voice/voices", {})[1]["haskap_voice"] == {
         "source": "local", "voice": "iris"}
-    # An older setting (a plain voice id) is a local voice.
-    from harness.runtime import private_json
-
-    private_json.write_json(choices.settings_file(), {"version": 1, "haskap_voice": "owen"})
-    assert speech.haskap_voice().name == "Owen"
     assert _post("/api/voice/voices", {"op": "haskap_voice", "voice": "x"})[0] == 400
     monkeypatch.setattr(call_route, "ready", lambda: None)
     monkeypatch.setattr(speech, "sample", lambda v: (16000, b"\0\0" * 10))

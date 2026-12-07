@@ -7,7 +7,10 @@
 # Locality: serve() binds the socket to 127.0.0.1 only. Every request is also checked
 # for a loopback Host header, or the remote-access address while remote access is on
 # and the request came through the gateway (Handler._host_is_loopback), so a page
-# served elsewhere cannot rebind its name onto this server (DNS rebinding).
+# served elsewhere cannot rebind its name onto this server (DNS rebinding). Through the
+# gateway a request must also carry an active device certificate's fingerprint, which the
+# gateway sets after its TLS handshake required that certificate (Handler._via_gateway,
+# harness.access.device_certs).
 # Owner sign-in: loopback is not a boundary between local principals, and this server
 # can publish with the GitHub token. Every request except the page, its static files,
 # /healthz, the sign-in steps (/api/auth/*) and the setup steps (/api/setup/*, which
@@ -151,8 +154,10 @@ SESSION_HEADER = "X-Haskap-Session"
 
 # What a proxy adds to a request it forwards. The HTTPS gateway connects over
 # loopback, so these, not the connection, say a request came through it.
+# The gateway's device-certificate header (remote_access.CERT_HEADER) is one of them.
 _FORWARDING_HEADERS = ("X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto",
-                       "X-Forwarded-Port", "Forwarded", "X-Real-IP", "Via")
+                       "X-Forwarded-Port", "Forwarded", "X-Real-IP", "Via",
+                       "X-Haskap-Client-Cert")
 
 
 # Where a person deletes (revokes) a personal access token on GitHub: Haskap
@@ -220,9 +225,10 @@ class UIState:
         from harness.record import lineage
         lineage.register(self.runs_root, self.archive_root)
         # Where the Library is read from when Haskap finds an item in it or a run is given one
-        # (harness.record.library_inputs), as the Library page reads it.
+        # (harness.record.library_inputs), as the Library page reads it (the host runs folder).
         from harness.record import library_inputs
-        library_inputs.register([self.runs_root, self.archive_root], self.tickets_root)
+        from harness.ui import library_view
+        library_inputs.register(library_view.roots(self), self.tickets_root)
         # GitHub: where the API and git live (overridable so the whole path can
         # be exercised against local stand-ins), where clones go, and the
         # publish children this process spawned.
@@ -586,10 +592,12 @@ class UIState:
     # suggestions, the gateway's Caddyfile, the saved file's state (remote_access.deployed)
     # and docker command), whether the request is
     # local, the owner (public fields), the mail settings' readiness, this browser and every
-    # signed-in browser (only when the current session is valid).
+    # signed-in browser (only when the current session is valid), and the device certificates
+    # (harness.access.device_certs.listing) with how long a new one lasts.
     def access(self, *, local: bool, current: str | None) -> dict:
         import socket
 
+        from harness.access import device_certs
         from harness.access import owner as access_owner
         from harness.access import web as access_web
         from harness.runtime import desktop_host, remote_access
@@ -622,7 +630,9 @@ class UIState:
                 "mail": {"ready": access_config.mail_ready(mail), "sender": mail.sender,
                          "service": preset["name"] if preset and mail.host else ""},
                 "this_device": me.device if me is not None else "",
-                "devices": access_web.default().owner_devices(current) if me is not None else []}
+                "devices": access_web.default().owner_devices(current) if me is not None else [],
+                "device_certs": device_certs.listing() if me is not None else [],
+                "device_cert_days": device_certs.VALID_DAYS}
 
     # Tells whether a request with this session may use the UI: only a valid owner session
     # (harness.access.web.authorize; a pending sign-in is not one), asked the same way of
@@ -1741,13 +1751,19 @@ class Handler(BaseHTTPRequestHandler):
         return host in _LOOPBACK_HOSTS or self._via_gateway()
 
     # Tells whether the request is for the remote-access address, with remote access on, an
-    # X-Forwarded-For header, a Host equal to the saved address, and a caller that is not a
+    # X-Forwarded-For header, a Host equal to the saved address, the gateway's header naming
+    # an active device certificate (harness.access.device_certs.device_allowed: a revoked one
+    # is refused here at once, even before the gateway restarts), and a caller that is not a
     # sandboxed process (a run on this computer can reach this port and write its own
     # forwarding headers).
     def _via_gateway(self) -> bool:
+        from harness.access import device_certs
+        from harness.runtime import remote_access
+
         r = self.state.remote
         return bool(r.enabled and self.headers.get("X-Forwarded-For")
                     and (self.headers.get("Host") or "").lower() == r.netloc
+                    and device_certs.device_allowed(self.headers.get(remote_access.CERT_HEADER))
                     and not self._caller().sandboxed)
 
     # Returns which process connected (harness.access.peers.of_connection), looked up once
@@ -1801,6 +1817,40 @@ class Handler(BaseHTTPRequestHandler):
         if json_body and ctype != "application/json":
             return f"a write must be application/json, not {ctype or 'nothing'!r}"
         return ""
+
+    # Makes or revokes a device certificate (POST /api/access/device-cert {name, legacy},
+    # /api/access/device-cert/revoke {id}); the caller has checked the session and that the
+    # browser is on this computer, connected directly. Making answers the .p12 file (base64),
+    # its one-time password and a file name once: none of them is kept. Either then writes the
+    # gateway's trust files and restarts the gateway (remote_access.apply_device_change).
+    # Returns: (status, body); a refusal is 200 with ok False, "reason" and "error".
+    def _device_cert(self, action: str, body: dict, current: str) -> tuple[int, dict]:
+        import base64
+
+        from harness.access import device_certs
+        from harness.runtime import remote_access
+
+        words = {"name": tr("Give the device a name, for example “Alex’s phone”, of at most "
+                            "{n} characters.", n=device_certs.NAME_MAX),
+                 "duplicate": tr("A device certificate with that name already exists. Revoke "
+                                 "it first, or choose another name."),
+                 "unknown": tr("That device certificate is not on the list any more."),
+                 "revoked": tr("That device certificate was already revoked.")}
+        try:
+            if action == "device-cert":
+                made = device_certs.make(body.get("name"), legacy=body.get("legacy") is True)
+                out = {"cert": made.record, "p12": base64.b64encode(made.p12).decode(),
+                       "password": made.password, "filename": made.filename}
+            else:
+                out = {"cert": device_certs.revoke(str(body.get("id") or ""))}
+        except device_certs.DeviceCertError as exc:
+            return 200, {"ok": False, "reason": exc.reason, "error": words.get(exc.reason, str(exc))}
+        try:
+            gateway = remote_access.apply_device_change()
+        except OSError as exc:
+            gateway = {"reloaded": False, "state": "failed", "detail": str(exc)}
+        return 200, {"ok": True, **out, "gateway": gateway,
+                     "device_certs": device_certs.listing()}
 
     # Returns why a credential may not be entered over this request, or "": a request a
     # proxy forwarded is accepted only with remote access on and X-Forwarded-Proto https; a
@@ -2758,16 +2808,27 @@ class Handler(BaseHTTPRequestHandler):
                        if action == "account/verify" else
                        access.change_resend(current, body, client=self._client()))
                 return self._json(res.status, {"ok": res.status == 200, **res.body})
-            if action in ("enable", "disable", "check", "gateway") and not self._is_local():
+            if action in ("enable", "disable", "check", "gateway", "device-cert",
+                          "device-cert/revoke") and not self._is_local():
                 return self._json(403, {"error": tr("only a browser on the execution computer, "
                                                     "connected directly, can change remote "
                                                     "access")})
+            if action in ("device-cert", "device-cert/revoke"):
+                return self._json(*self._device_cert(action, body, current))
             if action == "enable":
+                from harness.access import device_certs
                 from harness.runtime import desktop_host
 
                 unavailable = desktop_host.remote_access_unavailable()
                 if unavailable:
                     return self._json(200, {"ok": False, "error": unavailable})
+                if not device_certs.any_active():
+                    # The gateway lets in only devices with a certificate: make one first.
+                    return self._json(200, {"ok": False, "reason": "no_device_cert",
+                                            "error": tr("No device has a certificate yet. The "
+                                                        "gateway lets in only devices with one, "
+                                                        "so make a certificate for a device "
+                                                        "first.")})
                 try:
                     r = remote_access.enable(str(body.get("origin") or ""))
                 except ValueError as exc:

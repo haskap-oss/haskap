@@ -438,13 +438,6 @@ def test_the_mac_app_offers_catalog_runs_with_its_workflows():
         assert offered is macos_sandbox.available()[0]
 
 
-def test_mac_wording_for_older_linux_only_refusals():
-    from harness.ui import platform_text
-
-    said = platform_text.mac_text("X needs a GPU, which Haskap gives only on Linux so far")
-    assert "Linux so far" not in said and "Mac app" in said
-
-
 # ------------------------------------------------------------------------- a real Mac
 
 @pytest.mark.skipif(not MAC, reason="needs macOS")

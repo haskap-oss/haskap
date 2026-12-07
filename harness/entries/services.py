@@ -156,12 +156,10 @@ def _event(doc: dict, kind: str, said: dict, run: str = "", now: float | None = 
                           "words": saying_text(said, english=True), "say": said, "run": run})
 
 
-# Returns: Event ``ev`` as the service's Setup shows it: its words in the person's language when
-#   it keeps their saying (an older one's as kept).
+# Returns: Event ``ev`` as the service's Setup shows it: its words in the person's language.
 def _shown_event(ev: dict) -> dict:
     out = {k: v for k, v in ev.items() if k != "say"}
-    if isinstance(ev.get("say"), dict):
-        out["words"] = saying_text(ev["say"]) or str(ev.get("words") or "")
+    out["words"] = saying_text(ev.get("say")) or str(ev.get("words") or "")
     return out
 
 

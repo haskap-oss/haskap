@@ -200,7 +200,7 @@ def test_requirements_change_the_kind_of_a_builder_on_scientific_work(monkeypatc
         assert (b["kind"], b["proposed"][0]["model"]) == ("deep", OPUS)
         assert b["proposed"][0]["model"] in pd.ORDERS["deep"][0]
     assert chain_text(routine, "builder") == chain_text(plain, "builder")
-    for pid in ("builder-helper", "coordinator", "browser-acceptance", "reviewer-security"):
+    for pid in ("coordinator", "browser-acceptance", "reviewer-security"):
         assert row(sci, pid)["kind"] == row(plain, pid)["kind"], pid
     assert pd.kind_for("builder", None) == "code"
     assert pd.kind_for("research", {"work": ["coding"]}) == "deep"

@@ -1,5 +1,5 @@
 # harness/context/project_index.py
-# Purpose: The derived local index of project context items (SQLite, full text with FTS5): discovery of runs, incremental extraction by fingerprint, search restricted to the conversations a caller names.
+# Purpose: The derived local index of project context items (SQLite, full text with FTS5): discovery of host runs, incremental extraction by fingerprint, search restricted to the conversations a caller names.
 # Used by: harness.context.project_indexer, harness.context.project_context,
 #   harness.ui.project_context_view.
 # One file, <tickets>/context/index.sqlite3 (folder 0700, file 0600, WAL), for every project:
@@ -12,7 +12,7 @@
 # Tables: meta (schema, fts, scanned_at, pending), sources (one per run: its
 # fingerprint when extracted and as last seen, the extractor version, its state ok /
 # unsupported / damaged / missing), runs (each run's facts and owner conversation, so a
-# later scan in another process need not read every log again), items (Item fields, the
+# later scan in another process need not read every start again), items (Item fields, the
 # keys an item supersedes and the key that supersedes it), supersessions (old, new),
 # forgotten (conversations deleted permanently: never indexed again) and items_fts (FTS5,
 # porter stemming, accents dropped) or, where SQLite has no FTS5, terms (term, item, count)
@@ -21,12 +21,13 @@
 # would read as one word per run of characters, are indexed as their pairs of characters
 # (items.pairs, a column of items_fts) and searched by them (harness.runtime.text_words); the
 # fallback's words drop accents too and stem English endings.
-# scan: discovers runs (a stat per log; a run's start facts are read only when its log
-# changed), names each run's conversation by the sidebar's rule
-# (harness.context.project_sources.owners_of: the run's own entry; a permanently deleted
-# one is never indexed), and extracts again only the sources whose
-# fingerprint or extractor version changed, one short transaction each, within a time
-# budget. Nothing here asks a model or the network, or runs git.
+# scan: discovers the host runs (harness.host: the folders of the host runs folder; a stat per
+# log, a run's start facts read only when its log or its start record changed), names each
+# run's conversation (harness.context.project_sources.owners_of: the conversation with Haskap
+# whose plan started it; a run of none, and one whose conversation was deleted permanently,
+# is never indexed), and extracts again only the sources whose fingerprint or extractor
+# version changed, one short transaction each, within a time budget. Nothing here asks a
+# model or the network, or runs git.
 
 from __future__ import annotations
 
@@ -45,7 +46,8 @@ from pathlib import Path
 from harness.context import project_sources as ps
 from harness.runtime import text_words
 
-SCHEMA = "3"
+# 4: the sources are host runs, owned by the conversation with Haskap that started them.
+SCHEMA = "4"
 DIR = "context"
 FILE = "index.sqlite3"
 # Damaged copies kept beside the index (the newest ones).
@@ -363,7 +365,8 @@ class Index:
     # ------------------------------------------------------------------ scan
 
     # Brings the index up to date with the records (module description).
-    # Inputs: roots are the run roots [(label, path)] ("live" first wins); only, when given,
+    # Inputs: roots are the host runs folders [(label, path)] (the first that has a run wins:
+    #   harness.context.project_indexer.roots_of); only, when given,
     #   limits extraction to the sources of these conversations (discovery is always whole);
     #   budget_s bounds the time spent extracting (at least one source is done).
     # Returns: {"changed", "removed", "pending" (stale sources left, of those in scope),
@@ -419,35 +422,37 @@ class Index:
         stored_runs = {r["run_id"]: r for r in db.execute("SELECT * FROM runs")}
 
         found: dict[str, dict] = {}
-        # Runs: a stat of each log; its start facts only when it changed.
+        # Runs: a stat of each log and start record; its start facts only when they changed.
         facts: dict[str, dict] = {}
         where: dict[str, tuple[str, Path]] = {}
         changed_runs: dict[str, dict] = {}
         for label, d in _run_dirs(roots):
             rid = d.name
-            asig = ps.file_sig(d / "audit.jsonl")
+            asig = ps.digest(ps.file_sig(d / "audit.jsonl"),
+                             ps.file_sig(ps.ui_dir(d) / "started.json"))
             row = stored_runs.get(rid)
             f = _json(row["facts"]) if row is not None and row["fingerprint"] == asig \
                 and row["root"] == label else None
             if f is None:
-                from harness.ui import conversation_list
-
-                f = conversation_list.run_facts(d)
+                f = ps.run_facts(d)
                 if not f.get("start"):
                     continue
-                f = {**f, "_ticket": ps.resolved(str(f.get("ticket_path") or ""))}
                 changed_runs[rid] = {"label": label, "sig": asig, "facts": f}
             facts[rid] = f
             where[rid] = (label, d)
-        owner = ps.owners_of(facts, forgotten)
+        owner = ps.owners_of(facts, forgotten, ps.planner_runs())
+        # Each conversation's runs, oldest first: a run's task items replace its earlier ones'.
+        mine: dict[str, list[str]] = {}
+        for rid in sorted(owner, key=lambda r: (str(facts[r].get("started") or ""), r)):
+            mine.setdefault(owner[rid], []).append(rid)
         for rid, cid in owner.items():
             label, d = where[rid]
-            fp = ps.digest(cid, *(ps.file_sig(p) for p in ps.run_files(d)))
-            from harness.ui import run_naming
-
+            earlier = mine[cid][:mine[cid].index(rid)]
+            fp = ps.digest(cid, *earlier, *(ps.file_sig(p) for p in ps.run_files(d)))
             found[f"run:{rid}"] = {"kind": "run", "cid": cid, "root": label, "seen": fp,
-                                   "info": {"dir": str(d)}, "title": run_naming.task_title(
-                                       facts[rid]), "mtime": _mtime(ps.file_sig(d / "audit.jsonl"))}
+                                   "info": {"dir": str(d), "earlier": earlier},
+                                   "title": str(facts[rid].get("goal") or ""),
+                                   "mtime": _mtime(ps.file_sig(d / "audit.jsonl"))}
         removed = 0
         db.execute("BEGIN IMMEDIATE")
         try:
@@ -471,10 +476,8 @@ class Index:
                     "started=excluded.started, ticket=excluded.ticket, "
                     "unsupported=excluded.unsupported, refused=excluded.refused, "
                     "fingerprint=excluded.fingerprint, facts=excluded.facts",
-                    (rid, where[rid][0], cid,
-                     f.get("revision_of") or f.get("resumed_from") or "", f.get("started") or "",
-                     f.get("_ticket") or "", int(bool(f.get("unsupported"))),
-                     int(bool(f.get("refused"))),
+                    (rid, where[rid][0], cid, "", f.get("started") or "", "",
+                     int(bool(f.get("unsupported"))), 0,
                      c["sig"] if c else (old["fingerprint"] if old is not None else ""),
                      json.dumps(f)))
             for src, x in found.items():
@@ -513,7 +516,8 @@ class Index:
             if changed and time.monotonic() - t0 > budget_s:
                 break
             x = found[src]
-            items, state = ps.extract_run(Path(x["info"]["dir"]), x["cid"])
+            items, state = ps.extract_run(Path(x["info"]["dir"]), x["cid"],
+                                          x["info"].get("earlier") or ())
             self._write_source(db, src, x["seen"], state, items)
             changed += 1
         return {"changed": changed, "removed": removed, "pending": len(stale) - changed}
@@ -707,26 +711,15 @@ class Index:
             return _row_dict(r) if r is not None else None
         return self._use(run, None)
 
-    # Returns: {conversation id: automatic title} of the named conversations (a run's own
-    #   entry's task), as indexed.
+    # Returns: {conversation id: automatic title} of the named conversations: the goal of its
+    #   newest indexed run, as indexed.
     def titles(self, conversation_ids) -> dict[str, str]:
         # The lookup, under the lock.
         def run(db):
             self._eligible(db, conversation_ids)
             return {r[0]: r[1] or "" for r in db.execute(
                 "SELECT conversation_id, title FROM sources WHERE conversation_id IN "
-                "(SELECT cid FROM temp.elig) AND source = 'run:' || conversation_id")}
-        return self._use(run, {})
-
-    # Returns: {conversation id: state of its own source ("ok", "unsupported", "damaged",
-    #   "missing", or "" before its first extraction)}.
-    def source_states(self, conversation_ids) -> dict[str, str]:
-        # The lookup, under the lock.
-        def run(db):
-            self._eligible(db, conversation_ids)
-            return {r[0]: r[1] or "" for r in db.execute(
-                "SELECT conversation_id, state FROM sources WHERE conversation_id IN "
-                "(SELECT cid FROM temp.elig) AND source = 'run:' || conversation_id")}
+                "(SELECT cid FROM temp.elig) AND title != '' ORDER BY touched, source")}
         return self._use(run, {})
 
     # Returns: The ids of the runs conversation cid owns, oldest first.
@@ -775,8 +768,9 @@ def _matched(words: list[str], text: str) -> list[str]:
     return [w for w in words if _stem(w) in have or w in low]
 
 
-# Returns: The run folders of roots as harness.record.run_dirs.run_dirs finds them (a live one wins
-#   over its archived copy), without sorting by time.
+# Returns: The host run folders of roots: each folder that is a host run
+#   (harness.context.project_sources.is_host_run) and has an audit log, never a symlinked one
+#   nor this window's own folder (.ui); a run in two roots once, from the first.
 def _run_dirs(roots) -> list[tuple[str, Path]]:
     seen: dict[str, tuple[str, Path]] = {}
     for label, root in roots:
@@ -785,16 +779,14 @@ def _run_dirs(roots) -> list[tuple[str, Path]]:
         except OSError:
             continue
         for e in entries:
+            if e.name.startswith(".") or e.name in seen:
+                continue
             try:
                 if e.is_symlink() or not e.is_dir(follow_symlinks=False):
                     continue
             except OSError:
                 continue
             d = Path(e.path)
-            if not (d / "audit.jsonl").is_file():
-                continue
-            if e.name not in seen or label == "live":
+            if (d / "audit.jsonl").is_file() and ps.is_host_run(d):
                 seen[e.name] = (label, d)
     return list(seen.values())
-
-

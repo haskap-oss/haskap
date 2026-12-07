@@ -77,8 +77,7 @@ CONTINUE_AFTER_RENEWAL = ("The connection was renewed. Continue the task from wh
 # together. Haskap's own conservative default, not a figure any provider
 # guarantees: Haskap assumes the GLM Coding Plan's concurrency depends on the
 # plan tier and on load (no source in harness/catalog/models.yaml states it),
-# so it may refuse sooner (``plan_role.throttle`` then lowers its process's count for
-# that route). Moved from harness.subscription.plan_role, which re-exports it.
+# so it may refuse sooner.
 PLAN_CONCURRENCY = 2
 
 

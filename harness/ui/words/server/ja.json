@@ -2294,5 +2294,10 @@
  "{name} cannot expose port {port}": "{name} はポート {port} を公開できません",
  "{name} may reach only the local servers its manifest names, not port {port}": "{name} が接続できるのはマニフェストに記載されたローカルサーバーだけで、ポート {port} には接続できません",
  "{name}: {error}": "{name}: {error}",
- "{name}'s {point} cannot reach its jail on the machine from this computer: {error}": "{name} の {point} は、このコンピューターからマシン上の隔離環境に接続できません: {error}"
+ "{name}'s {point} cannot reach its jail on the machine from this computer: {error}": "{name} の {point} は、このコンピューターからマシン上の隔離環境に接続できません: {error}",
+ "No device has a certificate yet. The gateway lets in only devices with one, so make a certificate for a device first.": "まだ証明書を持つデバイスがありません。ゲートウェイは証明書を持つデバイスだけを通すので、先にデバイスの証明書を作成してください。",
+ "Give the device a name, for example “Alex’s phone”, of at most {n} characters.": "デバイスに名前を付けてください（例:「Alex のスマホ」、{n} 文字以内）。",
+ "A device certificate with that name already exists. Revoke it first, or choose another name.": "その名前のデバイス証明書はすでにあります。先にそれを失効させるか、別の名前を選んでください。",
+ "That device certificate is not on the list any more.": "そのデバイス証明書はもうリストにありません。",
+ "That device certificate was already revoked.": "そのデバイス証明書はすでに失効しています。"
 }

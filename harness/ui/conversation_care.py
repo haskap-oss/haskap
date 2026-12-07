@@ -38,6 +38,7 @@ from __future__ import annotations
 import re
 import sys
 import threading
+from pathlib import Path
 
 from harness.record import conversation_trash as ct
 
@@ -51,24 +52,31 @@ RUN_FREE = frozenset({"stop"})
 # Trash. Restore it from Trash to continue.")
 
 
-# Returns: One row per run folder (harness.record.run_dirs), with what Trash reads of it:
-#   {"run_id", "source", "resumed_from", "live" and "running" (a live run whose records do not
-#   say it ended, run_dirs.is_running), "started" and "ended" (its run_end's time, "")}. The old
-#   run page's list (its publication, approval and pause states) went with it (M13 S4): no loop
-#   run is published, approved or resumed from this page any more, and a run still going still
-#   holds its entry.
+# Returns: One row per run, with what Trash reads of it: {"run_id", "source", "resumed_from",
+#   "live" and "running" (still going: run_dirs.is_running), "started" and "ended" ("" while
+#   it has not)}. The host runs (harness.host.runs: the runs of conversations with Haskap, whose
+#   times count as their conversation's activity) are "host" rows: going while a process drives
+#   one, it waits for the person or it is paused; ended when its status says so (the time its
+#   status was written). A loop run's folder (the runs folder and its archive: the deleted loop
+#   engine's) is never going any more; it ended when its log records a run_end. The old run
+#   page's list (its publication, approval and pause states) went with it (M13 S4).
 # Errors: Whatever reading the run folders raises; a caller that cannot read the runs refuses.
 def run_rows(state) -> list[dict]:
+    from harness.host import runs
     from harness.record import run_dirs
-    from harness.ui import conversation_list
+    from harness.ui import conversation_list, host_runs
 
     rows = []
     for source, d in run_dirs.run_dirs(state.roots):
         f = conversation_list.run_facts(d)
-        going = source == "live" and run_dirs.is_running(d)
         rows.append({"run_id": d.name, "source": source,
-                     "resumed_from": f.get("resumed_from") or "", "live": going,
-                     "running": going, "started": f.get("started") or "", "ended": _ended(d)})
+                     "resumed_from": f.get("resumed_from") or "", "live": False,
+                     "running": False, "started": f.get("started") or "", "ended": _ended(d)})
+    for r in runs.list_runs(host_runs.root_of(state)):
+        going = r["state"] in run_dirs.GOING
+        rows.append({"run_id": r["run_id"], "source": "host", "resumed_from": "",
+                     "live": going, "running": going, "started": r.get("started") or "",
+                     "ended": _host_ended(Path(r["folder"])) if r["state"] == "ended" else ""})
     return rows
 
 
@@ -81,6 +89,18 @@ def _ended(run_dir) -> str:
     except (OSError, ValueError):
         return ""
     return str(ends[-1].get("ts") or "") if ends else ""
+
+
+# Returns: When host run run_dir's status was last written (its end, for one that ended), ISO
+#   in UTC; "" when it cannot be read.
+def _host_ended(run_dir: Path) -> str:
+    from datetime import UTC, datetime
+
+    try:
+        t = (Path(run_dir) / "host" / "status.json").stat().st_mtime
+    except OSError:
+        return ""
+    return datetime.fromtimestamp(t, UTC).isoformat(timespec="seconds")
 
 
 # Returns: Each reason run sid's own entry cannot be moved to Trash or deleted now

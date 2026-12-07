@@ -5428,8 +5428,10 @@ function signedOut(){ try { localStorage.removeItem('haskap_session'); } catch (
 //   /api/access/revoke; this browser's own sign-out signs it out here), and Sign out everywhere;
 //   "Open Haskap from another device" (POST /api/access/enable with the connection address,
 //   /disable; only from a browser on the execution computer) with "How access works", and while
-//   it is on the HTTPS gateway setup with its check (POST /api/access/check). The server
-//   enforces who may do each.
+//   it is on the HTTPS gateway setup with its check (POST /api/access/check); then the device
+//   certificates the gateway requires (page/device_certs.js). Turning access on, or saving the
+//   gateway's file, with no device certificate yet opens Make a certificate for a device. The
+//   server enforces who may do each.
 async function drawAccess(page, mine){
   page.classList.add('access');
   let d; try { d = await api('/api/access'); } catch (e) { d = {error: String(e)}; }
@@ -5500,6 +5502,7 @@ async function drawAccess(page, mine){
       if (!want) { askAddress(T('Give the address another device will open, then Turn on browser access.')); return false; }
       const r = await post('/api/access/enable', {origin: want}).catch(reachError);
       if (r && r.ok) { setTimeout(redraw, 260); return true; }
+      if (r && r.reason === 'no_device_cert') { msg.textContent = r.error; makeDeviceCert(d, redraw, r.error); return false; }
       askAddress((r && r.error) || T('Browser access could not be turned on with {address}.', {address: want})); return false;
     }
     const r = await post('/api/access/disable', {}).catch(reachError);
@@ -5530,7 +5533,8 @@ async function drawAccess(page, mine){
     const on = el('button', 'primary', d.enabled ? T('Use this address') : T('Turn on browser access')); on.id = 'access-on'; on.type = 'button';
     const cancel = el('button', null, T('Cancel')); cancel.type = 'button'; cancel.onclick = () => { form.hidden = true; msg.textContent = ''; sw.focus(); };
     on.onclick = async () => { on.disabled = true; const r = await post('/api/access/enable', {origin: inp.value}).catch(reachError);
-      if (r.ok) redraw(); else { on.disabled = false; msg.textContent = r.error || T('Browser access could not be turned on.'); } };
+      if (r.ok) redraw(); else { on.disabled = false; msg.textContent = r.error || T('Browser access could not be turned on.');
+        if (r.reason === 'no_device_cert') makeDeviceCert(d, redraw, r.error); } };
     const acts = el('div', 'set-actions'); acts.append(cancel, on);
     form.append(field('access-origin', T('Connection address (https) another device will open'), inp), dl,
       el('p', 'set-d', platformText(T('The execution computer’s name on your network, or its private address. The gateway accepts private network addresses only.'))), acts);
@@ -5550,11 +5554,13 @@ async function drawAccess(page, mine){
     sec.append(grow);
     open.onclick = () => openGateway(d, redraw);
   }
+  page.append(drawDeviceCerts(d, redraw));
 }
 
-// The gateway's setup, in a pop-up: what it does, then three steps (save its file, start it,
-// trust its certificate on the other device), and Check the gateway. The file is long, so it
-// shows on request, in a box that scrolls on its own.
+// The gateway's setup, in a pop-up: what it does, then four steps (save its file with its device
+// certificate files, start it, trust its certificate on the other device, give the device a
+// certificate of its own), and Check the gateway. The file is long, so it shows on request, in a
+// box that scrolls on its own.
 function openGateway(d, redraw){
   const pop = setPop(platformText(T('Set up the HTTPS gateway')), {part: 'access-gateway-pop', wide: true});
   const gw = pop.body, gf = d.gateway_file || {};
@@ -5571,7 +5577,10 @@ function openGateway(d, redraw){
   if (d.local) { const save = el('button', 'primary', T('Save it there')); save.id = 'access-gateway-save'; save.type = 'button';
     save.onclick = async () => { save.disabled = true;
       const r = await post('/api/access/gateway', {}).catch(e => ({ok: false, detail: String(e)}));
-      save.disabled = false; said.textContent = r.detail || ''; if (r.ok && redraw) redraw(); };
+      save.disabled = false;
+      if (r.reason === 'no_device_cert') { const why = T('No device has a certificate yet. The gateway lets in only devices with one, so make a certificate for a device first.');
+        said.textContent = why; pop.close(); makeDeviceCert(d, redraw, why); return; }
+      said.textContent = r.detail || ''; if (r.ok && redraw) redraw(); };
     acts1.append(save); }
   acts1.append(copyBtn(d.caddyfile));
   const show = el('details', 'set-code-more'); show.append(el('summary', null, T('Show the file')), code(d.caddyfile));
@@ -5584,8 +5593,10 @@ function openGateway(d, redraw){
   const s3 = [el('div', null, platformText(T('Copy the gateway’s root certificate from the execution computer:'))), code(ca), copyBtn(ca),
     el('div', null, platformText(T('On the other device, check its fingerprint matches the one on the execution computer, then import it as a trusted root certificate authority. Until it is trusted, the browser warns about the address; do not continue past that warning.'))),
     code(fp), copyBtn(fp)];
-  gw.append(setSteps([s1, s2, s3]));
-  const [pb, pa] = T('Already run a reverse proxy? Forward {address} to port {port} on 127.0.0.1 (plain HTTP, on the execution computer only), keep the Host header, and set X-Forwarded-For and X-Forwarded-Proto.', {port: d.upstream_port}).split('{address}');
+  // 4. The device's own certificate: without one the gateway refuses the connection.
+  const s4 = [el('div', null, T('Give the device a certificate of its own under Device certificates, and import it there. Without one the gateway refuses the connection, before the sign-in page.'))];
+  gw.append(setSteps([s1, s2, s3, s4]));
+  const [pb, pa] = T('Already run a reverse proxy? Forward {address} to port {port} on 127.0.0.1 (plain HTTP, on the execution computer only), keep the Host header, and set X-Forwarded-For and X-Forwarded-Proto. Require a client certificate from client-ca.pem pinned to devices.pem (both in the gateway folder), and set X-Haskap-Client-Cert to its SHA-256 fingerprint in hex.', {port: d.upstream_port}).split('{address}');
   gw.append(el('p', 'dim', pb + d.origin + platformText(pa || '')));
   if (d.local) { const chk = el('button', null, T('Check the gateway')); chk.id = 'access-check'; chk.type = 'button';
     const res = el('div', 'pmsg'); res.setAttribute('role', 'status');

@@ -1,8 +1,16 @@
 # harness/record/library.py
-# Purpose: Indexes Library files from run, attachment and download records, deduplicated by SHA-256,
-#   leaving out an entry replaced by an upload of the same name (replace).
-# Used by: harness.ui.library_view, harness.ui.server (uploads of a name already in the Library),
-#   storage limits, deletion and tombstone rendering.
+# Purpose: Indexes Library files from host run outputs, uploads and known-source caches,
+#   deduplicated by SHA-256, leaving out an entry replaced by an upload of the same name (replace).
+# Used by: harness.ui.library_view, harness.ui.uploads (uploads of a name already in the Library),
+#   harness.record.library_inputs, harness.voice.call_tools, storage limits, deletion and
+#   tombstone rendering.
+#
+# A run's files in the Library are the outputs each step of a host run (harness.host) ended
+# with, as its audit log records them (adapter_finished: each output's name, kind, path in the
+# run folder and sha256): the latest of each step's outputs, a file still in the run's folder.
+# The run roots given are host runs folders (harness.ui.host_runs.root_of). Each use links the
+# run's page (#entryrun/<id>, which opens a plan's run in its conversation). Records of the
+# deleted loop engine (artifacts.jsonl, downloads.jsonl) are not read.
 
 from __future__ import annotations
 
@@ -13,7 +21,7 @@ import stat
 from datetime import UTC, datetime
 from pathlib import Path
 
-from harness.record import artifacts, downloads, jsonl
+from harness.record import jsonl
 from harness.runtime import private_json
 
 TOMBSTONES = "library-tombstones.jsonl"
@@ -64,38 +72,80 @@ def _merge(items: dict[str, dict], row: dict) -> None:
     old["date"] = max(old["date"], row["date"])
 
 
+# Returns: The Library rows of host run run_dir's outputs: the latest version of each output of
+#   each step (its last adapter_finished naming it), each a regular file inside the run folder;
+#   [] for a folder that is not a host run.
+def run_outputs(run_dir: Path) -> list[dict]:
+    run_dir = Path(run_dir)
+    host = run_dir / "host"
+    if not ((host / "run.json").is_file() or (host / "workflow.json").is_file()):
+        return []
+    latest: dict[tuple[str, str, str], tuple[dict, dict]] = {}
+    try:
+        with (run_dir / "audit.jsonl").open("rb") as fh:
+            for raw in fh:
+                if b'"adapter_finished"' not in raw:
+                    continue
+                try:
+                    e = json.loads(raw)
+                except ValueError:
+                    continue
+                if not isinstance(e, dict) or e.get("event") != "adapter_finished":
+                    continue
+                for o in e.get("outputs") or ():
+                    if isinstance(o, dict) and o.get("path"):
+                        key = (str(e.get("state") or ""), str(o.get("name") or ""),
+                               str(o["path"]))
+                        latest.pop(key, None)
+                        latest[key] = (e, o)
+    except OSError:
+        return []
+    # Only each step's newest version of an output: an earlier run of the step made way for it.
+    newest: dict[tuple[str, str], str] = {}
+    for (node, name, _path), (e, _o) in latest.items():
+        newest[(node, name)] = max(newest.get((node, name), ""), str(e.get("ts") or ""))
+    settings = _json(host / "run.json")
+    started = _json(run_dir.parent / ".ui" / run_dir.name / "started.json")
+    plan = started.get("plan") if isinstance(started.get("plan"), dict) else {}
+    goal = " ".join(str(plan.get("title") or settings.get("goal") or "").split())[:120]
+    rid = run_dir.name
+    root = run_dir.resolve()
+    rows = []
+    for (node, name, path), (e, o) in latest.items():
+        if str(e.get("ts") or "") != newest[(node, name)]:
+            continue
+        p = (run_dir / path).resolve()
+        if not p.is_relative_to(root):
+            continue
+        rows.append(_item(p, name=p.name, kind=str(o.get("kind") or ""),
+                          sha256=str(o.get("sha256") or ""), date=str(e.get("ts") or ""),
+                          use={"kind": "run", "run_id": rid, "title": goal or f"Run {rid}",
+                               "path": f"#entryrun/{rid}", "step": node, "output": name}))
+    return [r for r in rows if r]
+
+
+# Returns: The JSON object at path, {} when it cannot be read.
+def _json(path: Path) -> dict:
+    try:
+        v = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, UnicodeDecodeError):
+        return {}
+    return v if isinstance(v, dict) else {}
+
+
+# Returns: Every Library row: the outputs of the host runs under runs_roots (run_outputs), the
+#   uploads under tickets_root, and the known-source caches, one row per sha256 with every use,
+#   newest first; an entry replaced by an upload of the same name is left out.
 def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
     items: dict[str, dict] = {}
     for root in runs_roots:
         if not root.is_dir():
             continue
-        for run_dir in sorted(p for p in root.iterdir() if p.is_dir()):
-            run_id = run_dir.name
+        for run_dir in sorted(p for p in root.iterdir()
+                              if p.is_dir() and not p.is_symlink() and not p.name.startswith(".")):
             try:
-                for artifact in artifacts.listing(run_dir):
-                    latest = artifact.get("latest") or {}
-                    snapshot = str(latest.get("snapshot") or "")
-                    if not snapshot:
-                        continue
-                    _merge(items, _item(run_dir / snapshot, name=artifact["name"],
-                                        kind=artifact["kind"], sha256=latest.get("sha256", ""),
-                                        date=latest.get("at", ""),
-                                        use={"kind": "run", "run_id": run_id,
-                                             "title": f"Run {run_id}",
-                                             "path": f"#run/{run_id}/files/{artifact['id']}",
-                                             "artifact": artifact["id"],
-                                             "version": latest.get("version")}))
-                for record in downloads.listing(run_dir):
-                    from urllib.parse import urlsplit
-
-                    path = Path(str(record.get("path") or ""))
-                    host = urlsplit(str(record.get("final_url") or record.get("url") or "")).hostname
-                    _merge(items, _item(path, name=path.name, kind="download",
-                                        sha256=str(record.get("sha256") or ""),
-                                        date=str(record.get("fetched_at") or ""),
-                                        use={"kind": "download", "run_id": run_id,
-                                             "title": f"Downloaded · {host}" if host else f"Run {run_id}",
-                                             "path": f"#run/{run_id}/files"}))
+                for row in run_outputs(run_dir):
+                    _merge(items, row)
             except (OSError, ValueError):
                 continue
     attachment_root = Path(tickets_root) / "attachments"
@@ -174,10 +224,10 @@ def unreplace(sha256: str) -> None:
 
 
 def used_bytes() -> int:
-    from harness import paths
+    from harness.record import library_inputs
 
-    return sum(row["size"] for row in index([paths.resolve("runs"), paths.resolve("archive")],
-                                            paths.resolve("tickets")))
+    roots, tickets = library_inputs.places()
+    return sum(row["size"] for row in index(roots, tickets))
 
 
 def tombstones() -> list[dict]:

@@ -244,10 +244,9 @@ def load_any(path: Path, host_agent: str = hw.DEFAULT_HOST_AGENT
     elif doc.get("format") == hw.FORMAT:
         data, notes = doc, []
     else:
-        raise hw.HostWorkflowError([(f"{path} is not a host workflow or an Agent Spec document. "
-                                     "Custom workflows made of stages and runs' workflow.json "
-                                     "files are no longer read: make it again with New workflow, "
-                                     "or export a saved workflow with `harness host export`")])
+        raise hw.HostWorkflowError([(f"{path} is not a host workflow or an Agent Spec document: "
+                                     "make one with New workflow, or export a saved workflow "
+                                     "with `harness host export`")])
     return hw.parse(data), notes
 
 

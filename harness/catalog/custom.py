@@ -1,5 +1,5 @@
 # harness/catalog/custom.py
-# Purpose: Custom agents: the record, its store with version history, the catalogue overlay, effective tools, export and import.
+# Purpose: Custom agents: the record, its store with version history, the catalogue overlay, export and import.
 # Used by: harness.catalog, harness.catalog.agent_settings, harness.catalog.agent_trash,
 #   harness.catalog.protocols, harness.crews.crew, and 13 other modules; tests.
 #
@@ -9,14 +9,12 @@
 # guest's skill is, and as a host workflow's step,
 # harness.host.saved_agents, which pins its version from history) and the capabilities it may use (harness.catalog.enforcement.CAPABILITIES_SELECTABLE: read
 # files, edit files, run commands, web access, project context, run records, see images, use the
-# app in a browser, and the like). It has no fixed role: the slot or step it
-# fills chooses the executor (environment, sandbox, permissions, authority, output), and
-# harness.catalog.protocols decides from its capabilities whether it may fill it. A run
-# gives it the tools of that executor that its capabilities name and nothing more
-# (harness.agents.roles.capability_mask); a capability never adds a tool the executor
-# does not build. Capabilities are read from a closed vocabulary, never from text, so a
-# name, instructions or an imported file cannot grant anything. A built-in agent may be
-# its template: copied once (its capabilities, purpose, model order), it grants nothing
+# app in a browser, and the like). As a workflow step it runs as a host agent's turn, whose
+# runner narrows the host agent's own tools to its capabilities (harness.host.saved_agents,
+# harness.entries.run). Capabilities are read from a
+# closed vocabulary, never from text, so a name, instructions or an imported file cannot grant
+# anything. A built-in profile may be its template: copied once (its capabilities, purpose,
+# model order), it grants nothing
 # afterwards. The model chain, Web search mode and Context management stay in their own
 # stores, keyed by the custom id (harness.runtime.agent_profiles and the others).
 #
@@ -44,13 +42,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from harness.catalog.enforcement import (
-    CAPABILITIES_SELECTABLE,
-    WEB_WHEN_ALLOWED,
-    restrictions,
-    tools_of_capabilities,
-    web_access,
-)
+from harness.catalog.enforcement import CAPABILITIES_SELECTABLE
 
 SCHEMA = 2
 DIR = "custom-agents"
@@ -62,16 +54,9 @@ ID_RE = re.compile(r"^ca-[0-9a-f]{10}$")
 # as <id>.json): listed with the built-in agents, never stored, edited or deleted; a person
 # duplicates one into My agents. Their ids are not "ca-" ids.
 BUILTIN_IDS = ("attacker",)
-# Built-in agents Haskap no longer has, by id, with the name a person knew each by. Nothing maps
-# one to another agent: a saved workflow or setup that names one is refused with
-# removed_sentence. A current built-in (BUILTIN_IDS) is never treated as removed, even if its
-# id appears here: callers check BUILTIN_IDS first.
-REMOVED = {"fact-investigator": "Investigator", "data-analyst": "Data analyst",
-           "simulated-user": "Simulated user"}
 BUILTIN_DIR = Path(__file__).resolve().parent / "agents"
 # The built-in team profiles a custom agent may start from (its template): copied once,
-# granting nothing afterwards. Haskap's infrastructure roles, the lead variants and the
-# helpers are not templates.
+# granting nothing afterwards. Haskap's own agent and the Safety checker are not templates.
 TEMPLATES = ("research", "builder", "documentation", "reviewer-security",
              "reviewer-architecture", "coordinator", "evaluator", "test-engineer",
              "browser-acceptance", "visual-inspector")
@@ -93,11 +78,11 @@ MAX_SKILLS = 12
 SKILL_KEYS = ("entry", "skill")
 # What an export carries (EDITABLE): no ids, versions, history, times, enabled state,
 # model chain, Web search, Context management or authorization. An import never gains
-# project context or Web access; legacy Network in commands is filtered and a missing
-# Downloads field stays Registries only (IMPORT_NEVER; import_agent). Its skills are kept only
+# project context or Web access, and a missing Downloads field is Registries only
+# (IMPORT_NEVER; import_agent). Its skills are kept only
 # from skill packs this catalog lists and this computer has installed (importable_skills).
 EXPORTED = EDITABLE
-IMPORT_NEVER = frozenset({"project_context", "web_access", "network_commands"})
+IMPORT_NEVER = frozenset({"project_context", "web_access"})
 EXPORT_FORMAT = "haskap-agent"
 EXPORT_VERSION = 2
 # The fields of an expected input or output (ArtifactRef).
@@ -176,9 +161,7 @@ class CustomAgent(BaseModel):
     outputs_note: str = ""
     work_kind: str
     limits: AgentLimits = Field(default_factory=AgentLimits)
-    # Empty inherits the template/home profile's declared default. Web search stays in the
-    # separate per-profile settings store; built-in JSON may declare its home defaults.
-    web_search: str = Field(default="", exclude=True)
+    # Empty inherits the template/home profile's declared default.
     downloads: str = ""
     communication: str = ""
     interrupts: str = ""
@@ -216,7 +199,7 @@ class CustomAgent(BaseModel):
         return home_of(self.template, self.capabilities)
 
     # Returns: The side of the work the agent is on (harness.runtime.recommend.side_of of
-    #   its home): "writer", "reviewer", "reader" or "other".
+    #   its home): "writer", "reviewer" or "other".
     @property
     def side(self) -> str:
         from harness.runtime import recommend
@@ -226,11 +209,6 @@ class CustomAgent(BaseModel):
     # Returns: The record as JSON data, "schema" first-class.
     def record(self) -> dict:
         return self.model_dump(mode="json", by_alias=True)
-
-    # Returns: The tool ids (enforcement.TOOLS) of base its capabilities name, finish kept.
-    def tool_ids(self, base) -> tuple[str, ...]:
-        mine = tools_of_capabilities(self.capabilities)
-        return tuple(t for t in base.tools if t in mine)
 
 
 # Returns: The built-in profile a custom agent's tables (model order, demand, Web search
@@ -389,19 +367,15 @@ def problems(data: dict, cat, *, names: frozenset[str] = frozenset(),
     if check_names and name and (name in names or name in builtin):
         bad("name", "An agent with this name exists. Choose another name.")
     tpl = data.get("template", "")
-    # A current built-in is checked before the removed list, so an id in both is still usable.
     if isinstance(tpl, str) and tpl in BUILTIN_IDS:
         pass
-    elif isinstance(tpl, str) and tpl in REMOVED:
-        bad("template", f"Haskap no longer has {REMOVED[tpl]}. Start from a built-in agent in "
-                        "the list, or from blank.")
     elif not isinstance(tpl, str) or (tpl and (tpl not in TEMPLATES or tpl not in cat.profiles)):
         bad("template", "Start from a built-in agent in the list, or from blank.")
     caps = data.get("capabilities", ())
     if not isinstance(caps, list | tuple) or not all(isinstance(c, str) for c in caps):
         bad("capabilities", "Must be a list of tools.")
     else:
-        unknown = [c for c in caps if c not in CAPABILITIES_SELECTABLE or c == "network_commands"]
+        unknown = [c for c in caps if c not in CAPABILITIES_SELECTABLE]
         if unknown:
             bad("capabilities", f"Haskap does not know {', '.join(map(repr, unknown))}. "
                                 "Choose its tools from the list again.")
@@ -491,45 +465,7 @@ def stamp() -> tuple:
     return tuple(out)
 
 
-# Converts a pre-Downloads record without consulting the old capability's narrowed runtime view.
-# A present Downloads value wins; otherwise Network in commands On becomes Open and everything
-# else becomes Registries only. New records always carry Downloads, possibly empty for inheritance.
-def _migrate_doc(doc: dict) -> tuple[dict, bool]:
-    if not isinstance(doc, dict) or doc.get("schema") != SCHEMA:
-        return doc, False
-    caps = doc.get("capabilities")
-    if not isinstance(caps, list):
-        return doc, False
-    out = dict(doc)
-    changed = False
-    if "downloads" not in out:
-        from harness.catalog.agent_settings import OPEN, REGISTRIES
-
-        out["downloads"] = OPEN if "network_commands" in caps else REGISTRIES
-        changed = True
-    kept = [c for c in caps if c != "network_commands"]
-    if kept != caps:
-        out["capabilities"] = kept
-        changed = True
-    return out, changed
-
-
-# Persists a legacy store record's conversion. The caller holds LOCK; write_json is atomic.
-def _migrate_store_file(path: Path) -> None:
-    from harness.runtime import private_json
-
-    try:
-        doc = json.loads(path.read_bytes())
-    except (OSError, ValueError):
-        return
-    if not isinstance(doc, dict):
-        return
-    out, changed = _migrate_doc(doc)
-    if changed:
-        private_json.write_json(path, out)
-
-
-# Reads one store file, applying the legacy conversion in memory even before listing persists it.
+# Reads one store file.
 # Returns: ("ok", CustomAgent), ("unsupported", raw dict) for another schema, or
 #   ("damaged", message) for a file that is not a readable record of this schema with an id
 #   matching its file name.
@@ -544,7 +480,6 @@ def _read_file(path: Path) -> tuple[str, Any]:
         if isinstance(doc.get("schema"), int) and not isinstance(doc.get("schema"), bool):
             return "unsupported", doc
         return "damaged", "has no schema"
-    doc, _ = _migrate_doc(doc)
     try:
         agent = CustomAgent.model_validate(doc)
     except ValidationError as exc:
@@ -573,8 +508,7 @@ def _records() -> dict[str, CustomAgent]:
 #   (kept aside, never read again), "unsupported" (another schema: Delete only) or
 #   "unusable" (this build no longer knows a capability, kind or template it names; the
 #   reason is in message).
-# Side effects: Atomically converts legacy Downloads fields and moves each damaged file to
-#   <file>.damaged-<local time>, under the store lock.
+# Side effects: Moves each damaged file to <file>.damaged-<local time>, under the store lock.
 def listing() -> dict:
     from harness.runtime import private_json
 
@@ -584,7 +518,6 @@ def listing() -> dict:
         return out
     with private_json.locked(LOCK):
         for f in sorted(d.glob("ca-*.json")):
-            _migrate_store_file(f)
             kind, got = _read_file(f)
             if kind == "damaged":
                 kept = f.with_name(f"{f.name}.damaged-{time.strftime('%Y%m%d-%H%M%S')}")
@@ -657,11 +590,11 @@ def _clean(fields: dict) -> dict:
 # Returns: What a copy of a built-in team profile starts with, in catalogue order: the
 #   capabilities it has (protocols.capabilities_of: its tools, See images when it needs
 #   vision, project context when its role is given it), without Web access, which every
-#   agent starts without, and without the retired Network capability.
+#   agent starts without.
 def template_capabilities(p) -> list[str]:
     from harness.catalog import protocols
 
-    got = (protocols.capabilities_of(p.id) or frozenset()) - protocols.WEB - {"network_commands"}
+    got = (protocols.capabilities_of(p.id) or frozenset()) - protocols.WEB
     return [c for c in CAPABILITIES_SELECTABLE if c in got]
 
 
@@ -958,105 +891,7 @@ def builtin_agent(bid: str) -> CustomAgent | None:
     return builtin_agents().get(bid) if isinstance(bid, str) else None
 
 
-# Computes what an agent can do: its capabilities intersected with the slot it fills, the
-# workflow, the run, the project and the sandbox. Display and enforcement read the same
-# answer; nothing here is read from text.
-# Inputs: profile_id is a custom id or a catalogue profile id; protocol a protocol id
-#   (harness.catalog.protocols) whose executor it runs on ("": its home profile's);
-#   workflow a custom workflow record ({"settings": {"web_research", "project_context"}});
-#   params a run's parameters ("search_mode", "project_context"); project
-#   {"share_context": bool}.
-# Returns: {"tools": [{"id", "label", "group", "on", "why": [str]}] (one per capability),
-#   "web": str, "context": str, "limits": {"requests_per_call", "timeout_minutes", "max"},
-#   "restrictions": [restriction records for the tools it has there]}.
-# Errors: KeyError for an unknown id.
-def effective(profile_id: str, *, protocol: str = "", workflow: dict | None = None,
-              params: dict | None = None, project: dict | None = None) -> dict:
-    from harness import catalog as cat_mod
-    from harness.catalog import protocols as proto
-    from harness.runtime import search_settings
-
-    cat = cat_mod.catalog()
-    a = builtin_agent(profile_id) or cat.custom.get(profile_id)
-    p = cat.profiles.get(a.home if a is not None else profile_id)
-    if p is None:
-        raise KeyError(profile_id)
-    pr = proto.PROTOCOLS.get(protocol)
-    if pr is not None and pr.profile in cat.profiles:
-        p = cat.profiles[pr.profile]
-    caps = frozenset(a.capabilities) if a is not None else proto.capabilities_of(profile_id) \
-        or frozenset()
-    ex = p.exec
-    offers = pr.offers | proto.WEB if pr is not None else None
-    have = frozenset(t for t in tools_of_capabilities(caps) if t in p.tools)
-    web_now = search_settings.current()
-    network = (web_now.trait_of(profile_id, "downloads") == search_settings.OPEN
-               and "terminal" in have and ex.environment != "docs_copy")
-    tools = []
-    for cid, c in CAPABILITIES_SELECTABLE.items():
-        if cid == "network_commands":
-            continue
-        on = cid in caps
-        why = []
-        if not on:
-            why.append("Off for this agent.")
-        elif offers is not None and cid not in offers:
-            on = False
-            why.append(f"Not given in this step ({pr.label}).")
-        elif cid in proto.WEB:
-            why.append("Only when Settings and the run let it search.")
-        tools.append({"id": cid, "label": c.label, "group": c.group, "on": on, "why": why})
-    web_caps = caps & proto.WEB
-    wf = (workflow or {}).get("settings") if isinstance(workflow, dict) else None
-    wf = wf if isinstance(wf, dict) else {}
-    run = params if isinstance(params, dict) else {}
-    mode = web_now.mode_of(profile_id)
-    if not web_caps or not (ex.web_when_allowed or have & WEB_WHEN_ALLOWED):
-        web = "None."
-    elif wf.get("web_research") == "off":
-        web = "Off in this workflow."
-    elif run.get("search_mode") in ("off", "disable"):
-        web = "Off for this run."
-    elif mode == search_settings.OFF:
-        web = "Off in its Web search setting."
-    else:
-        web = web_access(ex, have | {t for c in web_caps
-                                     for t in CAPABILITIES_SELECTABLE[c].tools})
-    if "project_context" not in caps:
-        context = "Off for this agent."
-    elif wf.get("project_context") == "off":
-        context = "Off in this workflow."
-    elif run.get("project_context") is False:
-        context = "Off for this run."
-    elif isinstance(project, dict) and not project.get("share_context"):
-        context = "Off: the project does not share context."
-    else:
-        context = ("Items the task gives it from the project's other conversations, when the "
-                   "project shares context.")
-    lim = a.limits if a is not None else AgentLimits()
-    return {"tools": tools, "web": web, "context": context,
-            "limits": {"requests_per_call": lim.requests_per_call,
-                       "timeout_minutes": lim.timeout_minutes, "max": limits_max(p)},
-            "restrictions": [r.record() for r in restrictions(ex, have, network=network)]}
-
-
 # ------------------------------------------------------------------ page data
-
-
-# Returns: The built-in agents Create and Duplicate may start from: [{"id", "name",
-#   "purpose", "capabilities", "work_kind"}], in TEMPLATES order, then Haskap's own capability
-#   agents (builtin_agents) with their own capabilities.
-def templates() -> list[dict]:
-    lib = _library()
-    return [{"id": t, "name": lib.profiles[t].name, "purpose": lib.profiles[t].purpose,
-             "capabilities": template_capabilities(lib.profiles[t]),
-             "work_kind": default_work_kind(t), "downloads": lib.profiles[t].downloads,
-             "communication": lib.profiles[t].communication,
-             "interrupts": lib.profiles[t].interrupts}
-            for t in TEMPLATES if t in lib.profiles and lib.profiles[t].availability == "team"] \
-        + [{"id": a.id, "name": a.name, "purpose": a.purpose, "capabilities": list(a.capabilities),
-            "work_kind": a.work_kind, "downloads": a.downloads, "communication": a.communication,
-            "interrupts": a.interrupts} for a in builtin_agents().values()]
 
 
 # Returns: What the agent's saved model chain cannot do for it, one sentence each: every model
@@ -1090,7 +925,6 @@ def chain_notes(agent: CustomAgent) -> list[str]:
 # Returns: One stored agent for the page: its EDITABLE fields, "id", "needs" (derived),
 #   "side", "enabled", "version", "created", "saved_at", "history" [{"version",
 #   "saved_at"}], "usable", "problems", "reason" (the first problem, "" when usable),
-#   "effective" (None when not usable), "eligible_for" (protocols.eligible_for),
 #   and "chain_notes" (chain_notes()).
 #   Which workflows use it is the routes' to add.
 # Errors: KeyError for an unknown id.
@@ -1103,7 +937,7 @@ def view(cid: str) -> dict:
 
 # Returns: view() for an agent a, with lib the YAML library.
 def _view(a: CustomAgent, lib) -> dict:
-    from harness.catalog import agent_settings, protocols
+    from harness.catalog import agent_settings
 
     why = unusable(a, lib)
     rec = a.record()
@@ -1112,30 +946,22 @@ def _view(a: CustomAgent, lib) -> dict:
                 "version": a.version, "created": a.created, "saved_at": a.saved_at,
                 "history": [{"version": h.version, "saved_at": h.saved_at} for h in a.history],
                 "usable": not why, "problems": why, "reason": why[0] if why else "",
-                "effective": None, "eligible_for": [],
                 "chain_notes": chain_notes(a),
                 "agent_settings": agent_settings.profile_view(a.id)})
-    if not why:
-        with contextlib.suppress(KeyError):
-            out["effective"] = effective(a.id)
-        out["eligible_for"] = protocols.eligible_for(a)
     return out
 
 
 # Returns: {"agents": [view of every stored agent], "unusable": listing()'s unusable,
-#   "capabilities": the capability catalogue, "templates": templates(), "protocols": the
-#   fillable protocols}.
+#   "capabilities": the capability catalogue, "setting_choices": the settings' choices}.
 # Side effects: listing() keeps damaged files aside.
 def views() -> dict:
-    from harness.catalog import agent_settings, protocols
+    from harness.catalog import agent_settings
     from harness.catalog.enforcement import capability_catalogue
 
     got = listing()
     lib = _library()
-    capabilities = [c for c in capability_catalogue() if c["id"] != "network_commands"]
     return {"agents": [_view(a, lib) for a in got["agents"].values()],
-            "unusable": got["unusable"], "capabilities": capabilities,
-            "templates": templates(), "protocols": protocols.fillable(),
+            "unusable": got["unusable"], "capabilities": capability_catalogue(),
             "setting_choices": agent_settings.declarations()}
 
 
@@ -1161,8 +987,8 @@ def export_agent(cid: str) -> dict:
 
 # Checks the agent part of an import and returns the fields to create it with, with what
 # an import never gains: no project context or Web access (IMPORT_NEVER, the capabilities
-# removed; legacy Network in commands is filtered too). Other things it never gains have no
-# field: no chain, no Web search setting, no authorization. Missing Downloads stays Registries only.
+# removed). Other things it never gains have no field: no chain, no Web search setting, no
+# authorization. A file without Downloads gets Registries only, the narrower setting.
 # Returns: (fields, problems); problems as problems() plus unknown or missing fields.
 def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset(),
                       left_out: list | None = None) -> tuple[dict, list]:
@@ -1295,9 +1121,8 @@ def _field_named(p: dict) -> dict:
 
 
 # Imports an agent export file as a new custom agent: new id, version 1, enabled, no project
-# context or Web access (IMPORT_NEVER), no model chain, Web search saved Off. A legacy file's
-# Network capability is filtered and missing Downloads stays Registries only. Its capabilities
-# are what the file lists less those,
+# context or Web access (IMPORT_NEVER), no model chain, Web search saved Off, and Registries only
+# when the file has no Downloads. Its capabilities are what the file lists less those,
 # shown before the import, and each run still gives it only what the step it fills offers
 # and the run allows.
 # Returns: The new CustomAgent.

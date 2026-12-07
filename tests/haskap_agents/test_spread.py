@@ -233,23 +233,6 @@ def test_the_button_for_all_sets_every_pill_and_mixed_turns_all_on():
     assert all(got["agents"].values()) and all(spread.takes_part(a) for a in ids)
 
 
-# An earlier build's general switch saved off turns every pill off, once; saved on it keeps the
-# pills as they are; either way it is dropped.
-@pytest.mark.parametrize("was", [False, True])
-def test_a_saved_general_switch_is_migrated_once(was):
-    ap._write(ap.profiles_raw(), {"spread_models": was, "spread_agents": {"critic": False},
-                                  "spread_reviewers": True})
-    pills = spread.state()["agents"]
-    assert "spread_models" not in ap.settings() and ap.settings()["spread_reviewers"] is True
-    if was:
-        assert pills["critic"] is False and all(v for k, v in pills.items() if k != "critic")
-    else:
-        assert not any(pills.values()), pills
-    # Once: a pill turned on afterwards stays on.
-    spread.set_takes_part("reviewer", True)
-    assert spread.takes_part("reviewer") and spread.state()["agents"]["reviewer"] is True
-
-
 # There is no general switch: an agent spreads only when its own pill is on; a conversation has
 # no Spread setting of its own and nothing sets one.
 def test_there_is_no_general_switch_only_each_agent_s_pill(tmp_path):

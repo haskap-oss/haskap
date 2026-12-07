@@ -59,7 +59,6 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 * **"HASKAP_HOME names ..., which is empty, and this checkout's data is in ...".** `HASKAP_HOME` names a new folder while the checkout's own folder holds the data. Unset `HASKAP_HOME`.
 * **The checkout was moved.** At the next start, Haskap records the earlier path, repairs the git worktrees of the working copies, projects and clones at the new place, and renames the Claude Code session folders that are named after the earlier path. Records keep the earlier path and are read through it. Run `./setup.sh` once after the move, so that the Python environment is installed for the new path.
 * **"... is in another Haskap installation's data (...), not this one's".** A run's records were copied from another installation and name its places. Haskap does not read them: the task or working copy shows as unavailable, and a resume that needs it is refused.
-* **"... is working in ...; this run continues once that run has finished".** The holder is a run's id or "another run". Each repository has one working copy that runs reuse. A run that starts while another run works there gets a copy of its own beside it. A paused run whose copy another run uses now continues in a new folder, made from its verified snapshot. When no snapshot was kept, continue the run when the other run has finished.
 
 ## The setup link
 
@@ -107,13 +106,12 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 
 ## The sandbox
 
-Agent tools and checks run in the sandbox ([security.md](../reference/security.md#sandbox)). `make sandbox-check` shows what an agent inside it can reach, and this computer against the one Haskap was verified on.
+Catalog entries and agents run in jails, and Haskap's own checks run confined ([security.md](../reference/security.md#sandbox)). `make sandbox-check` shows what is reachable inside Haskap's sandbox, and this computer against the one Haskap was verified on.
 
 * **"cannot run agents without the sandbox: ...".** bubblewrap is missing or cannot make a namespace. Install the `bubblewrap` package (`./setup.sh` does this on Debian and Ubuntu), and see "bubblewrap cannot make a sandbox here" [above](#setupsh-refuses).
-* **"AGENT CONFINEMENT NOT AVAILABLE" or "Haskap will not start ... unconfined".** Haskap refuses to start agent tools where it cannot confine them. The message names the part: Landlock below ABI 6, no seccomp user notification, bubblewrap, or a basic tool (`sh`, `bash`, `git`, `env`) outside `/usr` (Nix, Guix). Nothing ran. The kernel cases need a newer kernel. For a tool outside `/usr`, start Haskap with `HASKAP_SANDBOX_WHOLE_ROOT=<reason>` to show the whole root read-only (each run records it).
-* **"... is a snap".** A snap cannot run inside the sandbox, even with the whole root shown. Install a non-snap build.
-* **A tool inside a run cannot find a file or program.** The sandbox shows only the system places runs need ([security.md](../reference/security.md#sandbox)). Install the tool under `/usr`, or use `HASKAP_SANDBOX_WHOLE_ROOT=<reason>`. A pip index from `/etc/pip.conf` or your own settings does not apply inside runs: set `HASKAP_PYTHON_INDEX`.
-* **A command in an agent's terminal or a check cannot reach a host ("Permission denied", a 403, "resolves to ... a private address").** Network access depends on the agent's web search permission and on the process ([security.md](../reference/security.md#network-permissions)). A package index on a private address needs `HASKAP_PRIVATE_INDEXES`.
+* **"AGENT CONFINEMENT NOT AVAILABLE", or a check refused because it cannot be confined.** Haskap refuses to start what it cannot confine. The message names the part: Landlock below ABI 6, no seccomp user notification or bubblewrap. Nothing ran. The kernel cases need a newer kernel.
+* **A tool inside a step cannot find a file or program.** A jail shows only the system places of its allow-list and the paths the entry is given ([security.md](../reference/security.md#jails)). Install the tool under `/usr`; a snap-installed command does not run in a jail. A pip index from `/etc/pip.conf` or your own settings does not apply to Haskap's installs: set `HASKAP_PYTHON_INDEX`.
+* **A step or a check cannot reach a host ("Permission denied", a 403, "resolves to ... a private address").** A jail reaches only its one way out, and each of Haskap's confined processes has one network permission ([security.md](../reference/security.md#network-permissions)). A package index on a private address needs `HASKAP_PRIVATE_INDEXES`.
 * **`make sandbox-check` lists something as REACHABLE.** Something agents must not see is visible inside the sandbox. Do not run tasks until it is fixed. The line names the path.
 
 ## Runs, approval and publishing
@@ -128,28 +126,12 @@ Agent tools and checks run in the sandbox ([security.md](../reference/security.m
 * **Another device shows a connection error.** The execution computer is off or off the network.
 * **"Haskap is not responding on the execution computer".** The gateway runs, but Haskap does not. Start Haskap there; the page reconnects.
 * **A certificate warning on another device.** The device does not trust the gateway's root, or another server answers. Do not continue. Compare the fingerprint ([remote.md](remote.md#https-gateway)).
+* **A connection error on another device while the gateway runs.** The gateway refused the TLS handshake: the device has no device certificate, the browser did not offer it, or it was revoked or expired. Make a certificate for the device and import it ([remote.md](remote.md#device-certificates)). After making or revoking one, the gateway must have restarted (`docker restart haskap-gateway`).
 * **"cross-site request from port ..." through an SSH tunnel.** Use the same port on both sides of the tunnel ([remote.md](remote.md#ssh-tunnel)).
-
-## Troubleshooting a conversation
-
-The menu of a conversation has a **Troubleshooting** entry. It opens a readable account built only from that conversation's own records, never from today's settings: **Haskap** as it was fixed when the conversation opened, **The last turn** (what failed, with its provider and model), **Spending**, **Pictures** (which model read each picture), **Runs it led to**, and **What this report cannot show**. Identifiers and raw provider messages are under **Technical details**. **Download troubleshooting report** saves the same account with the records behind it as a JSON file you can give to someone.
-
-### What is removed from the report
-
-The report, and the raw records the page shows on request, go through one redaction step (`harness/record/redaction.py`). It removes:
-
-* values of known shapes: provider keys, GitHub and package tokens, JWTs, Haskap's own grant tokens, private key blocks and URLs with a user and password;
-* `Authorization`, session, cookie and key headers, `NAME=value` environment lines, secrets in URL queries, setup links, session ids and emailed sign-in codes;
-* the value of every field whose name says it is a secret (`api_key`, `refresh_token`, `verification_code` and others), at any depth;
-* every secret this computer holds, wherever its exact value appears: the provider keys, the GitHub token, the mail credential, the owner's password hash and the owner session that asks for the report.
-
-The report does not read the sign-in store, so no session list, code or setup token is in its input. It states how many values it removed and by which rule, never the values.
-
-Redaction cannot find a secret without a known shape, such as a password written in prose or a secret inside your project's own files. The report also names the execution computer's host name and the project folder. Read it before you share it.
 
 ## Where the records are
 
-Each run writes its records to `haskap-data/runs/<run_id>/` and is archived to `haskap-data/runs-archive/<run_id>/` (under `HASKAP_DATA_HOME` when that is set). What each file is: [artifacts.md](../reference/artifacts.md#run-records).
+Each run writes its records to `haskap-data/host-runs/<run_id>/` (beside the runs folder, so under `HASKAP_DATA_HOME` when that is set). What each file is: [artifacts.md](../reference/artifacts.md#run-records).
 
 
 ## Commands from a terminal
@@ -177,6 +159,9 @@ Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start
 | `harness access status` | The owner, the mail settings and the number of sessions, without secrets |
 | `harness access sessions list` | List the signed-in browsers ([access.md](access.md#signed-in-browsers)) |
 | `harness access sessions revoke <device>` | Sign out one browser; `--all` signs out every browser |
+| `harness access certs list` | List the gateway's device certificates ([remote.md](remote.md#device-certificates)) |
+| `harness access certs make <name> --out <file.p12>` | Make a device certificate as a `.p12` file and print its password once; `--legacy` for older Apple devices |
+| `harness access certs revoke <id>` | Revoke one device certificate and restart the gateway |
 | `harness access configure-sessions --idle-days 14 --max-age-days 90` | How long sessions last (the values shown are the defaults) |
 | `harness setup run` | What `./setup.sh` runs; `harness setup` also has the commands `status`, `link`, `recover-owner`, `stop` and `install` of the table above |
 | `harness models status` | Each model on each connection: Available or Unavailable |

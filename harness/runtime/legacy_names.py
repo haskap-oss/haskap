@@ -1,16 +1,17 @@
 # harness/runtime/legacy_names.py
 # Purpose: Holds Haskap's earlier name (Hexera) for the places that still have to name it.
 # Used by: harness.runtime.sandbox, harness.runtime.isolation, harness.runtime.credentials,
-#   harness.runtime.repo_copy, and 4 other modules.
+#   harness.runtime.own_data, harness.paths, harness.record.redaction; tests.
 # Haskap's earlier name, Hexera, kept in one place for what still has to name it.
 # Nothing under the earlier name is read as configuration or data. What is left are
 # guards: the earlier configuration and state directories may still hold credentials,
 # so the sandbox adds legacy_secret_dirs() to the directories it hides;
 # harness.runtime.isolation drops every environment variable under LEGACY_ENV_PREFIX,
-# and harness.runtime.credentials withholds HEXERA_PLAN_KEY from every subprocess. The
-# rest are the names of a working copy's lock and worktree folder an unsupported
-# development version left: never read, only kept out of harness.runtime.repo_copy's
-# clean, so what is in them is not deleted.
+# and harness.runtime.credentials withholds HEXERA_PLAN_KEY from every subprocess; the
+# person's earlier-named folders stay among the places a test may never write
+# (harness.paths.real_roots) and a run's records may not lead into
+# (harness.runtime.own_data); and session ids under the earlier name are redacted
+# (harness.record.redaction).
 
 from __future__ import annotations
 
@@ -21,10 +22,6 @@ from pathlib import Path
 LEGACY = "hexera"
 NEW = "haskap"
 LEGACY_ENV_PREFIX = "HEXERA_"
-
-# Names inside a working copy an unsupported development version left there.
-LEGACY_WORKTREE_DIR = ".hexera-worktrees"
-LEGACY_COPY_LOCK = ".hexera-lock"
 
 
 # Returns the XDG directory environ[name] when set and non-empty, else home / default.

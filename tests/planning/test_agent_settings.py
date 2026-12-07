@@ -39,7 +39,7 @@ def _isolated_home(monkeypatch, tmp_path):
     return private_json.config_dir() / search_settings.NAME
 
 
-@pytest.mark.parametrize("profile_id", ["builder", "lead-builder", "attacker"])
+@pytest.mark.parametrize("profile_id", ["builder", "attacker"])
 def test_every_available_trait_value_round_trips_for_each_agent_kind(
         monkeypatch, tmp_path, profile_id):
     path = _isolated_home(monkeypatch, tmp_path)
@@ -132,30 +132,7 @@ def test_profile_payloads_have_real_defaults_raw_values_and_effective_values(mon
     assert "network" not in builder
 
 
-@pytest.mark.parametrize("legacy_on,expected", [(True, "open"), (False, "registries")])
-def test_custom_legacy_network_capability_migrates_atomically(
-        monkeypatch, tmp_path, legacy_on, expected):
-    _isolated_home(monkeypatch, tmp_path)
-    from harness.catalog import custom
-
-    agent = custom.create({"name": "Legacy downloads"})
-    path = custom.store_dir() / f"{agent.id}.json"
-    doc = json.loads(path.read_text())
-    doc.pop("downloads")
-    if legacy_on:
-        doc["capabilities"].append("network_commands")
-    path.write_text(json.dumps(doc))
-
-    migrated = custom.listing()["agents"][agent.id]
-    assert migrated.downloads == expected
-    assert migrated.version == agent.version
-    assert "network_commands" not in migrated.capabilities
-    saved = json.loads(path.read_text())
-    assert saved["downloads"] == expected
-    assert "network_commands" not in saved["capabilities"]
-
-
-def test_new_custom_agents_inherit_downloads_and_legacy_imports_stay_registry_only(
+def test_new_custom_agents_inherit_downloads_and_imports_without_downloads_stay_registry_only(
         monkeypatch, tmp_path):
     _isolated_home(monkeypatch, tmp_path)
     from harness.catalog import custom
@@ -166,9 +143,7 @@ def test_new_custom_agents_inherit_downloads_and_legacy_imports_stay_registry_on
     exported = custom.export_agent(agent.id)
     exported["agent"]["name"] = "Imported downloads"
     exported["agent"].pop("downloads")
-    exported["agent"]["capabilities"].append("network_commands")
     imported = custom.import_agent(exported)
     assert imported.downloads == agent_settings.REGISTRIES
-    assert "network_commands" not in imported.capabilities
 
 

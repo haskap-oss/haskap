@@ -50,7 +50,6 @@ import time
 from pathlib import Path
 
 from harness.haskap_agents import (
-    activity,
     catalog_view,
     ledger,
     plan_versions,
@@ -868,7 +867,7 @@ class Planner(Conversation):
             # The plan it replaces stays in the chat, read only (harness.haskap_agents.
             # plan_versions).
             now = _now()
-            plan_versions.keep(self.doc, now, lambda: activity.view(self.id, self.root)["turns"])
+            plan_versions.keep(self.doc, now)
             self.doc["plan_at"] = now
             self.doc["task"] = {
                 "version": version, "title": title, "goal": goal,
@@ -1941,7 +1940,7 @@ def reown_step(cid: str, version: int, n: int, owner: dict | None, *,
         if wf is None:
             raise AgentError("The plan does not make a workflow that way: " + "; ".join(why))
         now = _now()
-        plan_versions.keep(doc, now, lambda: activity.view(conv.id, conv.root)["turns"])
+        plan_versions.keep(doc, now)
         doc["plan_at"] = now
         doc["task"] = {**copy.deepcopy(task), "version": int(version) + 1}
         doc["plan"] = steps
@@ -2038,9 +2037,7 @@ def reject_survey(cid: str, *, root: Path | None = None, opener=None) -> dict:
 
 # Sets ``key`` (tools.SETS) of the run's ``setup`` from an answer's ``value`` (and its label, for
 #   the line the plan shows): model (route/model), machine ("local" or a machine's id), works_on,
-#   memory ("on"/"off"; spread_reviewers too, an earlier question's, kept but no longer read:
-#   Spread models follows each agent's pill, harness.haskap_agents.spread), guests (ids,
-#   comma-separated, or "none"), max_usd
+#   memory ("on"/"off"), guests (ids, comma-separated, or "none"), max_usd
 #   (US dollars; "80 cents", "80c" or "80¢" is $0.80); anything else (or a value that is not one) is kept as a note Haskap reads.
 def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
     v = str(value or "").strip()
@@ -2054,7 +2051,7 @@ def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
         setup["machine"] = "local" if low in ("local", "this pc", "this computer") else v
     elif key == "works_on" and low in ("project", "documents", "empty", "none"):
         setup["works_on"] = "empty" if low == "none" else low
-    elif key in ("memory", "spread_reviewers") and low in ("on", "off", "yes", "no"):
+    elif key == "memory" and low in ("on", "off", "yes", "no"):
         setup[key] = low in ("on", "yes")
     elif key == "guests":
         from harness.catalog import agent_trash
@@ -2080,7 +2077,7 @@ def _set(setup: dict, key: str, value: str, question: str, label: str) -> None:
 
 
 # Returns: The run setup of conversation view or record ``doc`` from its answers ({"model",
-#   "second_model", "machine", "works_on", "memory", "guests", "spread_reviewers", "max_usd", "words" (each
+#   "second_model", "machine", "works_on", "memory", "guests", "max_usd", "words" (each
 #   answer as the person gave it)}; only what was answered).
 def setup_of(doc: dict) -> dict:
     return dict(doc.get("setup") or {})

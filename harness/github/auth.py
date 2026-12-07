@@ -27,18 +27,12 @@ import tempfile
 from pathlib import Path
 
 from harness.paths import guard_write, token_path
-from harness.runtime.credentials import (  # noqa: F401 - re-exported
-    PUBLISHING_NAMES as TOKEN_NAMES,
-)
 from harness.runtime.credentials import (
     credentials_in_sandbox_files,
     exported,
 )
 from harness.runtime.credentials import (
     dotenv_files_in as sandbox_visible_env_files_in,
-)
-from harness.runtime.credentials import (
-    publishing_credential_in as credential_in_file,  # noqa: F401
 )
 
 ENV_NAME = "GITHUB_TOKEN"

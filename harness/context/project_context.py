@@ -242,9 +242,10 @@ def _entry(it: dict, member: dict, titles: dict, override: dict | None) -> dict:
         _correct(c, override)
     kind_label, status_label = _labels(c)
     cid = it.get("conversation_id") or ""
-    kind = member.get("kind") or "run"
+    kind = member.get("kind") or "planner"
     rid = it.get("run_id") or ""
-    link = f"#run/{rid or cid}"
+    # The conversation with Haskap the run was started from (its run's panel opens there).
+    link = f"#planner/{cid}" if cid.startswith("planner-") else ""
     return {"key": it["key"], "ref": ref_of(it["key"]),
             "text": _line(_redact(c.get("text")), DETAIL_CHARS),
             "original": _line(_redact(it.get("text")), DETAIL_CHARS) if action == "correct" else "",

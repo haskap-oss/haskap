@@ -173,9 +173,11 @@ def test_machines_details_and_add_machine_pop_ups(journey, tmp_path):
         page.close()
 
 
-# Access & devices: How access works opens and closes; one click on the switch turns browser
-# access on with the address shown (the saved one or the first suggestion), and the address
-# field opens only when there is none; on, the address can be changed; off again in one click.
+# Access & devices: How access works opens and closes; with no device certificate the switch
+# offers to make one first (Make a certificate for a device: the .p12 file and its password, then
+# the certificate listed); then one click on the switch turns browser access on with the address
+# shown (the saved one or the first suggestion), and the address field opens only when there is
+# none; on, the address can be changed; off again in one click.
 def test_access_how_it_works_and_the_switch(journey, tmp_path):
     page = _page(journey, tmp_path)
     try:
@@ -183,6 +185,28 @@ def test_access_how_it_works_and_the_switch(journey, tmp_path):
         how = _pop(page, "#access-how", "access-how")
         assert how["title"] == "How access works" and "code emailed" in how["text"], how
         assert _close(page) == "access-how"
+        # With no device certificate yet, the switch says so and offers to make one first: the
+        # pop-up makes it (a name, then the .p12 file to download and its password, once).
+        made = page.js("""const sw = document.getElementById('access-switch');
+          if (sw.disabled) return {disabled: true};
+          sw.click();
+          const pop = await until(() => document.querySelector('.modal [data-part=access-cert-pop]'), 5000);
+          const why = document.getElementById('access-cert-why').innerText;
+          const on = sw.getAttribute('aria-checked');
+          document.getElementById('access-cert-name').value = 'Phone';
+          document.getElementById('access-cert-go').click();
+          const dl = await until(() => document.getElementById('access-cert-download'), 10000);
+          const r = {disabled: false, why, on, file: dl.getAttribute('download'), href: dl.href.slice(0, 5),
+                     password: document.getElementById('access-cert-password').innerText, text: pop.innerText};
+          document.getElementById('access-cert-done').click();
+          await until(() => !document.querySelector('.modal') && document.querySelector('[data-part=device-cert]'), 10000);
+          r.rows = [...document.querySelectorAll('[data-part=device-cert]')].map(x => x.innerText);
+          return r;""")
+        if not made["disabled"]:
+            assert "No device has a certificate yet" in made["why"] and made["on"] == "false", made
+            assert made["file"] == "haskap-Phone.p12" and made["href"] == "blob:", made
+            assert len(made["password"]) == 23 and "iPhone or iPad" in made["text"], made
+            assert len(made["rows"]) == 1 and made["rows"][0].startswith("Phone"), made
         sw = page.js("""const sw = document.getElementById('access-switch');
           if (sw.disabled) return {disabled: true};
           sw.click();
@@ -202,6 +226,20 @@ def test_access_how_it_works_and_the_switch(journey, tmp_path):
                 assert page.js("return document.getElementById('access-switch').getAttribute('aria-checked')") == "false"
             else:
                 assert sw["field"], sw
+        if not made["disabled"]:
+            # Revoke asks first, then says it was revoked; the list then shows it no more.
+            gone = page.js("""document.querySelector('[data-part=device-cert] .set-link').click();
+              const yes = await until(() => document.getElementById('cert-revoke-yes'), 5000);
+              const ask = document.querySelector('.modal').innerText;
+              yes.click();
+              await until(() => document.querySelector('.modal')?.innerText.includes('was revoked'), 10000);
+              const said = document.querySelector('.modal').innerText;
+              document.querySelector('.modal .primary').click();
+              await until(() => !document.querySelector('.modal') && document.getElementById('access-certs') && !document.querySelector('[data-part=device-cert]'), 10000);
+              return {ask, said, left: document.getElementById('access-certs').innerText};""")
+            assert "Revoke the certificate for Phone?" in gone["ask"], gone
+            assert "Haskap refuses it from now on" in gone["said"], gone
+            assert "1 revoked" in gone["left"] and "No device has a certificate yet" in gone["left"], gone
         assert not page.errors, page.errors
     finally:
         page.close()

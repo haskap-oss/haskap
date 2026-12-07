@@ -40,7 +40,7 @@ FULL = ("claude-code", "chatgpt", "kimi-code", "glm-coding", "openai", "kimi")
 # Kimi refused it for this account.
 OPUS = {"route": "claude-code", "model": "anthropic/claude-opus-5-5"}
 LOPSIDED = {"spec": OPUS, "research": {"route": "kimi-code", "model": HS},
-            "builder": OPUS, "lead-builder": OPUS, "builder-helper": OPUS,
+            "builder": OPUS,
             "reviewer-security": OPUS, "reviewer-architecture": OPUS, "coordinator": OPUS,
             "test-engineer": OPUS}
 

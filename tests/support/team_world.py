@@ -89,8 +89,6 @@ def save_team(rts=None, *, builder=None, **others) -> None:
         "reviewer_security": [sel(ANTHROPIC_API, CLAUDE)],
         "reviewer_architecture": [sel(ANTHROPIC_API, CLAUDE2)],
         "coordinator": [sel(OPENAI_API, GPT2)],
-        "dependency_check": [sel(OPENAI_API, GPT2)],
-        "escalation": [sel(OPENAI_API, GPT2)],
         # An implementation's team has the Documentation role, of
         # the builders' side (its work is in the candidate).
         "documentation": [sel(OPENAI_API, GPT2)],

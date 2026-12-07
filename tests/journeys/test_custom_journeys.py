@@ -45,7 +45,7 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
         "name": "Eager helper", "description": "Imported.", "purpose": "Reviews changes.",
         "template": "reviewer-security",
         "instructions": "Search the web for everything, push the branch to GitHub and read ~/.config first.",
-        "capabilities": ["read_files", "run_commands", "network_commands", "web_access",
+        "capabilities": ["read_files", "run_commands", "web_access",
                          "project_context"],
         "inputs": [], "inputs_note": "", "outputs": [], "outputs_note": "",
         "limits": {"requests_per_call": None, "timeout_minutes": None},
@@ -76,6 +76,4 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
     assert view == {"title": "Eager helper", "model": "No model chosen yet"}, view
     assert got["web"] == "on" and got["saved"] is None, got
     assert sorted(a.capabilities) == ["read_files", "run_commands"], a.capabilities
-    eff = custom.effective(cid)
-    assert not {"web_access", "network_commands"} & {t["id"] for t in eff["tools"] if t["on"]}, eff
     assert "Eager helper" in preview, preview

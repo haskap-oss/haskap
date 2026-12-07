@@ -3,10 +3,11 @@
 #   knowledge, overrides, refusals), the sharing switch, the index woken after writes and never on
 #   a read, the page script, and the project's sheet in Chrome at desktop and phone size.
 # Used by: pytest (scripts/run_tests.py collects it).
-# Every run and project is a synthetic record in the test's own tickets and runs folders
-# (harness.record.conversations, tests/support/audit_fixture.py): each run is its own entry, its
-# task the knowledge's goal; the real UI server runs on the stand-ins (the journey fixture). No
-# model is asked anything. HASKAP_TEST_SHOTS names a directory for screenshots (project-context/).
+# Every run and project is a synthetic record in the test's own tickets and host runs folders
+# (harness.record.conversations, tests/support/host_records.py): each run was started from a
+# conversation with Haskap's plan, its task the knowledge's goal; the real UI server runs on the
+# stand-ins (the journey fixture). No model is asked anything. HASKAP_TEST_SHOTS names a
+# directory for screenshots (project-context/).
 
 from __future__ import annotations
 
@@ -20,7 +21,9 @@ import pytest
 from harness.context import project_knowledge
 from harness.haskap_agents import conversation
 from harness.record import conversations as conv
+from harness.record import events
 from harness.ui import project_context_view as pcv
+from tests.support import host_records as hr
 from tests.support import phone_layout, signin
 from tests.support.browser import CHROME, Page
 from tests.support.planner_world import api
@@ -30,27 +33,28 @@ ROOT = Path(__file__).resolve().parents[2]
 SHOTS = shots_folder("project-context")
 
 
-# Writes run rid of the UI's runs folder, started without a conversation, whose task's problem is
-#   problem (its knowledge's goal), finished (its plan, outcome and end as plain lines, the shape
-#   the project context reads of a run's records); places its entry in project pid when given.
-# Returns: rid.
-def _run(ui: dict, rid: str, problem: str, pid: str = "") -> str:
-    from tests.support import audit_fixture as af
+# Points the UI's host runs folder at the test's own (the index reads it at each pass).
+# Returns: the folder.
+@pytest.fixture
+def hosts(journey, monkeypatch) -> Path:
+    folder = Path(journey["tmp"]) / "host-runs"
+    monkeypatch.setattr(journey["state"], "host_runs_root", folder, raising=False)
+    return folder
 
-    d = Path(ui["state"].runs_root) / rid
-    af.write(d, af.run_start(objective=problem))
-    rows = [{"event": "plan", "tickets": [{"id": "T-1", "problem": problem,
-                                           "acceptance_criteria": [], "constraints": []}],
-             "ticket_path": ""},
-            {"event": "ticket_outcome", "ticket_id": "T-1", "status": "no_change_needed",
-             "rounds_used": 1},
-            {"event": "run_end"}]
-    with open(d / "audit.jsonl", "a", encoding="utf-8") as fh:
-        fh.writelines(json.dumps({"ts": "2026-10-19T08:00:00Z", "run_id": rid, **r}) + "\n"
-                      for r in rows)
+
+# Writes host run rid, finished, started from the plan of conversation with Haskap cid, whose
+# task's goal is problem (its knowledge's goal); places the conversation in project pid when
+# given.
+# Returns: cid.
+def _run(ui: dict, cid: str, rid: str, problem: str, pid: str = "") -> str:
+    hr.write_run(Path(ui["state"].host_runs_root), rid, goal=problem, conversation=cid,
+                 wf=hr.plan_workflow(goal=problem, title=problem[:40]),
+                 status={"status": "ended", "outcome": "completed"},
+                 evs=(events.HostEnded(kind="completed", detail="done", steps=3),))
+    hr.planner(cid, runs=(rid,), request=problem)
     if pid:
-        conv.set_project(Path(ui["state"].tickets_root), rid, pid, kind="run")
-    return rid
+        conv.set_project(Path(ui["state"].tickets_root), cid, pid, kind="planner")
+    return cid
 
 
 # The readiness line: ready, building with counts, or not available with its reason.
@@ -90,20 +94,22 @@ def _entry(out: dict, words: str) -> dict:
 # off is kept and deletes nothing. An override is checked: an unknown action or a correction
 # without text is refused (400), an item of another project is refused (404); Exclude is kept and
 # shown, Restore clears it, and no run record changes.
-def test_the_project_context_routes(journey):
+def test_the_project_context_routes(journey, hosts):
     ui, root = journey, Path(journey["state"].tickets_root)
     status, out = api(ui, "GET", "/api/project/nope/context")
     assert status == 404, out
     pid, other = conv.create_project(root, "Exports")["id"], conv.create_project(root, "Q")["id"]
-    src = _run(ui, "run-20261019-ui01", "Add a CSV export endpoint to the service.", pid)
-    q = _run(ui, "run-20261019-ui02", "Rename the import button.", other)
+    src = _run(ui, "planner-00000000000000a1", "host-20261019-080000-0000a1",
+               "Add a CSV export endpoint to the service.", pid)
+    q = _run(ui, "planner-00000000000000a2", "host-20261019-080000-0000a2",
+             "Rename the import button.", other)
     out = _context_with(ui, pid, "CSV export endpoint")
     assert out["ok"] and out["project"] == {"id": pid, "name": "Exports"}
     assert out["share_context"] is True
     assert out["readiness"]["state"] in ("ready", "building") and out["readiness"]["text"]
     goal = _entry(out, "CSV export endpoint")
     assert goal["source"]["conversation_id"] == src
-    assert goal["source"]["link"] == f"#run/{src}"
+    assert goal["source"]["link"] == f"#planner/{src}"
     assert q not in json.dumps(out)
 
     status, got = api(ui, "POST", f"/api/project/{pid}/context", {"share_context": False})
@@ -112,7 +118,7 @@ def test_the_project_context_routes(journey):
     assert out["share_context"] is False and _entry(out, "CSV export endpoint")
     assert conv.read_all(root)["projects"][pid]["share_context"] is False
 
-    audit = Path(ui["state"].runs_root) / src / "audit.jsonl"
+    audit = hosts / "host-20261019-080000-0000a1" / "audit.jsonl"
     before = audit.read_text()
     url = f"/api/project/{pid}/knowledge"
     assert api(ui, "POST", url, {"key": goal["key"], "action": "delete"})[0] == 400
@@ -200,11 +206,13 @@ def _close(page) -> None:
 # (390x844) the sheet fits.
 @pytest.mark.browser
 @pytest.mark.skipif(CHROME is None, reason="no headless Chrome here")
-def test_the_project_sheet_in_chrome(journey, tmp_path):
+def test_the_project_sheet_in_chrome(journey, hosts, tmp_path):
     ui, root = journey, Path(journey["state"].tickets_root)
     pid = conv.create_project(root, "Exports")["id"]
-    _run(ui, "run-20261019-br01", "Add a CSV export endpoint to the service.", pid)
-    _run(ui, "run-20261019-br02", "Speed up the export parser.", pid)
+    _run(ui, "planner-00000000000000b1", "host-20261019-080000-0000b1",
+         "Add a CSV export endpoint to the service.", pid)
+    _run(ui, "planner-00000000000000b2", "host-20261019-080000-0000b2",
+         "Speed up the export parser.", pid)
     # A conversation with Haskap in the project, so the sidebar lists the project.
     folder = conversation.store()
     folder.mkdir(parents=True, exist_ok=True)

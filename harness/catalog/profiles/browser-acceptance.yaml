@@ -1,48 +1,12 @@
 id: browser-acceptance
-version: 1
 name: Browser acceptance
-class: Test
 group: Checks
-executor: specialist.browser_acceptance
-web_search: auto
+executor: browser_acceptance
 communication: handoffs
 interrupts: silent
 purpose: Runs browser interactions and assertions to check the feature against its acceptance criteria.
-useful_when: The task changes something a person sees or does in a web page.
-runs: Every candidate whose checks passed, every round.
-reads: [the task, the application under test]
-changes: Nothing in the repository. It drives a fresh browser against a sandboxed copy of the application.
-outputs:
-  schema: BrowserAcceptanceOut
-  produces: Each criterion with the steps taken, the assertion results the harness recorded, screenshots and a trace.
-  artifacts: [screenshots, Playwright trace, console log, replayable steps]
 tools: [browser, finish]
 model:
-  slots: [browser-acceptance]
   needs: [tool_calls, vision]
-permissions: [read_task, browse_app]
 limits:
-  stage: acceptance
-  share_of_run: 0.15
-  shared: Acceptance runs for all candidates in a round share the acceptance threshold.
   timeout_seconds: 900
-  iterations: 30
-retry: Once a run of the recorded steps fails, the harness replays them without the model to confirm the failure reproduces.
-stops: [acceptance threshold, run threshold, run deadline, iteration limit, time limit]
-authority:
-  kind: blocking
-  detail: A failed browser assertion that the harness recorded and reproduced makes the candidate ineligible. A check that cannot complete (the application does not prepare, build or start, or needs something the sandbox refuses) does not block, and keeps the candidate from approval until it passes. The model's own judgement does not block.
-instructions: |
-  You are the browser acceptance tester. The application under test is already running;
-  its address is in the task message. Check the acceptance criteria you are given by using
-  the application as a person would.
-
-  - Use the browser tool: open pages, click, type, press keys, and take screenshots.
-  - Record each check as an assertion with the browser tool (assert_visible, assert_text,
-    assert_url, assert_count, assert_value). The harness executes assertions and records
-    whether they passed. Your own description of a result is not an assertion.
-  - To check what an input, textarea or select holds, use assert_value: a [value=...]
-    selector matches the value attribute in the page's HTML, not what the field holds.
-  - Do not change the application's code or data outside what a user could do in the page.
-  - In your answer, map every criterion to the assertions that check it. Say plainly when
-    a criterion could not be checked and why.

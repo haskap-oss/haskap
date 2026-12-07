@@ -28,8 +28,8 @@ APIS = ("anthropic", "openai", "kimi")
 FAMILY = {"claude-code": "anthropic", "anthropic": "anthropic", "chatgpt": "openai",
           "openai": "openai", "kimi-code": "moonshot", "kimi": "moonshot",
           "glm-coding": "zai", "glm": "zai"}
-CONTRIBUTORS = ("builder", "lead-builder", "builder-helper", "research-helper", "lead-researcher")
-REVIEWERS = ("reviewer-security", "reviewer-architecture", "lead-reviewer", "reviewer-helper")
+CONTRIBUTORS = ("builder",)
+REVIEWERS = ("reviewer-security", "reviewer-architecture")
 # Kimi Plus: HighSpeed is Pro and above (kimi.com/code/docs/en/kimi-code/models.html,
 # read 2026-10-11), recorded as the account's plan refusal.
 PLUS_HS = {"kimi-for-coding-highspeed": {"problem": "plan", "limited": True, "persistent": True,
@@ -281,7 +281,7 @@ def test_a_new_data_root_with_subscriptions_already_connected_is_filled_whole_at
     srv.server_close()
     store = _store()
     for pid in ("spec", "builder", "documentation", "reviewer-security", "reviewer-architecture",
-                "coordinator", "escalation"):
+                "coordinator", "risk-checker"):
         assert pid in store, (pid, sorted(store))
     paid = [pid for pid, p in store.items()
             if any(providers.adapter(c["route"]).route != providers.SUBSCRIPTION

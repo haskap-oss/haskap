@@ -189,8 +189,8 @@ def test_catalogue_profile_is_no_tools_bounded_and_light():
     assert profile.problems() == []
     assert profile.name == "Safety checker"
     assert profile.purpose == "Checks a risky command or download from its details and allows or blocks it."
-    assert profile.tools == ("finish",) and profile.permissions == ()
-    assert profile.limits.requests_per_call == 1 and profile.limits.iterations == 1
+    assert profile.tools == ("finish",)
+    assert profile.limits.requests_per_call == 1
     assert role_setup.demand("risk-checker") == "light"
     assert profile_defaults.kind_of("risk-checker") == "light"
 

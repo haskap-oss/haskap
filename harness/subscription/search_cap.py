@@ -7,8 +7,7 @@
 #   harness.subscription.broker, harness.subscription.claude_runtime,
 #   harness.subscription.codex_runtime, harness.subscription.kimi_runtime.
 # A session granted web search gets an allowance (``broker.Session.search_cap``), with no
-# cap unless one is given (an older run's record): a helper turn and a role on its own
-# runtime search with no limit (``research.tools.native_grant``). Codex takes no cap of its own, Claude Code's
+# cap unless one is given. Codex takes no cap of its own, Claude Code's
 # (``CLAUDE_CODE_MAX_WEB_SEARCHES_PER_SESSION``) lasts one turn's process and does not
 # cover the GLM plan's search server, and the Kimi Code CLI takes none, so Haskap
 # counts the searches each session starts. Where the runtime asks before running a

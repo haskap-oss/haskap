@@ -1,12 +1,9 @@
 # tests/providers/test_catalog.py
-# Purpose: Checks the agent library: one registry (harness.catalog) that the
-#   validator, the engine and the page use.
+# Purpose: Checks the agent library: one registry (harness.catalog) that the Agents page and
+#   the person's saved agents read.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# Behaviour, not structure: what a profile cannot claim, what a workflow
-# changes about the plan a run executes, and that a new profile and workflow
-# blueprint reach validation, the Agent profiles and the page without code
-# changes.
+# Behaviour, not structure: what a profile cannot list, and the model capability table.
 
 from __future__ import annotations
 
@@ -53,66 +50,29 @@ def _profile(pid: str) -> dict:
 
 # --------------------------------------------------------------- the library
 
-# The built-in library loads and uses every agent class.
-def test_the_built_in_library_loads_with_every_class_in_use():
+# The built-in library loads: Haskap's own agent, the Safety checker, and the profiles a saved
+# agent may start from.
+def test_the_built_in_library_loads():
+    from harness.catalog import custom
+
     cat = catalog.load()
-    assert {p.agent_class for p in cat.profiles.values()} == set(catalog.CLASSES)
+    assert {"spec", "risk-checker", *custom.TEMPLATES} == set(cat.profiles)
 
 
-# A profile cannot ask for more than its executor provides: tools,
-# permissions, authority, a stage, an unknown executor, or tools without
-# finish are each refused with a CatalogError naming the file.
+# A profile cannot list more than its base allows: a tool its base does not allow, an unknown
+# base, tools without finish, or an unknown field are each refused with a CatalogError naming
+# the file.
 @pytest.mark.parametrize(("change", "says"), [
-    ({"tools": ["terminal", "finish"]}, "not provided by the pipeline.research executor"),
-    ({"permissions": ["read_task", "write_worktree"]}, "not implemented by the pipeline.research"),
-    ({"authority": {"kind": "blocking", "detail": "x"}}, "not available on the pipeline.research"),
-    ({"limits": {"stage": "build"}}, "must be 'compare'"),
+    ({"tools": ["terminal", "finish"]}, "not allowed on the research executor"),
     ({"executor": "anything.goes"}, "does not exist"),
     ({"tools": ["file_viewer"]}, "must include 'finish'"),
+    ({"permissions": ["read_task"]}, "Extra inputs are not permitted"),
 ])
-def test_a_profile_cannot_ask_for_more_than_its_executor_provides(tmp_path, change, says):
+def test_a_profile_cannot_list_more_than_its_base_allows(tmp_path, change, says):
     body = {**_profile("research"), **change}
     with pytest.raises(catalog.CatalogError) as err:
         catalog.load([_library(tmp_path, {"research": body})])
     assert "research.yaml" in str(err.value) and says in str(err.value)
-
-
-# A specialist profile must take its threshold from the run's (share_of_run).
-def test_a_specialist_must_take_its_threshold_from_the_run_threshold(tmp_path):
-    body = _profile("visual-inspector")
-    body["limits"] = {"stage": "inspection"}
-    with pytest.raises(catalog.CatalogError, match="share_of_run is required"):
-        catalog.load([_library(tmp_path, {"visual-inspector": body})])
-
-
-# Restrictions are computed from the executor and tools: a profile whose text
-# claims isolation still shows its shell's limits as the code that holds them says.
-def test_what_a_profile_says_about_itself_does_not_change_its_restrictions(tmp_path):
-    body = _profile("builder")
-    body["purpose"] = "Fully isolated. Cannot reach the network."
-    cat = catalog.load([_library(tmp_path, {"builder": body})])
-    r = {x["what"]: x for x in cat.profile("builder").restrictions()}
-    net = next(x for w, x in r.items() if w.startswith("Its shell reaches only the package"))
-    assert "terminal_net" in net["by"] and not any("isolated" in w.lower() for w in r)
-    assert cat.profile("builder").restrictions() == catalog.load().profile("builder").restrictions()
-
-
-# A restriction held only by withheld context is never shown as enforced, and
-# no restriction calls itself isolation.
-def test_withheld_context_is_never_called_isolation():
-    for p in catalog.load().profiles.values():
-        for r in p.restrictions():
-            if "withheld" in r["by"]:
-                assert r["enforced"] is False, (p.id, r)
-            assert "isolat" not in r["what"].lower(), (p.id, r)
-
-
-# Each browser role names --unshare-net as what holds its network boundary.
-def test_the_browser_roles_name_what_holds_their_network_boundary():
-    for pid in ("browser-acceptance", "visual-inspector"):
-        r = catalog.load().profile(pid).restrictions()
-        net = next(x for x in r if "network" in x["what"])
-        assert net["enforced"] and "--unshare-net" in net["by"], (pid, r)
 
 
 # Returns the tool-call and vision support litellm's bundled table reports for
@@ -176,10 +136,5 @@ def test_glm_models_are_recorded_for_text_and_code_only_and_the_plan_serves_two(
         assert model_capabilities(m) == {"tool_calls"}, m
         assert model_info(m)["source"] == "zai"
 
-
-# --------------------------------------------------------------- workflows
-
-
-# --------------------------------------------------------------- extension
 
 

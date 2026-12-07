@@ -76,21 +76,11 @@ def test_owner_recovery_is_said_unavailable_never_promised():
     assert "not available in the Mac app" in said
 
 
-def test_restrictions_name_what_enforces_them_on_the_mac():
-    from harness.catalog import enforcement
-
-    sources = [c.enforced_by for c in enforcement.CAPABILITIES_SELECTABLE.values()]
-    assert any("Landlock" in s for s in sources)   # the Linux text the Mac rewrites
+def test_sandbox_names_are_said_as_the_mac_has_them():
     for text in ["Landlock and bubblewrap (harness.runtime.confine, sandbox)",
-                 "bubblewrap --unshare-net (harness.specialists.browser)",
-                 "bubblewrap --unshare-net and a fresh browser profile (harness.specialists.browser)",
-                 "the app-scoped terminal mode: a confined shell the run's broker runs ...",
-                 *sources]:
+                 "Landlock writes only in its copy", "bubblewrap"]:
         said = platform_text.mac_text(text)
         assert "Landlock" not in said and "bubblewrap" not in said, said
-    assert "no macOS sandbox" in platform_text.mac_text(
-        "bubblewrap --unshare-net (harness.specialists.browser)")
-    assert "refused" in platform_text.mac_text("the app-scoped terminal mode: a confined shell x")
 
 
 def test_linux_keeps_its_text(monkeypatch):

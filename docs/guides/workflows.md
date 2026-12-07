@@ -138,11 +138,18 @@ steps) are listed in their own **Background** group.
 ## Project context
 
 **Project context**, in a project's **⋯** menu, lists facts taken from the
-records of the project's runs, each with its source and
-how sure it is. **Share context between conversations** turns it off for the
-project; **Correct**, **Exclude**, **Mark outdated** and **Remove** change one
-item, and **Restore** undoes it. Haskap's conversations do not read it today:
-what Haskap carries from run to run is its memory, in Settings, Memory.
+records of the runs started from the project's conversations, each with its
+source and how sure it is: the task each run was given (its goal, what a
+finished result shows, when to stop, its steps), how it ended, Haskap's checks
+and the reviews by another model family, what each step made, the owner's
+decisions with the reasons given, answers to a step's questions and notes to a
+running step, and whether the result was approved or published. A later run of
+the same conversation replaces the earlier run's task. Nothing is read from
+outputs' contents, model requests or keys, and no model is asked.
+**Share context between conversations** turns it off for the project;
+**Correct**, **Exclude**, **Mark outdated** and **Remove** change one item, and
+**Restore** undoes it. Haskap's conversations do not read it today: what
+Haskap carries from run to run is its memory, in Settings, Memory.
 
 ## Deleting conversations and Trash
 
