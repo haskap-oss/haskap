@@ -210,7 +210,7 @@ def save_profile(profile_id: str, mode: str) -> dict:
 # requests carried at most 37,475 input tokens (p99 28,824), so half of even the smallest
 # window here (200,000) holds several times the largest working request.
 LEAN_SHARE = 0.5
-# Haskap's condenser on an API key (harness.review.masking): recent tool
+# Haskap's condenser on an API key: recent tool
 # outputs kept, by behaviour, as a share of the model's usual width.
 MASK_SCALE = {FULL: 2.0, STANDARD: 1.0, LEAN: 0.5}
 # Claude Code's documented setting that holds a 1M model to its smaller

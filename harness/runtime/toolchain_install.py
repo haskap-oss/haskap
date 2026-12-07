@@ -1,11 +1,11 @@
 # harness/runtime/toolchain_install.py
 # Purpose: Downloads, verifies against pinned digests, and installs the pinned toolchains (not uv), Google Chrome, the document readers and Haskap's own git.
 # Used by: harness.install (the `harness setup` command, which ./setup.sh hands over to).
-# Installs the toolchains config/toolchains.yaml pins (Node, Codex, Claude Code, pnpm, the
-# Kimi Code CLI) under toolchains.install_root(), and Google Chrome system-wide; uv is
+# Installs the toolchains config/toolchains.yaml pins (Node, Codex, Claude Code, the
+# Kimi Code CLI, GitHub Copilot CLI) under toolchains.install_root(), and Google Chrome system-wide; uv is
 # installed by ./setup.sh itself. Nothing here uses a credential or signs in.
 # Verified before anything is unpacked: Node's tarball against the pinned sha256; an npm
-# registry tarball (Codex, Claude Code, pnpm) against the pinned sha512 (required) and the
+# registry tarball (Codex, Claude Code) against the pinned sha512 (required) and the
 # pinned sha256 and/or sha1 (at least one required), and for Claude Code the executable
 # inside against binary_sha256. The Kimi Code CLI is installed by the pinned Node's npm ci
 # from config/kimi-code/package-lock.json, whose sha256 is pinned and whose entry for the CLI
@@ -488,24 +488,6 @@ def _package_digests(archive: Path) -> tuple[str, str, str]:
             sha256.update(block)
             sha1.update(block)
     return (base64.b64encode(sha512.digest()).decode(), sha256.hexdigest(), sha1.hexdigest())
-
-
-# Installs the pinned pnpm package (run on the pinned Node, for a pnpm project's
-# frozen-lockfile install in the application sandbox) unless pnpm() already reports it.
-# Returns: A line for the person naming the digests checked.
-# Errors: InstallError when no pnpm version is pinned, and through _install_package.
-# Side effects: Through _install_package.
-def install_pnpm() -> str:
-    decl = toolchains.declared().get("pnpm") or {}
-    if not decl.get("version"):
-        _refuse("refused: config/toolchains.yaml pins no pnpm")
-    if toolchains.pnpm():
-        return f"pnpm {decl['version']} is installed at {toolchains.pnpm_home_dir(decl)}"
-    dest = toolchains.install_root() / toolchains.pnpm_home_dir(decl).name
-    sha256 = _install_package(decl, dest)
-    return (f"pnpm {decl['version']} installed at {dest} (sha512"
-            + (" and sha256" if decl.get("sha256") else f" and sha1 checked; sha256 {sha256}")
-            + (" checked)" if decl.get("sha256") else ")"))
 
 
 REGISTRY = "https://registry.npmjs.org/"
@@ -1153,7 +1135,7 @@ def install_ansible() -> str:
 
 
 INSTALLERS = {"uv": install_uv, "node": install_node, "codex": install_codex, "kimi-code": install_kimi_code,
-              "claude-code": install_claude_code, "pnpm": install_pnpm, "chrome": install_chrome,
+              "claude-code": install_claude_code, "chrome": install_chrome,
               "documents": install_documents,
               "git": install_git, "voice": install_voice, "ffmpeg": install_ffmpeg,
               "incus": install_incus, "ansible": install_ansible,

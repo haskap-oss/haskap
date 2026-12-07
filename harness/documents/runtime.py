@@ -145,11 +145,3 @@ def preflight(*, probe: bool = True) -> dict:
                     "./setup.sh install documents installs them again.",
                     "fix": "./setup.sh install documents", **base}
     return {"state": "ready", "detail": "Document readers: ready.", "fix": "", **base}
-
-
-# Mounts the installed readers read-only in a sandbox (binds.add_ro); nothing when they are
-# not installed.
-def bind(binds) -> None:
-    rt = find()
-    if rt is not None:
-        binds.add_ro(rt.home)

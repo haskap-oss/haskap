@@ -101,4 +101,4 @@ Run `make demo-empty`: the real UI with scripted agents and local stand-ins for 
 providers and GitHub. No model is called and nothing leaves the computer. It
 prints the address, the demo sign-in and where to try each feature.
 
-To see what an agent inside the sandbox can reach, run `make sandbox-check`.
+To see what a catalog entry's jail can reach, and whether Haskap's own checks can be confined here, run `make sandbox-check`.

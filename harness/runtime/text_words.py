@@ -12,8 +12,7 @@
 # Used by: harness.haskap_agents.tool_search, harness.context.project_index,
 #   harness.context.project_sources,
 #   harness.haskap_agents.floor, harness.github.branches, harness.runtime.greenfield,
-#   harness.haskap_agents.standing, harness.memory, harness.memory.store, harness.loop.detectors,
-#   harness.decide.criterion_kind, harness.decide.ticket_gate.
+#   harness.haskap_agents.standing, harness.memory, harness.memory.store.
 
 from __future__ import annotations
 

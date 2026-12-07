@@ -14,8 +14,7 @@
 # own allowance or anything inferred from spending. Records are per route for the key
 # in use, by fingerprint: a record made for another key reads as empty, and removing
 # the key forgets it. Its own file (``paths.api_limits_path``), 0600, written
-# atomically under a lock; no key or other secret is written. A run's sandbox cannot
-# write it: its supervisor does, told through the run's broker.
+# atomically under a lock; no key or other secret is written.
 
 from __future__ import annotations
 

@@ -70,7 +70,7 @@ SHARING_LIMIT = "subscription_sharing_usage_limit_exceeded"
 CODE_LABELS = {
     "haskapStreamIdle": "The provider stopped responding",
     # A stop at a token limit (harness.subscription.token_enforcement; its
-    # codes), not at the agent's requests: harness.ui.token_pause says the same.
+    # codes), not at the agent's requests.
     "haskapContextLimit": "A request is too large for its model",
     "haskapRunInputLimit": "The task's token usage limit is reached",
     "zai_auth_failed": "Z.ai rejected the API key",
@@ -120,7 +120,7 @@ CODE_LABELS = {
     "permission_denied_error": "Kimi Platform denied this key access",
     "kimi_invalid_authentication": "Kimi Code rejected the key",
     "kimi_code_model": "Kimi Code does not offer this model",
-    # A connection the person turned off or disconnected (harness.agents.chain: the
+    # A connection the person turned off or disconnected (harness.providers.chain: the
     # "permitted" check, TURNED_OFF, DISCONNECTED): said as that, never as a sign-in.
     "permitted": "Turned off in Model providers",
     "haskap_turned_off": "Turned off in Model providers",

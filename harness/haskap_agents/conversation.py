@@ -525,8 +525,8 @@ class Conversation:
     def idle_for(self) -> float:
         return _clock() - max(self.opened, _lock(self.id).released)
 
-    # Returns: How many model requests this conversation may make in all: Settings, Execution's
-    #   "Model requests per conversation" (Haskap's allowance, default 100), or the
+    # Returns: How many model requests this conversation may make in all: run-requests.json's
+    #   "planning" (harness.runtime.request_settings: Haskap's allowance, default 100), or the
     #   larger budget the person approved for it.
     def request_allowance(self) -> int:
         got = self.doc.get("request_limit")

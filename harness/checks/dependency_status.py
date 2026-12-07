@@ -12,7 +12,7 @@
 # the builders. not_checked: a manifest changed and no dependency-check stage ran; fails the
 # gate as incomplete. inapplicable: no dependency manifest or lockfile version changed;
 # passes the gate as not applicable, never as an approval. GATE_VALUE: True for satisfied
-# and inapplicable, False for failed, None (incomplete, harness.decide.gate) otherwise.
+# and inapplicable, False for failed, None (incomplete, harness.checks.gate) otherwise.
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ OF_OUTCOME = {APPROVED: SATISFIED, REFUSED: FAILED, INCOMPLETE: UNDETERMINED}
 GATE_VALUE: dict[str, bool | None] = {SATISFIED: True, INAPPLICABLE: True, FAILED: False,
                                       UNDETERMINED: None, NOT_CHECKED: None}
 
-# The gate's words. harness.decide.gate writes the finding's detail as
+# The gate's words. harness.checks.gate writes the finding's detail as
 # "dependency_scan: <word>", then a U+2014 dash and these words.
 INAPPLICABLE_DETAIL = "not applicable: no dependency manifest changed"
 NOT_WIRED = "not checked: no dependency-check stage was wired"
@@ -42,7 +42,7 @@ def _g(e: Any, k: str, default: Any = None) -> Any:
     return e.get(k, default) if isinstance(e, dict) else getattr(e, k, default)
 
 
-# Returns: The status of an assessment (harness.pipeline.DependencyAssessment); undetermined for None.
+# Returns: The status of an assessment (harness.checks.candidate.DependencyAssessment); undetermined for None.
 def of_answer(answer: Any) -> str:
     if answer is None:
         return UNDETERMINED

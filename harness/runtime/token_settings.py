@@ -5,7 +5,7 @@
 #     {..., "tokens": {"task_limit": 8000000, "saved_at": <time>}}
 # task_limit is the input tokens all model requests of one task may carry together (each
 # request re-sends its conversation): a run and every resume that continues it, a resume
-# getting only what is left (tokens_before in its ledger, harness.cli._record_token_lineage).
+# getting only what is left (tokens_before in its ledger, harness.subscription.request_ledger).
 # This module only stores the number. How each connection holds it, hard or best effort, is
 # harness.subscription.token_enforcement (TASK_LIMIT). There is no context or output limit
 # here: context use is each agent profile's Context management (harness.runtime.context_strategy).
@@ -26,8 +26,8 @@ TASK_DEFAULT = 8_000_000
 FIELDS = {"task_limit": (500_000, 200_000_000, TASK_DEFAULT)}
 LABEL = "Task token usage limit"
 # The setting handed to a sandboxed run by its supervisor (harness.cli, through handoff):
-# the sandbox hides the configuration folder (as request_settings.ENV). Any process that
-# sets this variable changes what current() returns.
+# the sandbox hides the configuration folder. Any process that sets this variable changes
+# what current() returns.
 ENV = "HASKAP_RUN_TOKENS_SETTINGS"
 
 

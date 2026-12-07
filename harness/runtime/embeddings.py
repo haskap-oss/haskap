@@ -2,7 +2,7 @@
 # Purpose: The embeddings of a catalog entry's OpenAI-compatible client (its POST /embeddings at
 #   Haskap's proxy): what a request asks, who answers it, what it costs, and the answer of
 #   Haskap's own embedding model.
-# Used by: harness.runtime.proxy (_embeddings), tests/runtime/test_embeddings_route.py.
+# Used by: harness.runtime.proxy (_embeddings), tests/providers/test_embeddings_route.py.
 #
 # Who answers:
 # * one of OpenAI's own embedding models (PRICES), when an OpenAI API key is connected: OpenAI,

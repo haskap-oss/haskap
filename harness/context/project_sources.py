@@ -163,7 +163,7 @@ def _redactor():
     from harness.record import redaction
     from harness.record.redaction import SIGN_IN_LINE as _SIGN_IN_LINE
 
-    # Sign-in code redaction only on a line about signing in (records_tool._redactor).
+    # Sign-in code redaction only on a line about signing in.
     class _Records(redaction.Redactor):
         # Applies the base class's sign-in code redaction only on a sign-in or mail line.
         def _sign_in_codes(self, original: str, text: str) -> str:

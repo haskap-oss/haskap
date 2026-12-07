@@ -1,17 +1,10 @@
 # tests/spending/test_paid_approval_terminal.py
-# Purpose: Checks that a terminal run spends on a paid API only with the person's approval
-#   for it (`harness run --api-spending-limit`), never with the configuration's budget, and
-#   that the run's Start check refuses the start when it cannot be made.
+# Purpose: Checks the dispatch decision for a paid API (harness.runtime.dispatch_gate): the
+#   planner conversation with Haskap's paid primary is billed up to its own limit, a backup
+#   there and every paid call of a run need the person's approval.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The shipped configuration's team is all paid API entries. Without an approval its
-# definition approves nothing, and each request of a run is refused where it leaves
-# (harness.runtime.dispatch_gate, through the egress proxy), primary and backups alike,
-# before anything reaches the stand-in upstream; the entry choice refuses the same entry.
-# With the approval the same request is sent. Out in the supervisor (cli._enter_sandbox)
-# the Start check refuses the unapproved team, takes the approved one, and refuses the
-# start when the check itself raises. Nothing is sent beyond loopback stand-ins; no
-# sandbox is started (its start is replaced by a refusal that says the check passed).
+# Nothing is sent: only the decision is called.
 
 from __future__ import annotations
 
@@ -30,7 +23,5 @@ def test_the_planner_conversation_keeps_its_own_rule():
 
     assert ok(0, "planner") and not ok(1, "planner") and ok(1, "planner", 2.0)
     assert not ok(0, "run") and ok(0, "run", 2.0)
-    # Sent by an untrusted process without the field: read as a run's.
-    assert dispatch_gate.Authorization.of({"position": 0, "approved_usd": 0}).in_run is True
 
 

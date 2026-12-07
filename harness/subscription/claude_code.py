@@ -68,7 +68,7 @@ QUIET = {
     "ENABLE_CLAUDEAI_MCP_SERVERS": "false",
     # Memory carried between sessions would be context Haskap did not give.
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
-    # Sub-agents are Haskap's (harness.delegation); none of Claude Code's own.
+    # None of Claude Code's own sub-agents.
     "CLAUDE_AGENT_SDK_DISABLE_BUILTIN_AGENTS": "1",
 }
 

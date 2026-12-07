@@ -428,7 +428,7 @@ async def _with_spec(**kw):
     return await _by_role(**kw)
 
 
-# A revision after Request changes (harness.record.revision), scripted by the person's
+# A revision after Request changes, scripted by the person's
 # feedback: Haskap's revision plan, and the revision's builder, which first reads
 # src/paginate.py and says whether the reviewed candidate's change was in its worktree.
 async def _revision(kw, props):

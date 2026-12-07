@@ -812,7 +812,7 @@
  "that does not look like a GitHub token": "यह GitHub टोकन जैसा नहीं दिखता",
  "copy the whole token from GitHub → Settings → Developer settings → Personal access tokens": "GitHub → Settings → Developer settings → Personal access tokens से पूरा टोकन कॉपी करें",
  "the token file {path} would be inside {folder}, which agents can read": "टोकन फ़ाइल {path}, {folder} के अंदर होगी, जिसे एजेंट पढ़ सकते हैं",
- "unset HASKAP_HOME, or point it outside the harness checkout, copies, runs and clones": "HASKAP_HOME को unset करें, या इसे harness checkout, कॉपी, रन और clone के बाहर पॉइंट करें",
+ "unset HASKAP_HOME, or point it outside Haskap's runs and the project runs work on": "HASKAP_HOME को unset करें, या इसे Haskap के रन और उस प्रोजेक्ट के बाहर पॉइंट करें जिस पर रन काम करते हैं",
  "not a repository name: {name}": "रिपॉज़िटरी का नाम नहीं है: {name}",
  "pick a repository from the list": "सूची से एक रिपॉज़िटरी चुनें",
  "GitHub is not connected": "GitHub कनेक्टेड नहीं है",

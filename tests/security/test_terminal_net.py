@@ -30,12 +30,14 @@ import time
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
 from harness.runtime import confine, confine_net, sandbox, terminal_net
 from tests.support.research_standin import resolve
 
+ROOT = Path(__file__).resolve().parents[2]
 CAN, WHY = sandbox.available()
 needs_sandbox = pytest.mark.skipif(not CAN or confine.abi() < 6,
                                    reason=f"no sandbox here: {WHY or 'Landlock ABI below 6'}")
@@ -370,7 +372,7 @@ def test_the_proxy_resolves_names_itself_and_refuses_private_answers(tmp_path):
     INDEX = srv.server_port
     try:
         got = subprocess.run([sys.executable, "-c", HOSTS_PROXY, str(hosts),
-                              str(sandbox.HARNESS_ROOT), str(INDEX)],
+                              str(ROOT), str(INDEX)],
                              capture_output=True, text=True, timeout=60, check=False)
     finally:
         srv.close()

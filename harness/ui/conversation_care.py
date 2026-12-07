@@ -46,8 +46,6 @@ SWEEP_SECONDS = 3600.0
 _CONV_POST = re.compile(r"^/api/conversation/([A-Za-z0-9_-]{1,64})/"
                         r"(trash|restore|purge|pin|rename|move)$")
 _RUN_POST = re.compile(r"^/api/run/([A-Za-z0-9_.-]{1,80})/(.+)$")
-# The run writes a run of a conversation in Trash still takes: stopping it is never refused.
-RUN_FREE = frozenset({"stop"})
 # (The refusal of a write to a conversation in Trash is answer_post's: "This conversation is in
 # Trash. Restore it from Trash to continue.")
 
@@ -645,7 +643,7 @@ def answer_post(state, path: str, body: dict):
                                      "continue."), "kind": "trashed"}
         return None
     m = _RUN_POST.match(path)
-    if m and m.group(2) not in RUN_FREE:
+    if m:
         hold = run_hold(state, m.group(1))
         if hold:
             return 409, {"error": hold["error"], "kind": hold["state"], "hold": hold}

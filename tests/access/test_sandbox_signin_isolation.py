@@ -2,27 +2,32 @@
 # Purpose: Checks that a sandboxed run cannot lock the owner out of signing in.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# A run's sandbox (harness.runtime.sandbox, real bubblewrap) has its own pid
-# namespace but this computer's network, so it reaches the UI server on 127.0.0.1
-# from the same address as the owner's browser. The sign-in rate limit is per
+# A bubblewrap sandbox that shares this computer's network (a plan client's, or
+# harness.runtime.sandbox.bwrap_argv's) has its own pid namespace, so it reaches the
+# UI server on 127.0.0.1 from the same address as the owner's browser. The sign-in rate limit is per
 # caller, and the server tells callers in another pid namespace apart
 # (harness.access.peers): a run that fails sign-ins fills only its own bucket, and
 # gateway forwarding headers it writes are not believed. The test runs a probe in
-# a real sandbox (Binds and run_supervised, as a run is started) against the real
+# a real sandbox (sandbox.Binds and bwrap_argv, the network shared) against the real
 # UI server with remote access on, then signs the owner in from the host, both
 # locally and through the gateway's headers as another device.
 
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import pytest
 
 from harness.access import login
 from harness.runtime import sandbox
+from harness.runtime.run_env import subprocess_env
 from tests.support import owner_auth_world
 from tests.support.owner_auth_world import EMAIL, FWD, PASSWORD
 
@@ -63,6 +68,21 @@ while not (out / "go").exists() and time.monotonic() < deadline:
 right = post(a["email"], a["password"])
 (out / "last.json").write_text(json.dumps({"right": right}))
 """
+
+
+# Returns: Binds showing this interpreter read-only (its prefixes, the real executable's
+#   install root, and the "home" its pyvenv.cfg records), so it starts inside.
+def _interpreter_binds() -> sandbox.Binds:
+    b = sandbox.Binds()
+    b.add_ro(sys.prefix, sys.base_prefix, os.path.dirname(os.path.dirname(
+        os.path.realpath(sys.executable))))
+    cfg = os.path.join(sys.prefix, "pyvenv.cfg")
+    if os.path.exists(cfg):
+        for line in Path(cfg).read_text().splitlines():
+            key, _, value = line.partition("=")
+            if key.strip() == "home" and value.strip():
+                b.add_ro(os.path.dirname(value.strip()))
+    return b
 
 
 # Polls for a JSON file for up to `seconds`.
@@ -106,8 +126,10 @@ def test_a_sandbox_failing_sign_ins_locks_only_itself(auth, tmp_path):
     w.enroll()
     out = tmp_path / "probe"
     out.mkdir()
-    binds = sandbox.add_interpreter(sandbox.Binds())
-    binds.add_rw(out)
+    binds = _interpreter_binds()
+    binds.writable.append(out)
+    private = tmp_path / "jail-tmp"
+    private.mkdir()
     args = {"base": w.base, "out": str(out), "email": EMAIL, "password": PASSWORD,
             "fwd": FWD, "tries": login.FAILS_PER_CLIENT + 10,
             "per_account": login.FAILS_PER_ACCOUNT}
@@ -115,9 +137,10 @@ def test_a_sandbox_failing_sign_ins_locks_only_itself(auth, tmp_path):
     host = threading.Thread(target=_owner_signs_in, args=(w, out, seen), daemon=True)
     host.start()
     try:
-        # As a run is started: in the foreground, signals forwarded.
-        code = sandbox.run_supervised([sys.executable, "-I", "-c", PROBE, json.dumps(args)],
-                                      binds, cwd=out)
+        argv = sandbox.bwrap_argv([sys.executable, "-I", "-c", PROBE, json.dumps(args)],
+                                  binds, private_tmp=private, cwd=out)
+        argv[0] = shutil.which("bwrap") or argv[0]
+        code = subprocess.run(argv, env=subprocess_env(), timeout=300, check=False).returncode
     finally:
         (out / "first.json").touch()
         host.join(120)

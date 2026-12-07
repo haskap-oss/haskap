@@ -856,17 +856,8 @@ def clones_root() -> Path:
     return data_dir() / DATA_KINDS["clones"]
 
 
-# Returns: The folder of publication records and locks, by run id, under the
-#   state folder.
-def publications_root() -> Path:
-    return state_dir() / "publications"
-
-
 # Returns: The repository this harness is installed from: the parent of the
 #   nearest ancestor directory named "harness" (falls back to two levels up).
-# harness.runtime.pathguard keeps its own copy of this walk, because it runs
-# before harness is importable; tests/execution/test_run_history.py checks the
-# two agree.
 def harness_root() -> Path:
     return _harness_root(__file__)
 

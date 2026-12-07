@@ -1,16 +1,12 @@
 // harness/ui/page/search.js
-// Purpose: Shared web search display: the search connection control, agent and route card lines, and Activity search rows.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html setupPanel (searchControl,
-//   searchAgentLine, searchRowOf), routeCard (searchCardLine), activityPanel (searchActivityRows).
+// Purpose: Shared web search display: a route card's line on web search.
+// Used by: inlined into the page by harness.ui.server.page_bytes; index.html routeCard
+//   (searchCardLine).
 //
-// Web search, said the same way on every page that shows or chooses it:
-// Model providers (each card's one line), a task's team review and Start page
-// (the run's search connection, and each searching agent's route) and a run's
-// Activity (each search: query, route, result count, failure). Everything
-// here comes from the one search record (harness.research.routes, viewed by
-// harness.ui.search_view): a team's `search`, a route
-// card's `search` and a run's `search_lines`. Choosing or saving sends
-// nothing to a provider and starts no search (only a route card's Check again sends one). Served inside the page as an
+// Web search on Model providers (each card's one line). It comes from the one search
+// record (harness.providers.search.routes, viewed by harness.ui.search_view): a route
+// card's `search`. Nothing here sends anything to a provider or starts a search (only a
+// route card's Check again sends one). Served inside the page as an
 // inline script after index.html's own (harness.ui.server.page_bytes), so it
 // uses the page's helpers (el, post, sentence, whenCell).
 const SEARCH_CSS = `

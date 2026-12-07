@@ -2,9 +2,9 @@
 # Purpose: The native worker identity boundary, owner side: the slot/identity model, launchd
 #   description rendering, installation verification, slot leases and the kernel controls
 #   that must pass inside a worker UID before the optional helper's slots may be used.
-# Used by: harness.runtime.macos_sandbox (readiness, supervised runs), harness.runtime.macos_exec
-#   (tool launches inside a leased slot), desktop/native-macos/worker-helper/install.py (loads it
-#   by path, as root, with the system Python).
+# Used by: harness.runtime.macos_sandbox (readiness, doctor), harness.subscription.native_codex,
+#   native_claude and kimi_macos (routing_enabled), desktop/native-macos/worker-helper/install.py
+#   (loads it by path, as root, with the system Python).
 
 """Native worker identities: dedicated non-login UIDs for target-controlled code.
 
@@ -71,14 +71,10 @@ TOOL_PROBE_SOURCE = HERE.with_name("macos_tool_probe.py")
 # this privileged command. Kept for the helper's own documentation and tools.
 INSTALL_COMMAND = "sudo desktop/native-macos/worker-helper/install.sh"
 
-# The engine still creates candidates, snapshots and checks at the owner's real
-# paths; the broker (macos_exec.Service with a lease) stages every tree a tool
-# request names into the leased slot's run root (``Lease.work``) and returns
-# changes validated (harness.runtime.macos_staging). This only lets readiness
-# consider the boundary: worker readiness still requires the installed helper,
-# its verification and every worker-UID control (``readiness`` below). Same-user
-# runs (no helper) do not stage: they run at real paths under per-tool Seatbelt
-# grants with protected inputs denied, as Linux does, and need every same-user
+# Whether readiness may consider the worker boundary at all: worker readiness still
+# requires the installed helper, its verification and every worker-UID control
+# (``readiness`` below). Same-user runs (no helper) run at real paths under per-tool
+# Seatbelt grants with protected inputs denied, as Linux does, and need every same-user
 # control to pass (macos_sandbox.available).
 STAGED_WORKSPACES = True
 
@@ -778,17 +774,3 @@ def readiness() -> tuple:
 def routing_enabled(layout: Layout = Layout()) -> bool:
     """Whether supervised workflow tools must run in a leased worker slot."""
     return STAGED_WORKSPACES and layout.config.exists()
-
-
-def run_slot_controls(lease: Lease) -> tuple:
-    """Per-run attestation inside an already leased slot (owner fixture only)."""
-    host = _owner_fixture()
-    try:
-        time.sleep(0.1)
-        problems = run_controls(lease, host_pid=host.pid)
-    finally:
-        _stop(host)
-    if problems:
-        return "", problems
-    return (f"native worker slot {lease.slot.index:d}: owner-argument, file, network and "
-            "process controls checked"), []

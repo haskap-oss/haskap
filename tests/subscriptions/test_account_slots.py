@@ -2,24 +2,18 @@
 # Purpose: Checks plan session places per subscription account across processes on this
 #   computer (harness.subscription.account_slots).
 # Used by: pytest (scripts/run_tests.py collects it).
-# A place held by a process that was killed is free at once (flock). Inside a sandbox the
-# run's broker holds the place for it, and serves places only to its own run.
+# A place held by a process that was killed is free at once (flock), and a place taken is
+# the account's until it is given back.
 
 from __future__ import annotations
 
-import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
 
-import pytest
-
-from harness.subscription import account_slots, broker
+from harness.subscription import account_slots
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config/pipeline.yaml"
@@ -56,65 +50,21 @@ def test_a_place_held_by_a_killed_process_is_free_at_once():
     slot.release()
 
 
-# ------------------------------------------------------------------ inside a sandbox: the broker
-
-# Function-scoped fixture: a run's Broker with its socket and key in the environment and
-# one place per account; stopped and removed afterwards.
-@pytest.fixture
-def run_broker(monkeypatch):
-    d = Path(tempfile.mkdtemp(prefix="wfix11-", dir="/tmp"))
-    b = broker.Broker(d / "p.sock", d, [], key="run-key", models=set())
-    monkeypatch.setenv(broker.SOCKET_ENV, str(d / "p.sock"))
-    monkeypatch.setenv(broker.KEY_ENV, "run-key")
-    monkeypatch.setenv("HASKAP_PLAN_MAX_CONCURRENT", "1")
-    try:
-        yield b
-    finally:
-        b.stop()
-        shutil.rmtree(d, ignore_errors=True)
-
-
-# Polls cond every 20 ms until it is true or timeout seconds pass.
-# Returns: The last result of cond.
-def _until(cond, timeout: float = 5.0) -> bool:
-    end = time.monotonic() + timeout
-    while time.monotonic() < end:
-        if cond():
-            return True
-        time.sleep(0.02)
-    return cond()
-
-
-# Checks that inside a sandbox the broker takes the place for the run, other runs see it
-# taken, another account has its own, and the place is given back on release.
-def test_the_runs_broker_holds_the_place_while_the_run_keeps_it(run_broker):
-    held, _ = account_slots.try_take("glm-coding", 1, {"run_id": "run-inside"})
-    assert held is not None and held.sock is not None, "taken by the broker, outside the sandbox"
-    # The place is the account's on this computer: a run outside sees it taken.
+# Checks that try_take holds the account's place for a run, other runs see it taken with
+# who holds it, another account has its own, and the place is given back on release.
+def test_a_place_taken_is_the_accounts_until_released():
+    held, _ = account_slots.try_take("glm-coding", 1, {"run_id": "run-one"})
+    assert held is not None
     assert account_slots.try_local("glm-coding", 1) is None
     again, by = account_slots.try_take("glm-coding", 1, {"run_id": "run-other"})
-    assert again is None and by == ["run-inside"]
+    assert again is None and by == ["run-one"]
     other, _ = account_slots.try_take("claude-code", 1)
-    assert other is not None and other.sock is not None, "another account has its own"
+    assert other is not None, "another account has its own"
     other.release()
     held.release()
-    assert _until(lambda: (s := account_slots.try_local("glm-coding", 1)) is not None
-                  and (s.release() or True)), "given back when the run lets go"
-
-
-# Checks that the broker refuses a place request with the wrong run key.
-def test_the_broker_serves_places_only_to_its_run(run_broker, monkeypatch):
-    monkeypatch.setenv(broker.KEY_ENV, "not-the-run-key")
-    import socket as so
-
-    s = so.socket(so.AF_UNIX, so.SOCK_STREAM)
-    s.connect(os.environ[broker.SOCKET_ENV])
-    f = s.makefile("rw")
-    f.write(json.dumps({"op": "slot", "key": "wrong", "provider": "glm-coding"}) + "\n")
-    f.flush()
-    assert json.loads(f.readline()) == {"held": False, "refused": True, "holders": []}
-    s.close()
-    assert account_slots.holders("glm-coding", 1) == []
+    slot = account_slots.try_local("glm-coding", 1)
+    assert slot is not None, "given back when the run lets go"
+    slot.release()
 
 
 # ------------------------------------------------------------------ waiting, on the record

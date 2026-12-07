@@ -7,7 +7,7 @@
 # One record per connection (SearchRoute) says where a web search can run, what it is
 # billed to and whether it is usable now; pages, profiles, Haskap, team review,
 # Start and the run read it. Nothing here sends a request: it reads local records
-# (harness.providers.accounts.routes, harness.research.refusals, the Kimi Code sign-in
+# (harness.providers.accounts.routes, harness.providers.search.refusals, the Kimi Code sign-in
 # state) and the fixed facts of each runtime below.
 # Included search (billing INCLUDED, executes RUNTIME): the subscription's runtime runs
 # the search itself with its own sign-in, through the one tool in SearchRoute.tool. It
@@ -37,7 +37,7 @@ RUNTIME, HASKAP = "runtime", "haskap"
 AVAILABLE, DISABLED, DISCONNECTED, UNSUPPORTED, LIMITED = (
     "available", "disabled", "disconnected", "unsupported", "limited")
 # The provider refused search for this sign-in on the pinned runtime version
-# (``harness.research.refusals``): unavailable until that version changes or
+# (``harness.providers.search.refusals``): unavailable until that version changes or
 # the person chooses Check again.
 REFUSED = "refused"
 # how a call reaches its route
@@ -590,7 +590,7 @@ def paid_now(conn: str) -> SearchRoute:
 # Inputs: selected is the run's separately selected search connection (None for none);
 #   paid_approved and cap_usd are the run's API allowance approval and amount; default is
 #   the saved fallback search connection (a subscription's); model is the call's model;
-#   strict is Strict search limits (strict_of).
+#   strict is Strict search limits.
 # Returns: a Resolution. Without a selection: the role's own included search (via OWN)
 #   unless strict refuses it on this model; then the same subscription through a helper
 #   turn (via HELPER) when its helper model is not refused; then the saved default, when

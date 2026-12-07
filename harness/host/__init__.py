@@ -6,12 +6,11 @@
 #   for pause and crash resume, and a bound on its total steps.
 # Used by: harness.cli (`harness host`), harness.ui (listing host runs), tests/host.
 #
-#   workflow.py    the host workflow format, its checks, and conversion from Haskap's
-#                  composed and custom workflows;
+#   workflow.py    the host workflow format and its checks;
 #   checkpoint.py  LangGraph's checkpointer kept as one JSON file in the run folder;
 #   graph.py       compiling a host workflow into a StateGraph and driving it;
 #   agentspec.py   Open Agent Spec import and export;
-#   checks.py      Haskap's candidate checks of a code change (the loop judge's checks);
+#   checks.py      Haskap's candidate checks of a code change;
 #   apply.py       the approval mode, and an approved change put on a branch of the
 #                  person's repository;
 #   runs.py        the host runs on this computer and their states, for listing;
@@ -20,5 +19,3 @@
 #   extracted_injail.py  the program that runs inside that jail (the reference executor
 #                  with the spec's model client and Haskap's command check);
 #   cli.py         the `harness host` command.
-#
-# The existing loop engine (harness.loop.engine) is untouched: the host is an opt-in path.

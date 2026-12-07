@@ -4,8 +4,8 @@
 #   harness.entries.install when the entry is installed) in its installation, and says why
 #   one cannot be used before a run starts, so an adapter never names a path by hand and
 #   nothing is ever fetched from inside a jail (which has no network).
-# Used by: adapters/kokoro_onnx_adapter/runner.py, adapters/moneyprinter_turbo_adapter/
-#   runner.py, tests/entries.
+# Used by: adapters/kokoro_onnx_adapter/runner.py, adapters/videolingo_adapter/runner.py,
+#   tests/entries.
 
 from __future__ import annotations
 

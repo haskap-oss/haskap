@@ -2,8 +2,7 @@
 # Purpose: A connection's name as a person reads it.
 # Used by: harness.providers.chain, harness.ui.step_details; tests.
 #
-# Static words, not state: nothing is taken from today's profiles or connections. A run's
-# report (the old run page's) is harness.ui.run_troubleshooting.
+# Static words, not state: nothing is taken from today's profiles or connections.
 
 from __future__ import annotations
 

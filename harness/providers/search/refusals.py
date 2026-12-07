@@ -11,7 +11,7 @@
 # <state>/search-refusals.json, keyed by connection, with the runtime and its pinned
 # version, the reason, the kind, when and the source (run or check), and a digest of the
 # sign-in (signin_of).
-# harness.research.routes reports such a route as REFUSED (words) until the pinned
+# harness.providers.search.routes reports such a route as REFUSED (words) until the pinned
 # runtime version changes, the sign-in changes (another account, plan, key or a new
 # connection, as far as the local record shows), or the person chooses Check again
 # (check_again: one bounded helper search, the only probe this module sends). A search

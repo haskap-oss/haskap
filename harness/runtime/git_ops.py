@@ -129,7 +129,7 @@ class Worktree:
 # sweep looks like it worked.
 # Beside each worktree, what Haskap makes from it: the frozen candidate
 # (``.frozen``), a check's copy (``.check``), and Documentation's frozen commit
-# and export (``.docs-base``, ``.docs``: harness.specialists.documentation).
+# and export (``.docs-base``, ``.docs``).
 _WORKTREE_NAME = re.compile(
     r"^harness_(?P<run>run-.+)-r\d+_[0-9a-f]+(?:\.(?:frozen|check|docs-base|docs))?$")
 
@@ -285,7 +285,7 @@ def candidate_tree(worktree: Path | str) -> Path:
 # Returns: dest.
 # Errors: GitError when sha has no tree, git fails, or the export holds a link that resolves
 #   outside dest (the exported files stay in dest in that case).
-# Side effects: Replaces dest (releasing protected mounts under it first); writes a
+# Side effects: Replaces dest; writes a
 #   temporary index beside dest and a temporary bare repository, both removed.
 # Not git archive, which obeys the tree's own .gitattributes (export-ignore could hide
 # tests). read-tree and checkout-index run in a fresh bare repository of the harness's own,
@@ -295,9 +295,6 @@ def candidate_tree(worktree: Path | str) -> Path:
 def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
     dest = Path(dest)
     if dest.exists():
-        from harness.runtime import protected_fs
-
-        protected_fs.release_under(dest)
         shutil.rmtree(dest)
     dest.mkdir(parents=True)
     index = dest.parent / f".{dest.name}.index"

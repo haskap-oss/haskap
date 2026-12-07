@@ -584,12 +584,11 @@ def test_swapping_a_checked_socket_for_another_reaches_nothing(tmp_path):
     t.start()
     script = tmp_path / "race.py"
     script.write_text(RACE_PROBE)
-    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path),
-           confine.ENV_NET: "registries=http://127.0.0.1:9",
-           confine.ENV_WRITE: str(tmp_path)}
+    env = {"PATH": os.environ["PATH"], "HOME": str(tmp_path)}
     try:
-        got = subprocess.run([sys.executable, "-I", str(confine.CONFINE_PY), "--from-env", "--",
-                              sys.executable, "-I", str(script), str(race), "8"],
+        got = subprocess.run([sys.executable, "-I", str(confine.CONFINE_PY),
+                              "--registries", "http://127.0.0.1:9", "--write", str(tmp_path),
+                              "--", sys.executable, "-I", str(script), str(race), "8"],
                              env=env, cwd=tmp_path, capture_output=True, text=True, timeout=60,
                              check=False)
     finally:

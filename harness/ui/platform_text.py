@@ -103,8 +103,8 @@ WORDING: list[tuple[str, str]] = [
     ((r"Haskap did not answer\. On this computer, \./setup\.sh status says whether it is "
      r"running\."), ("Haskap did not answer. In the Haskap app, choose Backend > Start / "
      "reconnect.")),
-    # Runtimes with no macOS sandbox path (harness.specialists.browser; the Kimi Code
-    # CLI's Linux-only message, kept for a Linux answer shown on a Mac).
+    # Runtimes with no macOS sandbox path (the Kimi Code CLI's Linux-only message, and the
+    # earlier browser roles' one, kept for a Linux answer shown on a Mac).
     ((r"Bubblewrap \(bwrap\) is not installed, so the Kimi Code CLI cannot be kept in a "
      r"sandbox of its own\."), _KIMI),
     (r"bubblewrap is not installed, and a browser session needs it",
@@ -186,7 +186,7 @@ WORDING: list[tuple[str, str]] = [
     (r"the execution computer", "this Mac"),
     (r"The execution computer", "This Mac"),
     (r"on this computer", "on this Mac"),
-    # Compute (harness.compute.resources, routing, ui.server): the Mac is "this Mac".
+    # Compute (harness.compute.resources): the Mac is "this Mac".
     (r"\bThis PC\b", "This Mac"),
     (r"\bthis PC\b", "this Mac"),
     # Catalog entries (harness.entries.support): the exec check's Linux-only wording says what

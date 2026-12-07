@@ -46,7 +46,8 @@ there, report it, and carry on with the next task.
 2. **Look at the demo without keys.** Run `make demo-empty`. It prints the
    address and a demo sign-in. No model is called and nothing leaves the
    computer ([Getting started](../install/getting-started.md#try-it-without-keys)).
-3. **Check the sandbox.** Run `make sandbox-check` and read what it reports.
+3. **Check the sandbox.** Run `make sandbox-check` and read what it reports. It
+   should end with `contained`.
 4. **Connect one model.** Sign in as the owner, then connect one provider in
    **Settings > Models**. Note whether the card shows the account and plan.
 5. **Make a small change in a throwaway repository.** Create a git repository

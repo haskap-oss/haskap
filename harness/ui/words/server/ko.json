@@ -812,7 +812,7 @@
  "that does not look like a GitHub token": "GitHub 토큰처럼 보이지 않습니다",
  "copy the whole token from GitHub → Settings → Developer settings → Personal access tokens": "GitHub → Settings → Developer settings → Personal access tokens에서 토큰 전체를 복사하세요",
  "the token file {path} would be inside {folder}, which agents can read": "토큰 파일 {path}이(가) 에이전트가 읽을 수 있는 {folder} 안에 놓이게 됩니다",
- "unset HASKAP_HOME, or point it outside the harness checkout, copies, runs and clones": "HASKAP_HOME을 해제하거나, harness 체크아웃, 사본, 실행, 클론 밖을 가리키도록 설정하세요",
+ "unset HASKAP_HOME, or point it outside Haskap's runs and the project runs work on": "HASKAP_HOME을 해제하거나, Haskap의 실행과 실행이 작업하는 프로젝트 밖을 가리키도록 설정하세요",
  "not a repository name: {name}": "저장소 이름이 아닙니다: {name}",
  "pick a repository from the list": "목록에서 저장소를 고르세요",
  "GitHub is not connected": "GitHub가 연결되어 있지 않습니다",

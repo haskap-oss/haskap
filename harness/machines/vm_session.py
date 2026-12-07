@@ -22,7 +22,7 @@
 #   which dials home over the same SSH session (harness.entries.inbound.serve_machine_bridge).
 #   Not given in the VM yet, each refused before anything starts: any other plan's own sign-in
 #   in the sandbox, agents in jails of their own, a caller's own runner.
-# Used by: harness.entries.run (run_entry on a Mac), tests/machines/test_vm_session.py,
+# Used by: harness.entries.run (run_entry on a Mac), tests/machines/test_local_vm.py,
 #   scripts/macos_vm_smoke.py.
 
 from __future__ import annotations

@@ -4,8 +4,8 @@
 #   stand-ins.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Each runtime's sandbox is started with --die-with-parent, whose death signal is tied
-# to the thread that started it, not to the process. A sandboxed run's broker runs each
-# turn in a thread of its own that ends with the turn (broker.Broker._one). Under strict
+# to the thread that started it, not to the process. A session's caller may run each turn
+# in a thread of its own that ends with the turn. Under strict
 # search limits the runtime is started again without search at the first turn that has
 # none left (_withdraw); the runtime that turn started must still answer the session's
 # next turn, in the next turn's thread.

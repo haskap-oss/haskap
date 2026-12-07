@@ -2,15 +2,14 @@
 # Purpose: The allow-list of host system places a sandbox shows read-only, and the credential folders it hides.
 # Used by: harness.runtime.sandbox, harness.runtime.confine_check, harness.subscription.claude_code,
 #   harness.subscription.codex_runtime, harness.subscription.kimi_server, and 1 other module.
-# What of the host's filesystem a bubblewrap sandbox shows: an allow-list. The run sandbox
-# (harness.runtime.sandbox) starts from an empty root made read-only at the end (seal), so
+# What of the host's filesystem a bubblewrap sandbox shows: an allow-list. A source build's
+# jail (harness.runtime.sandbox) starts from an empty root made read-only at the end (seal), so
 # the rest of the host (/opt, /srv, /var, other people's homes) is not shown. This module
 # adds, read-only: SYSTEM_DIRS (/usr and the links or directories beside it), the /sys
 # places in SYS (the CPUs' count and topology), the /etc entries in ETC, RESOLVER (with a network), CHROME (Playwright's chrome channel looks
 # there), and, when the caller passes them, a passwd and group naming only root, this user
 # and nobody (identity_files); otherwise the host's own.
-# The sandbox itself adds /proc, a minimal /dev and what the run needs (checkout, copies,
-# records). Every CREDENTIAL_DIRS entry that the view would show is replaced whole by an
+# The sandbox itself adds /proc, a minimal /dev and the paths its caller names. Every CREDENTIAL_DIRS entry that the view would show is replaced whole by an
 # empty tmpfs, remounted read-only last, so a secret under an unlisted name is hidden too:
 # under the allow-list that is the private-key folders under /etc/ssl and /etc/pki; with
 # the whole root shown, all of them that exist.

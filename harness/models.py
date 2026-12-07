@@ -228,10 +228,10 @@ class Diff(BaseModel):
 
 
 # What a builder produced, with attribution: never handed to a reviewer
-# (harness.review.blind.to_review_packet() builds what is).
+# (harness.review.blind.diff_for_review and scrub build what is).
 class BuildResult(BaseModel):
     """What a builder produced. It carries attribution, so it must never be
-    handed to a reviewer. Use :func:`harness.review.blind.to_review_packet`.
+    handed to a reviewer. Use :func:`harness.review.blind.diff_for_review`.
 
     ``extra="forbid"``: a field passed under a name this model does not have is
     an error, not silently dropped. When `efficacy_verified` became a property,
@@ -332,7 +332,8 @@ class BuildResult(BaseModel):
     # diff has done nothing measurable until this says "verified".
     efficacy_outcome: str = ""
     efficacy_detail: str = ""
-    # The rule and inputs the outcome was decided with (harness.checks.efficacy.rule_of).
+    # The rule and inputs the outcome was decided with ("v<RULE_VERSION>:...",
+    # harness.checks.efficacy.current).
     efficacy_rule: str = ""
     # When the builder returned and its checks finished. The audit event that
     # records this build is stamped with it, so the log says when the build
@@ -344,8 +345,8 @@ class BuildResult(BaseModel):
     efficacy_already_failing: tuple[str, ...] = ()
     # Whether what would ship changes production code only by removing it:
     # whole-file deletions and text files that only lost lines, established
-    # from the frozen commit's structured changes and blobs
-    # (git_ops.deletes_only). False unless established: a binary change,
+    # from the frozen commit's structured changes and blobs. False unless
+    # established: a binary change,
     # an added line or file, a mode change are all False. What an approved
     # removal's efficacy waiver requires.
     production_deletes_only: bool = False
@@ -396,8 +397,8 @@ class Exposure(BaseModel):
     when writing them down -- the reviewer saw the whole thing and the record
     did not keep it. The recorder's cap says nothing about the former.
 
-    Clause S4 of the review contract (harness.checks.review_quality) reads
-    `files_viewed` and `observed_commands` for a pass; nothing else does.
+    `files_viewed` and `observed_commands` are kept on the record; no check
+    reads them.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -410,8 +411,6 @@ class Exposure(BaseModel):
     test_runs_attempted: int = 0
     test_runs_confirmed: int = 0
     # The text of each terminal command whose output the tool returned, capped.
-    # What clause S4 of the review contract reads: a command counts as
-    # inspecting the change only if it names it (harness.checks.review_quality).
     observed_commands: tuple[str, ...] = ()
     observations_clipped_for_reviewer: int = 0
     payloads_clipped_in_trace: int = 0
@@ -579,8 +578,8 @@ class ReviewVerdict(BaseModel):
     # The task's acceptance criteria (AC1, AC2, ...) the reviewer says it
     # verified itself. Its account, not a measurement.
     criteria_verified: tuple[str, ...] = ()
-    # Whether this is a review at all: harness.checks.review_quality. Stamped
-    # by review_branch, never by the reviewer. `retry_reasons` is why the
+    # Whether this is a review at all: stamped by Haskap, never by the
+    # reviewer. `retry_reasons` is why the
     # slot's first answer was rejected (non-empty: this verdict is the one
     # retry); `invalid` is why this answer fails the contract too. A pass with
     # `invalid` set is incomplete: it cannot approve and does not block. A

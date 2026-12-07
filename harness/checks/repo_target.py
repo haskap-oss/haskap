@@ -1,13 +1,12 @@
 # harness/checks/repo_target.py
 # Purpose: Lists every problem with a target repository (not git, not the root, the harness itself, no test runner) before a run.
-# Used by: harness.cli (preflight, `harness check-target`), harness.ui.server.
+# Used by: harness.ui.server.
 # Checked at preflight, before any model call and before a worktree exists, because each of
 # these fails much less legibly later (a git error inside a builder, an efficacy check that
 # could not run, a snapshot root inside the repository that breaks blind review). It runs
 # git and, when asked, the configured test runner's `--version`: the runner is the target's
 # own code, so it runs confined (harness.runtime.untrusted, kind PROBES, the repository
-# read-only). Preflight probes it inside the sandbox; the UI, which holds the GitHub token,
-# asks a sandboxed `harness check-target` instead.
+# read-only).
 
 from __future__ import annotations
 

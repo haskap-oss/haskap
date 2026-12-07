@@ -1,6 +1,6 @@
 # harness/providers/zai.py
 # Purpose: What Z.ai documents for the two GLM routes: endpoints, models, business error codes and how a refusal is classified.
-# Used by: harness.runtime.proxy (``finish_failure``), harness.subscription.claude_runtime and harness.ui.story
+# Used by: harness.runtime.proxy (``finish_failure``), harness.subscription.claude_runtime
 #   (``error_of``, ``status_of``, ``classify``, ``CODES``), harness.providers.limits (``classify``).
 # Sources, read 2026-10-08 (provider rules are in docs/models/providers-policy.md):
 # docs.z.ai /devpack/usage-policy, /devpack/tool/others, /devpack/tool/claude,

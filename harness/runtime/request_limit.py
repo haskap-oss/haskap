@@ -6,9 +6,8 @@
 #   manifest gives (limits.requests), or no limit of requests when it gives none. An adapter only
 #   supplies that number: it never caps what the person chose. A run's time limits and spending
 #   limits hold whatever is chosen here.
-# Used by: harness.entries.run (which limit a run has), harness.cli (the hand-off to a sandboxed
-#   command), harness.host.modifiers, harness.haskap_agents.planner (a plan's chip),
-#   harness.ui.server and harness.ui.entries_routes.
+# Used by: harness.entries.run (which limit a run has), harness.host.modifiers,
+#   harness.haskap_agents.planner (a plan's chip), harness.ui.entries_routes.
 #
 # Kept beside the request settings in <config dir>/run-requests.json:
 #     {..., "request_limit": {"all": "recommended" | "none" | 120, "entries": {"goose": 200},

@@ -1,9 +1,7 @@
 // harness/ui/page/status.js
 // Purpose: One table of operational states (colour token, glyph, word) and the marks drawn from it, as window.HaskapStatus.
-// Used by: inlined into the page by harness.ui.server.page_bytes; index.html runHeader, candSt,
-//   activityPanel, helperGroup; page/changes.js verdictLine, apvReviewLine; page/search.js
-//   searchActivityRows; page/trust.js ckItem, reviewDashboard, reviewSections; page/graph.js
-//   stateIcon (all through window.HaskapStatus).
+// Used by: inlined into the page by harness.ui.server.page_bytes; page/graph.js stateIcon,
+//   page/new_planner.js and page/voice_call.js (all through window.HaskapStatus).
 //
 // Operational status, the same everywhere: one table of states,
 // each with its own colour token (index.html's --st-*, apart from the brand
@@ -34,7 +32,7 @@
     not_reached: ['--st-not-reached', T('Not reached'), 'not_reached', true],
     skipped: ['--st-skipped', T('Skipped'), 'skipped', true],
     not_applicable: ['--st-not-reached', T('Not applicable'), 'not_applicable', true],
-    // A historical record: neutral, read-only (harness/ui/standing.py); never a pass mark.
+    // A historical record: neutral, read-only; never a pass mark.
     record: ['--st-planned', T('Historical record'), 'record'],
     // An open conversation with nothing going on: ready for your next message (a speech bubble
     // in the theme's accent), never the hollow ring of "nothing has happened yet".
@@ -141,7 +139,7 @@ li.tl:is([data-st=running],[data-st=retrying],[data-st=repeating]) .tl-what{colo
     return e;
   }
 
-  // An Activity entry's state (harness/ui/story.py's timeline): work under way again is a retry (an
+  // An Activity entry's state (a run's timeline): work under way again is a retry (an
   // earlier try of the same step in the same round failed or was interrupted) or a repetition (the
   // same step in an earlier round).
   //

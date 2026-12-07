@@ -9,9 +9,7 @@
 # 5.x, 6.x and 9.x (other versions are Unreadable, never guessed). YAML is parsed with the
 # safe loader only.
 # contradictions reads a tree's files together through a reader callable, so a tree on disk
-# and either side of a diff are read the same way. pnpm_install checks, as data, whether
-# pnpm install --frozen-lockfile in a directory would install exactly what the lockfile and
-# package.json files declare, inside the workspace root. Nothing is run.
+# and either side of a diff are read the same way. Nothing is run.
 
 from __future__ import annotations
 
@@ -533,10 +531,9 @@ def contradictions(read: Callable[[str], str | None], top: str = "") -> list[Pro
 # A pnpm workspace installs from the one pnpm-lock.yaml at its root (the nearest
 # directory with a pnpm-workspace.yaml), whichever of its packages
 # `pnpm install --frozen-lockfile` runs in, with its `workspace:` packages linked.
-# pnpm_install refuses, in words and before anything runs, what would install
-# something other than what the lockfile and the packages' package.json files
-# declare, or reach outside the root (behaviour of pnpm 10.34.9, exercised by
-# tests/execution/test_pnpm_workspace.py):
+# What would make it install something other than what the lockfile and the
+# packages' package.json files declare, or reach outside the root (behaviour of
+# pnpm 10.34.9):
 #
 # * hoisting (nodeLinker hoisted or pnp, shamefullyHoist, publicHoistPattern): one
 #   node_modules for every package, where a package loads what it does not declare;

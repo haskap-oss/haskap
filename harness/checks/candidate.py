@@ -178,8 +178,8 @@ TESTS_ONLY = (
 # pipeline state: tests (passed and collected something), the secret scan,
 # efficacy, and the dependency view of manifest changes.
 # Inputs: no_suite, when given, is the tests check of a candidate whose suite ran no test,
-#   as the task's criteria decide it (harness.pipeline.tests_without_suite, which the loop
-#   engine passes); a host run's change has no task criteria, so it gives none.
+#   as a task's criteria would decide it; a host run's change (harness.host.checks, the one
+#   caller) has no task criteria, so it gives none.
 # Returns: {check: bool} for tests, secrets_scan, efficacy and dependency_scan
 #   (True here; a wired dependency stage decides when manifests change), plus
 #   underscore keys with findings and details for the gate.

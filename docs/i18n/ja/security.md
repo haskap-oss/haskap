@@ -30,7 +30,7 @@ Haskap は強制プッシュを決して行わず、デフォルトブランチ�
 
 **インストールは固定されています。**
 `./setup.sh` は、ダウンロードした uv を固定された sha256 と照合し、`requirements.lock` から Python パッケージを、すべてのパッケージをハッシュと照合したうえでインストールします。
-各ランタイム（Node、Codex、Kimi Code CLI、Claude Code、GitHub Copilot CLI、pnpm）と各カタログエントリーは、`config/toolchains.yaml` のダイジェストを確認した後にのみインストールします。
+各ランタイム（Node、Codex、Kimi Code CLI、Claude Code、GitHub Copilot CLI）と各カタログエントリーは、`config/toolchains.yaml` のダイジェストを確認した後にのみインストールします。
 Google Chrome は Google の apt リポジトリから入手し、その署名鍵はフィンガープリントで固定されています。
 セットアップが sudo を使うのは、システムパッケージと、Incus の一度きりのセットアップに対してだけです。
 
@@ -166,8 +166,9 @@ Windows では、ジョブオブジェクトの中の、その起動専用の Ap
 マシンに配置されたステップは、そこで専用の Incus インスタンスの中で、同じ管理のもとで実行されます（[machines.md](../../guides/machines.md)）。
 
 **確認方法。**
-`make sandbox-check`（`harness sandbox-check`）は、Haskap の bubblewrap サンドボックス（`harness/runtime/sandbox.py`）の中で実行され、そこで何に到達でき何に到達できないかを表示し、その後、それぞれの閉じ込めを通じてプローブを起動し、それぞれが自分について報告する内容を確認します（`harness/runtime/confine_check.py`）。
-失敗したプローブは、閉じ込められていないと報告されます。
+`make sandbox-check`（`harness sandbox-check`）は、カタログエントリーのジェイルと同じ方法で作ったジェイル（`harness/runtime/jail.py`）の中でプローブを起動し、Haskap が手の届かないところに置く各認証情報のパス（`sandbox.secret_paths`: GitHub トークン、保存されたキーとサインイン情報、SSH、git、gh、netrc、Docker、GnuPG、キーリング）と、このコンピューター上の各デーモンソケットについて、ジェイルがそれに到達できるかどうかを表示します。
+その後、Haskap 自身のプロセスのそれぞれの閉じ込めを通じてプローブを起動し、それぞれが自分について報告する内容を確認します（`harness/runtime/confine_check.py`）。
+到達できるものがあるか、プローブが失敗した場合は、閉じ込められていないと報告されます（終了ステータス 7）。
 このマシンのプラットフォームも、検証済みのプラットフォームと並べて表示します。
 
 ### Haskap 自身のプロセスの閉じ込め
@@ -470,7 +471,7 @@ Haskap が git にサブモジュールのフェッチや更新を求めるこ�
 
 **実行にコピーされたものは、そのエントリーから見えます。**
 Git リポジトリの実行用コピーはコミット済みのファイルを保持し、git が追跡しているシークレットらしいファイルも含みます。
-Git リポジトリではないフォルダーは、シークレットらしいファイル（ゲートの `secret_paths`: dotenv ファイル、鍵、証明書、`credentials*`、`.ssh`、`.aws`）を除いてコピーされ、実行は除いたものを示します（`harness/host/cli.py`）。別の名前のシークレットはコピーされます。
+Git リポジトリではないフォルダーは、シークレットらしいファイル（ゲートの `secret_paths`: dotenv ファイル、鍵、証明書、`credentials*`、`.ssh`、`.aws`）、`sandbox.secret_paths` の認証情報のパス、そしてフォルダーの中にある場合は Haskap 自身のフォルダーを除いてコピーされ、実行は除いたものを示します（`harness/host/cli.py`）。別の名前のシークレットはコピーされます。
 シークレットのスキャンがチェックするのは変更であり、コピーがもともと保持していたものではありません。
 
 **取得したコンテンツは信頼できません。**

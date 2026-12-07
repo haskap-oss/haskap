@@ -15,7 +15,7 @@
 
 **승인 모드가 모든 것을 승인하는 일은 없습니다.** 모드(**Ask**, **Checks pass**, **Full auto**)는 Haskap이 언제 사용자에게 물을지 정합니다(`harness/runtime/approval_settings.py`). 모드가 무엇이든 Haskap은 항목이 현실 세계에서 행동할 수 있는 실행(위험 등급 R3), 다른 계열의 어떤 모델도 리뷰하지 않은 변경, GitHub origin이 있는 프로젝트에 대한 변경에 대해서는 사용자에게 묻습니다. 승인은 검사를 대신하지 않습니다: 검사를 통과하지 못한 변경은 적용할 수 없습니다.
 
-**설치는 고정되어 있습니다.** `./setup.sh`는 내려받은 uv를 고정된 sha256과 대조하고, `requirements.lock`의 Python 패키지를 모든 패키지의 해시를 검사하면서 설치하며, 각 런타임(Node, Codex, Kimi Code CLI, Claude Code, GitHub Copilot CLI, pnpm)과 각 카탈로그 항목은 `config/toolchains.yaml`의 다이제스트를 검사한 뒤에만 설치합니다. Google Chrome은 Google의 apt 저장소에서 받으며, 그 서명 키는 지문(fingerprint)으로 고정되어 있습니다. 설정 과정에서 sudo는 시스템 패키지와 Incus의 일회성 설정에만 사용합니다.
+**설치는 고정되어 있습니다.** `./setup.sh`는 내려받은 uv를 고정된 sha256과 대조하고, `requirements.lock`의 Python 패키지를 모든 패키지의 해시를 검사하면서 설치하며, 각 런타임(Node, Codex, Kimi Code CLI, Claude Code, GitHub Copilot CLI)과 각 카탈로그 항목은 `config/toolchains.yaml`의 다이제스트를 검사한 뒤에만 설치합니다. Google Chrome은 Google의 apt 저장소에서 받으며, 그 서명 키는 지문(fingerprint)으로 고정되어 있습니다. 설정 과정에서 sudo는 시스템 패키지와 Incus의 일회성 설정에만 사용합니다.
 
 **모든 에이전트와 카탈로그 항목은 jail 안에서 실행됩니다.** 각 카탈로그 항목, 호스트 에이전트(Claude Code, Codex 등)의 각 턴, 저장된 에이전트의 각 턴, 항목에서 추출한 각 에이전트는 실행의 항목 브로커가 시작하는 자체 jail 안에서 실행됩니다(`harness/entries/broker.py`, `harness/runtime/jail.py`). Linux에서 jail은 bubblewrap이고, macOS에서는 기본 거부(deny-by-default) Seatbelt 정책이며, Windows(실험적, 기본값은 꺼짐)에서는 job object 안의 AppContainer입니다. Haskap 자체 에이전트(플래너와 대화의 게스트)는 자기 요금제의 클라이언트를 자체 bubblewrap 샌드박스에서, Haskap의 도구만 가지고 실행합니다. jail을 만들 수 없으면 아무것도 시작되지 않습니다. [샌드박스](#샌드박스)를 참고하세요.
 
@@ -68,7 +68,7 @@ macOS에서 같은 jail은 `sandbox-exec`가 사용자 권한으로 시작하는
 
 머신에 배치된 단계는 그곳의 자체 Incus 인스턴스에서 같은 통제 아래 실행됩니다([machines.md](../../guides/machines.md)).
 
-**확인하기.** `make sandbox-check`(`harness sandbox-check`)는 Haskap의 bubblewrap 샌드박스(`harness/runtime/sandbox.py`) 안에서 실행되어 그곳에서 무엇에 접근할 수 있고 없는지 출력한 뒤, 각 격리 방식으로 프로브를 시작하고 각각이 자신에 대해 보고하는 것을 검사합니다(`harness/runtime/confine_check.py`). 실패한 프로브는 격리되지 않은 것으로 보고됩니다. 또한 이 컴퓨터의 플랫폼을 검증된 플랫폼과 나란히 출력합니다.
+**확인하기.** `make sandbox-check`(`harness sandbox-check`)는 카탈로그 항목의 jail과 같은 방식으로 만든 jail(`harness/runtime/jail.py`) 안에서 프로브를 시작하고, Haskap이 접근할 수 없게 막아 두는 각 자격 증명 경로(`sandbox.secret_paths`: GitHub 토큰, 저장된 키와 로그인 정보, SSH, git, gh, netrc, Docker, GnuPG, 키링)와 이 컴퓨터의 각 데몬 소켓에 대해 jail이 그것에 접근할 수 있는지 출력합니다. 그런 다음 Haskap 자체 프로세스의 각 격리 방식으로 프로브를 시작하고 각각이 자신에 대해 보고하는 것을 검사합니다(`harness/runtime/confine_check.py`). 접근할 수 있는 것이 있거나 프로브가 실패하면 격리되지 않은 것으로 보고됩니다(종료 상태 7). 또한 이 컴퓨터의 플랫폼을 검증된 플랫폼과 나란히 출력합니다.
 
 ### Haskap 자체 프로세스의 격리
 
@@ -233,7 +233,7 @@ Haskap의 git(`harness/runtime/host_git.py`)에는 git 2.45.1 이상이 필요�
 
 **Haskap의 변경 검사는 사용자 컴퓨터의 많은 부분을 읽을 수 있습니다.** 변경의 테스트 스위트와 프로젝트의 패키지 설치는 자기 폴더에만 쓰고, 자기 네트워크 권한이 허용하는 곳에만 접속하며, Haskap의 폴더나 [Haskap 자체 프로세스의 격리](#haskap-자체-프로세스의-격리)에 나열된 자격 증명 파일을 읽을 수 없습니다. 테스트 스위트에는 사용자의 홈 폴더에 설치된 툴체인이 필요하므로, 이들은 사용자 계정이 읽을 수 있는 나머지 것, 예를 들어 사용자의 다른 프로젝트를 읽을 수 있습니다. 테스트 스위트는 에이전트가 작성했을 수 있는 코드입니다. 그 밖의 곳에 보관된 자격 증명은 보호되지 않습니다.
 
-**실행에 복사된 것은 그 실행의 항목에 보입니다.** Git 저장소의 실행 사본은 커밋된 파일을 담으며, git이 추적하는 비밀 정보처럼 보이는 파일도 포함됩니다. Git 저장소가 아닌 폴더는 비밀 정보처럼 보이는 파일(게이트의 `secret_paths`: dotenv 파일, 키, 인증서, `credentials*`, `.ssh`, `.aws`)을 빼고 복사되며, 실행은 무엇을 뺐는지 알려 줍니다(`harness/host/cli.py`). 다른 이름의 비밀 정보는 복사됩니다. 비밀 정보 스캔은 변경을 검사할 뿐, 사본에 이미 들어 있던 것은 검사하지 않습니다.
+**실행에 복사된 것은 그 실행의 항목에 보입니다.** Git 저장소의 실행 사본은 커밋된 파일을 담으며, git이 추적하는 비밀 정보처럼 보이는 파일도 포함됩니다. Git 저장소가 아닌 폴더는 비밀 정보처럼 보이는 파일(게이트의 `secret_paths`: dotenv 파일, 키, 인증서, `credentials*`, `.ssh`, `.aws`), `sandbox.secret_paths`의 자격 증명 경로, 그리고 그 폴더 안에 있는 Haskap 자체 폴더를 빼고 복사되며, 실행은 무엇을 뺐는지 알려 줍니다(`harness/host/cli.py`). 다른 이름의 비밀 정보는 복사됩니다. 비밀 정보 스캔은 변경을 검사할 뿐, 사본에 이미 들어 있던 것은 검사하지 않습니다.
 
 **가져온 콘텐츠는 신뢰할 수 없습니다.** 의존성의 README, 웹 페이지 또는 원격 오류 메시지에는 지시문이 들어 있을 수 있습니다. jail은 주입된 지시문이 쓸 수 있는 곳과 닿을 수 있는 곳을 제한합니다. 하지만 에이전트가 자기 작업 사본 안에 무엇을 쓰도록 설득당할 수 있는지는 아무것도 제한하지 않으며, 그렇게 쓴 내용은 다른 변경과 똑같이 검사와 리뷰로 넘어갑니다.
 

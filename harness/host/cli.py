@@ -28,10 +28,10 @@
 # is read (cloned) and written only by an approved change's branch (harness.host.apply);
 # publishing that branch to GitHub is each step the person's own (harness.host.publish).
 # A run whose steps use a subscription plan is refused before anything starts when that
-# plan cannot run now (plan_refusals: the checks the plan broker's supervisor makes for a
-# sandboxed run); its plan sessions then run in this process, which is the supervisor (the
-# credentials never leave it), with the switch, policy and disconnection checks every plan
-# session makes (harness.subscription.broker.Session). A machine a run names (--machine,
+# plan cannot run now (plan_refusals: the checks a plan session makes when it opens); its
+# plan sessions then run in this process (the credentials never leave it), with the switch,
+# policy and disconnection checks every plan session makes
+# (harness.subscription.broker.Session). A machine a run names (--machine,
 # a node's "machine", or --machine on resume, which moves the steps still to run) must be one
 # that can take entries now (machine_refusal), or nothing starts.
 
@@ -55,9 +55,7 @@ import yaml
 from harness.host import workflow as hw
 
 RUN_FILE = "run.json"
-# What a host run records as its in-run behaviours (run_start's features): its own marker,
-# never the loop engine's (harness.record.run_build.FEATURES), whose record policy it is not
-# held to.
+# What a host run records as its in-run behaviours (run_start's features): its own marker.
 HOST_FEATURES = ("host/1",)
 
 
@@ -261,10 +259,12 @@ def runs_root(given: str = "") -> Path:
 
 
 # Makes the run's working copy of repo at dest: a clone of a Git repository (its
-# committed state), else a copy of the folder without the files that look like secrets
-# (the gate's secret_paths, as the sandbox masks them: dotenv files, keys, certificates,
-# credentials, .ssh and .aws), which every step of the run could otherwise read. The
-# repository itself is only read.
+# committed state), else a copy of the folder without what every step of the run could
+# otherwise read of a person's secrets: the files that look like secrets (the gate's
+# secret_paths: dotenv files, keys, certificates, credentials, .ssh and .aws), the credential
+# paths Haskap keeps out of every jail (sandbox.secret_paths: the GitHub token, saved keys and
+# sign-ins, SSH, gh, keyrings), and Haskap's own data, settings, state and cache folders when
+# they sit inside the folder. The repository itself is only read.
 # Returns: The relative paths left out of a folder's copy, sorted ([] for a clone).
 def working_copy(repo: Path, dest: Path) -> list[str]:
     repo = Path(repo).resolve()
@@ -278,21 +278,30 @@ def working_copy(repo: Path, dest: Path) -> list[str]:
                        check=True, capture_output=True, text=True,
                        env=subprocess_env(harness_tools=False))
         return []
+    from harness import paths
     from harness.checks.gate import denylisted_paths
     from harness.host.checks import gate_config
+    from harness.runtime import sandbox
 
     patterns = gate_config().secret_paths
+    places = [paths.data_dir(), paths.config_dir(), paths.state_dir(), paths.cache_dir(),
+              *([paths.default_home()] if paths.default_home() is not None else []),
+              *sandbox.secret_paths()]
+    kept_out = {os.path.realpath(p) for p in places} | {os.path.abspath(p) for p in places}
     left: list[str] = []
 
-    # Names in folder (a link is judged by its own name) that match a secret pattern,
-    # leaving out folders (what is beneath one is judged file by file).
+    # Names in folder that are one of Haskap's places or a credential path (a folder left out
+    # whole), or a file or link whose path matches a secret pattern (a link is judged by its
+    # own name; what is beneath a folder is judged file by file).
     def secret_like(folder: str, names: list[str]) -> set[str]:
         rel = Path(folder).relative_to(repo)
         out = set()
         for n in names:
             full = os.path.join(folder, n)
-            if (os.path.islink(full) or not os.path.isdir(full)) \
-                    and denylisted_paths([(rel / n).as_posix()], patterns):
+            own = full in kept_out or (not os.path.islink(full)
+                                       and os.path.realpath(full) in kept_out)
+            if own or ((os.path.islink(full) or not os.path.isdir(full))
+                       and denylisted_paths([(rel / n).as_posix()], patterns)):
                 out.add(n)
                 left.append((rel / n).as_posix())
         return out
@@ -302,7 +311,7 @@ def working_copy(repo: Path, dest: Path) -> list[str]:
 
 
 # Returns: Why each subscription plan the workflow's steps, its reviewers or the run's
-#   model use cannot run now, as the plan broker's supervisor finds it for a sandboxed run
+#   model use cannot run now, as a plan session would find it
 #   (harness.subscription.broker._route_refusal: a provider rule, the plan's runtime not
 #   installed, its sign-in) and as the connections stand (not connected, turned off,
 #   restricted); [] when every one can.
@@ -388,7 +397,7 @@ def machine_refusals(wf: hw.HostWorkflow, machine: str) -> list[str]:
 
 
 # Returns: The subscription accounts the run starts with, by plan route (non-secret
-#   identifiers, as the plan broker's supervisor records them for a run's checks).
+#   identifiers, recorded for the run's checks).
 def plan_accounts(wf: hw.HostWorkflow, settings: dict) -> dict:
     out = {}
     models = {settings["model"], *(settings.get("reviewers") or ()),

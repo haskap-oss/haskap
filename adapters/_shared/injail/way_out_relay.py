@@ -10,7 +10,7 @@
 #   Where the port is already served (a container on --network host, in the daemon's own
 #   network namespace, which serves the way out on it), it only becomes the command.
 #   Standard library only.
-# Used by: adapters/ai_scientist_v3_adapter/shim/docker (its agent containers' entrypoint),
+# Used by: adapters/ai_scientist_v3_adapter/shim/haskap_docker.py (its agent containers' entrypoint),
 #   tests/entries/test_ai_scientist_containers.py.
 #
 #   python3 -I way_out_relay.py PORT HOST HOST_PORT -- COMMAND...

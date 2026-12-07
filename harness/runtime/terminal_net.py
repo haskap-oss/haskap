@@ -144,7 +144,7 @@ def private(env: Mapping[str, str] | None = None) -> frozenset[tuple[str, int]]:
 #   unspecified, loopback, link-local, multicast, CGNAT, reserved, private or otherwise
 #   not global, including an IPv4 address in an IPv4-mapped, 6to4 or NAT64 form), or ""
 #   when it is public. Text that is not an IP address is refused too. Delegates to
-#   harness.research.fetch.address_refusal.
+#   harness.providers.search.fetch.address_refusal.
 def address_refusal(address: str) -> str:
     from harness.providers.search.fetch import address_refusal as why
 

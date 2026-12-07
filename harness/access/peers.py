@@ -3,9 +3,9 @@
 # Used by: harness.ui.server.
 #
 # The UI server listens on 127.0.0.1, so every caller on this computer has the
-# same address: the owner's browser, the HTTPS gateway, and every sandboxed run
-# (harness.runtime.sandbox gives a run its own pid namespace but this
-# computer's network). The sign-in rate limit is per caller, so without this a
+# same address: the owner's browser, the HTTPS gateway, and every sandboxed
+# process that shares this computer's network (a plan client's bubblewrap
+# sandbox has its own pid namespace but this computer's network). The sign-in rate limit is per caller, so without this a
 # run that fails sign-ins on purpose could lock the owner out, and a run that
 # writes the gateway's forwarding headers could be taken for a remote browser.
 #

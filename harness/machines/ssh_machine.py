@@ -17,9 +17,8 @@
 #     bubblewrap cannot start one (user namespaces refused, as in most containers) or no scope
 #     can be set is refused with why, and nothing is kept but what the setup made there.
 #   A new machine can also be made from a cloud-init snippet (cloud_init: the same script, run
-#   on first boot) and then added by its address (add(..., prepared=True)). A measurement runs
-#   there too, in the same sandbox (harness.compute.ssh_remote). A paused step is held where it
-#   is, not snapshotted (SNAPSHOT_NOTE says why).
+#   on first boot) and then added by its address (add(..., prepared=True)). A paused step is
+#   held where it is, not snapshotted (SNAPSHOT_NOTE says why).
 #   Container-style rentals (RunPod pods, Vast.ai, Modal and the like) are not supported: they
 #   give a Docker container, with no systemd and usually no user namespaces, and Haskap never
 #   loosens the sandbox to run a step without one.

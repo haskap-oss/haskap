@@ -13,7 +13,7 @@
 #     computer's is older, setup builds Haskap's own, harness.runtime.own_git, before
 #     anything else), bubblewrap able to make a sandbox, and
 #     Landlock ABI MIN_CONFINEMENT or later. Installed by setup, not needed to
-#     start: Node, Codex, Kimi Code CLI, Claude Code, pnpm (the pinned
+#     start: Node, Codex, Kimi Code CLI, Claude Code, GitHub Copilot CLI (the pinned
 #     toolchains), Google Chrome, the
 #     document readers (harness.documents.install, .runtime), tool search's model
 #     (harness.tool_search.install, .runtime; without it search matches keywords) and voice
@@ -51,7 +51,7 @@ from harness.runtime.run_env import subprocess_env
 DEFAULT_PORT = 8765
 PORT_RANGE = range(8765, 8800)
 START_SECONDS = 60
-TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "pnpm", "copilot")
+TOOLCHAINS = ("node", "codex", "kimi-code", "claude-code", "copilot")
 INSTALLABLE = (*TOOLCHAINS, "chrome", "documents", "git", "voice", "ffmpeg", "incus", "ansible",
                "tool-search")
 
@@ -220,7 +220,6 @@ def _toolchain(cid: str) -> Component:
                       "kimi_code"),
         "claude-code": (toolchains.claude_code(), "Claude Code", "Using a Claude subscription or the GLM Coding Plan",
                         "claude_code"),
-        "pnpm": (toolchains.pnpm(), "pnpm", "Checking pnpm projects in the browser", "pnpm"),
         "copilot": (toolchains.copilot(), "GitHub Copilot CLI", "Using a GitHub Copilot plan",
                     "copilot"),
     }[cid]
@@ -413,8 +412,8 @@ def missing_required(found: list[Component] | None = None) -> list[Component]:
     return [c for c in (found or components()) if c.required and c.state != "ready"]
 
 
-# Installs one installable component (installing Node first for kimi-code and
-# pnpm when it is missing).
+# Installs one installable component (installing Node first for kimi-code when it
+# is missing).
 # Inputs: wait applies to Claude Code only: seconds to wait for the Claude Code
 #   sessions Haskap started to finish first.
 # Returns: (installed, a line saying what happened). A part this computer cannot run
@@ -451,11 +450,11 @@ def install_component(cid: str, *, wait: float = 0) -> tuple[bool, str]:
                            f"({type(exc).__name__}: {str(exc)[:200]}); run ./setup.sh again to "
                            "retry it")
         return _after_claude_code(line)
-    if cid in ("kimi-code", "pnpm"):
+    if cid == "kimi-code":
         from harness.runtime import toolchains
 
         if toolchains.node() is None:
-            # The Kimi Code CLI and pnpm run on the pinned Node.
+            # The Kimi Code CLI runs on the pinned Node.
             ok, line = install_component("node")
             if not ok:
                 return False, f"{cid}: needs Node first, which did not install ({line})"

@@ -29,7 +29,6 @@ from urllib.parse import urlsplit
 
 SANDBOX_EXEC = "/usr/bin/sandbox-exec"
 HERE = Path(__file__).resolve()
-_PROTECTED: set[str] = set()
 
 
 # Applied to every untrusted child policy (see profile()). Verified per path,
@@ -150,7 +149,7 @@ def inherited_listener_rules(port):
 # asked (the outer and tool policies do not grant com.apple.system.opendirectoryd.libinfo, and
 # a Mac's own accounts are only in Open Directory: getpwuid raises KeyError, "uid not found:
 # 501"; measured on GitHub's macos-latest runner, 2026-12-02), so this module, which
-# a jailed program imports (confine.command, run through macos_exec's bridge), then takes
+# a jailed program may import, then takes
 # $HOME, and "/var/empty" without one (new_mark then fails with OSError, never a relative path).
 # Processes outside a jail, which make and look for the marks, always get the database's.
 def _mark_dir():
@@ -354,16 +353,6 @@ def default_readable():
     return list(dict.fromkeys(_real(p) for p in paths if os.path.exists(p)))
 
 
-def protected_paths(writable=()):
-    roots = [_real(p) for p in writable]
-    return sorted(p for p in _PROTECTED if any(_under(p, root) for root in roots))
-
-
-def release_protected(root):
-    root = _real(root)
-    _PROTECTED.difference_update(p for p in tuple(_PROTECTED) if _under(p, root))
-
-
 def _endpoint(value, *, url=False):
     parsed = urlsplit(value if url else "http://" + value)
     if parsed.username or parsed.password or parsed.path not in ("", "/"):
@@ -389,7 +378,6 @@ def profile(
     sockets=(),
     denied=(),
     trusted_outer=False,
-    listeners=(),
     defaults=None,
     chrome=False,
     inherited_listener=0,
@@ -405,8 +393,8 @@ def profile(
     outer worker.
 
     ``inherited_listener`` (a TCP port) adds inherited_listener_rules last:
-    only for the Kimi Code CLI server, never with Chrome, proxy listeners or a
-    trusted outer worker.
+    only for the Kimi Code CLI server, never with Chrome or a trusted outer
+    worker.
 
     ``defaults`` replaces the fixed readable places (``default_readable``) with
     a narrower list; a worker-UID tool passes only worker-readable system
@@ -429,7 +417,7 @@ def profile(
         raise ValueError("unsupported Chrome grant")
     if chrome and trusted_outer:
         raise ValueError("the Chrome grants are for a confined tool, never an outer worker")
-    if inherited_listener and (trusted_outer or listeners or chrome):
+    if inherited_listener and (trusted_outer or chrome):
         raise ValueError("the inherited listener is for the Kimi Code CLI server policy only")
     if mark is not None and trusted_outer:
         raise ValueError("a trusted outer worker's policy is not a launch's to mark")
@@ -490,7 +478,7 @@ def profile(
         lines.append("(allow file-write* " + _path(grant) + ")")
     for path in sorted(hard):
         lines.append("(deny file-read* file-write* " + _path(path) + ")")
-    for path in dict.fromkeys([*protected_paths(writes), *map(_real, protected)]):
+    for path in dict.fromkeys(map(_real, protected)):
         # Seatbelt is path based. An already-existing hardlink under another
         # writable name would otherwise mutate this protected inode. New
         # links from the protected path are denied by the policy itself.
@@ -532,14 +520,6 @@ def profile(
         lines.append(
             '(allow network-outbound (literal "/private/var/run/mDNSResponder"))'
         )
-    if listeners and not trusted_outer:
-        raise ValueError("only the trusted outer worker can declare proxy listeners")
-    for endpoint in listeners:
-        lines.append(
-            "(allow network-bind network-inbound (local tcp "
-            + json.dumps(_endpoint(endpoint))
-            + "))"
-        )
     if trusted_outer:
         lines.append("(allow signal (target children))")
     endpoints = []
@@ -577,8 +557,6 @@ def command(
     protected=(),
     sockets=(),
     denied=(),
-    trusted_outer=False,
-    listeners=(),
     carry=(),
     chrome=False,
     inherited_listener=None,
@@ -602,8 +580,7 @@ def command(
     own copy afterwards. Kimi Code CLI server only.
 
     ``carry`` names variables of the supervisor's own environment that a child
-    (never a trusted outer worker, which keeps its whole environment) is given
-    beside the fixed untrusted set: an explicit grant by name, as on Linux, for
+    is given beside the fixed untrusted set: an explicit grant by name, as on Linux, for
     a launch that needs its configuration and credential (the GLM Coding Plan's
     Claude Code). Only names are on the command line, never values; proxy
     variables are never carried (they keep their loopback-only validation).
@@ -611,8 +588,6 @@ def command(
     if not argv:
         raise ValueError("no confined command")
     names = carried_names(carry)
-    if names and trusted_outer:
-        raise ValueError("a trusted outer worker keeps its environment; nothing to carry")
     listen_fd, listen_port = None, 0
     if inherited_listener is not None:
         listen_fd, listen_port = (int(x) for x in inherited_listener)
@@ -629,13 +604,11 @@ def command(
         protected=protected,
         sockets=sockets,
         denied=denied,
-        trusted_outer=trusted_outer,
-        listeners=listeners,
         chrome=chrome,
         inherited_listener=listen_port,
-        mark=None if trusted_outer else (mark or new_mark()),
+        mark=mark or new_mark(),
     )
-    mode = "outer" if trusted_outer else ("child:" + ",".join(names) if names else "child")
+    mode = "child:" + ",".join(names) if names else "child"
     if listen_fd is not None:
         mode += "|listen=" + str(listen_fd)
     return [
@@ -701,7 +674,7 @@ def _listening_loopback(fd):
         probe.close()
 
 
-def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=None):
+def supervise(parent, policy, argv, *, carry=(), listen_fd=None):
     # Before applying policy, start a separate group. Child policy denies
     # setsid/setpgid and outside signalling; a descendant posix_spawned with
     # SETSID or SETPGROUP still leaves the group, and is found by the policy's
@@ -711,7 +684,7 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
     if listen_fd is not None:
         # Only a loopback listener on the one port the policy names is handed on.
         port = _listening_loopback(listen_fd)
-        if trusted_outer or not port or policy.splitlines()[-2:] != inherited_listener_rules(port):
+        if not port or policy.splitlines()[-2:] != inherited_listener_rules(port):
             return 126
     from_env = dict(os.environ)
     # Import only the fixed sibling stdlib module, never workspace PYTHONPATH.
@@ -722,22 +695,20 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
     )
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    env = from_env if trusted_outer else module.untrusted_environment(from_env)
-    if not trusted_outer:
-        for name in carried_names(carry):
-            if name in from_env:
-                env[name] = from_env[name]
-    if not trusted_outer:
-        for name in module.PROXY_ENV:
-            value = from_env.get(name)
-            if value:
-                try:
-                    _endpoint(value, url=True)
-                except ValueError:
-                    continue
-                env[name] = value
-        if any(name in env for name in module.PROXY_ENV):
-            env["NO_PROXY"] = env["no_proxy"] = module.NO_PROXY
+    env = module.untrusted_environment(from_env)
+    for name in carried_names(carry):
+        if name in from_env:
+            env[name] = from_env[name]
+    for name in module.PROXY_ENV:
+        value = from_env.get(name)
+        if value:
+            try:
+                _endpoint(value, url=True)
+            except ValueError:
+                continue
+            env[name] = value
+    if any(name in env for name in module.PROXY_ENV):
+        env["NO_PROXY"] = env["no_proxy"] = module.NO_PROXY
     process_spec = importlib.util.spec_from_file_location(
         "_haskap_process", HERE.with_name("macos_process.py")
     )
@@ -766,7 +737,7 @@ def supervise(parent, policy, argv, *, trusted_outer=False, carry=(), listen_fd=
     stopping = False
     # posix_spawn's SETSID and SETPGROUP flags are not denied: a descendant can
     # leave the group. The policy's mark still finds it (mark_rules).
-    mark = "" if trusted_outer else policy_mark(policy)
+    mark = policy_mark(policy)
 
     def group_signal(signum):
         # A zombie-only group may return EPERM. Skip only after inspecting
@@ -1197,20 +1168,19 @@ if __name__ == "__main__":
         mode, _, extra = sys.argv[3].partition("|")
         listen = None
         if extra:
-            if not extra.startswith("listen=") or not extra[7:].isdigit() or mode == "outer":
+            if not extra.startswith("listen=") or not extra[7:].isdigit():
                 raise SystemExit(126)
             listen = int(extra[7:])
         carried = ()
         if mode.startswith("child:"):
             carried = tuple(mode[len("child:"):].split(","))
-        elif mode not in ("child", "outer"):
+        elif mode != "child":
             raise SystemExit(126)
         raise SystemExit(
             supervise(
                 int(sys.argv[2]),
                 sys.argv[4],
                 sys.argv[6:],
-                trusted_outer=mode == "outer",
                 carry=carried,
                 listen_fd=listen,
             )

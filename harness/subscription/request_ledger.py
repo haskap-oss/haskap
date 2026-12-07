@@ -80,7 +80,7 @@ class Book:
         # ``release`` takes it back with the rest.
         self._extra: dict[str, tuple[int, int]] = {}
         # The call each counted id was made for (its line's ``call`` note:
-        # role, round, stage, and the loop operation, harness.loop.engine).
+        # role, round, stage and operation).
         self.notes: dict[str, dict] = {}
         self.limit: int | None = None
         self.header: dict = {}

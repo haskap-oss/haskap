@@ -245,8 +245,7 @@ def _project(state) -> dict | None:
 
 
 # Returns: The test command the project at path has, as a run started from this window on it
-#   would be given (`harness run --test-command`, harness.ui.server.UIState.cli_argv): the one
-#   chosen with the project when path is the window's project (its test command override, from
+#   is given (Haskap's checks of its code change): the one chosen with the project when path is the window's project (its test command override, from
 #   the project picker or a conversation's verification), else the runner the project's own
 #   files name (harness.checks.environment.detect_test_command, source "detected"); "" when it
 #   has none (then no command is given, as before).

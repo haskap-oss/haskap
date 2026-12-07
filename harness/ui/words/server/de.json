@@ -812,7 +812,7 @@
  "that does not look like a GitHub token": "das sieht nicht wie ein GitHub-Token aus",
  "copy the whole token from GitHub → Settings → Developer settings → Personal access tokens": "kopiere das ganze Token aus GitHub → Settings → Developer settings → Personal access tokens",
  "the token file {path} would be inside {folder}, which agents can read": "die Token-Datei {path} läge in {folder}, das Agenten lesen können",
- "unset HASKAP_HOME, or point it outside the harness checkout, copies, runs and clones": "entferne HASKAP_HOME oder lass es auf einen Ort außerhalb des Harness-Checkouts, der Kopien, Läufe und Klone zeigen",
+ "unset HASKAP_HOME, or point it outside Haskap's runs and the project runs work on": "entferne HASKAP_HOME oder lass es auf einen Ort außerhalb von Haskaps Läufen und des Projekts zeigen, an dem die Läufe arbeiten",
  "not a repository name: {name}": "kein Repository-Name: {name}",
  "pick a repository from the list": "wähle ein Repository aus der Liste",
  "GitHub is not connected": "GitHub ist nicht verbunden",

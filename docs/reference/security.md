@@ -39,7 +39,7 @@ not pass cannot be applied.
 **Installation is pinned.** `./setup.sh` checks the uv it downloads against a
 pinned sha256, installs the Python packages from `requirements.lock` with every
 package checked against its hash, and installs each runtime (Node, Codex,
-Kimi Code CLI, Claude Code, GitHub Copilot CLI, pnpm) and each catalog entry
+Kimi Code CLI, Claude Code, GitHub Copilot CLI) and each catalog entry
 only after it checks the digests in `config/toolchains.yaml`. Google Chrome
 comes from Google's apt repository, whose signing key is pinned by fingerprint.
 Setup uses sudo only for system packages and for Incus's one-time setup.
@@ -233,11 +233,15 @@ and [windows.md](../install/windows.md).
 A step placed on a machine runs in an Incus instance of its own there, with the
 same controls ([machines.md](../guides/machines.md)).
 
-**Checking it.** `make sandbox-check` (`harness sandbox-check`) runs inside
-Haskap's bubblewrap sandbox (`harness/runtime/sandbox.py`) and prints what is
-and is not reachable there, then starts a probe through each confinement and
-checks what each reports of itself (`harness/runtime/confine_check.py`). A
-failed probe is reported as not contained. It also prints this machine's
+**Checking it.** `make sandbox-check` (`harness sandbox-check`) starts a probe
+in a jail built the way a catalog entry's jail is built (`harness/runtime/jail.py`)
+and prints, for each credential path Haskap keeps out of reach
+(`sandbox.secret_paths`: the GitHub token, saved keys and sign-ins, SSH, git,
+gh, netrc, Docker, GnuPG, keyrings) and each daemon socket on this computer,
+whether the jail can reach it. It then starts a probe through each confinement
+of Haskap's own processes and checks what each reports of itself
+(`harness/runtime/confine_check.py`). Anything reachable, or a failed probe, is
+reported as not contained (exit status 7). It also prints this machine's
 platform beside the verified one.
 
 ### Confinement of Haskap's own processes
@@ -670,8 +674,10 @@ kept anywhere else is not covered.
 Git repository holds its committed files, including a secret-like file that git
 tracks. A folder that is not a Git repository is copied without the files that
 look like secrets (the gate's `secret_paths`: dotenv files, keys, certificates,
-`credentials*`, `.ssh` and `.aws`), and the run names what it left out
-(`harness/host/cli.py`); a secret under another name is copied. The secret scan
+`credentials*`, `.ssh` and `.aws`), the credential paths of
+`sandbox.secret_paths` and Haskap's own folders when they sit inside it, and the
+run names what it left out (`harness/host/cli.py`); a secret under another name
+is copied. The secret scan
 checks the change, not what the copy already held.
 
 **Retrieved content is untrusted.** A dependency's README, a web page or a

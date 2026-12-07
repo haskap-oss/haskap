@@ -1,5 +1,5 @@
 # harness/runtime/run_control.py
-# Purpose: Identifies a run's process tree safely (pidfd, start time, boot id, token) and which UI window controls and may stop it.
+# Purpose: Identifies a run's process tree safely (pidfd, start time, boot id, token) and ends it.
 # Used by: harness.install, harness.runtime.confined_driver, harness.runtime.switchgate,
 #   harness.runtime.untrusted, harness.subscription.kimi_runtime, harness.subscription.kimi_server
 #   and 4 other modules.
@@ -7,14 +7,8 @@
 # Popen. Identity: a run's root pid is trusted only together with its kernel start time
 # (/proc stat field 22), the boot id and a random token in the run's environment (TOKEN_ENV);
 # the other processes of its tree by start time and boot id (Tree). Every check opens a pidfd
-# first and signals through it, so a pid reused between check and signal is never signalled. A run is started under its keeper (harness.runtime.run_keeper,
-# keeper_argv): the leader of the run's own session and its child subreaper, so the whole run
-# stays its descendant, and the writer of the run's member list (Registry.members), the
-# evidence a later window uses when the keeper itself was killed. Control: one UI process
-# controls a run at a time by holding an exclusive flock on the run's lock file; the kernel
-# drops it when that process ends, so another window can take over a crashed UI's runs. Lock
-# files are never removed.
-# The only write into a run's record here is append_event (one audit line).
+# first and signals through it, so a pid reused between check and signal is never signalled.
+# Nothing here writes a run's record.
 
 from __future__ import annotations
 
@@ -34,7 +28,7 @@ from pathlib import Path
 TOKEN_ENV = "HASKAP_RUN_TOKEN"
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}")
 
-# Run states a person reads (``classify``).
+# Run states a person reads.
 ACTIVE, PAUSED, STOPPING, STOPPED, ORPHANED, ENDED = (
     "active", "paused", "stopping", "stopped", "orphaned", "ended")
 # Outcomes that leave a run paused: resumable where it stopped.
@@ -224,7 +218,7 @@ def _table() -> dict[int, dict]:
 # A run's processes, each kept as pid -> start time. members only grows: gather() is called
 # repeatedly while the run stops, so processes it starts while stopping and those its exit leaves
 # behind (reparented) are still ended.
-# Inputs: seed is the list the run's keeper wrote (Registry.members), pid -> start time; an
+# Inputs: seed is a list of the run's processes already known, pid -> start time; an
 #   entry counts only while that pid shows that start time, no earlier than the root's. leader
 #   says the root was seen leading a session of its own when it started (the control record's
 #   "session"): then every session a process of the run is in was made by a process of the run.

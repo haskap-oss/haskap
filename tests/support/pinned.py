@@ -1,7 +1,7 @@
 # tests/support/pinned.py
 # Purpose: Keeps the suite's runtimes to the pinned installation only.
 # Used by: tests/support/claude_fixture.py, tests/support/kimi_fixture.py, tests/support/plan_standin.py,
-#   tests/infra/test_pinned_toolchains.py, tests/execution/test_pnpm_toolchain.py.
+#   tests/infra/test_pinned_toolchains.py.
 # Tests that start a real runtime (Claude Code, Codex, Kimi Code, Node, uv) take it from where
 # ./setup.sh installed the pinned toolchains: the checkout's haskap-data/toolchains, or an earlier
 # version's default folder under the home directory. Or from a folder named explicitly for the

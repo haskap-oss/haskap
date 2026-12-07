@@ -142,9 +142,10 @@ is needed:
 The check exits with 0 when it runs, whether the result is ready or not. It exits with 2
 when it cannot run.
 
-The optional worker identity helper runs agent tools as separate system users. Installing
-it needs an administrator (`sudo`). Haskap never needs it. Haskap never asks for
-administrator rights.
+The optional worker identity helper creates separate system users. When it is installed
+and verifies, the check runs every control again as those users. Agent tools still run as
+your own user. Installing it needs an administrator (`sudo`). Haskap never needs it.
+Haskap never asks for administrator rights.
 
 ## Where data lives
 

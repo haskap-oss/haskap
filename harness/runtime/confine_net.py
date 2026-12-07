@@ -4,7 +4,7 @@
 #   tests/security/test_terminal_net.py and test_terminal_net_boundaries.py import it directly.
 # Every process confine.py starts runs under this supervisor, in one of these modes:
 # registry-only (--registries: the allow-listing proxy, harness.runtime.terminal_net),
-# no network (--no-network), open (--open), app-scoped (--app) and loopback-only
+# no network (--no-network), open (--open) and loopback-only
 # (--loopback: a model server Haskap runs, which reaches only what its own tree listens on). The run sandbox shares the host's network
 # and Landlock tells TCP ports apart, never addresses, so the address of every connection
 # is checked here, outside the confined tree. confine.py applies Landlock to this process
@@ -435,19 +435,15 @@ def _tree_holds(inodes: set[int]) -> bool:
 class Policy:
 
     # Stores the policy; writable entries are normalized ("/" stays "/").
-    # app, when not None, is the app-scoped allow-list: the exact (ip, port) endpoints of
-    # the application Haskap started. In that mode the connect decision is this set and
-    # nothing else (no proxy, no indexes, no tree-held loopback, no resolver).
     # loopback is the loopback-only mode: with no proxy, the tree's own loopback listeners
     # (and nothing else) may be reached.
     def __init__(self, proxy, writable: list[str], scoped: bool, open_: bool = False,
-                 indexes=(), app=None, loopback: bool = False) -> None:
+                 indexes=(), loopback: bool = False) -> None:
         self.proxy = proxy
         self.writable = [w.rstrip("/") or "/" for w in writable]
         self.scoped = scoped
         self.open = open_
         self.indexes = set(indexes)
-        self.app = None if app is None else set(app)
         self.loopback = bool(loopback)
         self._told: set = set()
         self._tell_lock = threading.Lock()
@@ -469,8 +465,6 @@ class Policy:
         where = f"[{ip}]:{port}" if ip.version == 6 else f"{ip}:{port}"
         reach = ("the network, but on this computer only what it listens on itself"
                  if self.open else
-                 "only the copy of the application Haskap started on this computer"
-                 if self.app is not None else
                  "only what it listens on itself on this computer" if self.loopback else
                  "the package registries through Haskap's proxy (HTTPS_PROXY), and on "
                  "this computer only what it listens on itself" if self.proxy is not None
@@ -502,13 +496,6 @@ class Policy:
             return errno.EACCES
         if _metadata(target[0]):
             # A cloud's instance metadata (its credentials): in no mode.
-            return errno.EACCES
-        if self.app is not None:
-            # App-scoped: only the exact endpoints Haskap started the application on.
-            # Another loopback port, a LAN address, a public host and the resolver are
-            # all refused; nothing is reached by a listener check.
-            if kind == socket.SOCK_STREAM and target in self.app:
-                return 0
             return errno.EACCES
         if self.open:
             ip, port = target
@@ -927,7 +914,7 @@ def proxy_address(url: str):
 #   resolved writable places for the Unix connect check; scoped says whether Landlock
 #   scopes abstract Unix sockets; indexes ("address:port", unparsable ones dropped) are
 #   used only with a proxy or open_; parent is the PID whose end kills the tree.
-#   loopback (only with neither proxy, open_ nor app) is the loopback-only mode.
+#   loopback (only with neither proxy nor open_) is the loopback-only mode.
 # Returns: supervise's result (the command's exit code, negative for a signal, 127 when
 #   the command cannot be executed); 126 when proxy is not a loopback address literal
 #   with a port, or when the filter cannot be installed or its listener does not arrive.
@@ -938,27 +925,21 @@ def proxy_address(url: str):
 #   fd 2.
 def run(argv: list[str], env: dict[str, str], *, proxy: str | None = None,
         writable: list[str] = (), scoped: bool = False, open_: bool = False,
-        indexes: list[str] = (), app: list[str] | None = None,
-        parent: int = 0, loopback: bool = False) -> int:
+        indexes: list[str] = (), parent: int = 0, loopback: bool = False) -> int:
     where = None
     if proxy is not None:
         where = proxy_address(proxy)
         if where is None:
             os.write(2, f"confine: {proxy!r} is not a loopback proxy address\n".encode())
             return 126
-    allow = None
-    if app is not None:
-        # App-scoped: the started application's exact endpoints, nothing else.
-        allow = [e for e in (_address(x) for x in app) if e]
     policy = Policy(where, list(writable), scoped, open_,
                     [e for e in (_address(x) for x in indexes) if e]
                     if open_ or where is not None else [],
-                    app=allow, loopback=loopback and where is None and not open_ and allow is None)
-    # This process stands where the shell stood: the leader of the
-    # terminal's session (``confined_shell`` is started in one of its own). It
-    # takes the terminal as its controlling one, as the shell would have, so
-    # a hang-up (the process holding the terminal killed) reaches it and the shell's
-    # foreground job, and the shell keeps job control.
+                    loopback=loopback and where is None and not open_)
+    # When this process leads a session on a terminal, it stands where a shell
+    # would: it takes the terminal as its controlling one, so a hang-up (the
+    # process holding the terminal killed) reaches it and the command's
+    # foreground job, and a shell it runs keeps job control.
     with contextlib.suppress(OSError):
         if os.isatty(0) and os.getsid(0) == os.getpid():
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)

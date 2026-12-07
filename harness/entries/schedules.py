@@ -14,8 +14,8 @@
 #   and during which run) with Turn off or on (turn_job, through its adapter, as its own pause
 #   and resume do).
 # Used by: harness.ui.server (UIState's run-control loop, every TICK_SECONDS),
-#   harness.ui.entry_setup_routes (jobs_view, turn_job), tests/entries/test_entry_schedules.py,
-#   tests/entries/test_entry_services.py.
+#   harness.ui.entry_setup_routes (jobs_view, turn_job), tests/entries/test_entry_services.py,
+#   tests/entries/test_entry_setup.py.
 
 from __future__ import annotations
 

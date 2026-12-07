@@ -8,7 +8,7 @@
 # writable and no network, in an environment built by subprocess_env and the confined
 # allowlist (no credentials); the worker sets its own memory, CPU, file-size and process
 # limits and extracts or executes nothing it reads. Which archive may be opened is decided by
-# the caller first (archive_inspect.resolve_archive, harness.runtime.tool_paths.attached_file).
+# the caller first (harness.runtime.tool_paths.attached_file).
 
 from __future__ import annotations
 

@@ -372,7 +372,7 @@ class LinuxPathUnchanged(_Base):
 
 
 class CarriedEnvironment(unittest.TestCase):
-    def test_only_valid_non_proxy_names_are_carried_and_never_to_an_outer_worker(self):
+    def test_only_valid_non_proxy_names_are_carried(self):
         self.assertEqual(macos_seatbelt.carried_names(["B", "A", "A"]), ["A", "B"])
         for bad in ("HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "lower", "A=B", "A,B", ""):
             with self.assertRaises(ValueError):
@@ -380,8 +380,6 @@ class CarriedEnvironment(unittest.TestCase):
         argv = macos_seatbelt.command(["/usr/bin/true"], [], carry=["ANTHROPIC_BASE_URL"])
         self.assertEqual(argv[6], "child:ANTHROPIC_BASE_URL")
         self.assertEqual(macos_seatbelt.command(["/usr/bin/true"], [])[6], "child")
-        with self.assertRaises(ValueError):
-            macos_seatbelt.command(["/usr/bin/true"], [], carry=["A"], trusted_outer=True)
 
     @unittest.skipUnless(sys.platform == "darwin" and Path(macos_seatbelt.SANDBOX_EXEC).exists(),
                          "needs macOS sandbox-exec")

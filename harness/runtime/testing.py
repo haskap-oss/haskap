@@ -62,7 +62,7 @@ class _Ran:
 # whole output, collected nothing, runner error reason or "", the exit status and the whole
 # output bounded (check_provenance.LOG_CHARS). A timeout returns a failed run whose runner
 # error is the timeout reason and whose exit status is None, not an exception.
-# Errors: ValueError, ConfinementRefused and ProtectionUnavailable through untrusted.run.
+# Errors: ValueError and ConfinementRefused through untrusted.run.
 # Side effects: Starts the target's test command (and everything it starts) as a confined process.
 def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
     from harness.checks.runner_end import bounded
@@ -92,7 +92,7 @@ def _run_once(command: str, cwd: Path, timeout: int) -> _Ran:
 # rerun. Red: rerun once; a green rerun is passed with flaky_suspected, reran_after_failure,
 # both outputs in the summary and the first run's failing ids; a red rerun is failed with the
 # rerun's output and failing ids.
-# Errors: Through untrusted.run (ValueError, ConfinementRefused, ProtectionUnavailable).
+# Errors: Through untrusted.run (ValueError, ConfinementRefused).
 # Side effects: Runs the confined test command once or twice.
 def run_tests(
     *, command: str, cwd: Path, timeout: int = 1800

@@ -24,7 +24,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from harness.runtime import confine, macos_exec, macos_seatbelt
+from harness.runtime import confine, macos_seatbelt
 
 MAC = sys.platform == "darwin" and os.path.isfile(macos_seatbelt.SANDBOX_EXEC)
 
@@ -104,42 +104,11 @@ class RuleShape(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "darwin", "the macOS confine path")
     def test_confine_passes_chrome_to_the_seatbelt_policy(self):
-        with mock.patch.object(macos_exec, "authorization", return_value=None), \
-                mock.patch("harness.runtime.sandbox.secret_paths", return_value=[]):
+        with mock.patch("harness.runtime.sandbox.secret_paths", return_value=[]):
             argv = confine.command(["/bin/true"], [self.work], chrome=True)
             plain = confine.command(["/bin/true"], [self.work])
         self.assertIn("launchservicesd", argv[argv.index("--") - 1])
         self.assertNotIn("launchservicesd", plain[plain.index("--") - 1])
-
-    def test_executor_request_validation(self):
-        private = self.tmp / "p"
-        private.mkdir()
-        service = macos_exec.Service(private, readable=[], writable=[self.work])
-        self.addCleanup(service.close)
-        body = {"argv": ["/bin/true"], "writable": [str(self.work)], "readable": [],
-                "hidden": [], "protected": [], "net": "none", "cwd": str(self.work),
-                "env": {}}
-        argv, _env, _cwd = service.validate({**body, "chrome": True})
-        self.assertIn("launchservicesd", argv[argv.index("--") - 1])
-        argv, _env, _cwd = service.validate(body)
-        self.assertNotIn("launchservicesd", argv[argv.index("--") - 1])
-        argv, _env, _cwd = service.validate({**body, "chrome": "webgl"})
-        self.assertIn("IOSurfaceRootUserClient", argv[argv.index("--") - 1])
-        for bad in ("yes", 1, None):
-            with self.assertRaises(ValueError):
-                service.validate({**body, "chrome": bad})
-
-    def test_worker_identity_refuses_chrome(self):
-        private = self.tmp / "p"
-        private.mkdir()
-        service = macos_exec.Service(private, readable=[], writable=[self.work])
-        self.addCleanup(service.close)
-        service.worker = mock.Mock(root=str(self.tmp), tool_probe="/x")
-        body = {"argv": ["/bin/true"], "writable": [str(self.work)], "readable": [],
-                "hidden": [], "protected": [], "net": "none", "cwd": str(self.work),
-                "env": {}, "chrome": True}
-        with self.assertRaisesRegex(ValueError, "not verified under a worker identity"):
-            service.validate_worker(body)
 
 
 # Starts exe under policy with the DevTools pipe on fds 3 and 4 (as Puppeteer and Playwright

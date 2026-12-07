@@ -814,7 +814,7 @@ Settings and the page:
       shader compiler messages, not Haskap's: left.)
       Left: `platformText` (the Mac's wording is a variant of the English, so it goes with the
       translation layer's catalogues), and Python that decides by Haskap's own words:
-      `chain.with_refusals` ("install" in a refusal), `entries_routes` need probes,
+      `entries_routes` need probes,
       `server._refusal_words` (path guard reasons).
       Done (2026-12-06): what the server decides by Haskap's own words is kept English where it
       is decided, and shown translated where it is shown: crews refusals and reasons travel as

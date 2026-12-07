@@ -812,7 +812,7 @@
  "that does not look like a GitHub token": "这看起来不像 GitHub 令牌",
  "copy the whole token from GitHub → Settings → Developer settings → Personal access tokens": "从 GitHub → Settings → Developer settings → Personal access tokens 复制完整的令牌",
  "the token file {path} would be inside {folder}, which agents can read": "令牌文件 {path} 将位于 {folder} 内，而智能体可以读取该位置",
- "unset HASKAP_HOME, or point it outside the harness checkout, copies, runs and clones": "取消设置 HASKAP_HOME，或将它指向 harness 检出、副本、运行和克隆之外的位置",
+ "unset HASKAP_HOME, or point it outside Haskap's runs and the project runs work on": "取消设置 HASKAP_HOME，或将它指向 Haskap 的运行和运行所处理的项目之外的位置",
  "not a repository name: {name}": "不是仓库名称：{name}",
  "pick a repository from the list": "从列表中选择一个仓库",
  "GitHub is not connected": "GitHub 未连接",

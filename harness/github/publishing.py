@@ -1,6 +1,6 @@
 # harness/github/publishing.py
-# Purpose: The publishing rules shared by a loop run's Git stages (harness.github.stages) and a
-#   host run's publishing (harness.host.publish): the refusal every publishing step raises,
+# Purpose: The publishing rules of a host run's publishing (harness.host.publish) and its
+#   pull request's card (harness.ui.run_finish): the refusal every publishing step raises,
 #   whether the base branch still holds the run's base, the final commit's id and message,
 #   why a push was refused, whether an open pull request is the run's own, the checks and
 #   reviews on it, and the preconditions of a merge.

@@ -90,7 +90,7 @@ class Hold:
     overshoot: float
     basis: str
     builder_id: str | None = None
-    # The call a delegated helper's hold was carved from (harness.delegation).
+    # The call a delegated helper's hold was carved from.
     parent: str = ""
 
     # The held total: ceiling plus overshoot.
@@ -175,7 +175,8 @@ class Ledger:
     # The envelope: the allowance with its reserve and approved additions.
     # 0 means none is set and the proxy asks nothing of this ledger.
     envelope_usd: float = 0.0
-    # The run's pinned price table (harness.record.prices.Snapshot).
+    # The run's pinned price table (price(model), version, sha256); None: today's
+    # (harness.record.prices.price_of).
     prices: Any = None
     holds: dict[str, Hold] = field(default_factory=dict)
     batches: list[Batch] = field(default_factory=list)
@@ -248,8 +249,8 @@ class Ledger:
                 # `.get`, never `[stage]`: these are defaultdicts, and a read
                 # by subscript inserts the key. Every stage that asked for an
                 # allowance would then appear in `usd_by_stage` at 0.0, and
-                # postrun's stage-ceiling-unused check (which asks whether a
-                # stage was charged) would pass for any stage merely metered.
+                # a check of whether a stage was charged would pass for any
+                # stage merely metered.
                 spent = self.usd_by_stage.get(stage, 0.0)
                 if ceiling is not None and spent >= ceiling:
                     raise BudgetExceeded(
@@ -326,9 +327,9 @@ class Ledger:
     # Returns: (amount, basis): the largest request recorded in this run (and its origins)
     #   for this role and model, else for the model, else a first-request estimate
     #   (prices.FIRST_REQUEST_INPUT / FIRST_REQUEST_OUTPUT) from the pinned table (today's
-    #   table when no snapshot is pinned); (0.0, ...) when this call is never billed
-    #   (harness.loop.calls.SdkAgents.batch's own exemption: the role's backend for this
-    #   model is a subscription plan, not the API, so no per-token price is ever needed).
+    #   table when no snapshot is pinned); (0.0, ...) when this call is never billed (the
+    #   role's backend for this model is a subscription plan, not the API, so no per-token
+    #   price is ever needed).
     # Errors: BudgetExceeded (scope "price") when an API-reachable model has no known price.
     def overshoot_for(self, role: str, model: str) -> tuple[float, str]:
         from harness.record import prices
@@ -474,7 +475,7 @@ class Ledger:
             if hold is None:
                 return 0.0
             # Nothing spent is not a charge: a stage that was only admitted
-            # must not read as charged (postrun's stage-ceiling-unused).
+            # must not read as charged.
             if cost or tokens:
                 self.charge(stage=hold.stage, role=hold.role, builder_id=hold.builder_id,
                             cost_usd=cost, tokens=tokens)

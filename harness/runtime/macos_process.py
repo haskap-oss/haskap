@@ -256,7 +256,8 @@ def send(pid: int, start: str, sig: int) -> bool:
 # by the process it confines and is inherited by everything it starts, whatever group or
 # session that moves to, so the mark finds every process of the launch, from outside.
 # The same paths as macos_seatbelt.MARK_PREFIX and MARK_PROBE, worked out here: this module
-# is also loaded by file path, with no package to import (macos_keeper, run as a script).
+# is also loaded by file path, with no package to import (macos_seatbelt.supervise, run as a
+# script).
 # The home as macos_seatbelt._mark_dir finds it (inside a jail, where getpwuid raises KeyError,
 # $HOME, else "/var/empty").
 def _mark_dir() -> str:
@@ -295,7 +296,7 @@ def _sandbox_check():
         lib = library()
         fn = lib.sandbox_check
         # Variadic: arm64 needs the fixed arguments declared before ctypes can place the
-        # path in its vararg slot (as macos_seatbelt.sandbox_denies does).
+        # path in its vararg slot.
         fn.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
         fn.restype = ctypes.c_int
         flags = SANDBOX_FILTER_PATH

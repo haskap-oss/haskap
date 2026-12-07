@@ -4,10 +4,10 @@
 # Read from authoritative records only, never from a model, and no record is changed:
 # - A run is its own entry (a run started from a terminal): it is named by its task, and no
 #   conversation is made up for it.
-# - A run's relation: "revision" (Request changes; the stored revision number less one,
-#   harness.record.revision.shown_number), "continued" (a new run that continues an earlier
-#   one: a resume, a continuation after a limit, a take-up after a restart), "resumed" (the
-#   same run taken over again in place by another window: control_reattached) or "first".
+# - A run's relation: "revision" (Request changes; the stored revision number less one),
+#   "continued" (a new run that continues an earlier one: a resume, a continuation after a
+#   limit, a take-up after a restart), "resumed" (the same run taken over again in place by
+#   another window: control_reattached) or "first".
 # - A run that a later run continues (and that later run did not refuse to start) is
 #   "continued in" the newest such run, and waits for nothing.
 # - A run's title is its request, made concise (harness.record.conversations.request_title),

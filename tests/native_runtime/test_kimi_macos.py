@@ -73,8 +73,7 @@ class PolicyText(unittest.TestCase):
 
     def test_inherited_listener_is_refused_beside_other_grants(self):
         w = [tempfile.gettempdir()]
-        for kw in ({"trusted_outer": True}, {"chrome": True},
-                   {"trusted_outer": True, "listeners": ["127.0.0.1:4001"]}):
+        for kw in ({"trusted_outer": True}, {"chrome": True}):
             with self.assertRaises(ValueError):
                 macos_seatbelt.profile(w, inherited_listener=5123, **kw)
         with self.assertRaises(ValueError):

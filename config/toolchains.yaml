@@ -177,27 +177,6 @@ claude_code:
     sha256: c4ca1282b0d7bf9cc550268e37fa5d4c2bd19e39c61715cc7466eb5c41d5015a
     binary_sha256: 3ceb285194091d45b150561ac5d58ab5a58cddcdc6d086f883039a652c037cfa
     checked: "2026-12-02"        # sha512 and shasum against the registry's dist; binary_sha256 against the signed manifest's darwin-x64 (signature checked)
-# pnpm installs a pnpm project's dependencies in the application sandbox,
-# from exactly its lockfile (`pnpm install --frozen-lockfile`), as npm ci does
-# an npm project's: through the same registry relay, install scripts off,
-# and never another pnpm (manage-package-manager-versions off). Pinned to the
-# npm package (one bundled file of JavaScript, no dependencies), checked
-# against the registry's sha512 (dist.integrity) and sha1 (dist.shasum) and
-# the sha256 recorded here, and run on the Node declared above. Only on the
-# application sandbox's PATH, not an agent's. `lockfiles`: the lockfile
-# versions it installs with --frozen-lockfile, as tried with this pnpm
-# (tests/execution/test_pnpm_toolchain.py); any other is refused, in words.
-pnpm:
-  version: "10.34.9"
-  package: "pnpm"
-  url: https://registry.npmjs.org/pnpm/-/pnpm-10.34.9.tgz
-  sha512: "9JtajqD97bRLs8DB1ldQkqU8KVDZW3rRXfEfF5dId6LeOgHAfpNOmyjOcW5RwJqUlixzBtCb4uHksYqMh2L9Mg=="
-  shasum: 635d2375c8abb4549d357a84e66404c1755ace43
-  sha256: 7e8a946108e7baab119e51d27c24d6178b46545422643dbc91e34e2f1ee32e0f
-  binary: package/bin/pnpm.cjs
-  command: pnpm
-  lockfiles: ["9.0"]
-  checked: "2026-11-22"          # sha512 and shasum against the registry's dist (pnpm/latest-10)
 # Google Chrome for the browser roles: the current google-chrome-stable from
 # Google's apt repository, taken only after the repository's signed index
 # verifies against Google's Linux package signing key, whose fingerprint is

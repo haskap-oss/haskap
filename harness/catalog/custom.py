@@ -113,7 +113,7 @@ class HistoryEntry(BaseModel):
 
 
 # An input an agent expects or an output it makes: an artifact kind
-# (harness.workflow.artifacts.KINDS), an optional name, whether it is required, and an
+# (harness.entries.kinds.KINDS), an optional name, whether it is required, and an
 # optional format (a file extension or media type). Frozen.
 class ArtifactRef(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -858,7 +858,7 @@ _BUILTIN: dict[str, CustomAgent] | None = None
 
 # Returns: Haskap's own agents in this record format ({id: CustomAgent}, BUILTIN_IDS order),
 #   read once from BUILTIN_DIR; a file that cannot be read or does not hold its own id is left
-#   out (tests/planning/test_builtin_step_agents.py reads every one).
+#   out.
 def builtin_agents() -> dict[str, CustomAgent]:
     global _BUILTIN
     if _BUILTIN is None:

@@ -1,12 +1,11 @@
 # harness/runtime/toolchains.py
-# Purpose: The toolchains config/toolchains.yaml declares (Node, pnpm, uv, Codex, Kimi Code, Claude Code) and where they are installed.
+# Purpose: The toolchains config/toolchains.yaml declares (Node, uv, Codex, Kimi Code, Claude Code, Copilot CLI) and where they are installed.
 # Used by: adapters._shared.injail.package_install, adapters.claude_code_adapter.runner,
 #   adapters.codex_adapter.runner, adapters.copilot_cli_adapter.runner,
 #   adapters.hermes_agent_adapter.runner, adapters.pi_adapter.runner and 59 other modules.
 # The toolchains declared in config/toolchains.yaml and where they are installed on this
 # host: under install_root() ($HASKAP_TOOLCHAINS, else the data root's toolchains folder),
-# which the sandboxes hide with the rest of Haskap's data. bind mounts installed toolchains
-# read-only into a sandbox and path_entries puts them on PATH.
+# which the sandboxes hide with the rest of Haskap's data.
 # A toolchain counts as installed only when its directory for the declared version holds
 # the expected file and its .haskap-sha256 marker equals the declared digest. The marker is
 # written by harness.runtime.toolchain_install after the download was verified; the files are
@@ -176,13 +175,13 @@ def _home(name: str, ok) -> Path:
 
 
 # Returns {key: (directory name, check function)} for each of node, codex, kimi_code,
-# claude_code and pnpm that config/toolchains.yaml declares with a version. uv is not included.
+# claude_code and copilot that config/toolchains.yaml declares with a version. uv is not included.
 def _checks() -> dict:
     d = declared()
     out = {}
     for key, name in (("node", _node_name), ("codex", _codex_name),
                       ("kimi_code", _kimi_name), ("claude_code", _claude_name),
-                      ("pnpm", _pnpm_name), ("copilot", _copilot_name)):
+                      ("copilot", _copilot_name)):
         decl = d.get(key) or {}
         if decl.get("version"):
             out[key] = (name(decl), _VALID[key](decl))
@@ -207,11 +206,6 @@ def _kimi_name(decl: dict) -> str:
 # Returns the Claude Code directory name for a declaration: claude-code-<version>-<platform_tag()>.
 def _claude_name(decl: dict) -> str:
     return f"claude-code-{decl.get('version', '')}-{platform_tag()}"
-
-
-# Returns the pnpm directory name for a declaration: pnpm-<version>.
-def _pnpm_name(decl: dict) -> str:
-    return f"pnpm-{decl.get('version', '')}"
 
 
 # Returns the GitHub Copilot CLI directory name for a declaration:
@@ -252,7 +246,6 @@ _VALID = {
     "codex": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
     "kimi_code": lambda decl: _binary_ok(decl, str(decl.get("entry") or ""), "lockfile_sha256"),
     "claude_code": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
-    "pnpm": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
     "copilot": lambda decl: _binary_ok(decl, str(decl.get("binary") or "")),
 }
 
@@ -316,29 +309,6 @@ def kimi_code() -> dict | None:
         return None
     return {"version": decl["version"], "home": home, "entry": entry,
             "node": n["bin"] / "node", "node_home": n["home"]}
-
-
-# Returns the directory of the declared pnpm (the given declaration, else the declared one).
-def pnpm_home_dir(decl: dict | None = None) -> Path:
-    decl = decl if decl is not None else (declared().get("pnpm") or {})
-    return _home(_pnpm_name(decl), _VALID["pnpm"](decl))
-
-
-# Returns the declared pnpm when installed and checked: its marker equals the pin, the declared
-# Node is installed, and bin/<command> is a symbolic link resolving to the declared binary.
-# Returns: {version, home, bin, binary, lockfiles (the lockfile versions declared for it)}, or
-# None. bind mounts it read-only into the application sandbox when asked.
-def pnpm() -> dict | None:
-    decl = declared().get("pnpm") or {}
-    home = pnpm_home_dir(decl)
-    if not decl.get("version") or not _VALID["pnpm"](decl)(home) or node() is None:
-        return None
-    command = home / "bin" / str(decl.get("command") or "pnpm")
-    if not command.is_symlink() or command.resolve() != (home / decl["binary"]).resolve():
-        return None
-    return {"version": decl["version"], "home": home, "bin": command.parent,
-            "binary": home / decl["binary"],
-            "lockfiles": [str(v) for v in decl.get("lockfiles") or []]}
 
 
 # Returns the directory of the declared Claude Code (the given declaration, else the declared one).
@@ -608,64 +578,5 @@ def uv() -> Path | None:
         return pinned
     found = shutil.which("uv")
     return Path(found) if found else None
-
-
-# Returns the installed toolchain folders for the front of PATH: Node's bin when node() is
-# installed, and the pinned uv's folder. A uv found only on the host's PATH is not added (its
-# folder would put every other program there ahead of the environment's own).
-def path_entries() -> list[str]:
-    n = node()
-    out = [str(n["bin"])] if n else []
-    u = pinned_uv()
-    # uv.
-    if u is not None and str(u.parent) not in out:
-        out.append(str(u.parent))
-    return out
-
-
-# Returns env with path_entries() put before its PATH. An empty or missing PATH
-# adds no entry: an empty entry would make the working directory a place programs are found.
-def on_path(env: dict[str, str]) -> dict[str, str]:
-    rest = [env["PATH"]] if env.get("PATH") else []
-    return {**env, "PATH": os.pathsep.join([*path_entries(), *rest])}
-
-
-# Mounts the installed toolchains read-only in a sandbox through binds.add_ro.
-# Side effects: Adds Node's home when node() is installed, uv: the pinned uv's whole folder,
-# or else the uv found on PATH
-# as that one file, the document readers' folder when installed
-# (harness.documents.runtime.bind) and Haskap's own git's folder when setup built one (harness.runtime.own_git), and on a Mac the verified
-# Google Chrome bundle (host_view.mac_chrome).
-# Codex, Claude Code and the Kimi Code CLI are never bound here.
-def bind(binds) -> None:
-    n = node()
-    if n:
-        binds.add_ro(n["home"])
-    u = uv()
-    if u is not None:
-        decl = declared().get("uv") or {}
-        home = uv_home_dir(decl)
-        binds.add_ro(home if u.is_relative_to(home) else u)
-    # The document readers, when installed: the Documents tools read PDF and Excel files with
-    # them (harness.documents).
-    from harness.documents import runtime as doc_runtime
-
-    doc_runtime.bind(binds)
-    # Haskap's own git, when setup built one (harness.runtime.own_git): Haskap's git calls in
-    # the sandbox run it.
-    from harness.runtime import own_git
-
-    git = own_git.binary()
-    if git is not None:
-        binds.add_ro(git.parent.parent)
-    # On a Mac, the signature-verified Google Chrome bundle, read-only (host_view.mac_chrome:
-    # the native sandbox's counterpart of Linux's /opt/google/chrome), so a tool started in the
-    # sandbox (a browser a program drives) can read and exec it. Linux shows
-    # Chrome through host_view.view instead; nothing changes there.
-    if is_darwin():
-        from harness.runtime import host_view
-
-        for app in host_view.mac_chrome():
-            binds.add_ro(app)
 
 

@@ -57,7 +57,7 @@ _ELLIPSIS = re.compile(r"\s*(?:\.\s?\.\s?\.|…|\[\s*\.\.\.\s*\])\s*")
 
 
 # Returns: Lower-cased text with white space runs collapsed, for comparing quotes and
-#   assignments (the loop engine's harness.loop.detectors.normalise).
+#   assignments.
 def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text or "").strip().lower()
 

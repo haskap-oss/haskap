@@ -33,7 +33,7 @@ Haskap 都会询问你：其条目可以在现实世界中采取行动的运行�
 **安装是固定版本的。** `./setup.sh` 会用一个固定的 sha256 校验它下载的 uv，
 从 `requirements.lock` 安装 Python 包并逐个校验每个包的哈希，并且只有在校验了
 `config/toolchains.yaml` 中的摘要之后，才会安装每个运行时（Node、Codex、
-Kimi Code CLI、Claude Code、GitHub Copilot CLI、pnpm）和每个目录条目。
+Kimi Code CLI、Claude Code、GitHub Copilot CLI）和每个目录条目。
 Google Chrome 来自 Google 的 apt 仓库，其签名密钥按指纹固定。
 安装过程只在安装系统软件包和 Incus 的一次性设置时使用 sudo。
 
@@ -179,10 +179,14 @@ Haskap 的设置文件夹中（权限 0600），对每个智能体隐藏。设�
 放置在某台机器上的步骤，在那里各自的 Incus 实例中运行，受同样的管控
 （[machines.md](../../guides/machines.md)）。
 
-**检查它。** `make sandbox-check`（`harness sandbox-check`）在 Haskap 的 bubblewrap 沙箱
-（`harness/runtime/sandbox.py`）内运行，打印在那里哪些可以访问、哪些不能访问，然后通过每种约束
-各启动一个探测，并检查每个探测报告的自身情况（`harness/runtime/confine_check.py`）。
-探测失败会被报告为未受约束。它还会把本机的平台与已验证的平台并列打印出来。
+**检查它。** `make sandbox-check`（`harness sandbox-check`）在一个与目录条目的隔离环境构建方式
+相同的隔离环境（`harness/runtime/jail.py`）中启动一个探测，并针对 Haskap 置于访问范围之外的每个
+凭据路径（`sandbox.secret_paths`：GitHub 令牌、已保存的密钥和登录信息、SSH、git、gh、netrc、
+Docker、GnuPG、密钥环）以及这台计算机上的每个守护进程套接字，打印隔离环境能否访问它。然后，它通过
+Haskap 自身进程的每种约束各启动一个探测，并检查每个探测报告的自身情况
+（`harness/runtime/confine_check.py`）。
+任何可访问的内容或失败的探测都会被报告为未受约束（退出状态 7）。
+它还会把本机的平台与已验证的平台并列打印出来。
 
 ### Haskap 自身进程的约束
 
@@ -514,7 +518,8 @@ Ubuntu 26.04 的 git（2.53）足够新。如果计算机上的 git 较旧（Ubu
 
 **复制到运行中的内容对其条目可见。** 运行对 Git 仓库的副本包含其已提交的文件，包括 git 跟踪的、
 看起来像机密的文件。不是 Git 仓库的文件夹在复制时会排除看起来像机密的文件（关卡的
-`secret_paths`：dotenv 文件、密钥、证书、`credentials*`、`.ssh` 和 `.aws`），并且运行会列出
+`secret_paths`：dotenv 文件、密钥、证书、`credentials*`、`.ssh` 和 `.aws`）、
+`sandbox.secret_paths` 中的凭据路径，以及位于该文件夹内的 Haskap 自身文件夹，并且运行会列出
 它略去了什么（`harness/host/cli.py`）；以其他名称存放的机密仍会被复制。机密扫描检查的是
 变更，而不是副本中原本已有的内容。
 

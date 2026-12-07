@@ -2,8 +2,7 @@
 # Purpose: Checks that the confinement's own checks accept only what proves confinement: a
 #   refused signal to another user's process is no proof (confine.self_check), a package
 #   index value with credentials but no scheme is not passed on (confine), a sandbox flag
-#   among the command's own arguments does not count (confine_check.jailed), and PID 1
-#   must be bwrap itself (sandbox.verify).
+#   among the command's own arguments does not count (confine_check.jailed).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -13,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from harness.runtime import confine, confine_check, sandbox
+from harness.runtime import confine, confine_check
 
 
 # Returns the pid of a process of another user (root's, typically), or None.
@@ -71,11 +70,3 @@ def test_flags_after_the_separator_do_not_count():
     ok = ["bwrap", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--tmpfs", home,
           "--", "tool"]
     assert confine_check.jailed(ok) == ok
-
-
-# A PID 1 whose program name only ends in "bwrap" is not the sandbox.
-def test_pid_1_must_be_bwrap_itself(monkeypatch):
-    real = os.readlink
-    monkeypatch.setattr(sandbox.os, "readlink",
-                        lambda p: "/tmp/x/notbwrap" if p == "/proc/1/exe" else real(p))
-    assert any("PID 1 is /tmp/x/notbwrap" in p for p in sandbox.verify())

@@ -98,8 +98,7 @@ def test_a_bind_through_a_hosts_absolute_link_starts_in_the_whole_root(monkeypat
         (base / "real-1.2.3" / "tool.txt").write_text("TOOL")
         (base / "real-1.2").symlink_to(base / "real-1.2.3")       # absolute, as uv makes it
         b = sandbox.Binds()
-        b.add_ro(sandbox.HARNESS_ROOT, base / "real-1.2")
-        sandbox.add_interpreter(b)
+        b.add_ro(ROOT, base / "real-1.2")
         private = Path(tempfile.mkdtemp(prefix="haskap-sandbox-"))
         argv = sandbox.bwrap_argv(["cat", str(base / "real-1.2" / "tool.txt")], b, private_tmp=private,
                                   cwd=ROOT)

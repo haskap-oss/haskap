@@ -1,6 +1,6 @@
 # harness/documents/attachments.py
 # Purpose: Stores files attached to a conversation with Haskap, reads them in a confined worker, and renders them for agents.
-# Used by: harness.config, harness.runtime.record_scope (root_of), harness.record.library,
+# Used by: harness.config, harness.record.library,
 #   harness.record.library_inputs, harness.ui.server, harness.ui.host_runs,
 #   harness.ui.agents_routes, harness.haskap_agents (planner, workspace),
 #   harness.context.project_sources, harness.ui.uploads (an upload whose name or bytes are
@@ -354,7 +354,6 @@ def create(tickets_root: Path, name: str, data: bytes, limits: Limits) -> dict:
 def extract(tickets_root: Path, att_id: str, limits: Limits) -> dict:
     from harness.runtime import untrusted
     from harness.runtime.confine_check import ConfinementRefused
-    from harness.runtime.protected_fs import ProtectionUnavailable
 
     rec = load(tickets_root, att_id)
     if rec["kind"] not in WORKER_KINDS:
@@ -377,7 +376,7 @@ def extract(tickets_root: Path, att_id: str, limits: Limits) -> dict:
                         if (proc.stderr or "").strip() else "")}
     except subprocess.TimeoutExpired:
         result = {"error": f"reading it took longer than {limits.worker_seconds} seconds"}
-    except (OSError, ValueError, ConfinementRefused, ProtectionUnavailable) as exc:
+    except (OSError, ValueError, ConfinementRefused) as exc:
         # A worker that cannot be started confined fails the attachment too:
         # raised, it would leave the record ``processing`` for good.
         result = {"error": f"the reader could not run: {exc}"}

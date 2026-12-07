@@ -73,13 +73,12 @@ NETWORK = {TESTS: confine.REGISTRIES, INSTALLS: confine.REGISTRIES, PROBES: conf
 #   and the exit code is 126.
 # Errors: ValueError for a kind not in NETWORK, before anything starts (also through
 #   confine.command for a registry network without a proxy address);
-#   ConfinementRefused through confine_check.require_confined; ProtectionUnavailable
-#   through protected_fs.ensure; OSError through subprocess.Popen;
+#   ConfinementRefused through confine_check.require_confined; OSError through
+#   subprocess.Popen;
 #   subprocess.TimeoutExpired after a timeout, carrying what was printed until then;
 #   Cancelled the same way after cancel was set.
 #   Any exception while waiting is re-raised after everything was stopped.
-# Side effects: Makes the task's protected inputs read-only in the places it may write
-#   (protected_fs.ensure); starts this process's registry proxy on first use; creates
+# Side effects: Starts this process's registry proxy on first use; creates
 #   and removes a scratch directory (cleanup errors ignored, never replacing the
 #   result); on every exit path SIGKILLs the process group and every process carrying
 #   this run's CHECK_ENV token (_stop). Started with parent=os.getpid(): per

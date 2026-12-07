@@ -94,8 +94,8 @@ install:
   # Nothing is built from the source: its skills are read from the read-only upstream folder.
   source_use: path
   data:
-    # pnpm 10.34.7, the release Haskap pins (config/toolchains.yaml: the registry's sha512 and
-    # this sha256), for web-artifacts-builder's project set-up.
+    # pnpm 10.34.7 (the registry's tarball, checked by this sha256), for web-artifacts-builder's
+    # project set-up.
     - url: https://registry.npmjs.org/pnpm/-/pnpm-10.34.7.tgz
       sha256: c729f6538e005d234889910466fd1c4c44affb0b28ea86d93fcf88aa1aefa694
       unpack: tar.gz

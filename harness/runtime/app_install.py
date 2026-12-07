@@ -34,8 +34,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # What the page may install: the setup components with an installer that works on a Mac.
 # git is left out (Apple's command-line tools provide it); uv is installed by the
 # components that need it (voice: harness.voice.install).
-APP_COMPONENTS = ("node", "codex", "kimi-code", "claude-code", "pnpm", "chrome", "documents",
-                  "voice")
+APP_COMPONENTS = ("node", "codex", "kimi-code", "claude-code", "chrome", "documents", "voice")
 # An install's downloads can be large: allow a long time, then stop the job.
 TIMEOUT = 3600
 _RESULT = "HASKAP-APP-INSTALL-RESULT "

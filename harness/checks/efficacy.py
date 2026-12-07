@@ -13,7 +13,8 @@
 # criterion limiting the change to documentation) whose candidate changes only
 # documentation, and tests, has no source change for a test to catch: outcome
 # "documentation", run nothing. No model
-# calls (held to the harness.decide import rule). It runs the candidate's test command
+# calls (held to the deterministic modules' import rule,
+# tests/review_gate/test_gate_is_deterministic.py). It runs the candidate's test command
 # confined (harness.runtime.untrusted, kind TESTS) and rewrites files in the candidate's
 # worktree through harness.runtime.anchored (never following links), restoring them before
 # it returns.
@@ -37,7 +38,7 @@ from harness.checks.exit_codes import (
 from harness.runtime import anchored, host_git, untrusted
 
 # Exit codes that mean the suite ran and genuinely failed, rather than failing
-# to run at all (harness.decide.exit_codes). This distinction is the whole
+# to run at all (harness.checks.exit_codes). This distinction is the whole
 # check: reading any non-zero exit as "the test caught the reverted bug" would
 # verify a candidate whose test never executed.
 _GENUINE_FAILURE_CODES = GENUINE_FAILURE_CODES
@@ -388,11 +389,11 @@ def _write_base(worktree: Path, paths: list[str], base_ref: str,
 # The version of the rule check decides by. Raise it whenever check can decide differently for
 # the same candidate and inputs (a documentation task's outcome was added at 2; ES module
 # tests, *.test.mjs, were counted as tests at 3), so that a
-# resumed run does not take up a result another rule decided (rule_of).
+# resumed run does not take up a result another rule decided (current).
 RULE_VERSION = 3
 
 
-# Returns: True when rule (a rule_of key) was made by the current RULE_VERSION.
+# Returns: True when rule (a "v<n>:..." key) was made by the current RULE_VERSION.
 def current(rule: str) -> bool:
     return str(rule or "").startswith(f"v{RULE_VERSION}:")
 

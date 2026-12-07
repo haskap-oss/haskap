@@ -28,8 +28,7 @@
 #   A machine reached by SSH alone (kind "ssh") has no Incus: there the step runs in the
 #   machine's own bubblewrap sandbox as Haskap's user, by harness.machines.ssh_machine; this
 #   PC's Linux VM (harness.machines.kvm_vm) is one, started for the step.
-# Used by: harness.entries.broker (a launch placed on a machine), harness.compute.remote
-#   (a measurement on a machine), tests/machines.
+# Used by: harness.entries.broker (a launch placed on a machine), tests/machines.
 
 from __future__ import annotations
 

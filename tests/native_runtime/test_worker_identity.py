@@ -9,7 +9,6 @@ installed helper (real worker UIDs) skip with a reason when it is absent.
 
 from __future__ import annotations
 
-import base64
 import importlib.util
 import json
 import os
@@ -22,11 +21,10 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import patch
 
-from harness.runtime import macos_exec, macos_sandbox, macos_seatbelt, macos_worker
+from harness.runtime import macos_sandbox, macos_seatbelt, macos_worker
 
 ROOT = Path(__file__).resolve().parents[2]
 HELPER = ROOT / "desktop" / "native-macos" / "worker-helper"
@@ -352,10 +350,10 @@ class ProtocolFraming(unittest.TestCase):
 @unittest.skipUnless(sys.platform == "darwin" and os.path.exists(launcher.SANDBOX_EXEC),
                      "needs macOS sandbox-exec")
 class SameUserProtocolEndToEnd(unittest.TestCase):
-    """Real launcher + Lease + Service worker mode as the current user.
+    """Real launcher + Lease as the current user.
 
-    Proves the protocol, fd passing, per-tool policy and attestation wiring.
-    It is NOT evidence of the UID boundary (everything here is one UID).
+    Proves the protocol and the lease's release. It is NOT evidence of the UID
+    boundary (everything here is one UID).
     """
 
     def setUp(self):
@@ -379,58 +377,6 @@ class SameUserProtocolEndToEnd(unittest.TestCase):
         self.thread.start()
         self.lease = macos_worker.Lease(self.slot, owner_side, self.config, self.layout).begin()
         self.addCleanup(self.lease.release)
-
-    def test_service_runs_an_attested_tool_through_the_slot_launcher(self):
-        # A place already in the run root (not the staged workspace itself).
-        work = self.lease.work / "direct"
-        work.mkdir()
-        (work / "input.txt").write_text("staged\n")
-        private = self.tmp / "owner-private"
-        private.mkdir()
-        service = macos_exec.Service(private, readable=[work], writable=[work], worker=self.lease)
-        self.addCleanup(service.close)
-        request = {"key": service.key, "action": "run",
-                   "argv": ["/bin/sh", "-c", ("cat input.txt; echo written > out.txt; "
-                            "cat /etc/master.passwd 2>/dev/null || echo denied")],
-                   "cwd": str(work), "writable": [str(work)], "readable": [], "hidden": [],
-                   "protected": [], "net": "none", "proxy": "", "indexes": [], "app": [],
-                   "env": {"PATH": "/usr/bin:/bin"}}
-        out, records = b"", []
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-            sock.settimeout(30)
-            sock.connect(str(service.path))
-            with sock.makefile("rwb") as file:
-                file.write(json.dumps(request).encode() + b"\n")
-                file.flush()
-                for line in file:
-                    record = json.loads(line)
-                    records.append(record)
-                    out += base64.b64decode(record.get("out", ""))
-                    if "exit" in record or "error" in record:
-                        break
-        self.assertTrue(records[0].get("ready"), records)
-        self.assertEqual(records[-1].get("exit"), 0, records)
-        self.assertEqual(out.decode().split(), ["staged", "denied"])
-        self.assertEqual((work / "out.txt").read_text(), "written\n")
-
-    def test_service_refuses_grants_outside_the_worker_run(self):
-        service = macos_exec.Service.__new__(macos_exec.Service)
-        service.worker = self.lease
-        service.private = self.tmp
-        service.allowed_read = [self.tmp]
-        service.allowed_write = [self.tmp]
-        service.hidden, service.denied = [], []
-        service.auth, service.path = self.tmp / "a", self.tmp / "s"
-        service.registry_proxy, service.approved_indexes, service.approved_app = "", frozenset(), frozenset()
-        body = {"argv": ["/usr/bin/true"], "cwd": str(self.lease.work), "writable": [str(self.tmp)],
-                "readable": [], "hidden": [], "protected": [], "net": "none", "proxy": "",
-                "indexes": [], "app": [], "env": {}}
-        with self.assertRaisesRegex(ValueError, "staged in the worker run"):
-            service.validate_worker(body)
-        policy, argv, _env, _cwd = service.validate_worker(
-            {**body, "writable": [str(self.lease.work)]})
-        self.assertEqual(argv, ["/usr/bin/true"])
-        self.assertEqual(launcher.check_policy(policy), policy)
 
     def test_release_revokes_and_the_slot_can_be_leased_again(self):
         self.assertEqual(self.lease.release(), [])
@@ -575,29 +521,6 @@ class ReadinessLogic(unittest.TestCase):
                 self.assertFalse(macos_worker.routing_enabled(layout))
         if not macos_worker.Layout().config.exists():
             self.assertFalse(macos_worker.routing_enabled())
-
-    def test_routing_refuses_a_run_when_readiness_does_not_pass(self):
-        from harness.runtime import confine_check
-
-        with tempfile.TemporaryDirectory() as tmp:
-            # Resolved, as run_supervised resolves cwd: a Mac's temporary folder is under
-            # /var, a link to /private/var.
-            binds = SimpleNamespace(views=[], read_only=[], writable=[Path(tmp).resolve()],
-                                    hidden=[], masked=[])
-            # Keep the macOS-only short-path allocation inside this fixture
-            # on other hosts; readiness and refusal logic remain real.
-            with patch.object(macos_sandbox, "tempfile", SimpleNamespace(
-                    mkdtemp=lambda **kw: tempfile.mkdtemp(prefix=kw["prefix"], dir=tmp))), \
-                 patch.object(macos_worker, "routing_enabled", return_value=True), \
-                 patch.object(macos_worker, "readiness",
-                              return_value=(False, macos_worker.REASON_INVALID)), \
-                 patch.object(macos_sandbox, "same_user_ready", return_value=False), \
-                 patch.object(macos_worker, "acquire") as acquire, \
-                 patch.object(macos_exec, "Service") as service, \
-                 self.assertRaises(confine_check.ConfinementRefused):
-                macos_sandbox.run_supervised(["/usr/bin/true"], binds, cwd=tmp)
-            acquire.assert_not_called()
-            service.assert_not_called()
 
     def test_desktop_reasons_are_fixed_path_free_texts(self):
         for reason in (macos_seatbelt.SAME_USER_LEAK_REASON, macos_worker.REASON_NOT_INSTALLED,

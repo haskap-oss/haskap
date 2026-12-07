@@ -8,7 +8,7 @@
 #   Haskap's Python exists), tests/installation/test_setup_sizes.py.
 #
 #   light   Haskap and its sandbox, the model clients (Codex, Claude Code, the Kimi Code CLI, the
-#           GitHub Copilot CLI and what they run on: Node, pnpm), the catalog entries hand-picked
+#           GitHub Copilot CLI and what they run on: Node), the catalog entries hand-picked
 #           for Light in config/install-tiers.yaml (a first taste across the catalog's shelves,
 #           each running on a model connection alone), and voice input: the speech engine with
 #           the lightest pinned model. The document readers and tool search are installed
@@ -46,7 +46,7 @@ DATA = harness_root() / "config" / "install_sizes.json"
 PARTS = (
     ("haskap", "Haskap and its Python environment", ()),
     ("clients", "Model clients (Codex, Claude Code, Kimi Code CLI, Copilot CLI)",
-     ("node", "codex", "kimi-code", "claude-code", "pnpm", "copilot")),
+     ("node", "codex", "kimi-code", "claude-code", "copilot")),
     ("documents", "Document readers", ("documents",)),
     ("tool-search", "Tool search model", ("tool-search",)),
     ("voice", "Voice input", ("voice",)),
@@ -66,11 +66,11 @@ SUDO_COMPONENTS = ("chrome",)
 # ./setup.sh (du of each folder in the toolchains root; harness.entries.sizes measures only the
 # catalog's entries): haskap: the pinned uv, uv's Python and .venv with the OpenHands SDK;
 # clients: Node, Codex, Claude Code (its pin 2.1.332, measured 2026-12-02), the GitHub Copilot
-# CLI (its pin 1.0.119, measured 2026-12-02), the Kimi Code CLI and pnpm.
+# CLI (its pin 1.0.119, measured 2026-12-02) and the Kimi Code CLI.
 COMPONENTS_MEASURED = "2026-11-22"
 PART_BYTES = {
     "haskap": 48_340_992 + 113_602_560 + 761_339_904 + 6_062_080,
-    "clients": 240_373_760 + 444_108_800 + 402_358_272 + 236_023_808 + 57_745_408 + 23_879_680,
+    "clients": 240_373_760 + 444_108_800 + 402_358_272 + 236_023_808 + 57_745_408,
     "documents": 3_428_352,
     "tool-search": 2_048_188_416,
 }

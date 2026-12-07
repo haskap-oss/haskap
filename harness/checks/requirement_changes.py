@@ -50,8 +50,8 @@ def removal_waives_efficacy(build: BuildResult,
     removed = {normalise_test_id(t.id) for t in build.changed_tests if t.status == "removed"}
     if not (removed & removals) or not touched <= approved_ids(changes):
         return ""
-    # Established from the frozen commit's structured changes and blobs
-    # (git_ops.deletes_only), not from the patch text: a binary modification
+    # Established from the frozen commit's structured changes and blobs,
+    # not from the patch text: a binary modification
     # has no `+` lines and is not a deletion.
     if not build.production_deletes_only:
         return ""

@@ -9,7 +9,7 @@
 #     key for speech (harness.runtime.speech.CONNECT), or no key for a provider at all ("no
 #     upstream key for <id>"), as its proxy log (proxy.jsonl) records each refusal.
 #   Only what is still not connected is listed, so a Connect disappears once it is done; the page
-#   then offers Resume (a run that can resume) or Run it again (harness.ui.host_runs.again).
+#   then offers Resume (harness.ui.host_runs.resume) for a run that can resume.
 # Used by: harness.ui.host_runs.view ("connect"), tests/ui/test_run_connect.py.
 
 from __future__ import annotations

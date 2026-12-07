@@ -10,9 +10,9 @@
 # starts and ends a line; never JSON inside a sentence), it is the only distinct
 # object, it is the last block with at most a short remark after it, and the
 # words just before it do not present it as an example. Whether it is the
-# role's answer is for the response schema to say (``schema.parse``); nothing is
-# filled in or repaired here. Otherwise the caller asks once more for only the
-# JSON (``plan_role.ANSWER_ONLY``).
+# role's answer is for the response schema to say; nothing is
+# filled in or repaired here. Otherwise the caller may ask once more for only the
+# JSON.
 
 from __future__ import annotations
 

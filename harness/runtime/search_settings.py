@@ -152,10 +152,10 @@ def _of(doc: dict, source: str = "file") -> Settings:
                     problems=tuple(problems), source=source)
 
 
-# The settings handed to a sandboxed run by its supervisor (handoff): the sandbox hides the
-# configuration folder (sandbox.hide_haskap_places), and the defaults are not the person's.
+# Settings given in the environment instead of the file (the settings page says so:
+# private_json.env_note); nothing in Haskap sets it.
 # Any process that sets this variable changes what current() returns; checks that must not
-# trust the run read saved() instead.
+# trust the environment read saved() instead.
 ENV = "HASKAP_WEB_SEARCH_SETTINGS"
 
 

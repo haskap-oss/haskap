@@ -21,7 +21,8 @@
 #   documentation_output_continuations times (default CONTINUATIONS) and within
 #   the call's steps left; then it fails with what to change.
 # Each continuation is an ordinary model request: it goes through the egress
-# proxy and counts against the run's request limit (request_limit.take_one).
+# proxy and counts against the run's request limit
+# (harness.subscription.request_limit.take_one).
 
 from __future__ import annotations
 

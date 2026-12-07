@@ -326,11 +326,8 @@ def test_kimi_thinking_at_length_is_not_cut(kimi, tmp_path):
     assert took >= 6 and "idle" not in out["runtime"] and kimi.world.stalls == []
 
 
-# Checks that a turn through the run's broker carries idle_seconds to the runtime the
-# session drives.
-def test_the_runs_broker_gives_its_session_the_bound(monkeypatch):
-    import tempfile
-
+# Checks that a plan session's turn carries idle_seconds to the runtime the session drives.
+def test_a_plan_session_gives_its_runtime_the_bound(monkeypatch):
     from harness.subscription import broker
 
     seen: list[dict] = []
@@ -344,7 +341,7 @@ def test_the_runs_broker_gives_its_session_the_bound(monkeypatch):
             seen.append(kw)
             return TurnResult(turn_id="t", status="completed", text="{}")
 
-        # Closes nothing (the broker closes its runtime when the session ends).
+        # Closes nothing (the session closes its runtime when it ends).
         def close(self):
             pass
 
@@ -357,20 +354,12 @@ def test_the_runs_broker_gives_its_session_the_bound(monkeypatch):
     monkeypatch.setattr(broker.Session, "_admit", lambda self: None)
     monkeypatch.setattr(broker.Session, "_answered", lambda self, result, started: None)
     monkeypatch.setattr(broker.Session, "_remember", lambda self, result, failure: None)
-    d = Path(tempfile.mkdtemp(prefix="br-"))
-    b = broker.Broker(d / "plan.sock", d, [d], key="k", models={"gpt-5.6-terra"},
-                      allowed={("openai", "gpt-5.6-terra")})
+    s, _ = broker.session(provider="openai", model="gpt-5.6-terra", instructions="x",
+                          tools_socket=None)
     try:
-        rs = broker.RemoteSession(str(d / "plan.sock"))
-        rs.open_remote(key="k", provider="openai", model="gpt-5.6-terra", instructions="x",
-                       tools_socket="", resume_thread="")
-        out = rs.turn(text="go", images=[], output_schema=None, idle_seconds=42)
-        rs.close()
+        out = s.turn(text="go", images=[], output_schema=None, idle_seconds=42)
     finally:
-        b.stop()
-        for f in d.iterdir():
-            f.unlink()
-        d.rmdir()
+        s.close()
     assert out["status"] == "completed", out
     assert seen and seen[0]["idle_seconds"] == 42.0, seen
 

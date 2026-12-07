@@ -177,7 +177,7 @@ def standing_limit(state) -> bool:
 
 # Returns whether an option is unavailable only because of a standing usage limit. The
 # engine places such options after the others instead of dropping them: the limit resets, and
-# which entry a run then uses is the chain's availability fallback (harness.agents.chain).
+# which entry a run then uses is the chain's availability fallback (harness.providers.availability).
 def at_limit(o: Option) -> bool:
     return o.limit and o.kind == "limited"
 

@@ -1,9 +1,11 @@
 # tests/security/test_boundaries.py
-# Purpose: Checks the boundaries around credentials and the page: agent-running commands run
-#   only inside the sandbox, which keeps the GitHub token, SSH keys, keyring and daemon sockets
-#   out of reach; the page sends what the person says under the name the server reads; every
-#   /api request needs an owner session, sent as a header; a GitHub token never reaches a
-#   mounted file, a managed clone or the credential store.
+# Purpose: Checks the boundaries around credentials and the page: `harness sandbox-check`
+#   finds the GitHub token, SSH keys, keyring and daemon sockets out of reach of an entry's jail
+#   (and says so, exit 7, when something is reachable); a command line bwrap_argv makes starts
+#   without the terminal; the page sends what the person says under the name the server reads;
+#   every /api request needs an owner session, sent as a header; a GitHub token is never stored
+#   where a run's steps read it, nor taken from a dotenv file, a managed clone or the credential
+#   store.
 # Used by: pytest (scripts/run_tests.py collects it); its helpers (_cli, needs_sandbox, ROOT) are
 #   imported by other tests.
 
@@ -38,17 +40,6 @@ needs_sandbox = pytest.mark.skipif(not CAN_SANDBOX, reason=f"no sandbox here: {W
 # 1. Credentials
 # --------------------------------------------------------------------------
 
-# Every agent-running command is in cli.SANDBOXED_COMMANDS (the sandbox check; the Designer's
-# draft went with the Designer; a catalog workflow runs under `harness host`'s own boundary),
-# and the token-holding commands (ui, host, entries) are not.
-def test_every_agent_running_command_is_sandboxed_and_the_token_holders_are_not():
-    from harness import cli
-
-    names = {f.__name__ for f in cli.SANDBOXED_COMMANDS}
-    assert "cmd_sandbox_check" in names and not hasattr(cli, "cmd_designer_draft")
-    assert not names & {"cmd_ui", "cmd_entries", "cmd_host"}
-
-
 # The UI server never calls spec.advance or spec.metered_run itself (it holds
 # the GitHub token, and the spec agent's file tool runs in whichever process
 # drives it). Since M13 S5 it starts no spec turn at all, not even in a child.
@@ -68,10 +59,10 @@ def _cli(args, *, env_extra=None, cwd=ROOT, timeout=120):
                           capture_output=True, text=True, timeout=timeout, check=False)
 
 
-# Boundary: the GitHub token file. With settings inside the checkout (bound
-# read-only, as <checkout>/haskap-data/config is by default) and a token
-# exported, `harness sandbox-check` must report the token file and its contents
-# hidden, nothing reachable, and the sandbox contained.
+# Boundary: the GitHub token file. With settings inside the checkout (as
+# <checkout>/haskap-data/config is by default) and a token exported, `harness
+# sandbox-check` must report the token file hidden from an entry's jail, nothing
+# reachable, and the sandbox contained.
 @needs_sandbox
 def test_a_real_token_file_is_unreachable_from_inside_the_sandbox(tmp_path):
     import re
@@ -91,151 +82,79 @@ def test_a_real_token_file_is_unreachable_from_inside_the_sandbox(tmp_path):
                                                  "GITHUB_TOKEN": "ghp_" + "E" * 36})
         assert out.returncode == 0, out.stdout + out.stderr
         assert re.search(rf"^\s*hidden\s+{re.escape(str(token_file))}\s*$", out.stdout, re.MULTILINE), out.stdout
-        assert re.search(r"^\s*hidden\s+the GitHub token file's contents", out.stdout, re.MULTILINE), out.stdout
         assert "REACHABLE" not in out.stdout
-        assert "contained" in out.stdout
+        assert out.stdout.rstrip().endswith("contained") and "NOT CONTAINED" not in out.stdout
+        assert "entry jail (harness/runtime/jail.py): probed" in out.stdout
     finally:
         import shutil
         shutil.rmtree(probe, ignore_errors=True)
 
 
-# Setting the sandbox marker outside the sandbox does not pass for being in
-# it: sandbox-check refuses with exit 7.
-@needs_sandbox
-def test_setting_the_marker_outside_the_sandbox_is_refused():
-    out = _cli(["sandbox-check"], env_extra={sandbox.MARKER: "1"})
-    assert out.returncode == 7, out.stdout + out.stderr
-
-
-# Without a sandbox, agent commands refuse (exit 7) rather than run
-# unprotected, and the command function never runs.
-def test_without_a_sandbox_agent_commands_refuse_rather_than_run_unprotected(monkeypatch,
-                                                                              capsys):
+# sandbox-check is not contained (exit 7) when an entry's jail reaches a secret path or
+# cannot be made, or a confinement probe fails, and says which; 0 and "contained" when
+# nothing is reachable and every probe passed.
+@pytest.mark.parametrize("jail_problem,probe_problem,code", [
+    ("", "", 0),
+    ("/home/x/.ssh is reachable in an entry's jail", "", 7),
+    ("", "none: no seccomp filter", 7),
+])
+def test_the_sandbox_check_exits_7_on_anything_reachable_or_any_failed_probe(
+        monkeypatch, capsys, jail_problem, probe_problem, code):
     from harness import cli
+    from harness.runtime import confine_check
 
-    monkeypatch.setattr(sandbox, "verify", lambda: ["not started inside the harness sandbox"])
-    monkeypatch.setattr(sandbox, "available", lambda: (False, "bubblewrap is not installed"))
-    monkeypatch.delenv(sandbox.MARKER, raising=False)
-    ran = []
-    monkeypatch.setattr(cli, "cmd_sandbox_check", lambda a: ran.append(a) or 0)
-    code = cli._enter_sandbox(cli.argparse.Namespace(tickets_root="tickets", config="config/pipeline.yaml"),
-                              ["sandbox-check"])
-    assert code == 7 and ran == []
-    assert "cannot run agents without the sandbox" in capsys.readouterr().err
+    found = confine_check.JailFindings(
+        paths={"/home/x/.ssh": "reachable" if jail_problem else "hidden"}, processes=2,
+        problems=[jail_problem] if jail_problem else [])
+    monkeypatch.setattr(confine_check, "jail_probe", lambda: found)
+    monkeypatch.setattr(confine_check, "probe", lambda: (
+        ("", [probe_problem]) if probe_problem else ("Landlock ABI 8; confined", [])))
+    monkeypatch.setattr(confine_check, "platform_report", lambda: ["this machine: x"])
+    assert cli.cmd_sandbox_check(cli.argparse.Namespace()) == code
+    out = capsys.readouterr().out
+    last = out.rstrip().splitlines()[-1]
+    assert last == "contained" if not code else last.startswith("NOT CONTAINED: ")
+    if jail_problem:
+        assert "REACHABLE  /home/x/.ssh" in out and jail_problem in out
+    if probe_problem:
+        assert f"REFUSED    {probe_problem}" in out
 
 
-# The supervisor forwards SIGTERM (the UI's Stop) to the sandboxed command,
-# which bubblewrap does not do itself, so the run can write its record.
+# Where no jail can be made, sandbox-check says why and is not contained.
+def test_the_sandbox_check_without_a_jail_is_not_contained(monkeypatch, capsys):
+    from harness import cli
+    from harness.runtime import confine_check
+
+    monkeypatch.setattr(confine_check, "jail_probe", lambda: confine_check.JailFindings(
+        problems=["no jail can be made here (on Linux: bubblewrap, bwrap, is not installed)"]))
+    monkeypatch.setattr(confine_check, "probe", lambda: ("Landlock ABI 8; confined", []))
+    monkeypatch.setattr(confine_check, "platform_report", list)
+    assert cli.cmd_sandbox_check(cli.argparse.Namespace()) == 7
+    out = capsys.readouterr().out
+    assert "entry jail (harness/runtime/jail.py): NOT AVAILABLE" in out
+    assert "REFUSED    no jail can be made here" in out
+
+
+# The jail probe runs in a jail built as an entry's is: a system place it is shown is
+# reported reachable (and a problem), a secret under the home and the checkout are hidden,
+# and a folder made empty there reads as masked.
 @needs_sandbox
-def test_the_supervisor_forwards_sigterm_to_the_sandboxed_command(tmp_path):
-    marker, ready = tmp_path / "got", tmp_path / "ready"
-    child = tmp_path / "child.py"
-    child.write_text(textwrap.dedent(f"""
-        import signal, sys, time, pathlib
-        def h(s, f):
-            pathlib.Path({str(marker)!r}).write_text(str(s)); sys.exit(0)
-        signal.signal(signal.SIGTERM, h)
-        pathlib.Path({str(ready)!r}).write_text("x")
-        time.sleep(30)
-    """))
-    supervisor = tmp_path / "supervisor.py"
-    supervisor.write_text(textwrap.dedent(f"""
-        import sys
-        from pathlib import Path
-        sys.path.insert(0, {str(ROOT)!r})
-        from harness.runtime import sandbox
-        b = sandbox.Binds()
-        b.add_rw(Path({str(tmp_path)!r}))
-        b.add_ro(Path({str(ROOT)!r}))
-        sandbox.add_interpreter(b)
-        sys.exit(sandbox.run_supervised([sys.executable, {str(child)!r}], b,
-                                        cwd=Path({str(tmp_path)!r})))
-    """))
-    proc = subprocess.Popen([sys.executable, str(supervisor)])
-    for _ in range(150):
-        if ready.exists():
-            break
-        time.sleep(0.1)
-    assert ready.exists(), "the sandboxed child never started"
-    proc.send_signal(signal.SIGTERM)
-    assert proc.wait(20) == 0
-    assert marker.read_text() == str(int(signal.SIGTERM))
+def test_the_jail_probe_reports_what_an_entrys_jail_reaches(tmp_path):
+    from harness.runtime import confine_check
 
-
-# Boundary: the controlling terminal. A sandboxed command started from a
-# terminal runs in a session of its own and cannot open /dev/tty; Ctrl-C at the
-# terminal still reaches it exactly once through the supervisor, which ends
-# with the command's own exit code.
-@needs_sandbox
-def test_a_command_started_at_a_terminal_cannot_reach_it_and_ctrl_c_still_stops_it(tmp_path):
-    import contextlib
-    import pty
-    import select
-
-    marker, ready = tmp_path / "got", tmp_path / "ready"
-    child = tmp_path / "child.py"
-    child.write_text(textwrap.dedent(f"""
-        import json, os, signal, sys, time, pathlib
-        got = []
-        signal.signal(signal.SIGINT, lambda s, f: got.append(s))
-        try:
-            os.close(os.open("/dev/tty", os.O_RDWR))
-            tty = "opened"
-        except OSError as e:
-            tty = type(e).__name__
-        pathlib.Path({str(ready)!r}).write_text(json.dumps({{"tty": tty}}))
-        for _ in range(300):
-            if got:
-                break
-            time.sleep(0.05)
-        time.sleep(1.0)             # a second Ctrl-C, if one came, arrives meanwhile
-        pathlib.Path({str(marker)!r}).write_text(str(len(got)))
-        sys.exit(5 if got else 6)
-    """))
-    supervisor = tmp_path / "supervisor.py"
-    supervisor.write_text(textwrap.dedent(f"""
-        import sys
-        from pathlib import Path
-        sys.path.insert(0, {str(ROOT)!r})
-        from harness.runtime import sandbox
-        b = sandbox.Binds()
-        b.add_rw(Path({str(tmp_path)!r}))
-        b.add_ro(Path({str(ROOT)!r}))
-        sandbox.add_interpreter(b)
-        sys.exit(sandbox.run_supervised([sys.executable, {str(child)!r}], b,
-                                        cwd=Path({str(tmp_path)!r})))
-    """))
-    pid, fd = pty.fork()
-    if pid == 0:                    # the supervisor, in the terminal's foreground
-        os.execv(sys.executable, [sys.executable, str(supervisor)])
-    try:
-        for _ in range(300):
-            if ready.exists() and ready.read_text():
-                break
-            time.sleep(0.05)
-        assert ready.exists(), "the sandboxed child never started"
-        os.write(fd, b"\x03")       # Ctrl-C at the terminal
-        status = None
-        # poll, not select: this test process can hold descriptors numbered 1024 or higher.
-        poller = select.poll()
-        poller.register(fd, select.POLLIN)
-        for _ in range(600):
-            with contextlib.suppress(OSError):
-                if poller.poll(0):
-                    os.read(fd, 4096)   # what it prints, so it never blocks on the terminal
-            done, status = os.waitpid(pid, os.WNOHANG)
-            if done:
-                break
-            time.sleep(0.05)
-        else:
-            os.kill(pid, signal.SIGKILL)
-            os.waitpid(pid, 0)
-            pytest.fail("the supervisor did not end after Ctrl-C")
-    finally:
-        os.close(fd)
-    assert json.loads(ready.read_text())["tty"] != "opened", "it holds the terminal"
-    assert os.waitstatus_to_exitcode(status) == 5, "bubblewrap was killed under it"
-    assert marker.read_text() == "1", "Ctrl-C reached it more than once, or not at all"
+    secret = Path.home() / ".ssh"
+    found = confine_check.jail_probe(paths=["/usr/bin", str(secret), str(ROOT / "harness"),
+                                            "/etc/ssl/private", str(tmp_path / "none")],
+                                     sockets=[str(tmp_path / "no.sock")])
+    assert found.paths["/usr/bin"] == "reachable"
+    assert found.paths[str(secret)] == "hidden"
+    assert found.paths[str(ROOT / "harness")] == "hidden"
+    assert found.paths[str(tmp_path / "none")] == "hidden"
+    if Path("/etc/ssl/private").is_dir():
+        assert found.paths["/etc/ssl/private"] in ("masked", "hidden")
+    assert found.sockets == {str(tmp_path / "no.sock"): "hidden"}
+    assert found.problems == ["/usr/bin is reachable in an entry's jail"]
+    assert found.processes >= 1
 
 
 # bwrap_argv itself asks for a new session: run straight from a terminal's
@@ -262,11 +181,11 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
         from pathlib import Path
         sys.path.insert(0, {str(ROOT)!r})
         from harness.runtime import sandbox
+        python = os.path.realpath(sys.executable)   # the interpreter itself, not the venv's link
         b = sandbox.Binds()
-        b.add_rw(Path({str(tmp_path)!r}))
-        b.add_ro(Path({str(ROOT)!r}))
-        sandbox.add_interpreter(b)
-        argv = sandbox.bwrap_argv([sys.executable, {str(child)!r}], b,
+        b.writable.append(Path({str(tmp_path)!r}))
+        b.add_ro(Path(python).parent.parent)
+        argv = sandbox.bwrap_argv([python, "-I", {str(child)!r}], b,
                                   private_tmp=Path({str(tmp_path / "ptmp")!r}),
                                   cwd=Path({str(tmp_path)!r}))
         os.execv(shutil.which("bwrap"), argv)
@@ -436,22 +355,20 @@ def test_the_session_never_reaches_a_child(locked, monkeypatch, tmp_path):
 # 1b. No publishing credential in any file the sandbox mounts
 # --------------------------------------------------------------------------
 
-# Provides an empty stand-in harness root (sandbox.HARNESS_ROOT and
-# paths.harness_root) with GITHUB_TOKEN unset; function scope.
+# Provides an empty stand-in harness root (paths.harness_root) with GITHUB_TOKEN unset;
+# function scope.
 @pytest.fixture
 def fake_harness_root(tmp_path, monkeypatch):
     root = tmp_path / "harness-root"
     root.mkdir()
-    monkeypatch.setattr(sandbox, "HARNESS_ROOT", root)
     # The one definition the env-file scan reads.
     monkeypatch.setattr("harness.paths.harness_root", lambda: root)
     monkeypatch.delenv("GITHUB_TOKEN", raising=False)
     return root
 
 
-# Boundary: a publishing token in a dotenv file of the harness checkout, which
-# agents can read. It is never used (TokenPlacementError without the value),
-# and sandbox.verify reports it, so agents do not start.
+# Boundary: a publishing token in a dotenv file of the harness checkout. It is never used
+# (TokenPlacementError without the value), and the scan names the file.
 @pytest.mark.parametrize("line", [
     "GITHUB_TOKEN=ghp_" + "A" * 36,
     "export GH_TOKEN='github_pat_" + "B" * 40 + "'",
@@ -463,7 +380,7 @@ def test_a_github_token_in_a_mounted_env_file_is_refused_everywhere(fake_harness
         auth.load_token()
     assert "Agents can read that file" in str(exc.value)
     assert "A" * 36 not in str(exc.value) and "B" * 40 not in str(exc.value), "never the value"
-    problems = [p for p in sandbox.verify() if "publishing credential" in p]
+    problems = auth.credentials_in_sandbox_files()
     assert problems and str(fake_harness_root / ".env") in problems[0]
 
 
@@ -472,7 +389,6 @@ def test_a_github_token_in_a_mounted_env_file_is_refused_everywhere(fake_harness
 def test_provider_keys_alone_in_env_are_fine(fake_harness_root):
     (fake_harness_root / ".env").write_text("ANTHROPIC_API_KEY=sk-ant-x\nOPENAI_API_KEY=sk-y\n")
     assert auth.credentials_in_sandbox_files() == []
-    assert not [p for p in sandbox.verify() if "publishing credential" in p]
 
 
 # The GitHub token is taken only from this process's exported environment or
@@ -486,27 +402,57 @@ def test_the_token_is_never_read_from_the_credential_store(fake_harness_root, mo
     assert auth.load_token() == (None, "none")
 
 
-# Connecting refuses a token file path inside a mounted place (here under the
-# runs folder) and writes nothing.
-def test_connecting_refuses_a_token_file_inside_a_mounted_path(tmp_path, monkeypatch):
+# Connecting refuses a token file inside Haskap's host runs (each step's jail is given its
+# run's folder) or inside the project runs work on (a run copies it into its workspace),
+# says so, and writes nothing; elsewhere it is not refused for its place.
+@pytest.mark.parametrize("place", ["runs", "target"])
+def test_connecting_refuses_a_token_file_where_a_runs_steps_read_it(tmp_path, monkeypatch,
+                                                                     place):
     from harness.config import load_config
+    from harness.host import cli as host_cli
 
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"runs_root": tmp_path / "runs"})
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "runs" / "cfg"))
+    runs, project = tmp_path / "host-runs", tmp_path / "project"
+    runs.mkdir()
+    project.mkdir()
+    monkeypatch.setattr(host_cli, "runs_root", lambda given="": runs)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str((runs if place == "runs" else project) / "cfg"))
+    config = load_config(ROOT / "config/pipeline.yaml")
     state = server.UIState(config, ROOT / "config/pipeline.yaml", tmp_path / "tickets")
+    state.target_override = project
     r = state.github_connect(TOKEN)
     assert r["connected"] is False and r["kind"] == "token_placement"
+    assert str(runs if place == "runs" else project) in r["error"]
+    assert "outside Haskap's runs" in r["recovery"]
     assert not auth.token_path().exists()
 
 
-# A managed clone (mounted read-only) keeps no credential in its git config:
-# the token reaches git through the environment.
+# A token file outside both is not refused for its place: it goes on to GitHub (here
+# unreachable, so nothing is stored).
+def test_connecting_does_not_refuse_a_token_file_elsewhere(tmp_path, monkeypatch):
+    from harness.config import load_config
+    from harness.host import cli as host_cli
+
+    monkeypatch.setattr(host_cli, "runs_root", lambda given="": tmp_path / "host-runs")
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    config = load_config(ROOT / "config/pipeline.yaml")
+    state = server.UIState(config, ROOT / "config/pipeline.yaml", tmp_path / "tickets")
+    state.target_override = tmp_path / "project"
+    from harness.github.client import GitHubClient, GitHubError
+
+    def offline(self):
+        raise GitHubError("offline", kind="network")
+
+    monkeypatch.setattr(GitHubClient, "viewer", offline)
+    r = state.github_connect(TOKEN)
+    assert r["connected"] is False and r["kind"] == "network"
+    assert not auth.token_path().exists()
+
+
+# A managed clone keeps no credential in its git config: the token reaches git through the
+# environment.
 def test_a_managed_clone_keeps_no_credential_in_its_git_config(world):
     cfg = (world["clone"] / ".git" / "config").read_text()
     assert "extraheader" not in cfg.lower() and "ghp_" not in cfg
-    assert sandbox._clone_credentials() == [] or all(
-        str(world["clone"]) not in p for p in sandbox._clone_credentials())
 
 
 # Boundary: the token in a managed clone. A dotenv file in a clone holding the
@@ -526,33 +472,6 @@ def test_the_token_in_use_found_in_a_managed_clone_is_refused(tmp_path, monkeypa
     (clone / ".env").write_text(f"GITHUB_TOKEN={TOKEN}\n")
     with pytest.raises(auth.TokenPlacementError, match="acme/widgets"):
         auth.load_token()
-
-
-# Boundary: dotenv files of the checkout and the target. They are the user's
-# secrets (a run gets its provider keys through its environment, which
-# confined agents cannot read); inside the sandbox both read as empty.
-@needs_sandbox
-def test_dotenv_files_of_the_checkout_and_the_target_read_empty_inside(tmp_path):
-    from harness.config import load_config
-
-    target = tmp_path / "target"
-    target.mkdir()
-    (target / ".env").write_text("DATABASE_PASSWORD=hunter2\n")
-    probe = tmp_path / "probe.py"
-    probe.write_text(
-        "import sys\n"
-        f"print(repr(open({str(target / '.env')!r}).read()))\n"
-        f"print(repr(open({str(ROOT / '.env')!r}).read()) if __import__('os').path.exists("
-        f"{str(ROOT / '.env')!r}) else \"''\")\n")
-    cfg = load_config(ROOT / "config/pipeline.yaml").model_copy(update={
-        "repo_path": target, "runs_root": tmp_path / "runs"})
-    b = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT)
-    b.add_rw(tmp_path)
-    out = tmp_path / "out.txt"
-    code = sandbox.run_supervised(
-        ["sh", "-c", f"{sys.executable} {probe} > {out}"], b, cwd=tmp_path)
-    assert code == 0
-    assert out.read_text().split() == ["''", "''"], out.read_text()
 
 
 # An exported token moved out of os.environ at start-up is still the one used.

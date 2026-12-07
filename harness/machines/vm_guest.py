@@ -12,7 +12,7 @@
 #   Nothing here holds a provider key or a sign-in: the run's services (its model proxy relay,
 #   the command check, the person's answers) stay on the Mac and are reached through the Unix
 #   sockets the SSH session forwards.
-# Used by: harness.machines.vm_session (over SSH), tests/machines/test_vm_session.py.
+# Used by: harness.machines.vm_session (over SSH), tests/machines/test_local_vm.py.
 
 from __future__ import annotations
 

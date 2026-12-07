@@ -223,8 +223,8 @@ def _new_process(monkeypatch, here, exported=None):
     credentials.harden_environment(sorted(KEYS))
 
 
-# Returns the keys the supervisor would pass into a run's sandbox
-# (cli._enter_sandbox), by variable name.
+# Returns the keys this process would hand a run (credentials.secret_for), by variable
+# name.
 def _handed_to_a_run() -> dict[str, str]:
     return {n: v for n in sorted(KEYS) if (v := credentials.secret_for(n))}
 

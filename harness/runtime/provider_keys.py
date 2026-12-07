@@ -445,13 +445,13 @@ def apply_saved(store: dict[str, str], sources: dict[str, str]) -> list[str]:
 
 # ------------------------------------------------------------------ resolving
 
-# Whether this process is a command-line run (``harness run`` / ``resume``):
+# Whether this process is a command-line run:
 # there the key exported in the shell is the run's own (``credentials.secret_for``
 # hands it to the run), so its connections are judged with it.
 _COMMAND_LINE: list[bool] = [False]
 
 
-# Marks this process as a command-line run (harness.cli), so effective_key prefers the exported key.
+# Marks this process as a command-line run, so effective_key prefers the exported key.
 def command_line_run() -> None:
     _COMMAND_LINE[0] = True
 

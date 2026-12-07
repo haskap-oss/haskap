@@ -24,7 +24,7 @@
 # (Handler._write_is_same_site: JSON content type, and an Origin, when sent, that is
 # this server's loopback address and port or the remote-access origin through the
 # gateway). A cross-site page has no session and also fails this check.
-# Agents run in harness.runtime.sandbox without the owner's home directory (so without
+# Agents run in jails without the owner's home directory (harness.runtime.jail: so without
 # the browser profile and session files); they can open a TCP connection to this port,
 # and without the session every request is refused.
 # Not protected against: code running unsandboxed as the owner can read the browser
@@ -196,10 +196,8 @@ class UIState:
 
         reclaim.register_config(config)
         # The flags that chose this UI's target (`--repo`, `--self`,
-        # `--test-command`), handed on to every run it starts, so a run
-        # launched here works on the repository the UI is showing. Without
-        # them `harness run` would take the default, which for an objective
-        # is a brand-new project.
+        # `--test-command`): the repository the UI is showing when nothing was
+        # chosen in the browser (target_path, target_chosen).
         self.target_args = tuple(target_args)
         # A target chosen in the browser, overriding the flags this server was
         # started with. Not written to the config (a target is a launch
@@ -453,7 +451,7 @@ class UIState:
 
     # Checks a pasted token against GitHub first and stores it only if it works
     # (auth.save_token). Refused when it does not look like a token, or when the token file
-    # would be inside a directory the agent sandbox shows (sandbox.binds_for, shown_inside).
+    # would be inside Haskap's host runs or the project runs work on, which a run's steps read.
     # Returns: github_status() after storing, or {"connected": False, "error", ...}.
     # Side effects: Network request to GitHub; writes the token file.
     def github_connect(self, token: str) -> dict:
@@ -465,25 +463,20 @@ class UIState:
             return {"connected": False, "error": tr("that does not look like a GitHub token"),
                     "recovery": tr("copy the whole token from GitHub → Settings → Developer "
                                    "settings → Personal access tokens"), "kind": "input"}
-        # The token file must not sit anywhere the agent sandbox mounts, or
-        # storing it there would hand it to every agent.
-        from harness.runtime import sandbox as sb
-        try:
-            binds = sb.binds_for(self.config, harness_root=sb.HARNESS_ROOT,
-                                 tickets_root=self.tickets_root)
-        except OSError:
-            binds = sb.Binds()
+        # The token file must not sit where a run's steps could read it: in Haskap's host
+        # runs (each step's jail is given its run's folder) or in the project runs work on
+        # (a run copies it into its workspace, a folder that is not a Git repository whole).
+        from harness.host.cli import runs_root
+
         where = auth.token_path().resolve()
-        # Inside a bound directory and not hidden or masked there
-        # (sandbox.mount_plan): <checkout>/haskap-data/config is hidden.
-        exposed = [p for p in binds.read_only + binds.writable
-                   if (where == p or where.is_relative_to(p)) and sb.shown_inside(binds, where)]
+        exposed = [p for p in (runs_root(), self.target_path()) if p is not None
+                   and (where == Path(p).resolve() or where.is_relative_to(Path(p).resolve()))]
         if exposed:
             return {"connected": False, "kind": "token_placement",
                     "error": tr("the token file {path} would be inside {folder}, which "
                                 "agents can read", path=where, folder=exposed[0]),
-                    "recovery": tr("unset HASKAP_HOME, or point it outside the harness "
-                                   "checkout, copies, runs and clones")}
+                    "recovery": tr("unset HASKAP_HOME, or point it outside Haskap's runs and "
+                                   "the project runs work on")}
         try:
             GitHubClient(token, api=self.github_api, transport=self.github_transport).viewer()
         except GitHubError as exc:
@@ -2576,10 +2569,7 @@ class Handler(BaseHTTPRequestHandler):
     # remote access, hosts, provider keys, switches, quota and sign-ins, subscriptions,
     # continuation, newer-base, working-copy, profile-defaults and checkpoint decisions,
     # stack and plan previews, workflow checks, steering and Pause of a live running run
-    # (refused while another window controls it), Stop, the targeted criterion check, the
-    # Git stages (validate-branch, preview, authorize, decline, request-changes,
-    # approve-local, resume; authorize and resume
-    # spawn "harness publish --authorization"; POST /api/run/<id>/publish answers 404),
+    # (refused while another window controls it), Stop, the targeted criterion check,
     # commit-message drafts (save, regenerate), GitHub connect, disconnect and select, and
     # conversation messages, retries, stops and settings, and the person's corrections of a
     # project's knowledge (harness.ui.project_context_view). The Claude sign-in code is cleared

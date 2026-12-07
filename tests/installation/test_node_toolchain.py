@@ -14,7 +14,7 @@ def test_only_the_declared_and_checked_node_counts_as_installed(tmp_path, monkey
 
     monkeypatch.delenv("HASKAP_TOOLCHAINS", raising=False)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path))
-    assert toolchains.node() is None and toolchains.path_entries() == []
+    assert toolchains.node() is None
     home = toolchains.node_home()
     (home / "bin").mkdir(parents=True)
     (home / "bin" / "node").write_text("")
@@ -25,9 +25,8 @@ def test_only_the_declared_and_checked_node_counts_as_installed(tmp_path, monkey
     assert toolchains.node()["version"] == toolchains.declared()["node"]["version"]
 
 
-# Checks that a host uv that is not the pinned one is used by its own path, and its
-# folder is not put ahead of PATH.
-def test_a_uv_found_on_the_hosts_path_is_used_but_never_put_first_on_path(tmp_path, monkeypatch):
+# Checks that a host uv that is not the pinned one is used by its own path.
+def test_a_uv_found_on_the_hosts_path_is_used_by_its_own_path(tmp_path, monkeypatch):
     from harness.runtime import toolchains
 
     monkeypatch.delenv("HASKAP_TOOLCHAINS", raising=False)
@@ -41,5 +40,3 @@ def test_a_uv_found_on_the_hosts_path_is_used_but_never_put_first_on_path(tmp_pa
     monkeypatch.setenv("PATH", f"/usr/bin:/bin:{host_bin}")
     assert toolchains.pinned_uv() is None
     assert toolchains.uv() == host_bin / "uv"
-    assert toolchains.path_entries() == []
-    assert toolchains.on_path({"PATH": "/usr/bin"})["PATH"].split(":")[0] == "/usr/bin"

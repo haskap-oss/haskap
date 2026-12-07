@@ -47,7 +47,7 @@ dont les vérifications n'ont pas réussi ne peut pas être appliquée.
 par rapport à un sha256 épinglé, installe les paquets Python depuis
 `requirements.lock` en vérifiant chaque paquet par rapport à son hash, et
 n'installe chaque runtime (Node, Codex, Kimi Code CLI, Claude Code, GitHub
-Copilot CLI, pnpm) et chaque entrée du catalogue qu'après avoir vérifié les
+Copilot CLI) et chaque entrée du catalogue qu'après avoir vérifié les
 empreintes de `config/toolchains.yaml`. Google Chrome provient du dépôt apt de
 Google, dont la clé de signature est épinglée par son empreinte. Le setup
 n'utilise sudo que pour les paquets système et pour la configuration initiale
@@ -286,13 +286,17 @@ Une étape placée sur une machine s'y exécute dans une instance Incus qui lui
 est propre, avec les mêmes contrôles
 ([machines.md](../../guides/machines.md)).
 
-**Le vérifier.** `make sandbox-check` (`harness sandbox-check`) s'exécute dans
-le bac à sable bubblewrap de Haskap (`harness/runtime/sandbox.py`) et affiche
-ce qui y est accessible et ce qui ne l'est pas, puis lance une sonde à travers
-chaque confinement et vérifie ce que chacune rapporte d'elle-même
-(`harness/runtime/confine_check.py`). Une sonde qui échoue est signalée comme
-non confinée. Il affiche aussi la plateforme de cette machine à côté de celle
-qui a été vérifiée.
+**Le vérifier.** `make sandbox-check` (`harness sandbox-check`) lance une sonde
+dans une prison construite comme l'est la prison d'une entrée du catalogue
+(`harness/runtime/jail.py`) et affiche, pour chaque chemin d'identifiants que
+Haskap tient hors de portée (`sandbox.secret_paths` : le jeton GitHub, les clés
+et sessions de connexion enregistrées, SSH, git, gh, netrc, Docker, GnuPG,
+trousseaux de clés) et chaque socket de démon de cet ordinateur, si la prison
+peut l'atteindre. Il lance ensuite une sonde à travers chaque confinement des
+propres processus de Haskap et vérifie ce que chacune rapporte d'elle-même
+(`harness/runtime/confine_check.py`). Tout ce qui est accessible, ou une sonde
+qui échoue, est signalé comme non confiné (code de sortie 7). Il affiche aussi
+la plateforme de cette machine à côté de celle qui a été vérifiée.
 
 ### Confinement des propres processus de Haskap
 
@@ -803,9 +807,11 @@ d'un dépôt Git faite par l'exécution contient ses fichiers commités, y compr
 un fichier d'allure secrète que git suit. Un dossier qui n'est pas un dépôt Git
 est copié sans les fichiers qui ressemblent à des secrets (les `secret_paths`
 de la barrière : fichiers dotenv, clés, certificats, `credentials*`, `.ssh` et
-`.aws`), et l'exécution indique ce qu'elle a laissé de côté
-(`harness/host/cli.py`) ; un secret sous un autre nom est copié. La recherche
-de secrets vérifie la modification, pas ce que la copie contenait déjà.
+`.aws`), les chemins d'identifiants de `sandbox.secret_paths` et les propres
+dossiers de Haskap lorsqu'ils s'y trouvent, et l'exécution indique ce qu'elle a
+laissé de côté (`harness/host/cli.py`) ; un secret sous un autre nom est copié.
+La recherche de secrets vérifie la modification, pas ce que la copie contenait
+déjà.
 
 **Le contenu récupéré n'est pas digne de confiance.** Le README d'une
 dépendance, une page web ou un message d'erreur distant peut contenir des

@@ -169,7 +169,7 @@ class Verdict(AuditEvent):
     test_changes_missing: list[str]
     test_changes_unexplained: list[str]
     test_changes_lost: list[str]
-    # The review contract (harness.checks.review_quality). `retry_reasons`:
+    # The review contract (as on harness.models.ReviewVerdict). `retry_reasons`:
     # why this slot's first answer was rejected; non-empty means this is the
     # retry, and the rejected answer is in `review_invalid`. `invalid`: why
     # this answer fails too; set only on a pass, which is then incomplete.

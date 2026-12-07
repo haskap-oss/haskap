@@ -4,8 +4,7 @@
 #   (POST /v1/audio/speech, GET /v1/audio/voices, GET /v1/models), as remsky/Kokoro-FastAPI
 #   serves it, for an entry whose own "OpenAI TTS" voice option takes a base URL: its speech is
 #   made on this computer, never by a voice service.
-# Used by: adapters/videolingo_adapter/shim/haskap_videolingo_run.py and
-#   adapters/podcastfy_adapter/shim/haskap_podcastfy_run.py (this folder is on their
+# Used by: adapters/videolingo_adapter/shim/haskap_videolingo_run.py (this folder is on its
 #   PYTHONPATH inside the jail); tests/entries (the server on its own). Runs under the entry's
 #   own Python, which has kokoro-onnx; imports nothing from Haskap.
 #

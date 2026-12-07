@@ -263,13 +263,13 @@ class NativeComponents(_Env):
             self.assertEqual(install.install_component("codex"), (False, "codex: refused: x"))
         c.assert_called_once()
 
-    def test_pnpm_installs_node_first(self):
+    def test_kimi_code_installs_node_first(self):
         calls = []
         with patch.dict(toolchain_install.INSTALLERS, {"node": lambda: calls.append("node") or "n",
-                                                       "pnpm": lambda: calls.append("pnpm") or "p"}), \
+                                                       "kimi-code": lambda: calls.append("kimi") or "k"}), \
                 patch("harness.runtime.toolchains.node", return_value=None):
-            self.assertEqual(install.install_component("pnpm"), (True, "p"))
-        self.assertEqual(calls, ["node", "pnpm"])
+            self.assertEqual(install.install_component("kimi-code"), (True, "k"))
+        self.assertEqual(calls, ["node", "kimi"])
 
     def test_voice_installs_from_the_page_and_brings_its_pinned_uv_on_a_mac(self):
         from harness.voice import install as voice_install

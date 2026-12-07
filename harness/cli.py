@@ -24,13 +24,6 @@ from harness.runtime.credentials import (
 )
 
 
-# Returns: How this process was invoked (sys.orig_argv's interpreter flags and
-#   script or -m module) followed by argv in place of its arguments.
-def _invoked_with(called: list[str], argv: list[str]) -> list[str]:
-    lead = len(sys.orig_argv) - len(called)
-    return [*sys.orig_argv[1:lead], *argv]
-
-
 # Decides what to work on: --repo, --self, or neither (a new project created
 # under the project root and treated as any other target). The default
 # repo_path "." is never used as a target by accident.
@@ -193,64 +186,42 @@ def cmd_ui(args: argparse.Namespace) -> int:
     return 0
 
 
-# `harness sandbox-check`: run inside the sandbox, reports what an agent could
-# reach there: secret paths, daemon sockets, the GitHub token file, scrubbed
-# environment variables, the agents' confinement probe and dropped PATH
-# entries.
-# Returns: 0 when contained, 7 otherwise.
+# `harness sandbox-check`: what the boundaries in use reach on this computer. (a) A probe in
+# a jail built as a catalog entry's is (confine_check.jail_probe): each secret path
+# (sandbox.secret_paths: the GitHub token, saved keys, sign-ins, SSH, git, gh, netrc, Docker,
+# GnuPG, keyrings) and each daemon socket this computer has, as the jail finds it. (b) A
+# probe through each confinement of Haskap's own checks (confine_check.probe). (c) This
+# machine against the one Haskap was verified on (confine_check.platform_report).
+# Returns: 0 when nothing is reachable in the jail and every confinement probe passed, 7
+#   otherwise (also when no jail can be made here).
 def cmd_sandbox_check(args: argparse.Namespace) -> int:
-    import socket
-
-    from harness.github.auth import token_path
-    from harness.runtime import sandbox
-
-    problems = sandbox.verify()
-    if sys.platform == "darwin":
-        from harness.runtime import confine_check
-        summary, refused = confine_check.probe()
-        problems += refused
-        print("runtime: native macOS; no virtual machine")
-        print("outer boundary: " + ("verified" if not sandbox.verify() else "refused"))
-        print("agent confinement: " + (summary or "NOT AVAILABLE"))
-        print("contained" if not problems else "NOT CONTAINED: " + "; ".join(problems))
-        return 0 if not problems else 7
-    print(f"sandboxed: {os.environ.get(sandbox.MARKER) == '1'}")
-    print(f"PID 1: {os.readlink('/proc/1/exe') if os.path.exists('/proc/1/exe') else '?'}")
-    print(f"visible processes: {sum(1 for d in os.listdir('/proc') if d.isdigit())}")
-    for p in sandbox.secret_paths():
-        # hidden: not there; masked: an empty file or directory put over it.
-        state = sandbox.secret_state(p)
-        print(f"  {'REACHABLE' if state == 'reachable' else state:9}  {p}")
-    for s in sandbox.DAEMON_SOCKETS:
-        if os.path.exists(s):
-            try:
-                c = socket.socket(socket.AF_UNIX)
-                c.connect(s)
-                c.close()
-                print(f"  REACHABLE  {s}")
-            except OSError:
-                print(f"  inert      {s}")
-    try:
-        if token_path().read_text():
-            print("  REACHABLE  the GitHub token file's contents")
-        else:
-            print("  masked     the GitHub token file's contents (empty here)")
-    except OSError as exc:
-        print(f"  hidden     the GitHub token file's contents ({type(exc).__name__})")
-    for name in sandbox.SCRUBBED_ENV:
-        if os.environ.get(name):
-            print(f"  REACHABLE  ${name}")
-    # The agents' own confinement, as a run's start checks it, and where
-    # this machine stands against the one it was verified on.
     from harness.runtime import confine_check
 
+    problems: list[str] = []
+    found = confine_check.jail_probe()
+    print("entry jail (harness/runtime/jail.py): " + ("probed" if found.paths
+                                                      else "NOT AVAILABLE"))
+    if not found.paths:
+        # It did not run: why.
+        for p in found.problems:
+            print(f"  REFUSED    {p}")
+    for p, state in found.paths.items():
+        # hidden: not there; masked: an empty file or folder in its place; denied: refused.
+        print(f"  {'REACHABLE' if state == 'reachable' else state:9}  {p}")
+    # Only the daemon sockets this computer has: the rest cannot be reached anywhere.
+    for s, state in found.sockets.items():
+        if os.path.exists(s) or state == "reachable":
+            print(f"  {'REACHABLE' if state == 'reachable' else state:9}  {s}")
+    if found.processes >= 0:
+        print(f"  processes it can see: {found.processes}")
+    problems += [f"entry jail: {p}" for p in found.problems]
+    # The confinement of Haskap's own checks, and where this machine stands against the
+    # one it was verified on.
     summary, refused = confine_check.probe()
-    print(f"agent confinement: {summary or 'NOT AVAILABLE'}")
+    print(f"confinement of Haskap's checks: {summary or 'NOT AVAILABLE'}")
     for p in refused:
         print(f"  REFUSED    {p}")
-    problems += [f"agent confinement: {p}" for p in refused]
-    for note in confine_check.path_notes():
-        print(f"  PATH entry dropped: {note}")
+    problems += [f"confinement: {p}" for p in refused]
     for line in confine_check.platform_report():
         print(line)
     print("contained" if not problems else "NOT CONTAINED: " + "; ".join(problems))
@@ -351,8 +322,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "sessions revoke --all`)")
     u.set_defaults(func=cmd_ui)
 
-    sc = sub.add_parser("sandbox-check", help="show what agents could reach from inside "
-                                               "the sandbox")
+    sc = sub.add_parser("sandbox-check", help="show what a catalog entry's jail can reach, "
+                                               "probe the confinement of Haskap's own checks, "
+                                               "and compare this computer with the verified one")
     sc.set_defaults(func=cmd_sandbox_check)
 
     en = sub.add_parser("entries", help="the catalog's entries: list them with where they "
@@ -454,8 +426,7 @@ def load_credentials() -> None:
 # HASKAP_HOME while the checkout's folder holds the data and makes the data
 # folder; installs the loopback-only socket guard in a local-only process;
 # loads saved credentials; moves exported credentials out of os.environ;
-# runs a SANDBOXED_COMMANDS command inside the sandbox (_enter_sandbox());
-# otherwise dispatches to args.func.
+# dispatches to args.func.
 # Returns: The exit status.
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
@@ -485,64 +456,7 @@ def main(argv: list[str] | None = None) -> int:
     note = moved_note(harden_environment(_credential_names_for(args)))
     if note:
         print(note)
-    if args.func in SANDBOXED_COMMANDS:
-        contained = _enter_sandbox(args, sys.argv[1:] if argv is None else list(argv))
-        if contained is not None:
-            return contained
     return args.func(args)
-
-
-# The commands that run inside `harness.runtime.sandbox` (see its header comment for what that
-# boundary is and is not): the sandbox check alone, which reports what an agent there could reach.
-SANDBOXED_COMMANDS = frozenset({cmd_sandbox_check})
-
-
-# Runs `harness sandbox-check` inside the sandbox, or lets an already-contained process go
-# on. Outside: refuses (7) when no sandbox can be made (with the platform's report);
-# otherwise builds the binds (no run's records, the config's directory read-only) and runs
-# the same invocation inside.
-# Returns: None when this process is contained and should go on; else the exit code of the
-#   command run in the sandbox, or 7 for a refusal.
-def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
-    from harness.runtime import confine_check, record_scope, sandbox
-
-    problems = sandbox.verify()
-    if not problems:
-        return None             # contained: sandbox-check reports the probe itself
-    if os.environ.get(sandbox.MARKER) == "1":
-        print("SANDBOX NOT CONTAINED: refusing to run agents:", file=sys.stderr)
-        for p in problems:
-            print(f"  {p}", file=sys.stderr)
-        return 7
-    ok, why = sandbox.available()
-    if not ok:
-        print(f"cannot run agents without the sandbox: {why}", file=sys.stderr)
-        print("  agents and the target's code would be able to read your GitHub token, "
-              "SSH keys and keyring; see harness/runtime/sandbox.py", file=sys.stderr)
-        for line in confine_check.platform_report():
-            print(line)
-        return 7
-    config = _config_for(args)
-    # The saved records the check may see (harness.runtime.record_scope): none.
-    records = record_scope.View(record_scope.Scope(tickets_root=str(args.tickets_root)))
-    try:
-        from harness.runtime import storage
-
-        binds = sandbox.binds_for(config, harness_root=sandbox.HARNESS_ROOT,
-                                  extra_ro=[Path(args.config).resolve().parent],
-                                  records=records)
-        # Re-run exactly what was invoked when this process *is* the CLI call (a wrapper
-        # that sets things up before calling main() runs again inside); a program calling
-        # main() with its own argv gets the CLI.
-        called = list(argv)
-        invoked = (_invoked_with(called, argv) if sys.argv[1:] == called
-                   else ["-m", "harness.cli", *argv])
-        # Where Haskap's folder is now when it was moved (harness.runtime.storage), which the
-        # sandbox cannot read, and where its view of the tickets folder is.
-        env = {**storage.moves_env(), **records.env()}
-        return sandbox.run_supervised([sys.executable, *invoked], binds, env_extra=env)
-    finally:
-        records.close()
 
 
 if __name__ == "__main__":  # pragma: no cover

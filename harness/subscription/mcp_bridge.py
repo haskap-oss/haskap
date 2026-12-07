@@ -3,8 +3,8 @@
 # Used by: copied into the runtime's home and started as an MCP server with ``python3 -I`` by the runtime
 #   that harness.subscription.codex_runtime, claude_runtime and kimi_runtime configure.
 # Each plan runtime (Codex, Claude Code, the Kimi Code CLI) starts MCP servers as
-# child processes and talks to them on stdio. The role's tools are served by the
-# run itself, inside its sandbox, on a unix socket (``tool_server``). This
+# child processes and talks to them on stdio. Haskap's tools are served on a unix
+# socket (an entry's plan turn: harness.entries.rehost_tools). This
 # program, started by the runtime outside the run's sandbox, copies bytes both
 # ways and does nothing else: it reads no file, opens no other connection and
 # passes nothing of its environment on. Usage: ``python3 -I mcp_bridge.py SOCKET``.

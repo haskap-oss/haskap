@@ -158,7 +158,7 @@ def update_account(**fields) -> dict | None:
 # Why a run may not start a GLM Coding Plan session now: no key, Claude Code not
 # installed, or a recorded refusal (``rejected``, ``plan_expired``). Nothing is sent.
 # Returns: The reason, or "": kept as its English with its saying (language.kept), which a
-#   run, the broker and a chain read by its words and the page says in the person's language.
+#   run and a plan session read by its words and the page says in the person's language.
 def run_refusal() -> str:
     from harness.subscription import claude_code
 

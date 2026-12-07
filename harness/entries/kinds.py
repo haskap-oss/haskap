@@ -89,9 +89,7 @@ _DECLARATIONS: dict[str, dict] = {
     "annotations": {"media": "application/json", "live": True},
 }
 
-# The built-in workflows' artifacts by id, in their order: (name, description), as the
-# built-in workflows name them (harness.workflow.blueprints.ARTIFACTS, which must say the
-# same: tests/infra/test_new_system_boundary.py compares them while it exists).
+# The built-in artifacts by id, in their order: (name, description).
 _NAMES: dict[str, tuple[str, str]] = {
     "task": ("Checked task", ("The task as Haskap checked it: description, definition of done "
                               "and protected inputs.")),
@@ -209,9 +207,8 @@ _ADDED: tuple[Kind, ...] = (
     Kind("video", "Video", "evidence", "agent",
          "A video the step made (MP4, WebM or QuickTime).",
          ("mp4", "webm", "mov"), media="video/mp4"),
-    # Test security (harness.specialists.proofs): an Attacker's findings, each with its
-    # class, where it is, the impact, and an executable proof Haskap re-runs. Given in the
-    # step's answer as JSON; Haskap's proofs re-run keeps only the ones that still exploit.
+    # Test security: an Attacker's findings, each with its class, where it is, the impact,
+    # and an executable proof. Given in the step's answer as JSON.
     Kind("security-findings", "Security findings", "record", "agent",
          "Weaknesses the step found in the started application, each with an executable proof, "
          "as JSON."),
@@ -289,7 +286,7 @@ def satisfies(have: str, want: str) -> bool:
     return have == want or have in ACCEPTS.get(want, frozenset())
 
 
-# Viewer formats with one shared adapter each (harness.ui.viewers). Unknown formats are Files only.
+# Viewer formats with one shared viewer each. Unknown formats are Files only.
 VIEWER_FORMATS = frozenset({"model/step", "image/png", "image/svg+xml", "application/pdf",
                             "text/markdown", "audio/wav", "video/mp4"})
 

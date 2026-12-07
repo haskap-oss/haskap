@@ -4,9 +4,8 @@
 #   annotations standard).
 # Used by: pytest (scripts/run_tests.py collects it).
 # The path line must name the file itself, so a moved or copied file cannot keep a header
-#   that points elsewhere. The checked files are setup.sh, harness/ui/index.html,
-#   harness/runtime/confined_shell, and every .py and .js under harness/ and .py and .sh
-#   under scripts/, except scripts/trial/template/ and third-party files copied unchanged
+#   that points elsewhere. The checked files are setup.sh, harness/ui/index.html, and
+#   every .py and .js under harness/ and .py and .sh under scripts/, except scripts/trial/template/ and third-party files copied unchanged
 #   into a folder that pins them (a PINS.json beside them, such as the UI's three.js).
 
 from __future__ import annotations
@@ -27,8 +26,7 @@ COMMENT = {".py": "#", ".sh": "#", ".js": "//", "": "#"}
 # Returns: the maintained source paths checked here, sorted, without __pycache__ and the
 #   scripts/trial/template/ seed content.
 def _sources() -> list[Path]:
-    out = [ROOT / "setup.sh", ROOT / "harness" / "ui" / "index.html",
-           ROOT / "harness" / "runtime" / "confined_shell"]
+    out = [ROOT / "setup.sh", ROOT / "harness" / "ui" / "index.html"]
     for top, pattern in (("harness", "*.py"), ("harness", "*.js"), ("scripts", "*.py"),
                          ("scripts", "*.sh"), ("dev", "*.py"), ("dev", "*.sh")):
         out += [p for p in (ROOT / top).rglob(pattern) if "__pycache__" not in p.parts]

@@ -71,8 +71,7 @@ class ProfileDef:
     mode: str = "unattended"
     # A person's custom agent, and whether it is turned on (a disabled one is not offered
     # for new runs). Its variant_of is its home profile (custom.home_of: the built-in whose
-    # tables rank it; it grants nothing), and in a team slot it plays the slot's role
-    # (harness.agents.chain.role_of).
+    # tables rank it; it grants nothing), and in a team slot it plays the slot's role.
     custom: bool = False
     enabled: bool = True
     # For a custom agent, the model order it is ranked by (custom.WORK_KINDS), its side of

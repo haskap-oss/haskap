@@ -372,44 +372,6 @@ def test_egress_stays_on_the_hosts_each_connection_already_uses():
     assert all(why for _, why in routes.EGRESS.values())
 
 
-# The broker opens a search session only where the supervisor granted search, and a
-# dropped connection loses its grant.
-def test_the_broker_refuses_a_search_grant_the_supervisor_did_not_give(tmp_path, monkeypatch):
-    import socket
-
-    from harness.subscription import broker
-
-    opened: list = []
-    monkeypatch.setattr(broker.Session, "open", lambda self, *a, **k: opened.append(
-        (self.provider, self.search)) or {"thread_id": "t", "resumed": False})
-    key = "k" * 32
-    b = broker.Broker(tmp_path / "plan.sock", tmp_path, [tmp_path], key=key,
-                      models={"gpt-6-luna"}, provider="openai",
-                      allowed={("openai", "gpt-6-luna"), ("claude-code", "claude-haiku-5-5")},
-                      search={"openai"})
-    try:
-        for provider, model, search, ok in (("claude-code", "claude-haiku-5-5", True, False),
-                                             ("claude-code", "claude-haiku-5-5", False, True),
-                                             ("openai", "gpt-6-luna", True, True)):
-            c = socket.socket(socket.AF_UNIX)
-            c.connect(str(tmp_path / "plan.sock"))
-            f = c.makefile("rw")
-            f.write(json.dumps({"op": "open", "key": key, "provider": provider, "model": model,
-                                "search": search}) + "\n")
-            f.flush()
-            ready = json.loads(f.readline())
-            c.close()
-            assert ready["ready"] is ok, ready
-            if not ok:
-                assert "web search was not granted" in ready["failure"]["detail"]
-        assert ("claude-code", True) not in opened and ("openai", True) in opened
-        # A connection disconnected during the run loses its grant too.
-        b.drop("chatgpt")
-        assert b.search == set()
-    finally:
-        b.stop()
-
-
 # ------------------------------------------------------------------ the saved default, and search by default
 
 

@@ -4,18 +4,16 @@
 #   harness.haskap_agents.researcher, harness.providers.search.helper_search,
 #   harness.providers.search.key_search, harness.providers.search.native and 2 other modules.
 
-# Haskap's own web search backend: Kimi Platform web search, sent by the Haskap process
-# with the run's Kimi Platform API key (KimiSearch). Without that key, or when the run may
-# not spend on Kimi Platform, the backend is UnavailableSearch, which sends nothing. Z.ai's
-# paid web search tool is not used, whatever GLM API key is saved. Fetching a known URL
-# (harness.research.fetch) needs no search backend.
+# What Haskap's own web search shares: a search's results and errors (Hit, SearchResult,
+# SearchError and its kinds), Kimi Platform web search's terms (KIMI_PRICE_USD,
+# KIMI_SEARCH_PATH and the limits) and whether the Kimi Platform connection can carry it
+# (search_route). Z.ai's paid web search tool is not used, whatever GLM API key is saved.
+# Fetching a known URL (harness.providers.search.fetch) needs no search backend.
 # Billing: Kimi bills KIMI_PRICE_USD for an HTTP 200 answer with a non-empty
 # search_results list; a failed or empty call is free. Each result and error carries its
 # cost so the caller can charge the run exactly. An answer that cannot be read is charged
 # the price, because it cannot be shown to be free.
-# The key is a constructor argument; nothing here reads the environment. Every send goes
-# through a lease from harness.runtime.proxy.leased_handlers, which applies
-# harness.runtime.dispatch_gate's search decision before any byte is written.
+# Nothing here sends anything or reads the environment.
 
 from __future__ import annotations
 

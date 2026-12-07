@@ -52,8 +52,7 @@ jobs:
       # fetched and checked against its pinned sha256 by desktop/electron/stage_runtime.py (as
       # the packaged app's runtime is), and first on PATH for every later step.
       # Kept outside this user's home and readable by other users, as the app's own is (inside
-      # /Applications): a worker slot's policy grants no place under the owner's home
-      # (macos_staging.split_defaults), so an interpreter there could not start a slot's tool.
+      # /Applications).
       - name: The Mac app's pinned Python
         run: |
           sudo mkdir -p /opt/haskap-python

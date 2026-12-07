@@ -5,7 +5,7 @@
 
 # Web search through a separately selected search connection: one bounded helper turn on
 # that subscription's own runtime (Codex, Claude Code, Kimi Code CLI, or Claude Code on
-# the GLM Coding Plan), opened through the run's broker. A role whose own connection
+# the GLM Coding Plan), opened as a plan session (harness.subscription.broker). A role whose own connection
 # cannot search still calls Haskap's web_search tool, and RuntimeSearch answers it.
 # What RuntimeSearch enforces itself: one normalized query per call; refusal, unsent,
 # when the connection is limited or unavailable now, the call is cancelled, or the run's
@@ -14,7 +14,7 @@
 # limit (each search it runs is counted); the helper's turn bounded by HELPER_TIMEOUT_SECONDS and HELPER_MAX_REQUESTS and
 # reserved from the run's model-request limit (request_limit); cancellation passed to the
 # turn. The search itself is sent by the runtime with its own sign-in.
-# The results are the ones the runtime reported for its search (harness.research.native),
+# The results are the ones the runtime reported for its search (harness.providers.search.native),
 # never what the helper's model says it found: a turn that ran no search returns no
 # results and raises. The search costs the run no dollars; the turn's tokens are recorded
 # as the runtime reported them, and the plan usage of the search is "unknown".
@@ -60,7 +60,7 @@ class SearchQuota(SearchError):
 
 
 # Raised when the provider refused the search for this sign-in; the refusal is recorded
-# for the route (harness.research.refusals). reason is the sentence shown;
+# for the route (harness.providers.search.refusals). reason is the sentence shown;
 # provider_reason the provider's own words, cleaned, which is what the refusal keeps.
 class SearchRefused(SearchUnavailable):
     provider_reason: str = ""
@@ -155,12 +155,12 @@ class RuntimeSearch:
                  status: Callable[[], routes.SearchRoute] | None = None,
                  search_mode: str = "", strict: bool = False) -> None:
         self.route, self.model, self.counter = route, model, counter
-        # Strict search limits (``routes.strict_of``): the helper session is
+        # Strict search limits (``strict``): the helper session is
         # granted search only where its runtime's hook answered a check
         # first (``search_gate_check``); one whose search was withdrawn
         # sends nothing.
         self.strict = bool(strict)
-        # Codex's search mode (``routes.codex_mode``); "" for the others.
+        # Codex's search mode (``routes.CODEX_MODE`` or ``CODEX_LIVE``); "" for the others.
         self.search_mode = search_mode
         self.name, self.label = route.engine, route.name
         self.timeout, self.max_requests = float(timeout), int(max_requests)

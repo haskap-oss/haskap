@@ -2,7 +2,7 @@
 # Purpose: Counts a run's web searches from its research records, the one rule for every total.
 # Used by: harness.providers.search.helper_search.
 
-# Counts a run's web searches from its research.jsonl records (harness.research.records),
+# Counts a run's web searches from its research.jsonl records (FILE),
 # never from what an agent said. The same rule gives every total shown and the number a
 # resumed run starts its limit with (before):
 # a "search" record is a search sent and answered (usage.searches, else one); a

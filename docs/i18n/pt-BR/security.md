@@ -44,7 +44,7 @@ aplicada.
 **A instalação é fixada.** `./setup.sh` confere o uv que baixa com um sha256
 fixado, instala os pacotes Python a partir de `requirements.lock` com cada pacote
 conferido com seu hash, e instala cada runtime (Node, Codex, Kimi Code CLI,
-Claude Code, GitHub Copilot CLI, pnpm) e cada entrada do catálogo só depois de
+Claude Code, GitHub Copilot CLI) e cada entrada do catálogo só depois de
 conferir os digests em `config/toolchains.yaml`. O Google Chrome vem do
 repositório apt do Google, cuja chave de assinatura é fixada pela impressão
 digital. O setup usa sudo só para pacotes do sistema e para a configuração
@@ -258,12 +258,16 @@ não tem como expressar é recusado antes que qualquer coisa inicie. Veja
 Uma etapa colocada em uma máquina roda ali em uma instância Incus própria, com os
 mesmos controles ([machines.md](../../guides/machines.md)).
 
-**Como verificar.** `make sandbox-check` (`harness sandbox-check`) roda dentro do
-sandbox bubblewrap do Haskap (`harness/runtime/sandbox.py`) e imprime o que está e
-o que não está alcançável ali, depois inicia uma sonda por cada confinamento e
-confere o que cada uma relata sobre si mesma (`harness/runtime/confine_check.py`).
-Uma sonda que falha é relatada como não contida. Ele também imprime a plataforma
-desta máquina ao lado da verificada.
+**Como verificar.** `make sandbox-check` (`harness sandbox-check`) inicia uma
+sonda em um jail construído do mesmo jeito que o jail de uma entrada do catálogo
+(`harness/runtime/jail.py`) e imprime, para cada caminho de credenciais que o
+Haskap mantém fora de alcance (`sandbox.secret_paths`: o token do GitHub, chaves
+e logins salvos, SSH, git, gh, netrc, Docker, GnuPG, chaveiros) e cada socket de
+daemon deste computador, se o jail consegue alcançá-lo. Depois inicia uma sonda
+por cada confinamento dos processos do próprio Haskap e confere o que cada uma
+relata sobre si mesma (`harness/runtime/confine_check.py`). Qualquer coisa
+alcançável, ou uma sonda que falha, é relatada como não contida (código de
+saída 7). Ele também imprime a plataforma desta máquina ao lado da verificada.
 
 ### Confinamento dos processos do próprio Haskap
 
@@ -735,9 +739,10 @@ que a execução faz de um repositório Git contém os arquivos com commit, incl
 um arquivo parecido com segredo que o git rastreia. Uma pasta que não é um
 repositório Git é copiada sem os arquivos que parecem segredos (os `secret_paths`
 do gate: arquivos dotenv, chaves, certificados, `credentials*`, `.ssh` e
-`.aws`), e a execução informa o que deixou de fora (`harness/host/cli.py`); um
-segredo com outro nome é copiado. A varredura de segredos verifica a mudança,
-não o que a cópia já continha.
+`.aws`), os caminhos de credenciais de `sandbox.secret_paths` e as pastas do
+próprio Haskap quando ficam dentro dela, e a execução informa o que deixou de
+fora (`harness/host/cli.py`); um segredo com outro nome é copiado. A varredura
+de segredos verifica a mudança, não o que a cópia já continha.
 
 **O conteúdo obtido não é confiável.** O README de uma dependência, uma página web
 ou uma mensagem de erro remota pode conter instruções. O jail limita onde uma

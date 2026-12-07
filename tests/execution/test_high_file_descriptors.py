@@ -208,31 +208,16 @@ def _threads_of(servers: list) -> list[threading.Thread]:
             if getattr(getattr(t, "_target", None), "__self__", None) in servers]
 
 
-# Starts the service named kind with its socket in folder.
+# Starts the service named kind (each makes its own socket).
 # Returns: (the service, its stop function, the address a client connects to, a cleanup run
 #   after the checks).
-def _service(kind: str, folder, monkeypatch):
-    from pathlib import Path
-
-    folder = Path(folder)
-    path = folder / "s.sock"
-    if kind == "protect-service":
-        from harness.runtime.protected_fs import Service
-
-        svc = Service(path, "k", lambda: None, [folder])
-        return svc, svc.stop, str(path), None
+def _service(kind: str):
     if kind == "switch-gate":
         from harness.runtime import switchgate
 
         svc = switchgate.Gate()
         svc.listen()
         return svc, svc.close, str(svc._dir / "gate.sock"), None
-    if kind == "plan-broker":
-        from harness.subscription import broker
-
-        monkeypatch.setattr(broker, "OUTCOME_GRACE", 0.5)
-        svc = broker.Broker(path, folder, [folder], key="k", models=set())
-        return svc, svc.stop, str(path), None
     if kind == "zai-gate":
         from harness.subscription.zai_gate import Gate
 
@@ -265,17 +250,13 @@ def _tcp_on(port: int) -> list[str]:
 # Each socket service stopped while a client is still connected and silent (a sandboxed
 # command that went on holding its connection): the client sees its connection end, the
 # service's accept loop and connection threads end, and no descriptor of it stays open.
-@pytest.mark.parametrize("kind", ["protect-service", "switch-gate", "plan-broker",
-                                  "zai-gate"])
-def test_a_stopped_service_leaves_no_thread_connection_or_descriptor(kind, monkeypatch):
-    import shutil
-    import tempfile
+@pytest.mark.parametrize("kind", ["switch-gate", "zai-gate"])
+def test_a_stopped_service_leaves_no_thread_connection_or_descriptor(kind):
     from pathlib import Path
 
-    folder = tempfile.mkdtemp(prefix="haskap-served-", dir="/tmp")
     cleanup = None
     try:
-        svc, stop, address, cleanup = _service(kind, folder, monkeypatch)
+        svc, stop, address, cleanup = _service(kind)
         tcp = isinstance(address, tuple)
         client = socket.socket(socket.AF_INET if tcp else socket.AF_UNIX, socket.SOCK_STREAM)
         # Shorter than any service's own read timeout (the switch gate's is 5 s).
@@ -304,7 +285,6 @@ def test_a_stopped_service_leaves_no_thread_connection_or_descriptor(kind, monke
     finally:
         if cleanup is not None:
             cleanup()
-        shutil.rmtree(folder, ignore_errors=True)
 
 
 # Starts the entry run's service named kind with its socket in folder.

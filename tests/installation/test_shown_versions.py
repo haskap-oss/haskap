@@ -45,9 +45,6 @@ def installed(tmp_path, monkeypatch):
         marker = (decl["lockfile_sha256"] if key == "kimi_code"
                   else toolchains.package_marker(decl))
         (home / toolchains.MARKER).write_text(marker)
-        if key == "pnpm":
-            (home / "bin").mkdir(exist_ok=True)
-            (home / "bin" / decl.get("command", "pnpm")).symlink_to(home / decl["binary"])
     return d
 
 
@@ -70,7 +67,7 @@ def test_the_setup_check_shows_the_pinned_toolchain_versions(installed):
     from harness import install
 
     for cid, key in (("node", "node"), ("codex", "codex"), ("kimi-code", "kimi_code"),
-                     ("claude-code", "claude_code"), ("pnpm", "pnpm"), ("copilot", "copilot")):
+                     ("claude-code", "claude_code"), ("copilot", "copilot")):
         c = install._toolchain(cid)
         pinned = installed[key]["version"]
         assert c.version == pinned and c.name.endswith(" " + pinned), (cid, c.name, pinned)

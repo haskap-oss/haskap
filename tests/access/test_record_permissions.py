@@ -28,7 +28,7 @@ import pytest
 from harness.record import events, reclaim
 from harness.record.audit import AuditLog
 from harness.record.jsonl import read_jsonl
-from harness.runtime import confine, sandbox
+from harness.runtime import confine
 from tests.support import probes
 
 pytestmark = pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
@@ -166,26 +166,6 @@ def test_a_frozen_candidate_whose_modes_were_taken_is_still_read(tmp_path):
     assert stat.S_IMODE(os.lstat(frozen).st_mode) == 0
     out = git_ops.export_tree(frozen, sha, tmp_path / "wt.check")
     assert (out / "a.py").read_text() == "x = 1\n"
-
-
-# Checks the binds of the sandbox `harness sandbox-check` runs in (the record view): nothing
-# is writable, and the runs and archive roots are hidden (an empty directory), not mounted
-# read-only, so no run's records are there to change.
-def test_the_mount_layout_of_the_sandbox_check(tmp_path):
-    from harness.config import load_config
-    from harness.runtime import record_scope
-
-    root = Path(__file__).resolve().parents[2]
-    cfg = load_config(root / "config/pipeline.yaml").model_copy(update={
-        "runs_root": tmp_path / "runs", "archive_root": tmp_path / "archive"})
-    records = record_scope.View(record_scope.Scope(tickets_root=str(tmp_path / "tickets")))
-    try:
-        b = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, records=records)
-    finally:
-        records.close()
-    assert b.writable == []
-    assert str(tmp_path / "runs") not in {str(p) for p in b.read_only}
-    assert {tmp_path / "runs", tmp_path / "archive"} <= set(b.hidden)
 
 
 # --- Restoring never leaves its anchor ---

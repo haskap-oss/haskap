@@ -1245,8 +1245,7 @@ def record_api_refusal(route_id: str, *, kind: str, label: str, model: str, code
     if route_id not in api_limits.ROUTES or not problem:
         return None
     mid = _model_id(model)
-    # A service failing (an overloaded model) is the model's, as a run's own
-    # block of it is (``chain._block_key``); a rate limit is the key's unless the
+    # A service failing (an overloaded model) is the model's; a rate limit is the key's unless the
     # provider's answer names the model.
     per_model = bool(mid) and (problem in (api_limits.MODEL, api_limits.OUTAGE) or (
         problem == api_limits.RATE and mid.lower() in (detail or "").lower()))
@@ -1512,11 +1511,11 @@ def _api_route(a: Adapter, rec: dict, offered: frozenset[str] | None) -> Route:
 
 # Why the native Mac workflow runtime behind a subscription card (``native``:
 # native_codex or native_claude) cannot run now, or "": its readiness reason while
-# native workflows are on (the same gate the run itself passes at start,
-# cli._enter_sandbox), or the launcher's plain startup NOT READY reason when its
+# native workflows are on (native Codex's is checked again before its app-server starts:
+# native_codex.command), or the launcher's plain startup NOT READY reason when its
 # check turned them off. "" off the native Mac app (Linux and the container paths are
 # unchanged) and when the owner turned native workflows off (the card then says the
-# runtime is not enabled, as before). The run is refused at start either way.
+# runtime is not enabled, as before).
 def _mac_not_ready(native) -> str:
     from harness.ui import platform_text
 

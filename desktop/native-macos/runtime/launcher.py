@@ -207,7 +207,7 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     credentials.harden_environment(credentials.credential_names())
     owner_off = os.environ.get("HASKAP_NATIVE_WORKFLOWS", "1") != "1"
     capabilities = workflow_capabilities()
-    # The provider adapters (native Claude/Codex, the plan broker) and every
+    # The provider adapters (native Claude/Codex, plan sessions) and every
     # child command read this one startup decision: "1" only after the real
     # controls passed, otherwise "0" so no continuation can treat an inherited
     # value as permission.

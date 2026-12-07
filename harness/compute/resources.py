@@ -1,7 +1,8 @@
 # harness/compute/resources.py
 # Purpose: Presents this PC and the machines added to Haskap (harness.machines) as
 #   credential-free compute resources.
-# Used by: harness.compute.{execution,routing}, UI compute integrations.
+# Used by: harness.machines.{fit,join}, harness.haskap_agents.machines_view,
+#   harness.local_llm.hardware, harness.ui.{machines_routes,entries_routes}.
 
 from __future__ import annotations
 

@@ -352,33 +352,6 @@ def test_a_kimi_sign_in_makes_its_models_available_without_calling_one(kimi, tmp
     assert a["available"] is False and "./setup.sh install kimi-code" in a["reason"]
 
 
-# --------------------------------------------------------------- in a run
-
-
-# Checks that the broker refuses another Kimi model, another provider and a wrong run
-# key.
-def test_the_broker_opens_kimi_sessions_only_for_the_runs_kimi_roles(kimi, tmp_path):
-    key = "k" * 32
-    b = broker.Broker(tmp_path / "plan.sock", tmp_path, [tmp_path], key=key,
-                      models={"kimi-code/kimi-for-coding"}, provider="kimi-code",
-                      allowed={(broker.KIMI, MODEL)})
-    try:
-        for first, why in (({"provider": broker.KIMI, "model": "kimi-code/k3"}, "not a plan model"),
-                           ({"provider": "openai", "model": MODEL}, "not a plan model"),
-                           ({"provider": broker.KIMI, "model": MODEL, "key": "x" * 32},
-                            "not this run's orchestrator")):
-            c = socket.socket(socket.AF_UNIX)
-            c.connect(str(tmp_path / "plan.sock"))
-            f = c.makefile("rw")
-            f.write(json.dumps({"op": "open", "key": key, **first}) + "\n")
-            f.flush()
-            ready = json.loads(f.readline())
-            c.close()
-            assert not ready["ready"] and why in ready["failure"]["detail"], ready
-    finally:
-        b.stop()
-
-
 # --------------------------------------------------------------- the pinned CLI
 
 # Checks with the pinned CLI 2.1.1 that its served schema matches, its device sign-in

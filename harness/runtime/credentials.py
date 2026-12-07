@@ -50,11 +50,9 @@ PROVIDER_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUT
                   "MOONSHOT_API_KEY", "GEMINI_API_KEY", "GOOGLE_API_KEY",
                   "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
                   "VERTEXAI_API_KEY", "DEEPINFRA_API_KEY")
-# Keys of a run's own local services (plan sessions in harness.subscription.broker, the switch
-# lease service, protected files): its orchestrator's alone, never a subprocess's.
-# The plan key also under its legacy name, so one inherited from an older process is withheld.
-SESSION_NAMES = ("HASKAP_PLAN_KEY", _LEGACY_ENV_PREFIX + "PLAN_KEY", "HASKAP_SWITCH_KEY",
-                 "HASKAP_PROTECT_KEY")
+# The plan-session key of Haskap's earlier name: one inherited from an older process is
+# withheld from every subprocess, and not counted as one the person exported.
+SESSION_NAMES = (_LEGACY_ENV_PREFIX + "PLAN_KEY",)
 _CREDENTIAL_NAMES: set[str] = set(PUBLISHING_NAMES) | set(PROVIDER_NAMES) | set(SESSION_NAMES)
 
 
@@ -286,9 +284,10 @@ def harden_environment(names: Iterable[str]) -> list[str]:
 
 
 # Returns: The line that tells the person how many credentials they exported harden_environment
-#   moved out of the environment (moved: its answer), or "" when there were none. Haskap's own
-#   service keys (SESSION_NAMES) are not counted. In a sandboxed process every value was handed
-#   in by its supervisor, which already told of the ones the person exported, so "".
+#   moved out of the environment (moved: its answer), or "" when there were none. The
+#   earlier-named service key (SESSION_NAMES) is not counted. In a sandboxed process every
+#   value was handed in by its supervisor, which already told of the ones the person
+#   exported, so "".
 def moved_note(moved: Iterable[str]) -> str:
     if _sandboxed():
         return ""
@@ -363,8 +362,8 @@ def dotenv_files_in(root: Path) -> list[Path]:
 
 
 # Returns: The dotenv files in the harness checkout and in each of extra_roots (the target
-#   repository, the working directory), without duplicates. The checkout's are masked in the
-#   sandbox (sandbox.masked_secret_files); this list is a second check for publishing credentials.
+#   repository, the working directory), without duplicates. This list is a check for
+#   publishing credentials.
 def sandbox_visible_env_files(extra_roots: Iterable[Path] = ()) -> list[Path]:
     from harness.paths import harness_root
 

@@ -11,7 +11,7 @@
 #     harness setup link            a new setup link for the running Haskap
 #     harness setup recover-owner   a recovery link: a new password for the existing owner
 #     harness setup stop
-#     harness setup install NAME... (node, codex, kimi-code, claude-code, pnpm, chrome,
+#     harness setup install NAME... (node, codex, kimi-code, claude-code, chrome,
 #                                     documents, git; a catalog entry as entry:<id>, the
 #                                     popular ones: entries:popular, or every entry:
 #                                     entries:all)

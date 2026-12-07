@@ -14,7 +14,7 @@
 #   output truncation), patches through the pinned binary's own apply_patch, hooks as the
 #   configured commands with the spec's payload, code-mode scripts through the pinned
 #   code-mode host (harness.extract.code_mode).
-# Used by: harness.extract.wire (fidelity), tests/extract/test_responses_agent.py. A host
+# Used by: harness.extract.wire (fidelity), tests/extract/test_codex_extraction.py. A host
 #   (harness/host) can use it as the reference semantics of these ops.
 
 from __future__ import annotations

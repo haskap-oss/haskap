@@ -109,7 +109,7 @@ def _dirs() -> tuple[Path, Path, Path]:
 TOOLS_ENABLED = ("mcp__haskap__*",)
 # The CLI's own web search (``WebSearch``), added to both allow-lists (this
 # policy and the session's agent file) only for a session granted search
-# (harness.research.routes). The CLI sends it to its provider's own search
+# (harness.providers.search.routes). The CLI sends it to its provider's own search
 # endpoint (``<base>/search``) with the membership sign-in; ``[services]`` is
 # removed from its configuration, so no other search service, URL or key
 # applies. ``FetchURL`` is never enabled: Haskap's fetch_url reads pages.

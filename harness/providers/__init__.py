@@ -14,7 +14,7 @@
 # the other only through an entry of its agent's chain. The ChatGPT plan and the
 # Claude subscription share their model ids with an API adapter (``models_of``): an
 # ``openai/...`` or ``anthropic/...`` model is billed by the connection its chain
-# entry names (``policy.RunBilling.backend_for``). Adding a provider: an adapter here,
+# entry names. Adding a provider: an adapter here,
 # its models in ``harness/catalog/models.yaml`` and, for per-token routes, its prices
 # in ``config/prices.yaml``.
 

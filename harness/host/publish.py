@@ -4,12 +4,12 @@
 #   from the run page or `harness host publish`: push the approved branch, open a pull
 #   request whose description says what was asked, which catalog entries did the work (with
 #   their credit and pinned versions), what Haskap's checks found and what it cost, mark it
-#   ready for review, and merge it where a loop run's Git stages would allow the merge.
+#   ready for review, and merge it where the publishing rules allow the merge.
 # Used by: harness.ui.host_runs (the run page's publishing actions), harness.host.cli
 #   (`harness host publish`), tests/host/test_publish.py.
 #
-# What it enforces, the rules of a loop run's Git stages (harness.github.stages) by the same
-# code where it can be shared (harness.github.publishing, client, identity, remote, branches):
+# What it enforces, with the shared publishing code (harness.github.publishing, client,
+# identity, remote, branches):
 #   * Never on its own. Nothing here runs unless the person asks for that one step; the
 #     approval mode (harness.host.apply.mode_decision) never publishes, and under an
 #     automatic mode a project with a GitHub origin is left for the person to approve.
@@ -30,7 +30,7 @@
 #   * An open pull request on the branch is adopted only when it is this run's (same head
 #     commit, base and repository; harness.github.publishing.pr_not_ours); a pull request is
 #     never opened twice. Its title and description are exactly the ones the person saw.
-#   * A merge is refused unless every precondition a loop run's merge needs holds
+#   * A merge is refused unless every merge precondition holds
 #     (harness.github.publishing.preconditions: open, at the approved head, not a draft, no
 #     conflicts, checks complete and passing, the required reviews, GitHub's rules) and the
 #     method is allowed; what GitHub does not show is refused unless the person acknowledges
@@ -963,7 +963,7 @@ def _mark_ready(run_dir, pr_rec, rid, full, client):
     return rec
 
 
-# Merges the run's pull request when every precondition a loop run's merge needs holds.
+# Merges the run's pull request when every merge precondition holds.
 def _merge(run_dir, pr_rec, req, rid, full, client):
     n, sha = int(pr_rec["number"]), str(pr_rec["head_sha"])
     method = str(req.get("method") or "")

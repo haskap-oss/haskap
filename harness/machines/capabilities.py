@@ -18,7 +18,7 @@ CAPABILITIES = {
     "git": ["git"],
     "python3": ["python3"],
     # The browser roles launch Google Chrome itself (Playwright's "chrome"
-    # channel, specialists/browser_worker.py); Chromium does not do.
+    # channel); Chromium does not do.
     "chrome": ["google-chrome", "google-chrome-stable"],
     "playwright": [],     # a Python package: checked by import
     "docker": ["docker"],

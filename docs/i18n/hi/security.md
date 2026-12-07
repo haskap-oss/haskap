@@ -41,7 +41,7 @@ review दूसरी family के किसी model ने नहीं क�
 **Installation pinned है।** `./setup.sh` जिस uv को download करता है उसे एक
 pinned sha256 से जाँचता है, Python packages को `requirements.lock` से install करता है और हर
 package को उसके hash से जाँचता है, और हर runtime (Node, Codex,
-Kimi Code CLI, Claude Code, GitHub Copilot CLI, pnpm) और हर catalog entry को
+Kimi Code CLI, Claude Code, GitHub Copilot CLI) और हर catalog entry को
 तभी install करता है जब वह `config/toolchains.yaml` में दिए digests जाँच लेता है। Google Chrome
 Google की apt repository से आता है, जिसकी signing key fingerprint से pinned है। Setup sudo का
 इस्तेमाल सिर्फ़ system packages के लिए और Incus के एक बार के setup के लिए करता है।
@@ -223,11 +223,15 @@ platform में कोई रूप नहीं है, वह कुछ भ
 किसी machine पर रखा गया step वहाँ अपने अलग Incus instance में चलता है, उन्हीं नियंत्रणों के
 साथ ([machines.md](../../guides/machines.md))।
 
-**इसकी जाँच।** `make sandbox-check` (`harness sandbox-check`) Haskap के bubblewrap sandbox
-(`harness/runtime/sandbox.py`) के अंदर चलता है और दिखाता है कि वहाँ क्या पहुँच में है और क्या
-नहीं, फिर हर confinement के ज़रिए एक probe शुरू करता है और जाँचता है कि हर एक अपने बारे में क्या
-बताता है (`harness/runtime/confine_check.py`)। Fail हुआ probe "contained नहीं" के रूप में बताया
-जाता है। यह verified platform के बगल में इस मशीन का platform भी दिखाता है।
+**इसकी जाँच।** `make sandbox-check` (`harness sandbox-check`) एक ऐसी jail में probe शुरू करता है
+जो उसी तरह बनी है जैसे किसी catalog entry की jail बनती है (`harness/runtime/jail.py`), और Haskap
+जिन credential paths को पहुँच से बाहर रखता है (`sandbox.secret_paths`: GitHub token, save की गई keys
+और sign-ins, SSH, git, gh, netrc, Docker, GnuPG, keyrings) उनमें से हर एक के लिए और इस कंप्यूटर
+के हर daemon socket के लिए दिखाता है कि jail उस तक पहुँच सकती है या नहीं। फिर यह Haskap की अपनी
+processes के हर confinement के ज़रिए एक probe शुरू करता है और जाँचता है कि हर एक अपने बारे में
+क्या बताता है (`harness/runtime/confine_check.py`)। कुछ भी पहुँच में हो, या कोई probe fail हो, तो
+उसे "contained नहीं" के रूप में बताया जाता है (exit status 7)।
+यह verified platform के बगल में इस मशीन का platform भी दिखाता है।
 
 ### Haskap की अपनी processes का confinement
 
@@ -643,10 +647,11 @@ projects, वह सब वे पढ़ सकते हैं, क्यों
 
 **रन में जो copy होता है, वह उसकी entries को दिखता है।** Git repository की रन वाली copy में
 उसकी committed फ़ाइलें होती हैं, जिनमें ऐसी secret जैसी फ़ाइल भी शामिल है जिसे git track करता
-है। जो फ़ोल्डर Git repository नहीं है, वह secret जैसी दिखने वाली फ़ाइलों के बिना copy होता है
-(gate के `secret_paths`: dotenv फ़ाइलें, keys, certificates, `credentials*`, `.ssh` और `.aws`),
-और रन बताता है कि उसने क्या छोड़ा (`harness/host/cli.py`); किसी दूसरे नाम वाला secret copy हो
-जाता है। Secret scan बदलाव को जाँचता है, उसे नहीं जो copy में पहले से था।
+है। जो फ़ोल्डर Git repository नहीं है, वह secret जैसी दिखने वाली फ़ाइलों (gate के `secret_paths`:
+dotenv फ़ाइलें, keys, certificates, `credentials*`, `.ssh` और `.aws`), `sandbox.secret_paths` के
+credential paths और, अगर वे उसके अंदर हों, Haskap के अपने फ़ोल्डरों के बिना copy होता है, और रन
+बताता है कि उसने क्या छोड़ा (`harness/host/cli.py`); किसी दूसरे नाम वाला secret copy हो जाता है।
+Secret scan बदलाव को जाँचता है, उसे नहीं जो copy में पहले से था।
 
 **बाहर से लाया गया content भरोसेमंद नहीं है।** किसी dependency की README, किसी web page या
 remote error message में instructions हो सकते हैं। Jail यह सीमित करती है कि injected

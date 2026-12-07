@@ -187,3 +187,22 @@ def test_a_folders_copy_leaves_out_files_that_look_like_secrets(tmp_path):
                     for p in (tmp_path / "copy").rglob("*") if p.is_file())
     assert copied == ["README.md", "src/app.py"]
     assert left == [".env", ".ssh/config", "deploy/certs/server.key"]
+
+
+# A folder that holds Haskap's own data folder (with the GitHub token) is copied without it.
+def test_a_folders_copy_leaves_out_haskaps_own_folders(tmp_path, monkeypatch):
+    from harness import paths
+    from harness.host.cli import working_copy
+
+    src = tmp_path / "project"
+    (src / "src").mkdir(parents=True)
+    (src / "src" / "app.py").write_text("print('hi')\n")
+    data = src / "haskap-home"
+    (data / "config").mkdir(parents=True)
+    (data / "config" / "github-token").write_text("ghp_x\n")
+    monkeypatch.setattr(paths, "data_dir", lambda: data)
+    left = working_copy(src, tmp_path / "copy")
+    copied = sorted(p.relative_to(tmp_path / "copy").as_posix()
+                    for p in (tmp_path / "copy").rglob("*") if p.is_file())
+    assert copied == ["src/app.py"]
+    assert left == ["haskap-home"]

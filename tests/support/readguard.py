@@ -25,7 +25,7 @@
 # <checkout>/haskap-data/toolchains are bound back, read-only. Only the places `plan` names are
 # hidden: Haskap's own folders, HOME_SECRETS, harness.runtime.sandbox.secret_paths and other mounts
 # of the same filesystems; every other path on the host stays readable.
-# The launcher imports only the standard library and harness.runtime.protect_mounts (itself
+# The launcher imports only the standard library and tests/support/mounts.py (itself
 # standard library only). It unshares a user and a mount namespace (the user stays
 # itself: its uid and gid map to themselves), makes the mounts with mount(2) while it holds the
 # namespace's capabilities, takes its working directory again through them, closes inherited
@@ -480,10 +480,10 @@ def _close_ways_in(hidden: list[str]) -> list[int]:
 # Enters the new user and mount namespaces, makes the private mounts the spec names, takes the
 # working directory again, closes inherited ways into hidden places, exports the spec in
 # HASKAP_TEST_READGUARD and executes `argv` in place of this process.
-# Errors: OSError (from protect_mounts' error helper) when a mount fails; os.execv does not return.
+# Errors: OSError (from tests/support/mounts.py's error helper) when a mount fails; os.execv does not return.
 def _launch(spec: dict, argv: list[str]) -> None:
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-    from harness.runtime import protect_mounts as pm
+    from tests.support import mounts as pm
 
     uid, gid = os.getuid(), os.getgid()
     cwd = os.getcwd()

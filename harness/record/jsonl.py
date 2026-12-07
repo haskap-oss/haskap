@@ -3,11 +3,10 @@
 # Used by: harness.record.{audit,library,run_dirs},
 #   harness.host.{apply,deliverables,journal,needs_you},
 #   harness.haskap_agents.{activity,groupchat,ledger,workspace}, harness.crews.runs,
-#   harness.github.record, harness.providers.model_evidence, harness.runtime.risk_checker,
+#   harness.providers.model_evidence, harness.runtime.risk_checker,
 #   harness.ui.{conversation_care,host_runs,result_view,run_changes,run_finish}.
-# Every *.jsonl the harness writes (audit, spans, proxy, hooks, the
-# publication record) is appended one whole line at a time, newline last, so the
-# newline is the commit point. A final line with no newline is an incomplete write
+# Every *.jsonl the harness writes (audit, spans, proxy, hooks) is appended one
+# whole line at a time, newline last, so the newline is the commit point. A final line with no newline is an incomplete write
 # (being appended now, or cut off by a crash): it is never returned as a record and is
 # reported as `incomplete`. `append` is the one writer: it never follows a symlink, writes a
 # leading newline first when the file does not already end in one (so a torn final line can

@@ -1,5 +1,5 @@
 # tests/security/test_env_exposure.py
-# Purpose: Checks which environment variables reach the run sandbox and the provider
+# Purpose: Checks that no credential-shaped environment variable reaches the provider
 #   runtimes.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
@@ -7,26 +7,14 @@
 # as GITHUB_TOKEN, NPM_TOKEN, HF_TOKEN, VAULT_TOKEN; cloud keys AWS_*, AZURE_*;
 # *_API_KEY; KUBECONFIG; an SSH agent and the session bus; an index URL with a
 # password; every provider credential name) are exported where Haskap starts.
-# None reaches:
-# - the run sandbox's own process (sandbox.without_secrets, by the shape of
-#   the name), unless the supervisor hands it over by name;
-# - the provider runtimes (Claude Code, Codex, Kimi Code), each given a minimal
-#   environment of its own.
+# None reaches the provider runtimes (Claude Code, Codex, Kimi Code), each given a
+# minimal environment of its own.
 
 from __future__ import annotations
 
 import json
-import sys
-from pathlib import Path
 
-import pytest
-
-from harness.runtime import confine, credentials, sandbox
-
-ROOT = Path(__file__).resolve().parents[2]
-CAN, WHY = sandbox.available()
-pytestmark = pytest.mark.skipif(not CAN or confine.abi() < 6,
-                                reason=f"no sandbox here: {WHY or 'Landlock ABI below 6'}")
+from harness.runtime import credentials
 
 CANARIES = {
     "GITHUB_TOKEN": "canary-gh-1", "GH_TOKEN": "canary-gh-2", "NPM_TOKEN": "canary-npm",
@@ -45,45 +33,6 @@ CANARIES = {
 # Kept: what running programs need, and Haskap's own settings.
 KEPT = {"LANG": "C.UTF-8", "HASKAP_TEST_SETTING": "kept-setting", "MAX_OUTPUT_TOKENS": "1000",
         "GIT_AUTHOR_NAME": "Test Author"}
-GRANTED = "granted-canary-7f3a"
-
-PROBE = r"""
-import json, os, sys
-from pathlib import Path
-args = json.loads(sys.argv[1])
-out = {"top": {k: os.environ.get(k) for k in [*args["canaries"], *args["kept"], "HASKAP_TEST_GRANTED"]}}
-(Path(args["report"])).write_text(json.dumps(out))
-"""
-
-
-# Boundary: the run sandbox's entry. The PROBE program in a supervised sandbox reports its own
-# environment: no canary may appear, and the kept settings and the key handed over by name reach
-# the sandbox's process.
-def test_no_secret_reaches_the_run_its_agents_or_another_process(monkeypatch, tmp_path):
-    for k, v in {**CANARIES, **KEPT}.items():
-        monkeypatch.setenv(k, v)
-    work, scratch = tmp_path / "work", tmp_path / "scratch"
-    work.mkdir()
-    scratch.mkdir()
-    b = sandbox.Binds()
-    b.add_ro(sandbox.HARNESS_ROOT)
-    sandbox.add_interpreter(b)
-    b.add_rw(tmp_path)
-    report = tmp_path / "report.json"
-    args = {"work": str(work), "scratch": str(scratch), "report": str(report),
-            "canaries": CANARIES, "kept": list(KEPT)}
-    code = sandbox.run_supervised([sys.executable, "-c", PROBE, json.dumps(args)], b, cwd=work,
-                                  env_extra={"HASKAP_TEST_GRANTED": GRANTED})
-    assert code == 0
-    out = json.loads(report.read_text())
-    # The run's own process: no secret by name, its settings kept, a key handed over by name.
-    # (A name that says nothing of a secret passes there: the orchestrator is
-    # Haskap's own code; the allow-lists below stop it.)
-    top = out["top"]
-    secrets = [k for k in CANARIES if k != "UNRELATED_CUSTOM_VALUE"]
-    assert [k for k in secrets if top.get(k)] == [], [k for k in secrets if top.get(k)]
-    assert all(top[k] == v for k, v in KEPT.items()), top
-    assert top["HASKAP_TEST_GRANTED"] == GRANTED
 
 
 # Boundary: the provider runtimes' environments. With every canary exported, the
@@ -99,30 +48,3 @@ def test_no_secret_reaches_a_provider_runtime(monkeypatch, tmp_path):
     for name, env in envs.items():
         assert not set(CANARIES) & set(env), (name, sorted(set(CANARIES) & set(env)))
         assert not [v for v in CANARIES.values() if v in json.dumps(env)], name
-
-
-# Unit check of sandbox.without_secrets: credential-shaped names (including
-# npm_config__authtoken) are removed, while SSH_AUTH_SOCK, the session bus, an
-# unrelated name and Haskap's own settings are kept.
-def test_the_shape_of_a_secrets_name(monkeypatch):
-    got = sandbox.without_secrets({**CANARIES, **KEPT, "HASKAP_PLAN_KEY": "x",
-                                   "npm_config__authtoken": "y", "CLAUDE_CODE_MAX_OUTPUT_TOKENS": "1",
-                                   "KIMI_CODE_OAUTH_HOST": "http://127.0.0.1:1"})
-    removed = set(CANARIES) - {"UNRELATED_CUSTOM_VALUE", "SSH_AUTH_SOCK", "DBUS_SESSION_BUS_ADDRESS"}
-    assert not removed & set(got), sorted(removed & set(got))
-    assert "npm_config__authtoken" not in got
-    for kept in (*KEPT, "HASKAP_PLAN_KEY", "CLAUDE_CODE_MAX_OUTPUT_TOKENS", "KIMI_CODE_OAUTH_HOST",
-                 "UNRELATED_CUSTOM_VALUE"):
-        assert kept in got, kept
-
-
-# Unit check of sandbox.without_secrets: a credential-shaped name under Haskap's earlier
-# prefix (harness.runtime.legacy_names.LEGACY_ENV_PREFIX) is removed like any other name;
-# only HASKAP_ names are left to removal by name.
-def test_a_secret_under_the_earlier_prefix_is_removed():
-    from harness.runtime.legacy_names import LEGACY_ENV_PREFIX
-
-    names = [LEGACY_ENV_PREFIX + n for n in ("GITHUB_TOKEN", "API_KEY", "SMTP_PASSWORD")]
-    got = sandbox.without_secrets({**{n: "s3cret" for n in names},
-                                   LEGACY_ENV_PREFIX + "COLOR": "1"})
-    assert got == {LEGACY_ENV_PREFIX + "COLOR": "1"}, got

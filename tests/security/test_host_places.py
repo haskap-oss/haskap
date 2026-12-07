@@ -255,31 +255,27 @@ def test_the_view_names_only_system_places_and_records_a_fallback(monkeypatch):
 
 
 INSIDE = r"""
-import json, os
-from harness.runtime import sandbox
+import json
 try:
     open("/planted-at-the-root", "w").close()
     root_write = "ok"
 except OSError as e:
     root_write = type(e).__name__
-print(json.dumps({"problems": sandbox.verify(), "root_write": root_write,
-                  "passwd": open("/etc/passwd").read().splitlines()}))
+print(json.dumps({"root_write": root_write, "passwd": open("/etc/passwd").read().splitlines()}))
 """
 
 
-# Runs INSIDE in a run sandbox whose bwrap arguments say `said` about the
-# host's view, whatever view was made; returns its JSON report.
-def _inside(said: str) -> dict:
+# Runs INSIDE in a source build's jail (sandbox.bwrap_argv: the host view under the
+# allow-list, the interpreter bound in); returns its JSON report.
+def _inside() -> dict:
+    python = os.path.realpath(sys.executable)
     b = sandbox.Binds()
-    b.add_ro(sandbox.HARNESS_ROOT)
-    sandbox.add_interpreter(b)
+    b.add_ro(Path(python).parent.parent)
     private = Path(tempfile.mkdtemp(prefix="haskap-sandbox-"))
-    argv = sandbox.bwrap_argv([sys.executable, "-c", INSIDE], b, private_tmp=private, cwd=ROOT)
-    argv = [said if a == host_view.ALLOWLIST or a.startswith(host_view.WHOLE_ROOT) else a
-            for a in argv]
+    argv = sandbox.bwrap_argv([python, "-I", "-c", INSIDE], b, private_tmp=private,
+                              cwd=Path("/"))
     try:
-        p = subprocess.run(argv, capture_output=True, text=True, timeout=120,
-                           env={**os.environ, "PYTHONPATH": str(ROOT)}, check=False)
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
     finally:
         import shutil
 
@@ -290,23 +286,11 @@ def _inside(said: str) -> dict:
     return json.loads(p.stdout.strip().splitlines()[-1])
 
 
-# Boundary: the in-sandbox check. sandbox.verify inside a sandbox showing the
-# whole root without saying so must refuse it, and accept it when said; under
-# the allow-list nothing can be written at the root and /etc/passwd names at
-# most three accounts, root among them.
-def test_the_sandbox_check_refuses_a_whole_root_it_was_not_told_of(monkeypatch):
-    # Returns the verify problems that mention the whole filesystem.
-    def whole(r: dict) -> list[str]:
-        return [p for p in r["problems"] if "whole filesystem" in p]
-
-    monkeypatch.setenv(host_view.WHOLE_ROOT_ENV, "testing")
-    assert whole(_inside(host_view.ALLOWLIST)), "a whole root not said was accepted"
-    assert not whole(_inside(f"{host_view.WHOLE_ROOT}: testing"))
-    monkeypatch.delenv(host_view.WHOLE_ROOT_ENV)
-    r = _inside(host_view.ALLOWLIST)
-    assert not whole(r)
-    # Nothing can be put at the root, and the accounts named are root, this
-    # user and nobody: not the host's others.
+# Boundary: a source build's jail under the allow-list. Nothing can be put at the root, and
+# /etc/passwd names at most three accounts, root among them: not the host's others.
+def test_a_source_builds_jail_seals_the_root_and_names_few_accounts(monkeypatch):
+    monkeypatch.delenv(host_view.WHOLE_ROOT_ENV, raising=False)
+    r = _inside()
     assert r["root_write"] != "ok"
     names = {line.split(":")[0] for line in r["passwd"]}
     assert len(r["passwd"]) <= 3 and "root" in names, r["passwd"]

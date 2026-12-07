@@ -1,5 +1,5 @@
 # tests/providers/test_connection_words_kept.py
-# Purpose: Checks that the reasons and summaries of model connections are kept as their English with their saying (harness.runtime.language.kept, harness.ui.words.Said): what models, logs, records and code matching their words read stays the English as written, and the page shows them in the person's language: a provider rule's restriction (route_policy), a plan's run refusal as a run's chain reads it (chain.with_refusals) and as a plan session's error keeps it (broker.PlanSessionError), an agent's status (availability.agent_status, page_form) and a usage read's refusal, failure and limitation (quota.QuotaError, page_view).
+# Purpose: Checks that the reasons and summaries of model connections are kept as their English with their saying (harness.runtime.language.kept, harness.ui.words.Said): what models, logs, records and code matching their words read stays the English as written, and the page shows them in the person's language: a provider rule's restriction (route_policy), a plan's run refusal, also as a plan session's error keeps it (broker.PlanSessionError), an agent's status (availability.agent_status, page_form) and a usage read's refusal, failure and limitation (quota.QuotaError, page_view).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Each language's words are a catalogue written here; no model is asked.
@@ -76,10 +76,9 @@ def test_a_restriction_is_english_for_the_code_and_french_on_the_card(catalogue,
                               "servir au client de Haskap ; connectez-vous avec Kimi.")
 
 
-# A plan's run refusal: the run's chain reads its words ("install" makes it not installed) and
-# its English, a plan session's error keeps its saying, and the page shows it in French.
-def test_a_run_refusal_keeps_its_english_for_the_chain(catalogue, monkeypatch):
-    from harness.providers import chain
+# A plan's run refusal: its English as written, a plan session's error keeps its saying, and
+# the page shows it in French.
+def test_a_run_refusal_keeps_its_english(catalogue, monkeypatch):
     from harness.subscription import broker, classify, claude_code, glm_coding
 
     monkeypatch.setattr(glm_coding, "key", lambda: (None, ""))
@@ -90,10 +89,7 @@ def test_a_run_refusal_keeps_its_english_for_the_chain(catalogue, monkeypatch):
     monkeypatch.setattr(claude_code, "pinned_version", lambda: "9.9.9")
     install = glm_coding.run_refusal()
     assert install == NEEDS_CC.format(version="9.9.9")
-    rows = chain.with_refusals({}, {"glm-coding": install, "zai": why})
-    assert rows["glm-coding"]["state"] == "not_installed" and rows["zai"]["state"] == "expired"
-    assert rows["glm-coding"]["reason"] == install
-    assert language.shown(rows["glm-coding"]["reason"]) == (
+    assert language.shown(install) == (
         "le GLM Coding Plan passe par Claude Code 9.9.9, absent ici : lancez "
         "./setup.sh install claude-code")
     exc = broker.PlanSessionError(classify.Failure(classify.ROLE, why))

@@ -48,7 +48,7 @@ from harness.models import (
 # model, which already sees the id in its snapshot's path.
 #
 # A retry is the same call with `retry_note=` (keyword): why the previous
-# answer was not a review. See harness.decide.review_quality.
+# answer was not a review.
 ReviewerFn = Callable[..., Awaitable[ReviewVerdict]]
 # (candidate_id, role, round) -> the snapshot's path.
 SnapshotFn = Callable[[str, Role, int], Path]

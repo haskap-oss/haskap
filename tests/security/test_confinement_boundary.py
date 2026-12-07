@@ -219,11 +219,8 @@ def test_a_planted_sitecustomize_never_runs_unconfined(tmp_path):
     assert not marker.exists()
 
 
-# The terminal's shell wrapper runs confine.py first, in isolated mode
-# (-I -S), and confine.command starts Python the same way.
-def test_the_shell_wrapper_starts_the_confinement_in_isolated_mode():
-    wrapper = (Path(confine.__file__).parent / "confined_shell").read_text()
-    assert '"$HASKAP_CONFINE_PYTHON" -I -S "$HASKAP_CONFINE_PY"' in wrapper
+# confine.command starts confine.py in isolated mode (-I -S).
+def test_the_confinement_starts_in_isolated_mode():
     assert confine.PYTHON_FLAGS == ("-I", "-S")
     assert confine.command(["x"], [])[:3] == [sys.executable, "-I", "-S"]
 

@@ -54,11 +54,10 @@ NOT_READY = ("The Mac's native workflow sandbox is NOT READY, so native Claude w
 
 
 # Returns: (True, "") when native Claude workflow runs may start: the same gate as
-#   native Codex's (``native_codex.readiness``) and as the run itself
-#   (``cli._enter_sandbox`` -> ``macos_sandbox.available``, whose supervisor also
-#   refuses unless the same-user boundary passes every control or worker slots are
-#   routed); else (False, why) with the readiness reason. For the Claude card: the
-#   run is still refused at start whatever this says.
+#   native Codex's (``native_codex.readiness``: ``macos_sandbox.available``, and the
+#   same-user boundary passing every control or the optional helper's worker slots);
+#   else (False, why) with the readiness reason. Read for the Claude card only
+#   (harness.providers.accounts); ``command`` does not check it.
 def readiness() -> tuple[bool, str]:
     if sys.platform != "darwin":
         return False, "native Claude workflows require macOS"

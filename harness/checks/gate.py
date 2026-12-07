@@ -3,7 +3,7 @@
 # Used by: harness.checks.candidate, harness.host.checks, harness.review.blind,
 #   harness.runtime.sandbox.
 # No model calls and no SDK, LLM client or network imports
-# (tests/review_gate/test_gate_is_deterministic.py checks every module in harness/decide).
+# (tests/review_gate/test_gate_is_deterministic.py holds it to that rule).
 # The gate is the backstop that does not depend on how persuasive an agent was. Diff
 # limits, the path denylist, the configured required checks and the human-approval switch
 # come from harness.config.GateConfig; the caller passes the run's own required checks, the
@@ -11,18 +11,16 @@
 # Decision policy (DECISION_POLICY): every block a reviewer casts holds against its
 # candidate for the round, whatever the evidence re-run found; the re-run's outcome is
 # recorded and shown, not decisive. Every layer that judges verdicts uses cast_blocks:
-# resolve_consensus (the `consensus` event and the synthesizer's input), the pipeline's
-# selection refusal and `evaluate` (both through reviewer_findings);
-# tests/planning/test_decision_policy.py holds the three to the same answer.
+# resolve_consensus (the `consensus` event) and `evaluate` (through reviewer_findings), so
+# the two give the same answer.
 # What `evaluate` requires for GateResult.passed (every finding passes): every required
 # check (configured plus `also_required`) reported a truthy result; no changed path matches
 # the denylist; no protected input changed, was deleted or moved; the diff is within the
 # file and line limits; every verdict's diff_sha256 equals the reviewed diff's sha256;
 # every expected reviewer answered with one verdict of its own; no block was cast; no pass
 # is incomplete or inconsistent; and human approval is recorded when the configuration
-# requires it. harness.pipeline records `awaiting_approval` when the only failed finding is
-# human_approval (or every finding passed with acceptance criteria not all shown met), and
-# `ready_for_pr` when every finding passed and the criteria are complete. Path matching is
+# requires it. harness.host.checks counts a result whose only failed finding is
+# human_approval as passed, awaiting the person. Path matching is
 # fail-closed: an ambiguous glob matches (blocks), case-insensitively.
 
 from __future__ import annotations
@@ -81,9 +79,9 @@ def incomplete_passes(verdicts: Iterable) -> list:
                  or unsubstantiated(v))]
 
 
-# Returns: Why a pass is not a review: the `invalid` reasons the review stage stamped after
-#   its retry (harness.decide.review_quality), or "gave no reasoning" for a pass with empty
-#   reasoning (so a verdict that did not come through review_branch cannot slip past);
+# Returns: Why a pass is not a review: the `invalid` reasons on its verdict
+#   (ReviewVerdict.invalid), or "gave no reasoning" for a pass with empty
+#   reasoning;
 #   "" otherwise and for every verdict that is not a pass.
 def unsubstantiated(verdict) -> str:
     if verdict.verdict.value != "pass":
@@ -97,9 +95,7 @@ def unsubstantiated(verdict) -> str:
 
 # Returns: The passes whose own changed-test analysis says protection was lost
 #   (non-empty test_changes_lost). They cannot approve and are not rewritten as blocks (the
-#   analysis is a model judgement). The review stage first moves a loss on a test whose
-#   requirement change was approved out of test_changes_lost
-#   (harness.decide.requirement_changes).
+#   analysis is a model judgement).
 def inconsistent_passes(verdicts: Iterable) -> list:
     return [v for v in verdicts
             if v.verdict.value == "pass" and getattr(v, "test_changes_lost", ())]
@@ -187,8 +183,7 @@ def _normalise(path: str) -> str:
 # Returns: path in one spelling, relative to the repository: _normalise() (git quoting,
 #   "./", a leading "/", backslashes), then "." and ".." parts resolved (never above the
 #   top) and doubled or trailing "/" removed; "" for none. The one spelling every
-#   comparison of a changed path with a ticket's entry uses (protected_hits(),
-#   harness.decide.change_scope).
+#   comparison of a changed path with a ticket's protected entries uses (protected_hits()).
 def canonical_path(path) -> str:
     p = _normalise(str(path))
     return posixpath.normpath("/" + p).lstrip("/") if p else ""
@@ -384,7 +379,7 @@ def evaluate(
             # would send a reader to the build event to learn that the suite
             # never ran, and the gate is the artifact people read first. The
             # detail is "<name>: <word>", then a U+2014 dash and the reason
-            # (harness.record.claims.gate_status parses it).
+            # (harness.host.checks reads the part before the dash).
             why = (check_details or {}).get(name, "")
             word = "passed" if ok else "incomplete" if result is None else "failed"
             if ok and why.startswith("not applicable: "):

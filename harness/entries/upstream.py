@@ -8,7 +8,7 @@
 #   anyone, in any file, is found and refused.
 # Used by: harness.entries.registry, harness.entries.install, scripts/upstream_import.py,
 #   scripts/upstream_restore.py, dev/tools/release_archive.py and
-#   desktop/electron/stage_runtime.py (BUNDLED), tests/entries/test_upstream_trees.py.
+#   desktop/electron/stage_runtime.py (BUNDLED), tests/entries/test_upstream_root.py.
 #
 # The repository keeps only each entry's record; the source itself is fetched at the
 # pinned commit (``fetch``) and accepted only when its tree hash equals the record's

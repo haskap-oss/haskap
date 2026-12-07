@@ -25,7 +25,7 @@ import json
 
 from harness.ui.words import tr
 
-# The largest request body read: an import file of custom_workflows.MAX_FILE_BYTES and its
+# The largest request body read: an import file of harness.catalog.custom.MAX_FILE_BYTES and its
 # envelope.
 MAX_READ = 320 * 1024
 _TOO_LARGE = "__too_large__"

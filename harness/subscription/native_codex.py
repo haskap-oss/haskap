@@ -9,20 +9,15 @@ The workflow adapter never imports the user's Codex CLI auth/configuration. The
 existing OpenAI OAuth broker supplies its own token to a private app-server
 process; Haskap's tools remain behind the canonical scoped MCP server.
 
-Worker slots: native Codex workflow runs follow the same route as native Claude
-and GLM workflows. The app-server is the trusted model client: it holds the
-OAuth token, so it stays in the owner UID under its own Seatbelt policy
-(``command``), never in a worker slot beside agent tools of the same slot UID.
-Every built-in Codex tool is off and verified off (``verify_configuration``)
-before any model request, so the model's only way to act on a workspace is
-Haskap's MCP bridge -> ToolServer -> ``confine.command`` ->
-``macos_exec.Service(worker=lease)``: in a leased worker slot, on staged copies,
-with results returned through the validated copy-back and review/approval flow.
-``readiness`` gates every workflow start on exactly the gate those tools run
-behind (``macos_sandbox.available`` plus either a same-user boundary that
-passes every control by itself or routed worker slots of the optional helper);
-while it is NOT READY no command is built and nothing falls back to a weaker
-boundary.
+The app-server is the trusted model client: it holds the OAuth token, so it
+runs under its own Seatbelt policy (``command``). Every built-in Codex tool is
+off and verified off (``verify_configuration``) before any model request, so
+the model's only way to act on a workspace is Haskap's MCP bridge -> ToolServer
+-> ``confine.command`` (a per-tool Seatbelt policy, macos_seatbelt).
+``readiness`` gates every workflow start on ``macos_sandbox.available`` plus
+either a same-user boundary that passes every control by itself or the optional
+helper's worker slots (``macos_worker.routing_enabled``); while it is NOT READY
+no command is built and nothing falls back to a weaker boundary.
 
 The separate text-only Mac conversation (``chat_arguments``) runs the person's
 own signed-in Codex CLI with its configuration ignored and every tool surface
@@ -86,7 +81,7 @@ NOT_READY = ("The Mac's native workflow sandbox is NOT READY, so native ChatGPT 
 #   other processes' arguments and environment included) or leased worker slots
 #   (``macos_worker.routing_enabled``);
 #   else (False, why), with the readiness reason. The same gate as GLM's
-#   (``glm_macos.readiness``) and as the run itself (``cli._enter_sandbox``).
+#   (``glm_macos.readiness``); ``command`` checks it again before building anything.
 def readiness() -> tuple[bool, str]:
     if sys.platform != "darwin":
         return False, "native ChatGPT (Codex) workflows require macOS"
@@ -307,7 +302,7 @@ def command(
     """The owner-UID Seatbelt launch of the trusted model client (the app-server).
 
     Not an agent execution path: Codex's own tools are off and verified off, and
-    the agent's tool calls run in leased worker slots behind ``sockets`` (see the
+    the agent's tool calls reach Haskap's tools only through ``sockets`` (see the
     module docstring). Refused, before anything is built, while ``readiness`` is
     NOT READY. The token is never on this command line: ``AppServer`` gives it to
     the child's environment only.

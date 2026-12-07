@@ -107,8 +107,7 @@ def _loopback_address(family, address) -> bool:
 
 
 # Hosts a local-only process may still reach through the socket guard, by name: only
-# the npm registry the web-app checks install packages from (harness.specialists.deps),
-# which is not a model provider and is sent no credential. Set by
+# the npm registry packages are installed from, which is not a model provider and is sent no credential. Set by
 # harness.runtime.isolation and tests/conftest.py; empty elsewhere.
 ALLOW_ENV = "HASKAP_NETWORK_ALLOW"
 _ALLOWED_IPS: dict[str, set[str]] = {}

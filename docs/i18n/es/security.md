@@ -47,7 +47,7 @@ puede aplicarse.
 **La instalación está fijada.** `./setup.sh` comprueba el uv que descarga
 contra un sha256 fijado, instala los paquetes de Python desde
 `requirements.lock` comprobando cada paquete contra su hash, e instala cada
-runtime (Node, Codex, Kimi Code CLI, Claude Code, GitHub Copilot CLI, pnpm) y
+runtime (Node, Codex, Kimi Code CLI, Claude Code, GitHub Copilot CLI) y
 cada entrada del catálogo solo después de comprobar los digests de
 `config/toolchains.yaml`. Google Chrome viene del repositorio apt de Google,
 cuya clave de firma está fijada por su huella digital. Setup usa sudo solo
@@ -276,12 +276,17 @@ se rechaza antes de que se inicie nada. Consulta
 Un paso asignado a una máquina se ejecuta allí en una instancia de Incus
 propia, con los mismos controles ([machines.md](../../guides/machines.md)).
 
-**Comprobarlo.** `make sandbox-check` (`harness sandbox-check`) se ejecuta
-dentro del sandbox de bubblewrap de Haskap (`harness/runtime/sandbox.py`) y
-muestra qué es y qué no es alcanzable allí; luego inicia una sonda a través de
-cada confinamiento y comprueba lo que cada una informa de sí misma
-(`harness/runtime/confine_check.py`). Una sonda fallida se informa como no
-contenida. También muestra la plataforma de este equipo junto a la verificada.
+**Comprobarlo.** `make sandbox-check` (`harness sandbox-check`) inicia una
+sonda en una jaula construida como se construye la jaula de una entrada del
+catálogo (`harness/runtime/jail.py`) y muestra, para cada ruta de credenciales
+que Haskap mantiene fuera de alcance (`sandbox.secret_paths`: el token de
+GitHub, las claves y los inicios de sesión guardados, SSH, git, gh, netrc,
+Docker, GnuPG, llaveros) y cada socket de daemon de este equipo, si la jaula
+puede alcanzarlo. Luego inicia una sonda a través de cada confinamiento de los
+procesos propios de Haskap y comprueba lo que cada una informa de sí misma
+(`harness/runtime/confine_check.py`). Cualquier cosa alcanzable, o una sonda
+fallida, se informa como no contenida (código de salida 7). También muestra la
+plataforma de este equipo junto a la verificada.
 
 ### Confinamiento de los procesos propios de Haskap
 
@@ -788,9 +793,11 @@ que hace la ejecución de un repositorio Git contiene sus archivos con commit,
 incluido un archivo con aspecto de secreto que git sigue. Una carpeta que no
 es un repositorio Git se copia sin los archivos con aspecto de secreto (los
 `secret_paths` de la puerta: archivos dotenv, claves, certificados,
-`credentials*`, `.ssh` y `.aws`), y la ejecución indica lo que dejó fuera
-(`harness/host/cli.py`); un secreto con otro nombre sí se copia. El escaneo de
-secretos comprueba el cambio, no lo que la copia ya contenía.
+`credentials*`, `.ssh` y `.aws`), las rutas de credenciales de
+`sandbox.secret_paths` y las carpetas propias de Haskap cuando están dentro de
+ella, y la ejecución indica lo que dejó fuera (`harness/host/cli.py`); un
+secreto con otro nombre sí se copia. El escaneo de secretos comprueba el
+cambio, no lo que la copia ya contenía.
 
 **El contenido obtenido no es de confianza.** El README de una dependencia,
 una página web o un mensaje de error remoto pueden contener instrucciones. La

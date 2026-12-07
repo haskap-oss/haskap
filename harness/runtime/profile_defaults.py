@@ -21,8 +21,7 @@
 # subscription model lies outside the families the seat must avoid (an independent reviewer).
 # Spending on one still needs it enabled in Settings and the run's spending approved
 # (harness.runtime.dispatch_gate). Reviewers and the Evaluator begin outside every writer
-# primary's family, or get no proposal and a gap; harness.agents.chain re-checks independence
-# at run time. ORDERS rest on the public evidence in SOURCES and EVIDENCE; evidence that is
+# primary's family, or get no proposal and a gap. ORDERS rest on the public evidence in SOURCES and EVIDENCE; evidence that is
 # vendor-reported only, or without an accepted Haskap run, is marked provisional. Paid web
 # search is only described (selectable per run), never part of a default setup. Nothing here
 # sends anything to a provider.

@@ -44,7 +44,7 @@
 #     log what it gets, and should remove a file it wrote them to when the run ends.
 # The HTTP API (harness.ui.entry_accounts_routes): GET /api/entry-accounts[?entry=<id>],
 #   POST /api/entry-accounts/<id> {values}, POST /api/entry-accounts/<id>/disconnect; the page's
-#   Connect pop-up is entryAccountPop(account) in harness/ui/page/entry_accounts.js.
+#   Connect pop-up is entryAccountPop(account, done) in harness/ui/page/entry_setup.js.
 # Used by: harness.ui.entry_accounts_routes, harness.ui.entries_routes (an entry's card), harness.entries.manifest (the declared ids), adapters/<id>_adapter/runner.py (env_for),
 #   tests/entries/test_entry_accounts.py.
 

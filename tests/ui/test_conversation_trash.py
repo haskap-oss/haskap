@@ -24,7 +24,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.github.record import read_publication
 from harness.haskap_agents import conversation
 from harness.record import conversation_trash as ct
 from harness.record import conversations as conv
@@ -212,7 +211,6 @@ def test_unfinished_work_blocks_trash_and_deletion(ui, kind, tmp_path, monkeypat
         request.addfinalizer(lambda: (proc.kill(), proc.wait()))
         hr.write_run(hosts, rid, conversation=sid, pid=proc.pid)
         hr.planner(sid, runs=(rid,))
-    records_before = read_publication("run-1")
     calls_before = list(ui["fake"].calls)
 
     def attempt(path, body):
@@ -235,8 +233,7 @@ def test_unfinished_work_blocks_trash_and_deletion(ui, kind, tmp_path, monkeypat
     if kind == "running":
         out = care.sweep(st)
         assert out["kept"] == [sid] and out["deleted"] == []
-    assert read_publication("run-1") == records_before, "nothing was decided or published"
-    assert ui["fake"].calls == calls_before
+    assert ui["fake"].calls == calls_before, "nothing was asked of GitHub"
 
 
 # Retention: a run's own entry is deleted permanently 30 days after it went to Trash, not a

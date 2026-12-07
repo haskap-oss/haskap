@@ -812,7 +812,7 @@
  "that does not look like a GitHub token": "GitHub トークンではないようです",
  "copy the whole token from GitHub → Settings → Developer settings → Personal access tokens": "GitHub → Settings → Developer settings → Personal access tokens からトークン全体をコピーしてください",
  "the token file {path} would be inside {folder}, which agents can read": "トークンファイル {path} が、エージェントが読み取れる {folder} 内に置かれることになります",
- "unset HASKAP_HOME, or point it outside the harness checkout, copies, runs and clones": "HASKAP_HOME の設定を解除するか、harness のチェックアウト、コピー、実行、クローンの外を指すようにしてください",
+ "unset HASKAP_HOME, or point it outside Haskap's runs and the project runs work on": "HASKAP_HOME の設定を解除するか、Haskap の実行と、実行が作業するプロジェクトの外を指すようにしてください",
  "not a repository name: {name}": "リポジトリ名ではありません: {name}",
  "pick a repository from the list": "一覧からリポジトリを選んでください",
  "GitHub is not connected": "GitHub が接続されていません",

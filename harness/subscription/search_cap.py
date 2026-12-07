@@ -30,7 +30,7 @@ from __future__ import annotations
 
 CODE = "haskapSearchLimit"
 # How many times a role's call goes on in its own session after a turn stopped
-# at the allowance, told that no search is left (``plan_role``); after that the
+# at the allowance, told that no search is left; after that the
 # call fails as the role's.
 CONTINUES = 2
 CONTINUE_NOTE = (
@@ -39,9 +39,8 @@ CONTINUE_NOTE = (
     "Do not search again: finish your work with what you already have.")
 # The searches one call of a role may start, by role: none is limited (the dependency
 # check's two-search allowance was removed with the other search limits).
-# Kept on the call's research setup (``CallSearches``): a session on the role's own
-# runtime is granted no more than what is left of it (``research.tools.native_grant``),
-# checked before dispatch where the runtime asks, and by the interrupt for a Codex
+# Kept on the call's research setup: a session on the role's own runtime is granted no
+# more than what is left of it, checked before dispatch where the runtime asks, and by the interrupt for a Codex
 # search that did not ask; Haskap's own ``web_search`` refuses past it before sending.
 PER_CALL: dict[str, int] = {}
 
@@ -96,7 +95,7 @@ def reason(cap: int, *, refused: bool = False, run: bool = False,
 
 
 # A session's search cap as given: a positive whole number, else None (no cap). True (a
-# grant without a limit, ``research.tools.native_grant``) is no cap, never one search.
+# grant without a limit) is no cap, never one search.
 def cap_of(value) -> int | None:
     if value is None or isinstance(value, bool):
         return None

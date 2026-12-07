@@ -209,7 +209,7 @@ def result_of(item: Mapping, engine: str) -> SearchResult:
 
 
 # Returns what a failed native search was, in the record's words
-# (harness.research.refusals.kind_of).
+# (harness.providers.search.refusals.kind_of).
 def failure_kind(message: str) -> str:
     from harness.providers.search.refusals import kind_of
 

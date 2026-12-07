@@ -15,7 +15,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import ClassVar
 from unittest import mock
 
 from harness.machines import capabilities
@@ -130,21 +129,11 @@ class MacResolutionTests(_Base):
         self.assertIsNone(ti.resolve_chrome_app())
         self.assertEqual(len(self.verified()), 2)
 
-    def test_capability_and_bind_use_the_verified_bundle(self):
+    def test_the_capability_uses_the_verified_bundle(self):
         app = self.toolchains_copy()
         with mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
             self.assertIn("chrome", capabilities.local_capabilities())
-
-        class Binds:
-            def __init__(self):
-                self.ro = []
-
-            def add_ro(self, p):
-                self.ro.append(Path(p))
-
-        b = Binds()
-        toolchains.bind(b)
-        self.assertIn(app, b.ro)
+        self.assertIn(app, host_view.mac_chrome())
 
 
 class MacRefusalTests(_Base):
@@ -213,20 +202,6 @@ class MacRefusalTests(_Base):
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
             self.assertNotIn("chrome", capabilities.local_capabilities())
 
-    def test_no_bind_when_refused(self):
-        app = self.toolchains_copy()
-        self.replies["codesign --verify"] = (1, "code object is not signed at all")
-
-        class Binds:
-            ro: ClassVar[list] = []
-
-            def add_ro(self, p):
-                self.ro.append(Path(p))
-
-        b = Binds()
-        toolchains.bind(b)
-        self.assertNotIn(app, b.ro)
-
 
 class LinuxUnchangedTests(_Base):
     system = ("Linux", "x86_64")
@@ -253,17 +228,6 @@ class LinuxUnchangedTests(_Base):
                 mock.patch("harness.runtime.sandbox.available", return_value=(False, "")):
             self.assertNotIn("chrome", capabilities.local_capabilities())
         self.assertEqual(self.calls, [])
-
-    def test_bind_unchanged(self):
-        with mock.patch.object(ti, "resolve_chrome_app") as resolve:
-            class Binds:
-                ro: ClassVar[list] = []
-
-                def add_ro(self, p):
-                    self.ro.append(Path(p))
-
-            toolchains.bind(Binds())
-            resolve.assert_not_called()
 
 
 class SeatbeltGrantTests(unittest.TestCase):

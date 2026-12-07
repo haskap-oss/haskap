@@ -22,7 +22,7 @@
 # documents it (Z.ai). A redirect is never followed (it would carry the key elsewhere).
 # A streamed answer is passed on one server-sent event at a time and accounted from its
 # own events (_Handler._relay), reserved and limited before it is sent like a whole one.
-# Tokens are minted per LLM client (harness.agents.roles.build_llm). Each carries a
+# Tokens are minted per LLM client (ProxyState.mint). Each carries a
 # public grant_id written to the proxy log and returned to the caller for the role's
 # record; the token stays in this process. The grant map lives in memory and dies with
 # the proxy.
@@ -341,8 +341,8 @@ class Grant:
     # decided on it, with the settings as they are when it is sent.
     auth: Any = None
     # The call its requests are for, as the run's request ledger notes them
-    # (``request_limit.call_note`` where the client was made: role, round,
-    # and the loop operation): this thread does not run in that context.
+    # (where the client was made: role, round and operation): this thread
+    # does not run in that context.
     note: dict | None = None
     # The catalog entry (harness.entries) whose process holds this grant, or "".
     entry_id: str = ""
@@ -789,7 +789,7 @@ class ProxyState:
     # Mints a token for one LLM client.
     # Inputs: call_id is the admitted call; adapter the provider route every request goes
     #   to ("" routes by path); auth the call's dispatch_gate.Authorization (None: a
-    #   primary's); note the call's request_limit.call_note.
+    #   primary's); note the call's note (role, round and operation).
     # Returns: (token "hx-...", for the LLM client; grant_id "grant-...", the public name).
     # Side effects: Stores the grant in memory until the proxy is gone.
     #   For a catalog entry: entry_id names it, ttl (seconds) makes the grant expire
@@ -4411,7 +4411,7 @@ class _Handler(BaseHTTPRequestHandler):
         owner = prices.owner_output_bound()
         if owner is not None:
             requested = min(requested, owner)
-        # A call with its own output allowance (harness.agents.output_allowance):
+        # A call with its own output allowance (harness.runtime.output_allowance):
         # no more than one answer's limit and than what is left of it.
         from harness.runtime import output_allowance
 
@@ -5051,7 +5051,7 @@ _PROXY: ContextVar[Proxy | None] = ContextVar("harness_proxy", default=None)
 
 
 # Starts one run's model-call egress proxy: the one place a Proxy holding this process's
-# credentials is made (tests/security/test_egress.py), holding a copy of its credential store
+# credentials is made, holding a copy of its credential store
 # (credentials._SECRETS) and logging to runs_root/run_id/proxy.jsonl. The caller stops it.
 # Used by egress (below) and harness.haskap_agents.gateway (a planning conversation's proxy,
 # which lives as long as its session, across calls).
@@ -5068,7 +5068,6 @@ def start_egress(*, runs_root: Path, run_id: str, ledger=None) -> Proxy:
 
 # Runs one run's model-call egress: start_egress's proxy, installed in _PROXY for every
 # model call made in this context, and stopped on the way out.
-# Used by harness.lifecycle's run session and scripts/live_check.py.
 # Returns: Yields the started Proxy.
 @contextmanager
 def egress(*, runs_root: Path, run_id: str, ledger=None) -> Iterator[Proxy]:

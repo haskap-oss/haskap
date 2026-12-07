@@ -5,7 +5,7 @@ Each entry gives the symptom (often the exact message), its cause and what to do
 Two commands give a first overview, on the execution computer, in the checkout:
 
 * `./setup.sh status`: what is installed, whether the owner's sign-in is set up, and whether Haskap is running and on which port. It shows no secret.
-* `make sandbox-check`: what an agent inside the sandbox can and cannot reach.
+* `make sandbox-check`: what a catalog entry's jail can and cannot reach, and whether Haskap's own checks can be confined.
 
 ## Installation
 
@@ -106,13 +106,13 @@ Haskap keeps everything it owns in the data folder: `haskap-data/` in the checko
 
 ## The sandbox
 
-Catalog entries and agents run in jails, and Haskap's own checks run confined ([security.md](../reference/security.md#sandbox)). `make sandbox-check` shows what is reachable inside Haskap's sandbox, and this computer against the one Haskap was verified on.
+Catalog entries and agents run in jails, and Haskap's own checks run confined ([security.md](../reference/security.md#sandbox)). `make sandbox-check` starts a probe in a jail built as a catalog entry's is and shows which credential paths and daemon sockets it can reach, probes the confinement of Haskap's own checks, and shows this computer against the one Haskap was verified on. It exits with status 7 when anything is reachable or a probe fails.
 
-* **"cannot run agents without the sandbox: ...".** bubblewrap is missing or cannot make a namespace. Install the `bubblewrap` package (`./setup.sh` does this on Debian and Ubuntu), and see "bubblewrap cannot make a sandbox here" [above](#setupsh-refuses).
-* **"AGENT CONFINEMENT NOT AVAILABLE", or a check refused because it cannot be confined.** Haskap refuses to start what it cannot confine. The message names the part: Landlock below ABI 6, no seccomp user notification or bubblewrap. Nothing ran. The kernel cases need a newer kernel.
+* **"entry jail ...: NOT AVAILABLE".** No jail can be made: bubblewrap is missing or cannot make a namespace. Install the `bubblewrap` package (`./setup.sh` does this on Debian and Ubuntu), and see "bubblewrap cannot make a sandbox here" [above](#setupsh-refuses).
+* **"confinement of Haskap's checks: NOT AVAILABLE", or a check refused because it cannot be confined.** Haskap refuses to start what it cannot confine. The message names the part: Landlock below ABI 6, no seccomp user notification or bubblewrap. Nothing ran. The kernel cases need a newer kernel.
 * **A tool inside a step cannot find a file or program.** A jail shows only the system places of its allow-list and the paths the entry is given ([security.md](../reference/security.md#jails)). Install the tool under `/usr`; a snap-installed command does not run in a jail. A pip index from `/etc/pip.conf` or your own settings does not apply to Haskap's installs: set `HASKAP_PYTHON_INDEX`.
 * **A step or a check cannot reach a host ("Permission denied", a 403, "resolves to ... a private address").** A jail reaches only its one way out, and each of Haskap's confined processes has one network permission ([security.md](../reference/security.md#network-permissions)). A package index on a private address needs `HASKAP_PRIVATE_INDEXES`.
-* **`make sandbox-check` lists something as REACHABLE.** Something agents must not see is visible inside the sandbox. Do not run tasks until it is fixed. The line names the path.
+* **`make sandbox-check` lists something as REACHABLE.** A credential path or daemon socket is visible inside an entry's jail. Do not run tasks until it is fixed. The line names the path.
 
 ## Runs, approval and publishing
 
@@ -146,7 +146,7 @@ Run these on the execution computer, in the checkout.
 | `./setup.sh link` | A new setup link for the running Haskap (first run only) |
 | `./setup.sh recover-owner` | A recovery link: a new password for the owner after a code emailed to the owner (it can also repair the mail settings) |
 | `./setup.sh check [--json]` | Only check this computer; installs nothing and never asks for sudo |
-| `./setup.sh install NAME...` | Install one part again: `node`, `codex`, `kimi-code`, `claude-code`, `pnpm`, `copilot`, `chrome`, `documents`, `tool-search`, `voice`, `ffmpeg`, `git`, `incus`, `ansible`, `entry:<id>`, `entries:popular`, `entries:all` (`./setup.sh install claude-code --wait 600` first waits up to 600 seconds for its running sessions) |
+| `./setup.sh install NAME...` | Install one part again: `node`, `codex`, `kimi-code`, `claude-code`, `copilot`, `chrome`, `documents`, `tool-search`, `voice`, `ffmpeg`, `git`, `incus`, `ansible`, `entry:<id>`, `entries:popular`, `entries:all` (`./setup.sh install claude-code --wait 600` first waits up to 600 seconds for its running sessions) |
 | `./setup.sh --help` | Every command and option |
 
 Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start` (install only), `--required-only` (install only what Haskap cannot start without: no catalog entry), `--size light|medium|full` (install exactly one size), `--restart` (restart a running Haskap for this checkout when it is idle). Once `.venv` exists, these commands run `.venv/bin/harness setup`.
@@ -172,5 +172,5 @@ Options of `./setup.sh` with no command: `--port N`, `--no-browser`, `--no-start
 | `harness usage endpoints` | List what `harness usage refresh` calls; nothing is sent |
 | `harness entries list` | The catalog's entries and where they work; `harness entries --help` for the others |
 | `harness machines --help` | This PC and the other computers steps can run on ([machines.md](../guides/machines.md)) |
-| `harness sandbox-check` | What an agent inside the sandbox can reach (`make sandbox-check`) |
+| `harness sandbox-check` | What a catalog entry's jail can reach, and whether Haskap's own checks can be confined (`make sandbox-check`) |
 | `harness ui --port 8770 --open` | Run Haskap in this terminal (`make ui`); while no owner exists, prints a setup link when its output is a terminal, and with `--open` opens the setup page. Stop a background Haskap on the same port first (`./setup.sh stop`) |

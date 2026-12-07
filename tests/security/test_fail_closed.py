@@ -177,9 +177,9 @@ def test_a_check_without_network_refuses_where_there_is_no_socket_filter(monkeyp
         untrusted.run(["/bin/true"], kind=untrusted.PROBES, cwd=tmp_path)
 
 
-# ------------------------------------------------------------------ the run's probe
+# ------------------------------------------------------------------ the confinement probe
 
-# The run's start-up probe checks each confinement mode from inside and reports
+# sandbox-check's confinement probe checks each confinement mode from inside and reports
 # the Landlock ABI and the modes checked.
 @needs_landlock
 def test_the_runs_probe_checks_each_confinement_from_inside():
@@ -205,15 +205,17 @@ def test_the_runs_probe_reports_a_confinement_that_fails(monkeypatch):
     assert summary == "" and any("Landlock ABI 0" in p for p in problems)
 
 
-# `harness sandbox-check` reports the confinement, the verified platform, the
-# unverified ones and the known restrictions.
+# `harness sandbox-check` reports an entry's jail, the confinement of Haskap's checks, the
+# verified platform, the unverified ones and the known restrictions.
 @pytest.mark.skipif(not sandbox.available()[0], reason="no sandbox here")
 def test_the_sandbox_check_reports_the_confinement_and_the_platform():
     from tests.security.test_boundaries import _cli
 
     out = _cli(["sandbox-check"])
     assert out.returncode == 0, out.stdout + out.stderr
-    assert f"agent confinement: Landlock ABI {confine.abi()}" in out.stdout, out.stdout
+    assert "entry jail (harness/runtime/jail.py): probed" in out.stdout, out.stdout
+    assert (f"confinement of Haskap's checks: Landlock ABI {confine.abi()}"
+            in out.stdout), out.stdout
     assert "verified on: Ubuntu 26.04.1 LTS" in out.stdout
     assert "not verified: macOS and Windows" in out.stdout
     assert "known restriction: snap-installed commands" in out.stdout
@@ -264,8 +266,8 @@ def test_each_provider_runtimes_sandbox_is_checked(monkeypatch, tmp_path):
             claude_code.jail_argv(["--version"])
 
 
-# Without bubblewrap the sandbox is unavailable, and the Codex runtime and the
-# browser worker refuse to start.
+# Without bubblewrap the sandbox is unavailable, the Codex runtime refuses to start, and
+# sandbox-check's jail probe says no jail can be made (so it is not contained).
 def test_without_bubblewrap_nothing_sandboxed_starts(monkeypatch, tmp_path):
     import shutil
 
@@ -278,6 +280,8 @@ def test_without_bubblewrap_nothing_sandboxed_starts(monkeypatch, tmp_path):
     assert not ok and "bwrap" in why
     with pytest.raises(codex_runtime.RuntimeUnavailable, match="bubblewrap"):
         codex_runtime.jail_argv(["codex"], home=tmp_path, workdir=tmp_path, binary_dir=tmp_path)
+    found = confine_check.jail_probe(paths=["/usr/bin"], sockets=[])
+    assert found.paths == {} and any("bubblewrap" in p for p in found.problems), found
 
 
 # A bubblewrap that fails to create a namespace is no sandbox, with the reason.
@@ -296,8 +300,7 @@ def test_a_failing_bubblewrap_is_no_sandbox(monkeypatch, tmp_path):
 
 # Boundary: the host's view. A basic tool outside the system places (a git
 # first on PATH elsewhere, as on a Nix host) makes the sandbox unavailable with
-# how to declare it, and supervised runs are refused; once declared, the whole
-# root is shown and said.
+# how to declare it; once declared, the whole root is shown and said.
 def test_a_host_needing_the_whole_root_is_refused_unless_it_was_declared(monkeypatch, tmp_path):
     fake = tmp_path / "nix" / "bin"
     fake.mkdir(parents=True)
@@ -311,8 +314,6 @@ def test_a_host_needing_the_whole_root_is_refused_unless_it_was_declared(monkeyp
     assert host_view.view().fallback == ""
     ok, said = sandbox.available()
     assert not ok and said == why
-    with pytest.raises(ConfinementRefused, match="cannot be narrowed"):
-        sandbox.run_supervised(["true"], sandbox.Binds(), cwd=tmp_path)
     monkeypatch.setenv(host_view.WHOLE_ROOT_ENV, "a Nix host")
     assert host_view.refusal() == ""
     assert host_view.view().fallback.startswith(f"{host_view.WHOLE_ROOT_ENV} is set (a Nix host")

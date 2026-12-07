@@ -50,14 +50,14 @@ def test_concurrent_first_watches_hold_the_dispatcher_once(monkeypatch):
     n = 8
     barrier = threading.Barrier(n)
 
-    # No supervisor; every thread waits here until all have registered their callback.
-    def remote():
+    # Not in a sandbox; every thread waits here until all have registered their callback.
+    def sandboxed():
         barrier.wait(timeout=10)
+        return False
 
     monkeypatch.setattr(switchgate, "_DROPS", {})
     monkeypatch.setattr(switchgate, "_WATCHING", {})
-    monkeypatch.setattr(switchgate, "_remote", remote)
-    monkeypatch.setattr(switchgate, "_sandboxed", lambda: False)
+    monkeypatch.setattr(switchgate, "_sandboxed", sandboxed)
     monkeypatch.setattr(switchgate, "local", lambda: _Gate())
     monkeypatch.setattr(switchgate, "states", dict)
     threads = [threading.Thread(target=switchgate.watch, args=(lambda r: None,))

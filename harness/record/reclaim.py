@@ -1,6 +1,6 @@
 # harness/record/reclaim.py
 # Purpose: Restores the harness user's access to Haskap's own files after an agent changed their mode.
-# Used by: harness.cli, harness.record.{audit,jsonl}, harness.runtime.{host_git,tmp_sweep},
+# Used by: harness.cli, harness.record.{audit,jsonl}, harness.runtime.host_git,
 #   harness.ui.server.
 # What a confined process can do to a record it did not write (harness.runtime.confine):
 # content integrity is held by Landlock, which refuses writes, truncation, rename,

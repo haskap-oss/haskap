@@ -20,8 +20,9 @@
 #   Files from the person's Library (an entry point's "library" input, manifest.LIBRARY_INPUT)
 #   are named in its task with what each is and bound read-only in its jail, outside every
 #   place it writes, whatever its adapter binds.
-# Used by: harness.loop (the adapter step), harness.cli (`harness entries run`),
-#   tests/entries.
+# Used by: harness.entries.step (a host workflow's entry step), harness.host.{graph,cli,
+#   extracted}, harness.entries.{senders,setup}, harness.extract.{wire,fidelity},
+#   harness.machines.vm_guest, tests/entries.
 #
 # The same code runs every entry: an adapter only says what to start and how to read
 # its exit (harness.entries.contract.Runner). What the entry may reach is decided by the

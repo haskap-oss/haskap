@@ -16,7 +16,7 @@
 #     there is nothing of it to delete permanently.
 #   Both are kept in <config dir>/agent-trash.json (0600, atomic): {"items": {id: {"id",
 #   "kind": "custom" | "guest", "name", "trashed_at"}}}.
-# Used by: harness.ui.agent_trash_routes (the routes), harness.ui.agents_page (cards and the @
+# Used by: harness.ui.agents_page (the Delete, Trash and Restore answers, cards and the @
 #   list), harness.ui.agents_routes (the roster and invitations), harness.haskap_agents.planner
 #   (Haskap's invite_guest).
 

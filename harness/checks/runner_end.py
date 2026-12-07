@@ -9,9 +9,8 @@
 # exit code not listed); internal_error (3); usage_error (4); no_tests (5); timeout (the
 # harness stopped it); signal (a negative status, or 128+N for a known signal);
 # startup_failure (126/127, or a non-zero exit without pytest's summary line and with a
-# startup error in the output); refused (never launched). Classification only: the evidence
-# outcome is decided by harness.decide.evidence.classify_rerun from the report, and nothing
-# here can make a run reproduce. Standard library only, no I/O.
+# startup error in the output); refused (never launched). Classification only: nothing
+# here decides an evidence outcome or can make a run reproduce. Standard library only, no I/O.
 
 from __future__ import annotations
 
