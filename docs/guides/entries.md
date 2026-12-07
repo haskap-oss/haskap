@@ -2232,9 +2232,6 @@ offering them freely would break a rule:
     offered. Unity's sign-in, in its Setup: in your browser (on any
     device), then Unity Personal if you accept its terms, or a service account or a licence
     serial.
-* **Real-world actions nobody can confirm one by one:**
-  * live trading (an algorithm placing orders): it would need a broker account, and an
-    algorithm's orders cannot be confirmed one by one.
 * **Non-commercial only, on the person's word:**
   * spaCy's Italian and Greek pipelines (CC BY-NC-SA 3.0): VideoLingo uses them when the task
     says `non-commercial: yes` (each fetched once, by sha256); otherwise it splits sentences in
