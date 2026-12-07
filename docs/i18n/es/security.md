@@ -54,6 +54,14 @@ cuya clave de firma está fijada por su huella digital. Setup usa sudo solo
 para los paquetes del sistema y para la configuración inicial de Incus, que se
 hace una sola vez.
 
+**Por qué cada programa está fijado y nunca se actualiza solo.** Cada entrada del catálogo está fijada a un commit exacto de su proyecto original (comprobado por el hash de su árbol), cada una de sus dependencias a una versión y un hash exactos (sus lockfiles) y cada entorno de ejecución a sus digests. Tres razones:
+
+* Lo que se ejecuta es exactamente lo que se comprobó. Una versión comprometida, un paquete secuestrado o una descarga alterada no pueden llegar a tu ordenador mediante una actualización, porque no se instala nada cuyo hash no coincida con el fijado.
+* Los controles de Haskap están escritos para esa versión exacta. El adaptador de una entrada conoce sus opciones, su configuración, los hosts a los que llega, las herramientas que ofrece y los hooks con los que Haskap revisa sus comandos. Una versión nueva puede renombrar una opción, llegar a un host nuevo, añadir una herramienta, cambiar el formato de un hook o traer una autoactualización o telemetría. Su jail, su lista de permitidos y sus comprobaciones dejarían de corresponderle: algunas funciones dejarían de funcionar y algo nuevo podría quedar sin revisar.
+* Funciona igual en todas partes. La misma entrada instala los mismos archivos en cada ordenador, así que lo que se probó es lo que ejecutas.
+
+Por eso Haskap desactiva la autoactualización propia de cada entrada (el `typst update` de Typst, el actualizador del plugin de Godot AI, la comprobación de actualizaciones de un script de instalación), y una versión nueva del proyecto original te llega como un nuevo pin en una versión de Haskap: su adaptador se revisa contra ella, se registran sus digests y se vuelven a ejecutar sus pruebas. Contra qué no protege un pin está en [Otras limitaciones](#otras-limitaciones).
+
 **Cada agente y cada entrada del catálogo se ejecutan en una jaula.** Cada
 entrada del catálogo, cada turno de un agente anfitrión (Claude Code, Codex y
 los demás), cada turno de un agente guardado y cada agente extraído de una
@@ -818,6 +826,14 @@ puedes aprobarlo.
 **Los límites de gasto y de solicitudes tienen fisuras.** Lo que Haskap no
 puede limitar está en
 [billing-and-limits.md](../../models/billing-and-limits.md#what-haskap-cannot-limit).
+
+**Una versión fijada puede tener vulnerabilidades conocidas.** Un pin mantiene un programa idéntico; no lo mantiene libre de fallos descubiertos después. Las alertas de dependencias de GitHub enumeran esas vulnerabilidades en los lockfiles de este repositorio: el 2026-12-07 eran 200 (7 críticas, 102 altas), casi todas en paquetes npm de los que dependen entradas del catálogo. Haskap limita lo que puede hacer una dependencia explotada:
+
+* Se ejecuta dentro del jail de su entrada: solo escribe en los lugares propios de la ejecución, no puede leer tus credenciales, los datos de Haskap ni tus otros proyectos, y solo llega a los hosts que nombra el manifiesto de su entrada.
+* Nunca tiene una clave real. La entrada recibe un permiso de corta duración que solo acepta el proxy de modelos de Haskap, con sus límites de gasto y de solicitudes.
+* Sus comandos pasan por la comprobación de comandos arriesgados, y lo que produce la ejecución pasa por las comprobaciones, la revisión y tu aprobación antes de llegar a tu proyecto.
+
+Lo que esto no cubre: un fallo en el propio proceso de Haskap, en bubblewrap o en el kernel; y el daño dentro de la ejecución, como un resultado erróneo o dañado, que las comprobaciones y la revisión deben detectar. Las dependencias propias de Haskap (`requirements.lock`, las de la app de escritorio) se actualizan en versiones de Haskap; las de una entrada, con un nuevo pin de la entrada, fiel a su proyecto original, y se vuelven a ejecutar sus pruebas.
 
 **Los bloqueos son locales.** Los bloqueos de Haskap usan `flock`, que no
 coordina dos equipos que comparten una misma carpeta de datos.

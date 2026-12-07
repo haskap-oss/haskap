@@ -44,6 +44,30 @@ only after it checks the digests in `config/toolchains.yaml`. Google Chrome
 comes from Google's apt repository, whose signing key is pinned by fingerprint.
 Setup uses sudo only for system packages and for Incus's one-time setup.
 
+**Why every program is pinned, and never updated on its own.** Each catalog
+entry is pinned to an exact commit of its upstream project (checked by its tree
+hash), each of its dependencies to an exact version and hash (its lockfiles),
+and each runtime to its digests. Three reasons:
+
+* What runs is exactly what was checked. A compromised release, a hijacked
+  package or a changed download cannot reach your computer through an update,
+  because nothing is installed unless its hash matches the pin.
+* Haskap's controls are written for that exact version. An entry's adapter
+  knows its options, its configuration, the hosts it reaches, the tools it
+  offers and the hooks through which Haskap checks its commands. A newer
+  release can rename an option, reach a new host, add a tool, change a hook's
+  format or add a self-update or telemetry. Its jail, its allow-list and its
+  checks would then be wrong for it: some features would stop working, and
+  something new could go unchecked.
+* It works the same everywhere. The same entry installs the same files on every
+  computer, so what was tested is what you run.
+
+So Haskap turns off every entry's own self-update (Typst's `typst update`, Godot
+AI's plugin updater, an install script's update check), and a newer upstream
+release reaches you as a new pin in a Haskap release: its adapter is checked
+against it, its digests recorded and its tests run again. What a pin does not
+protect against is under [Other limitations](#other-limitations).
+
 **Every agent and catalog entry runs in a jail.** Each catalog entry, each turn
 of a host agent (Claude Code, Codex and the others), each saved agent's turn
 and each agent extracted from an entry runs in a jail of its own, started by
@@ -696,6 +720,28 @@ approve it.
 
 **Spending and request limits have edges.** What Haskap cannot limit is in
 [billing-and-limits.md](../models/billing-and-limits.md#what-haskap-cannot-limit).
+
+**A pinned version can have known vulnerabilities.** A pin keeps a program
+identical; it does not keep it free of flaws found later. GitHub's dependency
+alerts list such vulnerabilities in the lockfiles of this repository: on
+2026-12-07, 200 (7 critical, 102 high), nearly all in npm packages that catalog
+entries depend on. Haskap limits what an exploited dependency can do:
+
+* It runs inside its entry's jail: it writes only the run's own places, cannot
+  read your credentials, Haskap's data or your other projects, and reaches only
+  the hosts its entry's manifest names.
+* It never holds a real key. The entry gets a short-lived grant that only
+  Haskap's model proxy accepts, with its spending and request limits.
+* Its commands go through the risky-command check, and what the run makes goes
+  through the checks, the review and your approval before it reaches your
+  project.
+
+What this does not cover: a flaw in Haskap's own process, in bubblewrap or in
+the kernel; and harm inside the run, such as a wrong or corrupted output, which
+the checks and the review are there to catch. Haskap's own dependencies
+(`requirements.lock`, the desktop app's) are moved in Haskap releases; an
+entry's are moved with a new pin of the entry, faithful to its upstream, and its
+tests run again.
 
 **Locks are local.** Haskap's locks use `flock`, which does not coordinate two
 computers that share one data folder.

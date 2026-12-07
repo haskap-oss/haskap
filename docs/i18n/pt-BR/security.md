@@ -50,6 +50,14 @@ repositório apt do Google, cuja chave de assinatura é fixada pela impressão
 digital. O setup usa sudo só para pacotes do sistema e para a configuração
 inicial, feita uma única vez, do Incus.
 
+**Por que cada programa é fixado e nunca se atualiza sozinho.** Cada entrada do catálogo é fixada em um commit exato do seu projeto original (verificado pelo hash da sua árvore), cada uma das suas dependências em uma versão e um hash exatos (seus lockfiles) e cada ambiente de execução nos seus digests. Três motivos:
+
+* O que roda é exatamente o que foi verificado. Uma versão comprometida, um pacote sequestrado ou um download alterado não chega ao seu computador por uma atualização, porque nada é instalado se o hash não bater com o fixado.
+* Os controles do Haskap são escritos para essa versão exata. O adaptador de uma entrada conhece as opções, a configuração, os hosts que ela acessa, as ferramentas que oferece e os hooks pelos quais o Haskap verifica os comandos dela. Uma versão mais nova pode renomear uma opção, acessar um host novo, adicionar uma ferramenta, mudar o formato de um hook ou trazer uma atualização automática ou telemetria. O jail, a lista de permissões e as verificações dela deixariam de servir: algumas funções parariam de funcionar e algo novo poderia passar sem verificação.
+* Funciona igual em todo lugar. A mesma entrada instala os mesmos arquivos em todo computador, então o que foi testado é o que você roda.
+
+Por isso o Haskap desliga a atualização automática de cada entrada (o `typst update` do Typst, o atualizador do plugin do Godot AI, a verificação de atualização de um script de instalação), e uma versão mais nova do projeto original chega até você como um novo pin em uma versão do Haskap: o adaptador é verificado com ela, os digests são registrados e os testes rodam de novo. Contra o que um pin não protege está em [Outras limitações](#outras-limitações).
+
 **Todo agente e toda entrada do catálogo roda em um jail.** Cada entrada do
 catálogo, cada turno de um agente host (Claude Code, Codex e os outros), cada
 turno de um agente salvo e cada agente extraído de uma entrada roda em um jail
@@ -761,6 +769,14 @@ revisada, e só você pode aprová-la.
 **Os limites de gastos e de requisições têm brechas.** O que o Haskap não
 consegue limitar está em
 [billing-and-limits.md](../../models/billing-and-limits.md#what-haskap-cannot-limit).
+
+**Uma versão fixada pode ter vulnerabilidades conhecidas.** Um pin mantém um programa idêntico; não o mantém livre de falhas descobertas depois. Os alertas de dependências do GitHub listam essas vulnerabilidades nos lockfiles deste repositório: em 2026-12-07 eram 200 (7 críticas, 102 altas), quase todas em pacotes npm dos quais entradas do catálogo dependem. O Haskap limita o que uma dependência explorada pode fazer:
+
+* Ela roda dentro do jail da sua entrada: escreve só nos lugares da própria execução, não consegue ler suas credenciais, os dados do Haskap nem seus outros projetos e só acessa os hosts que o manifesto da sua entrada nomeia.
+* Ela nunca tem uma chave real. A entrada recebe uma permissão de curta duração que só o proxy de modelos do Haskap aceita, com seus limites de gasto e de pedidos.
+* Os comandos dela passam pela verificação de comandos arriscados, e o que a execução produz passa pelas verificações, pela revisão e pela sua aprovação antes de chegar ao seu projeto.
+
+O que isso não cobre: uma falha no próprio processo do Haskap, no bubblewrap ou no kernel; e um dano dentro da execução, como um resultado errado ou corrompido, que as verificações e a revisão existem para pegar. As dependências do próprio Haskap (`requirements.lock`, as do app de desktop) são atualizadas em versões do Haskap; as de uma entrada, com um novo pin da entrada, fiel ao projeto original, e os testes rodam de novo.
 
 **Os locks são locais.** Os locks do Haskap usam `flock`, que não coordena dois
 computadores que compartilham uma mesma pasta de dados.

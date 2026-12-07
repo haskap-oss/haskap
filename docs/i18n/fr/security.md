@@ -53,6 +53,14 @@ Google, dont la clé de signature est épinglée par son empreinte. Le setup
 n'utilise sudo que pour les paquets système et pour la configuration initiale
 d'Incus, faite une seule fois.
 
+**Pourquoi chaque programme est épinglé et ne se met jamais à jour tout seul.** Chaque entrée du catalogue est épinglée à un commit exact de son projet d’origine (vérifié par le hash de son arbre), chacune de ses dépendances à une version et un hash exacts (ses lockfiles), et chaque environnement d’exécution à ses empreintes. Trois raisons :
+
+* Ce qui s’exécute est exactement ce qui a été vérifié. Une version compromise, un paquet détourné ou un téléchargement modifié ne peut pas atteindre votre ordinateur par une mise à jour, car rien n’est installé si son hash ne correspond pas à l’épingle.
+* Les contrôles de Haskap sont écrits pour cette version précise. L’adaptateur d’une entrée connaît ses options, sa configuration, les hôtes qu’elle joint, les outils qu’elle offre et les hooks par lesquels Haskap vérifie ses commandes. Une version plus récente peut renommer une option, joindre un nouvel hôte, ajouter un outil, changer le format d’un hook ou ajouter une mise à jour automatique ou de la télémétrie. Sa prison, sa liste d’autorisation et ses vérifications ne lui correspondraient plus : certaines fonctions cesseraient de marcher, et quelque chose de nouveau pourrait échapper aux vérifications.
+* Tout fonctionne pareil partout. La même entrée installe les mêmes fichiers sur chaque ordinateur, donc ce qui a été testé est ce que vous exécutez.
+
+Haskap désactive donc la mise à jour automatique propre à chaque entrée (le `typst update` de Typst, le programme de mise à jour du plugin de Godot AI, la vérification de mise à jour d’un script d’installation), et une version plus récente du projet d’origine vous parvient comme une nouvelle épingle dans une version de Haskap : son adaptateur est vérifié avec elle, ses empreintes enregistrées et ses tests relancés. Ce contre quoi une épingle ne protège pas figure sous [Autres limites](#autres-limites).
+
 **Chaque agent et chaque entrée du catalogue s'exécute dans une prison.**
 Chaque entrée du catalogue, chaque tour d'un agent hôte (Claude Code, Codex et
 les autres), chaque tour d'un agent enregistré et chaque agent extrait d'une
@@ -831,6 +839,14 @@ relue, et vous seul pouvez l'approuver.
 **Les plafonds de dépenses et de requêtes ont des angles morts.** Ce que Haskap
 ne peut pas limiter est décrit dans
 [billing-and-limits.md](../../models/billing-and-limits.md#what-haskap-cannot-limit).
+
+**Une version épinglée peut avoir des vulnérabilités connues.** Une épingle garde un programme identique ; elle ne le garde pas exempt de failles découvertes plus tard. Les alertes de dépendances de GitHub listent ces vulnérabilités dans les lockfiles de ce dépôt : le 2026-12-07, 200 (7 critiques, 102 élevées), presque toutes dans des paquets npm dont dépendent des entrées du catalogue. Haskap limite ce que peut faire une dépendance exploitée :
+
+* Elle s’exécute dans la prison de son entrée : elle n’écrit que dans les emplacements propres à l’exécution, ne peut lire ni vos identifiants, ni les données de Haskap, ni vos autres projets, et ne joint que les hôtes nommés par le manifeste de son entrée.
+* Elle ne détient jamais de vraie clé. L’entrée reçoit une autorisation de courte durée que seul le proxy de modèles de Haskap accepte, avec ses limites de dépense et de requêtes.
+* Ses commandes passent par la vérification des commandes risquées, et ce que produit l’exécution passe par les vérifications, la relecture et votre approbation avant d’atteindre votre projet.
+
+Ce que cela ne couvre pas : une faille dans le processus de Haskap lui-même, dans bubblewrap ou dans le noyau ; et un dommage à l’intérieur de l’exécution, comme un résultat faux ou corrompu, que les vérifications et la relecture sont là pour repérer. Les dépendances propres à Haskap (`requirements.lock`, celles de l’app de bureau) sont mises à jour dans les versions de Haskap ; celles d’une entrée, avec une nouvelle épingle de l’entrée, fidèle à son projet d’origine, et ses tests sont relancés.
 
 **Les verrous sont locaux.** Les verrous de Haskap utilisent `flock`, qui ne
 coordonne pas deux ordinateurs partageant un même dossier de données.

@@ -103,17 +103,31 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       1.38.8, its dependency list unchanged (only its version, resolved URL and integrity
       differ). Edited by hand rather than regenerated, as the pinned npm 10.9.9 would also
       have dropped the lock's `libc` fields. rea reinstalled and its tests run.
-- [ ] **Dependabot alerts in pinned lockfiles** (M), low priority: 122 open on 2026-12-02 (48
-      high), nearly all transitive npm packages in catalog entries' adapters' package-lock.json
-      files (AI-Scientist-v3's inspector 15, Scientific Skills' node packages 13, pi 10, Motion
-      Canvas 9, promptfoo, promptfoo MCP and Marp 6 each, others fewer), which run inside each
-      entry's jail without the grant. One is in the desktop app's own lockfile
-      (desktop/electron: tar, a hang on a failing extraction, in its build tooling). Vite's in
-      Motion Canvas and AI-Scientist-v3's inspector (their live previews) are mostly Windows-only
-      (launch-editor, server.fs.deny bypasses): raise them when Windows work starts (section 8).
-      Pinning keeps installs identical, not safe: move each pin deliberately, faithful to
-      upstream (where a lockfile mirrors upstream's own, upstream's bump first), reinstall and
-      test each entry it touches.
+- [ ] **Dependabot alerts in pinned lockfiles** (M): 200 open on 2026-12-07 (7 critical, 102 high,
+      70 medium, 21 low; 122 on 2026-12-02, as GitHub keeps finding more in the same pins).
+      Where they are, which decides how soon each matters (docs/reference/security.md, "Why every
+      program is pinned" and "A pinned version can have known vulnerabilities"):
+      - **Haskap's own code, first.** The desktop app's lockfile (23: tar 20, cross-spawn 2 with
+        1 critical, minimatch 1), all in its build tooling (development scope), not in the
+        installed app; config/kimi-code/package-lock.json (ws, high, runtime: the Kimi Code CLI,
+        which runs in its own sandbox with Haskap's tools only); config/tool_search/
+        requirements.txt (filelock, 3 low/medium, in the tool search model's environment). Move
+        these in the next Haskap release and rerun the tests that cover each.
+      - **Catalog entries' lockfiles, the rest (173).** Nearly all transitive npm packages:
+        cross-spawn (critical) in pi, promptfoo, promptfoo MCP, rea, Scientific Skills' node
+        packages and Strudel; pi 28, Scientific Skills 25, Lighthouse CI 25, AI-Scientist-v3 19,
+        promptfoo and promptfoo MCP 14 each, Motion Canvas 13, Slidev 9, rea 8, Marp 7, Strudel
+        and Roo 3 each, Anthropic Skills 2, Qwen Code, Mermaid CLI and markdownlint-cli2 1 each.
+        Each runs inside its entry's jail, with only its manifest's hosts and a grant rather than
+        a key, so an exploit is bounded by the jail; it still matters for what the entry itself
+        produces. Move each with a new pin of its entry, faithful to upstream (where the lockfile
+        mirrors upstream's own, upstream's bump first, else an override documented in the
+        adapter), reinstall it and rerun its tests (and a live run where its tests have one).
+      - Vite's in Motion Canvas and AI-Scientist-v3's inspector (their live previews) are mostly
+        Windows-only (launch-editor, server.fs.deny bypasses): raise them when Windows work
+        starts (section 8).
+      Never by turning on automatic updates: an unchecked version breaks the adapter's controls
+      and the entry's full feature set (security.md explains why).
 - [x] **GitHub Actions pinned by tag** (S), low priority: done 2026-12-04. Every `uses:` in
       .github/workflows/*.yml is now the full commit SHA of the current release of the major the
       file used, with the tag in a trailing comment (checkout v4.4.0 and v5.1.0, setup-node

@@ -2261,6 +2261,15 @@ adapters/<id>_adapter/
 adapters/_shared/          what many adapters use
 ```
 
+**Moving a pin.** An entry moves to a newer upstream release only as a new pin, in a Haskap
+release: `catalog_upstream/<id>/` is fetched at the new commit and its tree hash recorded, its
+lockfiles are made again with every package hash-pinned, the adapter is read against the release
+(its options, configuration, hosts, tools, hooks, and its self-update and telemetry switches),
+and its tests, and its live run where it has one, are run again. A known vulnerability in one of
+its dependencies is fixed the same way, faithful to upstream: upstream's own update first where
+the lockfile mirrors upstream's, otherwise an override recorded in the adapter. Nothing updates
+an entry by itself: [Security](../reference/security.md#what-is-enforced) says why.
+
 To add one:
 
 A browser is declared in the manifest's `sandbox`: `needs: [browser]` and `browser:` the
