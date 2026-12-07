@@ -126,8 +126,23 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
       - Vite's in Motion Canvas and AI-Scientist-v3's inspector (their live previews) are mostly
         Windows-only (launch-editor, server.fs.deny bypasses): raise them when Windows work
         starts (section 8).
-      Never by turning on automatic updates: an unchecked version breaks the adapter's controls
-      and the entry's full feature set (security.md explains why).
+      How each alert is handled, cheapest first (the rules; each step ends with the entry
+      reinstalled and its tests, and its live run where it has one, run again):
+      1. **Refresh the lockfile at the same version.** Most alerts are in a dependency several
+         layers down whose fixed release is inside the range the project already accepts:
+         record that release in the lockfile; the project itself stays exactly as pinned.
+      2. **Override that one package**, where the project's own range does not allow the fixed
+         release: force the patched version of it alone, recorded in the adapter with why.
+      3. **A new pin of the project** (a newer upstream release), only when neither works or
+         upstream fixed it in a newer release: re-read the adapter against it (options, hosts,
+         tools, hooks, self-update and telemetry switches), as docs/guides/entries.md "Moving
+         a pin" says.
+      4. **Dismiss with a reason** an alert that cannot affect anything as Haskap uses the
+         package (build-only tools, Windows-only code before Windows support, a feature the
+         entry never runs), written in GitHub's dismissal.
+      Haskap's own dependencies go through steps 1 and 2 directly. Never by turning on automatic
+      updates: an unchecked version breaks the adapter's controls and the entry's full feature
+      set (security.md explains why).
 - [x] **GitHub Actions pinned by tag** (S), low priority: done 2026-12-04. Every `uses:` in
       .github/workflows/*.yml is now the full commit SHA of the current release of the major the
       file used, with the tag in a trailing comment (checkout v4.4.0 and v5.1.0, setup-node
