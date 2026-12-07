@@ -4,8 +4,8 @@
 #   harness.local_llm.install, harness.local_llm.server and 15 other modules.
 # The checks a start site calls before it starts something an agent controls, so it
 # fails closed instead of running unconfined. Landlock sites (started through
-# harness.runtime.confine: the terminal, the file editor, the archive reader, checks,
-# documentation examples, git in an agent-writable repository): require_confined
+# harness.runtime.confine: the terminal, the archive reader, checks, git in an
+# agent-writable repository): require_confined
 # refuses when Landlock is below MIN_CONFINEMENT, this machine has no seccomp network
 # filter, or the kernel lacks seccomp user notification (confine_net's supervisor).
 # bubblewrap sites (the browser checks' sandbox, provider runtimes' sandboxes):
@@ -31,10 +31,8 @@ from harness.runtime import confine
 # What each start site is, in the words a refusal uses.
 SITES = {
     "terminal": "an agent's terminal",
-    "editor": "an agent's file editor",
     "archive": "the archive reader",
     "check": "the target's tests or Haskap's check",
-    "doc-example": "a documentation example",
     "git": "git in a repository an agent can write",
     "browser": "the browser checks' sandbox",
     "runtime": "a provider runtime's sandbox",
@@ -43,7 +41,7 @@ SITES = {
 # Sites started through confine.py: each names its network, none included,
 # and runs under a seccomp filter whose connection supervisor needs user
 # notification (``confine_net``).
-_CONFINED = ("terminal", "editor", "archive", "check", "doc-example", "git")
+_CONFINED = ("terminal", "archive", "check", "git")
 
 _SECCOMP_GET_ACTION_AVAIL = 2
 _RET_USER_NOTIF = 0x7FC00000

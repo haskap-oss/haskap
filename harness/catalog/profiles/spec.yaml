@@ -2,8 +2,6 @@ id: spec
 name: Haskap
 group: Planning
 executor: spec
-communication: handoffs
-interrupts: asks
 purpose: Answers questions about the project and asks until your request is one clear task, then proposes how to run it.
 tools: [file_viewer, code_search, git_history, documents, data_query, project_context, finish]
 model:

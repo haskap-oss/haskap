@@ -2,7 +2,5 @@ id: reviewer-security
 name: Security reviewer
 group: Review
 executor: review_security
-communication: blind
-interrupts: silent
 purpose: Examines the candidate for security problems and reports findings with supporting evidence.
 tools: [terminal, file_editor, task_list, code_search, git_history, finish]

@@ -36,7 +36,7 @@ _WANTED = ('"run_start"', '"working_copy"', '"revision_started"', '"control_reat
 #   stored revision number, 0 when it revises nothing), "started", "copied" (its working copy
 #   was recorded: the start checks before it passed), "reattached" (another
 #   window took its running process over: control_reattached), "refused" (it refused to
-#   start: harness.record.lineage.refused_to_start), "unsupported" (its run_start records another
+#   start: a run_failed with outcome "refused" before any role started), "unsupported" (its run_start records another
 #   schema_version: an unsupported development version made it)}, read once and then only as the log
 #   grows; {} when there is no log.
 def run_facts(run_dir: Path) -> dict:

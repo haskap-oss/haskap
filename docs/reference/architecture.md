@@ -37,8 +37,8 @@ named here, not around it.
 
 ## Separations that are easy to break
 
-* **Context is not containment.** What an agent is told is decided by its Communication
-  setting and what Haskap passes it. What it can reach is what the sandbox enforces.
+* **Context is not containment.** What an agent is told is decided by what Haskap passes it.
+  What it can reach is what the sandbox enforces.
 * **The API spending limit is set by a person.** One limit covers every paid call in a run.
   A subscription-only run spends nothing on API keys.
 * **Upstream is not edited.** A behaviour Haskap needs is added in the adapter or the control

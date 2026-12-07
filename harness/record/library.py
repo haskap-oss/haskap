@@ -1,5 +1,5 @@
 # harness/record/library.py
-# Purpose: Indexes Library files from host run outputs, uploads and known-source caches,
+# Purpose: Indexes Library files from host run outputs and uploads,
 #   deduplicated by SHA-256, leaving out an entry replaced by an upload of the same name (replace).
 # Used by: harness.ui.library_view, harness.ui.uploads (uploads of a name already in the Library),
 #   harness.record.library_inputs, harness.voice.call_tools, storage limits, deletion and
@@ -134,8 +134,7 @@ def _json(path: Path) -> dict:
 
 
 # Returns: Every Library row: the outputs of the host runs under runs_roots (run_outputs), the
-#   uploads under tickets_root, and the known-source caches, one row per sha256 with every use,
-#   newest first; an entry replaced by an upload of the same name is left out.
+#   uploads under tickets_root, one row per sha256 with every use, newest first; an entry replaced by an upload of the same name is left out.
 def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
     items: dict[str, dict] = {}
     for root in runs_roots:
@@ -169,13 +168,6 @@ def index(runs_roots: list[Path], tickets_root: Path) -> list[dict]:
             _merge(items, _item(directory / "original", name=str(record.get("name") or directory.name),
                                 kind="upload", sha256=str(record.get("sha256") or ""),
                                 date=str(record.get("uploaded") or ""), use=use))
-    from harness.sources import library as sources
-
-    for mount in sources.mounts():
-        path = Path(mount["path"])
-        _merge(items, _item(path, name=str(mount.get("name") or path.name), kind="source-cache",
-                            date=_time(path), use={"kind": "source", "title": mount["name"],
-                                                  "path": path.name}))
     for row in items.values():
         row["uses"].sort(key=lambda use: (use.get("kind") or "", use.get("run_id") or "",
                                           use.get("conversation_id") or ""))

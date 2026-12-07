@@ -2,7 +2,5 @@ id: evaluator
 name: Evaluator
 group: Review
 executor: evaluate
-communication: handoffs
-interrupts: silent
 purpose: Scores work against agreed criteria, such as a rubric or a preregistered rule, on a model family other than its maker's.
 tools: [file_viewer, run_records, code_search, git_history, finish]

@@ -320,22 +320,18 @@ PASSED_ENV = frozenset({
     # Bounded numerical runtimes (measurements, the confined drivers): no credentials, only
     # thread counts.
     "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
-    # The run's own Python environment (harness.runtime.run_python): uv's
-    # cache, index and network settings for installs into it. An index URL
+    # uv's cache, index and network settings for installs. An index URL
     # carrying a user name or password is dropped (``untrusted_environment``).
     "UV_CACHE_DIR", "UV_DEFAULT_INDEX", "UV_PYTHON_DOWNLOADS", "UV_OFFLINE", "UV_NO_PROGRESS",
-    # The further indexes, trusted hosts and pip's own settings, as Haskap
-    # names them (harness.runtime.python_index): pip reads no configuration
-    # file (PIP_CONFIG_FILE is the null device).
+    # The further indexes, trusted hosts and pip's own index settings.
     "UV_INDEX", "UV_INSECURE_HOST", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST",
     "PIP_CONFIG_FILE", "PIP_NO_INDEX",
-    # Installs copy from that shared cache, never link (each candidate's
-    # environment is its own: run_python).
+    # Installs copy from a cache, never link.
     "UV_LINK_MODE",
     # Its shared folder for the browsers ``playwright install`` downloads.
     "PLAYWRIGHT_BROWSERS_PATH",
-    # uv for that environment's `pip` / `python -m pip` (uv's pip), and the
-    # token that finds what a check left running (harness.runtime.untrusted).
+    # A uv to use, and the token that finds what a check left running
+    # (harness.runtime.untrusted).
     "HASKAP_UV", "HASKAP_CHECK",
     # The base URL of the application Haskap started for a security test: an app-scoped
     # terminal and a proof re-run read the only address they may reach from it
@@ -404,6 +400,8 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
         if net == LOOPBACK:
             raise ValueError("a loopback-only process is not confined on macOS yet")
         from harness.runtime import macos_exec, macos_seatbelt
+        # A listing-only grant is Landlock's (Seatbelt has no such rule): not passed on.
+        readable = [p for p in readable if not str(p).startswith(LIST_ONLY)]
         remote = macos_exec.command(argv, writable, readable=readable, hidden=hidden,
             net=net, proxy=proxy, indexes=indexes, app=app, parent=parent,
             protected=macos_seatbelt.protected_paths(writable), chrome=chrome)
@@ -412,7 +410,7 @@ def command(argv: list[str], writable: list[Path | str], *, net: str = NONE,
         from harness.runtime import sandbox
         return macos_seatbelt.command(argv, writable, net=net, proxy=proxy,
                                       indexes=indexes, app=app, parent=parent,
-                                      hidden=hidden, readable=[p for p in readable if not str(p).startswith(LIST_ONLY)],
+                                      hidden=hidden, readable=readable,
                                       denied=sandbox.secret_paths(), chrome=chrome)
     out = [sys.executable, *PYTHON_FLAGS, str(CONFINE_PY)]
     if parent:

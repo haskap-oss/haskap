@@ -74,13 +74,13 @@ macOS에서 같은 jail은 `sandbox-exec`가 사용자 권한으로 시작하는
 
 Haskap은 신뢰하지 않는 코드로 직접 시작하는 프로세스를, 어떤 jail에도 속하지 않은 채로, Landlock과 seccomp 필터로 격리합니다(`harness/runtime/confine.py`): 변경의 테스트 스위트와 그 재실행(`harness/runtime/testing.py`, `harness/checks/efficacy.py`), 항목을 위한 프로젝트 선언 Python 패키지 설치(`adapters/_shared/project_deps.py`), 첨부 파일 리더, 문서 도구, 아카이브 리더, Haskap 워크스페이스의 명령, 작업 사본 안의 git, 로컬 모델의 모델 서버.
 
-* **Landlock ABI 6 이상**은 쓰기를 프로세스 자신의 폴더와 임시 폴더로 제한하고, 시그널과 추상(abstract) Unix 소켓의 범위를 같은 격리 안으로 한정합니다. 문서 도구와 워크스페이스 명령은 또한 Haskap의 데이터, 설정, 상태, 사용자의 홈 폴더, `/tmp`를 읽을 수 없습니다(`harness/runtime/confined_driver.py`).
+* **Landlock ABI 6 이상**은 쓰기를 프로세스 자신의 폴더와 임시 폴더로 제한하고, 시그널과 추상(abstract) Unix 소켓의 범위를 같은 격리 안으로 한정합니다. 변경의 테스트 스위트, 패키지 설치, 첨부 파일 리더는 자기 폴더와 설치된 툴체인을 제외한 Haskap의 데이터, 설정, 상태, 캐시를 읽을 수 없고, `sandbox.secret_paths`의 자격 증명 파일(SSH, git, gh, netrc, Docker, GnuPG, 키링, 요금제 로그인)도 읽을 수 없습니다(`harness/runtime/untrusted.py`). 첨부 파일 리더, 문서 도구, 워크스페이스 명령은 또한 사용자의 홈 폴더나 `/tmp`를 읽을 수 없습니다(`harness/runtime/confined_driver.py`).
 * **사용자 알림(user notification)을 쓰는 seccomp 필터**는 모든 `connect`, `bind`, `listen`을 프로세스 밖의 슈퍼바이저로 보냅니다([커널이 강제하는 것](#커널이-강제하는-것)).
 * **허용 목록 기반 환경 변수.** 프로세스는 이름이 비밀 정보를 나타내거나 비밀 정보로 이어지는 변수(`*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_API_KEY`, `AWS_*`, `KUBECONFIG`, `DOCKER_*` 등), `GITHUB_TOKEN`, `SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS`를 받지 않으며, `PASSED_ENV`에 있는 변수만 받습니다(`harness/runtime/confine.py`).
 * **실패 시 차단.** Landlock이 ABI 6 미만이거나, 해당 머신용 seccomp 필터가 없거나, seccomp 사용자 알림이 없으면 이유와 함께 시작이 거부되며(`ConfinementRefused`) 아무것도 실행되지 않습니다.
 * **시작 후 검사.** 격리된 프로세스는 `no_new_privs`가 설정되어 있는지, 그리고 자신의 Landlock 도메인이 자신을 시작한 프로세스로 시그널 보내기를 거부하는지 검사하며, 그렇지 않으면 명령 실행을 거부합니다.
 
-**패키지 인덱스.** `/etc/pip.conf`, `/etc/uv`, 그리고 사용자 자신의 pip·uv 설정은 인덱스 비밀번호를 담을 수 있으므로 이 설치에서 읽지 않습니다. 미러에서 설치하려면 Haskap의 환경에 `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`(공백으로 구분) 또는 `HASKAP_PYTHON_TRUSTED_HOST`를 설정하세요. 사용자 이름이나 비밀번호가 담긴 URL은 사용하지 않습니다(`harness/runtime/python_index.py`).
+**패키지 인덱스.** `/etc/pip.conf`, `/etc/uv`, 그리고 사용자 자신의 pip·uv 설정은 인덱스 비밀번호를 담을 수 있으므로 이 설치에서 읽지 않습니다: 이 설치는 uv를 `--no-config`로 실행하며(`adapters/_shared/project_deps.py`), 주소에 비밀번호가 담긴 인덱스 변수는 넘겨주지 않습니다(`harness/runtime/confine.py`). 미러에서 설치하려면 Haskap의 환경에 `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX`(공백으로 구분) 또는 `HASKAP_PYTHON_TRUSTED_HOST`를 설정하세요. 사용자 이름이나 비밀번호가 담긴 URL은 사용하지 않습니다(`harness/runtime/python_index.py`).
 
 ### Haskap이 프로세스를 시작하는 곳
 
@@ -231,9 +231,9 @@ Haskap의 git(`harness/runtime/host_git.py`)에는 git 2.45.1 이상이 필요�
 
 **jail은 위험을 줄일 뿐, 절대적인 격리가 아닙니다.** 이는 기본 제공 항목과 저장된 에이전트 모두에 해당합니다. 저장된 에이전트는 그 호스트 에이전트보다 더 많은 접근 권한을 얻을 수 없지만, 그 지시문 때문에 그 접근 권한을 잘못 사용할 수 있습니다. 예를 들어 자기 사본에 형편없는 코드를 쓰거나 사실과 다른 설명을 내놓을 수 있습니다. 검사, 독립 리뷰, 사용자의 승인은 바로 그것을 위해 있습니다.
 
-**Haskap의 변경 검사는 사용자의 파일을 읽을 수 있습니다.** Linux에서 변경의 테스트 스위트, 첨부 파일 리더, 프로젝트의 패키지 설치는 자기 폴더에만 쓰고 자기 네트워크 권한이 허용하는 곳에만 접속하지만, Landlock은 이들이 읽는 것을 제한하지 않습니다: 사용자 계정이 읽을 수 있는 것은 이들도 읽을 수 있습니다. 테스트 스위트는 에이전트가 작성했을 수 있는 코드입니다. macOS에서는 Seatbelt 정책이 자격 증명 폴더도 거부합니다.
+**Haskap의 변경 검사는 사용자 컴퓨터의 많은 부분을 읽을 수 있습니다.** 변경의 테스트 스위트와 프로젝트의 패키지 설치는 자기 폴더에만 쓰고, 자기 네트워크 권한이 허용하는 곳에만 접속하며, Haskap의 폴더나 [Haskap 자체 프로세스의 격리](#haskap-자체-프로세스의-격리)에 나열된 자격 증명 파일을 읽을 수 없습니다. 테스트 스위트에는 사용자의 홈 폴더에 설치된 툴체인이 필요하므로, 이들은 사용자 계정이 읽을 수 있는 나머지 것, 예를 들어 사용자의 다른 프로젝트를 읽을 수 있습니다. 테스트 스위트는 에이전트가 작성했을 수 있는 코드입니다. 그 밖의 곳에 보관된 자격 증명은 보호되지 않습니다.
 
-**실행에 복사된 것은 그 실행의 항목에 보입니다.** Git 저장소의 실행 사본은 커밋된 파일을 담으며, git이 추적하는 비밀 정보처럼 보이는 파일도 포함됩니다. Git 저장소가 아닌 폴더는 추적되지 않는 비밀 파일까지 포함해 통째로 복사됩니다. 비밀 정보 스캔은 변경을 검사할 뿐, 사본에 이미 들어 있던 것은 검사하지 않습니다.
+**실행에 복사된 것은 그 실행의 항목에 보입니다.** Git 저장소의 실행 사본은 커밋된 파일을 담으며, git이 추적하는 비밀 정보처럼 보이는 파일도 포함됩니다. Git 저장소가 아닌 폴더는 비밀 정보처럼 보이는 파일(게이트의 `secret_paths`: dotenv 파일, 키, 인증서, `credentials*`, `.ssh`, `.aws`)을 빼고 복사되며, 실행은 무엇을 뺐는지 알려 줍니다(`harness/host/cli.py`). 다른 이름의 비밀 정보는 복사됩니다. 비밀 정보 스캔은 변경을 검사할 뿐, 사본에 이미 들어 있던 것은 검사하지 않습니다.
 
 **가져온 콘텐츠는 신뢰할 수 없습니다.** 의존성의 README, 웹 페이지 또는 원격 오류 메시지에는 지시문이 들어 있을 수 있습니다. jail은 주입된 지시문이 쓸 수 있는 곳과 닿을 수 있는 곳을 제한합니다. 하지만 에이전트가 자기 작업 사본 안에 무엇을 쓰도록 설득당할 수 있는지는 아무것도 제한하지 않으며, 그렇게 쓴 내용은 다른 변경과 똑같이 검사와 리뷰로 넘어갑니다.
 

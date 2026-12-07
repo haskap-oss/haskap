@@ -2,7 +2,5 @@ id: research
 name: Research
 group: Planning
 executor: research
-communication: handoffs
-interrupts: silent
 purpose: Searches documentation and evaluates implementation approaches, returning recommendations with sources.
 tools: [file_viewer, web_search, fetch_url, finish]

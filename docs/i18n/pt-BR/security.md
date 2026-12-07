@@ -278,8 +278,13 @@ Haskap, o git em uma cópia de trabalho e o servidor de modelo de um modelo loca
 
 * **Landlock ABI 6 ou posterior** limita as gravações à própria pasta do processo
   e a uma pasta de rascunho, e restringe sinais e sockets Unix abstratos ao mesmo
-  confinamento. As ferramentas de documentos e os comandos do workspace também
-  não conseguem ler os dados, as configurações e o estado do Haskap, a sua pasta
+  confinamento. A suíte de testes de uma mudança, as instalações de pacotes e o
+  leitor de anexos não conseguem ler os dados, as configurações, o estado e o
+  cache do Haskap além da própria pasta e das toolchains instaladas, nem os
+  arquivos de credenciais de `sandbox.secret_paths` (SSH, git, gh, netrc,
+  Docker, GnuPG, chaveiros, os logins dos planos)
+  (`harness/runtime/untrusted.py`). O leitor de anexos, as ferramentas de
+  documentos e os comandos do workspace também não conseguem ler a sua pasta
   pessoal nem `/tmp` (`harness/runtime/confined_driver.py`).
 * **Um filtro seccomp com notificação ao espaço de usuário (user notification)**
   envia todo `connect`, `bind` e `listen` a um supervisor fora do processo
@@ -298,8 +303,11 @@ Haskap, o git em uma cópia de trabalho e o servidor de modelo de um modelo loca
 
 **Índices de pacotes.** `/etc/pip.conf`, `/etc/uv` e as suas próprias
 configurações de pip e uv não são lidos por essas instalações, porque podem
-conter a senha de um índice. Para instalar a partir de um espelho, defina
-`HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX` (separados por espaço) ou
+conter a senha de um índice: elas executam o uv com `--no-config`
+(`adapters/_shared/project_deps.py`), e uma variável de índice cujo endereço
+traz uma senha não é repassada (`harness/runtime/confine.py`). Para instalar a
+partir de um espelho, defina `HASKAP_PYTHON_INDEX`,
+`HASKAP_PYTHON_EXTRA_INDEX` (separados por espaço) ou
 `HASKAP_PYTHON_TRUSTED_HOST` no ambiente do Haskap. Uma URL que traz um nome de
 usuário ou senha não é usada (`harness/runtime/python_index.py`).
 
@@ -711,18 +719,25 @@ acesso mal, por exemplo para escrever código ruim na própria cópia ou para da
 relato errado. As verificações, a revisão independente e a sua aprovação existem
 para isso.
 
-**As verificações que o Haskap faz de uma mudança podem ler seus arquivos.** No
-Linux, a suíte de testes de uma mudança, o leitor de anexos e as instalações de
-pacotes de um projeto só gravam nas próprias pastas e só alcançam o que sua
-permissão de rede permite, mas o Landlock não limita o que eles leem: eles podem
-ler o que a sua conta pode ler. A suíte de testes é código que um agente pode ter
-escrito. No macOS, a política Seatbelt também nega as pastas de credenciais.
+**As verificações que o Haskap faz de uma mudança podem ler boa parte da sua
+máquina.** A suíte de testes de uma mudança e as instalações de pacotes de um
+projeto só gravam nas próprias pastas, só alcançam o que sua permissão de rede
+permite e não conseguem ler as pastas do Haskap nem os arquivos de credenciais
+listados em
+[Confinamento dos processos do próprio Haskap](#confinamento-dos-processos-do-próprio-haskap).
+Elas podem ler o resto do que a sua conta pode ler, como os seus outros
+projetos, porque uma suíte de testes precisa das toolchains instaladas na sua
+pasta pessoal. A suíte de testes é código que um agente pode ter escrito. Uma
+credencial guardada em qualquer outro lugar não está coberta.
 
 **O que é copiado para uma execução fica visível para as entradas dela.** A cópia
 que a execução faz de um repositório Git contém os arquivos com commit, inclusive
 um arquivo parecido com segredo que o git rastreia. Uma pasta que não é um
-repositório Git é copiada inteira, inclusive arquivos de segredo não rastreados.
-A varredura de segredos verifica a mudança, não o que a cópia já continha.
+repositório Git é copiada sem os arquivos que parecem segredos (os `secret_paths`
+do gate: arquivos dotenv, chaves, certificados, `credentials*`, `.ssh` e
+`.aws`), e a execução informa o que deixou de fora (`harness/host/cli.py`); um
+segredo com outro nome é copiado. A varredura de segredos verifica a mudança,
+não o que a cópia já continha.
 
 **O conteúdo obtido não é confiável.** O README de uma dependência, uma página web
 ou uma mensagem de erro remota pode conter instruções. O jail limita onde uma

@@ -18,8 +18,8 @@
 // (Haskap's selectable capabilities, harness.catalog.enforcement), its models, limits and project
 // context. It is made, and changed, through a conversation with Haskap; the server derives what it
 // may do from the tools chosen, and its name and instructions never grant anything. Its saved
-// Web search, Downloads, Communication, Interrupts, Context management and backups keep applying
-// as saved: no page here edits them. Nothing here makes a model request.
+// Context management and backups keep applying as saved: no page here edits them. Nothing here
+// makes a model request.
 const MYAGENTS_CSS = `
 .myag-pre{max-height:320px;overflow:auto;font-size:12.5px;background:var(--panel);border-radius:var(--r-box);padding:10px 12px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
 .myag-preview{margin:0;padding-inline-start:18px;font-size:14px}
@@ -86,9 +86,9 @@ async function customExport(what, name){
 
 // Import: reads a file the person picks (JSON, at most 256 KB), asks POST /api/custom/import for its
 //   preview (what each agent can do; nothing written), then imports it on Import and opens what was
-//   made (its View agent in Agents and workflows). An imported item has no model, Web search Off, project context Off and neither Web access
-//   Downloads set to Package registries until the person changes them. A refused file says why, and nothing is
-//   written.
+//   made (its View agent in Agents and workflows). An imported item has no model, Web search Off,
+//   and neither project context nor Web access until the person changes them. A refused file says
+//   why, and nothing is written.
 function customImport(trigger){
   const input = el('input'); input.type = 'file'; input.accept = 'application/json,.json'; input.hidden = true;
   input.id = 'custom-import-file'; document.body.append(input);
@@ -278,7 +278,12 @@ const AW_CSS = `
 .aw-roster .aw-spread-pill[aria-pressed=true]:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
 .aw-spread-pill[aria-pressed=true] .aw-spread-dot{background:var(--on-accent);box-shadow:none}
 .aw-roster .aw-spread-pill:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.aw-tip{position:fixed;z-index:1000;width:min(320px,calc(100vw - 16px));max-height:min(440px,calc(100vh - 16px));overflow:auto;
+  padding:12px 14px;border:1px solid var(--line);border-radius:var(--r-card);background:var(--raised);color:var(--ink);
+  box-shadow:var(--shadow-lg);font-size:12.5px;font-weight:400;line-height:1.5;white-space:normal;overflow-wrap:anywhere;pointer-events:none}
+.aw-tip a{pointer-events:auto}
 .aw-tip p{margin:0}
+@media(max-width:520px){.aw-tip{width:calc(100vw - 16px)}}
 .aw-roster-default{margin:0;font-size:12.5px;color:var(--dim)}
 .aw-pop .aw-step-agent{min-height:0;padding:0 2px;margin-inline-start:8px;border:0;background:none;color:var(--link);font:inherit;font-size:13px;
   text-decoration:underline;text-underline-offset:2px;cursor:pointer;vertical-align:baseline}
@@ -297,7 +302,7 @@ const awState = {tab: 'agents', login: null, show: null, agents: []};
 // (awSpreadPill; POST /api/agents/<id>/spread, default on). The toolbar's one button sets every
 // agent's pill at once (awSpreadAll; POST /api/agents/spread): "Spread models: On for all", "Off
 // for all" or "On for 3 of 7". There is no other Spread setting (the message box has none).
-// Hovering or focusing either shows what it does (the agent settings' tooltip, .as-tooltip).
+// Hovering or focusing either shows what it does (a tooltip, .aw-tip).
 
 let awTipId = 0, awTipOpen = null;
 
@@ -306,7 +311,7 @@ let awTipId = 0, awTipOpen = null;
 // fill(tip) each time it shows; positioned under it (above when there is no room), inside the
 // window. Returns {refresh()} (fills it again while it is shown).
 function awTip(anchor, fill){
-  const tip = el('div', 'as-tooltip aw-tip'); tip.id = 'aw-tip-' + (++awTipId); tip.setAttribute('role', 'tooltip');
+  const tip = el('div', 'aw-tip'); tip.id = 'aw-tip-' + (++awTipId); tip.setAttribute('role', 'tooltip');
   tip.dataset.part = 'spread-tip';
   const place = () => {
     if (!tip.isConnected) return;

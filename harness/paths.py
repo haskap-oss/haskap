@@ -13,7 +13,6 @@
 #         state/     runtime homes, provider status, logs, publications 0700
 #         cache/     what can be fetched again
 #         projects/ copies/ runs/ runs-archive/ tickets/ worktrees/ clones/ toolchains/
-#         run-envs/  each run's own Python environment (harness.runtime.run_python)
 #         .haskap-root.json   where this folder was last used (relocation)
 #
 # The checkout is the directory this package is installed from (harness_root(),
@@ -181,7 +180,6 @@ DATA_KINDS = {
     "worktrees": "worktrees",        # worktrees of a run made without a working copy
     "clones": "clones",              # managed GitHub clones
     "toolchains": "toolchains",      # pinned runtimes (harness.runtime.toolchains)
-    "envs": "run-envs",              # each run's own Python environment (harness.runtime.run_python)
 }
 
 # The value a configuration setting has when it is left at its default. These

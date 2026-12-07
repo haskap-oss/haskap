@@ -221,9 +221,6 @@ class UIState:
         self._origins: dict[str, dict] = {}
         self.runs_root = Path(config.runs_root).resolve()
         self.archive_root = Path(config.resolved_archive_root)
-        # The places a lineage is looked for in, once (harness.record.lineage).
-        from harness.record import lineage
-        lineage.register(self.runs_root, self.archive_root)
         # Where the Library is read from when Haskap finds an item in it or a run is given one
         # (harness.record.library_inputs), as the Library page reads it (the host runs folder).
         from harness.record import library_inputs
@@ -1291,9 +1288,8 @@ class UIState:
     # spending. (Each agent's own editor page, with its backups, settings and
     # Clear, is gone; what it saved still applies.)
 
-    # Answers GET /api/agent-profiles: {"profiles" (agent_profiles.views, each with effective agent
-    # settings, declared defaults, raw saved traits, web search and context management), "groups",
-    # "connections", "positions", "setting_choices"}.
+    # Answers GET /api/agent-profiles: {"profiles" (agent_profiles.views, each with web search and
+    # context management), "groups", "connections", "positions", "spread_reviewers"}.
     # Every profile starts unsaved and only the person's own PUT fills one; a saved choice
     # that later becomes unavailable stays, and its chain entry says why.
     def agent_profiles(self) -> dict:
@@ -1312,24 +1308,11 @@ class UIState:
         from harness.ui import search_settings_view
 
         web, capable = search_settings.current(), search_settings_view.capable_profiles()
-        from harness.catalog import custom
-
         for v in views:
             pid = v["id"]
             v["web_search"] = {"mode": web.mode_of(pid), "saved": pid in web.profiles,
                                "default": search_settings.role_default(pid),
                                "capable": pid in capable}
-            default_id = agent_profiles.base_of(pid) if v["custom"] else pid
-            v["setting_defaults"] = {
-                "web_search": search_settings.role_default(default_id),
-                **{key: search_settings.declared_trait(default_id, key)
-                   for key in search_settings.PROFILE_TRAITS}}
-            own = custom.get(pid) if v["custom"] else None
-            raw = {key: (getattr(own, key, "") if own is not None else
-                         (web.profile_settings.get(pid) or {}).get(key, ""))
-                   for key in search_settings.PROFILE_TRAITS}
-            v["profile_settings"] = raw
-            v.update(raw)
         # Each profile's Context management (Auto, Favor quality, Conserve
         # usage), kept apart from its models too, and what it means for each
         # model of its saved chain (harness.runtime.context_strategy).
@@ -1340,14 +1323,12 @@ class UIState:
             sv = v.get("saved") or {}
             chain = [x for x in [sv.get("primary"), *(sv.get("backups") or [])] if x]
             v["context_management"] = context_strategy.profile_view(v["id"], chain, ctx)
-        from harness.catalog import agent_settings
         from harness.providers import availability
 
         # (Each agent's status and its entries' reasons, kept English with their sayings
         # (availability.agent_status), in the person's language: availability.page_form.)
         views = availability.page_form(views)
         return {"profiles": views, "groups": groups, "connections": connections.connections(rts),
-                "setting_choices": agent_settings.declarations(),
                 # Every chain's positions: a primary and up to five backups.
                 "positions": agent_profiles.POSITIONS,
                 # The person's "spread reviewers across connections" choice; the page shows the

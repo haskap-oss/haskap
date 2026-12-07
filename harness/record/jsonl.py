@@ -1,6 +1,6 @@
 # harness/record/jsonl.py
 # Purpose: Reads and appends the JSON Lines run artifacts with one parsing contract for every log.
-# Used by: harness.record.{artifacts,audit,downloads,interruptions,library,run_dirs},
+# Used by: harness.record.{audit,library,run_dirs},
 #   harness.host.{apply,deliverables,journal,needs_you},
 #   harness.haskap_agents.{activity,groupchat,ledger,workspace}, harness.crews.runs,
 #   harness.github.record, harness.providers.model_evidence, harness.runtime.risk_checker,

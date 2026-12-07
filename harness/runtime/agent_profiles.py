@@ -1,6 +1,6 @@
 # harness/runtime/agent_profiles.py
 # Purpose: Each agent profile's saved model chain (a primary and up to five backups), its catalogue definition and its validation.
-# Used by: harness.catalog.agent_settings, harness.catalog.agent_trash, harness.catalog.custom,
+# Used by: harness.catalog.agent_trash, harness.catalog.custom,
 #   harness.catalog.protocols, harness.haskap_agents.spread, harness.providers.availability and 9
 #   other modules.
 # Every model-driven agent has one profile, derived from the catalogue
@@ -87,10 +87,6 @@ class ProfileDef:
     # description); the purpose when it has none. The purpose is what Haskap
     # reads.
     description: str = ""
-    # Catalogue profiles take these from their YAML.
-    downloads: str = "open"
-    communication: str = "handoffs"
-    interrupts: str = "silent"
 
     # Returns the definition for the page (every field except variant_of).
     def view(self) -> dict:
@@ -124,8 +120,7 @@ def _derive(cat) -> tuple[ProfileDef, ...]:
     out: list[ProfileDef] = []
     for p in cat.profiles.values():
         out.append(ProfileDef(p.id, p.name, p.purpose, p.role, needs=tuple(p.model.needs),
-                              group=p.group, downloads=p.downloads,
-                              communication=p.communication, interrupts=p.interrupts,
+                              group=p.group,
                               mode="interactive" if p.availability == "before" else "unattended"))
     for c in getattr(cat, "custom", {}).values():
         home = cat.profiles[c.home]
@@ -616,13 +611,11 @@ def clear(profile_id: str) -> bool:
 #   entry not eligible now, "skip"), "status" and "effective" (None when nothing is saved).
 # Errors: KeyError for an unknown profile id.
 def view(profile_id: str, rts=None) -> dict:
-    from harness.catalog import agent_settings
     from harness.providers import availability
 
     d = BY_ID[profile_id]
     cfg = get(profile_id)
-    out = {**d.view(), "saved": cfg.view() if cfg else None, "chain": [],
-           "agent_settings": agent_settings.profile_view(profile_id)}
+    out = {**d.view(), "saved": cfg.view() if cfg else None, "chain": []}
     if cfg:
         for i, sel in enumerate(cfg.chain()):
             a = availability.of(sel, d.needs, profile=profile_id, rts=rts)

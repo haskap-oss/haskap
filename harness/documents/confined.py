@@ -5,7 +5,7 @@
 # Each request is one new process tree on the interpreter Haskap runs on, isolated and without
 # site packages (-I -S), started through harness.runtime.confined_driver.run: Landlock (it writes only
 # its own scratch folder and the folders the caller names; it reads nothing of Haskap's data,
-# settings, the home folder, /tmp or other agents' places, sandbox.agent_scope), seccomp with
+# settings, the home folder or /tmp: confined_driver.scope), seccomp with
 # no network, the driver's own CPU, memory, file size and process limits, a wall time and
 # output cap here, and the whole tree stopped at the end or on cancellation. The files it may
 # read are the ones the caller names (readable) besides its working folder; the document

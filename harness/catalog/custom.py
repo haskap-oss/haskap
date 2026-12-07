@@ -1,6 +1,6 @@
 # harness/catalog/custom.py
 # Purpose: Custom agents: the record, its store with version history, the catalogue overlay, export and import.
-# Used by: harness.catalog, harness.catalog.agent_settings, harness.catalog.agent_trash,
+# Used by: harness.catalog, harness.catalog.agent_trash,
 #   harness.catalog.protocols, harness.crews.crew, and 13 other modules; tests.
 #
 # A custom agent is a person's own agent: a name, a purpose, instructions, the skills it
@@ -71,15 +71,13 @@ LENGTHS = {"name": (2, 60), "description": (0, 160), "purpose": (0, 600),
 # The fields a person sets; everything else in a record is Haskap's (needs are derived
 # from the capabilities).
 EDITABLE = ("name", "description", "purpose", "template", "instructions", "capabilities",
-            "inputs", "inputs_note", "outputs", "outputs_note", "work_kind", "limits",
-            "downloads", "communication", "interrupts", "skills")
+            "inputs", "inputs_note", "outputs", "outputs_note", "work_kind", "limits", "skills")
 # The most skills an agent carries, and the fields of one (SkillRef).
 MAX_SKILLS = 12
 SKILL_KEYS = ("entry", "skill")
 # What an export carries (EDITABLE): no ids, versions, history, times, enabled state,
 # model chain, Web search, Context management or authorization. An import never gains
-# project context or Web access, and a missing Downloads field is Registries only
-# (IMPORT_NEVER; import_agent). Its skills are kept only
+# project context or Web access (IMPORT_NEVER; import_agent). Its skills are kept only
 # from skill packs this catalog lists and this computer has installed (importable_skills).
 EXPORTED = EDITABLE
 IMPORT_NEVER = frozenset({"project_context", "web_access"})
@@ -161,10 +159,6 @@ class CustomAgent(BaseModel):
     outputs_note: str = ""
     work_kind: str
     limits: AgentLimits = Field(default_factory=AgentLimits)
-    # Empty inherits the template/home profile's declared default.
-    downloads: str = ""
-    communication: str = ""
-    interrupts: str = ""
     skills: tuple[SkillRef, ...] = ()
     created: float = 0.0
     saved_at: float = 0.0
@@ -398,12 +392,6 @@ def problems(data: dict, cat, *, names: frozenset[str] = frozenset(),
         bad("skills", why)
     if not isinstance(data.get("work_kind"), str) or data["work_kind"] not in WORK_KINDS:
         bad("work_kind", f"Choose one of: {', '.join(WORK_KINDS)}.")
-    from harness.catalog.agent_settings import TRAITS
-
-    for key in ("downloads", "communication", "interrupts"):
-        value = data.get(key, "")
-        if not isinstance(value, str) or value and value not in TRAITS[key].values:
-            bad(key, f"Choose {TRAITS[key].label}, or inherit the agent profile default.")
     lim = data.get("limits", {})
     home = cat.profiles.get(home_of(tpl if isinstance(tpl, str) else "",
                                     caps if isinstance(caps, list | tuple) else ()))
@@ -937,8 +925,6 @@ def view(cid: str) -> dict:
 
 # Returns: view() for an agent a, with lib the YAML library.
 def _view(a: CustomAgent, lib) -> dict:
-    from harness.catalog import agent_settings
-
     why = unusable(a, lib)
     rec = a.record()
     out = {k: rec[k] for k in EDITABLE}
@@ -946,23 +932,20 @@ def _view(a: CustomAgent, lib) -> dict:
                 "version": a.version, "created": a.created, "saved_at": a.saved_at,
                 "history": [{"version": h.version, "saved_at": h.saved_at} for h in a.history],
                 "usable": not why, "problems": why, "reason": why[0] if why else "",
-                "chain_notes": chain_notes(a),
-                "agent_settings": agent_settings.profile_view(a.id)})
+                "chain_notes": chain_notes(a)})
     return out
 
 
 # Returns: {"agents": [view of every stored agent], "unusable": listing()'s unusable,
-#   "capabilities": the capability catalogue, "setting_choices": the settings' choices}.
+#   "capabilities": the capability catalogue}.
 # Side effects: listing() keeps damaged files aside.
 def views() -> dict:
-    from harness.catalog import agent_settings
     from harness.catalog.enforcement import capability_catalogue
 
     got = listing()
     lib = _library()
     return {"agents": [_view(a, lib) for a in got["agents"].values()],
-            "unusable": got["unusable"], "capabilities": capability_catalogue(),
-            "setting_choices": agent_settings.declarations()}
+            "unusable": got["unusable"], "capabilities": capability_catalogue()}
 
 
 # ------------------------------------------------------------------ export and import
@@ -988,7 +971,7 @@ def export_agent(cid: str) -> dict:
 # Checks the agent part of an import and returns the fields to create it with, with what
 # an import never gains: no project context or Web access (IMPORT_NEVER, the capabilities
 # removed). Other things it never gains have no field: no chain, no Web search setting, no
-# authorization. A file without Downloads gets Registries only, the narrower setting.
+# authorization.
 # Returns: (fields, problems); problems as problems() plus unknown or missing fields.
 def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset(),
                       left_out: list | None = None) -> tuple[dict, list]:
@@ -1001,10 +984,6 @@ def agent_from_export(fields: Any, *, names: frozenset[str] = frozenset(),
     if missing_:
         return {}, [{"field": k, "message": f"The file has no {k}."} for k in missing_]
     data = _clean(fields)
-    if "downloads" not in data:
-        from harness.catalog.agent_settings import REGISTRIES
-
-        data["downloads"] = REGISTRIES
     if isinstance(data.get("capabilities"), list):
         data["capabilities"] = [c for c in data["capabilities"] if c not in IMPORT_NEVER]
     if isinstance(data.get("skills"), list):
@@ -1106,8 +1085,7 @@ FIELD_WORDS = {"name": "Name", "description": "Short description", "purpose": "P
                "template": "Start from", "instructions": "Instructions", "capabilities": "Tools",
                "inputs": "Expected inputs", "inputs_note": "About its inputs",
                "outputs": "Expected outputs", "outputs_note": "About its outputs",
-               "work_kind": "Kind of work", "limits": "Limits", "downloads": "Downloads",
-               "communication": "Communication", "interrupts": "Interrupts", "skills": "Skills"}
+               "work_kind": "Kind of work", "limits": "Limits", "skills": "Skills"}
 
 
 # Returns: Import problem p ({"field", "message"}) with a message that names its field: an import
@@ -1121,8 +1099,8 @@ def _field_named(p: dict) -> dict:
 
 
 # Imports an agent export file as a new custom agent: new id, version 1, enabled, no project
-# context or Web access (IMPORT_NEVER), no model chain, Web search saved Off, and Registries only
-# when the file has no Downloads. Its capabilities are what the file lists less those,
+# context or Web access (IMPORT_NEVER), no model chain and Web search saved Off. Its
+# capabilities are what the file lists less those,
 # shown before the import, and each run still gives it only what the step it fills offers
 # and the run allows.
 # Returns: The new CustomAgent.

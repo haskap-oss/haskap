@@ -2,7 +2,5 @@ id: reviewer-architecture
 name: Architecture reviewer
 group: Review
 executor: review_design
-communication: blind
-interrupts: silent
 purpose: Examines the candidate's correctness, structure and maintainability, then reports findings.
 tools: [terminal, file_editor, task_list, code_search, git_history, finish]

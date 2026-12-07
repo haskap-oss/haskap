@@ -129,7 +129,7 @@ What is enforced:
 * **Limits can only be lower.** An agent's limits can lower a step's time limit and requests,
   never raise them.
 * **An import gains nothing.** An imported agent has no model, no Project context and no Web
-  access, whatever its file lists, and Downloads set to Registries only.
+  access, whatever its file lists.
 
 Each custom agent is a file in Haskap's settings folder, `custom-agents/<id>.json` (mode 600).
 
@@ -141,17 +141,10 @@ Every agent except Haskap can be deleted: your own agents and the built-in guest
 **Delete permanently** removes it, and is refused while one of your workflows uses it. A
 deleted built-in guest leaves the @ list and Haskap's invitations for you only.
 
-## Agent settings
+## Web search
 
-Each agent has four settings, kept as saved; no page edits them now
-(`harness/catalog/agent_settings.py`). Downloads is described in [sources.md](sources.md).
-
-| Setting | Values (default first) |
-|---|---|
-| Web search | On for every agent that can search |
-| Downloads | Open, Registries only, Offline |
-| Communication | Hand-offs (reads the typed results earlier steps passed it), Blind (a scrubbed task packet only), Shared board (reads and posts on the run's board) |
-| Interrupts | Silent, Notifies, Asks, Requests approval, Approve everything (pauses before each download or install, each new website and each hand-off) |
+Web search has no per-agent setting: it is on for every agent whose tools can search, with no
+search limit (`harness/runtime/search_settings.py`; see [Web research](research.md)).
 
 ## Attachments
 

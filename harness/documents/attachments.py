@@ -331,7 +331,7 @@ def create(tickets_root: Path, name: str, data: bytes, limits: Limits) -> dict:
                               "attach: " + supported_sentence(limits))
     from harness.record import storage
 
-    storage.check(tickets_root, len(data), agent="upload", interrupts="")
+    storage.check(tickets_root, len(data), agent="upload")
     kind = kind_of(name, data, limits)
     att_id = "att-" + secrets.token_hex(8)
     d = root_of(tickets_root) / att_id
@@ -448,7 +448,7 @@ def index_file(tickets_root: Path, name: str, src: Path, origin: dict) -> dict:
         if not size:
             raise AttachmentError(f"{_clean_name(name)} is empty.")
         try:
-            storage.check(tickets_root, size, agent="upload", interrupts="")
+            storage.check(tickets_root, size, agent="upload")
         except storage.StorageLimitReached as exc:
             raise AttachmentError(str(exc)) from None
         att_id = "att-" + secrets.token_hex(8)

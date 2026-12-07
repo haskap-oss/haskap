@@ -2,7 +2,7 @@
 # Purpose: Declares the shape of every event the audit log can carry, and parses records back into events.
 # Used by: harness.host.{apply,checks,cli,graph,needs_you,publish,workflow}, harness.entries.step,
 #   harness.checks.candidate, harness.context.project_sources, harness.install,
-#   harness.record.audit, harness.runtime.{confine,confine_check,run_python,
+#   harness.record.audit, harness.runtime.{confine,confine_check,
 #   sandbox}, harness.subscription.{policy,request_limit}, harness.ui.{conversation_list,server}.
 # AuditLog.record takes one of these classes, never a bare name and keyword arguments.
 # One event name is one class, the class is the schema, and pydantic refuses a record
@@ -81,7 +81,7 @@ class RunStart(AuditEvent):
     mode: str = "balanced"
     # Empty on a fresh run; the origin's id on a resumed one.
     resumed_from: str
-    # The first run of its lineage (harness.record.lineage.root): its own id,
+    # The first run of its lineage: its own id,
     # or the root of the run it resumes.
     root_run: str = ""
     # sha256 of the ticket file the run started from ("" for none).

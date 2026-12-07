@@ -242,9 +242,9 @@ def wrap(argv: list[str], *, memory_mb: int, unit: str, scratch: Path, readable:
     except confine_check.ConfinementRefused as exc:
         raise ServerError(f"The model server cannot be confined here, so it does not start: "
                           f"{exc}") from None
-    hidden, keep = confined_driver.scope()
-    shown = [*readable, scratch, *(Path(p) for p in keep), confine.CONFINE_PY.parent,
-             Path(sys.prefix), Path(sys.base_prefix)]
+    hidden = confined_driver.scope()
+    shown = [*readable, scratch, confine.CONFINE_PY.parent, Path(sys.prefix),
+             Path(sys.base_prefix)]
     inner = confine.command(argv, [scratch, *devices], net=confine.LOOPBACK, hidden=hidden,
                             readable=[str(p) for p in dict.fromkeys(shown) if Path(p).exists()],
                             parent=os.getpid())

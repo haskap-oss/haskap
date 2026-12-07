@@ -53,8 +53,7 @@ def check_sync(action: dict, *, slot: str, assignment: str = "") -> risk_checker
         def work():
             try:
                 result["decision"] = asyncio.run(checker.check(
-                    action, goal="", assignment=assignment, downloaded_files=[],
-                    interrupts="silent", agent=slot))
+                    action, goal="", assignment=assignment, downloaded_files=[], agent=slot))
             except BaseException as exc:  # noqa: BLE001 - propagated to the agent's own thread
                 result["error"] = exc
 

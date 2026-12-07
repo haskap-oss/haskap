@@ -2,8 +2,6 @@ id: test-engineer
 name: Test engineer
 group: Checks
 executor: test_engineer
-communication: handoffs
-interrupts: silent
 purpose: Writes acceptance tests from the task requirements before implementation begins.
 tools: [terminal, file_editor, task_list, test_runner, finish]
 limits:

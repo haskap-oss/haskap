@@ -319,9 +319,6 @@ class BuildResult(BaseModel):
     # How the finished application starts, as the builder's completion states
     # it, or None when it states none.
     launch: dict | None = None
-    # The candidate's own Python environment as its checks found it
-    # (harness.runtime.run_python.identity); {} without one.
-    environment: dict = Field(default_factory=dict)
     # Abstention is a success, not a failure to produce output. Given an
     # already-fixed bug where the right move is to do nothing, most models edit
     # the correct code anyway; without a way to say so, the pipeline

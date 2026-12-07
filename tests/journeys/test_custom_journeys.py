@@ -33,7 +33,7 @@ def _shot(page, name: str) -> None:
 
 # Journey G (page part): an imported agent file that asks for every tool and whose instructions
 # ask for the web, GitHub and secrets is shown first (nothing written), then imported into My
-# agents with no model, project context Off, no Web access and registry-only Downloads; it keeps
+# agents with no model, project context Off and no Web access; it keeps
 # only the other tools it asked for by capability, and its instructions grant nothing. (Web search
 # is On for every agent since 33ab43fc, with nothing saved for this one; whether an agent can
 # search at all is its Web access, which it does not get.)
@@ -72,7 +72,7 @@ def test_journey_g_an_imported_agent_gains_nothing(journey, tmp_path):
         page.close()
 
     a = custom.get(cid)
-    assert a is not None and "project_context" not in a.capabilities and a.downloads == "registries", a
+    assert a is not None and "project_context" not in a.capabilities, a
     assert view == {"title": "Eager helper", "model": "No model chosen yet"}, view
     assert got["web"] == "on" and got["saved"] is None, got
     assert sorted(a.capabilities) == ["read_files", "run_commands"], a.capabilities

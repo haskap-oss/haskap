@@ -2,7 +2,5 @@ id: coordinator
 name: Coordinator
 group: Review
 executor: coordinate
-communication: handoffs
-interrupts: silent
 purpose: Selects among eligible candidates or prepares feedback for another revision round.
 tools: [finish]

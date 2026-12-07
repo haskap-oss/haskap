@@ -1,6 +1,6 @@
 # harness/runtime/own_data.py
 # Purpose: Decides whether a path named in a run's records belongs to this installation and may be followed.
-# Used by: harness.paths, harness.record.lineage, harness.ui.conversation_list.
+# Used by: harness.paths, harness.ui.conversation_list.
 # A run's records name places by absolute path: the ticket it started from
 # (run_start.ticket_path), its working copy and source repository (working_copy,
 # working-state/index.jsonl), a relocation. Code that reads a run (the resume preview,
@@ -148,17 +148,3 @@ def refusal(path: str | Path, what: str = "the path") -> str:
     return (f"{what} {path} is in another Haskap installation's data ({other}), not this "
             "one's: it is not read (a run's records copied from elsewhere name the places "
             "of the installation they came from)")
-
-
-# Returns the run directory a record names by run id (resumed_from, a helper's origin).
-# Returns: runs_root / name for a plain name; None for an empty name, "." or "..", or one
-#   with a path separator or NUL. Existence is not checked.
-# Such a value would join to wherever it names (another installation's runs, a live
-# instance's), so it is not followed.
-def run_named(runs_root: str | Path, name) -> Path | None:
-    text = str(name or "")
-    if not text or text in (".", "..") or "/" in text or os.sep in text or "\0" in text:
-        return None
-    return Path(runs_root) / text
-
-

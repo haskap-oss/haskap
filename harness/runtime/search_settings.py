@@ -1,13 +1,11 @@
 # harness/runtime/search_settings.py
-# Purpose: Reads and saves the search connection settings and each profile's Downloads,
-#   Communication and Interrupts. Web search itself has no setting: it is on for every agent
-#   that can search, with no search limit (the owner's decision, 2026-11-20).
-# Used by: harness.catalog.agent_settings, harness.catalog.custom, harness.entries.search_service,
-#   harness.providers.search.routes, harness.runtime.dispatch_gate, harness.runtime.search_default
-#   and 3 other modules.
-# Settings > Web search and each agent profile's settings, kept in <config dir>/web-search.json,
-# apart from the profiles' models (agent-profiles.json), so a model change never changes an
-# agent's settings. The file:
+# Purpose: Reads and saves the search connection settings. Web search itself has no setting: it
+#   is on for every agent that can search, with no search limit (the owner's decision, 2026-11-20).
+# Used by: harness.entries.search_service, harness.providers.search.routes,
+#   harness.runtime.dispatch_gate, harness.runtime.search_default, harness.ui.paid_search_view,
+#   harness.ui.server.
+# The search settings, kept in <config dir>/web-search.json, apart from the profiles' models
+# (agent-profiles.json). The file:
 #     {"version": 1,
 #      "fallback": "",               # preferred fallback search connection; "" = Automatic
 #      "paid": {"enabled": false,    # searches may be sent on an API key (Paid web search in
@@ -16,13 +14,7 @@
 #                                    # there; "enabled" alone allows only a run's own choice
 #                                    # of Kimi Platform search
 #               "connection": ""},   # the key it uses; "" = Automatic (routes.PAID_ROUTES)
-#      "profile_settings": {"<profile id>": {"downloads": "offline" | "registries" | "open",
-#                                            "communication": "blind" | "handoffs" | "board",
-#                                            "interrupts": "silent" | "notifies" | "asks" | "approval"}},
 #      "saved_at": <time>}
-# Only the profiles the person set are in "profile_settings"; an unset value reads as its home
-# catalogue declaration, so a later choice never rewrites a saved one. Overrides use the exact
-# profile id. A custom agent's traits live in its own record instead.
 # This module only stores and reads values. It does not enforce them: enforcement happens
 # where the readers apply them (harness.runtime.dispatch_gate, harness.providers.search.search_policy).
 # Reading or saving sends nothing to any provider and starts no search.
@@ -33,14 +25,12 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from harness.catalog.agent_settings import OFFLINE, ON, TRAITS
 from harness.runtime import private_json
 
 NAME = "web-search.json"
 LOCK = "web-search.lock"
-MODES = TRAITS["web_search"].values
-PROFILE_TRAITS = ("downloads", "communication", "interrupts")
-RESTRICTED = {"downloads": OFFLINE, "communication": "blind", "interrupts": "silent"}
+# Every agent's Web search: on (there is no other choice).
+ON = "on"
 
 
 # Returns the Web search mode of profile ``profile_id``: On, as for every agent (web search has no
@@ -48,20 +38,6 @@ RESTRICTED = {"downloads": OFFLINE, "communication": "blind", "interrupts": "sil
 def role_default(profile_id: str) -> str:
     del profile_id
     return ON
-
-
-# Returns the Downloads, Communication or Interrupts value the profile's catalogue entry declares.
-def declared_trait(profile_id: str, key: str) -> str:
-    from harness.catalog import agent_settings
-
-    if key not in PROFILE_TRAITS:
-        raise KeyError(key)
-    return agent_settings.declared_values(profile_id)[key]
-
-
-# Returns the declared values a person may choose now (an unavailable declaration is not one).
-def available_values(key: str) -> tuple[str, ...]:
-    return tuple(c.value for c in TRAITS[key].choices if c.available)
 
 
 # Returns the default per-run search limit (harness.providers.search.routes.MAX_SEARCHES_PER_RUN:
@@ -90,7 +66,6 @@ class Settings:
     paid_connection: str = ""
     strict: bool = False
     profiles: dict = field(default_factory=dict)
-    profile_settings: dict = field(default_factory=dict)
     saved_at: float = 0.0
     problems: tuple = ()
     source: str = "file"
@@ -100,20 +75,6 @@ class Settings:
     # ignored. Whether an agent can search at all is its tools' (a custom agent's Web access).
     def mode_of(self, profile_id: str) -> str:
         return ON
-
-    # Returns this exact profile's saved Downloads, Communication or Interrupts, else its declaration.
-    # profile_values supplies the declaration it already found; direct readers let us find it here.
-    def trait_of(self, profile_id: str, key: str, declared: str = "") -> str:
-        if key == "web_search":
-            return self.mode_of(profile_id)
-        if key not in PROFILE_TRAITS:
-            raise KeyError(key)
-        from harness.runtime import agent_profiles as ap
-
-        definition = ap.BY_ID.get(profile_id)
-        value = None if definition is not None and definition.custom else \
-            (self.profile_settings.get(profile_id) or {}).get(key)
-        return value if value in available_values(key) else declared or declared_trait(profile_id, key)
 
     # Returns the settings for the page: the global values, the limit bounds, for every agent
     # profile in agent_profiles.PROFILES its mode, whether it was saved, and its default, and
@@ -150,9 +111,7 @@ def _read() -> dict:
 # problems. The retired enabled key is ignored without a problem:
 # - paid or paid.enabled not an object or not true or false: paid search off;
 # - fallback not a subscription search route (routes.SUBSCRIPTION_ROUTES): Automatic ("");
-# - the retired strict, limit_per_run and profiles (Web search choices) are ignored;
-# - profile_settings not an object: every profile Offline, Blind and Silent; an invalid trait value
-#   or profile entry: that trait's restricted value. Custom agents read their own store instead.
+# - the retired strict, limit_per_run and profiles (Web search choices) are ignored.
 # A saved_at that is not a number reads as 0. Keys the reader does not know are ignored.
 def _of(doc: dict, source: str = "file") -> Settings:
     from harness.providers.search import routes
@@ -186,41 +145,9 @@ def _of(doc: dict, source: str = "file") -> Settings:
     raw = doc.get("profiles", {})
     profiles = {k: v for k, v in raw.items() if isinstance(k, str)} \
         if isinstance(raw, dict) else {}
-    profile_settings: dict = {}
-    raw = doc.get("profile_settings", {})
-    if isinstance(raw, dict):
-        bad: list[str] = []
-        for pid, values in raw.items():
-            if not isinstance(pid, str):
-                continue
-            if not isinstance(values, dict):
-                profile_settings[pid] = dict(RESTRICTED)
-                bad.append(pid)
-                continue
-            mine: dict[str, str] = {}
-            for key in PROFILE_TRAITS:
-                if key not in values:
-                    continue
-                value = values[key]
-                if value in available_values(key):
-                    mine[key] = value
-                else:
-                    mine[key] = RESTRICTED[key]
-                    bad.append(f"{pid}.{key}")
-            if mine:
-                profile_settings[pid] = mine
-        if bad:
-            problems.append(f"The Downloads, Communication or Interrupts of {', '.join(sorted(bad))} "
-                            "cannot be used, so Offline, Blind or Silent is used")
-    elif "profile_settings" in doc:
-        from harness.runtime import agent_profiles as ap
-
-        profile_settings = {p.id: dict(RESTRICTED) for p in ap.PROFILES}
-        problems.append("The agent profiles' Downloads, Communication and Interrupts cannot be read, "
-                        "so every agent's are Offline, Blind and Silent")
     return Settings(fallback=fallback, limit_per_run=lim, paid_enabled=paid,
                     paid_on=bool(paid and confirmed), paid_connection=key,
-                    strict=False, profiles=profiles, profile_settings=profile_settings,
+                    strict=False, profiles=profiles,
                     saved_at=private_json.number(doc.get("saved_at")),
                     problems=tuple(problems), source=source)
 
@@ -354,60 +281,3 @@ def save_paid(on=None, connection=None, confirm: bool = False, rts=None) -> dict
         for c in ([connection] if connection else routes.PAID_ROUTES):
             refusals.clear(c)
     return {"ok": True, "settings": current().view()}
-
-
-# Saves a built-in profile's Downloads, Communication and Interrupts; its other settings stay unchanged.
-# Inputs: values holds only those traits, each a declared available value or "" to remove that exact
-#   profile's override. Custom agents keep these values in their own store.
-# Returns: {"ok": True, "profile", "values", "saved", "settings": current().view()}, or
-#   {"ok": False, "error", "errors"} for an unknown/custom profile or invalid input, before writing.
-# Side effects: Holds web-search.lock around the read and atomic write; only this profile's sparse
-#   profile_settings entry changes. Unreadable saved entries keep their restricted values.
-def save_profile_settings(profile_id: str, values) -> dict:
-    from harness.runtime import agent_profiles as ap
-
-    definition = ap.BY_ID.get(profile_id) if isinstance(profile_id, str) else None
-    if definition is None:
-        return {"ok": False, "error": f"no agent profile {profile_id!r}"}
-    if definition.custom:
-        return {"ok": False, "error": "a custom agent saves Downloads, Communication and Interrupts itself"}
-    if not isinstance(values, dict):
-        return {"ok": False, "error": "send the profile settings as an object"}
-    errors: dict[str, str] = {}
-    unknown = sorted(str(key) for key in set(values) - set(PROFILE_TRAITS))
-    if unknown:
-        errors["settings"] = f"only Downloads, Communication and Interrupts may be saved, not {', '.join(unknown)}"
-    for key in PROFILE_TRAITS:
-        if key in values and values[key] not in (*available_values(key), ""):
-            errors[key] = (f"must be {', '.join(available_values(key))}, or empty for the "
-                           "profile default")
-    if errors:
-        return {"ok": False, "errors": errors,
-                "error": " ".join(f"{key}: {why}" for key, why in errors.items())}
-    with private_json.locked(LOCK):
-        doc = _read()
-        raw = doc.get("profile_settings", {})
-        all_profiles = {pid: dict(mine) if isinstance(mine, dict) else mine
-                        for pid, mine in raw.items()} if isinstance(raw, dict) \
-            else {pid: dict(mine) for pid, mine in _of(doc).profile_settings.items()}
-        previous = all_profiles.get(profile_id, {})
-        mine = dict(previous) if isinstance(previous, dict) else \
-            dict(RESTRICTED) if profile_id in all_profiles else {}
-        for key in PROFILE_TRAITS:
-            if key not in values:
-                continue
-            if values[key]:
-                mine[key] = values[key]
-            else:
-                mine.pop(key, None)
-        if mine:
-            all_profiles[profile_id] = mine
-        else:
-            all_profiles.pop(profile_id, None)
-        ordered = {pid: all_profiles[pid] for pid in sorted(all_profiles, key=str)}
-        _write({**doc, "profile_settings": ordered})
-    now = current()
-    raw_saved = {key: mine.get(key, "") for key in PROFILE_TRAITS}
-    return {"ok": True, "profile": profile_id,
-            "values": {key: now.trait_of(profile_id, key) for key in PROFILE_TRAITS},
-            "saved": raw_saved, "settings": now.view()}

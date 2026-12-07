@@ -240,8 +240,12 @@ Haskap के workspace में commands, working copy में git और lo
 
 * **Landlock ABI 6 या उससे नया** writes को process के अपने फ़ोल्डर और एक scratch फ़ोल्डर तक
   सीमित करता है, और signals तथा abstract Unix sockets का दायरा उसी confinement तक रखता है।
-  Document tools और workspace commands Haskap का data, settings और state, आपका home फ़ोल्डर या
-  `/tmp` भी नहीं पढ़ सकते (`harness/runtime/confined_driver.py`)।
+  किसी बदलाव का test suite, package installs और attachment reader अपने फ़ोल्डर और installed
+  toolchains से आगे Haskap का data, settings, state और cache नहीं पढ़ सकते, और न ही
+  `sandbox.secret_paths` की credential फ़ाइलें (SSH, git, gh, netrc, Docker, GnuPG, keyrings,
+  plans के sign-ins) (`harness/runtime/untrusted.py`)। Attachment reader, document tools और
+  workspace commands आपका home फ़ोल्डर या `/tmp` भी नहीं पढ़ सकते
+  (`harness/runtime/confined_driver.py`)।
 * **User notification वाला seccomp filter** हर `connect`, `bind`
   और `listen` को process के बाहर के एक supervisor के पास भेजता है
   ([Kernel क्या लागू करता है](#kernel-क्या-लागू-करता-है))।
@@ -258,7 +262,9 @@ Haskap के workspace में commands, working copy में git और lo
   ऐसा न होने पर अपना command चलाने से मना कर देती है।
 
 **Package indexes।** `/etc/pip.conf`, `/etc/uv` और आपकी अपनी pip और uv settings ये installs
-नहीं पढ़ते, क्योंकि उनमें index का password हो सकता है। किसी mirror से install करने के लिए
+नहीं पढ़ते, क्योंकि उनमें index का password हो सकता है: ये uv को `--no-config` के साथ चलाते हैं
+(`adapters/_shared/project_deps.py`), और जिस index variable के address में password हो, वह
+आगे नहीं दिया जाता (`harness/runtime/confine.py`)। किसी mirror से install करने के लिए
 Haskap के environment में `HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX` (space से अलग किए
 हुए) या `HASKAP_PYTHON_TRUSTED_HOST` set करें। जिस URL में user name या password हो, वह
 इस्तेमाल नहीं होता (`harness/runtime/python_index.py`)।
@@ -626,17 +632,21 @@ signed नहीं हैं। हर publishing step से पहले Hask
 ख़राब code लिखना या ग़लत ब्योरा देना। इसी के लिए जाँचें, स्वतंत्र review और आपकी मंज़ूरी मौजूद
 हैं।
 
-**किसी बदलाव की Haskap की जाँचें आपकी फ़ाइलें पढ़ सकती हैं।** Linux पर, किसी बदलाव का test
-suite, attachment reader और project के package installs सिर्फ़ अपने फ़ोल्डरों में लिखते हैं और
-सिर्फ़ उसी तक पहुँचते हैं जिसकी उनकी नेटवर्क अनुमति इजाज़त देती है, लेकिन Landlock यह सीमित नहीं
-करता कि वे क्या पढ़ते हैं: वे वह सब पढ़ सकते हैं जो आपका account पढ़ सकता है। Test suite ऐसा
-code है जिसे किसी एजेंट ने लिखा हो सकता है। macOS पर Seatbelt policy credential फ़ोल्डरों तक
-पहुँच भी मना करती है।
+**किसी बदलाव की Haskap की जाँचें आपकी मशीन का बहुत कुछ पढ़ सकती हैं।** किसी बदलाव का test
+suite और project के package installs सिर्फ़ अपने फ़ोल्डरों में लिखते हैं, सिर्फ़ उसी तक पहुँचते हैं
+जिसकी उनकी नेटवर्क अनुमति इजाज़त देती है, और Haskap के फ़ोल्डर या
+[Haskap की अपनी processes का confinement](#haskap-की-अपनी-processes-का-confinement) में दी गई
+credential फ़ाइलें नहीं पढ़ सकते। आपका account बाक़ी जो कुछ पढ़ सकता है, जैसे आपके दूसरे
+projects, वह सब वे पढ़ सकते हैं, क्योंकि test suite को आपके home फ़ोल्डर में installed toolchains
+चाहिए। Test suite ऐसा code है जिसे किसी एजेंट ने लिखा हो सकता है। कहीं और रखा गया credential
+इसके दायरे में नहीं आता।
 
 **रन में जो copy होता है, वह उसकी entries को दिखता है।** Git repository की रन वाली copy में
 उसकी committed फ़ाइलें होती हैं, जिनमें ऐसी secret जैसी फ़ाइल भी शामिल है जिसे git track करता
-है। जो फ़ोल्डर Git repository नहीं है, वह पूरा copy होता है, untracked secret फ़ाइलों समेत।
-Secret scan बदलाव को जाँचता है, उसे नहीं जो copy में पहले से था।
+है। जो फ़ोल्डर Git repository नहीं है, वह secret जैसी दिखने वाली फ़ाइलों के बिना copy होता है
+(gate के `secret_paths`: dotenv फ़ाइलें, keys, certificates, `credentials*`, `.ssh` और `.aws`),
+और रन बताता है कि उसने क्या छोड़ा (`harness/host/cli.py`); किसी दूसरे नाम वाला secret copy हो
+जाता है। Secret scan बदलाव को जाँचता है, उसे नहीं जो copy में पहले से था।
 
 **बाहर से लाया गया content भरोसेमंद नहीं है।** किसी dependency की README, किसी web page या
 remote error message में instructions हो सकते हैं। Jail यह सीमित करती है कि injected

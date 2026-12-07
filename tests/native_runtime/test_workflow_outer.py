@@ -103,7 +103,6 @@ else:
         secret = records / "audit.jsonl"
         secret.write_text("trusted run record")
         binds.add_rw(own, records)
-        binds.agent_hidden = [records]
         output = own / "result.json"
         inner = """
 import json, os, sys

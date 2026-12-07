@@ -1,10 +1,8 @@
 # harness/runtime/terminal_net.py
 # Purpose: The package-registry allow-list and its proxy: a process limited to the package
 #   registries (and configured indexes) reaches them through this process's AllowListProxy.
-# Used by: harness.runtime.untrusted (proxy, loopback_indexes), harness.record.downloads
-#   (the mode names, normalize_host, allowed).
-# The names of the Downloads modes are kept here: offline (none), package registries
-# (registries), open and app. Connection time is bounded; a resolved address that is not
+# Used by: harness.runtime.untrusted (proxy, loopback_indexes).
+# Connection time is bounded; a resolved address that is not
 # public is refused unless it is a configured private index. Model API egress and
 # subscription runtimes do not pass through this module.
 
@@ -20,8 +18,6 @@ import time
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
-
-NONE, REGISTRIES, OPEN, APP = "none", "registries", "open", "app"
 
 # The public registries, by host and port.
 PUBLIC = (("pypi.org", 443), ("files.pythonhosted.org", 443), ("registry.npmjs.org", 443))

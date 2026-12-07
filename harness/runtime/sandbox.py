@@ -379,13 +379,6 @@ class Binds:
     # first). The tickets folder is one: a view holding the command's own
     # records only (harness.runtime.record_scope).
     views: list[tuple[Path, Path, bool]] = field(default_factory=list)
-    # The run's shared places that agents' tools may not read, besides their own place
-    # beneath them (AGENT_HIDE_ENV, agent_scope()): every writable place, the runs and
-    # archive roots, the record views and the private /tmp; and what stays readable
-    # beneath them (AGENT_READ_ENV): the read-only binds but the runs of the lineage (the
-    # checkout, the interpreter, the toolchains, the repository).
-    agent_hidden: list[Path] = field(default_factory=list)
-    agent_readable: list[Path] = field(default_factory=list)
 
     # Adds each non-empty path to read_only in both spellings, absolute and resolved: a
     # venv's interpreter is a symlink into a directory that is itself a symlink (uv's
@@ -577,15 +570,12 @@ def binds_for(config, *, harness_root: Path, extra_rw: Iterable[Path] = (),
               records=None, own: Iterable[Path] = (), delegation_root: str = "") -> Binds:
     from harness.paths import clones_root
     from harness.runtime import toolchains
-    from harness.sources import library as source_library
 
     b = Binds()
     b.add_ro(harness_root)
     add_interpreter(b)
     hide_haskap_places(b)
     toolchains.bind(b)
-    for mounted in source_library.mounts():
-        b.add_ro(Path(mounted["path"]).parent)
     scoped = records is not None
     repo = Path(config.repo_path).expanduser()
     # A greenfield command that has no project of its own names the projects
@@ -650,14 +640,6 @@ def binds_for(config, *, harness_root: Path, extra_rw: Iterable[Path] = (),
         p = p.expanduser()
         p.mkdir(parents=True, exist_ok=True)
         b.add_rw(p)
-    hide = [*rw, Path("/tmp"), *(dest for _src, dest, _w in b.views)]
-    records = [Path(config.runs_root), Path(config.resolved_archive_root)]
-    if run_id or scoped:
-        hide += records
-    b.agent_hidden = list(dict.fromkeys(q for p in hide for q in _spellings(p.expanduser())))
-    roots = [q for p in records for q in _spellings(p.expanduser())]
-    b.agent_readable = list(dict.fromkeys(
-        p for p in b.read_only if not any(p == r or p.is_relative_to(r) for r in roots)))
     return b
 
 
@@ -737,37 +719,6 @@ def _bind_dest(p: Path, layers: list[tuple[Path, bool]]) -> Path:
 # list of [link, the link resolved] set by bwrap_argv: inside, that spelling is made of
 # plain folders, and host_spelling turns a path under it back into the host's.
 SPELLINGS_ENV = "HASKAP_SANDBOX_SPELLINGS"
-# Set inside: Binds.agent_hidden and Binds.agent_readable, os.pathsep-separated
-# (agent_scope()).
-AGENT_HIDE_ENV = "HASKAP_SANDBOX_AGENT_HIDDEN"
-AGENT_READ_ENV = "HASKAP_SANDBOX_AGENT_READABLE"
-
-
-# Returns: The places inside this sandbox agents' tools may not read (agent_scope()'s first
-#   part); [] outside a sandbox.
-def agent_hidden() -> list[str]:
-    return agent_scope()[0]
-
-
-# Returns: (hidden, readable) inside this sandbox for agents' tools (confine.command's hidden
-#   and readable): the places they may not read (Binds.agent_hidden) and what stays
-#   readable beneath them (Binds.agent_readable); ([], []) outside a sandbox. The run's own
-#   Python environment folder is not hidden as a whole: only its scratch (every call's own)
-#   and candidates (each candidate's environment) folders are, so the interpreter and
-#   packages every call uses stay readable.
-def agent_scope() -> tuple[list[str], list[str]]:
-    raw = [p for p in os.environ.get(AGENT_HIDE_ENV, "").split(os.pathsep) if p]
-    if not raw:
-        return [], []
-    from harness.runtime import run_python
-
-    rp = run_python.given()
-    places = {str(rp.place), os.path.realpath(rp.place)} if rp is not None else set()
-    out: list[str] = []
-    for p in raw:
-        out += [os.path.join(p, "scratch"), os.path.join(p, "candidates")] if p in places else [p]
-    keep = [p for p in os.environ.get(AGENT_READ_ENV, "").split(os.pathsep) if p]
-    return list(dict.fromkeys(out)), keep
 
 
 # Returns the [link, resolved] pairs for SPELLINGS_ENV: for each bind mounted at its
@@ -970,10 +921,6 @@ def bwrap_argv(argv: Sequence[str], binds: Binds, *, private_tmp: Path, cwd: Pat
     cmd += [*host_view.seal(view), "--setenv", host_view.VIEW_ENV, view.label]
     cmd += ["--setenv", "TMPDIR", "/tmp", "--setenv", MARKER, "1", "--chdir", str(cwd)]
     cmd += ["--setenv", SPELLINGS_ENV, json.dumps(_hidden_links(plan))]
-    if binds.agent_hidden:
-        cmd += ["--setenv", AGENT_HIDE_ENV, os.pathsep.join(str(p) for p in binds.agent_hidden),
-                "--setenv", AGENT_READ_ENV,
-                os.pathsep.join(str(p) for p in binds.agent_readable)]
     if info_fd is not None:
         cmd += ["--info-fd", str(info_fd)]
     return [*cmd, "--", *argv]

@@ -2,9 +2,6 @@ id: documentation
 name: Documentation
 group: Building
 executor: documentation
-downloads: offline
-communication: handoffs
-interrupts: silent
 purpose: Keeps the project's Markdown documentation true to the code, and checks its commands, links and references.
 tools: [terminal, file_editor, task_list, code_search, git_history, finish]
 limits:

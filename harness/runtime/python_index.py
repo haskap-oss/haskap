@@ -1,25 +1,19 @@
 # harness/runtime/python_index.py
-# Purpose: Builds the Python package index settings for a run's uv and pip installs from HASKAP_PYTHON_* only.
-# Used by: harness.runtime.run_python.
+# Purpose: Builds the Python package index arguments for Haskap's uv installs from HASKAP_PYTHON_* only.
+# Used by: adapters._shared.project_deps.
 # Host pip and uv configuration (/etc/pip.conf, /etc/uv, ~/.config/pip) can hold an
-# index's user name and password; a run's sandbox does not show it (the
-# harness.runtime.host_view allow-list, empty home). A machine that installs from a
-# mirror names it to Haskap in Haskap's own environment instead: HASKAP_PYTHON_INDEX
-# (the index used instead of PyPI), HASKAP_PYTHON_EXTRA_INDEX (further indexes) and
-# HASKAP_PYTHON_TRUSTED_HOST (hosts reached without certificate checks, or over plain
-# HTTP), the last two separated by spaces.
-# These become uv's (UV_DEFAULT_INDEX, UV_INDEX, UV_INSECURE_HOST, and uv pip install
-# arguments) and pip's (PIP_INDEX_URL, PIP_EXTRA_INDEX_URL, PIP_TRUSTED_HOST)
-# settings, with PIP_CONFIG_FILE set to the null device so no pip configuration file
-# applies. An index URL that is not http, https or file, or that carries a user name
-# or password, is left out and its reason recorded in Settings.refused: a run's
-# environment is readable by its agents and can reach its records. In a local-only
-# process (demo, tests) only loopback extra indexes are kept, and installs are offline
-# unless the main index is on loopback.
+# index's user name and password. A machine that installs from a mirror names it to Haskap
+# in Haskap's own environment instead: HASKAP_PYTHON_INDEX (the index used instead of PyPI),
+# HASKAP_PYTHON_EXTRA_INDEX (further indexes) and HASKAP_PYTHON_TRUSTED_HOST (hosts reached
+# without certificate checks, or over plain HTTP), the last two separated by spaces.
+# These become `uv pip install` arguments (uv_args). An index URL that is not http, https or
+# file, or that carries a user name or password, is left out and its reason recorded in
+# Settings.refused: the install runs the project's code, which could read it. In a
+# local-only process (demo, tests) only loopback extra indexes are kept, and installs are
+# offline unless the main index is on loopback.
 
 from __future__ import annotations
 
-import os
 import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
@@ -27,16 +21,6 @@ from urllib.parse import urlsplit
 INDEX = "PYTHON_INDEX"
 EXTRA = "PYTHON_EXTRA_INDEX"
 TRUSTED = "PYTHON_TRUSTED_HOST"
-
-# Every variable this module sets for the installers. A confined terminal or
-# check gets only an allow-list of installer variables: these and a few of
-# uv's own settings (harness.runtime.confine).
-UV_NAMES = ("UV_DEFAULT_INDEX", "UV_INDEX", "UV_INSECURE_HOST", "UV_OFFLINE")
-PIP_NAMES = ("PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST", "PIP_CONFIG_FILE",
-             "PIP_NO_INDEX")
-NAMES = (*UV_NAMES, *PIP_NAMES)
-# Those carrying index URLs: one with credentials in it never passes.
-URL_NAMES = ("UV_DEFAULT_INDEX", "UV_INDEX", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL")
 
 _HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$")
 
@@ -79,8 +63,8 @@ def _url_refusal(url: str, what: str) -> str:
     if parts.scheme not in ("http", "https", "file"):
         return f"{what} is not an http(s) or file URL"
     if has_credentials(url):
-        return (f"{what} carries a user name or password: it is not used (a run's environment is "
-                "readable by its agents; reach such an index through a mirror that holds them)")
+        return (f"{what} carries a user name or password: it is not used (the install runs the "
+                "project's code; reach such an index through a mirror that holds them)")
     return ""
 
 
@@ -127,31 +111,6 @@ def settings(environ=None) -> Settings:
         s.extra = [u for u in s.extra if is_loopback(u)]
         s.offline = not (s.index and is_loopback(s.index))
     return s
-
-
-# The installers' variables for s (default: settings()).
-# Returns: A dict with every name in NAMES; unused ones are "" (apply drops them).
-#   PIP_CONFIG_FILE is always the null device.
-def environment(s: Settings | None = None) -> dict[str, str]:
-    s = settings() if s is None else s
-    return {
-        "UV_DEFAULT_INDEX": s.index, "UV_INDEX": " ".join(s.extra),
-        "UV_INSECURE_HOST": " ".join(s.trusted), "UV_OFFLINE": "1" if s.offline else "",
-        "PIP_INDEX_URL": s.index, "PIP_EXTRA_INDEX_URL": " ".join(s.extra),
-        "PIP_TRUSTED_HOST": " ".join(s.trusted), "PIP_NO_INDEX": "1" if s.offline else "",
-        # No pip configuration file at all: not the host's, the person's or
-        # a virtual environment's.
-        "PIP_CONFIG_FILE": os.devnull,
-    }
-
-
-# Replaces every installer index variable in env with this instance's settings.
-# Returns: A new dict: env without any name in NAMES, plus the non-empty values of
-#   environment(s). env itself is not changed.
-def apply(env: dict[str, str], s: Settings | None = None) -> dict[str, str]:
-    out = {k: v for k, v in env.items() if k not in NAMES}
-    out.update({k: v for k, v in environment(s).items() if v})
-    return out
 
 
 # The same settings (default: settings()) as arguments to `uv pip install`:

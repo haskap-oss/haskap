@@ -433,12 +433,6 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
             sandbox.MARKER: "1",
             PROOF_ENV: json.dumps(proof),
             sandbox.SPELLINGS_ENV: "[]",
-            sandbox.AGENT_HIDE_ENV: os.pathsep.join(
-                str(p) for p in [*binds.agent_hidden, private]
-            ),
-            sandbox.AGENT_READ_ENV: os.pathsep.join(
-                str(p) for p in binds.agent_readable
-            ),
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         command = macos_seatbelt.command(

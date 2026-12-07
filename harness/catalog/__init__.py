@@ -1,7 +1,7 @@
 # harness/catalog/__init__.py
 # Purpose: The agent library: the built-in agent profiles, loaded from YAML, and the person's own
 #   agents laid over them.
-# Used by: harness.catalog.agent_settings, harness.catalog.capabilities, harness.catalog.custom,
+# Used by: harness.catalog.capabilities, harness.catalog.custom,
 #   harness.catalog.protocols, harness.local_llm.catalogue, and 6 other modules; tests.
 #
 # One registry, read by the Agents page's model chains (harness.runtime.agent_profiles derives
@@ -80,10 +80,6 @@ class Profile(BaseModel):
     limits: Limits = Field(default_factory=Limits)
     # Where the Agents page lists it (harness.runtime.agent_profiles).
     group: str = "Agents"
-    # The agent's own defaults; a workflow may override each for one step.
-    downloads: str = "open"
-    communication: str = "handoffs"
-    interrupts: str = "silent"
 
     # Errors: Raises ValueError unless the id is lowercase letters, digits and
     #   hyphens (2 to 41 characters, starting with a letter).
@@ -110,7 +106,7 @@ class Profile(BaseModel):
         return self.exec.availability
 
     # Returns: What this profile asks for that its base does not allow (unknown or unallowed
-    #   tools, no finish tool, unknown model capabilities, unknown setting values); [] when none.
+    #   tools, no finish tool, unknown model capabilities); [] when none.
     def problems(self) -> list[str]:
         out: list[str] = []
         ex = BASES.get(self.executor)
@@ -127,13 +123,6 @@ class Profile(BaseModel):
         for c in self.model.needs:
             if c not in CAPABILITIES:
                 out.append(f"model capability {c!r} is not a known capability")
-        from harness.catalog.agent_settings import TRAITS
-
-        for key in ("downloads", "communication", "interrupts"):
-            value = getattr(self, key)
-            if value not in TRAITS[key].values:
-                out.append(f"{key} {value!r} is not a known value "
-                           f"(one of: {', '.join(TRAITS[key].values)})")
         return out
 
 

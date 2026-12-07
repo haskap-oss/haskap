@@ -106,7 +106,9 @@ def test_without_the_fix_the_command_is_not_found(foreign_project):
 # Checks the real entry point run_tests from "/" with a bare os.environ.
 def test_run_tests_passes_from_a_foreign_cwd(foreign_project, monkeypatch):
     monkeypatch.chdir(Path(os.sep))          # cwd is not the repo
-    monkeypatch.setattr(os, "environ", dict(BARE_ENV))
+    # The test's own scratch Haskap folders stay named: the run's read scope looks them up.
+    kept = {k: v for k, v in os.environ.items() if k.startswith(("HASKAP_", "XDG_"))}
+    monkeypatch.setattr(os, "environ", {**BARE_ENV, **kept})
     results = run_tests(command="pytest -q", cwd=foreign_project, timeout=120)
     assert results.passed, results.summary
 

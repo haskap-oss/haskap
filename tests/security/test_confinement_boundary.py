@@ -124,6 +124,54 @@ def test_every_write_right_and_the_scopes_are_enforced(tmp_path):
     assert (out / "record").read_text() == "the record\n"
 
 
+# Reads each path and prints "<path> read" or "<path> refused".
+_READS = """
+import sys
+for p in sys.argv[1:]:
+    try:
+        open(p).read()
+        print(p, "read")
+    except OSError:
+        print(p, "refused")
+"""
+
+
+# Boundary: reads. A test run reads its own folder and the rest of the machine, but nothing
+# in Haskap's data folder (another run's records) and no credential path beside it (one
+# beneath a writable folder cannot be hidden: Landlock only grants); the attachment reader
+# also reads nothing else in /tmp.
+def test_a_confined_run_reads_neither_haskaps_folders_nor_credentials(tmp_path, monkeypatch):
+    from harness import paths
+    from harness.runtime import sandbox
+
+    ws, other = tmp_path / "ws", tmp_path / "other"
+    ws.mkdir()
+    other.mkdir()
+    own, near = ws / "own.txt", other / "near.txt"
+    own.write_text("mine")
+    near.write_text("near")
+    record = paths.data_dir() / "another-run" / "record.json"
+    record.parent.mkdir(parents=True, exist_ok=True)
+    record.write_text("{}")
+    secret = other / ".ssh" / "id_ed25519"
+    secret.parent.mkdir()
+    secret.write_text("KEY")
+    monkeypatch.setattr(sandbox, "secret_paths", lambda: [secret.parent])
+    try:
+        targets = [str(own), str(near), str(record), str(secret)]
+        seen = {}
+        for kind in (untrusted.TESTS, untrusted.ATTACHMENTS):
+            out = untrusted.run([sys.executable, "-I", "-c", _READS, *targets], kind=kind,
+                                cwd=ws).stdout
+            seen[kind] = dict(line.rsplit(" ", 1) for line in out.splitlines())
+    finally:
+        record.unlink()
+    assert seen[untrusted.TESTS] == {str(own): "read", str(near): "read",
+                                     str(record): "refused", str(secret): "refused"}
+    assert seen[untrusted.ATTACHMENTS] == {str(own): "read", str(near): "refused",
+                                           str(record): "refused", str(secret): "refused"}
+
+
 # Boundary: the egress proxy and loopback. A probe posting to the proxy with a
 # guessed key from a confined test run cannot reach it at all (EACCES, 13); the
 # same probe run unconfined is refused by the proxy with 403 for lacking a

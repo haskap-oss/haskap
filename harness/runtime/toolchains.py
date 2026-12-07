@@ -624,7 +624,7 @@ def path_entries(pnpm_too: bool = False) -> list[str]:
     if p:
         out.append(str(p["bin"]))
     u = pinned_uv()
-    # uv, for the run's own Python environment (harness.runtime.run_python).
+    # uv.
     if u is not None and str(u.parent) not in out:
         out.append(str(u.parent))
     return out

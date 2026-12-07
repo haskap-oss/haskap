@@ -252,9 +252,13 @@ git in a working copy and the model server of a local model.
 
 * **Landlock ABI 6 or later** limits writes to the process's own folder and a
   scratch folder, and scopes signals and abstract Unix sockets to the same
-  confinement. The document tools and workspace commands also cannot read
-  Haskap's data, settings and state, your home folder or `/tmp`
-  (`harness/runtime/confined_driver.py`).
+  confinement. The test suite of a change, package installs and the attachment
+  reader cannot read Haskap's data, settings, state and cache beyond their own
+  folder and the installed toolchains, or the
+  credential files of `sandbox.secret_paths` (SSH, git, gh, netrc, Docker,
+  GnuPG, keyrings, the coding plans' sign-ins) (`harness/runtime/untrusted.py`).
+  The attachment reader, the document tools and workspace commands also cannot
+  read your home folder or `/tmp` (`harness/runtime/confined_driver.py`).
 * **A seccomp filter with user notification** sends every `connect`, `bind`
   and `listen` to a supervisor outside the process
   ([What the kernel enforces](#what-the-kernel-enforces)).
@@ -272,7 +276,9 @@ git in a working copy and the model server of a local model.
 
 **Package indexes.** `/etc/pip.conf`, `/etc/uv` and your own pip and uv
 settings are not read by these installs, because they can hold an index
-password. To install from a mirror, set `HASKAP_PYTHON_INDEX`,
+password: they run uv with `--no-config` (`adapters/_shared/project_deps.py`),
+and an index variable whose address carries a password is not passed on
+(`harness/runtime/confine.py`). To install from a mirror, set `HASKAP_PYTHON_INDEX`,
 `HASKAP_PYTHON_EXTRA_INDEX` (space-separated) or `HASKAP_PYTHON_TRUSTED_HOST` in
 Haskap's environment. A URL that carries a user name or password is not used
 (`harness/runtime/python_index.py`).
@@ -650,18 +656,23 @@ host agent, but its instructions can make it use that access badly, for example
 to write poor code in its copy or to give a wrong account. The checks, the
 independent review and your approval are there for that.
 
-**Haskap's checks of a change can read your files.** On Linux, the test suite of
-a change, the attachment reader and a project's package installs write only
-their own folders and reach only what their network permission allows, but
-Landlock does not limit what they read: they can read what your account can
-read. The test suite is code that an agent may have written. On macOS the
-Seatbelt policy also denies the credential folders.
+**Haskap's checks of a change can read much of your machine.** The test suite
+of a change and a project's package installs write only their own folders,
+reach only what their network permission allows, and cannot read Haskap's
+folders or the credential files listed in
+[Confinement of Haskap's own processes](#confinement-of-haskaps-own-processes).
+They can read the rest of what your account can read, such as your other
+projects, because a test suite needs the toolchains installed in your home
+folder. The test suite is code that an agent may have written. A credential
+kept anywhere else is not covered.
 
 **What is copied into a run is visible to its entries.** The run's copy of a
 Git repository holds its committed files, including a secret-like file that git
-tracks. A folder that is not a Git repository is copied whole, untracked secret
-files included. The secret scan checks the change, not what the copy already
-held.
+tracks. A folder that is not a Git repository is copied without the files that
+look like secrets (the gate's `secret_paths`: dotenv files, keys, certificates,
+`credentials*`, `.ssh` and `.aws`), and the run names what it left out
+(`harness/host/cli.py`); a secret under another name is copied. The secret scan
+checks the change, not what the copy already held.
 
 **Retrieved content is untrusted.** A dependency's README, a web page or a
 remote error message can contain instructions. The jail bounds where an

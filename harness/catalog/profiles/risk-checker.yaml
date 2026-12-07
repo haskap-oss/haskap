@@ -2,8 +2,6 @@ id: risk-checker
 name: Safety checker
 group: Checks
 executor: risk_check
-communication: blind
-interrupts: silent
 purpose: Checks a risky command or download from its details and allows or blocks it.
 tools: [finish]
 limits:

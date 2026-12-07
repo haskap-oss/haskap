@@ -57,7 +57,7 @@ def _greenfield_target(args: argparse.Namespace, config, *,
 # validated, in one place for every command; a greenfield project is created
 # (when args._greenfield_create) and the configuration re-loaded for it.
 # Returns: The PipelineConfig.
-# Side effects: Registers the config for record reclaim and lineage lookup.
+# Side effects: Registers the config for record reclaim.
 # Errors: SystemExit(2) with a plain sentence on stderr when the configuration
 #   cannot be used (for example started in a folder that holds the temporary folder).
 def _config_for(args: argparse.Namespace):
@@ -84,11 +84,8 @@ def _config_for(args: argparse.Namespace):
             test_command=getattr(args, "test_command", None),
             mode=getattr(args, "mode", None),
         )
-    # Where this process may restore access to what the harness wrote, and
-    # where a run's lineage is looked for (harness.record.lineage), once.
+    # Where this process may restore access to what the harness wrote, once.
     reclaim.register_config(config)
-    from harness.record import lineage
-    lineage.register_config(config)
     return config
 
 
@@ -537,7 +534,6 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
     records = record_scope.View(scope)
     try:
         from harness.runtime import storage
-        from harness.sources import library as source_library
 
         binds = sandbox.binds_for(config, harness_root=sandbox.HARNESS_ROOT,
                                   tickets_root=Path(args.tickets_root),
@@ -549,9 +545,9 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
         called = list(argv)
         invoked = (_invoked_with(called, argv) if sys.argv[1:] == called
                    else ["-m", "harness.cli", *argv])
-        # Where Haskap's folder is now when it was moved (harness.runtime.storage), and the
-        # library's mounts, which the sandbox cannot read.
-        env = {source_library.MOUNTS_ENV: source_library.handoff(), **storage.moves_env()}
+        # Where Haskap's folder is now when it was moved (harness.runtime.storage), which the
+        # sandbox cannot read.
+        env = storage.moves_env()
         return sandbox.run_supervised([sys.executable, *invoked], binds, env_extra=env,
                                       services=record_scope.with_service(records, None))
     finally:

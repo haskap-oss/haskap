@@ -96,9 +96,9 @@ class Worker:
         self.scratch = Path(tempfile.mkdtemp(prefix="haskap-tool-search-"))
         script = self.scratch / "haskap_tool_search_driver.py"
         shutil.copyfile(HERE / "driver.py", script)
-        hidden, keep = confined_driver.scope()
-        shown = [self.scratch, self.rt.home, *(Path(p) for p in keep), confine.CONFINE_PY.parent,
-                 Path(sys.prefix), Path(sys.base_prefix)]
+        hidden = confined_driver.scope()
+        shown = [self.scratch, self.rt.home, confine.CONFINE_PY.parent, Path(sys.prefix),
+                 Path(sys.base_prefix)]
         argv = confine.command([sys.executable, "-I", "-S", "-B", str(script)], [self.scratch],
                                net=confine.NONE, hidden=hidden,
                                readable=[str(p) for p in dict.fromkeys(shown) if Path(p).exists()],

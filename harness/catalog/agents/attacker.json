@@ -32,7 +32,5 @@
   ],
   "outputs_note": "",
   "work_kind": "code",
-  "communication": "handoffs",
-  "interrupts": "silent",
   "limits": {}
 }

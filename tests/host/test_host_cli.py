@@ -165,3 +165,25 @@ def test_check_export_and_import_print_workflows(tmp_path, capsys):
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({**WORKFLOW, "start": "nowhere"}))
     assert main(["host", "check", str(bad)]) == 2
+
+
+# A folder that is not a Git repository is copied without the files that look like secrets
+# (the gate's secret_paths), and says which; a Git repository is cloned, its committed files
+# only.
+def test_a_folders_copy_leaves_out_files_that_look_like_secrets(tmp_path):
+    from harness.host.cli import working_copy
+
+    src = tmp_path / "project"
+    (src / "src").mkdir(parents=True)
+    (src / "src" / "app.py").write_text("print('hi')\n")
+    (src / ".env").write_text("TOKEN=x\n")
+    (src / "deploy" / "certs").mkdir(parents=True)
+    (src / "deploy" / "certs" / "server.key").write_text("KEY\n")
+    (src / ".ssh").mkdir()
+    (src / ".ssh" / "config").write_text("Host x\n")
+    (src / "README.md").write_text("readme\n")
+    left = working_copy(src, tmp_path / "copy")
+    copied = sorted(p.relative_to(tmp_path / "copy").as_posix()
+                    for p in (tmp_path / "copy").rglob("*") if p.is_file())
+    assert copied == ["README.md", "src/app.py"]
+    assert left == [".env", ".ssh/config", "deploy/certs/server.key"]

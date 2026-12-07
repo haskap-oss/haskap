@@ -9,11 +9,10 @@
 # Each run is one new process tree, started through harness.runtime.confine (as the target's
 # tests are, harness.runtime.untrusted):
 #   * Landlock: it writes only the given writable folders and its own scratch folder; it
-#     reads nothing beneath Haskap's data, settings, state and cache folders, the home folder,
-#     /tmp and the run's shared places (sandbox.agent_scope: other agents' copies and candidates,
-#     the run's records), except what that scope keeps readable, its working folder, the
-#     writable and readable folders, the driver's own folders and the interpreter it runs on,
-#     and what confine itself loads (harness/runtime and Haskap's interpreter);
+#     reads nothing beneath Haskap's data, settings, state and cache folders, the home folder
+#     and /tmp, except its working folder, the writable and readable folders, the driver's own
+#     folders and the interpreter it runs on, and what confine itself loads (harness/runtime
+#     and Haskap's interpreter);
 #   * seccomp: no network at all;
 #   * limits the driver sets on itself before its input runs, which the input cannot raise:
 #     CPU seconds, address space, the largest file, no core files; and here: the wall time, and
@@ -95,13 +94,10 @@ def temp_places() -> list[Path]:
     return [Path("/tmp"), Path(tempfile.gettempdir())]
 
 
-# Returns: (hidden, readable): the places a driver run may not read (Haskap's own folders, the
-#   home folder, /tmp, each in both spellings, and inside a run's sandbox the agents' scope:
-#   other agents' copies and candidates, the run's records, sandbox.agent_scope), and what
-#   that scope keeps readable beneath them.
-def scope() -> tuple[list[str], list[str]]:
+# Returns: The places a driver run may not read: Haskap's own folders, the home folder and /tmp,
+#   each in both spellings.
+def scope() -> list[str]:
     from harness import paths
-    from harness.runtime import sandbox
 
     places = [paths.data_dir(), paths.config_dir(), paths.state_dir(), paths.cache_dir(),
               Path.home(), *temp_places()]
@@ -109,8 +105,7 @@ def scope() -> tuple[list[str], list[str]]:
     if home is not None:
         places.append(home)
     out = [str(p) for p in places] + [str(Path(p).resolve()) for p in places]
-    hidden, keep = sandbox.agent_scope()
-    return list(dict.fromkeys([*out, *hidden])), list(keep)
+    return list(dict.fromkeys(out))
 
 
 # Reads a stream to its end on a thread, keeping at most limit bytes.
@@ -202,9 +197,8 @@ def run(args: list[str], *, cwd: Path, writable: list[Path], readable: list[Path
         allowed = [*(Path(p) for p in writable), scratch]
         # confine.py finishes starting it after the restriction (its network supervisor),
         # on Haskap's own interpreter.
-        hidden, keep = scope()
-        shown = [Path(cwd), *allowed, *(Path(p) for p in readable), *(Path(p) for p in keep),
-                 *driver.shown, confine.CONFINE_PY.parent, Path(sys.prefix),
+        hidden = scope()
+        shown = [Path(cwd), *allowed, *(Path(p) for p in readable), *driver.shown, confine.CONFINE_PY.parent, Path(sys.prefix),
                  Path(sys.base_prefix)]
         argv = confine.command([str(driver.python), *driver.flags, str(script), *args], allowed,
                                net=confine.NONE, hidden=hidden,

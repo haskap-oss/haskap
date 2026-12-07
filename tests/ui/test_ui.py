@@ -165,14 +165,12 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
     # Names that match the verb and write nothing.
     not_writes = {
         "download_scope.enabled": "reads whether the Safety checker is enabled",
-        "interruptions.request_for": "reads the exact pending request before recording its decision",
         "agent_profiles.saved": "reads the saved chains",
         "auth.disconnected": "reads the disconnect marker",
         "_gh_auth.disconnected": "reads the disconnect marker",
         "gh_auth.disconnected": "reads the disconnect marker",
         "chain.approved_allowance": "reads the approved allowance",
         "chain.append": "a local list named chain",
-        "lineage.register": "process memory only",
         "library_inputs.register": "process memory only (where the Library is read from)",
         "reclaim.register_config": "process memory only",
         "run_control.end_tree": "signals a run's processes",

@@ -61,7 +61,7 @@ def test_storage_limit_ends_a_write_cleanly(tmp_path, monkeypatch):
     storage.set_limit(1e-9)
     monkeypatch.setattr(storage, "used_bytes", lambda: 1)
     with pytest.raises(storage.StorageLimitReached):
-        storage.check(tmp_path, 1, agent="builder-a", interrupts="silent")
+        storage.check(tmp_path, 1, agent="builder-a")
 
 
 def test_library_answer_filters_and_sorts(tmp_path, monkeypatch):

@@ -3,8 +3,8 @@
 # Used by: harness.host.checks, harness.ui.host_runs.
 # What the spec agent is told about the repository and the builders' tools, found by the
 # harness rather than asked of the person. Bounded: a file walk capped by count, a few
-# shutil.which lookups, a check for Haskap's uv and one git query (through
-# harness.runtime.host_git). No model calls, nothing written, nothing run from the repository.
+# shutil.which lookups and one git query (through harness.runtime.host_git). No model calls,
+# nothing written, nothing run from the repository.
 
 from __future__ import annotations
 
@@ -31,8 +31,7 @@ _MAX_FILES = 3000
 # Returns: The repository's shape and this machine's runtimes: root, whether HEAD exists,
 #   file and test-file counts (at most _MAX_FILES files walked, skipped folders never
 #   entered, symlinks not followed, a stable order), up to four main languages, manifests,
-#   test_command as given, which runtimes are on PATH, and whether a per-run Python
-#   environment can be made (uv is available).
+#   test_command as given, and which runtimes are on PATH.
 def facts(repo: Path, test_command: str) -> dict:
     repo = Path(repo)
     committed = host_git.run(repo, "rev-parse", "--verify", "HEAD").returncode == 0
@@ -68,17 +67,7 @@ def facts(repo: Path, test_command: str) -> dict:
         "test_files": tests,
         "test_command": test_command,
         "runtimes": {r: bool(shutil.which(r)) for r in _RUNTIMES},
-        # Whether a run here gets its own Python environment
-        # (harness.runtime.run_python): uv is what makes it.
-        "run_python": _has_uv(),
     }
-
-
-# Returns: True when Haskap's uv is available (harness.runtime.toolchains.uv).
-def _has_uv() -> bool:
-    from harness.runtime import toolchains
-
-    return toolchains.uv() is not None
 
 
 # ---------------------------------------------------------------------------

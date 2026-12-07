@@ -52,10 +52,10 @@ def used_bytes() -> int:
 
 
 # Refuses a write of ``incoming`` bytes that would take the Library past its storage limit
-# (none when no limit is set). ``run_dir``, ``agent`` and ``interrupts`` say who writes; such a
-# write is refused, never asked about.
+# (none when no limit is set). ``run_dir`` and ``agent`` say who writes; such a write is
+# refused, never asked about.
 # Errors: StorageLimitReached.
-def check(run_dir: Path, incoming: int, *, agent: str, interrupts: str) -> None:
+def check(run_dir: Path, incoming: int, *, agent: str) -> None:
     limit = limit_gb()
     if not limit:
         return

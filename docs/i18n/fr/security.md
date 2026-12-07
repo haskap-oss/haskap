@@ -308,10 +308,15 @@ local.
 
 * **Landlock, ABI 6 ou ultérieure,** limite les écritures au dossier propre au
   processus et à un dossier temporaire, et restreint les signaux et les sockets
-  Unix abstraits au même confinement. Les outils de documents et les commandes
-  de l'espace de travail ne peuvent pas non plus lire les données, les réglages
-  et l'état de Haskap, votre dossier personnel ni `/tmp`
-  (`harness/runtime/confined_driver.py`).
+  Unix abstraits au même confinement. La suite de tests d'une modification, les
+  installations de paquets et le lecteur de pièces jointes ne peuvent pas lire
+  les données, les réglages, l'état et le cache de Haskap au-delà de leur propre
+  dossier et des toolchains installées, ni les fichiers d'identifiants de
+  `sandbox.secret_paths` (SSH, git, gh, netrc, Docker, GnuPG, trousseaux de
+  clés, les sessions de connexion des abonnements)
+  (`harness/runtime/untrusted.py`). Le lecteur de pièces jointes, les outils de
+  documents et les commandes de l'espace de travail ne peuvent pas non plus
+  lire votre dossier personnel ni `/tmp` (`harness/runtime/confined_driver.py`).
 * **Un filtre seccomp avec notification utilisateur** envoie chaque `connect`,
   `bind` et `listen` à un superviseur situé hors du processus
   ([Ce que le noyau impose](#ce-que-le-noyau-impose)).
@@ -330,8 +335,11 @@ local.
 
 **Index de paquets.** `/etc/pip.conf`, `/etc/uv` et vos propres réglages pip et
 uv ne sont pas lus par ces installations, car ils peuvent contenir un mot de
-passe d'index. Pour installer depuis un miroir, définissez
-`HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX` (séparés par des espaces) ou
+passe d'index : elles exécutent uv avec `--no-config`
+(`adapters/_shared/project_deps.py`), et une variable d'index dont l'adresse
+contient un mot de passe n'est pas transmise (`harness/runtime/confine.py`).
+Pour installer depuis un miroir, définissez `HASKAP_PYTHON_INDEX`,
+`HASKAP_PYTHON_EXTRA_INDEX` (séparés par des espaces) ou
 `HASKAP_PYTHON_TRUSTED_HOST` dans l'environnement de Haskap. Une URL qui
 contient un nom d'utilisateur ou un mot de passe n'est pas utilisée
 (`harness/runtime/python_index.py`).
@@ -779,20 +787,25 @@ instructions peuvent l'amener à mal utiliser cet accès, par exemple pour écri
 du mauvais code dans sa copie ou pour rendre un compte rendu erroné. Les
 vérifications, la revue indépendante et votre approbation sont là pour cela.
 
-**Les vérifications d'une modification par Haskap peuvent lire vos fichiers.**
-Sous Linux, la suite de tests d'une modification, le lecteur de pièces jointes
-et les installations de paquets d'un projet n'écrivent que dans leurs propres
-dossiers et ne joignent que ce que leur permission réseau autorise, mais
-Landlock ne limite pas ce qu'ils lisent : ils peuvent lire ce que votre compte
-peut lire. La suite de tests est du code qu'un agent peut avoir écrit. Sous
-macOS, la politique Seatbelt refuse en plus l'accès aux dossiers
-d'identifiants.
+**Les vérifications d'une modification par Haskap peuvent lire une grande
+partie de votre machine.** La suite de tests d'une modification et les
+installations de paquets d'un projet n'écrivent que dans leurs propres
+dossiers, ne joignent que ce que leur permission réseau autorise et ne peuvent
+lire ni les dossiers de Haskap ni les fichiers d'identifiants énumérés dans
+[Confinement des propres processus de Haskap](#confinement-des-propres-processus-de-haskap).
+Elles peuvent lire le reste de ce que votre compte peut lire, comme vos autres
+projets, car une suite de tests a besoin des toolchains installées dans votre
+dossier personnel. La suite de tests est du code qu'un agent peut avoir écrit.
+Un identifiant conservé ailleurs n'est pas couvert.
 
 **Ce qui est copié dans une exécution est visible de ses entrées.** La copie
 d'un dépôt Git faite par l'exécution contient ses fichiers commités, y compris
 un fichier d'allure secrète que git suit. Un dossier qui n'est pas un dépôt Git
-est copié en entier, fichiers secrets non suivis compris. La recherche de
-secrets vérifie la modification, pas ce que la copie contenait déjà.
+est copié sans les fichiers qui ressemblent à des secrets (les `secret_paths`
+de la barrière : fichiers dotenv, clés, certificats, `credentials*`, `.ssh` et
+`.aws`), et l'exécution indique ce qu'elle a laissé de côté
+(`harness/host/cli.py`) ; un secret sous un autre nom est copié. La recherche
+de secrets vérifie la modification, pas ce que la copie contenait déjà.
 
 **Le contenu récupéré n'est pas digne de confiance.** Le README d'une
 dépendance, une page web ou un message d'erreur distant peut contenir des

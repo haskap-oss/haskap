@@ -261,8 +261,12 @@ def runs_root(given: str = "") -> Path:
 
 
 # Makes the run's working copy of repo at dest: a clone of a Git repository (its
-# committed state), else a copy of the folder. The repository itself is only read.
-def working_copy(repo: Path, dest: Path) -> None:
+# committed state), else a copy of the folder without the files that look like secrets
+# (the gate's secret_paths, as the sandbox masks them: dotenv files, keys, certificates,
+# credentials, .ssh and .aws), which every step of the run could otherwise read. The
+# repository itself is only read.
+# Returns: The relative paths left out of a folder's copy, sorted ([] for a clone).
+def working_copy(repo: Path, dest: Path) -> list[str]:
     repo = Path(repo).resolve()
     if not repo.is_dir():
         raise ValueError(f"{repo} is not a folder")
@@ -273,8 +277,28 @@ def working_copy(repo: Path, dest: Path) -> None:
                         "--no-hardlinks", "--", str(repo), str(dest)],
                        check=True, capture_output=True, text=True,
                        env=subprocess_env(harness_tools=False))
-    else:
-        shutil.copytree(repo, dest, symlinks=True)
+        return []
+    from harness.checks.gate import denylisted_paths
+    from harness.host.checks import gate_config
+
+    patterns = gate_config().secret_paths
+    left: list[str] = []
+
+    # Names in folder (a link is judged by its own name) that match a secret pattern,
+    # leaving out folders (what is beneath one is judged file by file).
+    def secret_like(folder: str, names: list[str]) -> set[str]:
+        rel = Path(folder).relative_to(repo)
+        out = set()
+        for n in names:
+            full = os.path.join(folder, n)
+            if (os.path.islink(full) or not os.path.isdir(full)) \
+                    and denylisted_paths([(rel / n).as_posix()], patterns):
+                out.add(n)
+                left.append((rel / n).as_posix())
+        return out
+
+    shutil.copytree(repo, dest, symlinks=True, ignore=secret_like)
+    return sorted(left)
 
 
 # Returns: Why each subscription plan the workflow's steps, its reviewers or the run's
@@ -556,10 +580,14 @@ def _run(args) -> int:
     if args.repo:
         workspace = host_dir / "workspace"
         try:
-            working_copy(Path(args.repo), workspace)
+            left = working_copy(Path(args.repo), workspace)
         except (OSError, ValueError, subprocess.CalledProcessError) as exc:
             print(f"not running: the working copy cannot be made: {exc}", file=sys.stderr)
             return 2
+        if left:
+            print(f"note: left out of the run's copy, as files that look like secrets: "
+                  f"{', '.join(left[:20])}{f' and {len(left) - 20} more' if len(left) > 20 else ''}",
+                  file=sys.stderr)
     base = ""
     start_ref = str(getattr(args, "start_ref", "") or "")
     if start_ref:

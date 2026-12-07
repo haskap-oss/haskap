@@ -174,7 +174,7 @@ def test_a_check_without_network_refuses_where_there_is_no_socket_filter(monkeyp
 
     monkeypatch.setattr(confine, "_SECCOMP_ARCH", {})
     with pytest.raises(ConfinementRefused, match="no seccomp network filter"):
-        untrusted.run(["/bin/true"], kind=untrusted.DOC_EXAMPLES, cwd=tmp_path)
+        untrusted.run(["/bin/true"], kind=untrusted.PROBES, cwd=tmp_path)
 
 
 # ------------------------------------------------------------------ the run's probe

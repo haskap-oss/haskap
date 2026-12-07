@@ -2,8 +2,6 @@ id: browser-acceptance
 name: Browser acceptance
 group: Checks
 executor: browser_acceptance
-communication: handoffs
-interrupts: silent
 purpose: Runs browser interactions and assertions to check the feature against its acceptance criteria.
 tools: [browser, finish]
 model:

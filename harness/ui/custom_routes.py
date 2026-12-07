@@ -11,7 +11,7 @@
 # chain is saved only through the Agent profiles routes.
 #
 #   GET    /api/custom/agents                 {"agents", "unusable", "capabilities",
-#                                              "setting_choices", "artifacts", "problems"}
+#                                              "artifacts", "problems"}
 #   POST   /api/custom/agents                 create  -> {"ok", "agent"} | 422 {"ok", "problems"}
 #   PUT    /api/custom/agents/<id>            edit
 #   DELETE /api/custom/agents/<id>            delete (409 while a workflow uses it)
@@ -145,8 +145,7 @@ def _users(cid: str) -> list[str]:
 #   them; meta keys it never takes from a page are left out).
 def _fields(body: dict) -> dict:
     meta = {"id", "schema", "version", "enabled", "created", "saved_at", "history", "usable",
-            "problems", "reason", "used_by", "side", "needs",
-            "missing", "agent_settings"}
+            "problems", "reason", "used_by", "side", "needs", "missing"}
     return {k: v for k, v in body.items() if k not in meta}
 
 

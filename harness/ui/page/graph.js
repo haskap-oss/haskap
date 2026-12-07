@@ -3777,12 +3777,6 @@ body.g-full-open{overflow:hidden}
       }
       p.append(acts);
     }
-    if (typeof workflowAgentSettings === 'function') {
-      const settings = workflowAgentSettings(n, n.profile_settings || (typeof n.profile === 'object' ? n.profile : n),
-        {source: 'profile', recorded: !!st.data.run, part: 'graph-agent-settings',
-          setting_choices: st.data.setting_choices});
-      if (settings.childNodes.length) { p.append(h('h4', null, T('Agent settings'))); p.append(settings); }
-    }
     if ((n.preflight || []).length) {
       // A planned run (the setup page): what stops this agent starting, or changes how.
       p.append(h('h4', null, n.blocked_start ? T('Cannot start') : T('Before Start')));

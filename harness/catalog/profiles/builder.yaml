@@ -2,7 +2,5 @@ id: builder
 name: Builder
 group: Building
 executor: build
-communication: handoffs
-interrupts: silent
 purpose: Implements the task and adds tests in its working copy.
 tools: [terminal, file_editor, task_list, test_runner, code_search, git_history, documents, data_query, charts, finish]

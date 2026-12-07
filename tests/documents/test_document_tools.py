@@ -20,7 +20,7 @@ needs_landlock = pytest.mark.skipif(confine.abi() < 6, reason="Landlock ABI belo
 @needs_landlock
 def test_the_driver_cannot_read_a_hidden_place(tmp_path, monkeypatch):
     from harness.documents import confined
-    from harness.runtime import sandbox
+    from harness.runtime import confined_driver
 
     ws = tmp_path / "ws"
     ws.mkdir()
@@ -31,7 +31,8 @@ def test_the_driver_cannot_read_a_hidden_place(tmp_path, monkeypatch):
         c.execute("INSERT INTO t VALUES ('their words')")
     c.close()
     (hidden / "theirs.csv").write_text("secret\ntheir words\n")
-    monkeypatch.setattr(sandbox, "agent_scope", lambda: ([str(hidden)], []))
+    scope = confined_driver.scope
+    monkeypatch.setattr(confined_driver, "scope", lambda: [*scope(), str(hidden)])
     for src in ({"path": str(hidden / "theirs.db"), "type": "sqlite"},
                 {"path": str(hidden / "theirs.csv"), "type": "csv"}):
         got = confined.request({"op": "query", "sql": "SELECT * FROM theirs", "sources": [src]},

@@ -1,6 +1,7 @@
 # harness/runtime/risk_checker.py
-# Purpose: Fail-closed checks of risky command and download metadata, with durable person overrides.
-# Used by: pre-command and pre-download hooks; the run page's download-approval action.
+# Purpose: Fail-closed checks of risky command and download metadata.
+# Used by: harness.entries.risk_service and harness.entries.step (a run's commands),
+#   harness.runtime.download_scope (Haskap's workspace), harness.runtime.execve_guard (classify).
 # The deterministic classifier decides which actions need the catalogue's no-tools risk-checker
 # model. The model receives only the action metadata, deterministic trigger ids, goal and assignment:
 # never fetched pages, tool output or file contents. A caller is injected by the runtime so this
@@ -9,7 +10,6 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import inspect
 import json
 import os
@@ -109,7 +109,6 @@ class Decision:
     triggers: tuple[str, ...] = ()
     source: str = "deterministic"
     model_request: bool = False
-    person_override: bool = False
     # Which safety model decided, as its caller reports it (connection, model, the model
     # that answered, the request's grant and id on the run's proxy); None when no model
     # answered. Recorded with the decision; it never changes what was decided.
@@ -125,7 +124,6 @@ class Decision:
             "triggers": list(self.triggers),
             "model_request": self.model_request,
             "request_number": request_number,
-            "person_override": self.person_override,
             "action": action.packet(),
             **({"checked_by": dict(self.checked_by)} if self.checked_by else {}),
         }
@@ -415,30 +413,6 @@ def packet(action: ActionMetadata | Mapping, classification: Classification, goa
     }
 
 
-def _approval_key(action: ActionMetadata) -> str:
-    body = json.dumps(action.packet(), sort_keys=True, separators=(",", ":"))
-    return "risk-download-" + hashlib.sha256(body.encode("utf-8")).hexdigest()
-
-
-def _approval_details(action: ActionMetadata, reason: str) -> dict:
-    return {"action": action.packet(), "risk_reason": reason[:MAX_REASON_CHARS]}
-
-
-def require_download_approval(
-    run_dir: Path, action: ActionMetadata | Mapping, *, agent: str, reason: str
-) -> dict:
-    """Returns an existing exact-action approval or raises PersonPaused/ApprovalDeclined."""
-    from harness.record import interruptions
-
-    action = ActionMetadata.of(action)
-    key = _approval_key(action)
-    return interruptions.require_approval(
-        Path(run_dir), kind="download", key=key, agent=agent,
-        question="Approve this risky download or installation action?",
-        details=_approval_details(action, reason), run_scope="key",
-    )
-
-
 def _assessment(raw: Any) -> Decision:
     if hasattr(raw, "model_dump"):
         raw = raw.model_dump()
@@ -522,7 +496,6 @@ class RiskChecker:
         goal: str = "",
         assignment: str = "",
         downloaded_files: Iterable[Mapping] = (),
-        interrupts: str = "silent",
         agent: str = "agent",
     ) -> Decision:
         """Checks one action, records its reason, and fails closed on every checker failure."""
@@ -535,7 +508,7 @@ class RiskChecker:
             _remember_allowed_host(action)
             return decision
         if "download_pipe_to_shell" in found.triggers and fed_to_shell(action.command):
-            # Refused by rule: no model is asked and no approval is offered, so no wording
+            # Refused by rule: no model is asked, so no wording
             # of the command can argue it through. Downloading the file and running it as
             # its own command is still possible, and that run is checked on its own.
             decision = Decision(False, PIPE_TO_SHELL_REFUSAL, found.triggers, source="rule")
@@ -567,25 +540,9 @@ class RiskChecker:
                     return decision
             except Exception:  # noqa: BLE001 - provider and malformed-output failures fail closed
                 failure = "Safety checker failed or returned a malformed decision."
-        from harness.catalog import agent_settings
-        from harness.record import interruptions
-
         blocked = Decision(False, f"Blocked by the Safety checker: {failure}", found.triggers,
                            source="model" if assessed else "fail_safe",
                            model_request=model_request, checked_by=checked_by)
-        if self.run_dir is not None and agent_settings.interrupts_allow(
-            interrupts, agent_settings.APPROVAL
-        ):
-            self._record(blocked, action, agent)
-            try:
-                require_download_approval(self.run_dir, action, agent=agent, reason=failure)
-            except interruptions.ApprovalDeclined:
-                return blocked
-            decision = Decision(True, "Person approved this exact action.", found.triggers,
-                                source="person_override", person_override=True)
-            self._record(decision, action, agent)
-            _remember_allowed_host(action)
-            return decision
         self._record(blocked, action, agent)
         return blocked
 
@@ -602,5 +559,4 @@ __all__ = (
     "RiskChecker",
     "classify",
     "packet",
-    "require_download_approval",
 )

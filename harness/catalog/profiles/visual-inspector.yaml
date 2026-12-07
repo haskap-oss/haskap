@@ -2,8 +2,6 @@ id: visual-inspector
 name: Visual inspector
 group: Checks
 executor: visual_inspector
-communication: handoffs
-interrupts: silent
 purpose: Examines screenshots at selected screen sizes and reports layout, readability and appearance problems.
 tools: [closer_view, finish]
 model:

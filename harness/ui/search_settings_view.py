@@ -9,9 +9,8 @@
 # search, and every agent profile's Web search (On for all) with whether its role has web
 # tools at all. Web search has no search limit and no Strict search limits. The retired global switch is
 # neither returned nor read.
-# POST /api/web-search saves the settings through harness.runtime.search_settings. Each agent's
-# own Web search, Downloads, Communication and Interrupts stay as saved and keep applying; no page
-# edits them now. Nothing here sends a request to a provider or starts a search.
+# POST /api/web-search saves the settings through harness.runtime.search_settings. Nothing here
+# sends a request to a provider or starts a search.
 
 from __future__ import annotations
 

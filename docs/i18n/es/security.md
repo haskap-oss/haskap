@@ -298,9 +298,14 @@ modelos de un modelo local.
 
 * **Landlock ABI 6 o posterior** limita las escrituras a la carpeta propia del
   proceso y a una carpeta temporal, y restringe las señales y los sockets Unix
-  abstractos al mismo confinamiento. Las herramientas de documentos y los
-  comandos del espacio de trabajo tampoco pueden leer los datos, la
-  configuración ni el estado de Haskap, tu carpeta personal ni `/tmp`
+  abstractos al mismo confinamiento. El conjunto de pruebas de un cambio, las
+  instalaciones de paquetes y el lector de adjuntos no pueden leer los datos,
+  la configuración, el estado ni la caché de Haskap más allá de su propia
+  carpeta y las toolchains instaladas, ni los archivos de credenciales de
+  `sandbox.secret_paths` (SSH, git, gh, netrc, Docker, GnuPG, llaveros, los
+  inicios de sesión de los planes) (`harness/runtime/untrusted.py`). El lector
+  de adjuntos, las herramientas de documentos y los comandos del espacio de
+  trabajo tampoco pueden leer tu carpeta personal ni `/tmp`
   (`harness/runtime/confined_driver.py`).
 * **Un filtro seccomp con notificación al espacio de usuario** envía cada
   `connect`, `bind` y `listen` a un supervisor fuera del proceso
@@ -320,8 +325,11 @@ modelos de un modelo local.
 
 **Índices de paquetes.** Estas instalaciones no leen `/etc/pip.conf`,
 `/etc/uv` ni tu propia configuración de pip y uv, porque pueden contener la
-contraseña de un índice. Para instalar desde un mirror, define
-`HASKAP_PYTHON_INDEX`, `HASKAP_PYTHON_EXTRA_INDEX` (separados por espacios) o
+contraseña de un índice: ejecutan uv con `--no-config`
+(`adapters/_shared/project_deps.py`), y una variable de índice cuya dirección
+lleva una contraseña no se transmite (`harness/runtime/confine.py`). Para
+instalar desde un mirror, define `HASKAP_PYTHON_INDEX`,
+`HASKAP_PYTHON_EXTRA_INDEX` (separados por espacios) o
 `HASKAP_PYTHON_TRUSTED_HOST` en el entorno de Haskap. No se usa una URL que
 lleve un nombre de usuario o una contraseña
 (`harness/runtime/python_index.py`).
@@ -764,20 +772,25 @@ instrucciones pueden hacer que use mal ese acceso, por ejemplo para escribir
 código deficiente en su copia o para dar una explicación falsa. Para eso están
 las comprobaciones, la revisión independiente y tu aprobación.
 
-**Las comprobaciones de Haskap sobre un cambio pueden leer tus archivos.** En
-Linux, el conjunto de pruebas de un cambio, el lector de adjuntos y las
-instalaciones de paquetes de un proyecto solo escriben en sus propias carpetas
-y solo llegan a lo que permite su permiso de red, pero Landlock no limita lo
-que leen: pueden leer lo que tu cuenta puede leer. El conjunto de pruebas es
-código que puede haber escrito un agente. En macOS, la política Seatbelt
-además deniega las carpetas de credenciales.
+**Las comprobaciones de Haskap sobre un cambio pueden leer buena parte de tu
+máquina.** El conjunto de pruebas de un cambio y las instalaciones de paquetes
+de un proyecto solo escriben en sus propias carpetas, solo llegan a lo que
+permite su permiso de red y no pueden leer las carpetas de Haskap ni los
+archivos de credenciales enumerados en
+[Confinamiento de los procesos propios de Haskap](#confinamiento-de-los-procesos-propios-de-haskap).
+Pueden leer el resto de lo que tu cuenta puede leer, como tus otros proyectos,
+porque un conjunto de pruebas necesita las toolchains instaladas en tu carpeta
+personal. El conjunto de pruebas es código que puede haber escrito un agente.
+Una credencial guardada en cualquier otro lugar no está cubierta.
 
 **Lo que se copia en una ejecución es visible para sus entradas.** La copia
 que hace la ejecución de un repositorio Git contiene sus archivos con commit,
 incluido un archivo con aspecto de secreto que git sigue. Una carpeta que no
-es un repositorio Git se copia entera, incluidos los archivos secretos no
-seguidos. El escaneo de secretos comprueba el cambio, no lo que la copia ya
-contenía.
+es un repositorio Git se copia sin los archivos con aspecto de secreto (los
+`secret_paths` de la puerta: archivos dotenv, claves, certificados,
+`credentials*`, `.ssh` y `.aws`), y la ejecución indica lo que dejó fuera
+(`harness/host/cli.py`); un secreto con otro nombre sí se copia. El escaneo de
+secretos comprueba el cambio, no lo que la copia ya contenía.
 
 **El contenido obtenido no es de confianza.** El README de una dependencia,
 una página web o un mensaje de error remoto pueden contener instrucciones. La

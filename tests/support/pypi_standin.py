@@ -1,14 +1,11 @@
 # tests/support/pypi_standin.py
 # Purpose: A package index stand-in: a PEP 503 simple index of tiny wheels served on 127.0.0.1.
-# Used by: tests/execution/test_candidate_environments.py, tests/execution/test_launch_contract.py,
-#   tests/security/test_python_index.py, tests/security/test_run_python_env.py,
-#   tests/support/approval_path.py and 6 other test modules.
-# Built in a scratch folder, so installs into a run's Python environment are tested without
-# reaching PyPI. Each wheel is a pure-Python package `<name>` whose VALUE is "<name>-ok" and whose
-# __version__ is its version, made by hand (a zip with its dist-info): nothing is built or
-# downloaded. A name given as "<name>==<version>" adds that version (several versions of one
-# package, for candidates that pin different ones). `requests` lists every path the index was
-# asked for.
+# Used by: tests/entries/test_install.py, tests/security/test_check_network.py.
+# Built in a scratch folder, so installs are tested without reaching PyPI. Each wheel is a
+# pure-Python package `<name>` whose VALUE is "<name>-ok" and whose __version__ is its
+# version, made by hand (a zip with its dist-info): nothing is built or downloaded. A name
+# given as "<name>==<version>" adds that version (several versions of one package, for
+# candidates that pin different ones). `requests` lists every path the index was asked for.
 
 from __future__ import annotations
 

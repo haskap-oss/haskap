@@ -41,7 +41,7 @@ INERT = """
   return {
     pointer: all.filter(e => getComputedStyle(e).cursor === 'pointer' && !acts(e) && !e.closest('a,button,label'))
                 .map(e => e.tagName + '.' + e.className),
-    tabbable: all.filter(e => e.tabIndex >= 0 && !acts(e) && !e.matches('[data-part=agent-setting]')).map(e => e.tagName + '#' + e.id),
+    tabbable: all.filter(e => e.tabIndex >= 0 && !acts(e)).map(e => e.tagName + '#' + e.id),
     buttons: [...root.querySelectorAll('button')].filter(b => !b.onclick && b.type !== 'submit').map(b => b.textContent),
     // The Workflows list's search and category filter (#workflow-filters) only filter the cards.
     radios: [...root.querySelectorAll('[role=radio],[role=radiogroup],input,select')].filter(e => !e.closest('#workflow-filters')).length,

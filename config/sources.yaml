@@ -1,6 +1,7 @@
-# Known-source registry. A digest of "unverified" cannot establish publisher provenance;
-# every actual download is recorded and checked before a matching offline cache is used.
-# The Oxford SHA-256 values below were computed locally
+# Known-source registry (harness.sources.library): each source's hosts count as known to the
+# Safety checker of commands in Haskap's workspace (harness.runtime.download_scope), so an
+# install from one is not a first-seen host. A digest of "unverified" cannot establish
+# publisher provenance. The Oxford SHA-256 values below were computed locally
 # from bytes verified against all 387 publisher-recommended torrent pieces;
 # they are not Oxford-published checksums.
 sources:

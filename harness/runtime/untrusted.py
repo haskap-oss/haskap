@@ -15,11 +15,14 @@
 # host name, with the TLS SNI checked) plus, on loopback, configured indexes and their
 # own listeners; every other kind has no network. A kind not in NETWORK is refused,
 # and nothing starts where confinement is unavailable (fail closed).
-# Not covered: reads (anything the outer sandbox shows is readable), and the truth of
-# the output: a suite can print "passed" or write the report it likes.
-# Checks run on the run's own Python environment when there is one
-# (run_python.for_checks) and are not given it writable; only Haskap's own setup and
-# installs into it pass it as writable (run_python._setup, _seed, install_declared).
+# Reads are limited too (read_scope): no kind reads Haskap's own folders (data, settings,
+# state, cache: other runs, conversations, sign-ins) beyond its own working folder and the
+# installed toolchains, nor the credential files and folders of sandbox.secret_paths (SSH,
+# git, gh, netrc, Docker, GnuPG, keyrings, the coding plans' homes); the attachment reader, which reads only its one file, also reads
+# nothing in the home folder or /tmp (confined_driver.scope). The rest of the machine stays
+# readable to a test suite and an install, which find their toolchains there.
+# Not covered: the truth of the output: a suite can print "passed" or write the report
+# it likes.
 
 from __future__ import annotations
 
@@ -28,6 +31,7 @@ import os
 import secrets
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -48,17 +52,12 @@ CHECK_ENV = "HASKAP_CHECK"
 # How long the output may take to drain once every process is stopped.
 _DRAIN_SECONDS = 10
 
-# What Haskap runs here, by kind: the target's test suite, a reviewer's
-# witness and Haskap's re-runs of either (efficacy, evidence, measure,
-# completeness, the test report); Haskap's installs of what a tree declares;
-# making the run's Python environment (local copies only); a runner's
-# ``--version``; a documentation example or a documented ``--help``; reading
-# an attachment (pdftoppm, tesseract).
-TESTS, INSTALLS, ENVIRONMENT, PROBES, DOC_EXAMPLES, ATTACHMENTS = (
-    "tests", "installs", "environment", "probes", "doc-examples", "attachments")
+# What Haskap runs here, by kind: the target's test suite and Haskap's re-runs of it
+# (efficacy, remeasure); Haskap's installs of what a tree declares; a runner's
+# ``--version``; reading an attachment (pdftoppm, tesseract).
+TESTS, INSTALLS, PROBES, ATTACHMENTS = "tests", "installs", "probes", "attachments"
 # Each kind's network (``confine``): fixed, whatever the run's search says.
-NETWORK = {TESTS: confine.REGISTRIES, INSTALLS: confine.REGISTRIES,
-           ENVIRONMENT: confine.NONE, PROBES: confine.NONE, DOC_EXAMPLES: confine.NONE,
+NETWORK = {TESTS: confine.REGISTRIES, INSTALLS: confine.REGISTRIES, PROBES: confine.NONE,
            ATTACHMENTS: confine.NONE}
 
 
@@ -67,8 +66,7 @@ NETWORK = {TESTS: confine.REGISTRIES, INSTALLS: confine.REGISTRIES,
 #   of NETWORK; writable adds writable paths; cwd_writable=False leaves cwd read-only;
 #   timeout is in seconds (None: no limit). cancel, when set from another thread, stops
 #   the command and everything it started (Cancelled). max_output keeps only the last
-#   max_output characters of stdout and of stderr. scope is (hidden, readable) for
-#   confine.command: an agent's own read scope (harness.agents.confined_tools.read_scope).
+#   max_output characters of stdout and of stderr. What it may read is read_scope's.
 # Returns: subprocess.CompletedProcess with the argv, exit code, stdout and stderr as
 #   text. When confine refuses to start the command (Landlock below ABI 6, the
 #   restriction or its self-check failed, the starting process gone), nothing runs
@@ -89,21 +87,15 @@ NETWORK = {TESTS: confine.REGISTRIES, INSTALLS: confine.REGISTRIES,
 def run(command: str | Sequence[str], *, kind: str, cwd: Path,
         writable: Sequence[Path] = (), timeout: float | None = None,
         cwd_writable: bool = True, cancel: threading.Event | None = None,
-        max_output: int | None = None,
-        scope: tuple[Sequence[str], Sequence[str]] | None = None) -> subprocess.CompletedProcess:
+        max_output: int | None = None) -> subprocess.CompletedProcess:
     argv = ["/bin/sh", "-c", command] if isinstance(command, str) else list(command)
-    from harness.runtime import (
-        confine_check,
-        run_python,
-        sandbox,
-        terminal_net,
-    )
+    from harness.runtime import confine_check, terminal_net
 
     net = NETWORK.get(kind)
     if net is None:
         raise ValueError(f"Haskap names no network for a check of kind {kind!r}: not started")
     # Nothing starts where it could not be confined (ConfinementRefused).
-    confine_check.require_confined("doc-example" if kind == DOC_EXAMPLES else "check")
+    confine_check.require_confined("check")
 
     token = secrets.token_hex(12)
     with tempfile.TemporaryDirectory(prefix="haskap-untrusted-",
@@ -113,17 +105,9 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
         # (this process's, started on first use) and the configured indexes
         # on loopback; on loopback nothing else but its own listeners.
         registries = net == confine.REGISTRIES
-        # The documentation's examples are an agent's code: inside a run's sandbox they read
-        # nothing of the run's shared places but their own copy (sandbox.agent_scope).
-        hidden, keep = sandbox.agent_scope() if kind == DOC_EXAMPLES else ([], [])
-        if scope is not None and scope[0]:
-            hidden, keep = list(scope[0]), list(scope[1])
-        rp = run_python.current()
+        hidden, keep = read_scope(kind, cwd)
         proc = subprocess.Popen(
-            confine.command(argv, allowed, net=net, hidden=hidden,
-                            readable=[*keep, cwd, *([rp.place] if rp is not None
-                                                    and rp.tree is not None else [])]
-                            if hidden else (),
+            confine.command(argv, allowed, net=net, hidden=hidden, readable=keep,
                             proxy=terminal_net.proxy().url if registries else "",
                             indexes=terminal_net.loopback_indexes() if registries else (),
                             # Gone with this process too, killed outright: a
@@ -131,10 +115,7 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
                             parent=os.getpid()),
             cwd=str(cwd), text=True,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
-            # The run's own Python environment first, read-only: what the run's
-            # agents installed is what its checks import (run_python).
-            env={**run_python.for_checks(confine.environment(subprocess_env(cwd=cwd), scratch),
-                                         cwd), CHECK_ENV: token},
+            env={**confine.environment(subprocess_env(cwd=cwd), scratch), CHECK_ENV: token},
             start_new_session=True)
         # Pinned before anything waits for it: its group is reached through this pidfd
         # after it was reaped too, never by a number another group may hold by then.
@@ -167,6 +148,41 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
                 os.close(pin)
         stdout, stderr = out.result()
         return subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
+
+
+# Returns: (hidden, readable) for confine.command: what a run of kind with its working folder
+#   cwd may not read, and what stays readable beneath that. Hidden for every kind: Haskap's
+#   own folders (data, settings, state, cache, each as written and resolved) and the
+#   credential paths of sandbox.secret_paths. ATTACHMENTS also hides the home folder and /tmp
+#   (confined_driver.scope). Readable again: cwd, the installed toolchains, and what confine
+#   itself loads after the restriction (harness/runtime, Haskap's interpreter); the
+#   attachment reader also its own package (harness), and the folder that holds it listed
+#   only (confine.LIST_ONLY). A secret path beneath a readable place stays hidden (the deepest
+#   rule wins), but not one beneath a writable place: Landlock only grants, and a writable
+#   folder is readable whole.
+def read_scope(kind: str, cwd: Path) -> tuple[list[str], list[str]]:
+    import harness
+    from harness import paths
+    from harness.runtime import confined_driver, sandbox, toolchains
+
+    listed: list[str] = []
+    if kind == ATTACHMENTS:
+        hidden = confined_driver.scope()
+        package = Path(harness.__file__).parent
+        # Its folder only listed, as imports need: what else it holds stays hidden.
+        keep, listed = [str(package)], [confine.LIST_ONLY + str(package.parent)]
+    else:
+        places = [paths.data_dir(), paths.config_dir(), paths.state_dir(), paths.cache_dir()]
+        home = paths.default_home()
+        if home is not None:
+            places.append(home)
+        hidden = [*(str(p) for p in places), *(str(Path(p).resolve()) for p in places)]
+        keep: list[str] = []
+    hidden += [str(p) for p in sandbox.secret_paths()]
+    keep += [str(cwd), str(toolchains.install_root()), str(confine.CONFINE_PY.parent),
+             sys.prefix, sys.base_prefix]
+    return list(dict.fromkeys(hidden)), [*(p for p in dict.fromkeys(keep) if os.path.exists(p)),
+                                         *listed]
 
 
 # The command was stopped because its caller set cancel; stdout and stderr hold what it
