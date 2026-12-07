@@ -14,10 +14,9 @@ runs under its own Seatbelt policy (``command``). Every built-in Codex tool is
 off and verified off (``verify_configuration``) before any model request, so
 the model's only way to act on a workspace is Haskap's MCP bridge -> ToolServer
 -> ``confine.command`` (a per-tool Seatbelt policy, macos_seatbelt).
-``readiness`` gates every workflow start on ``macos_sandbox.available`` plus
-either a same-user boundary that passes every control by itself or the optional
-helper's worker slots (``macos_worker.routing_enabled``); while it is NOT READY
-no command is built and nothing falls back to a weaker boundary.
+``readiness`` gates every workflow start on ``macos_sandbox.available`` (every
+same-user Seatbelt control holding); while it is NOT READY no command is built
+and nothing falls back to a weaker boundary.
 
 The separate text-only Mac conversation (``chat_arguments``) runs the person's
 own signed-in Codex CLI with its configuration ignored and every tool surface
@@ -75,29 +74,22 @@ NOT_READY = ("The Mac's native workflow sandbox is NOT READY, so native ChatGPT 
 
 # Returns: (True, "") when native Codex workflow runs may start: the Mac's native
 #   workflow sandbox is ready (``macos_sandbox.available``: every same-user Seatbelt
-#   control, or, only where the optional worker identity helper is installed, every
-#   worker-UID control) and the run's tools run behind that verified boundary: the
-#   same-user boundary passing every control by itself (``same_user_ready``,
-#   other processes' arguments and environment included) or leased worker slots
-#   (``macos_worker.routing_enabled``);
-#   else (False, why), with the readiness reason. The same gate as GLM's
+#   control, other processes' arguments and environment included) and Codex's own
+#   connection check passes (``tls_control``); else (False, why), with the readiness reason. The same gate as GLM's
 #   (``glm_macos.readiness``); ``command`` checks it again before building anything.
 def readiness() -> tuple[bool, str]:
     if sys.platform != "darwin":
         return False, "native ChatGPT (Codex) workflows require macOS"
     if not enabled():
         return False, "native ChatGPT (Codex) workflows are not enabled in this process"
-    from harness.runtime import macos_sandbox, macos_worker
+    from harness.runtime import macos_sandbox
 
     try:
         ok, why = macos_sandbox.available()
-        routed = ok and (macos_sandbox.same_user_ready() or macos_worker.routing_enabled())
     except Exception as exc:  # noqa: BLE001 - a probe that cannot run is not a ready sandbox
-        ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
+        ok, why = False, f"the readiness check failed ({type(exc).__name__})"
     if not ok:
         return False, f"{NOT_READY}: {why or 'no reason given'}."
-    if not routed:
-        return False, f"{NOT_READY}: agent tools would not run in leased worker slots."
     # Last, and only once the sandbox is ready: Codex's own connection, checked under
     # its policy (``tls_control``), so a broken certificate check is said here and not
     # mid-turn.

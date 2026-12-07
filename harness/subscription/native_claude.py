@@ -53,28 +53,34 @@ NOT_READY = ("The Mac's native workflow sandbox is NOT READY, so native Claude w
              "are not started")
 
 
-# Returns: (True, "") when native Claude workflow runs may start: the same gate as
-#   native Codex's (``native_codex.readiness``: ``macos_sandbox.available``, and the
-#   same-user boundary passing every control or the optional helper's worker slots);
-#   else (False, why) with the readiness reason. Read for the Claude card only
-#   (harness.providers.accounts); ``command`` does not check it.
+# Returns: (True, "") when native Claude sessions may start: the same gate as native
+#   Codex's (``macos_sandbox.available``: every same-user Seatbelt control); else
+#   (False, why) with the readiness reason. Read for the Claude card
+#   (harness.providers.accounts) and so a run's start (harness.host.cli.plan_refusals),
+#   and checked again by ``command`` before every session, whatever opened it.
 def readiness() -> tuple[bool, str]:
     if sys.platform != "darwin":
         return False, "native Claude workflows require macOS"
     if not enabled():
         return False, "native Claude workflows are not enabled in this process"
-    from harness.runtime import macos_sandbox, macos_worker
+    from harness.runtime import macos_sandbox
 
     try:
         ok, why = macos_sandbox.available()
-        routed = ok and (macos_sandbox.same_user_ready() or macos_worker.routing_enabled())
     except Exception as exc:  # noqa: BLE001 - a probe that cannot run is not a ready sandbox
-        ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
+        ok, why = False, f"the readiness check failed ({type(exc).__name__})"
     if not ok:
         return False, f"{NOT_READY}: {why or 'no reason given'}."
-    if not routed:
-        return False, f"{NOT_READY}: agent tools would not run in leased worker slots."
     return True, ""
+
+
+# Errors: claude_code.Unavailable with ``readiness``'s reason while NOT READY.
+def require_ready() -> None:
+    from harness.subscription import claude_code as cc
+
+    ok, why = readiness()
+    if not ok:
+        raise cc.Unavailable(why)
 
 
 def environment(**extra: str) -> dict[str, str]:
@@ -317,6 +323,7 @@ def command(argv: list[str], *, profile, sockets=(), net=None) -> list[str]:
         raise cc.Unavailable(
             "This native adapter supports the Claude subscription only; GLM/network proxy execution is not ported."
         )
+    require_ready()
     found = verified()
     return [str(found["binary"]), *checked_args(argv, profile=profile, sockets=sockets)]
 

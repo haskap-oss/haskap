@@ -148,14 +148,13 @@ def test_the_old_run_page_is_gone_and_nothing_imports_it():
 
 
 # The page has no run page and asks for none of its routes; the server answers none of them
-# (a run's Results, kept for the host run page, are harness.ui.entries_routes'). page/graph.js is
-# kept as it is for now (the owner's decision, with the coming Designer redesign): its glyphs draw
-# page/status.js's marks; nothing mounts its run graph any more.
+# (a run's Results, kept for the host run page, are harness.ui.entries_routes'). page/graph.js
+# draws only the graphs its producers make (an entry's, a workflow's and a host run's live
+# Workflow graph): its run page graph (mount, shown, reveal, GET /api/run/<id>/graph) is gone.
 def test_the_page_and_the_server_have_no_run_page_routes():
     page = "\n".join([(ROOT / "harness/ui/index.html").read_text(encoding="utf-8"),
                       *(p.read_text(encoding="utf-8")
-                        for p in sorted((ROOT / "harness/ui/page").glob("*.js"))
-                        if p.name != "graph.js")])
+                        for p in sorted((ROOT / "harness/ui/page").glob("*.js")))])
     assert "#run/" not in page and "renderRun" not in page and "'/api/runs'" not in page
     server = (ROOT / "harness/ui/server.py").read_text(encoding="utf-8")
     assert '"/api/run/"' not in server and '"/api/runs"' not in server

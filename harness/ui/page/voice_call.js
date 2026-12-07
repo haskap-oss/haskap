@@ -805,7 +805,7 @@
           document.body.append(hold);
           const gk = 'stage-picture-' + cid + '-' + (++idSeq);
           try {
-            window.HaskapGraph.mountGraph(hold, w.graph, {key: gk, preview: true, remember: false, poll: false, fill: true});
+            window.HaskapGraph.mountGraph(hold, w.graph, {key: gk, preview: true, poll: false, fill: true});
             for (let i = 0; i < 100 && !(window.HaskapGraph.state(gk) || {}).bounds; i++) await new Promise(r => setTimeout(r, 30));
             // Laid out for the slide's room under its heading (about 900 by 430).
             const g = await window.HaskapGraph.exportSvg(gk, {dark: theme.dark, box: [900, 430]});
@@ -1725,7 +1725,7 @@
       // Mounted once it is on the page (the graph measures its room as it is drawn).
       wrap.mount = () => {
         const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(st.run_id) + '/graph',
-          {key, preview: false, remember: false, poll: true, fill: true,
+          {key, preview: false, poll: true, fill: true,
             watchStep: s => this.watchStep(st.run_id, s),
             askAbout: s => this.sayToHaskap(s.text),
             headers: () => Object.assign({'X-Haskap-Session': typeof SESSION === 'string' ? SESSION : ''}, zone)});

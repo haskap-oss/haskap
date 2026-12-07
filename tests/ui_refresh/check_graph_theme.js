@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
 const root = process.argv[2] || path.resolve(__dirname, '../..');
 const original = fs.readFileSync(path.join(root, 'harness/ui/page/graph.js'), 'utf8');
-const source = original.replace('window.HaskapGraph = {mount,',
-  'window.__graphThemeTest = {styles, execStyles, procStyles, ctxStyles};\nwindow.HaskapGraph = {mount,');
+const source = original.replace('window.HaskapGraph = {mountGraph,',
+  'window.__graphThemeTest = {styles, execStyles, procStyles};\nwindow.HaskapGraph = {mountGraph,');
 assert.notEqual(source, original);
 const head = {children: [], appendChild(element) {this.children.push(element);}};
 const context = vm.createContext({window: {}, document: {head,
@@ -15,9 +15,9 @@ const context = vm.createContext({window: {}, document: {head,
 vm.runInContext(source, context);
 const builders = Object.values(context.window.__graphThemeTest);
 for (const build of builders) build();
-assert.equal(head.children.length, 4);
+assert.equal(head.children.length, 3);
 for (const build of builders) build();
-assert.equal(head.children.length, 4, 'mounted graphs share one stylesheet, not a theme snapshot');
+assert.equal(head.children.length, 3, 'mounted graphs share one stylesheet, not a theme snapshot');
 const css = head.children.map(element => element.textContent).join('\n');
 const host = /\.g-host\{([^}]+)\}/.exec(css)[1];
 const local = Object.fromEntries([...host.matchAll(/(--[\w-]+):([^;\n}]+)/g)].map(match => [match[1], match[2]]));
@@ -58,8 +58,7 @@ assert(css.includes('background-image:radial-gradient(var(--line-soft)'));
 assert(css.includes('.g-loop{fill:var(--round-bg);stroke:var(--round)'));
 checks++;
 assert(!/(?:fill|stroke):#(?:fff|fffFFF)(?:;|\})/i.test(css));
-assert(css.includes('.g-pre-err text{fill:var(--st-on)}'));
-assert(css.includes('.g-fault text{fill:var(--st-on)'));
+assert(css.includes('.g-node .g-glyph path{stroke:var(--st-on)}'));
 assert(css.includes('stroke:var(--on-accent)'));
 assert(css.includes('@media (forced-colors:active)'));
 assert(css.includes('--st-on:Canvas;--on-accent:HighlightText'));

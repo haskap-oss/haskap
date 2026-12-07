@@ -289,7 +289,7 @@ function erGraph(panel, id, hooks){
   panel.append(el('p', 'dim', T('Click a step for its details and what it is making right now.')));
   const box = el('div', 'er-graph'); box.dataset.part = 'entry-run-graph'; panel.append(box);
   const g = window.HaskapGraph.mountGraph(box, '/api/entry-runs/' + encodeURIComponent(id) + '/graph',
-    {key: 'entry-run-graph-' + id, preview: false, remember: false, poll: true, fill: true,
+    {key: 'entry-run-graph-' + id, preview: false, poll: true, fill: true,
      watchStep: hooks && hooks.watchStep, askAbout: hooks && hooks.askAbout,
      headers: () => Object.assign({'X-Haskap-Session': SESSION}, VIEWER_ZONE ? {'X-Haskap-Time-Zone': VIEWER_ZONE} : {})});
   requestAnimationFrame(() => setTimeout(() => { if (document.contains(g.host)) g.fit(); }, 300));

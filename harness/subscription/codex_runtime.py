@@ -594,8 +594,8 @@ class AppServer:
         from harness.subscription import native_codex
         if native_codex.enabled():
             # Before anything is written or started: a native workflow session
-            # runs only while its tools would run in leased worker slots
-            # (native_codex.readiness); NOT READY refuses, never same-user.
+            # runs only while the Mac's sandbox passes every control
+            # (native_codex.readiness); NOT READY refuses, with nothing weaker instead.
             native_codex.require_ready()
         if native_codex.enabled() and self.search:
             self.withdrawn = "Native Codex provider search is unavailable until its hook boundary is verified."

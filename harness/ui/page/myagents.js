@@ -1217,7 +1217,7 @@ function awViewGraph(w){
   const box = el('div', 'aw-graph-box'); box.dataset.part = 'workflow-graph'; s.body.append(box);
   if (!w.graph || !window.HaskapGraph) { box.append(el('p', 'dim', T('Its graph cannot be drawn here.'))); return; }
   // Fitted (fit): Fit's view once the pop-up has its size, and again whenever that changes.
-  window.HaskapGraph.mountGraph(box, w.graph, {key: 'aw-graph-' + w.id, preview: true, remember: false, poll: false, fill: true, fit: true});
+  window.HaskapGraph.mountGraph(box, w.graph, {key: 'aw-graph-' + w.id, preview: true, poll: false, fill: true, fit: true});
 }
 
 // What stops an entry or skill an agent uses (not installed here), on a line of its own under it.

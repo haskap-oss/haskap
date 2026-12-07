@@ -22,8 +22,7 @@
 # Every launch's finished policy is checked with ``macos_net.verify_profile`` (gate only,
 # the inherited listener only for the server); any problem refuses the start. Kimi Code is
 # offered and started only when the Mac's native workflow sandbox is ready (the same gate
-# as native ChatGPT and Claude workflows: ``macos_sandbox.available`` with tools behind the
-# verified boundary) and ``probe`` (every same-user control again under the Kimi server
+# as native ChatGPT and Claude workflows: ``macos_sandbox.available``) and ``probe`` (every same-user control again under the Kimi server
 # policy, plus the listener and gate controls) passed on this Mac; refused otherwise.
 
 from __future__ import annotations
@@ -236,7 +235,7 @@ def probe() -> tuple[str, list[str]]:
 #   ready with tools behind the verified boundary (as native_codex.readiness) and
 #   ``probe`` passed; else (False, why).
 def readiness() -> tuple[bool, str]:
-    from harness.runtime import macos_sandbox, macos_seatbelt, macos_worker
+    from harness.runtime import macos_sandbox, macos_seatbelt
 
     if sys.platform != "darwin":
         return False, "Kimi Code's Mac sandbox requires macOS"
@@ -247,17 +246,14 @@ def readiness() -> tuple[bool, str]:
         return False, NOT_READY + ": sandbox-exec is unavailable on this system."
     try:
         ok, why = macos_sandbox.available()
-        routed = ok and (macos_sandbox.same_user_ready() or macos_worker.routing_enabled())
-        if ok and routed:
+        if ok:
             _summary, problems = probe()
             if problems:
                 ok, why = False, "; ".join(problems)
     except Exception as exc:  # noqa: BLE001 - a probe that cannot run is not a ready sandbox
-        ok, routed, why = False, False, f"the readiness check failed ({type(exc).__name__})"
+        ok, why = False, f"the readiness check failed ({type(exc).__name__})"
     if not ok:
         return False, f"{NOT_READY}: {why or 'no reason given'}."
-    if not routed:
-        return False, f"{NOT_READY}: agent tools would not run in leased worker slots."
     return True, ""
 
 

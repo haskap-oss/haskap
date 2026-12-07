@@ -583,7 +583,7 @@ function hostWorkflowGraphInto(holder, w, {key, steps = [], file = 'workflow'}){
     gbox.dataset.graph = key;
     // It fills its box inside the card (fill), never wider than the card, fitted (fit): Fit's
     // view once the card has its size, and again whenever that changes.
-    window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, remember: false, poll: false, fill: true, fit: true});
+    window.HaskapGraph.mountGraph(gbox, w.graph, {key, preview: true, poll: false, fill: true, fit: true});
     drawn = key;
   }
   const words = el('details', 'plan-wf-words'); words.append(el('summary', null, T('The workflow in words')), hostWorkflowWords(w.workflow));

@@ -268,14 +268,27 @@ class MacGlmSession(_Base):
             rt._command(_flags())
 
     def test_not_ready_stays_refused_and_starts_no_gate(self):
-        self.mac(ready=(False, glm_macos.NOT_READY + ": the native worker identity helper is "
-                        "not installed."))
+        self.mac(ready=(False, glm_macos.NOT_READY + ": macOS lets any process of the same "
+                        "user read other processes' arguments."))
         rt = self.runtime()
         with self.assertRaises(cr.RuntimeUnavailable) as caught:
             rt._glm_start()
         self.assertIn("NOT READY", str(caught.exception))
         self.assertEqual(self.gates, [])
         self.assertIsNone(rt.gate)
+
+    # A launch checks readiness itself, as the session's start does, whatever opened it.
+    def test_no_launch_is_built_while_not_ready(self):
+        self.mac()
+        rt = self.runtime()
+        rt._glm_start()
+        with patch.object(glm_macos, "readiness",
+                          return_value=(False, glm_macos.NOT_READY + ": probe failed.")), \
+                patch.object(macos_seatbelt, "command") as built, \
+                self.assertRaises(cc.Unavailable) as caught:
+            glm_macos.command(_flags(), profile=self.profile, the_gate=rt.gate)
+        self.assertIn("NOT READY", str(caught.exception))
+        built.assert_not_called()
 
     def test_builtin_tools_and_foreign_servers_are_refused_as_for_native_claude(self):
         self.mac()

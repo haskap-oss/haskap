@@ -38,20 +38,17 @@ def startup_refusal() -> str:
 def available() -> tuple[bool, str]:
     """Ready only when real kernel controls show agent tools cannot escape.
 
-    Same-user Seatbelt is the boundary, with no privileged install: when every
-    same-user control holds (files, secrets, protected inputs, signals,
-    process groups, network, and every way to read another process's
-    arguments, environment or process information) native workflows are ready
-    and the optional worker identity helper is not consulted.
+    Same-user Seatbelt is the boundary every tool on a Mac runs behind
+    (``confine.command``, ``macos_jail``), with no privileged install: ready
+    only when every same-user control holds (files, secrets, protected inputs,
+    signals, process groups, network, and every way to read another process's
+    arguments, environment or process information).
 
     The KERN_PROCARGS2 family (other same-user processes' argv and
     environment) is closed by macos_seatbelt.PROCESS_INFO_RULES on macOS 27.
-    If it ever reads, native agent runs are refused with a plain reason; only
-    if the optional helper is installed is it asked to close that one gap: its
-    own verification and every control again from inside a worker UID. Any
-    other same-user failure refuses regardless of the helper.
+    Where it still reads, agent runs are refused with a plain reason.
     """
-    from harness.runtime import macos_seatbelt, macos_worker
+    from harness.runtime import macos_seatbelt
 
     if switched_off():
         return False, DISABLED_REASON
@@ -60,28 +57,9 @@ def available() -> tuple[bool, str]:
     _summary, problems = macos_seatbelt.probe()
     if [p for p in problems if p != macos_seatbelt.HOST_ARGUMENTS_PROBLEM]:
         return False, "; ".join(problems)
-    if not problems:
-        return True, ""
-    if not helper_installed():
+    if problems:
         return False, macos_seatbelt.SAME_USER_LEAK_REASON
-    ready, reason = macos_worker.readiness()
-    if not ready:
-        return False, "; ".join([*problems, reason])
     return True, ""
-
-
-def helper_installed() -> bool:
-    """Whether the optional worker identity helper is present (valid or not)."""
-    from harness.runtime import macos_worker
-
-    return macos_worker.installation_problems() != [macos_worker.REASON_NOT_INSTALLED]
-
-
-def same_user_ready() -> bool:
-    """Every same-user Seatbelt control, including the argument family, holds."""
-    from harness.runtime import macos_seatbelt
-
-    return not macos_seatbelt.probe()[1]
 
 
 SAME_USER_CONTROLS = (
@@ -103,11 +81,10 @@ def doctor() -> tuple[bool, list[tuple[str, str, str, str]]]:
     Each check is (status, name, detail, action) with status "ok", "warn" or
     "missing", the shape of `harness preflight`'s READINESS list. ``ready`` is
     exactly ``available()``: this report only explains that one decision and
-    never upgrades a control it did not observe. The optional worker identity
-    helper is mentioned only when it is installed; nothing privileged is
+    never upgrades a control it did not observe. Nothing privileged is
     suggested.
     """
-    from harness.runtime import macos_seatbelt, macos_worker
+    from harness.runtime import macos_seatbelt
 
     checks = []
     if switched_off():
@@ -136,20 +113,12 @@ def doctor() -> tuple[bool, list[tuple[str, str, str, str]]]:
         checks.append(("ok", "same-user controls",
                        (f"{len(same_user)}/{len(same_user)} file, secret, protected-input, "
                        "signal, process-group, network and process-information controls hold")))
-    installed = helper_installed()
-    install_problems = macos_worker.installation_problems() if installed else []
     leaked = [k for k in macos_seatbelt.ARGUMENT_CONTROLS if observed.get(k) is True]
     if leaked:
-        if installed and not install_problems and ready:
-            checks.append(("warn", "process arguments and environment",
-                           ("readable by any same-user process (KERN_PROCARGS2); agent tools "
-                           "run as a worker UID instead"),
-                           "closed for agent runs by the optional worker identity helper"))
-        else:
-            checks.append(("missing", "process arguments and environment",
-                           ("readable by any same-user process (KERN_PROCARGS2) despite the "
-                           "policy's process-information rules"),
-                           "native agent runs stay off; nothing to install"))
+        checks.append(("missing", "process arguments and environment",
+                       ("readable by any same-user process (KERN_PROCARGS2) despite the "
+                       "policy's process-information rules"),
+                       "native agent runs stay off; nothing to install"))
     elif all(observed.get(k) is False for k in macos_seatbelt.ARGUMENT_CONTROLS):
         checks.append(("ok", "process arguments and environment",
                        ("other processes' arguments and environment are unreadable "
@@ -157,47 +126,6 @@ def doctor() -> tuple[bool, list[tuple[str, str, str, str]]]:
     else:
         checks.append(("missing", "process arguments and environment",
                        "not observed", "agent execution stays blocked"))
-    if installed:
-        _helper_rows(checks, install_problems, failed or other or not observed)
     checks.append(("ok", "agent execution", "available: every control passed") if ready else
                   ("missing", "agent execution", "blocked", "see the items marked [--] above"))
     return ready, checks
-
-
-def _helper_rows(checks, install_problems, same_user_failed) -> None:
-    """Rows for the optional worker identity helper, only when it is installed."""
-    from harness.runtime import macos_seatbelt, macos_worker
-
-    if install_problems:
-        checks.append(("missing", "worker identity helper (optional)",
-                       "installed but invalid: " + install_problems[0],
-                       "repair or remove it (see its DESIGN.md); it is not required"))
-        return
-    slots = len(macos_worker.slots_from_config(macos_worker.load_config()))
-    checks.append(("ok", "worker identity helper (optional)",
-                   f"installed and verified ({slots} slots)"))
-    worker_expected = {**macos_seatbelt.EXPECTED_CONTROLS, **macos_seatbelt.EXPECTED_PEER_CONTROLS}
-    worker_seen = dict(macos_worker.LAST_CONTROLS)
-    if not worker_seen:
-        why = ("not run: the same-user controls failed" if same_user_failed
-               else "did not run inside a worker slot")
-        checks.append(("missing", "worker UID controls", why, "agent execution stays blocked"))
-    else:
-        bad = _control_failures(worker_seen, worker_expected)
-        uid = worker_seen.get("uid")
-        if bad or not isinstance(uid, int) or uid in (0, os.getuid()):
-            checks.append(("missing", "worker UID controls",
-                           "failed: " + (", ".join(bad) or "not run as a worker UID"),
-                           "agent execution stays blocked"))
-        else:
-            checks.append(("ok", "worker UID controls",
-                           (f"{len(worker_expected)}/{len(worker_expected)} hold as UID {uid}, "
-                           "against an owner fixture and another slot's fixture")))
-    if not macos_worker.STAGED_WORKSPACES:
-        checks.append(("missing", "workspace staging",
-                       ("workflow candidates, snapshots and checks are not yet staged into "
-                       "worker run roots"), "not available in this build"))
-    else:
-        checks.append(("ok", "workspace staging",
-                       ("each run's trees are staged into its worker run root; results "
-                       "return validated through review and approval")))

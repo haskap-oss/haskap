@@ -4,8 +4,8 @@ The Codex app-server is the trusted model client: it holds the OAuth token and
 runs under its own Seatbelt policy (native_codex.command).
 
 NotReady: no command is built and no session starts while the native workflow
-sandbox is NOT READY, with the readiness reason, and nothing falls back to
-same-user execution.
+sandbox is NOT READY, with the readiness reason, and nothing falls back to a
+weaker boundary.
 """
 
 from __future__ import annotations
@@ -18,13 +18,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from harness.runtime import macos_seatbelt, macos_worker
+from harness.runtime import macos_seatbelt
 from harness.subscription import codex_runtime as cr
 from harness.subscription import native_codex as native
 
 DARWIN = sys.platform == "darwin" and Path(macos_seatbelt.SANDBOX_EXEC).exists()
 SECRET = "codex-oauth-test-value-not-for-argv"
-HELPER_ABSENT = "the native worker identity helper is not installed"
+LEAK = macos_seatbelt.SAME_USER_LEAK_REASON
 
 
 class NotReady(unittest.TestCase):
@@ -35,7 +35,7 @@ class NotReady(unittest.TestCase):
             patch.object(native, "enabled", return_value=True),
             patch.object(native.sys, "platform", "darwin"),
             patch.object(macos_sandbox, "available",
-                         return_value=(False, HELPER_ABSENT)),
+                         return_value=(False, LEAK)),
         )
 
     def test_readiness_carries_the_sandbox_reason(self):
@@ -46,21 +46,11 @@ class NotReady(unittest.TestCase):
             ok, why = native.readiness()
         self.assertFalse(ok)
         self.assertTrue(why.startswith(native.NOT_READY), why)
-        self.assertIn(HELPER_ABSENT, why)
+        self.assertIn(LEAK, why)
+        # A same-user boundary that passes every control is the whole gate.
         with (patch.object(native, "enabled", return_value=True),
               patch.object(native.sys, "platform", "darwin"),
               patch.object(macos_sandbox, "available", return_value=(True, "")),
-              patch.object(macos_sandbox, "same_user_ready", return_value=False),
-              patch.object(macos_worker, "routing_enabled", return_value=False)):
-            ok, why = native.readiness()
-            self.assertFalse(ok)
-            self.assertIn("leased worker slots", why)
-        # A same-user boundary that passes every control needs no helper.
-        with (patch.object(native, "enabled", return_value=True),
-              patch.object(native.sys, "platform", "darwin"),
-              patch.object(macos_sandbox, "available", return_value=(True, "")),
-              patch.object(macos_sandbox, "same_user_ready", return_value=True),
-              patch.object(macos_worker, "routing_enabled", return_value=False),
               patch.object(native, "tls_control", return_value="")):
             self.assertEqual(native.readiness(), (True, ""))
         with (patch.object(native, "enabled", return_value=True),
@@ -69,12 +59,6 @@ class NotReady(unittest.TestCase):
             ok, why = native.readiness()
             self.assertFalse(ok)
             self.assertIn("readiness check failed (RuntimeError)", why)
-        with (patch.object(native, "enabled", return_value=True),
-              patch.object(native.sys, "platform", "darwin"),
-              patch.object(macos_sandbox, "available", return_value=(True, "")),
-              patch.object(macos_worker, "routing_enabled", return_value=True),
-              patch.object(native, "tls_control", return_value="")):
-            self.assertEqual(native.readiness(), (True, ""))
 
     def test_no_command_is_built_when_not_ready(self):
         a, b, c = self.not_ready()
@@ -87,7 +71,7 @@ class NotReady(unittest.TestCase):
             native.command(["/opt/homebrew/codex", "app-server", "--listen", "stdio://"],
                            home=Path("/private/tmp/h"), workdir=Path("/private/tmp/w"),
                            binary_dir=Path("/opt/homebrew"))
-        self.assertIn(HELPER_ABSENT, str(caught.exception))
+        self.assertIn(LEAK, str(caught.exception))
         installed.assert_not_called()
         profile.assert_not_called()
         same_user.assert_not_called()
@@ -108,25 +92,22 @@ class NotReady(unittest.TestCase):
                   patch.object(spawner, "spawn") as spawn,
                   self.assertRaises(cr.RuntimeUnavailable) as caught):
                 server.start()
-            self.assertIn(HELPER_ABSENT, str(caught.exception))
+            self.assertIn(LEAK, str(caught.exception))
             self.assertFalse(home.exists())
             catalog.assert_not_called()
             same_user.assert_not_called()
             spawn.assert_not_called()
             self.assertIsNone(server.proc)
 
-    @unittest.skipUnless(DARWIN and macos_worker.installation_problems()
-                         == [macos_worker.REASON_NOT_INSTALLED],
-                         "needs macOS without the optional worker identity helper installed")
-    def test_this_mac_without_the_helper_follows_the_real_gate(self):
-        from harness.runtime import macos_sandbox
-
+    @unittest.skipUnless(DARWIN, "needs macOS")
+    def test_this_mac_follows_the_real_gate(self):
         with (patch.object(native, "enabled", return_value=True),
+              patch.object(native, "tls_control", return_value=""),
               patch.dict(os.environ, {"HASKAP_NATIVE_WORKFLOWS": "1"})):
             ok, why = native.readiness()
-            same_user = macos_sandbox.same_user_ready()
-        # No helper: ready exactly when the same-user boundary passes every
-        # control (it does on macOS 27); otherwise refused with no install.
+            same_user = not macos_seatbelt.probe()[1]
+        # Ready exactly when the same-user boundary passes every control (it
+        # does on macOS 27); otherwise refused, with nothing to install.
         self.assertEqual(ok, same_user, why)
         if not ok:
             self.assertTrue(why.startswith(native.NOT_READY), why)

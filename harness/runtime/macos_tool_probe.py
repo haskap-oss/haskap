@@ -1,6 +1,6 @@
 # harness/runtime/macos_tool_probe.py
 # Purpose: Attests a child's Seatbelt denials over a one-use pipe, then execs its target.
-# Used by: harness.runtime.macos_seatbelt (run by path) and the worker helper (a root-owned copy).
+# Used by: harness.runtime.macos_seatbelt (run by path).
 
 """Attest real child denials after Seatbelt applies, then exec its target.
 

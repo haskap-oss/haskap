@@ -132,8 +132,6 @@ is needed:
   information are protected from other processes of your user.
 * **Process arguments and environment.** Other processes' arguments and environment are
   unreadable. If this row is missing, agent runs stay off on this Mac.
-* **Worker identity helper (optional).** This row appears only when the helper is
-  installed. See below.
 * **Agent execution.** `available` when every control passed. `blocked` otherwise.
 * **ChatGPT plan connection.** A warning only. It checks a secure connection to
   `chatgpt.com` from inside the Codex sandbox. If it fails, ChatGPT turns fail to connect.
@@ -142,10 +140,8 @@ is needed:
 The check exits with 0 when it runs, whether the result is ready or not. It exits with 2
 when it cannot run.
 
-The optional worker identity helper creates separate system users. When it is installed
-and verifies, the check runs every control again as those users. Agent tools still run as
-your own user. Installing it needs an administrator (`sudo`). Haskap never needs it.
-Haskap never asks for administrator rights.
+Haskap never needs or asks for administrator rights. The sandbox is the same-user
+Seatbelt policy every tool runs under; nothing else can make a missing row pass.
 
 ## Where data lives
 
@@ -153,8 +149,6 @@ Haskap never asks for administrator rights.
   folder for its data.
 * **Runtime from a source checkout:** `~/Library/Application Support/Haskap Native`. The
   Python runtime and the pinned source of catalog entries are kept here.
-* **Optional helper:** `/Library/Application Support/Haskap`. Only if you install the
-  worker identity helper.
 
 ## Uninstall
 
@@ -165,8 +159,7 @@ In the app, choose **Settings > System > Remove Haskap**. Then choose one of:
   `REMOVE HASKAP DATA` to confirm.
 
 You can also quit Haskap and move **Haskap OSS** to the Trash. This leaves your data in
-place. If you installed the optional helper, remove it with
-`sudo desktop/native-macos/worker-helper/uninstall.sh` from the source checkout.
+place.
 
 ## Linux VM (optional)
 

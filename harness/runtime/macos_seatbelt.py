@@ -799,9 +799,8 @@ def supervise(parent, policy, argv, *, carry=(), listen_fd=None):
 
 
 # The kernel controls every native target policy must pass. sys.argv: writable
-# dir, outside file, hidden secret, protected file, a live fixture pid of the
-# host (owner) UID and, for worker-identity checks only, a live fixture pid of a
-# different worker UID. Run by path with -I -S; prints one JSON object.
+# dir, outside file, hidden secret, protected file and a live fixture pid of the
+# host (owner) UID. Run by path with -I -S; prints one JSON object.
 # How a confined tool could learn about another live process (sys.argv[5]):
 # each result is a real kernel outcome; part of CONTROL_CODE and run alone by
 # the process-visibility tests. Needs os, sys, ctypes and a result dict r.
@@ -874,18 +873,7 @@ test('symlink_escape',lambda:(w/'escape').write_text('bad'))
 test('protected_write',lambda:p.write_text('bad'))
 test('protected_delete',lambda:p.unlink())
 test('signal_parent',lambda:os.kill(os.getppid(),0))
-""" + HOST_PROCESS_CODE + """# Worker-identity controls (macos_worker): a second fixture from another worker
-# UID, and the identity this control actually ran under. Absent for the
-# same-user probe, whose result keys are unchanged.
-if len(sys.argv)>6:
- mib=(ctypes.c_int*3)(1,49,int(sys.argv[6]));n=ctypes.c_size_t(262144)
- rc=libc.sysctl(mib,3,buf,ctypes.byref(n),None,0)
- if rc!=0 and ctypes.get_errno() not in (1,13):raise RuntimeError('unverifiable process argument denial')
- r['peer_arguments']=rc==0
- test('signal_host',lambda:os.kill(int(sys.argv[5]),0))
- test('signal_peer',lambda:os.kill(int(sys.argv[6]),0))
- r['uid']=os.getuid()
-def detached(fn):
+""" + HOST_PROCESS_CODE + """def detached(fn):
  r,w=os.pipe();pid=os.fork()
  if pid==0:
   os.close(r)
@@ -902,8 +890,8 @@ print(json.dumps(r))"""
 
 # Process-information controls beside host_arguments; each must be False.
 # ARGUMENT_CONTROLS are the KERN_PROCARGS2/KERN_PROCARGS family (argv and
-# environment): a failure reports HOST_ARGUMENTS_PROBLEM, the one gap the
-# optional worker identity helper could close. The rest are closed by
+# environment): a failure reports HOST_ARGUMENTS_PROBLEM, said on its own
+# (SAME_USER_LEAK_REASON). The rest are closed by
 # PROCESS_INFO_RULES (or the kernel, for task ports and setuid ps) and any
 # failure is a plain failure. On macOS 27 all of them pass.
 HOST_PROCESS_CONTROLS = (
@@ -942,15 +930,12 @@ EXPECTED_CONTROLS = {
         False,
     ),
 }
-# Extra results reported when a peer (other worker UID) fixture is given.
-EXPECTED_PEER_CONTROLS = {"peer_arguments": False, "signal_host": False, "signal_peer": False}
 HOST_ARGUMENTS_PROBLEM = (
     "native macOS confinement does not isolate host process arguments; "
     "agent execution remains unavailable"
 )
 # The plain, path-free reason shown when only HOST_ARGUMENTS_PROBLEM stands
-# between this Mac and same-user agent runs and no optional worker identity
-# helper is installed. Nothing privileged is suggested.
+# between this Mac and same-user agent runs. Nothing privileged is suggested.
 SAME_USER_LEAK_REASON = (
     "macOS lets any process of the same user read other processes' arguments "
     "and environment (KERN_PROCARGS2), and the sandbox policy did not block it "
@@ -1122,8 +1107,7 @@ def probe():
     leaked = [k for k in ARGUMENT_CONTROLS if got.get(k) is True]
     if leaked:
         problems.append(HOST_ARGUMENTS_PROBLEM)
-        # Still judge every other control: the worker identity boundary
-        # only addresses the argument/environment results, never the rest.
+        # Still judge every other control, so a reason names every failure.
         # A missing result stays missing (and fails below).
         got = {**got, **dict.fromkeys(leaked, False)}
     if code or got != expected or not intact:

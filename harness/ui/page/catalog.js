@@ -882,7 +882,7 @@ async function catalogGraphMount(box, id, pick){
   if (g.error) { box.append(el('div', 'problem', g.error)); return null; }
   box.textContent = '';
   // Fitted (fit): Fit's view once the pop-up has its size, and again whenever that changes.
-  const opts = {key: 'catalog-graph-' + id, preview: true, remember: false, poll: false, fill: true, fit: true};
+  const opts = {key: 'catalog-graph-' + id, preview: true, poll: false, fill: true, fit: true};
   const draw = data => window.HaskapGraph.mountGraph(box, data, opts);
   let now = draw(g);
   if ((g.entry_points || []).length > 1) {

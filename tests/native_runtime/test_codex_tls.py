@@ -122,13 +122,11 @@ class Control(unittest.TestCase):
             self.assertEqual(len(calls), 2)
 
     def test_readiness_says_a_broken_connection_plainly(self):
-        from harness.runtime import macos_sandbox, macos_worker
+        from harness.runtime import macos_sandbox
 
         with (patch.object(native.sys, "platform", "darwin"),
               patch.object(native, "enabled", return_value=True),
-              patch.object(macos_sandbox, "available", return_value=(True, "")),
-              patch.object(macos_sandbox, "same_user_ready", return_value=True),
-              patch.object(macos_worker, "routing_enabled", return_value=False)):
+              patch.object(macos_sandbox, "available", return_value=(True, ""))):
             with patch.object(native, "tls_control", return_value="chatgpt.com could not be "
                               "reached from inside Codex's sandbox"):
                 ok, why = native.readiness()

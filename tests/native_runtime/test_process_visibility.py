@@ -21,10 +21,9 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from harness.runtime import macos_sandbox, macos_seatbelt, macos_worker
+from harness.runtime import macos_sandbox, macos_seatbelt
 
 MAC = sys.platform == "darwin" and os.path.isfile(macos_seatbelt.SANDBOX_EXEC)
-HELPER_ABSENT = (not MAC) or macos_worker.installation_problems() == [macos_worker.REASON_NOT_INSTALLED]
 
 # The paths PROCESS_INFO_RULES must close, and the rule(s) that close each one
 # (recorded from real runs on macOS 27.0.1, Apple Silicon). task ports and the
@@ -227,25 +226,6 @@ class DeveloperToolsGrant(unittest.TestCase):
         self.assertNotIn(f'(subpath "{self.home}")', policy)
 
 
-class WorkerLauncherPolicy(unittest.TestCase):
-    """The optional helper's launcher refuses a child policy without the rules."""
-
-    def test_launcher_requires_the_process_information_rules(self):
-        import importlib.util
-
-        path = ROOT / "desktop" / "native-macos" / "worker-helper" / "launcher.py"
-        spec = importlib.util.spec_from_file_location("_haskap_worker_launcher", path)
-        launcher = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(launcher)
-        with tempfile.TemporaryDirectory(dir="/private/tmp" if MAC else None) as tmp:
-            policy = macos_seatbelt.profile([tmp])
-        self.assertEqual(launcher.check_policy(policy), policy)
-        for rule in macos_seatbelt.PROCESS_INFO_RULES:
-            weaker = "\n".join(line for line in policy.splitlines() if line != rule)
-            with self.assertRaises(launcher.Refused):
-                launcher.check_policy(weaker)
-
-
 TOKEN_READER = (
     "import ctypes,sys\nlibc=ctypes.CDLL(None,use_errno=True)\nout=[]\n"
     "for k in (49,38):\n"
@@ -322,15 +302,12 @@ class ModelClientTokens(unittest.TestCase):
         self.assertEqual(inside, "NO,NO")
 
 
-@unittest.skipUnless(MAC and HELPER_ABSENT, "needs macOS without the optional helper")
-class ThisMacWithoutTheHelper(unittest.TestCase):
-    def test_this_mac_is_ready_on_the_same_user_boundary_alone(self):
+@unittest.skipUnless(MAC, "needs macOS")
+class ThisMac(unittest.TestCase):
+    def test_this_mac_is_ready_on_the_same_user_boundary(self):
         macos_seatbelt.probe.cache_clear()
-        with patch.dict(os.environ, {macos_sandbox.WORKFLOWS_ENV: "1"}), \
-             patch.object(macos_worker, "readiness") as worker:
+        with patch.dict(os.environ, {macos_sandbox.WORKFLOWS_ENV: "1"}):
             self.assertEqual(macos_sandbox.available(), (True, ""))
-        worker.assert_not_called()
-        self.assertFalse(macos_worker.routing_enabled())
 
     def test_doctor_never_asks_for_a_privileged_install(self):
         with patch.dict(os.environ, {macos_sandbox.WORKFLOWS_ENV: "1"}):

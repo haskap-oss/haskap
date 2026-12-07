@@ -136,7 +136,7 @@ def _draw_all(page, items) -> dict:
                 const box = document.getElementById('ov-box');
                 box.style.width = '{w}px'; box.style.height = '{h}px'; box.textContent = '';
                 const key = 'ov-' + Math.random().toString(36).slice(2);
-                window.HaskapGraph.mountGraph(box, {json.dumps(g)}, {{key, preview: true, remember: false, poll: false,
+                window.HaskapGraph.mountGraph(box, {json.dumps(g)}, {{key, preview: true, poll: false,
                     open: {json.dumps(how.get("open"))}}});
                 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
                 await new Promise(r => setTimeout(r, 60));

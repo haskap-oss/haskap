@@ -169,8 +169,6 @@ class ClaudeCard(_Env):
 
 class NativeClaudeReadiness(unittest.TestCase):
     def test_follows_the_same_gate_as_native_codex(self):
-        from harness.runtime import macos_worker
-
         with patch.object(native_claude.sys, "platform", "darwin"), \
                 patch.object(native_claude, "enabled", return_value=True):
             with patch.object(macos_sandbox, "available", return_value=(False, "probe failed")):
@@ -180,15 +178,23 @@ class NativeClaudeReadiness(unittest.TestCase):
                 self.assertIn("probe failed", why)
             with patch.object(macos_sandbox, "available", side_effect=RuntimeError("boom")):
                 self.assertFalse(native_claude.readiness()[0])
-            with patch.object(macos_sandbox, "available", return_value=(True, "")), \
-                    patch.object(macos_sandbox, "same_user_ready", return_value=False), \
-                    patch.object(macos_worker, "routing_enabled", return_value=False):
-                self.assertFalse(native_claude.readiness()[0])
-            with patch.object(macos_sandbox, "available", return_value=(True, "")), \
-                    patch.object(macos_sandbox, "same_user_ready", return_value=True):
+            with patch.object(macos_sandbox, "available", return_value=(True, "")):
                 self.assertEqual(native_claude.readiness(), (True, ""))
         with patch.object(native_claude.sys, "platform", "linux"):
             self.assertFalse(native_claude.readiness()[0])
+
+    # Whatever opened it (a run, a conversation with Haskap's agents, a re-hosted entry),
+    # no Claude session's command is built while the Mac's sandbox is NOT READY.
+    def test_no_session_command_is_built_while_not_ready(self):
+        from harness.subscription import claude_code as cc
+
+        with patch.object(native_claude, "readiness",
+                          return_value=(False, native_claude.NOT_READY + ": probe failed.")), \
+                patch.object(native_claude, "verified") as verified, \
+                self.assertRaises(cc.Unavailable) as caught:
+            native_claude.command(["-p"], profile=cc.CLAUDE)
+        self.assertIn("NOT READY", str(caught.exception))
+        verified.assert_not_called()
 
 
 class GlmCard(_Env):
