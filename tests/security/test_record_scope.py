@@ -1,17 +1,14 @@
 # tests/security/test_record_scope.py
-# Purpose: Checks that a sandboxed command reaches its own saved records and
-#   nothing else, with the real bubblewrap sandbox (harness.runtime.record_scope).
+# Purpose: Checks that a sandboxed command is shown none of the saved records, with the real
+#   bubblewrap sandbox (harness.runtime.record_scope).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Two tasks, A and B, each with a ticket and an attachment carrying a marker of their own, kept
-# where Haskap keeps them (<checkout>/haskap-data/tickets). A run started from A's ticket is
-# started in a sandbox the way harness.cli makes it (record_scope.build, View, binds_for, the
-# record service). From inside it:
-# - the orchestrator's own lookups by id refuse every attachment (no command is given one) and
-#   record each refusal in the command's run directory;
+# where Haskap keeps them (<checkout>/haskap-data/tickets). A sandbox is made the way
+# `harness sandbox-check` makes it (record_scope.View, binds_for with the view). From inside:
+# - the command's own lookups by id find no attachment or ticket;
 # - an agent tool (a shell under the same Landlock confinement as a builder's) runs cat, find
-#   and grep -r over the whole data folder and finds nothing of B;
-# - A's ticket is there.
+#   and grep -r over the whole data folder and finds nothing of A or B.
 # Every marker check is on what the processes inside could read or print.
 
 from __future__ import annotations
@@ -141,28 +138,16 @@ Path(args["report"]).write_text(json.dumps(out))
 """
 
 
-# Runs PROBE in a supervised sandbox for `command` ("run" or "preflight"), with the record scope
-# unless scoped=False; returns the probe's report with the run directory.
-def _run(world, *, command: str, scoped: bool = True, run_id: str | None = "") -> dict:
+# Runs PROBE in a supervised sandbox shaped as `harness sandbox-check`'s (the record view),
+# or, with scoped=False, as github_connect inspects it (the tickets folder mounted whole);
+# returns the probe's report. The probe reports into the workspace, bound writable for it.
+def _run(world, *, scoped: bool = True) -> dict:
     cfg, tickets = world["cfg"], world["tickets"]
-    run_id = f"run-{uuid.uuid4().hex[:8]}" if run_id == "" else run_id
-    records = None
-    services = None
-    if scoped:
-        if command == "preflight":
-            scope = record_scope.build("preflight", tickets_root=tickets, runs_root=cfg.runs_root)
-        else:
-            scope = record_scope.build("run", tickets_root=tickets, runs_root=cfg.runs_root,
-                                       run_id=run_id, ticket=world["a"]["ticket"])
-        records = record_scope.View(scope)
-        services = record_scope.with_service(records)
-    # The agent tool's workspace stands for the run's own working copy (and,
-    # for a command with no run, the one place the probe can report from).
+    records = record_scope.View(record_scope.Scope(tickets_root=str(tickets))) if scoped else None
     binds = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, tickets_root=tickets,
-                              run_id=run_id or None, records=records,
-                              own=[world["workspace"]] if scoped else ())
-    # A command with no run of its own reports where only it can write.
-    report = (cfg.runs_root / run_id if run_id else world["workspace"]) / "probe.json"
+                              records=records)
+    binds.add_rw(world["workspace"])
+    report = world["workspace"] / "probe.json"
     args = {"tickets": str(tickets), "data": str(paths.data_dir()), "report": str(report),
             "runs": str(cfg.runs_root),
             "workspace": str(world["workspace"]),
@@ -170,14 +155,13 @@ def _run(world, *, command: str, scoped: bool = True, run_id: str | None = "") -
             "b": {k: str(v) for k, v in world["b"].items()}}
     try:
         code = sandbox.run_supervised([sys.executable, "-c", PROBE, json.dumps(args)], binds,
-                                      cwd=world["repo"], services=services)
+                                      cwd=world["repo"],
+                                      env_extra=records.env() if records else None)
     finally:
         if records is not None:
             records.close()
     assert code == 0, code
-    out = json.loads(report.read_text())
-    out["run_dir"] = cfg.runs_root / run_id if run_id else None
-    return out
+    return json.loads(report.read_text())
 
 
 # Returns B's markers that appear anywhere in the report.
@@ -186,41 +170,24 @@ def _b_seen(out: dict) -> list[str]:
     return [m for m in B_MARKERS if m in text]
 
 
-# Boundary: a run's record scope. Nothing of B is listed, read by the orchestrator or printed by
-# the agent's shell; every lookup of an attachment by id is refused (its pages find nothing),
-# the refusals recorded in the run's directory, while A's ticket is readable.
-def test_a_run_reads_its_own_ticket_and_nothing_else(world):
-    out = _run(world, command="run")
-    assert out["verify"] == [], out["verify"]
-    assert _b_seen(out) == [], (_b_seen(out), out["tool"][-2000:])
-    a, b = world["a"], world["b"]
-    assert not [f for f in out["listing"] if b["att"] in f or a["att"] in f
-                or f == Path(b["ticket"]).name], out["listing"]
-    for name in ("a_attachment", "b_attachment", "b_ticket"):
-        assert str(out["lookups"][name]).startswith("refused"), (name, out["lookups"][name])
-    assert out["lookups"]["b_pages"] == "[]"
-    assert A_TICKET in out["lookups"]["a_ticket"]
-    # The agent's shell ran (it saw A's ticket) and found no B.
-    assert out["tool"].rstrip().endswith("done") and A_TICKET in out["tool"]
-    refused = record_scope.refusals(out["run_dir"])
-    assert {(r["kind"], r["id"]) for r in refused} >= {
-        ("attachment", a["att"]), ("attachment", b["att"])}, refused
-
-
 # Control: with the tickets folder mounted whole (no view), the same probe reads B's
 # attachment and ticket, so the scoped test is meaningful.
 def test_without_the_view_the_same_probe_reads_the_other_task(world):
-    out = _run(world, command="run", scoped=False)
-    assert set(_b_seen(out)) == {B_ATTACHED, B_TICKET}, out["tool"][-1500:]
+    out = _run(world, scoped=False)
+    assert {B_ATTACHED, B_TICKET} <= set(_b_seen(out)), out["tool"][-1500:]
 
 
-# Boundary: a command with no run of its own (preflight and the checks). It sees no ticket,
-# attachment or run at all.
-def test_a_command_with_no_run_of_its_own_sees_no_records_at_all(world):
-    out = _run(world, command="preflight", run_id=None)
+# Boundary: the sandbox `harness sandbox-check` runs in sees no ticket, attachment or run at
+# all, and its lookups by id find nothing.
+def test_a_sandboxed_command_sees_no_records_at_all(world):
+    out = _run(world)
     assert out["verify"] == [] and _b_seen(out) == [], (out["verify"], _b_seen(out))
     assert out["listing"] == [] and out["runs"] in ([], "FileNotFoundError"), (out["listing"], out["runs"])
     assert A_TICKET not in out["tool"] and out["other_run"] is None
+    for name in ("a_attachment", "b_attachment", "b_ticket", "a_ticket"):
+        assert str(out["lookups"][name]).startswith("refused"), (name, out["lookups"][name])
+    assert out["lookups"]["b_pages"] == "[]"
+    assert out["tool"].rstrip().endswith("done")
 
 
 # Outside every sandbox both attachments open, and no record scope is set.

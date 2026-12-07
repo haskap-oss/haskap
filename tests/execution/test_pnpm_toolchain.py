@@ -105,8 +105,8 @@ GOOD = _tgz({"package/package.json": b'{"name":"pnpm","version":"9.9.9"}',
              "package/bin/pnpm.cjs": b"#!/usr/bin/env node\nconsole.log('9.9.9')\n"})
 
 
-# A package matching its pinned digests is installed with its marker, found as pnpm on the
-# PATH entries for pnpm (not on an agent's), and a second install reports it installed.
+# A package matching its pinned digests is installed with its marker, not on the toolchains'
+# PATH entries, and a second install reports it installed.
 def test_the_pinned_package_is_installed_checked_and_named_on_its_bin(pin):
     decl = pin(GOOD, **_digests(GOOD))
     ok, line = install.install_component("pnpm")
@@ -115,8 +115,6 @@ def test_the_pinned_package_is_installed_checked_and_named_on_its_bin(pin):
     assert found and found["version"] == "9.9.9" and found["lockfiles"] == PNPM["lockfiles"]
     assert (found["bin"] / "pnpm").resolve() == found["binary"].resolve()
     assert (found["home"] / toolchains.MARKER).read_text().strip() == decl["sha256"]
-    assert str(found["bin"]) in toolchains.path_entries(pnpm_too=True)
-    # An agent's sandbox has npm only.
     assert str(found["bin"]) not in toolchains.path_entries()
     assert install.install_component("pnpm") == (True, f"pnpm 9.9.9 is installed at {found['home']}")
 

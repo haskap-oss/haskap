@@ -1,6 +1,6 @@
 # harness/documents/attachments.py
 # Purpose: Stores files attached to a conversation with Haskap, reads them in a confined worker, and renders them for agents.
-# Used by: harness.config, harness.runtime.record_scope, harness.record.library,
+# Used by: harness.config, harness.runtime.record_scope (root_of), harness.record.library,
 #   harness.record.library_inputs, harness.ui.server, harness.ui.host_runs,
 #   harness.ui.agents_routes, harness.haskap_agents (planner, workspace),
 #   harness.context.project_sources, harness.ui.uploads (an upload whose name or bytes are
@@ -124,16 +124,9 @@ def root_of(tickets_root: Path) -> Path:
 
 
 # Returns: The folder of an attachment id.
-# Errors: AttachmentError for a malformed id, or inside a sandbox for an id that is not the
-#   conversation's own (harness.runtime.record_scope refuses and records it).
+# Errors: NoSuchAttachment for a malformed id.
 def _dir(tickets_root: Path, att_id: str) -> Path:
     if not ID.fullmatch(att_id or ""):
-        raise NoSuchAttachment("no such attachment")
-    # Inside a sandbox, only the conversation's own attachments: another id,
-    # known or guessed, is refused and recorded (harness.runtime.record_scope).
-    from harness.runtime import record_scope
-
-    if not record_scope.check("attachment", att_id, tickets_root=tickets_root):
         raise NoSuchAttachment("no such attachment")
     return root_of(tickets_root) / att_id
 

@@ -316,27 +316,22 @@ PASSED_ENV = frozenset({
     # Set by the agent terminal (the SDK) for its prompt and pager handling.
     "PS1", "PS2", "PAGER", "GIT_PAGER", "AI_AGENT", "LD_LIBRARY_PATH", "TMUX", "TMUX_PANE",
     "PYTHONPATH", "PYTHONIOENCODING", "PYTHONUTF8", "PYTHONDONTWRITEBYTECODE",
-    "PYTHONUNBUFFERED", "PYTHONHASHSEED", "VIRTUAL_ENV",
+    "PYTHONUNBUFFERED", "PYTHONHASHSEED",
     # Bounded numerical runtimes (measurements, the confined drivers): no credentials, only
     # thread counts.
     "OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS",
-    # uv's cache, index and network settings for installs. An index URL
-    # carrying a user name or password is dropped (``untrusted_environment``).
-    "UV_CACHE_DIR", "UV_DEFAULT_INDEX", "UV_PYTHON_DOWNLOADS", "UV_OFFLINE", "UV_NO_PROGRESS",
-    # The further indexes, trusted hosts and pip's own index settings.
-    "UV_INDEX", "UV_INSECURE_HOST", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST",
-    "PIP_CONFIG_FILE", "PIP_NO_INDEX",
-    # Installs copy from a cache, never link.
-    "UV_LINK_MODE",
-    # Its shared folder for the browsers ``playwright install`` downloads.
+    # A person's own package index, trusted hosts and offline settings, for what a test
+    # suite or a project install installs itself (UV_DEFAULT_INDEX is also reachable through
+    # the registry proxy: harness.runtime.terminal_net). An index URL carrying a user name
+    # or password is dropped (``untrusted_environment``); no pip configuration file is
+    # passed, since one can hold a password.
+    "UV_DEFAULT_INDEX", "UV_INDEX", "UV_INSECURE_HOST", "UV_OFFLINE",
+    "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL", "PIP_TRUSTED_HOST", "PIP_NO_INDEX",
+    # Where a person keeps the browsers their own Playwright tests use (HOME is the
+    # process's scratch folder, so the default place is empty there).
     "PLAYWRIGHT_BROWSERS_PATH",
-    # A uv to use, and the token that finds what a check left running
-    # (harness.runtime.untrusted).
-    "HASKAP_UV", "HASKAP_CHECK",
-    # The base URL of the application Haskap started for a security test: an app-scoped
-    # terminal and a proof re-run read the only address they may reach from it
-    # (harness.runtime.terminal_net app mode, harness.specialists.proofs).
-    "HASKAP_APP_URL",
+    # The token that finds what a check left running (harness.runtime.untrusted).
+    "HASKAP_CHECK",
     # Set by the harness for commits and for git run against agent-written trees.
     "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL",
     "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM", "GIT_TERMINAL_PROMPT", "GIT_NO_LAZY_FETCH",

@@ -60,12 +60,10 @@ grid and list views use the same records.
 Deleting selected items permanently removes their bytes. A file used by an
 active run cannot be deleted. Old records and citations stay, and Preview says
 **File deleted** where the content used to be. The storage bar counts Library
-items only; journals, toolchains and per-run environments are separate **Other
-Haskap data**.
+items only; journals and toolchains are separate **Other Haskap data**.
 
 The optional storage limit is in Settings, System, in GB, and defaults to no
-limit. Haskap checks it before keeping an output, each download, each upload
-and each hand-off. A step that would pass it pauses so the owner can raise the
-limit or free space, or ends with **Storage limit reached** and can resume
-later. Checks happen at boundaries, so a single large command write can briefly
-overshoot the limit.
+limit. Haskap checks it before keeping a file attached to a conversation
+(`harness/record/storage.py`): a file that would pass it is refused with
+**Storage limit reached**, until the owner raises the limit or frees space. A
+run's outputs are not checked against it.

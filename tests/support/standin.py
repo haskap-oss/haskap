@@ -1364,31 +1364,6 @@ async def _bp_leads(**kw):
 llm_mod.litellm_acompletion = _bp_leads
 """
 
-# Installed after every scenario: what this child holds as each credential, as fingerprints
-# only, for the isolation test (tests/journeys/test_demo_isolation.py).
-KEY_REPORT = """
-_before_report = llm_mod.litellm_acompletion
-
-
-async def _report_keys(**kw):
-    # "{run}": the command's own run directory, the one place of the runs
-    # folder it may write (harness.runtime.sandbox.binds_for).
-    _report = _os.environ.get("HASKAP_JOURNEY_KEY_REPORT", "").replace(
-        "{run}", _os.environ.get("HASKAP_SANDBOX_RUN_ID", ""))
-    if _report:
-        import json as _rj
-
-        from harness.runtime.credentials import secret_for as _sf
-        from harness.runtime.provider_keys import fingerprint as _fp
-        with open(_report, "w") as _fh:
-            _fh.write(_rj.dumps({_k: _fp(_sf(_k) or "") for _k in (
-                "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "GITHUB_TOKEN")}))
-    return await _before_report(**kw)
-
-llm_mod.litellm_acompletion = _report_keys
-"""
-
-
 PROXIED = """
 # ---------------------------------------------------------------- the proxy
 # The scripted decisions above still answer every call, and an error they
@@ -1541,7 +1516,7 @@ def write_script(where: Path, scenario: str = "") -> Path:
     extra = EXTRA + ({"walkthrough": WALKTHROUGH + WALK_REVISION + NEWFEATURE + WEBAPP + LEADS
                       + BLUEPRINT_LEADS,
                       "newfeature": NEWFEATURE, "webapp": WEBAPP}.get(scenario, ""))
-    path.write_text(head + extra + KEY_REPORT + PROXIED + "from harness import cli\n" + tail)
+    path.write_text(head + extra + PROXIED + "from harness import cli\n" + tail)
     return path
 
 

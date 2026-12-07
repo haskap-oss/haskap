@@ -275,7 +275,6 @@ class PipelineConfig(BaseModel):
     # are absolute in every loaded configuration, and dump as written.
     worktree_root: Path = Path("worktrees")
     # Where working copies of target repositories live: <data root>/copies.
-    # One per target, reused between runs; see harness.runtime.repo_copy.
     copy_root: Path = Path("haskap-copies")
     # Where `make run` with no REPO= starts a new project: <data root>/projects.
     project_root: Path = Path("haskap-projects")

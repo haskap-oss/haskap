@@ -502,7 +502,7 @@ SANDBOXED_COMMANDS = frozenset({cmd_sandbox_check})
 # otherwise builds the binds (no run's records, the config's directory read-only) and runs
 # the same invocation inside.
 # Returns: None when this process is contained and should go on; else the exit code of the
-#   command run in the sandbox, or 2 or 7 for a refusal.
+#   command run in the sandbox, or 7 for a refusal.
 def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
     from harness.runtime import confine_check, record_scope, sandbox
 
@@ -523,20 +523,12 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
             print(line)
         return 7
     config = _config_for(args)
-    # The saved records the check may see (harness.runtime.record_scope): none of a run.
-    try:
-        scope = record_scope.build("sandbox-check", tickets_root=Path(args.tickets_root),
-                                   runs_root=Path(config.runs_root), run_id="", lineage=[])
-    except Exception as exc:  # noqa: BLE001 - nothing starts on records it cannot establish
-        print(f"not starting: the records this command is for could not be established: "
-              f"{exc}", file=sys.stderr)
-        return 2
-    records = record_scope.View(scope)
+    # The saved records the check may see (harness.runtime.record_scope): none.
+    records = record_scope.View(record_scope.Scope(tickets_root=str(args.tickets_root)))
     try:
         from harness.runtime import storage
 
         binds = sandbox.binds_for(config, harness_root=sandbox.HARNESS_ROOT,
-                                  tickets_root=Path(args.tickets_root),
                                   extra_ro=[Path(args.config).resolve().parent],
                                   records=records)
         # Re-run exactly what was invoked when this process *is* the CLI call (a wrapper
@@ -546,10 +538,9 @@ def _enter_sandbox(args: argparse.Namespace, argv: list[str]) -> int | None:
         invoked = (_invoked_with(called, argv) if sys.argv[1:] == called
                    else ["-m", "harness.cli", *argv])
         # Where Haskap's folder is now when it was moved (harness.runtime.storage), which the
-        # sandbox cannot read.
-        env = storage.moves_env()
-        return sandbox.run_supervised([sys.executable, *invoked], binds, env_extra=env,
-                                      services=record_scope.with_service(records, None))
+        # sandbox cannot read, and where its view of the tickets folder is.
+        env = {**storage.moves_env(), **records.env()}
+        return sandbox.run_supervised([sys.executable, *invoked], binds, env_extra=env)
     finally:
         records.close()
 

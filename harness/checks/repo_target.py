@@ -90,9 +90,8 @@ def check(*, repo_path: Path, snapshot_root: Path, archive_root: Path,
                 "repo_is_the_root",
                 f"{repo} is inside the repository at {top}, not its root",
                 f"pass --repo {top}"))
-        # A repository with no commits is accepted: its working copy starts
-        # from an empty base commit the harness makes there (repo_copy), so
-        # a new project needs no initial commit from the person.
+        # A repository with no commits is accepted: a new project needs no
+        # initial commit from the person.
 
     # Containment is also a config validator, but it raises on load with a
     # message about YAML fields. Repeated here so someone who chose the target

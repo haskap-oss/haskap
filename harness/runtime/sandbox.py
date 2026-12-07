@@ -1,19 +1,18 @@
 # harness/runtime/sandbox.py
-# Purpose: Builds, supervises and verifies the bubblewrap sandbox that every agent-running command runs in.
+# Purpose: Builds, supervises and verifies the bubblewrap sandbox `harness sandbox-check` runs in; its Binds and bwrap_argv also make a source build's jail.
 # Used by: harness.cli, harness.entries.own_programs, harness.entries.py_source_build,
 #   harness.install, harness.machines.capabilities, harness.providers.chain and 12 other modules.
-# Agents and the code they write run as the user, and the SDK's in-process tools run in
-# the orchestrator, so the unit of isolation is the whole process that runs agents:
-# harness.cli re-executes each of its SANDBOXED_COMMANDS (run, resume, spec, spec-turn,
-# preflight, sandbox-check, check-target, git-draft, criterion-check) through
-# run_supervised, inside bubblewrap.
+# The unit of isolation is a whole process: harness.cli re-executes its SANDBOXED_COMMANDS
+# (`harness sandbox-check`) through run_supervised, inside bubblewrap; the
+# Binds and bwrap_argv also make the jail of a catalog entry's build from source
+# (harness.entries.py_source_build).
 # What bwrap_argv builds: the host's system places only (harness.runtime.host_view)
 # over an empty read-only root, or the whole root read-only when the fallback
 # HASKAP_SANDBOX_WHOLE_ROOT was declared; new PID and IPC namespaces, its own session,
 # killed with its supervisor; every home and /run/user/<uid> an empty tmpfs; a private
 # /tmp; the daemon sockets in DAEMON_SOCKETS shown as /dev/null; Haskap's own data,
 # settings, state and cache hidden; only the binds binds_for names shown (the
-# checkout and the target read-only, the run's own records and workspaces writable);
+# checkout and the target read-only);
 # top-level dotenv files, the target repository's untracked secret-like files and every
 # secret_paths entry still shown replaced by an empty file or an empty read-only tmpfs; SCRUBBED_ENV unset and secret-named variables
 # dropped (without_secrets) unless the supervisor hands them over (env_extra).
@@ -320,8 +319,8 @@ def verify() -> list[str]:
     problems += [f"publishing credential readable here: {why}"
                  for why in credentials_in_sandbox_files([Path.cwd()])]
     problems += [f"publishing credential readable here: {why}" for why in _clone_credentials()]
-    # The tickets folder shows this command's own records and nothing else
-    # (harness.runtime.record_scope): checked from in here, like the rest.
+    # The tickets folder shows no record (harness.runtime.record_scope):
+    # checked from in here, like the rest.
     from harness.runtime import record_scope
 
     scope = record_scope.current()
@@ -376,8 +375,8 @@ class Binds:
     hidden: list[Path] = field(default_factory=list)
     # ``(source, destination, writable)``: a host directory or file shown at
     # another place, mounted after everything above (shortest destination
-    # first). The tickets folder is one: a view holding the command's own
-    # records only (harness.runtime.record_scope).
+    # first). The tickets folder is one: an empty view in place of the
+    # folder (harness.runtime.record_scope).
     views: list[tuple[Path, Path, bool]] = field(default_factory=list)
 
     # Adds each non-empty path to read_only in both spellings, absolute and resolved: a
@@ -418,10 +417,6 @@ def add_interpreter(b: Binds) -> Binds:
 # agent-controlled: a host process must not treat a path found there as the harness's own.
 def writable_roots(config, *, harness_root: Path,
                    tickets_root: Path | None = None) -> list[Path]:
-    # The snapshot root too: reviewers' snapshots are built there. A relative
-    # one lands in the private /tmp, but an absolute one would be read-only
-    # inside and every review would fail with EROFS. (Each reviewer's tools may
-    # still write only their own snapshot: see harness.agents.roles.writable_for.)
     rw = [Path(config.runs_root), Path(config.worktree_root),
           Path(config.resolved_archive_root), Path(config.resolved_copy_root),
           Path(config.resolved_snapshot_root),
@@ -462,7 +457,7 @@ def _in_both(root: Path, rel: Path | str) -> list[Path]:
 
 # Returns the regular files in repo that git does not track (untracked and ignored) whose
 # path matches one of patterns (gitignore-style, as the gate's secret_paths: matched with
-# harness.decide.gate.denylisted_paths), in both spellings of repo, for mount_plan to show
+# harness.checks.gate.denylisted_paths), in both spellings of repo, for mount_plan to show
 # as empty files. The working copy is made from tracked files, so nothing a run does needs
 # them; a tracked match is left as it is (it is in the working copy anyway, and an empty
 # file there would read as a change to git in the original). Links are not masked (a bind
@@ -540,11 +535,6 @@ def hide_haskap_places(b: Binds) -> Binds:
     return b
 
 
-# The id of the run a sandbox was made for, handed to the command inside: the
-# sandbox mounts that run's own record directories writable and no others.
-RUN_ID_ENV = "HASKAP_SANDBOX_RUN_ID"
-
-
 # Builds the Binds a command's sandbox gets from its config.
 # Returns: The Binds: the checkout, the interpreter and the toolchains read-only;
 #   Haskap's places hidden; the target repository read-only (unless a scoped command
@@ -555,19 +545,12 @@ RUN_ID_ENV = "HASKAP_SANDBOX_RUN_ID"
 # Side effects: Creates every writable directory (a bind needs a target), and the runs
 #   and archive roots when they are hidden; runs git ls-files in the target repository
 #   and the clones shown (untracked_secret_files).
-# Unscoped (records None): writable_roots and extra_rw. Scoped (records, a
-# record_scope.View): only extra_rw and own are writable, the shared roots (copies,
-# worktrees, snapshots, projects) are hidden, and records.mount adds the tickets view.
-# With run_id or scoped: the runs and archive roots are hidden; read_runs (a resume's
-# lineage) directly under either are bound back read-only; with run_id, its own
-# directory in each is writable, with the claims folder (scoped: only the delegation
-# tree's, delegation_root or run_id). A confined process can change the mode of a file
-# it cannot write (Landlock does not govern metadata), so only a read-only mount keeps
-# another run's records unchanged (EROFS).
-def binds_for(config, *, harness_root: Path, extra_rw: Iterable[Path] = (),
-              extra_ro: Iterable[Path] = (), tickets_root: Path | None = None,
-              run_id: str | None = None, read_runs: Iterable[Path] = (),
-              records=None, own: Iterable[Path] = (), delegation_root: str = "") -> Binds:
+# Unscoped (records None, what github_connect inspects): writable_roots is writable.
+# Scoped (records, a record_scope.View, as `harness sandbox-check` runs): nothing is
+# writable, the shared roots (copies, worktrees, snapshots, projects) and the runs and
+# archive roots are hidden, and records.mount adds the tickets view.
+def binds_for(config, *, harness_root: Path, extra_ro: Iterable[Path] = (),
+              tickets_root: Path | None = None, records=None) -> Binds:
     from harness.paths import clones_root
     from harness.runtime import toolchains
 
@@ -607,36 +590,16 @@ def binds_for(config, *, harness_root: Path, extra_rw: Iterable[Path] = (),
     for p in extra_ro:
         b.add_ro(p)
     if scoped:
-        rw = [*extra_rw, *own]
-        from harness.runtime import repo_copy
-
         for shared in shared_roots(config):
             if shared.is_dir():
                 b.hidden += _spellings(shared)
-                # Its pytest boundary shown over the hiding, so a copy's tests stop there
-                # as outside (repo_copy.PYTEST_BOUNDARY).
-                b.add_ro(repo_copy.pytest_boundary(shared))
         records.mount(b)
-    else:
-        rw = [*writable_roots(config, harness_root=harness_root, tickets_root=tickets_root),
-              *extra_rw]
-    if run_id or scoped:
-        runs, archive = Path(config.runs_root), Path(config.resolved_archive_root)
-        rw = [p for p in rw if p not in (runs, archive)]
-        read_runs = [Path(d) for d in read_runs]
-        for shared in (runs, archive):
+        for shared in (Path(config.runs_root), Path(config.resolved_archive_root)):
             shared = shared.expanduser()
             shared.mkdir(parents=True, exist_ok=True)
-            b.hidden += list({Path(os.path.abspath(shared)), shared.resolve()})
-            # A run of the lineage is mounted where it is, in either root only.
-            for d in read_runs:
-                if _same_dir(d.parent, shared) and d.name not in (".", "..") and d.is_dir():
-                    b.add_ro(shared / d.name)
-        if run_id:
-            rw += [runs / run_id, archive / run_id]
-            rw.append(runs / "claims" / "delegation" / (delegation_root or run_id) if scoped
-                      else runs / "claims")
-    for p in rw:
+            b.hidden += _spellings(shared)
+        return b
+    for p in writable_roots(config, harness_root=harness_root, tickets_root=tickets_root):
         p = p.expanduser()
         p.mkdir(parents=True, exist_ok=True)
         b.add_rw(p)
@@ -657,7 +620,7 @@ def _same_dir(a: Path, b: Path) -> bool:
 
 
 # Returns the roots every run's work shares (copies, worktrees, snapshots, projects),
-# with ~ expanded: binds_for hides them for a scoped command and binds back its own part.
+# with ~ expanded: binds_for hides them for a scoped command.
 def shared_roots(config) -> list[Path]:
     return [Path(p).expanduser() for p in (
         config.resolved_copy_root, config.worktree_root, config.resolved_snapshot_root,
@@ -713,31 +676,6 @@ def _bind_dest(p: Path, layers: list[tuple[Path, bool]]) -> Path:
         if cur.is_symlink():
             return Path(os.path.realpath(p)) if _shown(cur, layers) else p
     return p
-
-
-# The links the sandbox does not show on the way to a place it binds as written, as a JSON
-# list of [link, the link resolved] set by bwrap_argv: inside, that spelling is made of
-# plain folders, and host_spelling turns a path under it back into the host's.
-SPELLINGS_ENV = "HASKAP_SANDBOX_SPELLINGS"
-
-
-# Returns the [link, resolved] pairs for SPELLINGS_ENV: for each bind mounted at its
-# source as written (ops from mount_plan), the first symbolic link on its way, when there
-# is one.
-def _hidden_links(ops: Iterable[tuple[str, str, str]]) -> list[list[str]]:
-    out: list[list[str]] = []
-    for op, src, dest in ops:
-        if op not in ("--bind", "--ro-bind") or src != dest or not os.path.isabs(src):
-            continue
-        cur = Path("/")
-        for part in Path(src).parts[1:]:
-            cur = cur / part
-            if cur.is_symlink():
-                pair = [str(cur), os.path.realpath(cur)]
-                if pair not in out:
-                    out.append(pair)
-                break
-    return out
 
 
 # Returns the (bwrap option, source, destination) mounts bwrap_argv makes for binds (_plan).
@@ -874,7 +812,7 @@ def _path_shown(env: dict[str, str], binds: Binds) -> dict[str, str]:
 #   --unshare-pid, --unshare-ipc, --die-with-parent, --new-session, the private /tmp,
 #   each home and /run/user/<uid> as an empty tmpfs, the shown DAEMON_SOCKETS as
 #   /dev/null, the mount_plan, the view sealed read-only, SCRUBBED_ENV unset, and the
-#   git identity, VIEW_ENV, TMPDIR=/tmp, MARKER=1 and SPELLINGS_ENV set.
+#   git identity, VIEW_ENV, TMPDIR=/tmp and MARKER=1 set.
 # Side effects: Writes the sandbox's passwd and group (host_view.identity_files) and,
 #   when a file is masked, a 0400 empty file, all beside private_tmp; runs git config.
 def bwrap_argv(argv: Sequence[str], binds: Binds, *, private_tmp: Path, cwd: Path,
@@ -920,7 +858,6 @@ def bwrap_argv(argv: Sequence[str], binds: Binds, *, private_tmp: Path, cwd: Pat
     # host would point into the hidden home or the host's /tmp elsewhere.
     cmd += [*host_view.seal(view), "--setenv", host_view.VIEW_ENV, view.label]
     cmd += ["--setenv", "TMPDIR", "/tmp", "--setenv", MARKER, "1", "--chdir", str(cwd)]
-    cmd += ["--setenv", SPELLINGS_ENV, json.dumps(_hidden_links(plan))]
     if info_fd is not None:
         cmd += ["--info-fd", str(info_fd)]
     return [*cmd, "--", *argv]

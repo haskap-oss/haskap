@@ -196,7 +196,7 @@ def try_take(provider: str, n: int, holder: dict | None = None) -> tuple[Slot | 
 #   with "waiting" and "admitted" (its errors are ignored).
 async def take(provider: str, n: int) -> Slot:
     ctx = WAITING.get() or {}
-    holder = {"run_id": ctx.get("run_id") or os.environ.get("HASKAP_SANDBOX_RUN_ID") or ""}
+    holder = {"run_id": ctx.get("run_id") or ""}
     slot, held_by = try_take(provider, n, holder)
     if slot is not None:
         return slot

@@ -432,7 +432,6 @@ def run_supervised(argv, binds, *, cwd=None, env_extra=None, services=None):
             "TEMP": str(scratch),
             sandbox.MARKER: "1",
             PROOF_ENV: json.dumps(proof),
-            sandbox.SPELLINGS_ENV: "[]",
             "PYTHONDONTWRITEBYTECODE": "1",
         }
         command = macos_seatbelt.command(

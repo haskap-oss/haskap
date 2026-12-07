@@ -216,11 +216,6 @@ def _service(kind: str, folder, monkeypatch):
 
     folder = Path(folder)
     path = folder / "s.sock"
-    if kind == "record-service":
-        from harness.runtime.record_scope import Service
-
-        svc = Service(path, "k", None)
-        return svc, svc.stop, str(path), None
     if kind == "protect-service":
         from harness.runtime.protected_fs import Service
 
@@ -270,8 +265,8 @@ def _tcp_on(port: int) -> list[str]:
 # Each socket service stopped while a client is still connected and silent (a sandboxed
 # command that went on holding its connection): the client sees its connection end, the
 # service's accept loop and connection threads end, and no descriptor of it stays open.
-@pytest.mark.parametrize("kind", ["record-service", "protect-service", "switch-gate",
-                                  "plan-broker", "zai-gate"])
+@pytest.mark.parametrize("kind", ["protect-service", "switch-gate", "plan-broker",
+                                  "zai-gate"])
 def test_a_stopped_service_leaves_no_thread_connection_or_descriptor(kind, monkeypatch):
     import shutil
     import tempfile

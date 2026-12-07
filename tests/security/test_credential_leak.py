@@ -124,7 +124,7 @@ def test_only_credentials_the_person_exported_are_counted_as_moved(
     seen: list[dict] = []
     monkeypatch.setattr(cli, "cmd_entries", lambda args: seen.append(
         {n: os.environ.get(n) for n in (SENTINEL_NAME, *credentials.SESSION_NAMES)}) or 0)
-    service_keys = ("HASKAP_SWITCH_KEY", "HASKAP_RECORDS_KEY", "HASKAP_PROTECT_KEY")
+    service_keys = ("HASKAP_SWITCH_KEY", "HASKAP_PROTECT_KEY")
 
     def started(sandboxed: bool, provider_key: bool) -> str:
         if sandboxed:

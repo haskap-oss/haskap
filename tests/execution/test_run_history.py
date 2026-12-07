@@ -61,8 +61,7 @@ def test_a_test_command_that_is_not_shell_words_is_a_problem_not_an_error(tmp_pa
     assert "unclosed" in p.detail and p.fix
 
 
-# A repository with no commits is accepted: the run's working copy supplies an empty base
-#   commit to diff and revert against (repo_copy).
+# A repository with no commits is accepted: a new project needs no initial commit.
 def test_a_repo_with_no_commits_is_accepted(tmp_path):
     import subprocess
 

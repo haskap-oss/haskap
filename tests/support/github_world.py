@@ -503,10 +503,8 @@ def world(tmp_path):
 
 # Builds the world fixture's GitHub and clone under tmp_path (run_id and base_by are not read).
 # Inputs: default_branch is the bare repository's (and FakeGitHub's) default branch; empty=True
-#   leaves GitHub with no commits, so the run's base is Haskap's empty base commit
-#   (harness.runtime.repo_copy.empty_base_commit, by the stand-in's account) and the
-#   candidate adds src/app.py; base_by says who that base commit is by ("account", or
-#   "local": repo_copy.LOCAL_AUTHOR, as a run started without an account makes it). run_id names
+#   leaves GitHub with no commits, and the candidate adds src/app.py; base_by is not read.
+#   run_id names
 #   the run (a second world in one test needs its own: publication records are kept by run id).
 #   root ({"name", "email", "message"}) makes GitHub's default branch hold one commit with no
 #   files and no parent, made with plain git by that author at 2000-01-01 (a repository's

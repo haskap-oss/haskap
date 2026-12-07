@@ -25,7 +25,7 @@ def test_a_declaration_file_that_is_not_yaml_reads_as_empty(tmp_path, monkeypatc
 
 # An empty or missing PATH adds no empty entry (which would search the working directory).
 def test_an_empty_path_adds_no_empty_entry(monkeypatch):
-    monkeypatch.setattr(toolchains, "path_entries", lambda pnpm_too=False: ["/opt/node/bin"])
+    monkeypatch.setattr(toolchains, "path_entries", lambda: ["/opt/node/bin"])
     for env in ({}, {"PATH": ""}):
         path = toolchains.on_path(env)["PATH"]
         assert "" not in path.split(":")

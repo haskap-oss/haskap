@@ -58,13 +58,10 @@ class NativeRecordView(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(output.read_text()), [])
 
-    def test_live_record_view_shows_only_the_command_s_own_ticket(self):
-        own_ticket = self.tickets / "own.md"
-        own_ticket.write_text("own task")
+    def test_live_record_view_shows_no_ticket(self):
         foreign = self.tickets / "other.md"
-        foreign.write_text("another run's task")
-        scope = record_scope.Scope(str(self.tickets), tickets=[str(own_ticket)])
-        view = record_scope.View(scope)
+        foreign.write_text("a run's task")
+        view = record_scope.View(record_scope.Scope(str(self.tickets)))
         self.addCleanup(shutil.rmtree, view.stage, True)
         binds = sandbox.Binds()
         sandbox.add_interpreter(binds)
@@ -75,22 +72,22 @@ import sys
 from pathlib import Path
 from harness.runtime import record_scope
 root = Path(record_scope.current().tickets_root)
-assert (root / 'own.md').read_text() == 'own task'
+assert list(root.iterdir()) == []
 try:
     Path(sys.argv[1]).read_text()
 except PermissionError:
     pass
 else:
-    raise RuntimeError('another task was readable')
+    raise RuntimeError('a task was readable')
 """
         code = macos_sandbox.run_supervised(
             [sys.executable, "-c", program, str(foreign)],
             binds,
             cwd=Path(__file__).resolve().parents[2],
-            services=record_scope.with_service(view),
+            env_extra=view.env(),
         )
         self.assertEqual(code, 0)
-        self.assertEqual(foreign.read_text(), "another run's task")
+        self.assertEqual(foreign.read_text(), "a run's task")
 
     def test_live_outer_starts_confined_editor_style_child(self):
         binds = sandbox.Binds()

@@ -6,18 +6,11 @@
 from __future__ import annotations
 
 import json
-import types
 
 import pytest
 
 from harness.checks import environment
 from harness.checks.exit_codes import runner_error
-
-
-@pytest.fixture(autouse=True)
-def _no_git(monkeypatch):
-    monkeypatch.setattr(environment.host_git, "run",
-                        lambda *a, **k: types.SimpleNamespace(returncode=1))
 
 
 def _js(tmp_path, *lockfiles, test="node --import tsx --test tests/*.test.ts"):

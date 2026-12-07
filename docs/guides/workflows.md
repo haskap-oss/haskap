@@ -181,7 +181,7 @@ same controls ([What every entry gets](entries.md#what-every-entry-gets)):
 * model requests only through the run's connections, via Haskap's proxy;
 * the run's spending limit
   ([billing-and-limits.md](../models/billing-and-limits.md#api-spending-limit));
-* the risky-command check (**Safety checks** in Settings, Machines);
+* the risky-command check, always on for a run's steps;
 * Haskap's checks of the result, and the owner's approval.
 
 **When it waits.** A browser step stopped at a sign-in or a payment asks

@@ -5104,7 +5104,7 @@ const HELP = [
   {id: 'library', q: T('Library and storage'), a: [
     T('The **Library** lists recorded run outputs, your uploads and recorded downloads. Items with the same SHA-256 appear once with every use. Search by name, run, conversation or project; sort **Recent** or **Biggest**; switch between grid and list. **Use in a conversation** starts a new conversation with that item attached; in any conversation, **Attach files** then **From Library** does the same.'),
     T('Select items to **Delete** them permanently, with the total space stated first. An item used by an active run cannot be deleted. Old runs and citations remain and Preview says **File deleted**. Journals, toolchains and per-run environments are counted separately as **Other Haskap data**.'),
-    T('The optional storage limit is in Settings, System, in GB, and counts Library items only. Haskap checks before outputs, downloads, uploads and hand-offs. A step that would pass it pauses so you can raise the limit or free space, or ends with **Storage limit reached** and can resume later. One large command write can briefly overshoot the boundary checks.')],
+    T('The optional storage limit is in Settings, System, in GB, and counts Library items only. Haskap checks it before keeping a file you attach: a file that would pass it is refused with **Storage limit reached**, until you raise the limit or free space. A run’s outputs are not checked against it.')],
    links: [[T('Library'), 'library', ''], [T('System'), 'settings', 'system']]},
   {id: 'settings', q: T('Settings'), a: [
     T('Settings has eight sections.'),

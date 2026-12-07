@@ -7,8 +7,8 @@
 # HASKAP_PYTHON_EXTRA_INDEX (further indexes) and HASKAP_PYTHON_TRUSTED_HOST (hosts reached
 # without certificate checks, or over plain HTTP), the last two separated by spaces.
 # These become `uv pip install` arguments (uv_args). An index URL that is not http, https or
-# file, or that carries a user name or password, is left out and its reason recorded in
-# Settings.refused: the install runs the project's code, which could read it. In a
+# file, or that carries a user name or password, is left out (the install runs the project's
+# code, which could read it), as is a trusted host that is not a host name. In a
 # local-only process (demo, tests) only loopback extra indexes are kept, and installs are
 # offline unless the main index is on loopback.
 
@@ -27,7 +27,7 @@ _HOST = re.compile(r"^[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?$|^\[[0-9A-Fa-f:.]+\](:[
 
 # The checked index settings of this instance. index is "" for PyPI; extra and
 # trusted keep the accepted values in order; offline means installs must not reach
-# the network; refused holds one reason per value left out (never the value itself).
+# the network.
 @dataclass
 class Settings:
     index: str = ""
@@ -36,8 +36,6 @@ class Settings:
     # Whether installs must not reach the network at all (a local-only
     # process whose index is not on this computer).
     offline: bool = False
-    # What was named and is not used, and why (never the value itself).
-    refused: list[str] = field(default_factory=list)
 
 
 # Whether url carries a user name or password (any "@" in its network location).
@@ -51,27 +49,20 @@ def has_credentials(url: str) -> bool:
     return "@" in parts.netloc or bool(parts.username or parts.password)
 
 
-# Why an index URL is not used, or "" when it can be.
-# Inputs: what names the setting in the message.
-# Returns: A reason for an unparsable URL, a scheme other than http, https or file,
-#   or a URL with credentials; "" otherwise.
-def _url_refusal(url: str, what: str) -> str:
+# Whether an index URL can be used: an http, https or file URL without credentials (the
+# install runs the project's code; such an index is reached through a mirror that holds them).
+def _usable(url: str) -> bool:
     try:
         parts = urlsplit(url)
     except ValueError:
-        return f"{what} is not a URL"
-    if parts.scheme not in ("http", "https", "file"):
-        return f"{what} is not an http(s) or file URL"
-    if has_credentials(url):
-        return (f"{what} carries a user name or password: it is not used (the install runs the "
-                "project's code; reach such an index through a mirror that holds them)")
-    return ""
+        return False
+    return parts.scheme in ("http", "https", "file") and not has_credentials(url)
 
 
 # Reads and checks the HASKAP_PYTHON_* index settings.
 # Inputs: environ, when given, is read instead of the process environment
 #   (harness.paths.env); local_only() still reads the process environment.
-# Returns: Settings with refused values left out and described in refused. Duplicate
+# Returns: Settings without the values that cannot be used (_usable, the host pattern). Duplicate
 #   extra indexes are dropped; trusted hosts must match a host[:port] or [IPv6][:port]
 #   pattern. In a local-only process non-loopback extra indexes are dropped and
 #   offline is set unless the main index is on loopback (a non-loopback main index
@@ -88,23 +79,12 @@ def settings(environ=None) -> Settings:
 
     s = Settings()
     index = named(INDEX)
-    if index:
-        why = _url_refusal(index, f"HASKAP_{INDEX}")
-        if why:
-            s.refused.append(why)
-        else:
-            s.index = index
-    for i, url in enumerate(named(EXTRA).split()):
-        why = _url_refusal(url, f"HASKAP_{EXTRA} (its URL {i + 1})")
-        if why:
-            s.refused.append(why)
-        elif url not in s.extra:
+    if index and _usable(index):
+        s.index = index
+    for url in named(EXTRA).split():
+        if _usable(url) and url not in s.extra:
             s.extra.append(url)
-    for host in named(TRUSTED).split():
-        if _HOST.match(host):
-            s.trusted.append(host)
-        else:
-            s.refused.append(f"HASKAP_{TRUSTED}: {host[:60]!r} is not a host name")
+    s.trusted = [host for host in named(TRUSTED).split() if _HOST.match(host)]
     if local_only():
         # Only what is on this computer: a demo or the tests never install
         # from the network.

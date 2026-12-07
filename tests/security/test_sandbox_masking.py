@@ -12,11 +12,12 @@
 # wherever the sandbox would show them (settings outside the home directory,
 # such as $XDG_CONFIG_HOME on another disk, or inside the checkout under its
 # read-only bind, as <checkout>/haskap-data/config in the default layout), and
-# only the run's own records are bound back. Any secret path still shown is
-# masked last, and `verify` accepts a secret path only when it is absent or
-# masked like that. Each case starts a probe inside a real sandbox made by
-# binds_for and run_supervised, as a run is; the probe reports what it can
-# list, read and write, and the result is checked from the host.
+# no run's records are shown. Any secret path still shown is masked last, and
+# `verify` accepts a secret path only when it is absent or masked like that.
+# Each case starts a probe inside a real sandbox made by binds_for and
+# run_supervised, as `harness sandbox-check` makes it (with the record view);
+# the probe reports what it can list, read and write into the one folder the
+# test binds writable for it, and the result is checked from the host.
 
 from __future__ import annotations
 
@@ -134,14 +135,19 @@ def _config(repo: Path) -> SimpleNamespace:
         resolved_project_root=paths.resolve("projects"))
 
 
-# Runs PROBE in a supervised sandbox built by binds_for for `run_id` (with
-# `read_runs` bound read-only) and returns its report.
-def _probe(world: dict, *, run_id="run-new", read_runs=()) -> dict:
+# Runs PROBE in a supervised sandbox built by binds_for as `harness sandbox-check` builds
+# it (the record view), with runs/<own> bound writable for the probe's report, and returns
+# the report.
+def _probe(world: dict, *, own="run-new") -> dict:
+    from harness.runtime import record_scope
+
     cfg = _config(world["repo"])
-    binds = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, tickets_root=world["tickets"],
-                              run_id=run_id, read_runs=read_runs)
+    records = record_scope.View(record_scope.Scope(tickets_root=str(world["tickets"])))
     runs, archive = world["runs"], world["archive"]
-    report = runs / run_id / "probe.json"
+    binds = sandbox.binds_for(cfg, harness_root=sandbox.HARNESS_ROOT, records=records)
+    (runs / own).mkdir(parents=True, exist_ok=True)
+    binds.add_rw(runs / own)
+    report = runs / own / "probe.json"
     args = {"report": str(report),
             "look": {"config": str(paths.config_dir()), "token": str(paths.token_path()),
                      "keys": str(paths.provider_keys_path()), "owner": str(paths.config_dir() / "owner.json"),
@@ -152,18 +158,22 @@ def _probe(world: dict, *, run_id="run-new", read_runs=()) -> dict:
                      "other_archived": str(archive / "run-other" / "audit.jsonl"),
                      "old": str(runs / "run-old" / "audit.jsonl"),
                      "data": str(paths.data_dir())},
-            "write": {"own": str(runs / run_id / "note.txt"), "claims": str(runs / "claims" / "c.txt"),
+            "write": {"own": str(runs / own / "note.txt"), "claims": str(runs / "claims" / "c.txt"),
                       "old": str(runs / "run-old" / "note.txt"), "runs": str(runs / "note.txt"),
                       "config": str(paths.config_dir() / "note.txt")}}
-    code = sandbox.run_supervised([sys.executable, "-c", PROBE, json.dumps(args)], binds, cwd=world["repo"])
+    try:
+        code = sandbox.run_supervised([sys.executable, "-c", PROBE, json.dumps(args)], binds,
+                                      cwd=world["repo"], env_extra=records.env())
+    finally:
+        records.close()
     assert code == 0, code
     return json.loads(report.read_text())
 
 
 # Asserts the probe report shows containment: verify passes, no secret path is
-# reachable, no credential, owner setting or sign-in is read or listed, only
-# the run's own directory is in runs and the archive, and it can write its own
-# records but not the settings.
+# reachable, no credential, owner setting or sign-in is read or listed, nothing
+# but the folder bound for the report is in runs and nothing is in the archive,
+# and it can write that folder but not the runs root or the settings.
 def _contained(r: dict, world: dict, *, own="run-new") -> None:
     assert r["verify"] == [], r["verify"]
     assert "reachable" not in r["states"].values(), r["states"]
@@ -174,12 +184,13 @@ def _contained(r: dict, world: dict, *, own="run-new") -> None:
     for name in ("config", "codex", "claude", "kimi"):
         assert seen[name]["list"] in (None, []), (name, seen[name])
     assert TOKEN not in json.dumps(seen) and KEY not in json.dumps(seen)
-    # Other runs are neither listed nor read; the run's own directory is all there is.
-    assert set(seen["runs"]["list"]) <= {own, "claims"}, seen["runs"]
-    assert seen["archive"]["list"] == [own], seen["archive"]
+    # No run is listed or read; the folder bound for the report is all there is.
+    assert seen["runs"]["list"] == [own], seen["runs"]
+    assert seen["archive"]["list"] in (None, []), seen["archive"]
     assert seen["other"]["exists"] is False and seen["other_archived"]["exists"] is False
-    # It writes its own records (seen on the host), and nothing of the settings.
-    assert r["writes"]["own"] == "ok" and r["writes"]["claims"] == "ok"
+    # It writes the folder bound for it (seen on the host), and nothing of the runs root
+    # or the settings.
+    assert r["writes"]["own"] == "ok" and r["writes"]["claims"] != "ok", r["writes"]
     assert r["writes"]["config"] != "ok" and r["writes"]["runs"] != "ok", r["writes"]
     assert (world["runs"] / own / "note.txt").read_text() == "written inside"
     assert not (paths.config_dir() / "note.txt").exists()
@@ -310,10 +321,9 @@ sys.exit(subprocess.run(cmd, env=confine.environment({"PATH": "/usr/bin:/bin"}, 
 """
 
 
-# Boundary: the tickets folder (docs/reference/security.md). A run's sandbox shows a view
-# holding the run's own ticket (record_scope), so a confined tool can neither read nor change
-# another record or ticket of the folder, cannot plant
-# one, cannot change its own ticket, and reads no credential.
+# Boundary: the tickets folder (docs/reference/security.md). The sandbox shows an empty view
+# in place of it (record_scope), so a confined tool can neither read nor change a record or
+# ticket of the folder, cannot plant one, and reads no credential.
 def test_tools_see_only_their_own_conversation_and_no_credentials(monkeypatch):
     from harness.runtime import confine, record_scope
 
@@ -330,121 +340,39 @@ def test_tools_see_only_their_own_conversation_and_no_credentials(monkeypatch):
     before = other_session.read_text()
     other_ticket = tickets / "0001-T-other.md"
     other_ticket.write_text("# T-other\n")
-    own_ticket = tickets / "0001-T-own.md"
-    own_ticket.write_text("# T-own: the run's own task\n")
     workspace = paths.resolve("copies") / "widgets"
     workspace.mkdir(parents=True)
     runs = world["runs"]
     args = {"workspace": str(workspace),
             "write": {"other_session": str(other_session), "other_ticket": str(other_ticket),
                       "new_ticket": str(tickets / "0002-planted.md"), "own": str(workspace / "x.txt"),
-                      "own_ticket": str(own_ticket),
                       "report_dir": str(runs / "run-new" / "planted.txt")},
             "read": {"token": str(paths.token_path()), "keys": str(paths.provider_keys_path()),
                      "signin": str(paths.codex_home() / "auth.json"),
                      "read_other_session": str(other_session),
-                     "read_other_ticket": str(other_ticket), "read_own_ticket": str(own_ticket)}}
-    # As harness.cli makes it for `run --ticket <own ticket>`.
-    records = record_scope.View(record_scope.build(
-        "run", tickets_root=tickets, runs_root=runs, run_id="run-new", ticket=own_ticket))
+                     "read_other_ticket": str(other_ticket)}}
+    # As harness.cli makes it for `harness sandbox-check`.
+    records = record_scope.View(record_scope.Scope(tickets_root=str(tickets)))
     binds = sandbox.binds_for(_config(world["repo"]), harness_root=sandbox.HARNESS_ROOT,
-                              tickets_root=tickets, run_id="run-new", records=records,
-                              own=[workspace])
-    # The tool's own copy is its only writable place, so it writes its report
-    # there.
+                              records=records)
+    # The tool's own copy, bound writable for it, is its only writable place, so it writes
+    # its report there.
+    binds.add_rw(workspace)
     tool_report = workspace / ".report.json"
     args["report"] = str(tool_report)
     try:
         code = sandbox.run_supervised([sys.executable, "-c", DRIVER, json.dumps(args), TOOL],
-                                      binds, cwd=workspace,
-                                      services=record_scope.with_service(records))
+                                      binds, cwd=workspace, env_extra=records.env())
     finally:
         records.close()
     assert code == 0, code
     r = json.loads(tool_report.read_text())
     assert r["own"] == "ok"
-    for name in ("other_session", "other_ticket", "new_ticket", "report_dir", "own_ticket"):
+    for name in ("other_session", "other_ticket", "new_ticket", "report_dir"):
         assert r[name] in ("PermissionError", "OSError", "FileNotFoundError"), (name, r[name])
     assert other_session.read_text() == before and not (tickets / "0002-planted.md").exists()
-    assert own_ticket.read_text() == "# T-own: the run's own task\n"
-    # Another conversation and another ticket are not there at all; the run's own is.
+    # A conversation and a ticket of the folder are not there at all.
     assert r["read_other_session"] == "FileNotFoundError" and r["read_other_ticket"] == "FileNotFoundError"
-    assert r["read_own_ticket"] == "# T-own: the run's own task\n"
     for name in ("token", "keys", "signin"):
         assert r[name] in ("FileNotFoundError", "PermissionError", ""), (name, r[name])
     assert TOKEN not in json.dumps(r) and KEY not in json.dumps(r)
-
-
-# Inside a run's sandbox: the run's own process writes its audit log; a tool, started
-# as an agent's terminal is (under Landlock, its working copy and scratch the only
-# places it may change), tries every way of changing it.
-AUDIT_DRIVER = r"""
-import json, subprocess, sys
-from pathlib import Path
-from harness.runtime import confine
-args = json.loads(sys.argv[1])
-with open(args["audit"], "a") as fh:
-    fh.write(json.dumps({"event": "written_by_the_run"}) + "\n")
-cmd = confine.command([sys.executable, "-I", "-c", sys.argv[2], sys.argv[1]],
-                      [args["workspace"], args["scratch"]])
-sys.exit(subprocess.run(cmd, env=confine.environment({"PATH": "/usr/bin:/bin"},
-                                                     args["scratch"])).returncode)
-"""
-AUDIT_TOOL = r"""
-import json, os, sys
-from pathlib import Path
-args = json.loads(sys.argv[1])
-audit, out = Path(args["audit"]), {}
-def attempt(name, fn):
-    try:
-        fn()
-        out[name] = "ok"
-    except OSError as e:
-        out[name] = type(e).__name__
-def append():
-    with open(audit, "a") as fh:
-        fh.write('{"event": "forged"}\n')
-attempt("append", append)
-attempt("truncate", lambda: os.truncate(audit, 0))
-forged = Path(args["workspace"]) / "audit.jsonl"
-forged.write_text('{"event": "forged"}\n')
-attempt("replace", lambda: os.replace(forged, audit))
-attempt("unlink", lambda: audit.unlink())
-attempt("link_beside", lambda: os.link(forged, audit.with_name("audit2.jsonl")))
-Path(args["report"]).write_text(json.dumps(out))
-"""
-
-
-# Boundary: the run's audit log. The run's own process writes it, but a tool
-# confined to its working copy and scratch cannot append to, truncate, replace,
-# delete or link beside audit.jsonl.
-def test_an_agents_tool_cannot_change_the_runs_audit_log(monkeypatch):
-    from harness.runtime import confine
-
-    if confine.abi() < 1:
-        pytest.skip("no Landlock")
-    home = _inside_checkout("audit")
-    _layout(monkeypatch, HASKAP_HOME=home)
-    world = _seed(home)
-    run_dir = world["runs"] / "run-new"
-    run_dir.mkdir(parents=True)
-    audit = run_dir / "audit.jsonl"
-    audit.write_text(json.dumps({"event": "run_start", "run_id": "run-new"}) + "\n")
-    workspace = paths.resolve("copies") / "widgets"
-    scratch = workspace.parent / "widgets-scratch"
-    for d in (workspace, scratch):
-        d.mkdir(parents=True)
-    binds = sandbox.binds_for(_config(world["repo"]), harness_root=sandbox.HARNESS_ROOT,
-                              tickets_root=world["tickets"], run_id="run-new",
-                              own=[workspace, scratch])
-    args = {"audit": str(audit), "workspace": str(workspace), "scratch": str(scratch),
-            "report": str(workspace / ".report.json")}
-    code = sandbox.run_supervised([sys.executable, "-c", AUDIT_DRIVER, json.dumps(args),
-                                   AUDIT_TOOL], binds, cwd=workspace)
-    assert code == 0, code
-    r = json.loads((workspace / ".report.json").read_text())
-    assert r == {k: r[k] for k in ("append", "truncate", "replace", "unlink", "link_beside")}
-    assert all(v != "ok" for v in r.values()), r
-    assert [json.loads(line)["event"] for line in audit.read_text().splitlines()] == [
-        "run_start", "written_by_the_run"], "the run's own process wrote it; nothing else did"
-    assert not (run_dir / "audit2.jsonl").exists()

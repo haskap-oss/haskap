@@ -611,18 +611,11 @@ def uv() -> Path | None:
 
 
 # Returns the installed toolchain folders for the front of PATH: Node's bin when node() is
-# installed, pnpm's bin when pnpm_too and pnpm() (pinned pnpm only), and the pinned uv's
-# folder. A uv found only on the host's PATH is not added (its folder would put every other
-# program there ahead of the environment's own).
-def path_entries(pnpm_too: bool = False) -> list[str]:
+# installed, and the pinned uv's folder. A uv found only on the host's PATH is not added (its
+# folder would put every other program there ahead of the environment's own).
+def path_entries() -> list[str]:
     n = node()
     out = [str(n["bin"])] if n else []
-    p = pnpm() if n and pnpm_too else None
-    # pnpm, for a pnpm project's install from its lockfile, in the
-    # application sandbox only (``pnpm_too``: harness.specialists.browser);
-    # an agent's terminal has npm only.
-    if p:
-        out.append(str(p["bin"]))
     u = pinned_uv()
     # uv.
     if u is not None and str(u.parent) not in out:
@@ -630,7 +623,7 @@ def path_entries(pnpm_too: bool = False) -> list[str]:
     return out
 
 
-# Returns env with path_entries() (without pnpm) put before its PATH. An empty or missing PATH
+# Returns env with path_entries() put before its PATH. An empty or missing PATH
 # adds no entry: an empty entry would make the working directory a place programs are found.
 def on_path(env: dict[str, str]) -> dict[str, str]:
     rest = [env["PATH"]] if env.get("PATH") else []
@@ -638,19 +631,16 @@ def on_path(env: dict[str, str]) -> dict[str, str]:
 
 
 # Mounts the installed toolchains read-only in a sandbox through binds.add_ro.
-# Side effects: Adds Node's home when node() is installed, pnpm's home when pnpm_too and
-# pnpm() (only with Node), uv: the pinned uv's whole folder, or else the uv found on PATH
+# Side effects: Adds Node's home when node() is installed, uv: the pinned uv's whole folder,
+# or else the uv found on PATH
 # as that one file, the document readers' folder when installed
 # (harness.documents.runtime.bind) and Haskap's own git's folder when setup built one (harness.runtime.own_git), and on a Mac the verified
 # Google Chrome bundle (host_view.mac_chrome).
 # Codex, Claude Code and the Kimi Code CLI are never bound here.
-def bind(binds, pnpm_too: bool = False) -> None:
+def bind(binds) -> None:
     n = node()
     if n:
         binds.add_ro(n["home"])
-        p = pnpm() if pnpm_too else None
-        if p:
-            binds.add_ro(p["home"])
     u = uv()
     if u is not None:
         decl = declared().get("uv") or {}

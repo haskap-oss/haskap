@@ -23,8 +23,8 @@ pytestmark = pytest.mark.skipif(not CAN or confine.abi() < 6,
                                 reason=f"no sandbox here: {WHY or 'Landlock ABI below 6'}")
 
 
-# Unit check: python_index.settings refuses an extra index with credentials and
-# a malformed trusted host without echoing the password; uv_args names the
+# Unit check: python_index.settings leaves out an extra index with credentials and
+# a malformed trusted host; uv_args names the
 # indexes; a main index with credentials is not used; confine.untrusted_environment
 # drops index URLs that carry credentials.
 def test_the_settings_are_checked_and_given_to_both_installers(monkeypatch):
@@ -35,12 +35,12 @@ def test_the_settings_are_checked_and_given_to_both_installers(monkeypatch):
     s = python_index.settings(env)
     assert s.index == "https://mirror.example/simple"
     assert s.extra == ["https://extra.example/simple"] and s.trusted == ["extra.example"]
-    assert len(s.refused) == 2 and "pw" not in json.dumps(s.refused)
+    assert "pw" not in json.dumps(python_index.uv_args(s))
     assert python_index.uv_args(s) == ["--default-index", s.index, "--index", s.extra[0],
                                        "--allow-insecure-host", "extra.example"]
     # A main index with credentials is not used at all, and never reaches untrusted code.
     s = python_index.settings({"HASKAP_PYTHON_INDEX": "https://u:pw@mirror.example/simple"})
-    assert s.index == "" and s.refused
+    assert s.index == "" and python_index.uv_args(s) == []
     for name in ("UV_DEFAULT_INDEX", "UV_INDEX", "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL"):
         assert name not in confine.untrusted_environment({name: "https://x:y@h.example/simple"})
         assert name in confine.untrusted_environment({name: "https://h.example/simple"})

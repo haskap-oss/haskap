@@ -51,10 +51,10 @@ PROVIDER_NAMES = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUT
                   "GOOGLE_GENERATIVE_AI_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS",
                   "VERTEXAI_API_KEY", "DEEPINFRA_API_KEY")
 # Keys of a run's own local services (plan sessions in harness.subscription.broker, the switch
-# lease service, records, protected files): its orchestrator's alone, never a subprocess's.
+# lease service, protected files): its orchestrator's alone, never a subprocess's.
 # The plan key also under its legacy name, so one inherited from an older process is withheld.
 SESSION_NAMES = ("HASKAP_PLAN_KEY", _LEGACY_ENV_PREFIX + "PLAN_KEY", "HASKAP_SWITCH_KEY",
-                 "HASKAP_RECORDS_KEY", "HASKAP_PROTECT_KEY")
+                 "HASKAP_PROTECT_KEY")
 _CREDENTIAL_NAMES: set[str] = set(PUBLISHING_NAMES) | set(PROVIDER_NAMES) | set(SESSION_NAMES)
 
 
