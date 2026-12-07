@@ -190,7 +190,8 @@
       const talk = voiceWanted && empty && !busy && !!window.HaskapVoice;
       send.dataset.mode = talk ? 'voice' : 'send';
       send.setAttribute('aria-label', talk ? T('Voice') : T('Send'));
-      if (talk) { send.title = voiceTitle = T('Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'); send.disabled = !!input.readOnly; }
+      // (A locked box keeps its own reason as the button's title: what to do first.)
+      if (talk) { if (!input.readOnly) send.title = voiceTitle = T('Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself'); send.disabled = !!input.readOnly; }
       else if (voiceTitle && send.title === voiceTitle) send.title = T('Send (Enter). Shift+Enter for a new line');
       paintReady();
     }
@@ -202,7 +203,7 @@
     function paintReady() {
       const st = ready.state;
       send.dataset.voiceReady = st;
-      if (send.dataset.mode === 'voice')
+      if (send.dataset.mode === 'voice' && !input.readOnly)
         send.title = voiceTitle = st === 'preparing' || st === 'none' ? T('Voice: {detail}', {detail: ready.detail || T('Getting voice ready…')})
           : T('Voice: talk instead of typing; what you say goes into the box, nothing is sent by itself');
       const ring = ctl && ctl.querySelector('[data-voice-btn=call]');

@@ -305,9 +305,9 @@ def library_from(body: dict):
         return [], (422, {"error": str(exc), "kind": "library"})
 
 
-# Returns: (files, workflow, error) for a start request's body: what the new conversation
-#   starts from (planner.create's arguments, None for each not given), or error (status,
-#   answer) when it is refused; nothing is changed then.
+# Returns: (files, error) for a start request's body: the files the new conversation starts
+#   from (planner.create's argument, None when none are given), or error (status, answer) when
+#   it is refused; nothing is changed then.
 #   Files: checked by UIState._sendable (attachments.check_sendable for the planner: none still
 #   being read or failed, a partly read one only once acknowledged, the per-message limits),
 #   given to the agent as reference material (attachments.for_agent, with its readers), copied
@@ -315,16 +315,16 @@ def library_from(body: dict):
 def start_from(state, body: dict):
     from harness.documents import attachments
 
-    files = workflow = None
+    files = None
     ids = body.get("attachments") or []
     ack = body.get("acknowledge_partial") or []
     if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids) \
             or not isinstance(ack, list):
-        return None, None, (400, {"error": tr("The attached files could not be read.")})
+        return None, (400, {"error": tr("The attached files could not be read.")})
     if ids:
         recs, err = state._sendable(ids, ack)
         if err is not None:
-            return None, None, err
+            return None, err
         root = state.tickets_root
         order = [r["id"] for r in recs]
         pictures = {r["id"]: n for n, r in
@@ -340,25 +340,7 @@ def start_from(state, body: dict):
                  "text": attachments.for_agent(root, order, pictures=pictures, tools=True,
                                                readers=attachments.readers_ready()),
                  "copy": copy, "recs": recs}
-    wid = str(body.get("workflow") or "").strip()
-    if wid:
-        from harness.workflow import custom_workflows as cw
-
-        rec = cw.get(wid)
-        if rec is None or not rec.enabled:
-            return None, None, (409, {
-                "error": tr("That workflow cannot be used: it was deleted or turned off."),
-                "kind": "workflow"})
-        steps = []
-        for st in rec.stages:
-            if getattr(st, "type", "") == "agent":
-                what = str(getattr(st, "assignment", "") or "").strip()
-                steps.append(cw._step_word(st) + (f": {what}" if what else ""))
-            else:
-                steps.append(cw.line_of({"stages": [st.model_dump(mode="json")]}))
-        workflow = {"id": rec.id, "name": rec.name, "description": rec.description,
-                    "line": cw.line_of(rec), "steps": steps}
-    return files, workflow, None
+    return files, None
 
 
 # Returns: GET /api/agents/conversations: {"planner": the conversations with Haskap, newest
@@ -699,7 +681,7 @@ def post(handler, path: str, body: dict) -> bool:
         if again:
             handler._json(202, {**again, "repeated": True})
             return True
-        files, workflow, err = start_from(handler.state, body)
+        files, err = start_from(handler.state, body)
         if err is not None:
             handler._json(*err)
             return True
@@ -723,8 +705,8 @@ def post(handler, path: str, body: dict) -> bool:
             if body.get("opening") is True and text("intent") in ("agent", "workflow"):
                 status, got = opening_of(handler.state, text("intent"), text("pack"))
                 said = got.get("text", "") if status == 200 else ""
-            conv = planner.create(req, conn, spoken=spoken, files=files, workflow=workflow,
-                                  project=project, intent=text("intent"),
+            conv = planner.create(req, conn, spoken=spoken, files=files, project=project,
+                                  intent=text("intent"),
                                   effort=text("effort"), agent=text("agent"),
                                   pack=text("pack"), opening=said)
         except Exception as exc:  # noqa: BLE001 - mapped by _error, re-raised when not ours
@@ -900,7 +882,7 @@ def post(handler, path: str, body: dict) -> bool:
         if not said:
             handler._json(400, {"error": tr("Say something.")})
             return True
-        files, _w, err = start_from(handler.state, {
+        files, err = start_from(handler.state, {
             "attachments": body.get("attachments") or [],
             "acknowledge_partial": body.get("acknowledge_partial") or []})
         if err is not None:

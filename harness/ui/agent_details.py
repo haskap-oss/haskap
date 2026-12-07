@@ -362,21 +362,15 @@ def _skill_lines() -> dict:
 
 # ----------------------------------------------------------------- where it is used
 
-# Returns: The names of the saved workflows that use agent ``aid``: those of the person's saved
-#   and imported workflows with a step it does (harness.record.saved_workflows.users_of), then
-#   those of the earlier Designer's store that still name it (harness.workflow.custom_workflows
-#   .users_of), each once; a store that cannot be read gives none.
+# Returns: The names of the person's saved and imported workflows with a step agent ``aid``
+#   does (harness.record.saved_workflows.users_of), each once; none when they cannot be read.
 def _workflows_using(aid: str) -> list[str]:
     from harness.record import saved_workflows
-    from harness.workflow import custom_workflows as cw
 
-    out: list[str] = []
-    for users in (saved_workflows.users_of, cw.users_of):
-        try:
-            out += list(users(aid))
-        except Exception:  # noqa: BLE001,S112 - the list is a convenience
-            continue
-    return list(dict.fromkeys(out))
+    try:
+        return list(dict.fromkeys(saved_workflows.users_of(aid)))
+    except Exception:  # noqa: BLE001 - the list is a convenience
+        return []
 
 
 # Returns: The conversation records with Haskap, each as read from the store (unreadable ones

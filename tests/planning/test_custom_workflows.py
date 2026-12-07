@@ -451,16 +451,13 @@ def test_damaged_and_unsupported_records(team):
     assert {v["state"] for v in views} == {"", "unsupported"}
 
 
-# A custom agent used by a saved workflow is reported as used (so it is not deleted under
-# it); Haskap's lines list enabled workflows that can run; Start finds a plan made
+# A custom agent used by a saved workflow is reported as used; Haskap's lines list enabled workflows that can run; Start finds a plan made
 # from an older version stale.
 def test_users_planner_lines_and_stale_plans(team):
     planner = _agent("Planner", "research", team, model=(tw.KIMI_API, tw.KIMI))
     judge = _agent("Comparative Evaluator", "coordinator", team)
     a = cw.create(_independent(planner, judge), config=tw.config(), config_path=CFG)
     assert cw.users_of(judge) == ["Independent implementation"]
-    with pytest.raises(custom.AgentInUse):
-        custom.delete(judge)
     lines = cw.planner_lines(config=tw.config(), config_path=CFG)
     assert lines == [(f'{a.id} "Independent implementation": Plan a change → Build (2 builders) → '
                       "Review independently.")]

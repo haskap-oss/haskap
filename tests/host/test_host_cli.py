@@ -143,7 +143,7 @@ def test_a_run_on_a_plan_that_cannot_run_now_is_refused_before_it_starts(
     assert not root.exists() or not any(root.iterdir())
 
 
-def test_check_convert_export_and_import_print_workflows(tmp_path, capsys):
+def test_check_export_and_import_print_workflows(tmp_path, capsys):
     wf = tmp_path / "wf.json"
     wf.write_text(json.dumps(WORKFLOW))
     assert main(["host", "check", str(wf)]) == 0
@@ -156,12 +156,12 @@ def test_check_convert_export_and_import_print_workflows(tmp_path, capsys):
     # A spec runs as given too: `check` reads it as a host workflow.
     assert main(["host", "check", str(spec)]) == 0
     capsys.readouterr()
+    # An older custom workflow is refused with what to do.
     custom = tmp_path / "custom.json"
     custom.write_text(json.dumps({"name": "c", "stages": [
         {"type": "agent", "id": "build", "agent": "builder", "assignment": "Do it."}]}))
-    assert main(["host", "convert", str(custom), "--host-agent", "codex"]) == 0
-    data = json.loads(capsys.readouterr().out)
-    assert data["nodes"][0]["agent"] == "codex"
+    assert main(["host", "check", str(custom)]) == 2
+    assert "no longer read" in capsys.readouterr().err
     bad = tmp_path / "bad.json"
     bad.write_text(json.dumps({**WORKFLOW, "start": "nowhere"}))
     assert main(["host", "check", str(bad)]) == 2

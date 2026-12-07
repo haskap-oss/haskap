@@ -142,8 +142,8 @@ def test_list_agents_never_lists_deleted_agents():
     assert "Unique release checker" not in out and '"Critic"' not in out
 
 
-# A saved workflow that names an agent in Trash says so and does not crash; Delete permanently
-# keeps an agent a saved workflow uses in Trash, and says which.
+# A workflow of the earlier Designer's that names an agent in Trash says so and does not crash;
+# it does not keep the agent from Delete permanently.
 def test_a_workflow_naming_a_deleted_agent_says_so(team):  # noqa: F811
     planner_id = _agent("Planner", "research", team, model=(tw.KIMI_API, tw.KIMI))
     judge = _agent("Comparative Evaluator", "coordinator", team)
@@ -152,9 +152,8 @@ def test_a_workflow_naming_a_deleted_agent_says_so(team):  # noqa: F811
     views = cw.views(config=tw.config(), config_path=CFG)["workflows"]
     mine = next(v for v in views if v["id"] == wf.id)
     assert mine["state"] == "attention" and mine["problems"], mine
-    with pytest.raises(agent_trash.TrashRefused, match="Independent implementation"):
-        agent_trash.purge(judge)
-    assert [x["id"] for x in agent_trash.items()] == [judge]
+    agent_trash.purge(judge)
+    assert agent_trash.items() == []
 
 
 # A saved workflow of the person's with a step the agent does does not stop Delete permanently,

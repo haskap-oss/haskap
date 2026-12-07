@@ -6,11 +6,10 @@
 #   - An agent of the person's: its record file moves from the custom store to
 #     <config dir>/agent-trash/<id>.json, so nothing lists, runs or invites it while it is
 #     there; its saved models (agent_profiles) are kept for Restore. Restore moves the file
-#     back; Delete permanently removes it and its saved models (custom.delete's rules: a
-#     workflow of the earlier Designer's store that uses it keeps it in Trash and says which).
-#     A saved or imported workflow of the person's that has it do a step does not: it is
-#     deleted, as Delete allows, after Trash's dialog names those workflows (harness.ui.
-#     agents_page._with_users), and they show that step as missing.
+#     back; Delete permanently removes it and its saved models. A saved or imported workflow
+#     of the person's that has it do a step does not keep it: it is deleted after Trash's
+#     dialog names those workflows (harness.ui.agents_page._with_users), and they show that
+#     step as missing.
 #   - A built-in guest: a per-person "removed" record only (the guest's code and its catalog
 #     entry stay as they are). Removed, it is left out of the @ list, the conversation's
 #     roster and every invitation; Restore clears the record. It stays in Trash until then:
@@ -154,11 +153,9 @@ def restore(aid: str) -> dict:
 
 # Deletes agent ``aid`` of the person's from Trash for good, with its saved models.
 #   Returns: its record.
-# Errors: TrashRefused when it is not in Trash, for a built-in guest (only Restore: its code
-#   stays), or when a workflow of the earlier Designer's store uses the agent (it stays in
-#   Trash). A saved workflow of the person's does not stop it (see the top of this file).
+# Errors: TrashRefused when it is not in Trash, or for a built-in guest (only Restore: its code
+#   stays). A saved workflow of the person's does not stop it (see the top of this file).
 def purge(aid: str) -> dict:
-    from harness.catalog import custom
     from harness.runtime import agent_profiles as ap
     from harness.runtime import private_json
 
@@ -169,10 +166,6 @@ def purge(aid: str) -> dict:
             raise TrashRefused("It is not in Trash.")
         if rec["kind"] != "custom":
             raise TrashRefused("A built-in agent stays in Trash until you restore it.")
-        users = custom._workflow_users(rec["id"])
-        if users:
-            raise TrashRefused("A saved workflow uses it: " + ", ".join(users)
-                               + ". Change that workflow first.")
         (trash_dir() / f"{rec['id']}.json").unlink(missing_ok=True)
         with contextlib.suppress(OSError):
             ap.clear(rec["id"])

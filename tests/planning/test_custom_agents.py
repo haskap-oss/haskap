@@ -180,21 +180,13 @@ def test_a_disabled_agent_is_not_offered():
     assert custom.custom_options("builder") == [a.id]
 
 
-# Deleting an agent a saved workflow uses is refused with the workflow's name and nothing is
-# removed; once no workflow uses it, it is deleted with its saved chain.
-def test_delete_is_refused_while_a_workflow_uses_the_agent(monkeypatch):
+# Deleting an agent removes it with its saved chain.
+def test_delete_removes_the_agent_and_its_saved_chain():
     rts = table({})
     a = custom.create(EXPERIMENTER)
     chain = _chain(2)
     ap.save(a.id, chain[0], chain[1:], rts=rts)
-    users = {a.id: ["Scientific investigation"]}
-    monkeypatch.setattr(custom, "_workflow_users", lambda cid: users.get(cid, []))
-    with pytest.raises(custom.AgentInUse) as exc:
-        custom.delete(a.id)
-    assert str(exc.value) == ("Used by Scientific investigation. Remove it there first, "
-                              "or disable it.")
     assert custom.get(a.id) is not None and ap.get(a.id) is not None
-    users.clear()
     custom.delete(a.id)
     assert custom.get(a.id) is None and ap.get(a.id) is None
     assert a.id not in cat_mod.catalog().custom and a.id not in ap.BY_ID
@@ -271,7 +263,6 @@ def test_a_damaged_file_is_kept_aside_and_builtins_still_load():
 # registry, a slot's options or a snapshot. A run whose snapshot holds one is refused. It can
 # be deleted.
 def test_an_earlier_schema_agent_is_listed_unsupported_and_never_used(monkeypatch):
-    monkeypatch.setattr(custom, "_workflow_users", lambda cid: [])
     good = custom.create(EXPERIMENTER)
     d = custom.store_dir()
     old = {"schema": 1, "id": "ca-1111111111", "version": 3, "enabled": True,
@@ -404,7 +395,6 @@ def test_import_refuses_unknown_keys_and_never_gains_chain_web_or_context():
 # disable or delete in the store changes nothing there, and the digest follows the snapshot.
 # A snapshot with history, another schema or an agent its slot's protocol refuses is named.
 def test_a_run_snapshot_is_not_changed_by_later_edits(monkeypatch):
-    monkeypatch.setattr(custom, "_workflow_users", lambda cid: [])
     a = custom.create(EXPERIMENTER)
     params = {"custom_agents": custom.snapshot([a.id]), "variants": {"builder": a.id},
               "agents": {"builder-a": {"profile": a.id}}}

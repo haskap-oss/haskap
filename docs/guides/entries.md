@@ -1873,8 +1873,7 @@ python3, is refused before anything starts.
 
 Other commands:
 
-* `harness host import` and `harness host export` read and write Open Agent Spec;
-* `harness host convert` turns an earlier custom workflow of agent steps into a host workflow.
+* `harness host import` and `harness host export` read and write Open Agent Spec.
 
 ## Haskap's own agents
 

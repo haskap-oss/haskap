@@ -91,9 +91,8 @@ def _capabilities(state):
 #   for its capabilities) with the names of the saved workflows that use it.
 def _agent_view(state, cid: str) -> dict:
     from harness.catalog import custom
-    from harness.workflow import custom_workflows as cw
 
-    return {**custom.view(cid, _capabilities(state)), "used_by": cw.users_of(cid)}
+    return {**custom.view(cid, _capabilities(state)), "used_by": _users(cid)}
 
 
 # Returns: (422, the agent's problems) for an AgentRefused.
@@ -127,12 +126,7 @@ def _agents(state, method: str, rest: list[str], body: dict) -> tuple[int, dict]
         if ".damaged-" in cid:
             custom.remove_damaged(cid)
             return 200, {"ok": True}
-        try:
-            custom.delete(cid)
-        except custom.AgentInUse as exc:
-            names = list(getattr(exc, "names", []) or [])
-            return 409, {"ok": False, "used_by": names, "error": tr(
-                "Used by {names}. Remove it there first, or disable it.", names=", ".join(names))}
+        custom.delete(cid)
         return 200, {"ok": True}
     if len(rest) == 2 and method == "POST":
         cid, action = rest
@@ -151,13 +145,14 @@ def _agents(state, method: str, rest: list[str], body: dict) -> tuple[int, dict]
     return 404, {"error": "no such endpoint"}
 
 
-# Returns: The names of the saved workflows that use agent cid ([] when they cannot be read).
+# Returns: The names of the person's saved workflows with a step agent cid does
+#   (harness.record.saved_workflows.users_of; [] when they cannot be read).
 def _users(cid: str) -> list[str]:
-    from harness.workflow import custom_workflows as cw
+    from harness.record import saved_workflows
 
     try:
-        return cw.users_of(cid)
-    except Exception:  # noqa: BLE001 - the list is a convenience; delete checks again
+        return saved_workflows.users_of(cid)
+    except Exception:  # noqa: BLE001 - the list is a convenience
         return []
 
 

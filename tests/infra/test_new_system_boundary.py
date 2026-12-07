@@ -60,10 +60,6 @@ _LOOP_STEP = ("the loop engine's adapter step (run_state, inputs_for, _route_and
               "only by harness.loop.engine; goes with it")
 _BUILDER = ("a catalog entry as a loop run's builder (build_turn), called only by "
             "harness.loop.calls and harness.agents.sdk_stages; goes with them")
-_CONVERT = ("converting a workflow saved in the earlier formats (from_custom, from_definition); "
-            "goes after one migration step")
-_EARLIER_DESIGNER = ("a planner conversation given a workflow the earlier Designer saved "
-                     "(start_from); goes after one migration step")
 _LOOP_PUBLISH = ("a loop run's own publishing (the host's is harness.github.publishing), deleted "
                  "with the loop engine")
 _TEAM = ("a loop team's per-agent chains and roles (chains_of, role_of, ROLE_AGENTS): what its "
@@ -97,9 +93,6 @@ KNOWN = {
     ("harness/entries/step.py", "harness.loop.steps"): _LOOP_STEP,
     ("harness/entries/step.py", "harness.workflow.agents"): _LOOP_STEP,
     ("harness/entries/step.py", "harness.workflow.definition"): _LOOP_STEP,
-    ("harness/host/workflow.py", "harness.workflow.composed"): _CONVERT,
-    ("harness/host/workflow.py", "harness.workflow.custom_workflows"): _CONVERT,
-    ("harness/ui/agents_routes.py", "harness.workflow.custom_workflows"): _EARLIER_DESIGNER,
     ("harness/github/drafts.py", "harness.agents.chain"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.agents.roles"): _LOOP_PUBLISH,
     ("harness/github/drafts.py", "harness.agents.sdk_stages"): _LOOP_PUBLISH,
@@ -180,9 +173,9 @@ KNOWN = {
     ("harness/record/reassess.py", "harness.specialists.runners"): _LOOP_RECORDS,
     ("harness/record/storage.py", "harness.pipeline"): _LOOP_RECORDS,
 }
-# The new system's own packages' files on the list: the loop engine's adapter step, an entry as
-# a loop run's builder, and converting the earlier formats (one migration step).
-STRICT_FILES = {"harness/entries/builder.py", "harness/entries/step.py", "harness/host/workflow.py"}
+# The new system's own packages' files on the list: the loop engine's adapter step and an entry
+# as a loop run's builder.
+STRICT_FILES = {"harness/entries/builder.py", "harness/entries/step.py"}
 
 # The host's publishing path: never on the list above, whatever it holds.
 PUBLISHING = ("harness/host/publish.py", "harness/host/apply.py", "harness/host/runs.py",

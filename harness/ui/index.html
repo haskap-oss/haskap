@@ -6213,6 +6213,9 @@ function updateComposerNow(){
       box.dataset.locked = steps ? 'start-steps' : 'no-model';
     } else {
       const blocked = filesBlockSend(where);
+      // The round button reads the box as open again (its voice title comes back); Send's
+      // state is decided after it.
+      const c = box.haskapComposer; if (c) c.refresh();
       send.disabled = sending || !!blocked || (plannerOpts && !pl);
       hint.textContent = blocked || (agentIntent || workflowIntent ? agentHint : '');
       if ((agentIntent || workflowIntent) && !blocked) hint.dataset.part = workflowIntent ? 'new-workflow-hint' : 'new-agent-hint';
@@ -6528,7 +6531,6 @@ $('#send').onclick = async () => {
          recovery: T('Your text is still in the box. Choose Haskap’s model in Agents and workflows, then send it again.')}
       : await post('/api/agents/planner', {request: text, connection: catalogConn, request_id: rid,
           attachments: files, acknowledge_partial: ack, library,
-          workflow: where === 'new' && typeof wfNewInId === 'function' ? wfNewInId() : '',
           intent: where === 'new' && typeof npNewIntent !== 'undefined' ? npNewIntent : '',
           // Edit with Haskap: the agent of the person's the conversation starts from.
           agent: where === 'new' && typeof npNewIntent !== 'undefined' && npNewIntent === 'edit_agent' ? npNewAgent.id : '',

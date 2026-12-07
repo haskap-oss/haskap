@@ -120,15 +120,6 @@ class AgentRefused(ValueError):
         self.problems = problems
 
 
-# A custom agent that a saved workflow uses, so it cannot be deleted: names are the
-# workflows' names.
-class AgentInUse(ValueError):
-    # Keeps names; the message says what to do.
-    def __init__(self, names: list[str]):
-        super().__init__(f"Used by {', '.join(names)}. Remove it there first, or disable it.")
-        self.names = names
-
-
 # Lower-only limits of a custom agent: model requests per call and minutes per call.
 class AgentLimits(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -946,18 +937,9 @@ def duplicate(source: str, rts=None) -> CustomAgent:
     return agent
 
 
-# Returns: The names of the saved custom workflows that use agent cid
-#   (harness.workflow.custom_workflows.users_of).
-def _workflow_users(cid: str) -> list[str]:
-    from harness.workflow import custom_workflows
-
-    return list(custom_workflows.users_of(cid))
-
-
 # Deletes a custom agent (usable, unusable or of an unsupported schema) and its saved model
 # chain.
-# Errors: KeyError when there is no <cid>.json; AgentInUse when a saved workflow uses it
-#   (nothing deleted); OSError.
+# Errors: KeyError when there is no <cid>.json; OSError.
 # Side effects: Removes the file under the store lock; clears its agent_profiles chain.
 def delete(cid: str) -> None:
     from harness.runtime import agent_profiles as ap
@@ -968,9 +950,6 @@ def delete(cid: str) -> None:
     path = store_dir() / f"{cid}.json"
     if not path.exists():
         raise KeyError(cid)
-    users = _workflow_users(cid)
-    if users:
-        raise AgentInUse(users)
     with private_json.locked(LOCK):
         path.unlink(missing_ok=True)
     with contextlib.suppress(OSError):

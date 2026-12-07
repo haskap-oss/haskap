@@ -1,8 +1,7 @@
 # tests/ui/test_planner_everywhere.py
 # Purpose: Checks, on the real UI server signed in as the owner, what the conversation box's
 #   Haskap takes, offline: a first message with files (checked before sending, given
-#   read-only, sent once), one of the person's workflows as the plan's starting point, and an
-#   API key (hosted through Haskap's proxy); the sidebar's list of planner
+#   read-only, sent once) and an API key (hosted through Haskap's proxy); the sidebar's list of planner
 #   conversations, which survives a restart; a plan run on a machine and with a second
 #   connection, under an entry's start rules; and the run page's resume on a machine.
 # Used by: pytest (scripts/run_tests.py collects it).
@@ -64,32 +63,6 @@ def test_a_first_message_with_files_goes_to_the_task_planner(ui, world):  # noqa
                        {"request": "x", "connection": CLAUDE,
                         "attachments": ["att-0000000000000000"]})
     assert status >= 400 and out.get("error")
-
-
-def test_a_workflow_of_yours_is_the_starting_point(ui, world):  # noqa: F811
-    from harness.workflow import custom_workflows as cw
-
-    state = world["state"]
-    rec = cw.create({"name": "Careful fix", "description": "Research first.",
-                     "stages": [{"workflow": "prepare", "purpose": "", "agents": {}},
-                                {"workflow": "implement", "purpose": "", "agents": {},
-                                 "builders": 2},
-                                {"workflow": "independent-review", "purpose": "", "agents": {}}],
-                     "settings": {"web_research": "default", "project_context": "default",
-                                  "approval": "required"}},
-                    config=state.config, config_path=state.config_path)
-    made = world["script"]([[("call", "propose_task", TASK), ("text", "Proposed.")]])
-    status, r = call(ui, "POST", "/api/agents/planner",
-                     {"request": "Fix the login bug", "connection": CLAUDE, "workflow": rec.id})
-    assert status == 202, r
-    v = _until(ui, f"/api/agents/c/{r['id']}", lambda v: not v["speaking"])
-    first = made[0].texts[0]
-    assert "workflow \"Careful fix\" as this plan's starting point" in first
-    assert "Its steps, in order:" in first and "2 builders" in first
-    assert v["starting_workflow"]["id"] == rec.id and v["task"]
-    status, out = call(ui, "POST", "/api/agents/planner",
-                       {"request": "x", "connection": CLAUDE, "workflow": "nosuch"})
-    assert status == 409 and out["kind"] == "workflow"
 
 
 def test_on_an_api_key_the_task_planner_answers_through_haskaps_proxy(ui, world, monkeypatch):  # noqa: F811

@@ -2,7 +2,7 @@
 # Purpose: `harness host`: runs a host workflow on this computer through the LangGraph host
 #   (harness.host.graph) with the services a run's supervisor gives its entries (Haskap's
 #   model proxy with the run's budget ledger, the entry broker that starts each entry in
-#   its own jail), and pauses, resumes, checks, converts, imports and exports workflows.
+#   its own jail), and pauses, resumes, checks, imports and exports workflows.
 # Used by: harness.cli (the `host` subcommand), tests/host.
 #
 #   harness host run <workflow> --repo PATH --model ROUTE/MODEL [--second-model ROUTE/MODEL]
@@ -14,15 +14,14 @@
 #   harness host explain <run id> [--level short|detailed|beginner]
 #   harness host pause <run id>          harness host status <run id>
 #   harness host list                    harness host machines
-#   harness host check <workflow>        harness host convert <custom workflow or workflow.json>
+#   harness host check <workflow>
 #   harness host import <spec> [-o out]  harness host export <workflow> [-o out] [--json]
 #   harness host publish <run id> status|push|open_pr|mark_ready|merge [--branch B] [--ready]
 #       [--title T --body-file F] [--method M] [--accept-stale-base SHA]
 #       [--acknowledge-unknown WHAT]... [--delete-branch]
 #
-# <workflow> is a host workflow (JSON), an Agent Spec document (YAML or JSON), a custom
-# workflow made of agent and person steps, or a run's saved definition (workflow.json); the
-# last three are converted first (harness.host.agentspec, harness.host.workflow). A run is
+# <workflow> is a host workflow (JSON) or an Agent Spec document (YAML or JSON, converted
+# first by harness.host.agentspec). A run is
 # kept in its own folder under the host runs folder (beside the runs folder): audit.jsonl,
 # proxy.jsonl and host/ (the workflow as run, the checkpoint, the journal, the working copy,
 # each node's folders, status.json; harness.host.runs lists them). The person's repository
@@ -64,12 +63,11 @@ HOST_FEATURES = ("host/1",)
 
 # Adds the `host` subcommand to the harness parser's subparsers.
 def add_parser(sub) -> None:
-    h = sub.add_parser("host", help="run a workflow on the LangGraph host, or convert, "
-                                    "import and export host workflows")
+    h = sub.add_parser("host", help="run a workflow on the LangGraph host, or import and "
+                                    "export host workflows")
     a = h.add_subparsers(dest="host_action", required=True)
     r = a.add_parser("run", help="run a host workflow on this computer")
-    r.add_argument("workflow", help="a host workflow, an Agent Spec, a custom workflow or a "
-                                    "run's workflow.json")
+    r.add_argument("workflow", help="a host workflow or an Agent Spec")
     r.add_argument("--repo", default="", help="the repository the run works on (cloned; "
                                               "never written)")
     r.add_argument("--model", required=True, help="route/model the entries' requests use")
@@ -103,7 +101,7 @@ def add_parser(sub) -> None:
     r.add_argument("--run-id", default="")
     r.add_argument("--runs-root", default="", help="where host runs are kept")
     r.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT,
-                   help="the host agent converted agent steps run as")
+                   help="the host agent an Agent Spec's agent steps run as")
     r.add_argument("--test-command", default="",
                    help="the test command Haskap's checks run on a code change")
     r.add_argument("--fail-to-pass", action="append", default=[], metavar="TEST_ID",
@@ -213,10 +211,6 @@ def add_parser(sub) -> None:
     c = a.add_parser("check", help="check a workflow; print it as a host workflow")
     c.add_argument("workflow")
     c.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
-    v = a.add_parser("convert", help="convert a custom workflow or workflow.json")
-    v.add_argument("workflow")
-    v.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
-    v.add_argument("-o", "--output", default="")
     i = a.add_parser("import", help="import an Open Agent Spec document")
     i.add_argument("spec")
     i.add_argument("--host-agent", default=hw.DEFAULT_HOST_AGENT)
@@ -249,13 +243,11 @@ def load_any(path: Path, host_agent: str = hw.DEFAULT_HOST_AGENT
         data, notes = agentspec.import_text(text, host_agent=host_agent)
     elif doc.get("format") == hw.FORMAT:
         data, notes = doc, []
-    elif "stages" in doc:
-        data, notes = hw.from_custom(doc, host_agent=host_agent)
-    elif "parameters" in doc:
-        data, notes = hw.from_definition(doc, host_agent=host_agent)
     else:
-        raise hw.HostWorkflowError([(f"{path} is not a host workflow, an Agent Spec, a custom "
-                                     "workflow or a run's workflow.json")])
+        raise hw.HostWorkflowError([(f"{path} is not a host workflow or an Agent Spec document. "
+                                     "Custom workflows made of stages and runs' workflow.json "
+                                     "files are no longer read: make it again with New workflow, "
+                                     "or export a saved workflow with `harness host export`")])
     return hw.parse(data), notes
 
 

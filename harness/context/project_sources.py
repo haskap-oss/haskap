@@ -6,8 +6,8 @@
 # from (conversation, message, run, candidate, ticket version, artifact) and how far it is
 # verified (STATUSES, LABELS). Items are read from Haskap's own records only: no model, no
 # network and no git. A run is read from its audit log (only the wanted events, by a
-# substring prefilter), its revision journal, its research findings, its loop state
-# decisions, its builder's account and its publication journal. Never read: billing
+# substring prefilter), its revision journal, its research findings, its builder's
+# account and its publication journal. Never read: billing
 # records, request and proxy logs, authorisations, continuation and heartbeat records,
 # hooks, SDK conversation state, protected loop inputs, worktrees, attachment originals and
 # page text.
@@ -312,11 +312,10 @@ _WANTED = tuple(f'"{e}"'.encode() for e in _RUN_EVENTS)
 
 
 # Returns: The files a run's items are read from: its audit log, revision journal, research
-#   record, loop state index and publication journal (outside the run folder).
+#   record and publication journal (outside the run folder).
 def run_files(run_dir: Path) -> list[Path]:
     run_dir = Path(run_dir)
-    out = [run_dir / "audit.jsonl", run_dir / "revision.jsonl", run_dir / "research.jsonl",
-           run_dir / "state" / "index.jsonl"]
+    out = [run_dir / "audit.jsonl", run_dir / "revision.jsonl", run_dir / "research.jsonl"]
     try:
         from harness.github import record as gh_record
 
@@ -406,8 +405,8 @@ def _conditions_of(prov: dict) -> str:
 # Extracts a run's items (module description): its outcome, the selected candidate's
 #   criterion evidence, test results, checks, measurements with their conditions, the
 #   candidate and the person's approval decision, reviews, gate failures, coordinator
-#   concerns, the builder's account, the person's change requests, research findings and
-#   loop decisions. A run that is its own conversation also gives its task.
+#   concerns, the builder's account, the person's change requests and research findings.
+#   A run that is its own conversation also gives its task.
 # Inputs: owner_cid is the conversation the run belongs to (owners()).
 # Returns: (items, state): "ok", "missing" (no audit log) or "unsupported" (another schema
 #   version, or not a run); no items unless "ok".
@@ -620,7 +619,6 @@ def extract_run(run_dir: Path, owner_cid: str) -> tuple[list[Item], str]:
 
     items += _revision_items(run_dir, mk)
     items += _research_items(run_dir, mk)
-    items += _decision_items(run_dir, mk)
     if owner_cid == rid and ptk:
         items += _run_task_items(ptk, mk, start.get("ts"))
     return _capped(items, RUN_CAP), "ok"
@@ -715,28 +713,6 @@ def _research_items(run_dir: Path, mk) -> list[Item]:
                                        f"{r.get('uncertainty') or 'not stated'}", 300),
                       artifact=f"url:{redact(first)}" if first else ""))
     return out[-8:]
-
-
-# Returns: The loop state's decisions (newest version, harness.loop.state): Haskap's own are
-#   checked by Haskap, any other an agent's account.
-def _decision_items(run_dir: Path, mk) -> list[Item]:
-    if not (Path(run_dir) / "state" / "index.jsonl").is_file():
-        return []
-    try:
-        from harness.loop import state as loop_state
-
-        doc = loop_state.latest(Path(run_dir)) or {}
-    except Exception:  # noqa: BLE001 - a state that does not verify gives no decisions
-        return []
-    out = []
-    for d in (doc.get("decisions") or [])[-6:]:
-        if not isinstance(d, dict) or not d.get("id"):
-            continue
-        out.append(mk(f"dec:{d['id']}", "plan",
-                      "haskap_verified" if d.get("by") == "haskap" else "model_claim",
-                      "Loop decision", f"{d.get('what') or ''}"
-                      + (f" (why: {d.get('why')})" if d.get("why") else ""), doc.get("updated", "")))
-    return out
 
 
 # Returns: The task of a run that is its own conversation: its problem and

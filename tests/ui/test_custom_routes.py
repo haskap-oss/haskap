@@ -92,13 +92,11 @@ def test_agent_routes(ui):
     made = {"workflow": {"id": cw.create(wf, config=ui["config"], config_path=tw.CONFIG).id}}
     status, got = call(ui, "GET", "/api/custom/agents")
     row = next(a for a in got["agents"] if a["id"] == cid)
-    assert row["used_by"] == ["Plain change"] and got["artifacts"]
+    # Only the person's saved workflows count (harness.record.saved_workflows), not the earlier
+    # Designer's.
+    assert row["used_by"] == [] and got["artifacts"]
     assert {c["id"] for c in got["capabilities"]} >= {"read_files", "run_commands"}
     assert "builder" in {t["id"] for t in got["templates"]} and got["protocols"]
-    status, got = call(ui, "DELETE", f"/api/custom/agents/{cid}")
-    assert status == 409 and got["used_by"] == ["Plain change"]
-    assert got["error"] == "Used by Plain change. Remove it there first, or disable it."
-    assert custom.get(cid) is not None
 
     # A built-in agent's Duplicate went with its editor: its route is not found.
     assert call(ui, "POST", "/api/agent-profiles/builder/duplicate", {})[0] == 404
