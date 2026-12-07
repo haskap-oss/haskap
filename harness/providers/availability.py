@@ -1,9 +1,8 @@
 # harness/providers/availability.py
 # Purpose: Judges whether a model on a connection is Available or Unavailable for a role, and which chain entry an agent uses.
-# Used by: harness.agents (chain, spec), harness.providers (accounts, connections, quota), harness.catalog.capabilities,
-#   harness.cli, harness.runtime (agent_profiles, recommend),
-#   harness.subscription.continuation, harness.ui.server, harness.workflow (agents, connection_problems,
-#   resolve, v4).
+# Used by: harness.catalog.capabilities, harness.haskap_agents.hosting,
+#   harness.haskap_agents.spread, harness.providers.accounts, harness.providers.catalog_refresh,
+#   harness.providers.connections and 7 other modules.
 # One question, answered from what Haskap already knows and nothing it would have to
 # ask a provider: the connection's current state (connected, permitted, signed in, key
 # accepted, runtime installed, a usage limit not yet reset), what the model is
@@ -584,13 +583,9 @@ class Context:
     # independence conflict names the contributing agent and the entry.
     authors: dict = field(default_factory=dict)
     agent_label: str = ""
-    # What this agent's work needs of each entry, where it is known: web
-    # search the run requires of it (``search_params``: the run's parameters,
-    # which say how it may search), the context the task needs now in tokens
-    # (``need_tokens``), and the model families it may not be (a reviewer's:
-    # the families that wrote the candidate it reviews).
-    search_required: bool = False
-    search_params: dict | None = None
+    # What this agent's work needs of each entry, where it is known: the context the task
+    # needs now in tokens (``need_tokens``), and the model families it may not be (a
+    # reviewer's: the families that wrote the candidate it reviews).
     need_tokens: int | None = None
     avoid_families: frozenset = frozenset()
 
@@ -609,12 +604,10 @@ def entry_family(route_id: str, model: str) -> str:
     return model_family(model)
 
 
-# The one per-entry check, asked before any request by the pages and the run's setup
-# (``agent_status``) and by a run moving along a chain (``chain.evaluate``). In order:
-# ``of`` (connection, model, role, mode, limits), the caller's ``veto``, spending (the
-# dispatch decision: a paid entry behind the primary, or any paid entry of a run, needs the
-# approved allowance),
-# web search the run requires, the context the task needs, family independence.
+# The one per-entry check, asked before any request by the pages and a run's setup
+# (``agent_status``). In order: ``of`` (connection, model, role, mode, limits), the caller's
+# ``veto``, spending (the dispatch decision: a paid entry behind the primary, or any paid entry
+# of a run, needs the approved allowance), the context the task needs, family independence.
 # Inputs: ``row`` is ``of``'s answer when the caller has it.
 # Returns: {"ok", "check" (the refusing rule, "" when none), "kind", "reason",
 #   "billing", "family", "pending" ("spending" for a paid backup whose approval is
@@ -657,13 +650,6 @@ def entry_check(sel: dict, index: int, *, profile: str = "", needs=None, rts=Non
         return refuse("spending", "spending", why)
     if billing == providers.API and index > 0 and ctx.allowance is None:
         out["pending"] = "spending"
-    if ctx.search_required:
-        from harness.providers.search import routes as search_routes
-
-        if why := search_routes.entry_refusal(ctx.search_params or {}, route_id, model, rts=rts):
-            return refuse("search", "search", kept(saying(
-                "This task needs web search, and this model cannot search here: {why}.",
-                why=why.rstrip("."))))
     if ctx.need_tokens:
         from harness.catalog import capabilities
 
@@ -971,19 +957,6 @@ def view_of(st: dict) -> dict | None:
             "fallback_note": st["fallback_note"], "caveat": st["caveat"],
             "label": e["label"], "name": e["name"], "route_name": e["route_name"],
             "route_kind": e["route_kind"]}
-
-
-# A connection as a person names it (``troubleshooting.connection_of``, else the
-# adapter's name or the id).
-def _route_name(route_id) -> str:
-    rid = str(route_id or "")
-    try:
-        from harness.ui.troubleshooting import connection_of
-
-        return connection_of(rid)
-    except Exception:  # noqa: BLE001 - a label, not a dependency
-        a = providers.adapter(rid)
-        return a.name if a is not None else rid
 
 
 # When the usage limit recorded for a subscription connection resets, as its provider

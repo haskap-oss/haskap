@@ -1,13 +1,10 @@
 # harness/checks/quotes.py
 # Purpose: The quote check for reports: every quotation a report makes must appear in the
-#   page or source it cites. Its comparison is the loop engine's (harness.loop.detectors:
-#   a quote is found when its words, lower-cased with white space collapsed, are in the
-#   source's), moved here so the catalog's host does not depend on the loop engine, with
+#   page or source it cites. A quote is found when its words, lower-cased with white space
+#   collapsed, are in the source's, with
 #   the typography a copy changes (curly quotes, dashes, hyphenation at a line break) made
 #   the same first.
-# Used by: harness.host.graph (the check node, for an output of kind report),
-#   harness.checks.review (reading a result's text), harness.loop.detectors (normalise),
-#   tests/host/test_general_checks.py, tests/host/test_result_checks.py.
+# Used by: harness.checks.review, harness.host.graph; tests.
 #
 # What counts as a quotation: words inside double quotation marks (straight or curly) of at
 # least MIN_WORDS words, and a Markdown block quote; text in code spans and code blocks is

@@ -31,16 +31,23 @@ SHOTS = shots_folder("project-context")
 
 
 # Writes run rid of the UI's runs folder, started without a conversation, whose task's problem is
-#   problem (its knowledge's goal), finished; places its entry in project pid when given.
+#   problem (its knowledge's goal), finished (its plan, outcome and end as plain lines, the shape
+#   the project context reads of a run's records); places its entry in project pid when given.
 # Returns: rid.
 def _run(ui: dict, rid: str, problem: str, pid: str = "") -> str:
-    from harness.record import events
     from tests.support import audit_fixture as af
 
-    af.write(Path(ui["state"].runs_root) / rid, af.run_start(objective=problem),
-             events.Plan(tickets=[{"id": "T-1", "problem": problem,
-                                   "acceptance_criteria": [], "constraints": []}], ticket_path=""),
-             af.outcome("no_change_needed"), af.run_end())
+    d = Path(ui["state"].runs_root) / rid
+    af.write(d, af.run_start(objective=problem))
+    rows = [{"event": "plan", "tickets": [{"id": "T-1", "problem": problem,
+                                           "acceptance_criteria": [], "constraints": []}],
+             "ticket_path": ""},
+            {"event": "ticket_outcome", "ticket_id": "T-1", "status": "no_change_needed",
+             "rounds_used": 1},
+            {"event": "run_end"}]
+    with open(d / "audit.jsonl", "a", encoding="utf-8") as fh:
+        fh.writelines(json.dumps({"ts": "2026-10-19T08:00:00Z", "run_id": rid, **r}) + "\n"
+                      for r in rows)
     if pid:
         conv.set_project(Path(ui["state"].tickets_root), rid, pid, kind="run")
     return rid

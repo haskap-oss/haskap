@@ -8,14 +8,13 @@
 # (`claude_code.placeholder_dir`): the environment names the repository and nothing of the
 # repository is in Claude Code's sandbox. Each stand-in model below picks its path by reading
 # what the real request said (the environment's working directory, the tool's description or
-# its `path` parameter, a refusal), the way a model would; the pinned runtimes, Haskap's tools
-# and the path guard are the real ones. (The earlier planner's turns, which read the
+# its `path` parameter, a refusal), the way a model would; the pinned runtimes and Haskap's tools
+# are the real ones. (The earlier planner's turns, which read the
 # repository through these, went with `harness spec-turn`, M13 S5; what is left is the session
-# and a run agent's.)
+# alone.)
 
 from __future__ import annotations
 
-import asyncio
 import json
 import re
 import subprocess
@@ -247,58 +246,6 @@ def test_a_session_runs_at_the_repository_s_path_with_nothing_of_the_repository(
     assert rt.inits[-1]["mcp_servers"] == [] and not rt.inits[-1]["skills"]
     # And nothing was written into it.
     assert sorted(str(p.relative_to(repo)) for p in repo.rglob("*")) == before
-
-
-# A builder on the Claude subscription (the planner's mechanism) runs `ls` and `pwd` in the
-# working directory its environment names, then views it; both reach its worktree, allowed.
-@needs_claude_code()
-def test_a_run_agent_on_claude_code_lists_its_worktree_at_the_directory_it_is_told(
-        world, tmp_path):
-    from harness.agents import schemas
-    from harness.config import ModelSpec, load_config
-    from harness.models import Role
-    from harness.subscription import plan_role
-    from tests.support.claude_standin import minimal
-
-    root = Path(__file__).resolve().parents[2]
-    ws = tmp_path / "ws"
-    (ws / "src").mkdir(parents=True)
-    (ws / "src" / "paginate.py").write_text("def total_pages(items, per_page): ...\n")
-    config = load_config(root / "config/pipeline.yaml").model_copy(
-        update={"runs_root": tmp_path / "runs", "repo_path": tmp_path})
-
-    # Stand-in builder: a terminal `ls` and `pwd` in the told directory, then a view of it, then
-    # a minimal answer.
-    def answer(body, n):
-        done = _results(body)
-        cwd = (ENV_CWD.search(text_of(body)) or [None, TOLD_NOTHING])[1]
-        if len(done) == 0:
-            # A fresh confined terminal's first command can be slow under a
-            # loaded machine; an agent may wait for it (the terminal's timeout).
-            return {"tool": "mcp__haskap__terminal",
-                    "input": {"command": f"ls {cwd}/src; pwd", "timeout": 120}}
-        if len(done) == 1:
-            return {"tool": "mcp__haskap__file_editor", "input": {"command": "view", "path": cwd}}
-        return {"structured": minimal(answer_schema(body))}
-
-    world.reply = answer
-    spec = ModelSpec(model="anthropic/claude-sonnet-5", api_key_env="ANTHROPIC_API_KEY")
-    from tests.support.call_scope import call_scope
-
-    # In its call's scope, as sdk_stages makes every call.
-    with call_scope(tmp_path / "call-run", "builder"):
-        asyncio.run(plan_role.run_role_on_plan(
-            role=Role.BUILDER, spec=spec, message="Do the task.", response_schema=schemas.BuilderOut,
-            config=config, config_path=root / "config/pipeline.yaml", workspace=ws,
-            hook_log=tmp_path / "hooks.jsonl", provider="claude-code", resume_dir=tmp_path / "store"))
-    results = _results(world.messages[-1]["body"])
-    assert len(results) == 2, results
-    shell, listing = results
-    assert not shell["error"] and "paginate.py" in shell["text"] and str(ws) in shell["text"], shell
-    assert not listing["error"] and "paginate.py" in listing["text"], listing
-    hooks = [json.loads(x) for x in (tmp_path / "hooks.jsonl").read_text().splitlines()]
-    assert [h["decision"] for h in hooks if h.get("tool_name") in ("terminal", "file_editor")] \
-        == ["allow", "allow"], hooks
 
 
 # jail_argv's --chdir is the workspace's path only for a plain absolute directory; the root,

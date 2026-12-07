@@ -38,11 +38,10 @@ whose signing key is pinned by fingerprint. Setup uses sudo only for apt.
 **Agents work in a sandbox.** Every command that runs agents runs inside
 bubblewrap. An agent's terminal, its file editor and archive reader, the
 target's tests, Haskap's checks, documentation examples and git in a working
-copy also run under Landlock and a seccomp filter. The browser checks and the
+copy also run under Landlock and a seccomp filter. The
 provider runtimes (Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI) each run in a bubblewrap
 sandbox of their own, without Landlock or seccomp. The web tools
-(`web_search`, `fetch_url`), the records reader, `delegate`, `think`, `finish`
-and the task list run in Haskap's own process. Where the confinement cannot be
+(`web_search`, `fetch_url`) run in Haskap's own process. Where the confinement cannot be
 made, nothing starts. See [Sandbox](#sandbox).
 
 **Catalog entries run under the same controls.** Each catalog entry is a
@@ -94,12 +93,14 @@ for the round, whatever its evidence. Haskap runs the block's evidence again in
 a clean snapshot and records the outcome (`reproduced`, `witness_passed` or
 `inconclusive`), but the outcome does not change the decision.
 
-**The final checks make no model calls.** Everything under `harness/decide/` is
-plain code that imports no model SDK or HTTP client. The checks include the
-test suite on the frozen candidate, the check that the candidate's new test
-fails with the fix reverted, a secret scan, denylisted paths, size limits,
-reviewer coverage and consensus. Every decision path fails closed: a timeout,
-an error or output that cannot be parsed is a refusal.
+**The checks of a code change make no model calls.** A host run's checks of a
+code change (`harness/host/checks.py`) and the gate that decides on it
+(`harness/checks/gate.py`) are plain code that imports no model SDK or HTTP
+client. The checks include the test suite on the frozen candidate, the check
+that the candidate's new test fails with the fix reverted, a secret scan,
+denylisted paths, protected files, size limits, reviewer coverage and
+consensus. Every decision path fails closed: a timeout, an error or output that
+cannot be parsed is a refusal.
 
 **Settings and models are bound to the run.** Each run saves the workflow
 definition it executes, with a digest of every setting it runs with. A run, or
@@ -110,10 +111,6 @@ is unavailable or at a limit ([agents.md](../guides/agents.md#backups)).
 
 **A run reaches its own records and nothing else.** See
 [Record scope](#record-scope).
-
-**Run records are checked before approval.** Post-run validation proves from the
-run's own records that it ran as configured. See
-[Integrity checks](#integrity-checks).
 
 **Tool output is shown on request, redacted.** The run page's live view shows a
 one-line summary of each tool call, never its output. A person who opens a
@@ -134,10 +131,10 @@ the agent's read scope, writes only in its own scratch folder, and limits on CPU
 time, memory, time, output and file size. A file must be in the agent's own copy. A SQLite database is opened read-only, and an
 authorizer refuses every statement that writes, attaches a database or loads an
 extension. Haskap writes a chart into the working copy only for an agent that
-may change files there, and the path guard judges that path as a write.
+may change files there.
 
 **Custom agents and workflows get no more than built-in ones.** A custom agent
-runs in the same sandbox as every agent, with the same path guard, protected
+runs in the same sandbox as every agent, with the same protected
 files, network permission, credentials handling and request accounting. It
 gets only the tools it has, and in a step only those that the step's role
 allows; its **Downloads** setting makes its commands Offline, limited to the
@@ -168,7 +165,7 @@ anything (`harness/runtime/sandbox.py`):
 * **An empty, read-only root** that shows only the system places a run needs
   (`harness/runtime/host_view.py`): `/usr` and the links beside it, the `/etc`
   entries its tools read (each listed with its reason), the DNS resolver where
-  there is a network, and Google Chrome's folder for the browser checks.
+  there is a network.
   `/etc/passwd` and `/etc/group` name only root, you and nobody. Nothing under
   `/opt`, `/srv`, `/mnt`, `/media`, `/var` or another person's home directory
   is shown.
@@ -192,8 +189,8 @@ anything (`harness/runtime/sandbox.py`):
   files and its secret-like files that git does not track (names that match
   `gate.secret_paths`, such as `certs/dev.key` or `config/.env.local`) shown as
   empty files. The working copy is made from tracked files only, so no check
-  needs them. A tracked secret-like file is in the working copy, where only
-  the path guard refuses to read it.
+  needs them. A tracked secret-like file is in the working copy, where it can
+  be read.
 * **A private `/tmp` and a new PID namespace**, so no host process (the UI
   server, the publisher) is visible in `/proc`.
 * **An allow-listed environment.** The run's process does not receive
@@ -232,12 +229,10 @@ password is not used (`harness/runtime/python_index.py`).
 
 Everything an agent controls starts through `harness/runtime/confine_check.py`
 first: an agent's terminal, its file editor and archive reader, the target's
-tests and Haskap's checks, documentation examples, git in a working copy, the
-browser checks' sandbox and the provider runtimes' sandboxes. Delegated helpers
-and helper searches use the same paths. Landlock and the seccomp filter below
+tests and Haskap's checks, documentation examples, git in a working copy and
+the provider runtimes' sandboxes. Landlock and the seccomp filter below
 apply to the terminal, the file editor, the archive reader, tests and checks,
-documentation examples and git. The browser and runtime sandboxes are
-bubblewrap only.
+documentation examples and git. The runtime sandboxes are bubblewrap only.
 
 * **Landlock ABI 6 or later** limits writes to the process's own working copy
   or review snapshot and a scratch directory, and scopes signals and abstract
@@ -263,17 +258,12 @@ bubblewrap only.
 * **Checked after the start.** The confined process checks that `no_new_privs`
   is set and that its Landlock domain refuses it a signal to its starter, and
   refuses to run its command otherwise. An agent's terminal is checked from
-  outside once its shell is up. The SDK's tmux terminal (whose pane is an
-  unconfined `/bin/bash`) is replaced by Haskap's confined terminal
-  (`harness/agents/confined_terminal.py`), which remakes every session as the
-  confined shell.
-* **A probe at every run start.** Each run starts a probe through each
-  confinement (a check, and a terminal with no network, registry-only and
-  open) and records the result as `run_start.confinement`. A run whose probe
-  fails is refused, and the refusal is recorded.
-
-A run whose records show a Landlock ABI below 6 (`run_start.tool_confinement`)
-is not offered for approval: its agents could have written its log.
+  outside once its shell is up.
+* **A probe.** `harness sandbox-check` starts a probe through each
+  confinement (no network, registry-only and open) and checks what each
+  reports of itself: `no_new_privs` set, the seccomp filter on, and a write
+  outside its place refused (`harness/runtime/confine_check.py`). A failed
+  probe is reported as not contained.
 
 ### Where Haskap starts processes
 
@@ -282,18 +272,16 @@ git configuration, a model's commands, a downloaded package.
 
 | What starts | Agent content | Boundary |
 |---|---|---|
-| A run, a resume, a commit message draft | starts agents | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), then the run's probe |
+| A run, a resume | starts agents | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`) |
 | `sandbox-check` and the target checks | the target's code | the same run sandbox; they make no model call and get no provider key |
 | An agent's terminal, at start and after every reset | yes | `confine.py` (Landlock, seccomp) under its connection supervisor; checked after start |
 | The file editor and the archive reader | the files they read | `confine.py` with no network |
 | The target's tests, Haskap's checks and re-runs, the run's Python installs, attachment readers (`harness/runtime/untrusted.py`) | yes | `confine.py` with the network of its kind |
 | Documentation examples and documented `--help` | yes | `confine.py` with no network |
 | git in a working copy or worktree | its config and attributes | `host_git.run_confined` (Landlock, no network), reads included. `host_git.run` (command settings off, no global configuration) is used only in repositories that Haskap made: managed clones, clean copies and the commit store |
-| Browser checks: the application, its preparation, Chrome | yes | bubblewrap with no network but its own loopback (`--unshare-net`) |
 | Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI | model output | each in its own bubblewrap sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`, home hidden), without Landlock or seccomp, on the computer's network (GLM: only `api.z.ai`) |
 | A catalog entry | yes | its own jail, started by the run's entry broker outside the run's sandbox, with the risky-command check and the model proxy ([Catalog entries run under the same controls](#what-is-enforced)) |
 | A Git step (push, pull request, merge) | no | your account; it holds the GitHub token |
-| The OpenHands SDK inside a run | the workspace | its plugin and discovery mechanisms are switched off; its tmux terminal is replaced by the confined one |
 | Setup: uv, the pinned runtimes, Chrome through `sudo apt-get` | no (pinned digests) | your shell, when you run `./setup.sh` |
 | The UI server, the demo | no | your account |
 
@@ -312,24 +300,7 @@ tickets folder that holds only those:
 Every other run's working copies, worktrees, review snapshots, new projects and
 managed clones are hidden.
 
-**What the records reader shows to each agent.** Inside its own run, an agent
-reads records only through the read-only `run_records` tool
-(`harness/context/records_tool.py`), from an allow-list. Each scope belongs to
-the caller's role:
-
-* An agent that writes the change (anyone but a reviewer, the Evaluator and
-  their helpers) never reads the reviewers' or the Evaluator's own records:
-  their searches, answers, review verdicts and helpers' records show as a
-  hidden line. A loop's producer still reads the Evaluator's scores and
-  evidence in the loop's state, which are the loop's feedback.
-* A security or architecture reviewer reads its own records and its helpers', never
-  the other review's or the Evaluator's.
-* The Evaluator reads all of them, except in a confirming evaluation (Refine
-  against a rubric's confirmation), which gets no `run_records` and a brief without
-  earlier scores.
-
-These rules decide what the tool returns. Like the review blinding, they are
-not a read boundary (Landlock limits writes, not reads). Inside, a lookup by id (an
+Inside the sandbox, a lookup by id (an
 attachment, a task) is also checked against the command's list: a known or guessed id
 is refused and recorded in the run's `record_refusals.jsonl`. A task claim, which needs
 every run's claims, is taken by the supervisor outside the sandbox. The UI's history, outside
@@ -350,44 +321,25 @@ has the rights to make or undo them (`harness/runtime/protected_fs.py`,
 The sandbox can show one host folder at two paths (a data folder reached
 through a symbolic link that the sandbox does not show is bound as written and
 as resolved). The supervisor then mounts the file read-only at each path: it
-finds them by device and inode number, not by name. In a loop workflow the
-evaluator's files and tests and the rubric are protected inputs too.
+finds them by device and inode number, not by name.
 
-The path guard's refusals and the final check `protected_files` (which refuses
-a candidate whose diff touches a protected path) stay as backstops. The run's
-**Activity** shows each attempt in plain words.
+The final check `protected_files` (which refuses a candidate whose diff touches
+a protected path) stays as a backstop.
 
 Limits: the supervisor must be allowed to join the sandbox's namespaces (a host
 policy that denies it stops the agents of a task with protected files); a
 rename across one of these mount points fails with EXDEV, so `mv` and `git mv`
 into a protected file's folder copy or fail; a protected path that is a
 symbolic link protects its target, but the link can be replaced (the final
-check catches it); and the browser checks' throwaway copy of the application is
-not covered. Lockfiles, CI files and the other denylisted paths are not
-read-only in a workspace: the path guard refuses a tool call that names one,
-and the final check `denylist_paths` refuses a candidate that changes one. A
+check catches it). Lockfiles, CI files and the other denylisted paths are not
+read-only in a workspace: the final check `denylist_paths` refuses a candidate
+that changes one. A
 change that git records without a change on disk (for example
 `git update-index` with `--skip-worktree`) is refused by the final check
 `protected_files`. The masks for untracked secret-like files in the target
 repository cover only names in `gate.secret_paths`; they do not cover a
 symbolic link, a file in a nested git repository that is not tracked, or
 Haskap's own checkout when it is the target.
-
-### Path guard
-
-The path guard (`harness/runtime/pathguard.py`) is a hook on every tool call.
-For a reviewer, a read-only role and a helper with reader or reviewer
-permissions, it refuses calls that name a path outside the agent's own
-workspace. It does not hold a builder or a builder's helper to its worktree:
-Landlock limits where they can write, not what they can name or read. For
-every agent, it refuses calls that name a path on the denylist (CI
-configuration, deployment manifests, secrets, lockfiles, Haskap's own decision
-code), and calls that read a file that holds credentials
-(`gate.secret_paths` in `config/pipeline.yaml`: `.env*`, keys, certificates,
-`*.tfvars`, `secrets/` folders and the like). An agent may read CI workflows,
-Dockerfiles and deployment definitions. Every decision is a row in the run's
-`hooks.jsonl`. The SDK's hook executor fails open, so the gate checks the
-denylist again against the final diff.
 
 ### The run's Python environment
 
@@ -406,31 +358,6 @@ handed candidate's environment from its tree and blocks on a dependency that is
 used but not declared, or declared but not installed. Delete `run-envs/<run>`
 to reclaim the space once the run is finished.
 
-### Browser checks
-
-The application under test and a headless Chrome run together in a bubblewrap
-sandbox with no network but its own loopback (`--unshare-net`), started by the
-run's supervisor from outside the run's sandbox. The browser starts from an
-empty profile, and a request filter records anything the page tried to load
-from elsewhere. The launch commands run only in that sandbox, on a copy of the
-candidate, on ports Haskap picks. When the session ends, every service's process
-group is ended, then each other process shown to be the session's (started from
-it, or carrying its token). Each signal goes through a pidfd opened before the
-process is checked (a service's when it starts), so a process that took a
-reused pid is never signalled.
-Anything else left in the sandbox's PID namespace ends with the namespace.
-
-A Node preparation that installs what its lockfile pins reaches npm packages
-only while that step runs, through a relay outside the sandbox
-(`harness/specialists/deps.py`). The relay answers package and tarball requests
-from the execution computer's cache, fetches what is missing from one upstream
-registry, and forwards no header the client sent. npm runs with empty user and
-global configuration and install scripts off, and checks each tarball against
-the lockfile's integrity hash. pnpm is the pinned version, run with
-`--ignore-scripts --ignore-pnpmfile`; it installs lockfile version 9.0, and an
-older lockfile or a workspace layout that would install other than declared is
-refused in words before anything runs.
-
 ### Process lifetime
 
 Everything in a run's sandbox ends with the run: the sandbox's PID namespace
@@ -446,19 +373,7 @@ records each run's process identity (pid, the kernel's start time for that pid,
 the boot id and a token only that process holds) and holds a lock on it
 (`harness/runtime/run_control.py`); a later UI takes over control of a run whose
 UI has gone (`control_reattached`), and a run whose process is gone without its
-`run_end` is recorded as `run_orphaned` and offered **Resume**. A run, resume
-or continuation that the UI starts runs under a keeper process
-(`harness/runtime/run_keeper.py`). The keeper leads the run's own session and
-is its child subreaper, so every process of the run stays its descendant. When
-the run ends, the keeper ends what the run left. While the run lives, the
-keeper writes a list of the run's processes (pid and start time) when the list
-changes, checked every half second. If the keeper itself is killed, a later UI
-uses that list and the recorded session to end what is left. A process that
-started less than half a second before that, or any process when the list is
-missing or damaged, is not signalled. A process that no record proves to be the
-run's is not signalled. A Git step
-has a control record but no keeper. A commit message draft has neither; it
-ends with the UI that started it. Haskap signals a run's
+`run_end` is recorded as `run_orphaned` and offered **Resume**. A process that no record proves to be the run's is not signalled. Haskap signals a run's
 process only after it checks the process's identity through a pidfd. On a
 kernel without pidfd group signals, it signals the group by number only while
 the checked process still runs.
@@ -482,17 +397,6 @@ a fixed set, decided by what the process is (`harness/runtime/untrusted.py`,
   `UV_DEFAULT_INDEX` name. A configured index on loopback is reached directly,
   and on loopback the process reaches what it listens on itself. No UDP and no
   DNS of its own: the proxy resolves the registries' names.
-* **browser-app**: a network namespace of its own: the application and Chrome on
-  their own loopback, and for a Node preparation the npm relay on a Unix
-  socket.
-* **app**: only the given addresses of an application Haskap started on this
-  computer (`terminal_net.TARGETS`, `confine_net` app allow-list); every other
-  address is refused, and with no address given it reaches nothing. The Attacker
-  agent of the Test security workflow is given this mode, inside a sealed
-  network namespace (see "The sealed target" below) that makes it the whole of
-  the terminal's reach. Because a process in the run sandbox cannot join a
-  namespace, that terminal's shell runs on the supervisor side (the run's
-  broker), sandboxed and joined to the sealed namespace.
 * **open**: the run sandbox's network, with the limits below. Only the
   terminal of an agent whose effective **Downloads** setting is **Open** gets it.
 * **loopback**: only the loopback ports its own process tree listens on (it may
@@ -511,13 +415,12 @@ a fixed set, decided by what the process is (`harness/runtime/untrusted.py`,
 | Making the run's Python environment, a runner's `--version`, reading an attachment | none |
 | Documentation examples and documented `--help` | none |
 | git in a working copy (and any filter it names), the file editor, the archive reader | none |
-| Browser checks | browser-app |
 | An agent's terminal | none (Downloads Offline), registries (Downloads Registries only), open (Downloads Open) |
 
 The run's web search setting decides none of these rows: web search and the
 page reader are Haskap's own tools ([research.md](../guides/research.md#who-may-search)),
 and **Downloads** alone opens an agent's terminal. Turned off, web
-search takes no install or browser check away; turned on, it gives no check or
+search takes no install away; turned on, it gives no check or
 terminal more. No allow-list contains a
 model provider or a search provider, and no check receives a provider key or a
 session secret. A cloud metadata address (`169.254.169.254`, `169.254.170.2`,
@@ -537,49 +440,6 @@ Model requests do not go through a terminal. Requests on a paid API go through
 the egress proxy, which holds the key. Subscription runtimes call their
 provider directly from their own sandbox ([Credentials](#credentials)).
 
-### The sealed target
-
-Test security tests the copy of an application Haskap starts on this
-computer. It runs that copy, and the testing agents' terminals, inside a sealed
-network namespace: one private network namespace per run
-(`harness/runtime/sealed_net.py`). Because a process in a run's own sandbox
-cannot make or join a namespace, the namespace is created on the supervisor side,
-and the shells that join it run there too: the started application (through the
-one app-start path browser validation uses), each proof re-run's confined
-process, and each Attacker's live terminal are started by the run's broker,
-sandboxed and joined to the one namespace.
-
-What the sealed target allows: the started application binds its loopback, and a
-testing terminal (or a proof) reaches that application's address. Nothing else is
-reachable, from a terminal or from the application itself:
-
-* no internet: the namespace has no route off loopback, so a public host is
-  refused before any packet is sent;
-* no host loopback: Haskap's own services (the UI and its ports) and every other
-  service on this computer's loopback are in a different namespace, so they are
-  unreachable;
-* no local network, no DNS, and no cloud metadata address;
-* a second port inside the namespace, not the application's, is refused by the
-  app rule (defence in depth: the namespace alone would let its members reach
-  each other, so the terminal also runs in app mode, `confine_net` app allow-list,
-  which allows only the started application's address).
-
-Why: the testing agents drive arbitrary input at an application being tested for
-weaknesses. The sealed namespace guarantees that whatever they or the
-application do cannot reach a third party, the person's other services, or
-Haskap itself: there is nothing to reach but the started copy. An Attacker's
-terminal shell is given the run's own filesystem isolation too (its working copy
-read-only, Haskap's data and the home folder hidden, writing only its scratch),
-the same bubblewrap sandbox the started application gets, so it can read data
-folders or home secrets no more than the application can. If the namespace
-cannot be created or joined, the step is refused as a blocker rather than run
-without containment. Teardown ends every shell, the application and the
-namespace with no process, namespace or thread left.
-
-An Attacker reads the application's code and probes the started copy live from
-its terminal; it changes no file. Haskap re-runs each proof it returns against a
-fresh sealed copy, the ground truth that decides which findings go on.
-
 ### Agent terminals
 
 * **none**: an agent whose effective **Downloads** is **Offline**.
@@ -588,8 +448,7 @@ fresh sealed copy, the ground truth that decides which findings go on.
   terminal that no decided call set (its call's record says so). `pip`, `uv`
   and `npm` installs work; `curl` to a web page does not, and neither does a
   connection to another program on this computer.
-* **open**: an agent whose effective **Downloads** is **Open** in that step
-  (`terminal_net.decide`, `network_of`; a custom agent's run copy is read).
+* **open**: an agent whose effective **Downloads** is **Open** in that step.
   The run keeps the value it had at Start. `pip`, `git` and `curl` work, and so does UDP. This is within its policy; it is not an egress
   boundary. On loopback it still reaches only what its own processes listen on,
   and port 53 on any loopback address (name lookups), and Unix sockets only in
@@ -746,8 +605,7 @@ folder, mode 600, which every sandbox hides). Nothing a run starts can reach it.
 **Provider keys.** Paid API requests go through the egress proxy
 (`harness/runtime/proxy.py`), which holds the keys. An agent gets a per-run
 grant that means nothing outside the process that issued it. Every request
-the proxy forwards is logged in `proxy.jsonl` and reconciled against the run's
-spans. Work started from the page uses the key saved in **Settings > Models**
+the proxy forwards is logged in `proxy.jsonl`. Work started from the page uses the key saved in **Settings > Models**
 (`haskap-data/config/provider-keys.json`, mode 600, hidden from the sandbox),
 never a key exported in a shell.
 The page never receives
@@ -763,8 +621,8 @@ run sandbox hides, and the run reaches a runtime only through a socket with a
 per-run key its agents' tools do not have. Claude Code keeps the Claude sign-in
 in its own configuration folder; Haskap never reads it.
 The runtime's own tools are turned off: the role's tools are Haskap's, served
-over MCP from inside the run's sandbox through the same executors, path guard
-and confinement. Haskap writes the runtime's configuration and ignores
+over MCP from inside the run's sandbox through the same executors and
+confinement. Haskap writes the runtime's configuration and ignores
 instructions, hooks, skills and plugins planted in its home or working
 directory. The page receives the account's email, plan and status, never a
 token. Organization-managed Claude Code settings still apply inside Claude
@@ -782,35 +640,6 @@ before it sends the token (`harness.github.auth.require_current`), so
 publishing, fetching, cloning and the repository list are refused without a
 request reaching GitHub. Haskap does not revoke the token on GitHub; delete it
 in GitHub's token settings.
-
-## Integrity checks
-
-The gate says whether a change passed its tests, required checks and reviews.
-Post-run validation (`harness/decide/postrun.py`) says whether the run's own
-records show it was produced as configured: every model call accounted for
-(grants, charges, proxy log), every tool call guarded (a path-guard record per
-call), every model call with its role's instructions, every subscription
-call matching its plan record, every configured stage and gate rule present,
-and the archive complete. A failure is recorded as `postrun_failed`.
-
-The run records its result last (`postrun_result`), bound to a digest of the
-audit log before it, `spans.jsonl`, `hooks.jsonl`, `proxy.jsonl` and
-`workflow.json`, and to the identity of the candidate the gate judged. The result is one of four
-states (`harness/decide/integrity.py`):
-
-| State | Meaning |
-|---|---|
-| Pending | the run has not finished, or its validation is still running |
-| Passed | no required finding, and the result still matches the evidence and the candidate |
-| Failed | a required check found a violation |
-| Indeterminate | required evidence is missing: a check could not be established, the validation never completed, the evidence or the candidate changed after it, or the result binds no candidate commit and tree |
-
-Only Passed permits approval and publication, and nothing overrides the other
-states. Informational findings (a call the egress proxy refused) are shown as
-warnings and do not block. A resume is a new run with its own validation.
-Records are never rewritten: re-assessment under the current rules is worked out
-from the records each time they are read. How approval uses these results is in
-[workflows.md](../guides/workflows.md#review-and-approval).
 
 ## Limitations
 
@@ -883,13 +712,9 @@ its base, but its instructions can make it use that access badly, for
 example to write poor code in its own copy or to give a wrong account. The
 checks, the independent review and your approval are there for that.
 
-**The path guard judges what a tool call names, not what a program does.** Once
-a command is allowed, a script it writes or runs can compute other paths.
-Landlock still limits where it can write; it does not limit what it can read.
-
 **Retrieved content is untrusted.** A dependency's README or a remote error
-message can contain instructions. The path guard and Landlock bound what an
-injected instruction can reach on disk. Nothing bounds what a builder can be
+message can contain instructions. Landlock bounds where an injected
+instruction can write on disk. Nothing bounds what a builder can be
 persuaded to write inside its own working copy, which then goes to review like
 any other change. Agents report suspected injection attempts, and the UI shows
 them, but these are the agents' own claims, not a detector.
@@ -913,8 +738,7 @@ takes effect when the suite returns.
 **Locks are local.** Run control uses `flock`, which does not coordinate two
 computers that share one runs folder.
 
-**The audit log is not tamper-evident.** `spans.jsonl` is hash-chained;
-`audit.jsonl` is append-only with an fsync per line, which survives a crash but
+**The audit log is not tamper-evident.** `audit.jsonl` is append-only with an fsync per line, which survives a crash but
 not an edit.
 
 **Remote use depends on your gateway.** The generated Caddy configuration serves
@@ -922,11 +746,6 @@ HTTPS with its own certificate authority and refuses non-private addresses after
 the TLS handshake; the host firewall is the real perimeter. A device session is a
 bearer credential in that browser's storage. Haskap is not meant to face the
 internet ([remote.md](../install/remote.md#https-gateway)).
-
-**Specialists judge, Haskap checks.** A browser failure blocks only when an
-assertion Haskap executed fails again on replay without the model. A visual
-finding never blocks. A simulated user is a model acting as a person, labelled
-so; it is not evidence about real users.
 
 **One owner.** The UI is designed for one person. The email code is only as
 strong as the owner's mailbox and the mail account that sends the codes: protect

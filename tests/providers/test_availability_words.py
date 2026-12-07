@@ -105,23 +105,6 @@ def test_every_payload_the_page_reads_says_available_or_unavailable_only(journey
     assert "Unavailable" in seen and "Available" in seen
 
 
-# The setup tree's payload, with a limited and a rejected route, uses only
-# Available or Unavailable.
-def test_the_setup_tree_says_available_or_unavailable_only(monkeypatch, tmp_path):
-    from harness.workflow import v4
-    from tests.support import team_world as tw
-
-    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    tw.save_team(tw.routes(monkeypatch))
-    rts = tw.routes(monkeypatch, chatgpt=tw.route("chatgpt", "limited", "At its limit."),
-                    anthropic=tw.route("anthropic", "rejected", "Rejected."))
-    p = v4.build_parameters(tw.config())
-    team = v4.team_payload(p, tw.config(), tw.CONFIG, rts=rts)
-    labels = _labels(team)
-    assert labels and set(labels) <= AVAILABILITY
-
-
 # On the rendered Model providers page every availability label is Available or Unavailable,
 # and "At a usage limit" never appears. (A saved agent's editor said them too; it is gone.)
 @pytest.mark.browser

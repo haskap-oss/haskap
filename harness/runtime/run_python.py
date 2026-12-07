@@ -1,7 +1,7 @@
 # harness/runtime/run_python.py
 # Purpose: The run's own Python environments (one per run tree and per candidate): made, put on PATH, installed into, identified.
-# Used by: harness.runtime.untrusted, harness.agents.roles, harness.agents.sdk_stages, harness.loop.engine,
-#   harness.cli, and 14 other modules.
+# Used by: adapters._shared.project_deps, harness.checks.remeasure, harness.runtime.dep_set,
+#   harness.runtime.sandbox, harness.runtime.testing, harness.runtime.untrusted.
 # Every run has its own Python environment, made by Haskap with the pinned uv
 # (toolchains.uv) on Haskap's base interpreter, in a folder the supervisor makes
 # (harness.cli._python_place) and binds into the run's sandbox,
@@ -27,15 +27,11 @@
 
 from __future__ import annotations
 
-import contextlib
 import contextvars
-import hashlib
 import os
 import re
 import shlex
-import subprocess
 import sys
-import sysconfig
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,33 +68,6 @@ def root() -> Path:
     from harness import paths
 
     return paths.resolve("envs")
-
-
-# The folder of run tree tree_id's environment.
-# Returns: root()/tree_id, or None when tree_id is empty, ".", "..", or does not match
-#   _NAME (letters, digits, ".", "_", "-"; at most 100 characters), so it cannot
-#   name a path outside root().
-def place_for(tree_id: str) -> Path | None:
-    if not tree_id or not _NAME.match(tree_id) or tree_id in (".", ".."):
-        return None
-    return root() / tree_id
-
-
-# Makes the run tree's folder and its venv, cache, scratch and browsers folders (mode
-# 0700). Called by the supervisor outside the sandbox, so the sandbox can bind it.
-# Returns: The folder, or None for an invalid tree id or an OSError; the run then has
-#   no environment of its own and records why (ensure).
-def make_place(tree_id: str) -> Path | None:
-    place = place_for(tree_id)
-    if place is None:
-        return None
-    try:
-        place.mkdir(parents=True, exist_ok=True, mode=0o700)
-        for sub in ("venv", "cache", "scratch", "browsers"):
-            (place / sub).mkdir(exist_ok=True, mode=0o700)
-    except OSError:
-        return None
-    return place
 
 
 # One environment's folder and the paths derived from it. Frozen; computing a path
@@ -203,71 +172,6 @@ def current() -> RunPython | None:
     return own if own is not None and own.ready() else rp
 
 
-# The candidate id this task's use() names; "" for the run's own.
-def scope() -> str:
-    held = _SCOPE.get()
-    return held[0] if held is not None else ""
-
-
-# Within it, this task and every task or thread started with its context (helpers,
-# asyncio.to_thread) uses candidate_id's environment: agent terminals, checks, launch.
-# Inputs: writable says whether its agents may change it (a builder and its helpers);
-#   a reviewer reads it only. A falsy candidate_id selects the run's own.
-# Side effects: Sets the _SCOPE context variable; restored on exit.
-@contextlib.contextmanager
-def use(candidate_id: str | None, *, writable: bool = False):
-    token = _SCOPE.set((candidate_id, bool(writable)) if candidate_id else None)
-    try:
-        yield
-    finally:
-        _SCOPE.reset(token)
-
-
-# Returns: This context's choice of environment ((use scope, namespace)), for a thread that
-#   serves this task's tools (harness.subscription.tool_server), which carried() gives it.
-def captured() -> tuple[tuple[str, bool] | None, str]:
-    return _SCOPE.get(), _NAMESPACE.get()
-
-
-# Sets an environment choice from captured() for the block; restored on exit.
-@contextlib.contextmanager
-def carried(choice: tuple[tuple[str, bool] | None, str]):
-    scope_tok, ns_tok = _SCOPE.set(choice[0]), _NAMESPACE.set(choice[1])
-    try:
-        yield
-    finally:
-        _NAMESPACE.reset(ns_tok)
-        _SCOPE.reset(scope_tok)
-
-
-# Within it, a candidate's environment folder is "<candidate id>.<tag>": a later
-# workflow of a composed plan (harness.loop.dep_handoff) makes its own environments
-# and never uses an earlier workflow's.
-# Side effects: Sets the _NAMESPACE context variable; restored on exit.
-@contextlib.contextmanager
-def namespace(tag: str):
-    token = _NAMESPACE.set(str(tag or ""))
-    try:
-        yield
-    finally:
-        _NAMESPACE.reset(token)
-
-
-# What an agent's tools may change of the environment this task uses (current()).
-# Returns: [] without one; for a reader (use(..., writable=False)) only the browsers
-#   folder when it exists, which every environment of the tree shares; otherwise
-#   current().writable(). A builder whose candidate environment is not ready falls
-#   back to the run's own, and so gets the run's own environment writable.
-def agent_writable() -> list[Path]:
-    rp = current()
-    if rp is None:
-        return []
-    held = _SCOPE.get()
-    if held is not None and not held[1]:
-        return [rp.browsers] if rp.browsers.is_dir() else []
-    return rp.writable()
-
-
 # The folder the supervisor gave this run ($HASKAP_RUN_PYTHON), made or not.
 # Returns: A RunPython when the variable names an existing directory; else None.
 def given() -> RunPython | None:
@@ -282,12 +186,6 @@ def _uv() -> Path | None:
     from harness.runtime import toolchains
 
     return toolchains.uv()
-
-
-# Haskap's own base interpreter (sys._base_executable, else sys.executable), never a
-# venv's; every sandbox binds it read-only (sandbox.add_interpreter).
-def _base_python() -> str:
-    return str(getattr(sys, "_base_executable", "") or sys.executable)
 
 
 _PIP = """#!/bin/sh
@@ -329,101 +227,9 @@ exec "$(dirname "$0")/python" -m pytest "$@"
 """
 
 
-# Haskap's own purelib and platlib folders that exist, for the fallback .pth line.
-def _fallback_dirs() -> list[str]:
-    out: list[str] = []
-    for key in ("purelib", "platlib"):
-        d = sysconfig.get_path(key)
-        if d and d not in out and Path(d).is_dir():
-            out.append(d)
-    return out
-
-
-# Makes the run's environment if it is not there yet (a resume finds the one its tree
-# made) and records the outcome.
-# Returns: The RunPython when it is ready; None when the run has no folder, uv is
-#   missing and nothing was made, or setup failed.
-# Errors: ConfinementRefused and ProtectionUnavailable through untrusted.run (from
-#   _setup) propagate.
-# Side effects: Runs _setup confined when uv is installed (also on an existing
-#   environment, which writes only what is missing); records a run_python event
-#   ("created", "continued" or "unavailable" with why; nothing when the run was given
-#   no folder at all); snapshots the package list.
-# Made confined because on a resume the folder is what the earlier run's agents left,
-# and a link planted in it must not carry a write of Haskap's anywhere else.
-def ensure(audit=None) -> RunPython | None:
-    from harness.record import events
-
-    rp = given()
-    if rp is None:
-        if os.environ.get(ENV):
-            _record(audit, events.RunPython(outcome="unavailable",
-                                            detail="its folder is not there"))
-        return None
-    was_ready = rp.ready()
-    uv = _uv()
-    if uv is None and not was_ready:
-        _record(audit, events.RunPython(outcome="unavailable", place=str(rp.place),
-                                        detail="uv is not installed: ./setup.sh installs it"))
-        return None
-    why = _setup(rp, uv) if uv is not None else ""
-    if not rp.ready():
-        _record(audit, events.RunPython(outcome="unavailable", place=str(rp.place),
-                                        detail=why or "the environment could not be made"))
-        return None
-    _record(audit, events.RunPython(outcome="continued" if was_ready else "created",
-                                    place=str(rp.place), python=_version(rp),
-                                    uv=_uv_version(), environment=identity(rp)))
-    _snapshot(rp)
-    return rp
-
-
 # ------------------------------------------------------------------ each candidate's own
 
 _making: dict[str, threading.Lock] = {}
-
-
-# Makes candidate_id's own environment if its tree has none yet (a resume finds the
-# one its tree made) and records the outcome with its identity.
-# Returns: The candidate's RunPython when ready; None when the run has no environment,
-#   the id is invalid, or the copy could not be made (the candidate then uses the
-#   run's own, and the record says so).
-# Errors: ConfinementRefused and ProtectionUnavailable through untrusted.run (from
-#   _seed) propagate.
-# Side effects: Copies the run's environment as it is now (_seed, confined; no index is
-#   asked), retrying once when the first copy fails; records a run_python event
-#   ("created" with made_from, "continued" or "unavailable"); snapshots the package
-#   list. Serialised per candidate folder by a lock.
-def ensure_candidate(candidate_id: str, audit=None) -> RunPython | None:
-    from harness.record import events
-
-    rp0 = base()
-    rp = rp0.candidate(candidate_id) if rp0 is not None else None
-    if rp is None:
-        return None
-    with _lock:
-        lock = _making.setdefault(str(rp.place), threading.Lock())
-    with lock:
-        was_ready = rp.ready()
-        why = "" if was_ready else _seed(rp0, rp)
-        if not rp.ready() and why:
-            # Once more: the run's environment may have been changing under
-            # the copy (an agent of the run installing at that moment).
-            why = _seed(rp0, rp)
-        if not rp.ready():
-            _record(audit, events.RunPython(
-                outcome="unavailable", place=str(rp.place), candidate_id=candidate_id,
-                detail=(why or "it could not be made")
-                + "; the candidate uses the run's own environment",
-                environment=identity(rp0)))
-            return None
-        _record(audit, events.RunPython(
-            outcome="continued" if was_ready else "created", place=str(rp.place),
-            python=_version(rp), uv=_uv_version(), candidate_id=candidate_id,
-            environment=identity(rp),
-            made_from={} if was_ready else identity(rp0)))
-        _snapshot(rp)
-    return rp
 
 
 # Run confined, writable only the candidate's folder: a copy of the run's
@@ -455,32 +261,6 @@ for name in sorted(os.listdir(bindir)):
         f.write(data.replace(old, new))
 os.rename(part, os.path.join(dest, "venv"))
 """
-
-
-# Makes rp as a copy of rp0's venv by running _SEED confined (kind ENVIRONMENT, no
-# network, writable only rp's folder, timeout INSTALL_SECONDS).
-# Returns: "" on success, else why (OSError, timeout, a nonzero exit with the last
-#   300 characters of its output, or rp's folder or its parent being a link).
-# Errors: ConfinementRefused and ProtectionUnavailable through untrusted.run.
-# Side effects: Creates rp's folder (outside confinement, before the link check);
-#   the confined copy writes rp's venv.
-def _seed(rp0: RunPython, rp: RunPython) -> str:
-    from harness.runtime import untrusted
-
-    try:
-        rp.place.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if rp.place.is_symlink() or rp.place.parent.is_symlink():
-            return "its folder is a link"
-        proc = untrusted.run([_base_python(), "-I", "-S", "-c", _SEED, str(rp0.venv),
-                              str(rp.place)],
-                             kind=untrusted.ENVIRONMENT, cwd=rp.place, writable=[rp.place],
-                             cwd_writable=False, timeout=INSTALL_SECONDS)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return f"the candidate's environment could not be made: {exc}"
-    if proc.returncode != 0:
-        return ("the candidate's environment could not be made: "
-                + (proc.stderr or proc.stdout or "").strip()[-300:])
-    return ""
 
 
 # Run confined, writable only the environment, the cache and the browsers folder:
@@ -518,46 +298,6 @@ for d in sorted(os.listdir(lib)) if os.path.isdir(lib) else []:
             put(os.path.join(pip, "__init__.py"), PIP_MODULE, 0o644)
             put(os.path.join(pip, "__main__.py"), "UV = " + repr(uv) + "\n" + PIP_MAIN, 0o644)
 """
-
-
-# Runs _SETUP (above) confined: kind ENVIRONMENT (no network), writable rp.writable(),
-# timeout 120 s.
-# Returns: "" on success, else why ("uv venv failed: ..." for any nonzero exit).
-# Errors: ConfinementRefused and ProtectionUnavailable through untrusted.run.
-def _setup(rp: RunPython, uv: Path) -> str:
-    from harness.runtime import untrusted
-
-    script = (f"PIP = {_PIP!r}\nPYTEST = {_PYTEST!r}\nPTH = {FALLBACK_PTH!r}\n"
-              f"PIP_MODULE = {_PIP_MODULE!r}\nPIP_MAIN = {_PIP_MAIN!r}\n" + _SETUP)
-    try:
-        proc = untrusted.run([_base_python(), "-I", "-S", "-c", script, str(uv),
-                              _base_python(), str(rp.venv), str(rp.cache), *_fallback_dirs()],
-                             kind=untrusted.ENVIRONMENT, cwd=rp.place, writable=rp.writable(),
-                             cwd_writable=False, timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return f"the environment could not be made: {exc}"
-    if proc.returncode != 0:
-        return "uv venv failed: " + (proc.stderr or proc.stdout or "").strip()[-300:]
-    return ""
-
-
-# The interpreter version from the first 20 lines of pyvenv.cfg ("version_info" or
-# "version", at most 20 characters), or "" when it is missing or unreadable.
-def _version(rp: RunPython) -> str:
-    cfg = rp.venv / "pyvenv.cfg"
-    with contextlib.suppress(OSError):
-        for line in cfg.read_text().splitlines()[:20]:
-            key, _, value = line.partition("=")
-            if key.strip() in ("version_info", "version"):
-                return value.strip()[:20]
-    return ""
-
-
-# The uv version config/toolchains.yaml declares (toolchains.declared), or "".
-def _uv_version() -> str:
-    from harness.runtime import toolchains
-
-    return str((toolchains.declared().get("uv") or {}).get("version") or "")
 
 
 # ------------------------------------------------------------------ environment
@@ -599,21 +339,6 @@ def path_front(rp: RunPython) -> list[str]:
     return out
 
 
-# An agent terminal's environment with the run's environment on it.
-# Inputs: env already carries the terminal's PATH, or none (then this process's PATH,
-#   else /usr/bin:/bin, is used).
-# Returns: env unchanged when there is no current() environment; else a new dict with
-#   path_front first on PATH (duplicates removed) and _uv_env's variables.
-def terminal(env: dict[str, str]) -> dict[str, str]:
-    rp = current()
-    if rp is None:
-        return env
-    path = env.get("PATH") or os.environ.get("PATH", "/usr/bin:/bin")
-    return _uv_env(rp, {**env, "PATH": os.pathsep.join(
-        [*path_front(rp), *[p for p in path.split(os.pathsep) if p and p not in
-                            path_front(rp)]])})
-
-
 # A configured test command that uses the run's environment even when it names Haskap's
 # absolute interpreter, which PATH alone cannot override. Only an initial sys.executable is
 # replaced: another interpreter the person configured, and the rest of the shell command, stay
@@ -652,124 +377,10 @@ def for_checks(env: dict[str, str], cwd: Path | str | None = None) -> dict[str, 
     return _uv_env(rp, {**env, "PATH": os.pathsep.join([*parts[:at], *front, *parts[at:]])})
 
 
-# The kept scratch directory (HOME and TMPDIR) of the agent call with conversation key
-# key, made if needed; a resume's call with the same key finds what it left there.
-# Returns: given()/scratch/<first 32 characters of key>; None when the run has no folder,
-#   key is not 8 to 64 lowercase hex characters, the directory cannot be made, or it
-#   is a link.
-def scratch_for(key: str) -> Path | None:
-    rp = given()
-    if rp is None or not re.fullmatch(r"[0-9a-f]{8,64}", key or ""):
-        return None
-    d = rp.place / "scratch" / key[:32]
-    try:
-        d.mkdir(parents=True, exist_ok=True, mode=0o700)
-    except OSError:
-        return None
-    return d if d.is_dir() and not d.is_symlink() else None
-
-
-# Stands in for a tempfile.TemporaryDirectory with a kept scratch directory: the same
-# name attribute, and cleanup() removes nothing.
-class _Kept:
-    # Keeps path as name.
-    def __init__(self, path: Path):
-        self.name = str(path)
-
-    # Does nothing: the kept directory stays for a resume.
-    def cleanup(self) -> None:
-        return None
-
-
-# The scratch directory of an agent call (key: its conversation key's hex).
-# Returns: A _Kept for scratch_for(key) when the run has a folder, else a fresh
-#   tempfile.TemporaryDirectory (prefix haskap-tool-) the caller removes with cleanup().
-def call_scratch(key: str):
-    d = scratch_for(key)
-    if d is None:
-        import tempfile
-
-        return tempfile.TemporaryDirectory(prefix="haskap-tool-")
-    return _Kept(d)
-
-
 # ------------------------------------------------------------------ what is in it
 
 _seen: dict[str, dict[str, str]] = {}
 _lock = threading.Lock()
-
-
-# The environment's {name: version} from its *.dist-info folder names: a listing,
-# nothing in it is read or run.
-# Returns: Names lowercased with "_" as "-" (names failing _NAME skipped), versions at
-#   most 40 characters; at most 2000 entries from the first 8000 folder entries; {}
-#   without site-packages or on an OSError.
-def packages(rp: RunPython) -> dict[str, str]:
-    site = rp.site_packages()
-    out: dict[str, str] = {}
-    if site is None:
-        return out
-    try:
-        names = sorted(os.listdir(site))[:_MAX_LISTED * 4]
-    except OSError:
-        return out
-    for n in names:
-        if not n.endswith(".dist-info"):
-            continue
-        name, _, version = n[: -len(".dist-info")].partition("-")
-        if _NAME.match(name):
-            out[name.lower().replace("_", "-")] = version[:40]
-        if len(out) >= _MAX_LISTED:
-            break
-    return out
-
-
-# Remembers rp's current package list, for note_changes. Side effects: Updates _seen.
-def _snapshot(rp: RunPython) -> None:
-    with _lock:
-        _seen[str(rp.place)] = packages(rp)
-
-
-# A file's bytes, at most cap, read without following a link.
-# Returns: b"" when the file cannot be opened (including when it is a link).
-def _small(path: Path, cap: int = 4_000_000) -> bytes:
-    try:
-        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    except OSError:
-        return b""
-    with os.fdopen(fd, "rb") as f:
-        return f.read(cap)
-
-
-# Which environment (default: current()) and which package set is in it now.
-# Returns: {} without one; else {"env": label, "path": the venv folder, "python": its
-#   version, "packages": the first 16 hex characters of a SHA-256 over the version,
-#   every *.dist-info folder name with its RECORD's hash and every .pth file's name
-#   and content hash, "count": the number of *.dist-info folders}.
-# RECORD and .pth files are read without following links; nothing in it is run. Any
-# install, reinstall or removal changes the digest; a file edited in place without an
-# install does not.
-def identity(rp: RunPython | None = None) -> dict:
-    rp = rp if rp is not None else current()
-    if rp is None:
-        return {}
-    site = rp.site_packages()
-    h = hashlib.sha256((_version(rp) + "\0").encode())
-    count = 0
-    try:
-        names = sorted(os.listdir(site))[:_MAX_LISTED * 4] if site is not None else []
-    except OSError:
-        names = []
-    for n in names:
-        if n.endswith(".dist-info"):
-            count += 1
-            h.update(b"D" + n.encode(errors="replace") + b"\0")
-            h.update(hashlib.sha256(_small(site / n / "RECORD")).digest())
-        elif n.endswith(".pth"):
-            h.update(b"P" + n.encode(errors="replace") + b"\0")
-            h.update(hashlib.sha256(_small(site / n, 200_000)).digest())
-    return {"env": rp.label, "path": str(rp.venv), "python": _version(rp),
-            "packages": h.hexdigest()[:16], "count": count}
 
 
 # What was recorded as made on each environment (by its folder), with the
@@ -778,80 +389,6 @@ def identity(rp: RunPython | None = None) -> dict:
 # (``run_python_superseded``): from then on it is evidence of an earlier
 # package set, not of the environment as it is.
 _evidence: dict[str, list[dict]] = {}
-
-
-# Remembers that the evidence described by what (check, ticket_id, round,
-# candidate_id, ...) was made on the package set made_on (an identity), for superseded.
-# Inputs: now, when given, is the environment's identity after the check: if it differs,
-#   the change happened while the check ran and superseded is called at once.
-# Side effects: Appends to _evidence; may record run_python_superseded on audit.
-# Nothing is kept when made_on has no package digest.
-def evidence_made(audit, made_on: dict, what: dict, *, now: dict | None = None,
-                  by: str = "") -> None:
-    if not made_on.get("packages"):
-        return
-    row = {**{k: v for k, v in what.items() if v not in (None, "")},
-           "packages": made_on["packages"]}
-    with _lock:
-        _evidence.setdefault(str(made_on.get("path") or ""), []).append(row)
-    if now is not None and now.get("packages") and now["packages"] != made_on["packages"]:
-        superseded(audit, now, by=by or "while it ran")
-
-
-# Records, once each, what was remembered for this environment (now's path) on a
-# package set other than now's: evidence of an earlier package set.
-# Returns: The rows reported (each marked said=True), or [] when audit is None, now has
-#   no digest or nothing is stale.
-# Side effects: Marks the rows as said; records one run_python_superseded event with at
-#   most 200 of them (a recording error is ignored).
-def superseded(audit, now: dict, *, by: str) -> list[dict]:
-    if audit is None or not now.get("packages"):
-        return []
-    with _lock:
-        rows = _evidence.get(str(now.get("path") or ""), [])
-        stale = [r for r in rows if r["packages"] != now["packages"] and not r.get("said")]
-        for r in stale:
-            r["said"] = True
-    if not stale:
-        return []
-    from harness.record import events
-
-    _record(audit, events.RunPythonSuperseded(
-        environment=now, by=by[:120],
-        evidence=[{k: v for k, v in r.items() if k != "said"} for r in stale[:200]]))
-    return stale
-
-
-# Records the packages added, removed or changed in the current() environment since
-# the last look, attributed to by (a call that just ended, or the harness before a
-# check), and reports earlier evidence as superseded.
-# Returns: The run_python_changed event as a dict; None when there is no environment,
-#   audit is None, this is the first look, or nothing changed.
-# Side effects: Calls superseded; updates the package snapshot; records the event (each
-#   list at most 200 entries).
-def note_changes(audit, *, by: str, stage: str | None = None) -> dict | None:
-    rp = current()
-    if rp is None or audit is None:
-        return None
-    from harness.record import events
-
-    now = packages(rp)
-    ident = identity(rp)
-    superseded(audit, ident, by=by)
-    with _lock:
-        before = _seen.get(str(rp.place))
-        _seen[str(rp.place)] = now
-    if before is None or before == now:
-        return None
-    added = sorted(f"{n}=={v}" for n, v in now.items() if n not in before)
-    removed = sorted(f"{n}=={v}" for n, v in before.items() if n not in now)
-    changed = sorted(f"{n}=={before[n]}->{v}" for n, v in now.items()
-                     if n in before and before[n] != v)
-    ev = events.RunPythonChanged(by=by[:120], stage=stage or None, added=added[:200],
-                                 removed=removed[:200], changed=changed[:200],
-                                 environment=ident)
-    _record(audit, ev)
-    return ev.model_dump()
 
 
 # ------------------------------------------------------------------ declared dependencies
@@ -916,121 +453,3 @@ def _requirement_names(p: Path) -> list[str]:
     return out
 
 
-# A SHA-256 hex digest over the manifests' names and contents (at most 2 MB each); an
-# unreadable manifest contributes its name only.
-def _digest(tree: Path, manifests: list[str]) -> str:
-    h = hashlib.sha256()
-    for name in manifests:
-        h.update(name.encode() + b"\0")
-        with contextlib.suppress(OSError):
-            h.update((Path(tree) / name).read_bytes()[:2_000_000])
-    return h.hexdigest()
-
-
-# Returns the install-approval scope for the exact effective agent slot, or None.
-def approval_for(config, agent: str, run_dir) -> dict | None:
-    from harness.catalog import agent_settings
-    from harness.workflow import composed
-
-    rows = getattr(config, "effective_agent_settings", {}) or {}
-    slot = agent if agent in rows else composed.slot_id(agent)
-    if str((rows.get(slot) or {}).get("interrupts") or "") != agent_settings.APPROVE_ALL:
-        return None
-    return {"run_dir": str(run_dir), "agent": slot}
-
-
-# Installs what tree declares into the current() environment, or its Python lockfile's
-# exact pins (dep_set.lock_pins) instead when it has one, unless the same declarations
-# were installed successfully in this process already.
-# Inputs: tree_kind and candidate_id label the record; approval is the effective agent's optional
-#   Approve everything scope, which durably pauses before the install (approval_for).
-# Returns: None when there is no environment or nothing is declared; {"outcome":
-#   "unchanged"} when already installed; otherwise {"outcome": "installed" or
-#   "failed", "detail": the error, the last 600 characters of output, or ""}.
-# Errors: ConfinementRefused, ProtectionUnavailable and ValueError through untrusted.run
-#   propagate; a timeout or OSError becomes a "failed" outcome.
-# Side effects: Runs uv pip install confined (kind INSTALLS: registries through the proxy;
-#   writable the environment, its cache and the browsers folder plus a scratch
-#   directory; the tree read-only), with the index settings as arguments; records
-#   run_python_install and then note_changes. A failure does not stop the run.
-# uv runs the environment's interpreter, which agents can change, so the install is
-# treated as untrusted code.
-def install_declared(tree: Path, audit=None, *, tree_kind: str, candidate_id: str = "",
-                     approval: dict | None = None) -> dict | None:
-    rp = current()
-    if rp is None:
-        return None
-    from harness.record import events
-    from harness.runtime import untrusted
-
-    tree = Path(tree)
-    manifests, args, names = declared(tree)
-    # A Python lockfile's exact pins, installed instead of resolving the
-    # manifests again: the same tree gives the same package set
-    # (harness.runtime.dep_set).
-    from harness.runtime import dep_set
-
-    lock, pins = dep_set.lock_pins(tree)
-    if lock:
-        manifests = [*manifests, lock]
-    if not manifests:
-        return None
-    digest = _digest(tree, manifests)
-    if pins:
-        # As arguments, never a file Haskap writes where agents can plant links.
-        args = list(pins)
-        names = sorted({*names, *(x.split("==", 1)[0] for x in pins)})[:200]
-    with _lock:
-        if _installed.get(str(rp.place)) == digest:
-            return {"outcome": "unchanged"}
-    if approval:
-        from harness.record import interruptions
-
-        key = digest + ":" + ",".join(manifests)
-        interruptions.require_approval(
-            Path(approval["run_dir"]), kind="install", key=key,
-            agent=str(approval.get("agent") or "agent"),
-            question="Approve installing this declared package set: " + ", ".join(names) + "?",
-            details={"manifests": manifests, "packages": names, "sha256": digest,
-                     "tree": tree_kind, "candidate_id": candidate_id})
-    uv = _uv()
-    if uv is None:
-        out = {"outcome": "failed", "detail": "uv is not installed"}
-    else:
-        try:
-            # The index, cache and network settings as arguments, not only
-            # through the environment: an install of Haskap's never reaches
-            # another index than the run's.
-            from harness.runtime import python_index
-
-            proc = untrusted.run(
-                [str(uv), "pip", "install", "--python", str(rp.python), "--cache-dir",
-                 str(rp.cache), "--no-python-downloads", "--link-mode", "copy",
-                 *python_index.uv_args(), *args],
-                kind=untrusted.INSTALLS, cwd=tree, writable=rp.writable(), cwd_writable=False,
-                timeout=INSTALL_SECONDS)
-            ok = proc.returncode == 0
-            text = (proc.stderr or "") + (proc.stdout or "")
-            out = {"outcome": "installed" if ok else "failed",
-                   "detail": "" if ok else text.strip()[-600:]}
-        except subprocess.TimeoutExpired:
-            out = {"outcome": "failed",
-                   "detail": f"the install did not finish within {INSTALL_SECONDS}s"}
-        except OSError as exc:
-            out = {"outcome": "failed", "detail": str(exc)[:300]}
-    if out["outcome"] == "installed":
-        with _lock:
-            _installed[str(rp.place)] = digest
-    _record(audit, events.RunPythonInstall(
-        tree=tree_kind, candidate_id=candidate_id, manifests=manifests, requested=names,
-        outcome=out["outcome"], detail=out.get("detail", ""), environment=identity(rp)))
-    note_changes(audit, by="harness: declared dependencies")
-    return out
-
-
-# Records event on audit when there is one; a recording error is ignored.
-def _record(audit, event) -> None:
-    if audit is None:
-        return
-    with contextlib.suppress(Exception):
-        audit.record(event)

@@ -878,76 +878,10 @@ def for_profiles(rts=None, saved: dict | None = None, kept=frozenset(), *,
                    allow_api=allow_api, needs=needs, evidence=store)
 
 
-# Suggests, for one run, a better suited chain for each seat whose kind this task changes
-# (kind_for differs from kind_of) and whose saved chain would run on a model outside the first
-# tier of that kind. A seat the task does not change keeps its saved chain without a word: the
-# person's saved order is theirs (the Agent profiles page recommends in general). Run-only:
-# nothing is written, no profile, switch or authorization changes.
-# Inputs: seats [{"id", "profile", "chain": [{"route", "model"}]}] (the run's agents); requirements
-#   as requirements_of reads them; rts the routes map (None: accounts.routes()); allow_api True
-#   only when the run's API spending is approved (paid entries then come last).
-# Returns: {agent id: {"chain": [{"route", "model"}], "why", "kind"}} for those seats only; {} with
-#   no requirements. A seat whose saved chain has no eligible entry gets none (its unavailability
-#   is said where it is shown); every suggested entry passes eligibility.entry for a run.
-def suggest_for_run(seats, requirements, rts=None, *, allow_api: bool = False) -> dict:
-    from harness.providers import accounts, model_evidence
-    from harness.runtime import agent_profiles as ap
-
-    req = requirements_of(requirements)
-    if not req:
-        return {}
-    rts = rts if rts is not None else accounts.routes()
-    usd = 1.0 if allow_api else 0.0
-    rows, target = [], set()
-    for x in seats or ():
-        if not isinstance(x, dict) or not x.get("id") or x.get("profile") not in ap.BY_ID:
-            continue
-        pid = str(x["profile"])
-        chain = [{"route": str(c.get("route") or ""), "model": str(c.get("model") or "")}
-                 for c in x.get("chain") or () if isinstance(c, dict) and c.get("model")]
-        kind = kind_for(pid, req)
-        changed = kind != kind_of(pid)
-        seat = Seat(id=str(x["id"]), profile=pid, name=ap.BY_ID[pid].name,
-                    side=rc.side_of(pid if pid in ROLE_ORDER else base_of(pid)),
-                    needs=ap.BY_ID[pid].needs, current=tuple(chain), kind=kind)
-        rows.append(seat)
-        now = next((c for i, c in enumerate(chain) if eligibility.entry(
-            c, profile=pid, rts=rts, where="setup", approved_usd=usd, position=i)["eligible"]),
-            None)
-        if changed and now is not None and now["model"] not in ORDERS[kind][0]:
-            target.add(seat.id)
-    if not target:
-        return {}
-    options = {p: rc.option_list(p, rts) for p in {a.profile for a in rows}}
-    out = propose(rows, options, kept={a.profile for a in rows if a.id not in target},
-                  allow_api=allow_api, requirements=req, evidence=model_evidence.load())
-    got: dict = {}
-    for a, row in zip(rows, out["agents"], strict=True):
-        prop = row["proposed"]
-        if a.id not in target or not prop or prop[0]["model"] not in ORDERS[a.kind][0]:
-            continue
-        prop = [c for i, c in enumerate(prop) if eligibility.entry(
-            c, profile=a.profile, rts=rts, where="setup", approved_usd=usd, position=i)["eligible"]]
-        if not prop or prop[0]["model"] not in ORDERS[a.kind][0]:
-            continue
-        got[a.id] = {"chain": prop, "kind": a.kind, "why": _suggest_why(a, row, req)}
-    return got
-
-
 # The words a task's requirements are said in (suggest_for_run's why).
 REQ_WORDS = {"reasoning": "careful reasoning", "scientific_analysis": "scientific analysis",
              "research": "research", "coding": "coding", "planning": "planning",
              "documentation": "documentation", "ui": "work on screens"}
-
-
-# Returns suggest_for_run's one line: what the task asks and the suggested primary with why.
-def _suggest_why(a: Seat, row: dict, req: dict) -> str:
-    asks = [REQ_WORDS[w] for w in req["work"] if w in DEEP_WORK] or (
-        ["hard work"] if req["difficulty"] == "hard" else [REQ_WORDS[w] for w in req["work"]])
-    head = (row.get("proposed_labels") or [""])[0]
-    line = (row.get("evidence") or {}).get("primary") or ""
-    return (f"This task needs {' and '.join(asks) or 'other work'}: {head}"
-            + (f", {line}" if line else "") + ".")
 
 
 # Returns the proposal as text lines: per agent with a proposal "Name: primary; then backups.

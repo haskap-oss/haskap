@@ -1,8 +1,8 @@
 # harness/subscription/store.py
 # Purpose: Keeps subscription sign-ins (0600 files outside every sandbox) and the public view of them.
-# Used by: harness.subscription (openai_signin, broker, continuation, policy), harness.providers (accounts,
-#   connections, quota, quota_codex, usage_windows), harness.research.refusals, harness.ui.server,
-#   scripts.plan_check, scripts.plan_probe.
+# Used by: harness.providers.accounts, harness.providers.catalog_refresh,
+#   harness.providers.connections, harness.providers.quota, harness.providers.quota_codex,
+#   harness.providers.search.refusals and 5 other modules.
 # One file per provider (``PROVIDERS``) under ``paths.subscriptions_path()``, 0600 in
 # a 0700 directory beside the GitHub token, under the settings folder every sandbox
 # hides. API keys live elsewhere (``provider-keys.json``); nothing here reads or
@@ -91,16 +91,6 @@ def update(provider: str, **fields) -> dict | None:
         rec.update(fields)
         save(provider, rec)
         return rec
-
-
-# Deletes the provider's sign-in file.
-# Returns: True when deleted, False when there was none.
-def remove(provider: str) -> bool:
-    try:
-        _path(provider, create=False).unlink()
-        return True
-    except FileNotFoundError:
-        return False
 
 
 # Context manager that serialises refreshes and updates of one provider's sign-in

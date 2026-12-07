@@ -1,5 +1,6 @@
 # tests/ui/test_custom_routes.py
-# Purpose: Checks the custom agent and custom workflow routes on the real UI server: agents' create and edit, duplicate, disable, rename, delete, preview, export and import; no agent text draft.
+# Purpose: Checks the custom agent routes on the real UI server: agents' create and edit, duplicate,
+#   disable, rename, delete, preview, export and import; no agent text draft.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The server is harness.ui.server on a loopback port with the owner's session
 # (tests/support/signin.py); the stores are the test's own XDG_CONFIG_HOME; connections come
@@ -17,12 +18,8 @@ import urllib.request
 import pytest
 
 from harness.catalog import custom
-from harness.workflow import custom_workflows as cw
 from tests.support import signin
 from tests.support import team_world as tw
-
-PLAIN = {"name": "Plain change", "stages": [{"workflow": "prepare"}, {"workflow": "implement"},
-                                            {"workflow": "independent-review"}]}
 
 
 # The real UI server on a loopback port, signed in as the owner; children it would spawn
@@ -72,9 +69,8 @@ def call(ui: dict, method: str, path: str, body=None, *, session: bool = True):
         return exc.code, json.loads(exc.read() or b"{}")
 
 
-# A custom agent's life on the page: created from its capabilities, listed with the workflows
-# using it and where it can work, refused deletion while one does (with their names), copied
-# from a built-in (which is unchanged), disabled and deleted once free.
+# A custom agent's life on the page: created from its capabilities, listed with where it can
+# work and the saved workflows using it (none), disabled and deleted.
 def test_agent_routes(ui):
     status, got = call(ui, "POST", "/api/custom/agents",
                        {"name": "Comparative Evaluator", "capabilities": ["project_context"]})
@@ -86,15 +82,10 @@ def test_agent_routes(ui):
                        {"name": "Shell only", "capabilities": ["run_commands"]})
     assert status == 422 and got["problems"] == [{"field": "capabilities", "message": (
         "Run commands needs Read files. Turn it on too.")}]
-    wf = {**PLAIN, "stages": [*PLAIN["stages"][:2],
-                              {"workflow": "independent-review",
-                               "agents": {"coordinator": cid}}]}
-    made = {"workflow": {"id": cw.create(wf, config=ui["config"], config_path=tw.CONFIG).id}}
     status, got = call(ui, "GET", "/api/custom/agents")
     row = next(a for a in got["agents"] if a["id"] == cid)
-    # Only the person's saved workflows count (harness.record.saved_workflows), not the earlier
-    # Designer's.
-    assert row["used_by"] == [] and got["artifacts"]
+    # Only the person's saved workflows count (harness.record.saved_workflows).
+    assert row["used_by"] == []
     assert {c["id"] for c in got["capabilities"]} >= {"read_files", "run_commands"}
     assert "builder" in {t["id"] for t in got["templates"]} and got["protocols"]
 
@@ -102,27 +93,20 @@ def test_agent_routes(ui):
     assert call(ui, "POST", "/api/agent-profiles/builder/duplicate", {})[0] == 404
     status, got = call(ui, "POST", f"/api/custom/agents/{cid}/disable", {})
     assert status == 200 and got["agent"]["enabled"] is False
-    # The workflow that uses it is one the earlier Workflows page saved; with that page gone it
-    # is removed through its own module, and the agent is then free to delete.
-    cw.delete(made["workflow"]["id"])
     assert call(ui, "DELETE", f"/api/custom/agents/{cid}")[0] == 200
 
 
 # Export then import of an agent through the routes: the agent file holds no id, its import
-# makes a new agent with a free name; a workflow is neither exported nor imported any more (the
-# earlier Workflows page is gone), and nothing is written for one; a file over the size limit is
-# refused before it is read.
+# makes a new agent with a free name; a workflow is neither exported nor imported here, and
+# nothing is written for one; a file over the size limit is refused before it is read.
 def test_export_and_import_routes(ui):
     cid = custom.create({"name": "Planner", "template": "research"}).id
-    rec = cw.create({**PLAIN, "stages": [{"workflow": "prepare", "agents": {"research": cid}},
-                                         *PLAIN["stages"][1:]]},
-                    config=ui["config"], config_path=tw.CONFIG)
-    status, got = call(ui, "POST", "/api/custom/export", {"workflow": rec.id})
+    status, got = call(ui, "POST", "/api/custom/export", {"workflow": "cw-1"})
     assert status == 400 and not got["ok"]
-    file = cw.export_workflow(rec.id)
-    status, got = call(ui, "POST", "/api/custom/import", {"file": file, "confirm": True})
-    assert status == 422 and "holds a workflow" in got["problems"][0]
-    assert len(cw.listing()["workflows"]) == 1
+    status, got = call(ui, "POST", "/api/custom/import",
+                       {"file": {"format": "haskap-workflow", "version": 1}, "confirm": True})
+    assert status == 422 and got["problems"] == ["The file is not a Haskap workflow or agent."]
+    assert list(custom.listing()["agents"]) == [cid]
 
     status, got = call(ui, "POST", "/api/custom/export", {"agent": cid})
     assert status == 200 and got["file"]["format"] == "haskap-agent"

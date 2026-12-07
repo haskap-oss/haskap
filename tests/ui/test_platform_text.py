@@ -208,7 +208,7 @@ def test_linux_and_container_pages_keep_their_text():
     assert "T('In the Haskap folder on {host}, {list} and {revoke} do the same from a terminal.'" in html
     assert "cmds = {list: '.venv/bin/harness access sessions list', revoke: 'revoke'}" in html
     assert "On the computer that runs Haskap, run ./setup.sh in the Haskap folder" in html
-    for source in ("harness/compute/resources.py", "harness/compute/routing.py"):
+    for source in ("harness/compute/resources.py",):
         assert "This PC" in (ROOT / source).read_text()
 
 

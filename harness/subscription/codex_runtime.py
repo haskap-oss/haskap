@@ -1,9 +1,8 @@
 # harness/subscription/codex_runtime.py
 # Purpose: Drives the pinned Codex app-server (JSON-RPC on stdio, in its own sandbox) for ChatGPT plan turns.
-# Used by: harness.subscription.broker (``AppServer`` sessions), harness.subscription.claude_runtime and kimi_runtime
-#   (``TurnResult``, ``RpcError``, ``RuntimeUnavailable``, ``BRIDGE``; their runtimes offer the same calls
-#   as ``AppServer``), harness.subscription.plan_role, harness.subscription.policy and harness.ui.server
-#   (``known_models``).
+# Used by: adapters.codex_adapter.runner, harness.haskap_agents.gateway,
+#   harness.providers.availability, harness.providers.client_models, harness.subscription.broker,
+#   harness.subscription.claude_runtime and 4 other modules.
 # OpenAI's documented setup for ChatGPT plan usage in a locally hosted app
 # (developers.openai.com/siwc/token-sharing-open-source/codex-app-server): the
 # app-server is started with a model provider whose ``base_url`` is the Responses API

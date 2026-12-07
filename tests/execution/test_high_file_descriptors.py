@@ -4,16 +4,12 @@
 #   (harness.runtime.run_control._ended), the Claude usage read (harness.providers.quota_claude),
 #   and the package proxy's relay (harness.runtime.terminal_net._relay). Also checks that the
 #   usage read finds an answer that arrives in the same write as an earlier line, and that
-#   what a long-running process repeats (a UI's audit events, a dropped audit log, a stopped
-#   model-call proxy) leaves no descriptor open, that a closed role-call tool server
-#   (harness.subscription.tool_server) ends its connections and threads, and that each socket
+#   what a long-running process repeats (a dropped audit log, a stopped
+#   model-call proxy) leaves no descriptor open, and that each socket
 #   service's stop ends its accept loop and the connections it still serves
 #   (harness.runtime.served), the entry run's services' too (harness.entries: risk, ask,
 #   meter, skill and sign-in hold services; the risk service's event loop is closed), and that
-#   Copilot's tool gate keeps no thread or connection of a bridge that ended. And the
-#   agents' confined terminals
-#   (harness.agents.confined_terminal): one whose pty is numbered 1024 or higher works, and
-#   terminals opened and closed one after another leave no pty descriptor or reader thread.
+#   Copilot's tool gate keeps no thread or connection of a bridge that ended.
 # Used by: pytest (scripts/run_tests.py collects it).
 # Every process here is a stand-in started by this test; nothing is sent anywhere.
 
@@ -170,22 +166,6 @@ def _open_under(folder) -> list[str]:
     return sorted(out)
 
 
-# The UI's own audit events (run_orphaned, control_reattached) appended many times to a run whose
-# process is gone: each is on the record, and no descriptor stays open for any of them.
-def test_the_ui_s_events_keep_no_descriptor_open(tmp_path):
-    from harness.record import events
-    from harness.record.audit import AuditLog
-    from tests.support import audit_fixture as af
-
-    run_dir = af.write(tmp_path / "runs" / "run-gone", af.run_start())
-    for _ in range(40):
-        assert run_control.append_event(run_dir, "run-gone", events.ControlReattached(pid=1234),
-                                        process_gone=True)
-    assert _open_under(tmp_path) == []
-    got = [e["event"] for e in AuditLog(run_dir.parent, run_dir.name).entries()]
-    assert got.count("control_reattached") == 40
-
-
 # An audit log written and then dropped keeps no descriptor; a closed one opens again on its
 # next write.
 def test_a_dropped_or_closed_audit_log_keeps_no_descriptor(tmp_path):
@@ -193,14 +173,14 @@ def test_a_dropped_or_closed_audit_log_keeps_no_descriptor(tmp_path):
     from harness.record.audit import AuditLog
 
     for i in range(40):
-        AuditLog(tmp_path / "runs", f"run-{i}").record(events.ControlReattached(pid=1234))
+        AuditLog(tmp_path / "runs", f"run-{i}").record(events.HostPaused(node="n", reason="owner"))
     assert _open_under(tmp_path) == []
     log = AuditLog(tmp_path / "runs", "run-kept")
-    log.record(events.ControlReattached(pid=1234))
+    log.record(events.HostPaused(node="n", reason="owner"))
     log.close()
     assert _open_under(tmp_path) == []
-    log.record(events.ControlReattached(pid=1234))
-    assert [e["event"] for e in log.entries()] == ["control_reattached"] * 2
+    log.record(events.HostPaused(node="n", reason="owner"))
+    assert [e["event"] for e in log.entries()] == ["host_paused"] * 2
     log.close()
 
 
@@ -222,99 +202,20 @@ def test_a_stopped_proxy_keeps_no_descriptor(tmp_path):
     assert (tmp_path / "run-14" / "requests.jsonl").read_text().count("call-14") == 1
 
 
-# A role call's tool server closed while its runtime still holds a connection (a runtime that
-# lives on after the call): the connection is ended (the runtime sees its end), the accept
-# thread ends, and nothing of it stays open, call after call.
-def test_a_closed_tool_server_keeps_no_connection_or_thread(tmp_path):
-    from openhands.sdk import Conversation
-    from pydantic import BaseModel
-
-    from harness.agents import roles
-    from harness.config import ModelSpec
-    from harness.models import Role
-    from harness.subscription.plan_role import _placeholder_llm
-    from harness.subscription.tool_server import ToolServer
-    from tests.support import testroot
-
-    # Minimal response schema for the agent behind the tools.
-    class Out(BaseModel):
-        answer: str
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    agent = roles.build_agent(
-        role=Role.SPEC, spec=ModelSpec(model="openai/gpt-5.6-terra", api_key_env="OPENAI_API_KEY"),
-        response_schema=Out, usage_id="t", llm=_placeholder_llm(), sandbox_root=repo)
-    conv = Conversation(agent=agent, workspace=str(repo), max_iteration_per_run=1,
-                        stuck_detection=False)
-
-    # One call: a server, a runtime connection that asks once and stays, then the close.
-    # Returns: what the runtime read after the close (b"" when its connection was ended).
-    def cycle(servers: list) -> bytes:
-        server = ToolServer(conv, socket_path=testroot.tools_socket("close"))
-        servers.append(server)
-        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        client.settimeout(10)
-        try:
-            client.connect(str(server.path))
-            client.sendall(b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n')
-            assert client.recv(65536)
-            server.close()
-            try:
-                return client.recv(65536)
-            except TimeoutError:
-                return b"(still open)"
-        finally:
-            client.close()
-
-    servers: list = []
-    for _ in range(10):
-        assert cycle(servers) == b""
-    end = time.monotonic() + 10
-    while any(t.is_alive() for t in _threads_of(servers)) and time.monotonic() < end:
-        time.sleep(0.05)
-    assert not [t for t in _threads_of(servers) if t.is_alive()], "threads left running"
-    assert _open_under("/tmp/haskap-tools-close") == []
-
-
 # Returns: The live threads running a method of one of servers (its accept loop, a connection).
 def _threads_of(servers: list) -> list[threading.Thread]:
     return [t for t in threading.enumerate()
             if getattr(getattr(t, "_target", None), "__self__", None) in servers]
 
 
-# Starts the service named kind with its socket in folder (an upstream Unix listener there
-# for the registry forwarder, which relays to it).
+# Starts the service named kind with its socket in folder.
 # Returns: (the service, its stop function, the address a client connects to, a cleanup run
 #   after the checks).
 def _service(kind: str, folder, monkeypatch):
     from pathlib import Path
 
     folder = Path(folder)
-    if kind == "registry-forwarder":
-        from harness.specialists import deps
-        from tests.support import testroot
-
-        up = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        up.bind(str(folder / "registry.sock"))
-        up.listen(4)
-        held: list = []
-        threading.Thread(target=lambda: held.append(up.accept()), daemon=True).start()
-        svc = deps.Forwarder(str(folder / "registry.sock"), port=testroot.free_port())
-
-        # Closes the upstream stand-in (after the checks: the relay must end without it).
-        def cleanup():
-            for conn, _ in held:
-                conn.close()
-            up.close()
-
-        return svc, svc.stop, ("127.0.0.1", svc.port), cleanup
     path = folder / "s.sock"
-    if kind == "browser-broker":
-        from harness.specialists.browser import Broker
-
-        svc = Broker(path, [folder], folder)
-        return svc, svc.stop, str(path), None
     if kind == "record-service":
         from harness.runtime.record_scope import Service
 
@@ -324,11 +225,6 @@ def _service(kind: str, folder, monkeypatch):
         from harness.runtime.protected_fs import Service
 
         svc = Service(path, "k", lambda: None, [folder])
-        return svc, svc.stop, str(path), None
-    if kind == "switch-service":
-        from harness.runtime.switchgate import Service
-
-        svc = Service(path, "k")
         return svc, svc.stop, str(path), None
     if kind == "switch-gate":
         from harness.runtime import switchgate
@@ -374,8 +270,7 @@ def _tcp_on(port: int) -> list[str]:
 # Each socket service stopped while a client is still connected and silent (a sandboxed
 # command that went on holding its connection): the client sees its connection end, the
 # service's accept loop and connection threads end, and no descriptor of it stays open.
-@pytest.mark.parametrize("kind", ["registry-forwarder", "browser-broker", "record-service",
-                                  "protect-service", "switch-service", "switch-gate",
+@pytest.mark.parametrize("kind", ["record-service", "protect-service", "switch-gate",
                                   "plan-broker", "zai-gate"])
 def test_a_stopped_service_leaves_no_thread_connection_or_descriptor(kind, monkeypatch):
     import shutil
@@ -526,126 +421,3 @@ def test_the_copilot_gate_keeps_no_thread_or_connection_of_an_ended_bridge(tmp_p
     finally:
         gate.close()
         upstream.close()
-
-
-# ------------------------------------------------------------------ the agents' terminals
-
-# Returns: the environment a confined terminal is started with in work, with no network.
-def _terminal_env(work) -> dict[str, str]:
-    from harness.runtime import confine
-
-    return {"PATH": os.environ["PATH"], "TERM": "xterm", "HOME": str(work),
-            confine.ENV_NET: "none", confine.ENV_WRITE: str(work),
-            "HASKAP_CONFINE_PYTHON": sys.executable, "HASKAP_CONFINE_PY": str(confine.CONFINE_PY),
-            "HASKAP_CONFINE_SHELL": "/bin/bash"}
-
-
-# Skips the test where the confined shell cannot start (Landlock ABI below 6).
-def _needs_landlock() -> None:
-    from harness.runtime import confine
-
-    if confine.abi() < 6:
-        pytest.skip("Landlock ABI below 6 here")
-
-
-# Returns: this process's descriptors on a pseudo-terminal (/dev/ptmx or /dev/pts/N).
-def _ptys() -> list[str]:
-    out = []
-    for n in os.listdir("/proc/self/fd"):
-        with contextlib.suppress(OSError):
-            target = os.readlink(f"/proc/self/fd/{n}")
-            if target == "/dev/ptmx" or target.startswith("/dev/pts/"):
-                out.append(target)
-    return out
-
-
-# Returns: the live reader threads of the confined terminals.
-def _terminal_readers() -> list[threading.Thread]:
-    from harness.agents import confined_terminal as ct
-
-    return [t for t in threading.enumerate()
-            if isinstance(getattr(getattr(t, "_target", None), "__self__", None),
-                          ct.ConfinedSubprocessTerminal)]
-
-
-# An agent's confined terminal whose pty is numbered 1024 or higher (a long-running server's
-# process): the shell answers, a command longer than the SDK's line-by-line threshold (which
-# waits for the pty to take more input) runs whole, and a reset's new session answers too.
-# With select() the reader ended at once ("filedescriptor out of range in select()").
-def test_a_confined_terminal_works_on_a_high_descriptor(tmp_path, high_fds):
-    from openhands.tools.terminal.definition import TerminalAction
-
-    from harness.agents import confined_terminal as ct
-    from harness.agents.confined_tools import CONFINED_SHELL
-
-    _needs_landlock()
-    ex = ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
-                                     env=_terminal_env(tmp_path))
-    try:
-        assert ex._session.terminal._pty_master_fd >= 1024
-        with terminal_net.recording(tmp_path / "call-run", "builder"):
-            out = ex(TerminalAction(command="echo high-$((6*7))"))
-            assert "high-42" in out.text, out.text
-            # A heredoc of 30 lines: one command, sent line by line.
-            lines = "\n".join(f"line-{i}" for i in range(30))
-            out = ex(TerminalAction(command=f"tr a-z A-Z <<'END'\n{lines}\nEND"))
-            assert "LINE-0" in out.text and "LINE-29" in out.text, out.text
-            ex(TerminalAction(command="echo again", reset=True))
-            assert ex._session.terminal._pty_master_fd >= 1024
-            out = ex(TerminalAction(command="echo after-$((6*7))"))
-            assert "after-42" in out.text, out.text
-    finally:
-        ex.close()
-
-
-# The polled reader (every Haskap terminal's: local, sealed and macOS) reads what arrives on a
-# descriptor numbered 1024 or higher and ends when the other side closes; no confinement needed.
-def test_the_terminal_reader_reads_a_high_descriptor(tmp_path, high_fds):
-    from harness.agents import confined_terminal as ct
-
-    near, far = socket.socketpair()
-    assert near.fileno() >= 1024
-    term = ct.ConfinedSubprocessTerminal(str(tmp_path), None, "/bin/bash")
-    term._pty_master_fd = near.fileno()
-    reader = threading.Thread(target=term._read_output_continuously_pty, daemon=True)
-    reader.start()
-    try:
-        assert term._wait_for_pty_writable(5)
-        far.sendall(b"first line\nsecond")
-        end = time.monotonic() + 10
-        while "second" not in "".join(term.output_buffer) and time.monotonic() < end:
-            time.sleep(0.02)
-        assert "".join(term.output_buffer) == "first line\nsecond"
-        far.close()
-        reader.join(10)
-        assert not reader.is_alive() and term._reader_finished.is_set()
-    finally:
-        far.close()
-        near.close()
-
-
-# Confined terminals opened, used, reset and closed one after another in one process (a server's
-# agents over a long uptime) leave no pseudo-terminal descriptor and no reader thread behind.
-def test_terminals_opened_and_closed_leave_no_descriptor_or_thread(tmp_path):
-    from openhands.tools.terminal.definition import TerminalAction
-
-    from harness.agents import confined_terminal as ct
-    from harness.agents.confined_tools import CONFINED_SHELL
-
-    _needs_landlock()
-    before = len(_ptys())
-    for i in range(6):
-        ex = ct.ConfinedTerminalExecutor(str(tmp_path), shell_path=str(CONFINED_SHELL),
-                                         env=_terminal_env(tmp_path))
-        try:
-            with terminal_net.recording(tmp_path / "call-run", "builder"):
-                assert f"run-{i}" in ex(TerminalAction(command=f"echo run-{i}")).text
-                if i % 2:
-                    ex(TerminalAction(command="echo reset", reset=True))
-        finally:
-            ex.close()
-    end = time.monotonic() + 10
-    while _terminal_readers() and time.monotonic() < end:
-        time.sleep(0.05)
-    assert not _terminal_readers(), "reader threads left running"
-    assert len(_ptys()) <= before, _ptys()

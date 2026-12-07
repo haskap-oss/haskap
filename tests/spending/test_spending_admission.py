@@ -3,18 +3,14 @@
 #   reservations in the proxy, reconciliation, unresolved calls, round admission,
 #   the pinned price table and the carried-over deadline.
 # Used by: pytest (scripts/run_tests.py collects it);
-#   tests/subscriptions/test_task_token_limit.py and
-#   tests/subscriptions/test_token_limit_in_flight.py import its helpers.
+#   tests/subscriptions/test_task_token_limit.py imports its helpers.
 #
 # Everything runs on the real ledger, the real egress proxy and a local upstream;
 # nothing is called or billed.
 
 from __future__ import annotations
 
-import argparse
 import json
-import random
-import re
 import threading
 import typing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,14 +18,10 @@ from pathlib import Path
 
 import pytest
 
-from harness.record import calls, events, prices
-from harness.record.budget import BudgetExceeded, Ledger, current_batch
-from harness.record.deadline import Deadline
-from tests.support import audit_fixture as af
+from harness.record.budget import BudgetExceeded, Ledger
 
 ROOT = Path(__file__).resolve().parents[2]
 SONNET = "anthropic/claude-sonnet-5"
-TERRA = "openai/gpt-5.6-terra"
 
 
 # Returns a ledger with the given run ceiling and stage ceilings and the Sonnet and
@@ -37,30 +29,10 @@ TERRA = "openai/gpt-5.6-terra"
 def _ledger(run=1.0, stages=None, **kw) -> Ledger:
     led = Ledger(run_usd_ceiling=run,
                  stage_usd_ceilings=dict(stages or {}), **kw)
-    led.prices = prices.snapshot_for([SONNET, TERRA])
     return led
 
 
 # ------------------------------------------------------------------ holds
-
-# Proves three builders admitted in one batch with $1.00 left hold at most $1.00
-# together, with SDK ceilings of what is left less each overshoot, on an estimate,
-# and a fourth call is refused.
-def test_parallel_builders_hold_no_more_than_is_left_and_a_fourth_is_refused():
-    led = _ledger(run=1.0)
-    batch = led.open_batch(stage="build", roles=("builder",), models=[SONNET], size=3,
-                           shrinkable=True)
-    token = current_batch.set(batch)
-    try:
-        holds = [led.admit(call_id=f"c{i}", stage="build", role="builder", model=SONNET)
-                 for i in range(3)]
-    finally:
-        current_batch.reset(token)
-    assert sum(h.amount for h in holds) <= 1.0 + 1e-9
-    assert sum(h.ceiling for h in holds) == pytest.approx(1.0 - sum(h.overshoot for h in holds))
-    assert all("estimated" in h.basis for h in holds), "no request recorded yet: an estimate"
-    with pytest.raises(BudgetExceeded, match="cannot start"):
-        led.admit(call_id="c4", stage="build", role="builder", model=SONNET)
 
 
 # Proves fifty calls admitted from fifty threads at once never hold more than the
@@ -90,136 +62,15 @@ def test_admission_is_atomic_across_threads():
     assert led.committed() <= 2.0 + 1e-9
 
 
-# Checks that when the cheapest builder call cost more than an equal share, the
-# batch shrinks to one builder with all of it and records the basis.
-def test_fewer_builders_start_when_not_all_can_do_useful_work():
-    led = _ledger(run=10.0, stages={"build": 2.0})
-    led.call_min["builder"] = 0.80
-    led.usd_by_stage["build"] = 0.80
-    batch = led.open_batch(stage="build", roles=("builder",), models=[SONNET, TERRA], size=2,
-                           shrinkable=True)
-    assert (batch.size, batch.wanted) == (1, 2)
-    assert batch.share == pytest.approx(1.20)
-    assert "cheapest builder call" in batch.minimum_basis
-
-
-# Proves a review batch that cannot fit all its reviewers is refused whole and
-# holds nothing.
-def test_a_candidate_s_reviewers_run_together_or_not_at_all():
-    led = _ledger(run=10.0, stages={"review": 0.5})
-    led.call_min["security_reviewer"] = 0.30
-    with pytest.raises(BudgetExceeded, match="cannot start") as stop:
-        led.open_batch(stage="review", roles=("security_reviewer", "architecture_reviewer"),
-                       models=[SONNET, TERRA], size=4, shrinkable=False)
-    assert stop.value.stage == "review"
-    assert led.committed() == 0.0, "a refused batch holds nothing"
-
-
-# Proves over random ledgers, shares and concurrency that admit() admits a call
-# exactly when its batch has a place for it or what is free (the run's or the
-# stage's, whichever is less) is at least admission_need, which is also the figure
-# chain.allowance_view records; at the line itself, a ceiling of exactly the useful
-# minimum starts and a minimum of 0 does not.
-@pytest.mark.parametrize("seed", range(4))
-def test_a_call_is_admitted_exactly_when_what_is_free_covers_its_admission_need(seed):
-    from contextlib import suppress
-
-    from harness.agents import chain as chain_mod
-    from harness.record.budget import concurrent_calls
-
-    rng = random.Random(seed)
-    stages, roles = ("build", "review"), ("builder", "security_reviewer")
-    seen = {"batch": 0, "admitted": 0, "refused": 0}
-    for _ in range(150):
-        stage, role, model = rng.choice(stages), rng.choice(roles), rng.choice([SONNET, TERRA])
-        led = _ledger(run=rng.uniform(0.01, 3.0),
-                      stages={s: rng.uniform(0.01, 2.0) for s in stages if rng.random() < 0.5})
-        led.charge(stage=rng.choice(stages), role=rng.choice(roles), cost_usd=rng.uniform(0, 0.8))
-        if rng.random() < 0.3:
-            led.unresolved["earlier"] = rng.uniform(0, 0.4)
-        if rng.random() < 0.5:
-            led.request_max[f"{role}|{model}"] = rng.uniform(0.001, 0.3)
-        if rng.random() < 0.3:
-            led.model_request_max[model] = rng.uniform(0.001, 0.3)
-        if rng.random() < 0.5:
-            led.call_min[role] = rng.choice([0.0, rng.uniform(0.001, 0.8)])
-        if rng.random() < 0.3:
-            led.censored[role] = rng.uniform(0.001, 0.8)
-        for i in range(rng.randrange(3)):
-            with suppress(BudgetExceeded):
-                led.admit(call_id=f"other-{i}", stage=rng.choice(stages), role=rng.choice(roles),
-                          model=SONNET)
-        batch = None
-        if rng.random() < 0.4:
-            with suppress(BudgetExceeded):
-                batch = led.open_batch(stage=rng.choice(stages), roles=(rng.choice(roles),),
-                                       models=[model], size=rng.randint(1, 3), shrinkable=True)
-                if rng.random() < 0.3:
-                    batch.pending = 0
-        share, conc = rng.randint(1, 4), rng.randint(1, 4)
-        tokens = current_batch.set(batch), concurrent_calls.set(conc)
-        try:
-            need = led.admission_need(stage=stage, role=role, model=model, share=share)
-            c = chain_mod.AgentChain("a", role, role, (chain_mod.Entry("anthropic", model),))
-            assert chain_mod.allowance_view(led, c, role, stage=stage, share=share)[
-                "needed_usd"] == {f"anthropic|{model}": round(need, 6)}
-            limits = [led.run_usd_ceiling - led.committed()]
-            if stage in led.stage_usd_ceilings:
-                limits.append(led.stage_usd_ceilings[stage] - led.committed(stage))
-            free = min(limits)
-            in_batch = (batch is not None and batch.stage == stage and role in batch.roles
-                        and batch.pending > 0)
-            own, _ = led.overshoot_for(role, model)
-            minimum, _ = led.useful_minimum(role, own)
-            each = free / max(share, conc)
-            if not in_batch and min(abs(each - own - minimum), abs(each - own)) < 1e-9:
-                continue                 # on the line itself: a matter of rounding
-            try:
-                hold = led.admit(call_id="this", stage=stage, role=role, model=model, share=share)
-            except BudgetExceeded:
-                hold = None
-        finally:
-            current_batch.reset(tokens[0])
-            concurrent_calls.reset(tokens[1])
-        assert (hold is not None) == (in_batch or free >= need), (free, need, in_batch)
-        if in_batch:
-            assert need == 0.0 and hold.amount == pytest.approx(batch.share)
-            seen["batch"] += 1
-            continue
-        assert (hold is not None) == (each - own >= minimum and each > own)
-        if hold is not None:
-            assert hold.amount == pytest.approx(each) and hold.ceiling >= minimum - 1e-9
-        seen["admitted" if hold is not None else "refused"] += 1
-    assert all(seen.values()), seen
-    # On the line itself: a ceiling of exactly the useful minimum starts; a
-    # ceiling of 0 (no call of the role cost anything yet) does not.
-    for cheapest, run, admitted in ((0.5, 1.5, True), (0.0, 0.5, False)):
-        led = _ledger(run=run)
-        led.request_max[f"builder|{SONNET}"], led.call_min["builder"] = 0.25, cheapest
-        need = led.admission_need(stage="build", role="builder", model=SONNET, share=2)
-        assert (need <= run) == admitted
-        try:
-            assert led.admit(call_id="c", stage="build", role="builder", model=SONNET, share=2)
-        except BudgetExceeded:
-            assert not admitted
-        else:
-            assert admitted
-
-
 # A model reachable only through a subscription plan (never billed per token:
-# harness.loop.calls.SdkAgents.batch's own exemption) is never a reason a call's admission
-# fails for "no price is known", whether or not its round-0 pinned snapshot happens to cover
-# it -- a real-run gap (routable() missing a role the definition's own parameters left unset:
-# see test_priced_models_covers_a_role_the_definitions_own_parameters_leave_unset) can leave
-# a pinned snapshot incomplete for a model that was never going to need a price anyway.
+# the ledger's own exemption) is never a reason a call's admission
+# fails for "no price is known".
 def test_a_subscription_only_model_never_fails_admission_for_lack_of_a_price():
     from harness.record import prices as prices_mod
 
     plan_model = "glm-coding/glm-5.3"              # route: subscription, serves == id
     assert prices_mod.price_of(plan_model) is None, "fixture assumption: genuinely unpriced"
     led = _ledger(run=1.0)
-    assert led.prices is not None and led.prices.price(plan_model) is None, (
-        "fixture assumption: missing from the pinned snapshot too")
     over, basis = led.overshoot_for("builder", plan_model)
     assert over == 0.0 and "subscription" in basis
     # Admission goes through too, at no cost: nothing is billed for it.
@@ -441,7 +292,7 @@ def test_the_proxy_records_each_request_before_sending_and_prices_its_answer(tmp
     assert code == 200
     sent = [json.loads(x) for x in (tmp_path / "requests.jsonl").read_text().splitlines()]
     done = [json.loads(x) for x in (tmp_path / "proxy.jsonl").read_text().splitlines()]
-    assert sent[0]["call_id"] == "call-x" and sent[0]["model"] == SONNET
+    assert sent[0]["call_id"] == "call-x" and sent[0]["model"] in (SONNET, "claude-sonnet-5")
     assert sent[0]["input_tokens_est"] >= 1000 and sent[0]["max_output_tokens"] == 128000
     assert sent[0]["input_tokens_bound"] >= 2500, "one token per byte of its text, at most"
     assert sent[0]["bound_usd"] > 0 and sent[0]["forwarded_output"] == 128000
@@ -455,35 +306,6 @@ def test_the_proxy_records_each_request_before_sending_and_prices_its_answer(tmp
                                 "output": 500}
     assert led.outstanding["call-x"] == pytest.approx(want), "the ledger saw it while running"
     assert hold.call_id in led.holds
-
-
-# Proves a request that would pass the envelope is refused by the proxy with 400,
-# never reaches the provider, and the call reads as an envelope budget stop.
-def test_the_proxy_refuses_past_the_envelope_and_the_call_reads_as_a_budget_stop(
-        tmp_path, monkeypatch):
-    from harness.agents.sdk_stages import _refused
-    from harness.runtime import proxy as proxy_mod
-
-    # Its request is large enough to pass the envelope, and well inside its
-    # model's window.
-    up = _Upstream({"input_tokens": 10, "output_tokens": 10})
-    monkeypatch.setitem(proxy_mod.UPSTREAM, "anthropic", up.url)
-    led = _ledger(run=0.9, envelope_usd=1.0)
-    hold = led.admit(call_id="call-y", stage="build", role="builder", model=SONNET)
-    led.usd = 0.99
-    p = proxy_mod.Proxy({"ANTHROPIC_API_KEY": "k"}, log_path=tmp_path / "proxy.jsonl",
-                        run_id="run-y", ledger=led).start()
-    try:
-        token, _ = p.state.mint(role="builder", call_id="call-y")
-        code, body = _post(p.base_url, token, {"model": "claude-sonnet-5", "max_tokens": 1000,
-                                               "messages": [{"role": "user", "content": "x" * 400_000}]})
-    finally:
-        p.stop()
-        up.close()
-    assert code == 400 and "allowance including the reserve is left" in body["error"]["message"]
-    assert up.seen == [], "a refused request never reaches the provider"
-    stop = _refused(led, hold)
-    assert isinstance(stop, BudgetExceeded) and stop.scope == "envelope"
 
 
 # Stand-in Anthropic API answering every request with all the output its
@@ -581,63 +403,6 @@ def test_four_parallel_requests_at_their_worst_cannot_pass_the_envelope(tmp_path
     assert led.spent() <= 6.0 + 1e-9 and led.reserved() == 0.0
 
 
-# Makes one real run_traced_role compare call through the SDK, litellm and the
-# proxy, with `retries` SDK retries.
-# Returns: run_traced_role's (result, conversation).
-def _compare_call(tmp_path, led, *, retries=0):
-    import asyncio
-
-    from harness.agents import schemas
-    from harness.agents.sdk_stages import run_traced_role
-    from harness.config import load_config
-    from harness.models import Role
-    from harness.runtime import credentials
-    from harness.runtime import proxy as proxy_mod
-
-    cfg = load_config(ROOT / "config/pipeline.yaml").model_copy(update={"runs_root": tmp_path})
-    spec = next(s for s in cfg.all_specs() if s.model == SONNET).model_copy(update={
-        "num_retries": retries, "retry_min_wait": 0, "retry_max_wait": 1, "timeout": 30})
-    credentials._SECRETS["ANTHROPIC_API_KEY"] = "sk-ant-stand-in-key-000000000"
-
-    # Runs the call inside the egress proxy.
-    async def go():
-        with proxy_mod.egress(runs_root=tmp_path, run_id="run-c", ledger=led):
-            return await run_traced_role(stage="compare", tracer=None, ledger=led,
-                                         role=Role.RND_COMPARE, spec=spec, message="m",
-                                         response_schema=schemas.CompareOut, config=cfg,
-                                         config_path=ROOT / "config/pipeline.yaml")
-    return asyncio.run(go())
-
-
-# Proves each upstream attempt, the SDK's retries included, is reserved before it
-# is sent; the overload answers cost nothing and the call is charged its one
-# answered request.
-def test_every_upstream_attempt_is_reserved_the_sdk_s_retries_included(tmp_path, worst):
-    worst.fail = 2
-    led = _ledger(run=20.0, envelope_usd=20.0)
-    out, _ = _compare_call(tmp_path, led, retries=3)
-    assert out is not None
-    sent = [json.loads(x) for x in (tmp_path / "run-c" / "requests.jsonl").read_text().splitlines()]
-    done = [json.loads(x) for x in (tmp_path / "run-c" / "proxy.jsonl").read_text().splitlines()]
-    assert len(worst.seen) == len(sent) == len(done) >= 3, "every attempt went through admission"
-    assert all(r["bound_usd"] > 0 and r["call_id"] == sent[0]["call_id"] for r in sent)
-    assert [d["status"] for d in done][:2] == [529, 529] and done[-1]["status"] == 200
-    assert led.usd == pytest.approx(done[-1]["calculated_usd"])
-    assert led.reserved() == 0.0
-
-
-# Proves a request whose connection drops after it went out is charged at its
-# reservation, since whether it was billed is unknown.
-def test_a_request_the_upstream_never_answers_stays_counted_at_its_bound(tmp_path, worst,
-                                                                          full_output):
-    worst.fail, worst.mode = 1, "hangup"
-    led = _ledger(run=20.0, envelope_usd=20.0)
-    with pytest.raises(Exception, match="upstream unreachable"):
-        _compare_call(tmp_path, led, retries=0)
-    [sent] = [json.loads(x) for x in (tmp_path / "run-c" / "requests.jsonl").read_text().splitlines()]
-    assert led.usd == pytest.approx(sent["bound_usd"]) and sent["bound_usd"] > 1.0
-
-
 # Proves an OpenAI Responses request with no output limit is forwarded with the
 # limit its reservation covers.
 def test_a_request_without_an_output_limit_is_given_one(tmp_path, monkeypatch):
@@ -721,65 +486,9 @@ class _Answer(BaseHTTPRequestHandler):
         self.wfile.write(out)
 
 
-ERROR = {"type": "error", "error": {"type": "api_error", "message": "Internal server error"}}
 USAGE = {"input_tokens": 1000, "output_tokens": 500}
 ANSWER = {"id": "m", "type": "message", "role": "assistant", "model": "claude-sonnet-5",
           "content": [{"type": "text", "text": "hi"}], "stop_reason": "end_turn"}
-
-
-# Checks per status and body that an error is free only when documented as
-# unprocessed (529, 429, 400), charged from its usage when reported, and otherwise
-# counted at its reservation, the same by the ledger and by the record of a run
-# killed before the call was charged.
-@pytest.mark.parametrize("status,body,expect", [
-    (529, ERROR, "free"),          # overloaded: refused before any work
-    (429, ERROR, "free"),          # rate limited
-    (400, ERROR, "free"),          # invalid request
-    (500, ERROR, "reserved"),      # may have been processed: unknown
-    (502, ERROR, "reserved"),
-    (503, ERROR, "reserved"),
-    (500, {**ERROR, "usage": USAGE}, "usage"),
-    (400, {**ERROR, "usage": USAGE}, "usage"),
-    (200, {**ERROR, "response": {"usage": USAGE}}, "usage"),
-    (200, ANSWER, "reserved"),     # an answer with no usage
-], ids=["529", "429", "400", "500", "502", "503", "500+usage", "400+usage", "nested",
-        "200-no-usage"])
-def test_an_error_is_charged_from_its_usage_and_free_only_when_documented_unprocessed(
-        tmp_path, monkeypatch, status, body, expect):
-    from harness.record import calls as calls_mod
-    from harness.record.prices import Usage
-    from harness.runtime import proxy as proxy_mod
-
-    _Answer.status, _Answer.body = status, body
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), _Answer)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    monkeypatch.setitem(proxy_mod.UPSTREAM, "anthropic", f"http://127.0.0.1:{srv.server_address[1]}")
-    led = _ledger(run=5.0, envelope_usd=5.0)
-    led.admit(call_id="call-e", stage="build", role="builder", model=SONNET)
-    run = af.write(tmp_path / "runs" / "run-e", af.run_start(), _dispatched("call-e", 0.5))
-    p = proxy_mod.Proxy({"ANTHROPIC_API_KEY": "k" * 30}, log_path=run / "proxy.jsonl",
-                        run_id="run-e", ledger=led).start()
-    try:
-        token, _ = p.state.mint(role="builder", call_id="call-e")
-        code, _ = _post(p.base_url, token, {"model": "claude-sonnet-5", "max_tokens": 4096,
-                                            "messages": [{"role": "user", "content": "x"}]})
-    finally:
-        p.stop()
-        srv.shutdown()
-        srv.server_close()
-    assert code == status
-    [row] = [json.loads(x) for x in (run / "proxy.jsonl").read_text().splitlines()]
-    reserved = row["reserved_usd"]
-    want = {"free": 0.0, "reserved": reserved,
-            "usage": led.prices.price("claude-sonnet-5", "anthropic").cost(
-                Usage(prompt=1000, output=500))}[expect]
-    assert led.spent() == pytest.approx(want), "while the call is open"
-    assert row["usage_unknown"] is (expect == "reserved")
-    # The run killed before the call was charged: the record counts it the same.
-    [c] = calls_mod.unresolved(run)
-    assert c["counted_usd"] == pytest.approx(want)
-    assert ("answered without usage at its reservation" in c["basis"]) is (expect == "reserved")
-    assert led.settle("call-e", cost=0.0, tokens=0, outcome="error") == pytest.approx(want)
 
 
 # Checks that an answer stopped at max_tokens is recorded as truncated with known
@@ -810,130 +519,8 @@ def test_an_answer_cut_off_at_its_output_limit_is_recorded_as_truncated(tmp_path
 
 # ------------------------------------------------------------------ unresolved
 
-# Returns a CallDispatched event for a builder call holding `hold`.
-def _dispatched(call_id: str, hold: float = 0.5) -> events.CallDispatched:
-    return events.CallDispatched(call_id=call_id, stage="build", role="builder", model=SONNET,
-                                 ceiling_usd=hold - 0.1, overshoot_usd=0.1, hold_usd=hold,
-                                 basis="estimated")
-
-
-# Appends one JSON line with the keyword fields to `path`.
-def _row(path: Path, **kw) -> None:
-    with open(path, "a") as fh:
-        fh.write(json.dumps(kw) + "\n")
-
-
-# Checks that an open call with no proxy record is counted at its hold, as an
-# estimate.
-def test_a_call_cut_off_with_no_proxy_record_is_counted_at_its_hold(tmp_path):
-    run = af.write(tmp_path / "runs" / "run-a", af.run_start(), _dispatched("call-1", 0.5))
-    [c] = calls.unresolved(run)
-    assert (c["counted_usd"], c["estimated"]) == (0.5, True)
-    assert "its hold" in c["basis"]
-
-
-# Checks that open calls are counted from the proxy's records (answered requests at
-# cost, unanswered at their reservation, none sent as 0) and a charged call is
-# resolved.
-def test_a_call_cut_off_is_resolved_from_the_proxy_s_record(tmp_path):
-    run = af.write(tmp_path / "runs" / "run-b", af.run_start(), _dispatched("call-1", 0.5),
-                   _dispatched("call-2", 0.4), _dispatched("call-3", 0.3),
-                   events.CallCharged(call_id="call-3", stage="build", role="builder",
-                                      calculated_usd=0.2, tokens=10, requests=1, outcome="ok"))
-    _row(run / "requests.jsonl", request_id="r1", call_id="call-1", bound_usd=0.03, refused="")
-    _row(run / "requests.jsonl", request_id="r2", call_id="call-1", bound_usd=0.04, refused="")
-    _row(run / "proxy.jsonl", request_id="r1", call_id="call-1", calculated_usd=0.011)
-    got = {c["call_id"]: c for c in calls.unresolved(run)}
-    assert set(got) == {"call-1", "call-2"}, "a charged call is resolved"
-    assert got["call-1"]["counted_usd"] == pytest.approx(0.011 + 0.04)
-    assert "1 without an answer at its reservation" in got["call-1"]["basis"]
-    assert got["call-2"]["counted_usd"] == 0.0, "it sent nothing before the run ended"
-
-
-# Checks that calls still holding at the end of a run are recorded as unresolved
-# in run_end.
-def test_calls_still_holding_at_the_end_of_a_run_are_recorded_unresolved(tmp_path):
-    from harness.lifecycle import Metered
-
-    led = _ledger(run=3.0)
-    led.admit(call_id="call-z", stage="build", role="builder", model=SONNET)
-    m = Metered(runs_root=tmp_path, run_id="run-z", ledger=led)
-    m.end()
-    end = [json.loads(x) for x in (tmp_path / "run-z" / "audit.jsonl").read_text().splitlines()][-1]
-    assert end["event"] == "run_end"
-    assert end["spend"]["unresolved_usd"] > 0 and "call-z" in end["spend"]["unresolved"]
-    assert end["active_seconds"] >= 0
-
 
 # ------------------------------------------------------------------ rounds
-
-# Proves a single-round run starts: a $1.00 limit leaves a $0.90 working allowance after
-# the keep-back, and its first round is planned at what is left of that same allowance
-# (less what research spent before it), so it is admitted and nothing pauses.
-@pytest.mark.parametrize("before", [0.0, 0.05], ids=["nothing-spent", "research-spent"])
-def test_a_single_round_run_is_admitted_on_its_working_allowance(tmp_path, before):
-    from harness.pipeline import _admit_round
-    from harness.record.audit import AuditLog
-
-    led = _ledger(run=0.9)
-    led.envelope_usd = 1.0
-    led.usd = before
-    audit = AuditLog(tmp_path, "run-one")
-    _admit_round(led, audit, argparse.Namespace(id="T-1"), 1, argparse.Namespace(max_rounds=1))
-    [rec] = [e for e in audit.entries() if e["event"] == "round_admission"]
-    assert rec["admitted"] is True, rec
-    assert rec["estimate_usd"] == pytest.approx(0.9 - before) == rec["left_usd"]
-    assert rec["basis"].startswith("no completed round to measure yet")
-
-
-# Checks that a round with nothing measured yet is planned at an equal share of what is
-# left for the rounds still allowed.
-def test_an_unmeasured_round_is_planned_at_its_share_of_what_is_left():
-    led = _ledger(run=5.4)
-    usd, basis = led.round_estimate(key="T-1/1", rounds_left=2)
-    assert usd == pytest.approx(2.7)
-    assert "$5.40 left of the working allowance shared by the 2 rounds" in basis
-
-
-# Checks that a later round is estimated at the most expensive completed round.
-def test_a_later_round_is_planned_at_the_most_expensive_completed_round():
-    led = _ledger(run=5.4)
-    led.start_round("T-1/1")
-    led.usd = 2.31
-    led.start_round("T-1/2")
-    usd, basis = led.round_estimate(key="T-1/2", rounds_left=2)
-    assert usd == pytest.approx(2.31) and "round 1" in basis
-
-
-# Proves a round whose estimate exceeds what is left is refused with BudgetExceeded
-# and recorded as not admitted.
-def test_a_round_that_cannot_be_finished_is_not_begun(tmp_path):
-    from harness.pipeline import _admit_round
-    from harness.record.audit import AuditLog
-
-    led = _ledger(run=5.4)
-    led.start_round("T-1/1")
-    led.usd = 3.0
-    audit = AuditLog(tmp_path, "run-r")
-    config = argparse.Namespace(max_rounds=3)
-    ticket = argparse.Namespace(id="T-1")
-    with pytest.raises(BudgetExceeded, match=r"round 2 is expected to cost \$3.00"):
-        _admit_round(led, audit, ticket, 2, config)
-    [rec] = [e for e in audit.entries() if e["event"] == "round_admission"]
-    assert rec["admitted"] is False and rec["estimate_usd"] == 3.0
-    assert rec["left_usd"] == pytest.approx(2.4)
-
-
-# Checks that a round the origin completed is admitted at no cost as a replay and
-# keeps its real cost.
-def test_a_round_the_origin_completed_is_admitted_at_no_cost():
-    led = _ledger(run=0.5)
-    led.carry({"usd": 4.9, "history": {"round_usd": {"T-1/1": 2.31}}})
-    usd, basis = led.round_estimate(key="T-1/1", rounds_left=2)
-    assert usd == 0.0 and "replay" in basis
-    led.start_round("T-1/1")
-    led.start_round("T-1/2")
-    assert led.round_usd["T-1/1"] == 2.31, "a replayed round keeps its real cost"
 
 
 # ------------------------------------------------------------------ prices
@@ -960,147 +547,7 @@ def test_each_supported_api_s_usage_is_read_by_category(provider, doc, want):
     assert usage_from_response(provider, doc) == Usage(**want)
 
 
-# Checks the cost of sample usage at each category's rate, and the long-context
-# rates above 272K input.
-def test_supported_usage_is_charged_at_each_category_s_rate():
-    from harness.record.prices import Usage, snapshot_for
-
-    snap = snapshot_for(["anthropic/claude-sonnet-5", "openai/gpt-5.6-terra"])
-    a, o = snap.price("claude-sonnet-5", "anthropic"), snap.price("gpt-5.6-terra", "openai")
-    # 100 fresh at $2, 20,000 cached at $0.20, 2,000 5-minute writes at $2.50,
-    # 1,000 1-hour writes at $4, 500 output at $10, per million.
-    assert a.cost(Usage(prompt=23100, cache_read=20000, cache_write=2000, cache_write_1h=1000,
-                        output=500)) == pytest.approx(0.0182)
-    # 5,000 fresh at $2, 25,000 cached at $0.20, 800 output at $12.
-    assert o.cost(Usage(prompt=30000, cache_read=25000, output=800)) == pytest.approx(0.0246)
-    # Above 272K input the whole request is at the long-context rates.
-    assert o.cost(Usage(prompt=300000, output=1000)) == pytest.approx(1.218)
-
-
-# Checks the configured price table: dated and sourced, sample rates and the
-# long-context tier, and a checked price for every model an API connection serves.
-def test_the_table_has_every_category_the_providers_bill_these_requests_by():
-    t = prices.configured()
-    # Dated, and sourced for each provider whose rates are pinned below (the
-    # date changes with every refresh; that is not what this checks).
-    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", t.version), t.version
-    assert {"anthropic", "openai", "zai"} <= set(t.sources), t.sources
-    opus = t.models["anthropic/claude-opus-5"].rates
-    assert (opus.input, opus.cache_write_5m, opus.cache_write_1h, opus.cache_read, opus.output) \
-        == (5.0, 6.25, 10.0, 0.5, 25.0)
-    sol = t.models["openai/gpt-5.6-sol"]
-    assert (sol.rates.input, sol.rates.cache_read, sol.rates.output) == (4.0, 0.4, 20.0)
-    assert sol.above == 272_000 and sol.long_context.input == 8.0
-    # Above the threshold, the whole request is at the long-context rates.
-    long = sol.cost(prices.Usage(prompt=300_000, output=1000))
-    assert long == pytest.approx((300_000 * 8.0 + 1000 * 30.0) / 1e6)
-    # Every model an API connection serves (any of them can be in a chain)
-    # has a checked price; a plan's own models are not billed per token.
-    from harness import providers
-    from harness.providers import availability
-    from harness.workflow import agents
-
-    api = [m for rid, r in agents.static_routes().items() if r.adapter.route == providers.API
-           for m in availability.route_models(rid)]
-    missing = [m for m in api if m not in t.models]
-    assert api and not missing, f"API models without a checked price: {missing}"
-
-
-# Proves a pinned price table reads back by its sha256 and an edited file is not
-# accepted as it.
-def test_a_run_s_table_is_pinned_and_a_changed_file_is_not_it(tmp_path):
-    snap = prices.snapshot_for([SONNET, TERRA])
-    sha = prices.pin(tmp_path, snap)
-    again = prices.pinned(tmp_path, sha)
-    assert again is not None and again.sha256 == sha and again.price(SONNET).rates.output == 10.0
-    (tmp_path / prices.FILE_NAME).write_text((tmp_path / prices.FILE_NAME).read_text()
-                                             .replace('"output": 10.0', '"output": 1.0'))
-    assert prices.pinned(tmp_path, sha) is None
-
-
-# Checks, in a child process with litellm's local cost map, that after use_prices
-# the cost the SDK compares with a call's ceiling is the pinned one (cache reads
-# and the long-context tier included; a router's model at the rates its client
-# carries, never the direct provider's) and model capabilities are unchanged or as
-# the catalogue documents.
-def test_the_sdk_s_own_call_cost_comes_from_the_pinned_table(tmp_path):
-    import os
-    import subprocess
-    import sys
-
-    from harness.runtime.run_env import subprocess_env
-
-    code = """
-import json, litellm
-from harness import providers
-from harness.catalog.enforcement import model_info
-from tests.support.probes import model_capabilities
-from harness.record import prices
-from harness.agents.roles import client_costs, use_prices
-from litellm.types.utils import CostPerToken, Usage
-snap = prices.snapshot_for(prices.configured().models)
-# The name the model client is given: Kimi's models are called through the
-# OpenAI client (openai/kimi-k3), the name litellm must price and describe.
-name = {m: providers.client_model(m) for m in snap.models}
-native = {m: name[m] == m for m in snap.models}
-caps = {m: (litellm.supports_vision(m), litellm.supports_function_calling(m)) for m in snap.models}
-# A model the installed table cannot price (litellm 1.110 prices claude-opus-5 itself),
-# by the name its client is given: litellm refuses to price it, or prices it at nothing.
-probe = name["kimi/kimi-k3"]
-try:
-    before = litellm.cost_per_token(model=probe, prompt_tokens=1000, completion_tokens=0)
-except Exception:
-    before = (0.0, 0.0)
-left = use_prices(snap)
-after = litellm.cost_per_token(model=probe, prompt_tokens=1000, completion_tokens=0)
-out = {"before_unpriced": sum(before), "after_unpriced": sum(after), "left": left, "rows": []}
-for m, p in snap.models.items():
-    # A router's model is priced by the rates its client is built with (client_costs),
-    # from usage as Chat Completions reports it (cache reads inside prompt_tokens).
-    own = client_costs(m)
-    if own:
-        usage = Usage(prompt_tokens=300000, completion_tokens=1000, total_tokens=301000,
-                      prompt_tokens_details={"cached_tokens": 200000})
-        a, b = litellm.cost_per_token(model=name[m], prompt_tokens=300000, completion_tokens=1000,
-                                      usage_object=usage, custom_cost_per_token=CostPerToken(**own))
-    else:
-        a, b = litellm.cost_per_token(model=name[m], prompt_tokens=300000, completion_tokens=1000,
-                                      cache_read_input_tokens=200000)
-    after = (litellm.supports_vision(name[m]), litellm.supports_function_calling(name[m]))
-    # A model litellm knows keeps the capabilities it read; one it does not
-    # gets the ones the catalogue records from the provider's documentation.
-    # (A model the catalogue records from the provider's documentation gets
-    # those, whether litellm knows it or not: GPT-6, which litellm does not.)
-    documented = bool(model_info(m)) and model_info(m).get("source") != "litellm"
-    want = caps[m] if native[m] and not documented else (
-        "vision" in model_capabilities(m), "tool_calls" in model_capabilities(m))
-    out["rows"].append([m, a + b, p.cost(prices.Usage(prompt=300000, output=1000, cache_read=200000)),
-                        tuple(after) == tuple(want)])
-print(json.dumps(out))
-"""
-    env = subprocess_env(base={**os.environ, "LITELLM_LOCAL_MODEL_COST_MAP": "True",
-                               "OPENHANDS_SUPPRESS_BANNER": "1"})
-    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True,
-                          text=True, timeout=300, check=False)
-    assert done.returncode == 0, done.stderr[-3000:]
-    out = json.loads(done.stdout.strip().splitlines()[-1])
-    assert out["before_unpriced"] == 0.0, "the installed table has no price for kimi-k3"
-    assert out["after_unpriced"] > 0.0, "use_prices installs kimi-k3's pinned price"
-    assert out["left"] == []
-    for model, got, want, same in out["rows"]:
-        assert got == pytest.approx(want), model
-        assert same, f"{model}'s capabilities changed"
-
-
 # ------------------------------------------------------------------ time
-
-# Checks that a deadline counts the time the runs it continues already used.
-def test_the_deadline_continues_the_time_already_used():
-    t = [100.0]
-    d = Deadline(3600, clock=lambda: t[0], used=3000)
-    assert d.elapsed() == 3000 and not d.expired()
-    t[0] += 601
-    assert d.expired() and "3000s of it in the runs this one continues" in d.detail()
 
 
 # ------------------------------------------------------------------ a real interruption

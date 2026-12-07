@@ -5,7 +5,7 @@
 # The Kimi Code CLI and Codex run Haskap's ``PreToolUse`` hook (``search_gate_hook``)
 # before each search and send nothing it blocks, but both let the call run when the
 # hook cannot start, is killed or times out: the hook fails open. Under strict search
-# limits (``harness.research.routes.strict_of``) a session is therefore granted search
+# limits a session is therefore granted search
 # only after ``check`` passes: the hook's own command, run in the runtime's own
 # sandbox, asked twice about a made-up search, followed Haskap's yes (exit 0) and its
 # no (exit 2). Neither runtime calls its hook without a model turn, so the check runs

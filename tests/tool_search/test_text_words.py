@@ -14,9 +14,8 @@ import re
 from pathlib import Path
 
 from harness.context import project_index
-from harness.github import branches
 from harness.haskap_agents import floor, tool_search
-from harness.runtime import greenfield, text_words
+from harness.runtime import text_words
 
 PAGE = Path(__file__).resolve().parents[2] / "harness" / "ui"
 
@@ -36,13 +35,6 @@ def test_search_and_topics_find_other_languages():
     assert "数据" in project_index._tokens("读取数据")
     assert floor._stems("数据分析") & floor._stems("分析数据")
     assert floor._stems("failures") == floor._stems("failure")
-
-
-def test_names():
-    assert branches.slug("Fix the Café menu") == "fix-the-cafe-menu"
-    assert branches.slug("修复菜单") == "change"  # a branch name stays ASCII
-    assert greenfield.slug_for("构建 数据 仪表板") == "构建-数据-仪表板"
-    assert greenfield.slug_for("Build a café site") == "café-site"
 
 
 def test_mentions_and_input_methods():

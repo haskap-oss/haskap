@@ -2,14 +2,14 @@
 # Purpose: Checks the output kinds catalog entries produce as files of their own (pdf,
 #   image including SVG and WebP pictures, audio, video): a workflow step may declare each,
 #   each has a viewer, and a file is accepted only when it starts as its format does
-#   (harness.workflow.artifacts.check_file); Haskap's own kinds stay Haskap's.
+#   (harness.entries.kinds.check_file); Haskap's own kinds stay Haskap's.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
 import pytest
 
-from harness.workflow import artifacts
+from harness.entries import kinds as artifacts
 
 GOOD = {
     ("pdf", "a.pdf"): b"%PDF-1.7\n...",
@@ -64,8 +64,8 @@ def test_a_file_of_another_format_is_refused(tmp_path, kind, name):
 
 def test_a_step_may_declare_them_and_each_has_a_viewer():
     for kid in ("pdf", "image", "audio", "video"):
-        assert artifacts.step_output_problem(kid) == "", kid
+        assert artifacts.agent_output_problem(kid) == "", kid
         assert artifacts.viewable(kid), kid
     assert artifacts.words("pdf") == "a PDF" and artifacts.words("audio") == "an audio"
     # A Mermaid or Graphviz diagram Haskap draws and maps to its source stays Haskap's.
-    assert artifacts.step_output_problem("diagram") != ""
+    assert artifacts.agent_output_problem("diagram") != ""

@@ -1,7 +1,7 @@
 # harness/ui/clock.py
 # Purpose: Says clock times in the sentences Haskap writes for the page in the viewer's own time zone.
-# Used by: harness.ui.server (the viewer's zone for each request), harness.providers.accounts
-#   (clock_text), harness.runtime.profile_defaults (the setup notice), harness.ui.execution.
+# Used by: harness.providers.accounts, harness.runtime.profile_defaults, harness.ui.run_finish,
+#   harness.ui.server; tests.
 #
 # The page sends its time zone (an IANA name such as "America/Vancouver", HEADER) with every API
 # request it makes. While that request is answered, a sentence that names a clock time says it

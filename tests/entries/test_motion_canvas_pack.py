@@ -107,9 +107,9 @@ export default makeScene2D(function* (view) {
 
 @pytest.mark.skipif(not _ready(), reason="Motion Canvas, Codex or bubblewrap is missing")
 def test_codex_renders_a_video_in_the_jail_as_the_brief_says(tmp_path):
+    from harness.entries import kinds as artifacts
     from harness.entries import run as entry_run
     from harness.runtime import proxy
-    from harness.workflow import artifacts
     from tests.entries.test_codex_pack_mcp import Checker
     from tests.support.standin_responses import Responses, call, text
 

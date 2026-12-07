@@ -1,6 +1,6 @@
 # harness/github/branches.py
 # Purpose: Checks and suggests the feature branch names an approved commit is published to.
-# Used by: harness.github.stages.
+# Used by: harness.host.publish, harness.ui.run_finish; tests.
 #
 # A name must pass `git check-ref-format --branch` (run with the harness's own
 # git, harness.runtime.host_git) and the rules GitHub adds: not HEAD, not a
@@ -15,9 +15,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
 
-from harness.runtime import host_git, text_words
+from harness.runtime import host_git
 
 # GitHub stores a branch as refs/heads/<name>, and a ref of at most 255 bytes.
 MAX_BYTES = 255 - len("refs/heads/")
@@ -49,20 +48,6 @@ def problem(name: str) -> str:
     return ""
 
 
-# Returns: A short lower-case slug of text: letters and digits joined by "-",
-#   at most cap characters, cut at a word; "change" for text with none.
-def slug(text: str, cap: int = 40) -> str:
-    # (Accents are dropped, so "Café" gives "cafe"; a branch name stays ASCII.)
-    words = re.findall(r"[a-z0-9]+", text_words.ascii_folded(text).lower())
-    out = ""
-    for w in words:
-        nxt = f"{out}-{w}" if out else w
-        if len(nxt) > cap:
-            break
-        out = nxt
-    return out or (words[0][:cap] if words else "change")
-
-
 # Words that say nothing about a change, left out of a topic taken from a subject or title.
 FILLER = frozenset({"the", "a", "an", "is", "are", "be", "this", "that", "it", "its",
                     "repository", "repo", "empty", "add", "adds", "added", "new", "small",
@@ -82,45 +67,3 @@ TOPIC_WORDS = 3
 TOPIC_CHARS = 24
 
 
-# Returns: The topic of a few words: text's words without a Conventional Commits prefix
-#   ("feat(x): "), without FILLER, at most TOPIC_WORDS words and TOPIC_CHARS characters,
-#   cut at a word; "" when none is left.
-def topic_of(text: str) -> str:
-    text = re.sub(r"^\s*[a-z]+(\([^)]*\))?!?:\s*", "", (text or "").splitlines()[0]
-                  if text else "", flags=re.IGNORECASE)
-    words = [w for w in re.findall(r"[a-z0-9]+", text_words.ascii_folded(text).lower())
-             if w not in FILLER]
-    return slug(" ".join(words[:TOPIC_WORDS]), TOPIC_CHARS) if words else ""
-
-
-# Returns: The topic from the changed files: the names (without suffix) of the one or two
-#   changed source files that are not tests, docs, configuration or packaging, joined by
-#   "-", without GENERIC names; "" otherwise.
-def files_topic(files) -> str:
-    paths = [str(f.get("path") if isinstance(f, dict) else f or "") for f in files or ()]
-    source = [p for p in paths if p and not _NOT_SOURCE.search(p)]
-    if not 1 <= len(source) <= 2:
-        return ""
-    stems = [re.sub(r"\..*$", "", p.rsplit("/", 1)[-1]) for p in source]
-    stems = [x for x in stems if x.lower() not in GENERIC]
-    return slug(" ".join(stems), TOPIC_CHARS) if stems else ""
-
-
-# Returns: The suggested feature branch for a run: haskap/<topic>-<first 6 characters of the
-#   run id without its "run-" prefix>, the topic the first of files_topic(files),
-#   topic_of(subject), topic_of(title), "change"; with -2, -3, ... added until it is neither
-#   in taken nor refused by problem(); haskap/<whole run id suffix> after 999.
-# Inputs: files are the change's files (paths or {"path"} rows); subject is the commit
-#   subject or pull request title the person approved or edited, else the drafted one.
-def suggest(title: str, run_id: str, taken: Collection[str] = (), *, files=(),
-            subject: str = "") -> str:
-    suffix = re.sub(r"[^A-Za-z0-9._-]", "-", run_id.removeprefix("run-")) or "run"
-    topic = files_topic(files) or topic_of(subject) or topic_of(title) or "change"
-    first = f"{PREFIX}{topic}-{suffix[:6]}"
-    name, n = first, 1
-    while name in taken or problem(name):
-        n += 1
-        name = f"{first}-{n}"
-        if n > 999:
-            return f"{PREFIX}{suffix}"
-    return name

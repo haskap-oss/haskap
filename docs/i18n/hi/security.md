@@ -40,11 +40,10 @@ Kimi Code CLI, Claude Code, GitHub Copilot CLI, pnpm) और हर catalog entr
 **एजेंट sandbox में काम करते हैं।** एजेंट चलाने वाला हर command
 bubblewrap के अंदर चलता है। एजेंट का terminal, उसका file editor और archive reader,
 target के tests, Haskap की जाँचें, documentation के examples और working
-copy में git, ये सब Landlock और एक seccomp filter के तहत भी चलते हैं। Browser जाँचें और
-provider runtimes (Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI) हर एक अपने अलग bubblewrap
+copy में git, ये सब Landlock और एक seccomp filter के तहत भी चलते हैं।
+Provider runtimes (Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI) हर एक अपने अलग bubblewrap
 sandbox में चलते हैं, बिना Landlock या seccomp के। Web tools
-(`web_search`, `fetch_url`), records reader, `delegate`, `think`, `finish`
-और task list Haskap की अपनी process में चलते हैं। जहाँ confinement नहीं
+(`web_search`, `fetch_url`) Haskap की अपनी process में चलते हैं। जहाँ confinement नहीं
 बन पाता, वहाँ कुछ भी शुरू नहीं होता। देखें [Sandbox](#sandbox)।
 
 **Catalog entries भी उन्हीं नियंत्रणों में चलती हैं।** हर catalog entry एक
@@ -96,10 +95,11 @@ family से नहीं होता। Reviewer के अपने helpers 
 फिर से चलाता है और नतीजा रिकॉर्ड करता है (`reproduced`, `witness_passed` या
 `inconclusive`), लेकिन नतीजे से फ़ैसला नहीं बदलता।
 
-**अंतिम जाँचें कोई model call नहीं करतीं।** `harness/decide/` के अंदर सब कुछ
-सादा code है जो कोई model SDK या HTTP client import नहीं करता। इन जाँचों में शामिल हैं:
+**Code बदलाव की जाँचें कोई model call नहीं करतीं।** Host रन की code बदलाव की जाँचें
+(`harness/host/checks.py`) और उस पर फ़ैसला करने वाला gate (`harness/checks/gate.py`)
+सादा code हैं जो कोई model SDK या HTTP client import नहीं करता। इन जाँचों में शामिल हैं:
 frozen candidate पर test suite, यह जाँच कि fix को revert करने पर candidate का नया test
-fail होता है, secret scan, denylisted paths, size limits,
+fail होता है, secret scan, denylisted paths, संरक्षित फ़ाइलें, size limits,
 reviewer coverage और consensus। हर decision path fail closed है: timeout,
 error या ऐसा output जिसे parse न किया जा सके, अस्वीकृति माना जाता है।
 
@@ -112,10 +112,6 @@ freeze कर देता है। कोई call सिर्फ़ उसी
 
 **रन सिर्फ़ अपने रिकॉर्ड तक पहुँचता है, और किसी चीज़ तक नहीं।** देखें
 [रिकॉर्ड का दायरा](#रिकॉर्ड-का-दायरा)।
-
-**मंज़ूरी से पहले रन के रिकॉर्ड जाँचे जाते हैं।** Post-run validation रन के
-अपने रिकॉर्ड से साबित करता है कि वह configuration के अनुसार चला। देखें
-[Integrity जाँचें](#integrity-जाँचें)।
 
 **Tool output माँगने पर दिखाया जाता है, redact करके।** रन पेज का live view हर tool call का
 एक पंक्ति का सारांश दिखाता है, कभी उसका output नहीं। जो व्यक्ति **Activity** (गतिविधि) में
@@ -136,10 +132,10 @@ Query data या Make charts की हर call एक नई process है, c
 एजेंट की अपनी copy में होनी चाहिए। SQLite database read-only खोला जाता है, और एक
 authorizer हर उस statement को अस्वीकार करता है जो लिखता है, कोई database attach करता है या कोई
 extension load करता है। Haskap working copy में chart सिर्फ़ उस एजेंट के लिए लिखता है जिसे
-वहाँ फ़ाइलें बदलने की अनुमति है, और path guard उस path को write मानकर परखता है।
+वहाँ फ़ाइलें बदलने की अनुमति है।
 
 **Custom एजेंटों और workflows को built-in वालों से ज़्यादा कुछ नहीं मिलता।** Custom एजेंट
-उसी sandbox में चलता है जिसमें हर एजेंट, उसी path guard, संरक्षित
+उसी sandbox में चलता है जिसमें हर एजेंट, उन्हीं संरक्षित
 फ़ाइलों, नेटवर्क अनुमति, credentials handling और request accounting के साथ। उसे
 सिर्फ़ वही tools मिलते हैं जो उसके पास हैं, और किसी step में सिर्फ़ वे जिनकी उस step का role
 अनुमति देता है; उसकी **Downloads** setting उसके commands को Offline, सिर्फ़
@@ -169,8 +165,7 @@ turn, `sandbox-check` और target checks; `harness/cli.py` में `SANDBOXE
 
 * **एक खाली, read-only root** जो सिर्फ़ वे system जगहें दिखाता है जिनकी रन को ज़रूरत है
   (`harness/runtime/host_view.py`): `/usr` और उसके बगल के links, `/etc` की वे
-  entries जिन्हें इसके tools पढ़ते हैं (हर एक अपने कारण के साथ सूचीबद्ध), जहाँ नेटवर्क है वहाँ DNS resolver,
-  और browser जाँचों के लिए Google Chrome का फ़ोल्डर।
+  entries जिन्हें इसके tools पढ़ते हैं (हर एक अपने कारण के साथ सूचीबद्ध) और जहाँ नेटवर्क है वहाँ DNS resolver।
   `/etc/passwd` और `/etc/group` में सिर्फ़ root, आपका और nobody का नाम है। `/opt`, `/srv`,
   `/mnt`, `/media`, `/var` या किसी दूसरे व्यक्ति की home directory के नीचे का कुछ भी
   नहीं दिखाया जाता।
@@ -194,8 +189,8 @@ turn, `sandbox-check` और target checks; `harness/cli.py` में `SANDBOXE
   फ़ाइलें और वे secret जैसी फ़ाइलें जिन्हें git track नहीं करता (ऐसे नाम जो
   `gate.secret_paths` से match करते हैं, जैसे `certs/dev.key` या `config/.env.local`) खाली
   फ़ाइलों के रूप में दिखती हैं। Working copy सिर्फ़ tracked फ़ाइलों से बनती है, इसलिए किसी जाँच को
-  इनकी ज़रूरत नहीं पड़ती। Tracked secret जैसी फ़ाइल working copy में होती है, जहाँ सिर्फ़
-  path guard उसे पढ़ने से मना करता है।
+  इनकी ज़रूरत नहीं पड़ती। Tracked secret जैसी फ़ाइल working copy में होती है, जहाँ उसे
+  पढ़ा जा सकता है।
 * **एक private `/tmp` और एक नया PID namespace**, ताकि कोई host process (UI
   server, publisher) `/proc` में न दिखे।
 * **एक allow-listed environment।** रन की process को ऐसे
@@ -234,11 +229,10 @@ password हो, वह इस्तेमाल नहीं होता (`har
 
 एजेंट जो कुछ भी नियंत्रित करता है, वह सबसे पहले `harness/runtime/confine_check.py`
 से होकर शुरू होता है: एजेंट का terminal, उसका file editor और archive reader, target के
-tests और Haskap की जाँचें, documentation के examples, working copy में git,
-browser जाँचों का sandbox और provider runtimes के sandboxes। Delegate किए गए helpers
-और helper searches भी यही रास्ते इस्तेमाल करते हैं। नीचे दिए Landlock और seccomp filter
+tests और Haskap की जाँचें, documentation के examples, working copy में git
+और provider runtimes के sandboxes। नीचे दिए Landlock और seccomp filter
 terminal, file editor, archive reader, tests और जाँचों,
-documentation examples और git पर लागू होते हैं। Browser और runtime sandboxes
+documentation examples और git पर लागू होते हैं। Runtime sandboxes
 सिर्फ़ bubblewrap हैं।
 
 * **Landlock ABI 6 या उससे नया** writes को process की अपनी working copy
@@ -265,17 +259,11 @@ documentation examples और git पर लागू होते हैं। 
 * **शुरुआत के बाद जाँच।** Confined process जाँचती है कि `no_new_privs`
   set है और उसका Landlock domain उसे अपने starter को signal भेजने से रोकता है, और
   ऐसा न होने पर अपना command चलाने से मना कर देती है। एजेंट के terminal का shell चालू होते ही
-  उसे बाहर से जाँचा जाता है। SDK का tmux terminal (जिसका pane एक
-  unconfined `/bin/bash` है) Haskap के confined terminal से बदल दिया जाता है
-  (`harness/agents/confined_terminal.py`), जो हर session को
-  confined shell के रूप में फिर से बनाता है।
-* **हर रन की शुरुआत में एक probe।** हर रन हर
-  confinement के ज़रिए एक probe शुरू करता है (एक जाँच, और एक terminal: बिना नेटवर्क, सिर्फ़ registry और
-  open) और नतीजे को `run_start.confinement` के रूप में रिकॉर्ड करता है। जिस रन का probe
-  fail होता है, वह अस्वीकार किया जाता है, और अस्वीकृति रिकॉर्ड होती है।
-
-जिस रन के रिकॉर्ड में Landlock ABI 6 से नीचे दिखे (`run_start.tool_confinement`),
-उसे मंज़ूरी के लिए पेश नहीं किया जाता: उसके एजेंट उसका log लिख सकते थे।
+  उसे बाहर से जाँचा जाता है।
+* **एक probe।** `harness sandbox-check` हर confinement (बिना नेटवर्क, सिर्फ़ registry और
+  open) के ज़रिए एक probe शुरू करता है और जाँचता है कि हर एक अपने बारे में क्या बताता है:
+  `no_new_privs` set है, seccomp filter चालू है, और अपनी जगह के बाहर write अस्वीकार होता है
+  (`harness/runtime/confine_check.py`)। Fail हुआ probe "contained नहीं" के रूप में बताया जाता है।
 
 ### Haskap processes कहाँ शुरू करता है
 
@@ -284,18 +272,16 @@ git configuration, model के commands, download किया गया packag
 
 | क्या शुरू होता है | एजेंट content | सीमा |
 |---|---|---|
-| रन, resume, बातचीत का turn, commit message का draft | एजेंट शुरू करता है | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), फिर रन का probe |
+| रन, resume, बातचीत का turn | एजेंट शुरू करता है | bubblewrap run sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`) |
 | `sandbox-check` और target checks | target का code | वही run sandbox; ये कोई model call नहीं करते और इन्हें कोई provider key नहीं मिलती |
 | एजेंट का terminal, शुरुआत में और हर reset के बाद | हाँ | अपने connection supervisor के तहत `confine.py` (Landlock, seccomp); शुरुआत के बाद जाँचा जाता है |
 | File editor और archive reader | जो फ़ाइलें वे पढ़ते हैं | बिना नेटवर्क के `confine.py` |
 | Target के tests, Haskap की जाँचें और re-runs, रन के Python installs, attachment readers (`harness/runtime/untrusted.py`) | हाँ | अपनी तरह के नेटवर्क के साथ `confine.py` |
 | Documentation examples और documented `--help` | हाँ | बिना नेटवर्क के `confine.py` |
 | Working copy या worktree में git | उसकी config और attributes | `host_git.run_confined` (Landlock, कोई नेटवर्क नहीं), reads समेत। `host_git.run` (command settings बंद, कोई global configuration नहीं) सिर्फ़ उन repositories में इस्तेमाल होता है जो Haskap ने बनाईं: managed clones, clean copies और commit store |
-| Browser जाँचें: application, उसकी तैयारी, Chrome | हाँ | अपने loopback के अलावा बिना नेटवर्क के bubblewrap (`--unshare-net`) |
 | Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI | model का output | हर एक अपने bubblewrap sandbox में (`--unshare-pid --unshare-ipc --die-with-parent --new-session`, home छिपा हुआ), बिना Landlock या seccomp के, कंप्यूटर के नेटवर्क पर (GLM: सिर्फ़ `api.z.ai`) |
 | एक catalog entry | हाँ | उसकी अपनी jail, जिसे रन का entry broker रन के sandbox के बाहर शुरू करता है, जोखिम भरे command की जाँच और model proxy के साथ ([Catalog entries भी उन्हीं नियंत्रणों में चलती हैं](#क्या-लागू-किया-जाता-है)) |
 | Git step (push, pull request, merge) | नहीं | आपका account; GitHub token इसी के पास है |
-| रन के अंदर OpenHands SDK | workspace | इसके plugin और discovery mechanisms बंद हैं; इसका tmux terminal confined terminal से बदल दिया जाता है |
 | Setup: uv, pinned runtimes, `sudo apt-get` से Chrome | नहीं (pinned digests) | आपका shell, जब आप `./setup.sh` चलाते हैं |
 | UI server, demo | नहीं | आपका account |
 
@@ -315,24 +301,7 @@ Sandbox शुरू होने से पहले उसका supervisor �
 हर दूसरे रन की working copies, worktrees, review snapshots, नए projects और
 managed clones छिपे रहते हैं।
 
-**Records reader हर एजेंट को क्या दिखाता है।** अपने रन के अंदर एजेंट
-रिकॉर्ड सिर्फ़ read-only `run_records` tool से पढ़ता है
-(`harness/context/records_tool.py`), एक allow-list में से। हर दायरा
-caller के role के हिसाब से है:
-
-* जो एजेंट बदलाव लिखता है (reviewer, Evaluator और
-  उनके helpers के अलावा कोई भी), वह कभी reviewers या Evaluator के अपने रिकॉर्ड नहीं पढ़ता:
-  उनकी searches, जवाब, review verdicts और helpers के रिकॉर्ड एक छिपी हुई
-  पंक्ति के रूप में दिखते हैं। Loop का producer फिर भी loop की state में Evaluator के scores और
-  सबूत पढ़ता है, जो loop का feedback हैं।
-* Security या architecture reviewer अपने और अपने helpers के रिकॉर्ड पढ़ता है, कभी
-  दूसरे review के या Evaluator के नहीं।
-* Evaluator इन सबको पढ़ता है, सिवाय confirming evaluation (किसी rubric के
-  confirmation के विरुद्ध Refine) के, जिसे कोई `run_records` नहीं मिलता और पहले के scores के बिना
-  एक brief मिलता है।
-
-ये नियम तय करते हैं कि tool क्या लौटाता है। Review blinding की तरह, ये
-read boundary नहीं हैं (Landlock writes को सीमित करता है, reads को नहीं)। अंदर, id से lookup (बातचीत,
+Sandbox के अंदर, id से lookup (बातचीत,
 attachment) भी command की सूची से जाँचा जाता है: कोई जानी हुई या अनुमान से लगाई गई id
 अस्वीकार की जाती है और रन की `record_refusals.jsonl` में रिकॉर्ड होती है। Turn जो कुछ लिखता है
 और जिसके लिए पूरे फ़ोल्डर की ज़रूरत होती है (नए task का serial number, जाँचा गया transcript),
@@ -364,44 +333,25 @@ mounts sandbox का supervisor बाहर से बनाता है; अ
 Sandbox एक host फ़ोल्डर को दो paths पर दिखा सकता है (ऐसे symbolic link से पहुँचा गया data फ़ोल्डर
 जिसे sandbox नहीं दिखाता, लिखे हुए रूप में भी और
 resolved रूप में भी bind होता है)। तब supervisor फ़ाइल को हर path पर read-only mount करता है: वह
-उन्हें नाम से नहीं, device और inode number से ढूँढता है। Loop workflow में
-evaluator की फ़ाइलें और tests और rubric भी संरक्षित inputs हैं।
+उन्हें नाम से नहीं, device और inode number से ढूँढता है।
 
-Path guard की अस्वीकृतियाँ और अंतिम जाँच `protected_files` (जो उस
-candidate को अस्वीकार करती है जिसका diff किसी protected path को छूता है) backstop के रूप में बनी रहती हैं। रन की
-**Activity** हर कोशिश को सीधे शब्दों में दिखाती है।
+अंतिम जाँच `protected_files` (जो उस candidate को अस्वीकार करती है जिसका diff किसी
+protected path को छूता है) backstop के रूप में बनी रहती है।
 
 सीमाएँ: supervisor को sandbox के namespaces में join करने की अनुमति होनी चाहिए (अगर host की
 policy इसे मना करती है, तो protected files वाले task के एजेंट रुक जाते हैं);
 इनमें से किसी mount point के पार rename EXDEV के साथ fail होता है, इसलिए
 किसी संरक्षित फ़ाइल के फ़ोल्डर में `mv` और `git mv` copy करते हैं या fail होते हैं; जो protected path
 symbolic link है वह अपने target को संरक्षित करता है, लेकिन link को बदला जा सकता है (अंतिम
-जाँच इसे पकड़ लेती है); और browser जाँचों के लिए application की throwaway copy
-इसके दायरे में नहीं आती। Lockfiles, CI फ़ाइलें और बाक़ी denylisted paths
-workspace में read-only नहीं होते: path guard उस tool call को अस्वीकार करता है जो इनमें से किसी का नाम लेती है,
-और अंतिम जाँच `denylist_paths` उस candidate को अस्वीकार करती है जो इनमें से किसी को बदलता है। ऐसा
+जाँच इसे पकड़ लेती है)। Lockfiles, CI फ़ाइलें और बाक़ी denylisted paths
+workspace में read-only नहीं होते: अंतिम जाँच `denylist_paths` उस candidate को अस्वीकार
+करती है जो इनमें से किसी को बदलता है। ऐसा
 बदलाव जिसे git disk पर बदलाव के बिना रिकॉर्ड करता है (उदाहरण के लिए
 `--skip-worktree` के साथ `git update-index`), अंतिम जाँच
 `protected_files` से अस्वीकार होता है। Target
 repository में untracked secret जैसी फ़ाइलों के masks सिर्फ़ `gate.secret_paths` के नामों को cover करते हैं; वे
 symbolic link, किसी nested git repository की ऐसी फ़ाइल जो tracked नहीं है, या
 target होने पर Haskap के अपने checkout को cover नहीं करते।
-
-### Path guard
-
-Path guard (`harness/runtime/pathguard.py`) हर tool call पर एक hook है।
-Reviewer, read-only role और reader या reviewer
-permissions वाले helper के लिए यह उन calls को अस्वीकार करता है जो एजेंट के अपने
-workspace के बाहर का path बताती हैं। यह builder या builder के helper को उसके worktree तक नहीं बाँधता:
-Landlock यह सीमित करता है कि वे कहाँ लिख सकते हैं, यह नहीं कि वे किसका नाम ले सकते हैं या क्या पढ़ सकते हैं। हर
-एजेंट के लिए यह उन calls को अस्वीकार करता है जो denylist का कोई path बताती हैं (CI
-configuration, deployment manifests, secrets, lockfiles, Haskap का अपना decision
-code), और उन calls को जो credentials वाली फ़ाइल पढ़ती हैं
-(`config/pipeline.yaml` में `gate.secret_paths`: `.env*`, keys, certificates,
-`*.tfvars`, `secrets/` फ़ोल्डर और इसी तरह की चीज़ें)। एजेंट CI workflows,
-Dockerfiles और deployment definitions पढ़ सकता है। हर फ़ैसला रन की
-`hooks.jsonl` में एक row है। SDK का hook executor fail open होता है, इसलिए gate
-अंतिम diff के विरुद्ध denylist को फिर से जाँचता है।
 
 ### रन का Python environment
 
@@ -420,31 +370,6 @@ candidate का environment उसके tree से फिर से बना
 इस्तेमाल हो रही है पर घोषित नहीं, या घोषित है पर installed नहीं। रन पूरा होने के बाद जगह वापस पाने के लिए
 `run-envs/<run>` delete करें।
 
-### Browser जाँचें
-
-Test हो रही application और एक headless Chrome एक साथ ऐसे bubblewrap
-sandbox में चलते हैं जिसमें अपने loopback के अलावा कोई नेटवर्क नहीं है (`--unshare-net`), जिसे
-रन का supervisor रन के sandbox के बाहर से शुरू करता है। Browser एक
-खाली profile से शुरू होता है, और एक request filter वह सब रिकॉर्ड करता है जो पेज ने
-कहीं और से load करने की कोशिश की। Launch commands सिर्फ़ उसी sandbox में,
-candidate की एक copy पर, Haskap के चुने ports पर चलते हैं। Session ख़त्म होने पर हर service का process
-group ख़त्म किया जाता है, फिर हर वह दूसरी process जो session की साबित होती है (उससे शुरू हुई,
-या उसका token लिए हुए)। हर signal ऐसे pidfd से जाता है जो
-process की जाँच से पहले खोला गया था (service का pidfd, उसके शुरू होते समय), इसलिए जिस process ने
-दोबारा इस्तेमाल हुआ pid ले लिया हो, उसे कभी signal नहीं जाता।
-Sandbox के PID namespace में बचा कुछ भी namespace के साथ ख़त्म हो जाता है।
-
-Node की तैयारी, जो वही install करती है जो उसकी lockfile pin करती है, npm packages तक
-सिर्फ़ उस step के चलने के दौरान पहुँचती है, sandbox के बाहर एक relay के ज़रिए
-(`harness/specialists/deps.py`)। Relay package और tarball requests का जवाब
-execution कंप्यूटर के cache से देता है, जो नहीं है उसे एक upstream
-registry से fetch करता है, और client का भेजा कोई header आगे नहीं भेजता। npm खाली user और
-global configuration के साथ और install scripts बंद करके चलता है, और हर tarball को
-lockfile के integrity hash से जाँचता है। pnpm pinned version है,
-`--ignore-scripts --ignore-pnpmfile` के साथ चलता है; यह lockfile version 9.0 install करता है, और
-पुरानी lockfile या ऐसा workspace layout जो घोषित से अलग install करता, कुछ भी चलने से पहले
-शब्दों में कारण बताकर अस्वीकार कर दिया जाता है।
-
 ### Process का जीवनकाल
 
 रन के sandbox में सब कुछ रन के साथ ख़त्म होता है: sandbox का PID namespace
@@ -460,19 +385,8 @@ lockfile के integrity hash से जाँचता है। pnpm pinned v
 boot id और एक token जो सिर्फ़ उस process के पास है) रिकॉर्ड करता है और उस पर lock रखता है
 (`harness/runtime/run_control.py`); बाद में आने वाला UI उस रन का control ले लेता है जिसका
 UI चला गया हो (`control_reattached`), और जिस रन की process अपने
-`run_end` के बिना चली गई हो, उसे `run_orphaned` के रूप में रिकॉर्ड किया जाता है और उसके लिए **Resume** (फिर से शुरू करें) पेश किया जाता है। UI जो रन, resume
-या continuation शुरू करता है, वह एक keeper process के तहत चलता है
-(`harness/runtime/run_keeper.py`)। Keeper रन के अपने session का leader है और
-उसका child subreaper है, इसलिए रन की हर process उसकी descendant बनी रहती है। रन
-ख़त्म होने पर keeper वह ख़त्म करता है जो रन पीछे छोड़ गया। जब तक रन चलता है,
-keeper रन की processes की सूची (pid और start time) तब लिखता है जब सूची
-बदलती है, जिसे हर आधे सेकंड पर जाँचा जाता है। अगर keeper ख़ुद kill हो जाए, तो बाद वाला UI
-उस सूची और रिकॉर्ड किए गए session से बची हुई चीज़ें ख़त्म करता है। जो process
-उससे आधे सेकंड से कम पहले शुरू हुई, या सूची के
-ग़ायब या ख़राब होने पर कोई भी process, उसे signal नहीं भेजा जाता। जिस process को कोई रिकॉर्ड
-रन की साबित नहीं करता, उसे signal नहीं भेजा जाता। बातचीत के turn और Git step
-का control record होता है, पर keeper नहीं। Commit message के draft के पास दोनों में से कुछ नहीं; वह
-उसे शुरू करने वाले UI के साथ ख़त्म होता है। Haskap रन की
+`run_end` के बिना चली गई हो, उसे `run_orphaned` के रूप में रिकॉर्ड किया जाता है और उसके लिए **Resume** (फिर से शुरू करें) पेश किया जाता है। जिस process को कोई रिकॉर्ड
+रन की साबित नहीं करता, उसे signal नहीं भेजा जाता। Haskap रन की
 process को signal तभी भेजता है जब वह pidfd के ज़रिए process की identity जाँच लेता है। जिस
 kernel में pidfd group signals नहीं हैं, वहाँ यह group को number से signal सिर्फ़ तब तक भेजता है
 जब तक जाँची गई process अब भी चल रही हो।
@@ -496,17 +410,6 @@ set में से एक अनुमति मिलती है, जो �
   `UV_DEFAULT_INDEX` देते हैं। Loopback पर configured index तक सीधे पहुँचा जाता है,
   और loopback पर process उस तक पहुँचती है जिस पर वह ख़ुद listen करती है। अपना कोई UDP और कोई
   DNS नहीं: registries के नाम proxy resolve करता है।
-* **browser-app**: अपना एक network namespace: application और Chrome
-  अपने loopback पर, और Node की तैयारी के लिए एक Unix
-  socket पर npm relay।
-* **app**: सिर्फ़ उस application के दिए गए addresses जिसे Haskap ने इस
-  कंप्यूटर पर शुरू किया (`terminal_net.TARGETS`, `confine_net` app allow-list); हर दूसरा
-  address अस्वीकार होता है, और कोई address न दिया गया हो तो यह किसी तक नहीं पहुँचता। Test security workflow
-  के Attacker एजेंट को यह mode दिया जाता है, एक sealed
-  network namespace के अंदर (नीचे "सील किया गया target" देखें), जो इसी को
-  terminal की पूरी पहुँच बना देता है। चूँकि run sandbox की कोई process किसी
-  namespace में join नहीं कर सकती, इसलिए उस terminal का shell supervisor की तरफ़ (रन के
-  broker पर) चलता है, sandboxed और sealed namespace से जुड़ा हुआ।
 * **open**: run sandbox का नेटवर्क, नीचे दी गई सीमाओं के साथ। यह सिर्फ़ उस
   एजेंट के terminal को मिलता है जिसकी effective **Downloads** setting **Open** है।
 * **loopback**: सिर्फ़ वे loopback ports जिन पर उसका अपना process tree listen करता है (वह
@@ -525,13 +428,12 @@ set में से एक अनुमति मिलती है, जो �
 | रन का Python environment बनाना, runner का `--version`, attachment पढ़ना | none |
 | Documentation examples और documented `--help` | none |
 | Working copy में git (और जिस भी filter का वह नाम ले), file editor, archive reader | none |
-| Browser जाँचें | browser-app |
 | एजेंट का terminal | none (Downloads Offline), registries (Downloads Registries only), open (Downloads Open) |
 
 रन की web search setting इनमें से कोई row तय नहीं करती: web search और
 page reader Haskap के अपने tools हैं ([research.md](../../guides/research.md#who-may-search)),
 और सिर्फ़ **Downloads** ही एजेंट का terminal खोलता है। बंद होने पर web
-search कोई install या browser जाँच नहीं छीनता; चालू होने पर किसी जाँच या
+search कोई install नहीं छीनता; चालू होने पर किसी जाँच या
 terminal को कुछ ज़्यादा नहीं देता। किसी allow-list में कोई
 model provider या search provider नहीं है, और किसी जाँच को provider key या
 session secret नहीं मिलता। Cloud metadata address (`169.254.169.254`, `169.254.170.2`,
@@ -551,49 +453,6 @@ Model requests terminal से होकर नहीं जातीं। Paid
 egress proxy से होकर जाती हैं, जिसके पास key होती है। Subscription runtimes अपने
 sandbox से सीधे अपने provider को call करते हैं ([Credentials](#credentials))।
 
-### सील किया गया target
-
-Test security उस application की copy को test करता है जिसे Haskap इस
-कंप्यूटर पर शुरू करता है। यह उस copy को, और testing एजेंटों के terminals को, एक sealed
-network namespace के अंदर चलाता है: हर रन के लिए एक private network namespace
-(`harness/runtime/sealed_net.py`)। चूँकि रन के अपने sandbox की कोई process
-namespace बना या उसमें join नहीं कर सकती, इसलिए namespace supervisor की तरफ़ बनाया जाता है,
-और उसमें join करने वाले shells भी वहीं चलते हैं: शुरू की गई application (उसी
-एक app-start path से जिसे browser validation इस्तेमाल करता है), हर proof re-run की confined
-process, और हर Attacker का live terminal रन का broker शुरू करता है,
-sandboxed और उसी एक namespace से जुड़े हुए।
-
-Sealed target क्या अनुमति देता है: शुरू की गई application अपने loopback पर bind करती है, और
-testing terminal (या proof) उस application के address तक पहुँचता है। इसके अलावा कुछ भी
-पहुँच में नहीं है, न terminal से, न ख़ुद application से:
-
-* कोई internet नहीं: namespace में loopback से बाहर कोई route नहीं है, इसलिए कोई public host
-  कोई packet भेजे जाने से पहले ही अस्वीकार हो जाता है;
-* कोई host loopback नहीं: Haskap की अपनी services (UI और उसके ports) और इस
-  कंप्यूटर के loopback पर हर दूसरी service एक अलग namespace में हैं, इसलिए वे
-  पहुँच से बाहर हैं;
-* कोई local network नहीं, कोई DNS नहीं, और कोई cloud metadata address नहीं;
-* namespace के अंदर कोई दूसरा port, जो application का नहीं है, app नियम से
-  अस्वीकार होता है (defence in depth: अकेला namespace अपने सदस्यों को
-  एक-दूसरे तक पहुँचने देता, इसलिए terminal app mode में भी चलता है, `confine_net` app allow-list,
-  जो सिर्फ़ शुरू की गई application के address की अनुमति देती है)।
-
-क्यों: testing एजेंट कमज़ोरियों के लिए test हो रही application पर मनमाना input
-चलाते हैं। Sealed namespace गारंटी देता है कि वे या
-application जो भी करें, वह किसी third party, उस व्यक्ति की दूसरी services, या
-ख़ुद Haskap तक नहीं पहुँच सकता: शुरू की गई copy के अलावा पहुँचने को कुछ है ही नहीं। Attacker के
-terminal shell को रन का अपना filesystem isolation भी दिया जाता है (उसकी working copy
-read-only, Haskap का data और home फ़ोल्डर छिपे हुए, लिखना सिर्फ़ अपने scratch में),
-वही bubblewrap sandbox जो शुरू की गई application को मिलता है, इसलिए वह data
-फ़ोल्डर या home के secrets उतना ही कम पढ़ सकता है जितना application। अगर namespace
-बनाया न जा सके या उसमें join न किया जा सके, तो step को containment के बिना चलाने के बजाय blocker के रूप में
-अस्वीकार कर दिया जाता है। Teardown हर shell, application और
-namespace को ख़त्म करता है, और कोई process, namespace या thread बाक़ी नहीं रहता।
-
-Attacker application का code पढ़ता है और अपने terminal से शुरू की गई copy को live probe करता है;
-वह कोई फ़ाइल नहीं बदलता। वह जो भी proof लौटाता है, Haskap उसे एक
-नई sealed copy पर फिर से चलाता है; यही ground truth तय करता है कि कौन-से findings आगे जाते हैं।
-
 ### एजेंट terminals
 
 * **none**: वह एजेंट जिसकी effective **Downloads** setting **Offline** है।
@@ -602,8 +461,7 @@ Attacker application का code पढ़ता है और अपने term
   terminal जिसे किसी तय की गई call ने set नहीं किया (उसकी call का रिकॉर्ड यह बताता है)। `pip`, `uv`
   और `npm` installs काम करते हैं; किसी web page पर `curl` काम नहीं करता, और न ही इस
   कंप्यूटर के किसी दूसरे program से connection।
-* **open**: वह एजेंट जिसकी effective **Downloads** setting उस step में **Open** है
-  (`terminal_net.decide`, `network_of`; custom एजेंट की run copy पढ़ी जाती है)।
+* **open**: वह एजेंट जिसकी effective **Downloads** setting उस step में **Open** है।
   रन वही value रखता है जो Start पर थी। `pip`, `git` और `curl` काम करते हैं, और UDP भी। यह उसकी policy के भीतर है; यह कोई egress
   boundary नहीं है। Loopback पर यह फिर भी सिर्फ़ उन्हीं तक पहुँचता है जिन पर इसकी अपनी processes listen करती हैं,
   और किसी भी loopback address पर port 53 (name lookups) तक, और Unix sockets सिर्फ़ अपनी
@@ -756,8 +614,7 @@ Iroh के साथ listen करता है (TLS 1.3 के साथ QUIC,
 **Provider keys।** Paid API requests egress proxy से होकर जाती हैं
 (`harness/runtime/proxy.py`), जिसके पास keys होती हैं। एजेंट को एक per-run
 grant मिलता है जिसका, उसे जारी करने वाली process के बाहर, कोई मतलब नहीं। Proxy जो भी request
-आगे भेजता है, वह `proxy.jsonl` में log होती है और रन के
-spans से मिलाई जाती है। पेज से शुरू किया गया काम **Settings > Models** में save की गई key इस्तेमाल करता है
+आगे भेजता है, वह `proxy.jsonl` में log होती है। पेज से शुरू किया गया काम **Settings > Models** में save की गई key इस्तेमाल करता है
 (`haskap-data/config/provider-keys.json`, mode 600, sandbox से छिपी हुई),
 कभी shell में export की गई key नहीं।
 पेज को कभी
@@ -773,7 +630,7 @@ run sandbox छिपाता है, और रन runtime तक सिर्
 per-run key उसके एजेंटों के tools के पास नहीं होती। Claude Code Claude sign-in
 को अपने configuration फ़ोल्डर में रखता है; Haskap उसे कभी नहीं पढ़ता।
 Runtime के अपने tools बंद रहते हैं: role के tools Haskap के हैं, जो
-रन के sandbox के अंदर से MCP पर उन्हीं executors, path guard
+रन के sandbox के अंदर से MCP पर उन्हीं executors
 और confinement के ज़रिए serve होते हैं। Haskap runtime की configuration लिखता है और उसकी home या working
 directory में रखे गए instructions, hooks, skills और plugins को नज़रअंदाज़ करता है। पेज को
 account का email, plan और status मिलता है, कभी token नहीं। Organization-managed Claude Code settings फिर भी Claude
@@ -791,35 +648,6 @@ saved token को delete करता है और disconnection रिकॉ�
 publishing, fetching, cloning और repository list, GitHub तक कोई
 request पहुँचे बिना अस्वीकार हो जाते हैं। Haskap GitHub पर token revoke नहीं करता; उसे
 GitHub की token settings में delete करें।
-
-## Integrity जाँचें
-
-Gate बताता है कि कोई बदलाव अपने tests, ज़रूरी जाँचों और reviews में पास हुआ या नहीं।
-Post-run validation (`harness/decide/postrun.py`) बताता है कि रन के अपने
-रिकॉर्ड यह दिखाते हैं या नहीं कि वह configuration के अनुसार बना: हर model call का हिसाब
-(grants, charges, proxy log), हर tool call guarded (हर
-call के लिए एक path-guard रिकॉर्ड), हर model call अपने role के instructions के साथ, हर subscription
-call अपने plan रिकॉर्ड से match करती हुई, हर configured stage और gate नियम मौजूद,
-और archive पूरा। Failure `postrun_failed` के रूप में रिकॉर्ड होता है।
-
-रन अपना नतीजा सबसे आख़िर में रिकॉर्ड करता है (`postrun_result`), जो उससे पहले के
-audit log, `spans.jsonl`, `hooks.jsonl`, `proxy.jsonl` और
-`workflow.json` के digest से, और gate ने जिस candidate को परखा उसकी identity से बँधा होता है। नतीजा चार
-states में से एक होता है (`harness/decide/integrity.py`):
-
-| State | मतलब |
-|---|---|
-| Pending | रन पूरा नहीं हुआ है, या उसका validation अभी चल रहा है |
-| Passed | कोई ज़रूरी finding नहीं, और नतीजा अब भी सबूत और candidate से match करता है |
-| Failed | किसी ज़रूरी जाँच को उल्लंघन मिला |
-| Indeterminate | ज़रूरी सबूत ग़ायब है: कोई जाँच स्थापित नहीं हो सकी, validation कभी पूरा नहीं हुआ, उसके बाद सबूत या candidate बदल गया, या नतीजा किसी candidate commit और tree से बँधा नहीं है |
-
-सिर्फ़ Passed ही मंज़ूरी और publication की अनुमति देता है, और कोई भी चीज़ बाक़ी
-states को override नहीं करती। Informational findings (ऐसी call जिसे egress proxy ने अस्वीकार किया) चेतावनी के रूप में दिखाए जाते हैं
-और block नहीं करते। Resume एक नया रन है जिसका अपना validation होता है।
-रिकॉर्ड कभी दोबारा नहीं लिखे जाते: मौजूदा नियमों के तहत पुनर्मूल्यांकन हर बार
-रिकॉर्ड पढ़े जाने पर उन्हीं से निकाला जाता है। मंज़ूरी इन नतीजों का इस्तेमाल कैसे करती है, यह
-[workflows.md](../../guides/workflows.md#review-and-approval) में है।
 
 ## सीमाएँ
 
@@ -891,13 +719,9 @@ built-in और custom एजेंटों पर समान रूप स�
 अपनी copy में ख़राब code लिखना या ग़लत ब्योरा देना। इसी के लिए
 जाँचें, स्वतंत्र review और आपकी मंज़ूरी मौजूद हैं।
 
-**Path guard यह परखता है कि tool call किसका नाम लेती है, यह नहीं कि program क्या करता है।** एक बार
-command की अनुमति मिल जाने पर, वह जो script लिखता या चलाता है, वह दूसरे paths compute कर सकती है।
-Landlock फिर भी सीमित करता है कि वह कहाँ लिख सकती है; यह सीमित नहीं करता कि वह क्या पढ़ सकती है।
-
 **बाहर से लाया गया content भरोसेमंद नहीं है।** किसी dependency की README या remote error
-message में instructions हो सकते हैं। Path guard और Landlock यह सीमित करते हैं कि
-injected instruction disk पर किस तक पहुँच सकता है। Builder को उसकी अपनी working copy के अंदर
+message में instructions हो सकते हैं। Landlock यह सीमित करता है कि
+injected instruction disk पर कहाँ लिख सकता है। Builder को उसकी अपनी working copy के अंदर
 क्या लिखने के लिए मनाया जा सकता है, इसकी कोई सीमा नहीं है; वह बदलाव फिर किसी भी दूसरे बदलाव की तरह
 review में जाता है। एजेंट संदिग्ध injection प्रयासों की सूचना देते हैं, और UI उन्हें दिखाता है,
 लेकिन ये एजेंटों के अपने दावे हैं, कोई detector नहीं।
@@ -921,7 +745,7 @@ down है और reviewer के backups ख़त्म हो चुके �
 **Locks local हैं।** Run control `flock` इस्तेमाल करता है, जो एक runs फ़ोल्डर साझा करने वाले
 दो कंप्यूटरों के बीच तालमेल नहीं बिठाता।
 
-**Audit log tamper-evident नहीं है।** `spans.jsonl` hash-chained है;
+**Audit log tamper-evident नहीं है।**
 `audit.jsonl` append-only है और हर पंक्ति पर fsync होता है, जो crash झेल लेता है, पर
 edit नहीं।
 
@@ -930,11 +754,6 @@ edit नहीं।
 अस्वीकार करती है; असली perimeter host firewall है। Device session
 उस browser के storage में रखा एक bearer credential है। Haskap internet के सामने रखने के लिए नहीं बना है
 ([remote.md](../../install/remote.md#https-gateway))।
-
-**Specialists परखते हैं, Haskap जाँचता है।** Browser failure तभी block करता है जब Haskap का execute किया
-assertion model के बिना replay पर फिर से fail होता है। Visual
-finding कभी block नहीं करती। Simulated user एक model है जो व्यक्ति की तरह काम करता है, और उस पर
-यही label लगा होता है; यह असली users के बारे में सबूत नहीं है।
 
 **एक owner।** UI एक व्यक्ति के लिए बनाया गया है। Email code उतना ही
 मज़बूत है जितना owner का mailbox और codes भेजने वाला mail account: दोनों को

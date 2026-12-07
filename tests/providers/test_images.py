@@ -23,7 +23,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from harness.record import prices
 from harness.record.budget import Ledger
 from harness.runtime import images
 
@@ -139,7 +138,6 @@ def _world(monkeypatch, tmp_path, up, *, keys=None, run=5.0, makes_images=True):
 
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openai", up.url)
     led = Ledger(run_usd_ceiling=run, stage_usd_ceilings={}, envelope_usd=run * 1.1)
-    led.prices = prices.snapshot_for(["anthropic/claude-sonnet-5"])
     led.admit(call_id="call-i", stage="build", role="entry",
               model="anthropic/claude-sonnet-5")
     secrets_map = keys if keys is not None else {"ANTHROPIC_API_KEY": "sk-ant-x" * 4,

@@ -1,7 +1,8 @@
 # harness/providers/wire.py
 # Purpose: Reads and writes the wire protocols the proxy forwards: usage, output-limit stops, output-limit fields, SSE streams.
-# Used by: harness.runtime.proxy, harness.providers (package: protocol names), harness.record.prices,
-#   harness.agents.roles, harness.research (fetch, search), harness.subscription.kimi_server.
+# Used by: adapters.codex_adapter.runner, adapters.goose_adapter.runner,
+#   adapters.gpt_researcher_adapter.runner, adapters.hermes_agent_adapter.runner,
+#   adapters.mini_swe_agent_adapter.runner, adapters.opencode_adapter.runner and 16 other modules.
 # Where an answer reports its usage, how it says it stopped at its output limit, and
 # which field a request's output limit is written in. Keyed by protocol, not by
 # provider: Kimi's OpenAI-compatible endpoints answer in the Chat Completions shape

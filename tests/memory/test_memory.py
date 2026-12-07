@@ -97,10 +97,19 @@ def _host_run(tmp_path, monkeypatch, *, note: str = "keep the greeting short",
     return w
 
 
-def _bwrap():
-    from tests.host.test_host_jail import _bwrap_works
+# Returns: Whether bubblewrap can start a sandbox here (the host run's jail needs it).
+def _bwrap() -> bool:
+    import shutil
+    import subprocess
 
-    return _bwrap_works()
+    bw = shutil.which("bwrap")
+    if not bw:
+        return False
+    try:
+        return subprocess.run([bw, "--ro-bind", "/", "/", "--unshare-net", "true"],
+                              capture_output=True, timeout=20, check=False).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
 
 
 @pytest.mark.skipif(not _bwrap(), reason="the sandbox the tests run in cannot start here")

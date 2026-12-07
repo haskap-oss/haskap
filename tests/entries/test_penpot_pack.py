@@ -184,10 +184,10 @@ return b.name;"""
 def test_codex_designs_in_its_own_penpot_and_penpot_exports_it(tmp_path, monkeypatch, where):
     import socket
 
+    from harness.entries import kinds as artifacts
     from harness.entries import remote
     from harness.entries import run as entry_run
     from harness.runtime import browser_gate, proxy
-    from harness.workflow import artifacts
     from tests.support.standin_responses import Responses, call, text
 
     # Its way out's names, answered offline (TEST-NET-3 addresses), and any other refused:

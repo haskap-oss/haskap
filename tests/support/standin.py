@@ -163,11 +163,10 @@ SCRIPTED = textwrap.dedent('''
 
 # Writes a pipeline config with every root under `tmp` and the test command on this Python.
 # Inputs: modes also copies the committed config/modes.
-# Returns: the path of the written pipeline.yaml (agents.yaml is copied beside it).
+# Returns: the path of the written pipeline.yaml.
 def write_config(tmp: Path, *, modes: bool = False) -> Path:
     cfg = tmp / "cfg"
     cfg.mkdir()
-    (cfg / "agents.yaml").write_text((ROOT / "config/agents.yaml").read_text())
     lines = []
     for line in (ROOT / "config/pipeline.yaml").read_text().splitlines():
         key = line.split(":", 1)[0]
@@ -1591,8 +1590,9 @@ def demo_model_lists(stand_in) -> None:
 # needs), every role on an API route the demo stands in for.
 # Side effects: writes the saved profiles through harness.runtime.agent_profiles.save.
 def save_profiles() -> None:
+    from harness import providers
+    from harness.providers import accounts
     from harness.runtime import agent_profiles as ap
-    from harness.workflow import agents
 
     # A primary choice on the Anthropic route for `model`.
     def claude(model):
@@ -1621,7 +1621,8 @@ def save_profiles() -> None:
     # Judged against every route connected: the profile is the person's earlier
     # choice, whether or not a key is there today (journeys that withhold a key
     # then see the choice kept and said unavailable, as a person would).
-    rts = agents.static_routes()
+    rts = {a.id: accounts.Route(adapter=a, connected=True, permitted=True, state="ready")
+           for a in providers.registry().values()}
     for profile, primary in plan.items():
         ap.save(profile, primary, [], rts=rts)
 
@@ -1709,19 +1710,6 @@ def start_ui(data: Path, switches: Path, *, port: int = 0, demo: str = "",
     state.github_api, state.github_git = "https://api.test", git_base
     state.demo = demo
 
-    # Rewrites a harness CLI argv to run the scripted script instead, for spec-turn, run, resume and
-    # publish only.
-    def scripted(argv):
-        # Only the commands that call a model or GitHub. The rest (the test runner probe, for
-        # example) run as they would for a person.
-        argv = list(argv)
-        if argv[1:3] == ["-m", "harness.cli"] and {"spec-turn", "run", "resume", "publish"} & set(argv):
-            argv[1:3] = [str(script)]
-        return argv
-
-    real_argv, real_spawn = state.cli_argv, state.spawn
-    state.cli_argv = lambda *a, **kw: scripted(real_argv(*a, **kw))
-    state.spawn = lambda argv, **kw: real_spawn(scripted(argv), **kw)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     return {"httpd": httpd, "state": state, **signin_world(base, mailbox=mailbox),

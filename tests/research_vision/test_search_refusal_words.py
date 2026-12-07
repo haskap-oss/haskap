@@ -1,29 +1,20 @@
 # tests/research_vision/test_search_refusal_words.py
-# Purpose: Checks that a refused search's reason keeps only the provider's own words and
-#   that every place says the refusal sentence around them once.
+# Purpose: Checks that a refused search's reason keeps only the provider's own words, on every
+#   path that writes a refusal (a helper's search, the broker's session for a sandboxed run,
+#   Check again).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The provider's words are kept on every path that writes a refusal (a helper's
-# search, the role's own runtime, the broker's session for a sandboxed run,
-# Check again). Every place that says it (the Model providers card, the team
-# review, Activity, a sandboxed run told by its supervisor) puts the sentence
-# "OpenAI refused search for this ChatGPT sign-in on Codex ...: " around them
-# once, including for an older record kept with the sentence already in it.
 # Stand-ins only.
 
 from __future__ import annotations
 
-import json
-
-from harness.research import helper_search as hs
-from harness.research import refusals, routes
+from harness.providers.search import helper_search as hs
+from harness.providers.search import refusals, routes
 from tests.research_vision.test_search_refusals import REASON
 from tests.research_vision.test_search_routes import (
-    _team,
     rts_of,
     session_factory,
 )
-from tests.support import team_world as tw
 
 SAID = "refused search for this"
 
@@ -53,47 +44,6 @@ def test_a_refusal_keeps_only_the_providers_words_whatever_it_is_given(monkeypat
     # Words of the provider's own that merely look like it are left alone
     # when nothing follows them.
     assert refusals.own_words("OpenAI refused search for this ChatGPT sign-in: ") != ""
-
-
-# An older record that kept the sentence inside its reason is said once on the card, in
-# the team review and for a sandboxed run.
-def test_an_older_record_kept_with_the_sentence_is_said_once_on_every_page(monkeypatch):
-    from harness.research import routes as r
-    from harness.ui import search_view
-
-    rts = rts_of(monkeypatch)
-    _n, version = refusals.runtime_of("chatgpt")
-    doubled = ("OpenAI refused search for this ChatGPT sign-in on Codex 0.160.0: " + REASON)
-    path = refusals._path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"version": 1, "refusals": {"chatgpt": {
-        "runtime": "Codex", "runtime_version": version, "reason": doubled, "kind": "refused",
-        "source": "check", "at": "2026-10-14T20:25:43+00:00"}}}))
-    assert r.route_for("chatgpt", rts).status == r.REFUSED
-    # The Model providers card.
-    card = search_view.card("chatgpt", rts)
-    assert _once(card["line"]), card["line"]
-    # The team review (the agent's own route, refused).
-    team = search_view.team(_team("chatgpt", tw.GPT), rts)
-    assert any(SAID in v for v in _strings(team))
-    assert all(_once(v) for v in _strings(team) if SAID in v), [v for v in _strings(team)
-                                                                 if SAID in v]
-    # A sandboxed run told by its supervisor.
-    monkeypatch.setenv(refusals.ENV, json.dumps({"chatgpt": refusals._read()["chatgpt"]}))
-    path.unlink()
-    assert _once(refusals.words("chatgpt", refusals.current("chatgpt")))
-
-
-# Yields every string nested anywhere in x.
-def _strings(x):
-    if isinstance(x, str):
-        yield x
-    elif isinstance(x, dict):
-        for v in x.values():
-            yield from _strings(v)
-    elif isinstance(x, (list, tuple)):
-        for v in x:
-            yield from _strings(v)
 
 
 # The broker's session keeps the provider's words when it sees a refusal with the

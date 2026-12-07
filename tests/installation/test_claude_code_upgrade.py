@@ -251,8 +251,8 @@ def test_an_installed_binary_changed_afterwards_is_not_started_and_is_installed_
 # reported as due, and that the upgrade installs the new version beside it while
 # the earlier version and both configuration folders stay byte-identical.
 def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configurations(pins):
+    from harness import providers
     from harness.providers import accounts, connections
-    from harness.workflow import agents as wf_agents
 
     pins.use(EARLIER)
     assert install.install_component("claude-code")[0]
@@ -267,7 +267,8 @@ def test_an_upgrade_installs_beside_the_earlier_version_and_keeps_both_configura
     assert [e["version"] for e in toolchains.earlier_claude_code()] == [EARLIER]
     c = _component()
     assert c.state == "missing" and f"Claude Code {EARLIER} is installed" in c.detail
-    rts = wf_agents.static_routes()
+    rts = {a.id: accounts.Route(adapter=a, connected=True, permitted=True, state="ready")
+           for a in providers.registry().values()}
     for rid in ("claude-code", "glm-coding"):
         entry = connections.route_entry(accounts.routes()[rid], rts)
         assert entry["runtime"] == {"installed": False, "install_hint": "./setup.sh install claude-code",

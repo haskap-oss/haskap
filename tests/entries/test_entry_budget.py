@@ -44,7 +44,7 @@ def _run(tmp_path, monkeypatch, ledger, outcome=None, raises=None):
         return outcome or Outcome(status="completed")
 
     monkeypatch.setattr(entry_run, "run_entry", run_entry)
-    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, config: object())
+    monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir: object())
     monkeypatch.setenv(broker.SOCKET_ENV, "/tmp/x.sock")
     fake = SimpleNamespace(state=SimpleNamespace(ledger=ledger),
                            base_url="http://127.0.0.1:4321")
@@ -85,19 +85,3 @@ def test_an_allowance_that_cannot_cover_it_starts_nothing(tmp_path, monkeypatch)
     assert seen == {}
 
 
-# The post-run checks: an entry's proxy rows are claimed by its run on the audit (not
-# reported as calls no span made, nor as unmetered spend), and an entry run that started
-# without an end on the record is a violation.
-def test_postrun_accounts_entry_requests_by_their_run():
-    from harness.decide import postrun
-
-    started = {"event": "adapter_started", "grant_id": "grant-e", "entry_id": "mini-swe-agent",
-               "state": "build:builder-a:r1"}
-    finished = {"event": "adapter_finished", "grant_id": "grant-e"}
-    rows = [{"grant_id": "grant-e", "status": 200, "tokens": 5000, "role": "entry:mini"}]
-    assert postrun.entry_grants([started, finished]) == {"grant-e"}
-    assert postrun.check_entry_runs([started, finished]) == []
-    [v] = postrun.check_entry_runs([started])
-    assert v.invariant == "entry-run-unfinished"
-    agent_rows = [c for c in rows if c["grant_id"] not in postrun.entry_grants([started])]
-    assert postrun.check_unmetered_spend([{"grant_id": "g", "tokens_in": 1}], agent_rows) == []

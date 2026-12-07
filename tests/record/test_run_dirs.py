@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import UTC, datetime, timedelta
 
 from harness.record import library, run_dirs
 
@@ -20,12 +19,6 @@ def _run(run_dir, *names):
     (run_dir / "audit.jsonl").write_text("".join(
         json.dumps({"ts": "2026-11-01T00:00:00+00:00", "event": n}) + "\n" for n in names))
     return run_dir
-
-
-# Writes the run's heartbeat as written age seconds ago.
-def _beat(run_dir, age: float, *, ended: bool = False):
-    ts = (datetime.now(UTC) - timedelta(seconds=age)).isoformat()
-    (run_dir / "heartbeat.json").write_text(json.dumps({"ts": ts, "ended": ended}))
 
 
 def test_only_folders_with_an_audit_log_are_runs_and_a_symlink_is_never_followed(tmp_path):
@@ -48,16 +41,8 @@ def test_only_folders_with_an_audit_log_are_runs_and_a_symlink_is_never_followed
 def test_a_run_is_going_until_its_records_say_it_ended(tmp_path):
     going = _run(tmp_path / "run-going", "run_start")
     assert run_dirs.is_running(going)
-    _beat(going, 1)
-    assert run_dirs.is_running(going)
     assert not run_dirs.is_running(_run(tmp_path / "run-ended", "run_start", "run_end"))
     assert not run_dirs.is_running(_run(tmp_path / "run-orphan", "run_start", "run_orphaned"))
-    said_goodbye = _run(tmp_path / "run-bye", "run_start")
-    _beat(said_goodbye, 1, ended=True)
-    assert not run_dirs.is_running(said_goodbye)
-    silent = _run(tmp_path / "run-silent", "run_start")
-    _beat(silent, 7 * 24 * 3600)
-    assert not run_dirs.is_running(silent)
     # A log it cannot read is never taken for a run that ended.
     unreadable = tmp_path / "run-unreadable"
     unreadable.mkdir()

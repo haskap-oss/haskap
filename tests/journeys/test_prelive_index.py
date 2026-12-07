@@ -60,7 +60,7 @@ def test_the_index_names_only_routes_haskap_has_and_covers_each_of_them():
     assert seen == ROUTES, ROUTES - seen
     # Every subscription route is verified on its real runtime for the paths
     # a live test will exercise first, but for the known gap below.
-    for first in ("tools", "interruption", "limits without a reset time"):
+    for first in ("tools", "limits without a reset time"):
         entries = next(e for p, e in prelive.PATHS if p.startswith(first))
         on_runtime = set().union(*(set(r.split()) for r, _, how in entries if how == "R"))
         missing = set(prelive.PLAN_ROUTES) - on_runtime
@@ -68,9 +68,11 @@ def test_the_index_names_only_routes_haskap_has_and_covers_each_of_them():
 
 
 # Real-runtime coverage the index is known to lack, kept exact so that a route lost elsewhere
-# fails, and closing a gap means removing it here: a Kimi Code limit with no reset time went
-# with the old system's `harness run` (M13 S5).
-KNOWN_GAPS = {"limits without a reset time": {"kimi-code"}}
+# fails, and closing a gap means removing it here: the role turns of the old system's loop runs
+# (their tools through Claude Code and Codex, and their limits without a reset time) went with
+# it (2026-12-06), and a Kimi Code limit with no reset time with `harness run` (M13 S5).
+KNOWN_GAPS = {"tools": {"chatgpt", "claude-code", "glm-coding"},
+              "limits without a reset time": {"chatgpt", "claude-code", "kimi-code"}}
 
 
 # With Codex and Claude Code missing, prelive --check exits 1 and names each missing

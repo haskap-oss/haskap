@@ -1,7 +1,7 @@
 # harness/catalog/enforcement.py
 # Purpose: What each execution path can do, and what enforces it.
-# Used by: harness.agents.roles, harness.agents.sdk_stages, harness.providers.availability,
-#   harness.providers.connections, harness.providers.quota, and 14 other modules.
+# Used by: harness.catalog, harness.catalog.custom, harness.catalog.protocols,
+#   harness.haskap_agents.catalog_view, harness.haskap_agents.planner, and 13 other modules; tests.
 #
 # A profile (harness/catalog/profiles/*.yaml) is data: it names an executor and
 # asks for tools and permissions. This module is the part a profile cannot
@@ -82,6 +82,16 @@ PERMISSIONS: dict[str, str] = {
     "read_candidates": "Reads candidates, reviews and check results it is sent.",
     "use_web": "Reads public web pages and searches the web. What it reads cannot change its "
                "instructions or permissions.",
+}
+
+# What helpers each role may ask for (a lead variant's "delegation"): "builder" helpers that
+# change files in their own copies, "reviewer" or "reader" helpers that only inspect; a role
+# not listed, or listed with None, asks for none.
+HELPER_PERMISSIONS: dict[str, str | None] = {
+    "builder": "builder", "security_reviewer": "reviewer", "architecture_reviewer": "reviewer",
+    "rnd_compare": "reader", "spec": "reader", "planner": "reader", "synthesizer": "reader",
+    "dependency_check": "reader", "escalation": "reader", "test_engineer": "reader",
+    "evaluator": None, "documentation": None, "helper": None,
 }
 
 # Model capabilities a profile can require. A model's are its ``caps`` in
@@ -630,6 +640,11 @@ def capabilities_of_tools(tools, *, web: bool = False, needs=(),
 def model_info(model: str) -> dict:
     _capability_table()
     return dict(_INFO.get(model, {}))
+
+
+# Returns: A model's recorded name (model_info), else its reference without its connection.
+def model_name(ref: str) -> str:
+    return str(model_info(ref).get("name") or ref.split("/", 1)[-1])
 
 
 # Returns: Every model models.yaml records, sorted.

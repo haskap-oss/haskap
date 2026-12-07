@@ -4,7 +4,7 @@
 #   the area its licence and needs imply (non-free: a licence not on the list, Claude Code's
 #   "proprietary" among them; contrib: free, but every way it runs needs a non-free entry;
 #   main: the rest); a manifest cannot set its own area; no main entry requires a non-free
-#   one; the area is shown in `harness entries list`, GET /api/catalog and GET /api/library.
+#   one; the area is shown in `harness entries list` and GET /api/catalog.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -276,16 +276,13 @@ def test_the_area_is_in_entries_list(capsys):
         assert f"  area: {want}" in lines[at + 1:at + 4], entry_id
 
 
-def test_the_area_is_in_the_catalog_and_the_library():
-    from harness.ui import entries_routes, team
+def test_the_area_is_in_the_catalog():
+    from harness.ui import entries_routes
 
     cards = {c["id"]: c for c in entries_routes.catalog()["entries"]}
     assert cards["claude-code"]["area"] == "non-free"
     assert cards["claude-code"]["credit"]["licence_line"] == "proprietary · non-free"
     assert cards["codex"]["area"] == "main" and cards["codex"]["credit"]["allows"]
-    lib = {e["id"]: e for e in team.entries_library()}
-    assert lib["claude-code"]["area"] == "non-free"
-    assert lib["codex"]["licence_line"] == "Apache-2.0"
 
 
 def test_every_listed_entry_s_area_is_its_own_manifest_s():

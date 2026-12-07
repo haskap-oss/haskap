@@ -408,25 +408,6 @@ def test_a_turn_within_its_grant_is_not_held(copilot, tools, monkeypatch):
     assert out["requests"] == 3 and len(tools.calls) == 2
 
 
-# A call the CLI answers itself (here its own shell, denied by rule) has no hop of Haskap's to
-# hold: at the grant Haskap ends the process at once; the one request that can already be on its
-# way is the route's reserve, held in the run's ledger with every turn (request_enforcement), so
-# the run's limit is never passed.
-def test_a_call_the_cli_answers_itself_at_the_grant_ends_the_turn(copilot, tools):
-    from harness.subscription import request_enforcement
-
-    copilot.sign_in()
-    s, _ = _session(tools)
-    try:
-        out = _turn(s, "SHELL ls\nSHELL ls\nSHELL ls", max_requests=1)
-    finally:
-        s.close()
-    assert out["status"] == "failed" and out["failure"]["code"] == "haskapRequestBound"
-    assert 1 <= out["requests"] <= 1 + request_enforcement.overshoot("copilot")
-    assert request_enforcement.overshoot("copilot") == 1
-    assert request_enforcement.of("copilot").kind == request_enforcement.BEST_EFFORT
-
-
 @pytest.mark.parametrize("kind, expected", [
     ("quota", classify.EXHAUSTED), ("rate_limit", classify.RATE_UNKNOWN),
     ("authentication", classify.AUTH), ("policy", classify.UNSUPPORTED)])

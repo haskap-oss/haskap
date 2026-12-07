@@ -5,7 +5,7 @@ sends real requests on a real connection. A plan run counts against the plan's
 usage. An API run is paid for by the key, within the approved spending limit.
 Nothing here runs by itself: the owner starts each command.
 
-The runs use three scripts. Each one is run from the checkout root with the
+The runs use two scripts. Each one is run from the checkout root with the
 Python in `.venv`, after `./setup.sh` has installed it. Each connection must be
 connected in **Settings > Models** first. Connecting sends no request
 ([Model providers](../models/providers.md)).
@@ -14,7 +14,6 @@ connected in **Settings > Models** first. Connecting sends no request
 |---|---|---|
 | `scripts/live_entry.py` | Runs one catalog entry once on one connection, with Haskap's controls, and checks the result | Plan usage or key spend; a few small requests per run |
 | `scripts/live_plan_flow.py` | Runs the conversation box's plan flow once on a plan, then rejects the run so it ends | Planner requests on the plan; the run itself uses none |
-| `scripts/live_check.py` | Runs one browser acceptance check of a small page on the Anthropic and OpenAI API keys | Paid, up to $1.00 in total |
 
 ## Pass and fail
 
@@ -29,8 +28,6 @@ connected in **Settings > Models** first. Connecting sends no request
     with its requests
 * `live_plan_flow.py` exits 0 when the run was started. It prints the run's
   events, then `after reject:`.
-* `live_check.py` exits 0 when each test spent no more than its envelope. The
-  JSON report it prints has `"within": true` when that holds.
 
 A `FAIL` is a finding. Keep its output and report it. Do not change a matrix
 cell until a run passes.
@@ -168,26 +165,6 @@ Connection: **Settings > Models**, **Local model** (route `local/…`). Replace
 | AIDE | `.venv/bin/python scripts/live_entry.py aide local/<name> experiment` | Local model: not yet run live |
 | GPT Researcher | `.venv/bin/python scripts/live_entry.py gpt-researcher local/<name> research` | Local model: not yet run live |
 | PaperQA | `.venv/bin/python scripts/live_entry.py paper-qa local/<name> answer` | Local model: not yet run live |
-
-## Browser acceptance check on the API keys
-
-This check is not a matrix cell. It runs the browser acceptance role once on
-Anthropic (`anthropic/claude-sonnet-5`) and once on OpenAI
-(`openai/gpt-5.6-terra`). It needs both keys, saved in Haskap or set in the
-environment. It refuses to run without them.
-
-```bash
-.venv/bin/python scripts/live_check.py --plan
-.venv/bin/python scripts/live_check.py --stand-in
-.venv/bin/python scripts/live_check.py --approve-usd 1.00
-```
-
-* `--plan` makes no call. It prints each test and the envelope.
-* `--stand-in` is a rehearsal against a local recorder. It makes no paid call.
-* The live run spends up to $1.00 ($0.50 a test). `--approve-usd` must equal
-  the total. It runs once. A second live run needs `--again`.
-* To run one test, add `--only anthropic` (approve $0.50) or `--only openai`
-  (approve $0.50).
 
 ## Notes
 

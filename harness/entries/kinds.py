@@ -1,14 +1,10 @@
 # harness/entries/kinds.py
 # Purpose: One registry of output kinds: what each is, which store carries it, who may make
 #   it, and the run-time checks of what a step says it made.
-# Used by: harness.entries.manifest and harness.entries.step (an entry point's outputs),
-#   harness.host.graph (the check node), harness.ui.entries_routes and harness.ui.result_view,
-#   harness.record.artifacts, adapters._shared.outputs and the adapters that check their own
-#   outputs; harness.workflow.artifacts re-exports it for the loop engine and the built-in
-#   workflows, with the loop engine's own checks and reviewers by kind.
+# Used by: adapters._shared.outputs, harness.catalog.custom, harness.entries.entry_graph,
+#   harness.entries.manifest, harness.host.deliverables, harness.host.graph and 5 other modules.
 #
-# One vocabulary for what work hands on. The built-in workflows' artifacts (_NAMES) and
-# their hand-off types (harness.loop.handoff.TYPES) are kinds here with the same ids; agent
+# One vocabulary for what work hands on. The built-in artifacts (_NAMES) are kinds here; agent
 # steps and catalog entries add generic kinds (files, document, data, review-findings,
 # scanner findings, images, audio, video, PDFs, slide decks, games, 3D, a CAD model).
 # Each kind names its carrier, an existing store only:
@@ -293,31 +289,6 @@ def satisfies(have: str, want: str) -> bool:
     return have == want or have in ACCEPTS.get(want, frozenset())
 
 
-# Returns: Why an agent cannot declare kid as an output it makes, or "": Haskap's own
-#   evidence and the task's inputs never come from an agent.
-def agent_output_problem(kid: str) -> str:
-    k = get(kid)
-    if k is None:
-        return f"There is no artifact kind {kid!r}. Choose one from the list."
-    if k.produced_by == "haskap":
-        return f"{k.name} come from Haskap's own checks; an agent cannot supply them."
-    if k.produced_by == "task":
-        return f"The {k.name.lower()} comes from the task; no step makes it."
-    return ""
-
-
-# Returns: Why an agent step cannot declare kid as an output, or "": what
-#   agent_output_problem refuses, and what only a built-in workflow makes (its own states
-#   make and check it).
-def step_output_problem(kid: str) -> str:
-    why = agent_output_problem(kid)
-    k = get(kid)
-    if why or k is None or k.produced_by != "workflow":
-        return why
-    return (f"Only the built-in workflow that makes {words(kid)} produces it. Add that "
-            "workflow, or declare a document or data output.")
-
-
 # Viewer formats with one shared adapter each (harness.ui.viewers). Unknown formats are Files only.
 VIEWER_FORMATS = frozenset({"model/step", "image/png", "image/svg+xml", "application/pdf",
                             "text/markdown", "audio/wav", "video/mp4"})
@@ -327,12 +298,6 @@ VIEWER_FORMATS = frozenset({"model/step", "image/png", "image/svg+xml", "applica
 def viewable(kid: str) -> bool:
     k = get(kid)
     return k is not None and k.media in VIEWER_FORMATS
-
-
-# Returns: The output kind ids of a step table.
-def outputs_of(steps: list[dict]) -> set[str]:
-    return {str(o.get("kind") or "") for s in steps if isinstance(s, dict)
-            for o in s.get("outputs") or () if isinstance(o, dict)}
 
 
 # ------------------------------------------------------------------ run-time checks
@@ -475,20 +440,14 @@ def matches(tree: Path, pattern: str) -> list[Path]:
     return out
 
 
-# Returns: Why a record artifact given in a step's answer is not a kid artifact, or "".
-def check_record(kid: str, item: dict) -> str:
+# Returns: Why an agent cannot declare kid as an output it makes, or "": Haskap's own
+#   evidence and the task's inputs never come from an agent.
+def agent_output_problem(kid: str) -> str:
     k = get(kid)
     if k is None:
-        return f"there is no artifact kind {kid!r}"
-    text = str(item.get("text") or "").strip()
-    data = item.get("data")
-    if isinstance(data, str):
-        try:
-            data = json.loads(data) if data.strip() else None
-        except ValueError:
-            return "its data is not valid JSON"
-    if kid == "document" or kid in ACCEPTS["document"]:
-        return "" if text else "the answer gives no text for it"
-    if kid == "data":
-        return "" if isinstance(data, dict | list) and data else "the answer gives no data for it"
-    return "" if text or data else "the answer gives nothing for it"
+        return f"There is no artifact kind {kid!r}. Choose one from the list."
+    if k.produced_by == "haskap":
+        return f"{k.name} come from Haskap's own checks; an agent cannot supply them."
+    if k.produced_by == "task":
+        return f"The {k.name.lower()} comes from the task; no step makes it."
+    return ""

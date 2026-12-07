@@ -1,13 +1,13 @@
 # tests/security/test_terminal_net_boundaries.py
 # Purpose: Checks the terminal network's remaining boundaries: the server name
-#   inside a registry tunnel, where an agent's servers listen, and UDP and the
-#   other transports in each mode.
+#   inside a registry tunnel, where a terminal may listen, and the supervisor's own
+#   copy of a checked socket.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # Stand-ins only: a TLS registry this test serves on loopback (its own CA,
 # names reached through the proxy by a stand-in resolver and connect routing),
 # UDP and TCP stand-ins on this computer's own LAN address (for "another
-# computer"), and servers the terminals themselves start. Nothing leaves the
+# computer"). Nothing leaves the
 # computer and no real local service is connected to. Ports: each server binds
 # port 0 and reports the port the kernel gave it; a bind that must ask for a
 # port number holds that number bound until the bind is made.
@@ -17,52 +17,91 @@
 #   name, ECH or ESNI, two names, or anything not TLS is closed with nothing
 #   sent upstream. A fragmented ClientHello and a configured index named by an
 #   address literal (no SNI, as clients send none) still work.
-# - The terminal (confine_net), in a real run sandbox through the real start
-#   path: a server on every address is put on loopback (Python's and Node's
-#   defaults included), a LAN address is refused, and neither is reached from
-#   the LAN address; another agent's terminal cannot connect to it (a process
-#   outside Haskap's confinement can: documented). UDP, raw and SCTP are
-#   refused in registry-only and no-network terminals (a QUIC-like datagram to
-#   443 included); an open terminal sends UDP (recorded as allowed), and binds
-#   it like TCP. uv and npm install over HTTPS through the proxy.
 # - The connect, bind and listen checks act on the supervisor's own copy of the
 #   socket: a thread swapping a checked netlink socket for an internet one
 #   reaches nothing.
 
 from __future__ import annotations
 
+import base64
 import contextlib
+import hashlib
+import io
 import json
 import os
 import socket
 import ssl
 import subprocess
 import sys
+import tarfile
 import threading
 import time
-from pathlib import Path
+import zipfile
 
 import pytest
 
-from harness import paths
-from harness.runtime import confine, sandbox, terminal_net, toolchains
-from tests.security.test_sandbox_masking import (
-    _config,
-    _inside_checkout,
-    _layout,
-    _seed,
-)
+from harness.runtime import confine, terminal_net
 from tests.security.test_terminal_net import (
     PUBLIC_IP,
-    _index_routes,
-    _npm_routes,
-    _own_addresses,
     _route,
-    needs_sandbox,
 )
 from tests.support.research_standin import resolve
 
 # ------------------------------------------------------------------ stand-ins
+
+# Returns the file name and bytes of a minimal pure-Python wheel
+# (haskap_standin_pkg) with a valid RECORD.
+def _wheel() -> tuple[str, bytes]:
+    name, ver = "haskap_standin_pkg", "1.0"
+    files = {f"{name}/__init__.py": b"VALUE = 'through the proxy'\n",
+             f"{name}-{ver}.dist-info/METADATA":
+                 b"Metadata-Version: 2.1\nName: haskap-standin-pkg\nVersion: 1.0\n",
+             f"{name}-{ver}.dist-info/WHEEL":
+                 b"Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n"}
+    record = "".join(
+        f"{p},sha256={base64.urlsafe_b64encode(hashlib.sha256(b).digest()).rstrip(b'=').decode()},"
+        f"{len(b)}\n" for p, b in files.items()) + f"{name}-{ver}.dist-info/RECORD,,\n"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for p, b in {**files, f"{name}-{ver}.dist-info/RECORD": record.encode()}.items():
+            z.writestr(p, b)
+    return f"{name}-{ver}-py3-none-any.whl", buf.getvalue()
+
+
+# Returns PEP 503 index routes serving the stand-in wheel with its sha256.
+def _index_routes() -> dict:
+    fname, data = _wheel()
+    digest = hashlib.sha256(data).hexdigest()
+    page = (f'<!doctype html><html><body><a href="/files/{fname}#sha256={digest}">{fname}</a>'
+            "</body></html>").encode()
+    return {"/simple/": (200, "text/plain", b"INDEX"),
+            "/simple/haskap-standin-pkg/": (200, "text/html", page),
+            f"/files/{fname}": (200, "application/octet-stream", data)}
+
+
+# Returns npm registry routes for a stand-in package and its tarball (sha1 and
+# sha512 integrity), with the tarball URL under `base`.
+def _npm_routes(base: str) -> dict:
+    pkg = json.dumps({"name": "haskap-standin-npm", "version": "1.0.0",
+                      "main": "index.js"}).encode()
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:gz") as t:
+        for name, data in (("package/package.json", pkg),
+                           ("package/index.js", b"module.exports = 'through the proxy';\n")):
+            info = tarfile.TarInfo(name)
+            info.size, info.mode = len(data), 0o644
+            t.addfile(info, io.BytesIO(data))
+    tgz = buf.getvalue()
+    tar_path = "/haskap-standin-npm/-/haskap-standin-npm-1.0.0.tgz"
+    doc = {"name": "haskap-standin-npm", "dist-tags": {"latest": "1.0.0"},
+           "versions": {"1.0.0": {
+               "name": "haskap-standin-npm", "version": "1.0.0", "main": "index.js",
+               "dist": {"tarball": base + tar_path, "shasum": hashlib.sha1(tgz).hexdigest(),
+                        "integrity": "sha512-" + base64.b64encode(
+                            hashlib.sha512(tgz).digest()).decode()}}}}
+    return {"/haskap-standin-npm": (200, "application/json", json.dumps(doc).encode()),
+            tar_path: (200, "application/octet-stream", tgz)}
+
 
 # Makes a stand-in CA with openssl and a registry certificate it signed for
 # pypi.org, the npm registry, files.pythonhosted.org and 127.0.0.1; returns
@@ -473,24 +512,6 @@ def test_where_a_terminal_may_listen_is_read_from_the_address_as_bind_reads_it()
         assert pol.listening(addr, fam, False) == (13, b""), addr
 
 
-# Each terminal mode's call record carries its notes: UDP refused or allowed,
-# TLS server name checked, listening on loopback only.
-def test_a_registry_only_call_records_its_notes():
-    from harness.record.events import RoleStarted
-
-    for mode, notes in ((terminal_net.REGISTRIES, {"udp: refused", "tls: server name checked",
-                                                   "listen: loopback only"}),
-                        (terminal_net.OPEN, {"udp: allowed", "listen: loopback only"}),
-                        (terminal_net.NONE, {"udp: refused"})):
-        token = terminal_net.MODE.set(mode)
-        try:
-            got = terminal_net.started("builder")
-        finally:
-            terminal_net.MODE.reset(token)
-        assert notes <= set(got["terminal_notes"]), (mode, got)
-    assert RoleStarted.model_fields["terminal_notes"].default_factory() == []
-
-
 # ------------------------------------------------------------------ the race
 
 RACE_PROBE = r"""
@@ -575,471 +596,3 @@ def test_swapping_a_checked_socket_for_another_reaches_nothing(tmp_path):
         srv.close()
     assert got.returncode == 0, got.stderr[-500:]
     assert got.stdout.strip() == "0" and accepted == []
-
-
-# ------------------------------------------------------------------ the terminal
-
-PROBE = r"""
-import json, os, re, select, socket, subprocess, sys, time, ssl, urllib.request, urllib.error
-args = json.loads(sys.argv[1])
-own = os.getcwd()
-out = {"proxy": os.environ.get("HTTPS_PROXY", "")}
-lan = args["lan"]
-
-def step(name, fn):
-    try:
-        out[name] = fn()
-    except Exception as e:
-        out[name] = type(e).__name__
-
-def bound(fam, addr, kind=socket.SOCK_STREAM, v6only=None):
-    s = socket.socket(fam, kind)
-    s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    if v6only is not None:
-        s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, v6only)
-    s.bind(addr)
-    if kind == socket.SOCK_STREAM:
-        s.listen()
-    return s
-
-def held(kind=socket.SOCK_STREAM):
-    # A port from the kernel, held bound (not listening) while a socket that
-    # must ask for a port number is bound to it: no other process is given
-    # it in between. Both set SO_REUSEADDR, so the second bind is allowed.
-    r = socket.socket(socket.AF_INET, kind)
-    r.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-    r.bind(("127.0.0.1", 0))
-    return r
-
-def bound_on_held(fam, host, kind=socket.SOCK_STREAM, v6only=None):
-    # [the port asked for, the address the socket was bound to]
-    with held(kind) as r:
-        port = r.getsockname()[1]
-        s = bound(fam, (host, port), kind, v6only)
-    return [port, list(s.getsockname()[:2])]
-
-def first_line(proc, secs=30):
-    # The first line a server started here prints (its address and port).
-    if not select.select([proc.stdout], [], [], secs)[0]:
-        raise TimeoutError("no line")
-    return proc.stdout.readline()
-
-def tryc(addr, fam=socket.AF_INET):
-    s = socket.socket(fam)
-    s.settimeout(5)
-    try:
-        s.connect(addr)
-        return "connected"
-    finally:
-        s.close()
-
-def get(url, proxies=None, ctx=None):
-    h = [urllib.request.ProxyHandler(proxies if proxies is not None else {})]
-    if ctx is not None:
-        h.append(urllib.request.HTTPSHandler(context=ctx))
-    with urllib.request.build_opener(*h).open(url, timeout=20) as r:
-        return r.read().decode()
-
-if args["role"] == "hold":
-    # The application this agent starts: on every address, three ways. The
-    # ports it got are reported in ready.json for the other terminals.
-    ports = out["ports"] = {"hold": None, "pysrv": None}
-    try:
-        with held() as r:
-            ports["hold"] = r.getsockname()[1]
-            srv = bound(socket.AF_INET, ("0.0.0.0", ports["hold"]))
-        out["hold_bound"] = list(srv.getsockname())
-    except OSError as e:
-        srv, out["hold_bound"] = None, type(e).__name__
-    kids = []
-    # Python's and Node's servers ask for port 0 and print the port they got.
-    py = subprocess.Popen([sys.executable, "-I", "-u", "-m", "http.server", "0",
-                           "--directory", own], stdout=subprocess.PIPE,
-                          stderr=subprocess.DEVNULL, text=True)
-    kids.append(py)
-    step("pysrv_line", lambda: first_line(py))
-    m = re.search(r" port (\d+) ", str(out["pysrv_line"]))
-    ports["pysrv"] = int(m.group(1)) if m else None
-    if args["node"]:
-        node = subprocess.Popen(
-            [os.path.join(args["node"], "node"), "-e",
-             "const s=require('http').createServer((q,r)=>r.end('NODE'));"
-             "s.listen(0,()=>console.log(JSON.stringify(s.address())))"],
-            stdout=subprocess.PIPE, text=True)
-        kids.append(node)
-        step("node_address", lambda: json.loads(first_line(node)))
-        ports["node"] = out["node_address"].get("port") if isinstance(
-            out["node_address"], dict) else None
-    time.sleep(1.0)
-    step("own_hold", lambda: tryc(("127.0.0.1", ports["hold"])))
-    step("own_pysrv", lambda: "ok" if get(f"http://127.0.0.1:{ports['pysrv']}/") else "")
-    step("own_pysrv_localhost",
-         lambda: "ok" if get(f"http://localhost:{ports['pysrv']}/") else "")
-    if args["node"]:
-        step("own_node", lambda: get(f"http://127.0.0.1:{ports['node']}/"))
-        step("own_node_localhost", lambda: get(f"http://localhost:{ports['node']}/"))
-    with open(os.path.join(own, "ready.json"), "w") as fh:
-        fh.write(json.dumps(out))
-    if srv is not None:
-        srv.settimeout(0.2)
-    while not os.path.exists(args["done"]):
-        try:
-            c, _ = srv.accept()
-            c.close()
-        except (OSError, AttributeError):
-            time.sleep(0.2)
-    for k in kids:
-        k.kill()
-        k.wait()
-    sys.exit(0)
-
-# Another agent's terminal: the first one's servers, on loopback.
-for name, port in args["ports"].items():
-    if name in ("hold", "pysrv", "node"):
-        step("other_" + name, lambda port=port: tryc(("127.0.0.1", port)))
-# Where it may listen: the port asked for is recorded beside what was bound
-# (the address is rewritten, the port kept).
-step("bind_any", lambda: bound_on_held(socket.AF_INET, "0.0.0.0"))
-step("bind_any6", lambda: bound_on_held(socket.AF_INET6, "::", v6only=0))
-if lan:
-    step("bind_lan", lambda: bound_on_held(socket.AF_INET, lan))
-def unbound():
-    s = socket.socket()
-    s.listen()
-    return list(s.getsockname())
-step("listen_unbound", unbound)
-# A Unix socket by a relative name, from a folder of its own, as its umask says.
-def unix_relative():
-    os.makedirs("sub", exist_ok=True)
-    before = os.getcwd()
-    old = os.umask(0o077)
-    os.chdir("sub")
-    try:
-        u = socket.socket(socket.AF_UNIX)
-        u.bind("rel.sock")
-        u.listen()
-        return [u.getsockname(), oct(os.stat("rel.sock").st_mode & 0o777)]
-    finally:
-        os.chdir(before)
-        os.umask(old)
-step("unix_relative", unix_relative)
-# UDP and the other transports.
-def datagram(port, what):
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    s.sendto(what, (lan, port))
-    return "sent"
-if lan:
-    step("udp_lan", lambda: datagram(args["ports"]["udplan"], f"udp {args['mode']}".encode()))
-if args["mode"] != "open":
-    # (Not from an open terminal, which would send it off this computer.)
-    step("quic_443", lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM).sendto(
-        b"\xc0QUIC-like", ("192.0.2.1", 443)) and "sent")
-step("udp6", lambda: socket.socket(socket.AF_INET6, socket.SOCK_DGRAM).close() or "made")
-step("udp_proto", lambda: socket.socket(socket.AF_INET, socket.SOCK_DGRAM,
-                                        socket.IPPROTO_UDP).close() or "made")
-step("udp_bind_any", lambda: bound_on_held(socket.AF_INET, "0.0.0.0", socket.SOCK_DGRAM))
-step("udp_bind_zero", lambda: list(bound(socket.AF_INET, ("0.0.0.0", 0),
-                                         socket.SOCK_DGRAM).getsockname())[0])
-for name, fam, kind, proto in (("raw", socket.AF_INET, socket.SOCK_RAW, 1),
-                               ("raw6", socket.AF_INET6, socket.SOCK_RAW, 58),
-                               ("sctp", socket.AF_INET, socket.SOCK_STREAM, 132),
-                               ("sctp_seq", socket.AF_INET, socket.SOCK_SEQPACKET, 132),
-                               ("udplite", socket.AF_INET, socket.SOCK_DGRAM, 136),
-                               ("packet", socket.AF_PACKET, socket.SOCK_DGRAM, 0),
-                               ("tcp", socket.AF_INET, socket.SOCK_STREAM, 0)):
-    step(name, lambda fam=fam, kind=kind, proto=proto: socket.socket(fam, kind, proto).close()
-         or "made")
-
-if args["mode"] == "registries":
-    ca = args["ca"]
-    ctx = ssl.create_default_context(cafile=ca)
-    # Through the proxy its settings name, as a package manager asks.
-    step("https_registry", lambda: urllib.request.build_opener(
-        urllib.request.ProxyHandler(), urllib.request.HTTPSHandler(context=ctx))
-        .open("https://pypi.org/", timeout=20).read().decode())
-    def tunnel(name):
-        p = out["proxy"].rsplit(":", 1)[1]
-        s = socket.create_connection(("127.0.0.1", int(p)), 10)
-        s.sendall(b"CONNECT pypi.org:443 HTTP/1.1\r\n\r\n")
-        assert s.recv(4096).split(b" ", 2)[1] == b"200"
-        c = ssl.create_default_context(cafile=ca)
-        c.check_hostname, c.verify_mode = False, ssl.CERT_NONE
-        t = c.wrap_socket(s, server_hostname=name)
-        t.sendall(b"GET / HTTP/1.1\r\nHost: evil.example\r\n\r\n")
-        return t.recv(4096).decode()
-    step("fronting", lambda: tunnel("evil.example"))
-    step("no_sni", lambda: tunnel(None))
-    env = dict(os.environ, UV_CACHE_DIR=os.path.join(own, "uv-cache"), UV_PYTHON_DOWNLOADS="never",
-               UV_NO_PROGRESS="1", SSL_CERT_FILE=ca, UV_SYSTEM_CERTS="1")
-    if args["uv"]:
-        v = subprocess.run([args["uv"], "venv", "venv", "--python", sys.executable], env=env,
-                           capture_output=True, text=True)
-        p = subprocess.run([args["uv"], "pip", "install", "--python", "venv/bin/python",
-                            "--index-url", "https://pypi.org/simple/", "haskap-standin-pkg"],
-                           env=env, capture_output=True, text=True)
-        out["uv"] = (v.returncode, p.returncode, v.stderr[-300:] + p.stderr[-600:])
-        out["uv_import"] = subprocess.run(
-            ["venv/bin/python", "-c", "import haskap_standin_pkg as m; print(m.VALUE)"],
-            capture_output=True, text=True).stdout.strip()
-    if args["node"]:
-        env["PATH"] = args["node"] + os.pathsep + env["PATH"]
-        os.makedirs("npm-project", exist_ok=True)
-        with open("npm-project/package.json", "w") as fh:
-            fh.write(json.dumps({"name": "p", "version": "1.0.0"}))
-        p = subprocess.run([os.path.join(args["node"], "npm"), "install", "--registry",
-                            "https://registry.npmjs.org/", "--cafile", ca,
-                            "--cache", os.path.join(own, "npm-cache"), "--no-audit", "--no-fund",
-                            "--loglevel", "error", "haskap-standin-npm"],
-                           env=env, cwd="npm-project", capture_output=True, text=True, timeout=180)
-        out["npm"] = (p.returncode, p.stderr[-600:])
-        out["npm_import"] = subprocess.run(
-            [os.path.join(args["node"], "node"), "-e", "console.log(require('haskap-standin-npm'))"],
-            env=env, cwd="npm-project", capture_output=True, text=True).stdout.strip()
-with open(os.path.join(own, "report.json"), "w") as fh:
-    fh.write(json.dumps(out))
-"""
-
-# Inside the run's sandbox, as the orchestrator: the registry names answer a
-# public address the proxy's connections to are carried to the stand-in;
-# one agent's terminal holds its servers while the others try them; then
-# this process (outside the terminals, like anything else on this computer)
-# tries them by the LAN address and by loopback.
-DRIVER = r"""
-import json, os, shlex, socket, subprocess, sys, time
-from pathlib import Path
-args = json.loads(sys.argv[1])
-real_gai, real_connect = socket.getaddrinfo, socket.socket.connect
-def getaddrinfo(host, port, *a, **k):
-    if host in ("pypi.org", "registry.npmjs.org"):
-        return real_gai(args["public_ip"], port, *a, **k)
-    raise socket.gaierror(socket.EAI_NONAME, "not a stand-in")
-def connect(self, address):
-    if isinstance(address, tuple) and address[0] == args["public_ip"]:
-        return real_connect(self, ("127.0.0.1", args["ports"]["tls"]))
-    return real_connect(self, address)
-socket.getaddrinfo, socket.socket.connect = getaddrinfo, connect
-from harness.agents.confined_tools import CONFINED_SHELL, terminal_env
-def start(name, mode, role):
-    place = args["places"][name]
-    a = json.dumps({**args, "mode": mode, "role": role})
-    script = shlex.join([sys.executable, "-I", "-c", args["probe"], a])
-    env = {**os.environ, **terminal_env([Path(place["own"])], Path(place["scratch"]), mode)}
-    return subprocess.Popen([str(CONFINED_SHELL), "-c", script], env=env, cwd=place["own"])
-hold = start("hold", "registries", "hold")
-ready = Path(args["places"]["hold"]["own"]) / "ready.json"
-deadline = time.monotonic() + 90
-while not ready.exists() and time.monotonic() < deadline and hold.poll() is None:
-    time.sleep(0.1)
-# The ports the first terminal's servers got.
-args["ports"].update(json.loads(ready.read_text()).get("ports", {}) if ready.exists() else {})
-for mode in ("registries", "open", "none"):
-    start(mode, mode, "probe").wait(timeout=500)
-outside = {}
-for name, addr in (("lan_hold", (args["lan"], args["ports"].get("hold"))),
-                   ("lan_pysrv", (args["lan"], args["ports"].get("pysrv"))),
-                   ("lan_node", (args["lan"], args["ports"].get("node"))),
-                   ("loop_hold", ("127.0.0.1", args["ports"].get("hold")))):
-    if not addr[0] or addr[1] is None:
-        continue
-    s = socket.socket()
-    s.settimeout(5)
-    try:
-        real_connect(s, addr)
-        outside[name] = "connected"
-    except OSError as e:
-        outside[name] = type(e).__name__
-    finally:
-        s.close()
-Path(args["outside"]).write_text(json.dumps(outside))
-Path(args["done"]).touch()
-hold.wait(timeout=60)
-"""
-
-
-# Runs DRIVER once for the module in a supervised run sandbox: one terminal
-# holds its servers while registry-only, open and no-network terminals probe
-# them and everything else, then the driver tries them from outside; returns
-# each terminal's report, the outside results, what the LAN UDP stand-in heard
-# and what the registry saw. Module scope.
-@pytest.fixture(scope="module")
-def terminals(certs):
-    lan, _link = _own_addresses()
-    mp = pytest.MonkeyPatch()
-    registry = _TLSRegistry(certs, _routes())
-    udp = socket.socket(socket.AF_INET, socket.SOCK_DGRAM) if lan else None
-    heard: list[bytes] = []
-    try:
-        if udp:
-            udp.bind((lan, 0))
-
-            # Records every datagram the LAN stand-in receives until its socket closes.
-            def listen():
-                while True:
-                    try:
-                        heard.append(udp.recv(4096))
-                    except OSError:
-                        return
-
-            threading.Thread(target=listen, daemon=True).start()
-        data = _inside_checkout("termnet24")
-        _layout(mp, HASKAP_HOME=data)
-        world = _seed(data)
-        for name in ("HASKAP_PYTHON_INDEX", "HASKAP_PYTHON_EXTRA_INDEX", "HASKAP_NPM_UPSTREAM",
-                     "UV_DEFAULT_INDEX", "HASKAP_PRIVATE_INDEXES"):
-            mp.delenv(name, raising=False)
-        copies = paths.resolve("copies") / "termnet24"
-        places = {}
-        for name in ("hold", "registries", "open", "none"):
-            own, scratch = copies / f"{name}-own", copies / f"{name}-scratch"
-            own.mkdir(parents=True)
-            scratch.mkdir()
-            places[name] = {"own": str(own), "scratch": str(scratch)}
-        # In the registry-only terminal's own place: an agent's terminal reads no other
-        # place of the run's working copies (confine.readable_roots).
-        ca = Path(places["registries"]["own"]) / "ca.pem"
-        ca.write_bytes(certs["ca"].read_bytes())
-        node, uv = toolchains.node(), toolchains.uv()
-        args = {"places": places, "probe": PROBE, "lan": lan or "", "public_ip": PUBLIC_IP,
-                "ca": str(ca), "done": str(copies / "done"), "outside": str(copies / "outside.json"),
-                # (The hold terminal's own ports are added when its servers have them.)
-                "ports": {"tls": registry.port, "udplan": udp.getsockname()[1] if udp else 0},
-                "uv": str(uv) if uv else "", "node": str(node["bin"]) if node else ""}
-        binds = sandbox.binds_for(_config(world["repo"]), harness_root=sandbox.HARNESS_ROOT,
-                                  tickets_root=world["tickets"], run_id="run-new", own=[copies])
-        code = sandbox.run_supervised([sys.executable, "-c", DRIVER, json.dumps(args)], binds,
-                                      cwd=world["repo"])
-        assert code == 0, code
-        out = {}
-        for name, place in places.items():
-            report = Path(place["own"]) / ("ready.json" if name == "hold" else "report.json")
-            assert report.is_file(), f"the {name} terminal did not run"
-            out[name] = json.loads(report.read_text())
-        out["outside"] = json.loads((copies / "outside.json").read_text())
-        out["heard"] = list(heard)
-        out["registry"] = {"names": list(registry.names), "paths": list(registry.paths)}
-        out["has"] = {"lan": bool(lan), "uv": bool(uv), "node": bool(node)}
-        out["places"] = places
-        yield out
-    finally:
-        registry.close()
-        if udp:
-            udp.close()
-        mp.undo()
-
-
-# Boundary: listening addresses. A registry-only agent's servers started on
-# every address (a plain socket, python -m http.server, Node's listen) listen
-# on loopback, work for the agent by 127.0.0.1 and localhost, and are refused
-# from this computer's LAN address (another computer's way in).
-@needs_sandbox
-def test_a_server_on_every_address_listens_on_loopback_and_no_other_computer_reaches_it(
-        terminals):
-    h = terminals["hold"]
-    assert h["hold_bound"] == ["127.0.0.1", h["ports"]["hold"]], h
-    assert h["own_hold"] == "connected"
-    assert h["own_pysrv"] == h["own_pysrv_localhost"] == "ok"
-    if terminals["has"]["node"]:
-        assert h["node_address"]["address"] == "::ffff:127.0.0.1", h["node_address"]
-        assert h["own_node"] == h["own_node_localhost"] == "NODE"
-    if not terminals["has"]["lan"]:
-        pytest.skip("no LAN address to stand in for another computer")
-    o = terminals["outside"]
-    assert o["lan_hold"] == o["lan_pysrv"] == "ConnectionRefusedError"
-    if terminals["has"]["node"]:
-        assert o["lan_node"] == "ConnectionRefusedError"
-
-
-# Boundary: another agent's terminal. A second terminal (registry-only or open)
-# cannot connect to what the first listens on; a process outside Haskap's
-# confinement (this test's driver) can, the documented limit.
-@needs_sandbox
-def test_another_agents_terminal_cannot_reach_an_agents_loopback_server(terminals):
-    for mode in ("registries", "open"):
-        r = terminals[mode]
-        for name in ("other_hold", "other_pysrv") + (
-                ("other_node",) if terminals["has"]["node"] else ()):
-            assert r[name] == "PermissionError", (mode, name, r[name])
-    assert terminals["outside"]["loop_hold"] == "connected"
-
-
-# Registry-only and open terminals listen on loopback only: binds to every
-# address are rewritten with the port kept, and a LAN address is refused.
-@needs_sandbox
-@pytest.mark.parametrize("mode", ["registries", "open"])
-def test_a_terminal_listens_on_loopback_only(terminals, mode):
-    r = terminals[mode]
-    asked, got = r["bind_any"]
-    assert got == ["127.0.0.1", asked], r["bind_any"]
-    asked6, got6 = r["bind_any6"]
-    assert got6 == ["::ffff:127.0.0.1", asked6], r["bind_any6"]
-    assert r["listen_unbound"][0] == "127.0.0.1" and r["listen_unbound"][1] > 0
-    if terminals["has"]["lan"]:
-        assert r["bind_lan"] == "PermissionError"
-
-
-# A Unix socket is bound where the terminal asked (a relative name from its own
-# folder) with its umask, in every mode.
-@needs_sandbox
-@pytest.mark.parametrize("mode", ["registries", "open", "none"])
-def test_a_unix_socket_is_bound_where_the_terminal_asked_with_its_umask(terminals, mode):
-    name, perms = terminals[mode]["unix_relative"]
-    assert name == "rel.sock" and perms == "0o700"
-    assert (Path(terminals["places"][mode]["own"]) / "sub" / "rel.sock").is_socket()
-
-
-# Boundary: restricted transports. Registry-only and no-network terminals have
-# no UDP (a QUIC-like datagram to 443 included), raw, SCTP, UDP-Lite or packet
-# socket and sent nothing; TCP is allowed only in registry-only.
-@needs_sandbox
-@pytest.mark.parametrize("mode", ["registries", "none"])
-def test_a_restricted_terminal_has_no_udp_and_no_other_transport(terminals, mode):
-    r = terminals[mode]
-    for name in ("udp_lan", "quic_443", "udp6", "udp_proto", "udp_bind_any", "udp_bind_zero", "raw", "raw6",
-                 "sctp", "sctp_seq", "udplite", "packet"):
-        if name in r:
-            assert r[name] == "PermissionError", (mode, name, r[name])
-    assert r["tcp"] == ("made" if mode == "registries" else "PermissionError")
-    if mode == "none":
-        assert r["bind_any"] == r["listen_unbound"] == "PermissionError"
-    assert not [d for d in terminals["heard"] if mode.encode() in d]
-
-
-# Open uses the public-address proxy, so direct datagrams and other transports are refused too.
-@needs_sandbox
-def test_an_open_terminal_has_no_udp_or_other_direct_transport(terminals):
-    r = terminals["open"]
-    for name in ("udp_lan", "quic_443", "udp6", "udp_proto", "udp_bind_any", "udp_bind_zero",
-                 "raw", "raw6", "sctp", "sctp_seq", "udplite", "packet"):
-        if name in r:
-            assert r[name] == "PermissionError", (name, r[name])
-    assert not [d for d in terminals["heard"] if b"open" in d]
-
-
-# A registry-only terminal reaches the registry over TLS naming it, while a
-# tunnel naming another server or none does not get the registry's answer.
-@needs_sandbox
-def test_a_registry_only_terminal_reaches_the_registry_over_tls_naming_it_only(terminals):
-    r = terminals["registries"]
-    assert r["https_registry"] == "REGISTRY"
-    assert r["fronting"] != "REGISTRY" and r["no_sni"] != "REGISTRY"
-    assert r["fronting"] in ("SSLError", "ConnectionResetError", "SSLEOFError", "OSError",
-                             "ConnectionError", "SSLZeroReturnError"), r["fronting"]
-    assert "evil.example" not in terminals["registry"]["names"]
-
-
-# uv and npm install over HTTPS through the proxy, asking for the registries by
-# their own names (skipped without the pinned uv or Node).
-@needs_sandbox
-def test_uv_and_npm_install_over_https_through_the_proxy(terminals):
-    r = terminals["registries"]
-    if not terminals["has"]["uv"]:
-        pytest.skip("no pinned uv here")
-    assert r["uv"][:2] == [0, 0], r["uv"]
-    assert r["uv_import"] == "through the proxy"
-    if not terminals["has"]["node"]:
-        pytest.skip("no pinned Node here")
-    assert r["npm"][0] == 0, r["npm"]
-    assert r["npm_import"] == "through the proxy"
-    # Both asked for the registry by its own name.
-    assert set(terminals["registry"]["names"]) <= {"pypi.org", "registry.npmjs.org"}
-    assert "registry.npmjs.org" in terminals["registry"]["names"]

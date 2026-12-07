@@ -1,7 +1,6 @@
 # harness/checks/environment.py
 # Purpose: Finds the repository's shape, the machine's runtimes and the likely test command for the spec agent's input.
-# Used by: harness.host.checks, harness.ui.host_runs, harness.ui.server,
-#   harness.agents.dev_tools (by its earlier name, harness.decide.environment).
+# Used by: harness.host.checks, harness.ui.host_runs.
 # What the spec agent is told about the repository and the builders' tools, found by the
 # harness rather than asked of the person. Bounded: a file walk capped by count, a few
 # shutil.which lookups, a check for Haskap's uv and one git query (through
@@ -80,31 +79,6 @@ def _has_uv() -> bool:
     from harness.runtime import toolchains
 
     return toolchains.uv() is not None
-
-
-# Returns: The facts as the ENVIRONMENT section of the spec agent's input.
-def describe(f: dict) -> str:
-    have = [r for r, ok in f["runtimes"].items() if ok]
-    lacking = [r for r, ok in f["runtimes"].items() if not ok]
-    lines = [
-        "ENVIRONMENT (found by the harness, not said by the person):",
-        *([(f"- REPOSITORY: {f['root']} -- the root your file tools read, read only. Give "
-            "them paths relative to it ('.' is the root); any other working directory your "
-            "environment names is not the repository.")] if f.get("root") else []),
-        (f"- Repository: {f['files']} file(s)" if f["committed"] else
-         "- Repository: no commits yet (an empty repository; the harness makes an "
-         "empty base commit before building)")
-        + (f", mainly {', '.join(f['languages'])}" if f["languages"] else "") + ".",
-        f"- Dependency manifests: {', '.join(f['manifests']) or 'none'}.",
-        f"- Test files: {f['test_files']}. Configured test command: {f['test_command']}.",
-        f"- On this machine: {', '.join(have) or 'none of the usual runtimes'}"
-        + (f"; not found: {', '.join(lacking)}" if lacking else "") + ".",
-    ]
-    if f.get("run_python"):
-        lines.append("- Python packages: each run has its own Python environment; its agents "
-                     "install what the work needs (`uv pip install`), Haskap installs what the "
-                     "repository declares, and the final checks run in it.")
-    return "\n".join(lines)
 
 
 # ---------------------------------------------------------------------------

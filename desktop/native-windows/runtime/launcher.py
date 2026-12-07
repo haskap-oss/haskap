@@ -129,7 +129,7 @@ def serve(source: Path, data: Path, port: int, output) -> int:
     credentials.apply_saved_provider_keys()
     config_path = source / "config" / "pipeline.yaml"
     config = load_config(config_path)
-    credentials.harden_environment(credentials.credential_env_names(config))
+    credentials.harden_environment(credentials.credential_names())
     capabilities = workflow_capabilities()
     # Every child and provider adapter reads this one startup decision.
     os.environ["HASKAP_NATIVE_WORKFLOWS"] = "1" if capabilities["agent_execution"] else "0"

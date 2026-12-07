@@ -2,8 +2,7 @@
 # Purpose: Checks the generated recommended setup (harness.runtime.profile_defaults) as invariants
 #   over the configuration it produces for every agent profile in a range of connection worlds.
 # Used by: pytest (scripts/run_tests.py collects it).
-# Runs through the real availability, capability registry and profile save check and, for the
-# scenarios, the real chain checks (chain.evaluate) and dispatch decision (dispatch_gate.decide).
+# Runs through the real availability, capability registry and profile save check.
 # Invariants:
 # - every role has a valid chain of at most six positions from what is usable now, each position
 #   one the profile's save check accepts, Primary the best-ordered eligible model of its side
@@ -19,9 +18,7 @@
 #   shared and comes only after every other usable subscription;
 # - refreshing the recommendation writes nothing, and nothing the person chose is changed by a
 #   refresh, an Apply or a new connection; a change the person unticks is not applied.
-# The scenarios walk the generated chains at the routing and dispatch boundary (stand-in
-# connection states; no provider is asked anything) and say which position served each role, or
-# why it stopped. The connections are simulated: accounts.routes answers from a fixed state.
+# The connections are simulated: accounts.routes answers from a fixed state.
 
 from __future__ import annotations
 
@@ -30,11 +27,9 @@ import dataclasses
 import pytest
 
 from harness import providers
-from harness.agents import chain as chain_mod
 from harness.catalog import capabilities
 from harness.providers import accounts, availability, route_policy
 from harness.runtime import agent_profiles as ap
-from harness.runtime import dispatch_gate
 from harness.runtime import profile_defaults as pd
 from harness.runtime import recommend as rc
 
@@ -102,7 +97,7 @@ def generated(rts, *, allow_api=True) -> dict:
 
 # Returns: The model family of a chain entry.
 def fam(e: dict) -> str:
-    return chain_mod.entry_family(e["route"], e["model"])
+    return availability.entry_family(e["route"], e["model"])
 
 
 # Returns: The billing kind of an entry's route ("subscription" or "pay_as_you_go").
@@ -387,202 +382,3 @@ def test_refreshing_never_changes_a_custom_selection_and_unticked_changes_stay(m
 CHATGPT, CLAUDE, GLM, KCODE = "chatgpt", "claude-code", "glm-coding", "kimi-code"
 
 
-# Returns: An AgentChain for each profile with a proposed chain.
-def _chains(out) -> dict[str, chain_mod.AgentChain]:
-    return {a["profile"]: chain_mod.AgentChain(
-        a["profile"], a["profile"], chain_mod.role_of(a["profile"], a["profile"]),
-        tuple(chain_mod.Entry(e["route"], e["model"]) for e in a["proposed"]))
-        for a in out["agents"] if a["proposed"]}
-
-
-# One routing scenario: which subscriptions are exhausted, which paid connections are on, the
-# approved allowance, connections turned off at dispatch, search settings, the context the task
-# needs and the families that wrote the candidate.
-@dataclasses.dataclass
-class Scene:
-    exhausted: tuple = ()           # subscriptions whose usage limit was hit in this run
-    paid_on: tuple = APIS           # paid connections enabled in Settings now
-    approved: float = 0.0           # the run's approved API allowance
-    off_at_dispatch: tuple = ()     # turned off after the entry was chosen (paused run)
-    search: str = "on"              # web search in Settings: on | off
-    agent_search: bool = True       # the agent's own permission
-    search_required: tuple = ()
-    need_tokens: int | None = None
-    written: frozenset | None = None  # families that wrote the candidate (reviewers)
-
-
-# Walks pid's chain as a run does: the run's checks (chain.evaluate), then the dispatch decision
-# at the moment of sending.
-# Returns: The serving position and the reasons earlier positions were skipped, or None with
-#   each position's reason.
-# Side effects: Sets and resets chain_mod.NEED_TOKENS and CANDIDATE_FAMILIES.
-def serve(chains, pid: str, rts, sc: Scene) -> tuple[int | None, list[str]]:
-    from harness.subscription import policy
-
-    c = chains[pid]
-    bill = policy.RunBilling(allowance_usd=sc.approved, chains=dict(chains))
-    bill.search_required = set(sc.search_required)
-    for r in sc.exhausted:
-        chain_mod.block(bill, r, "", chain_mod.Cause(chain_mod.LIMIT, "exhausted", "limit"))
-    tok = chain_mod.NEED_TOKENS.set(sc.need_tokens)
-    tok2 = chain_mod.CANDIDATE_FAMILIES.set(sc.written)
-    why = []
-    try:
-        for i, e in enumerate(c.entries):
-            checks = chain_mod.evaluate(c, i, billing=bill, routes=rts, role=c.role)
-            if chain_mod.failed(checks):
-                why.append(f"{i}: {chain_mod.reason_of(checks)}")
-                continue
-            paid = dispatch_gate.billing_class(e.route) == dispatch_gate.API
-            state = "off" if (paid and e.route not in sc.paid_on) or e.route in sc.off_at_dispatch \
-                else "on"
-            d = dispatch_gate.decide(e.route, auth=dispatch_gate.Authorization(
-                position=i, approved_usd=sc.approved,
-                where="planner" if ap.BY_ID[pid].mode == "interactive" else "run"), state=state)
-            if not d.ok:
-                why.append(f"{i}: {d.reason}")
-                continue
-            return i, why
-        return None, why
-    finally:
-        chain_mod.NEED_TOKENS.reset(tok)
-        chain_mod.CANDIDATE_FAMILIES.reset(tok2)
-
-
-# Returns: The position that should serve under the scenario, from the routing rules alone
-#   (independent of the production checks), or None.
-def oracle(chain, pid: str, sc: Scene) -> int | None:
-    for i, e in enumerate(chain.entries):
-        paid = capabilities.billing_of(e.route) == "pay_as_you_go"
-        if e.route in sc.exhausted or e.route in sc.off_at_dispatch:
-            continue
-        if paid and (e.route not in sc.paid_on or (i > 0 and sc.approved <= 0)):
-            continue
-        if sc.need_tokens and (capabilities.window(e.route, e.model) or 0) < sc.need_tokens:
-            continue
-        if sc.written and chain_mod.entry_family(e.route, e.model) in sc.written:
-            continue
-        return i
-    return None
-
-
-SCENES = {
-    "1 all available": Scene(),
-    "2 Claude unavailable": Scene(exhausted=(CLAUDE,)),
-    "3 Codex unavailable": Scene(exhausted=(CHATGPT,)),
-    "4 GLM unavailable": Scene(exhausted=(GLM,)),
-    "5 Kimi Code unavailable": Scene(exhausted=(KCODE,)),
-    "6 several exhausted": Scene(exhausted=(CLAUDE, CHATGPT)),
-    "7 every subscription out, all paid off": Scene(exhausted=SUBS, paid_on=(), approved=5.0),
-    "8 one paid on and approved": Scene(exhausted=SUBS, paid_on=("kimi",), approved=5.0),
-    "8b one paid on, not approved": Scene(exhausted=SUBS, paid_on=("kimi",), approved=0.0),
-    "9 paid off during a paused run": Scene(exhausted=SUBS, paid_on=APIS, approved=5.0,
-                                            off_at_dispatch=APIS),
-    "13 long context on a long window": Scene(need_tokens=700_000),
-    # The 1M windows used up: a task that fits 272K goes on there; one that
-    # does not skips it, before any request, to an approved 1M paid window.
-    "14 long to shorter context": Scene(exhausted=(CLAUDE, GLM), need_tokens=250_000),
-    "14b too long for the shorter one": Scene(exhausted=(CLAUDE, GLM), need_tokens=300_000,
-                                              approved=5.0),
-    "17 five-layer exhaustion": Scene(exhausted=SUBS, paid_on=(), approved=0.0),
-}
-
-
-# For each scenario, every role is served on the position the oracle names; a stopped role has a
-# reason for each of its positions.
-@pytest.mark.parametrize("scene", SCENES)
-def test_the_generated_setup_is_served_where_the_rules_say(monkeypatch, scene):
-    rts = world(monkeypatch, WORLDS["all"])
-    chains = _chains(generated(rts))
-    sc = SCENES[scene]
-    for pid, c in chains.items():
-        got, why = serve(chains, pid, rts, sc)
-        assert got == oracle(c, pid, sc), (scene, pid, got, why)
-        if got is None:
-            # Stopped: every position was skipped before a request, each with why.
-            assert len(why) == len(c.entries), (scene, pid, why)
-
-
-# Scenarios 10 to 12: an agent without search permission is refused at dispatch, and a run
-# disabled for itself is refused before it starts. The legacy global value has no effect.
-@pytest.mark.usefixtures("web_search_on")
-def test_search_off_or_prohibited_is_refused_at_dispatch_and_required_search_stops(
-        monkeypatch):
-    from harness.runtime import search_settings as ss
-
-    rts = world(monkeypatch, WORLDS["all"])
-    chains = _chains(generated(rts))
-    ss.save({"paid_enabled": True})
-    settings = ss.saved()
-    for pid, c in chains.items():
-        for i, e in enumerate(c.entries):
-            auth = dispatch_gate.Authorization(position=i, approved_usd=5.0, search=True,
-                                               paid_search=True)
-            assert dispatch_gate.decide(e.route, purpose=dispatch_gate.SEARCH, auth=auth,
-                                        state="on", search=settings).ok
-            no_agent = dataclasses.replace(auth, search=False)
-            d = dispatch_gate.decide(e.route, purpose=dispatch_gate.SEARCH, auth=no_agent,
-                                     state="on", search=settings)
-            assert not d.ok and d.code == dispatch_gate.SEARCH_PROHIBITED, (pid, e, d)
-    # Required but disabled for this run: refused before it starts, saying so.
-    from harness.research import search_policy
-
-    params = {"search_required": True, "search_mode": "disable",
-              "agents": {"research": {"profile": "research",
-                                      "chain": [e.view() for e in chains["research"].entries]}}}
-    why = search_policy.required_unavailable(params, rts=rts, settings=settings)
-    assert why is not None and "for this run" in why.message, why
-
-
-# Scenarios 15, 16 and 18: the Builder moves off Claude when it is used up, reviewers then skip
-# every family that wrote the candidate; a composed hand-off carries the run's blocks, and a
-# resume finds the limit on the connection and starts where the run left off.
-def test_independence_after_a_builder_fallback_and_a_composed_handoff_and_resume(
-        monkeypatch):
-    rts = world(monkeypatch, WORLDS["all"])
-    out = generated(rts)
-    chains = _chains(out)
-    sc = Scene(exhausted=(CLAUDE,))
-    b, _ = serve(chains, "builder", rts, sc)
-    built = chains["builder"].entries[b]
-    assert built.route != CLAUDE
-    written = frozenset({chain_mod.entry_family(built.route, built.model),
-                         chain_mod.entry_family(*_first(chains["documentation"]))})
-    for pid in REVIEWERS:
-        sc2 = dataclasses.replace(sc, written=written, exhausted=(CLAUDE, CHATGPT), approved=5.0)
-        got, why = serve(chains, pid, rts, sc2)
-        assert got == oracle(chains[pid], pid, sc2), (pid, got, why)
-        if got is not None:
-            e = chains[pid].entries[got]
-            assert chain_mod.entry_family(e.route, e.model) not in written, (pid, e)
-        # Each served model's own output limit is the registry's for that
-        # connection (no global output number).
-        if got is not None:
-            from harness.runtime import context_strategy
-
-            e = chains[pid].entries[got]
-            cap = capabilities.capability(e.route, e.model)
-            assert context_strategy.effective(pid, e.route, e.model).max_output == cap.max_output
-    # Hand-off: the next stage sees the blocks the first one found.
-    from harness.subscription import policy
-
-    bill = policy.RunBilling(chains=dict(chains))
-    chain_mod.block(bill, CLAUDE, "", chain_mod.Cause(chain_mod.LIMIT, "exhausted", "limit"))
-    first_ok = [i for i in range(len(chains["builder"].entries))
-                if not chain_mod.failed(chain_mod.evaluate(chains["builder"], i, billing=bill,
-                                                           routes=rts, role="builder"))]
-    assert chains["builder"].entries[first_ok[0]].route != CLAUDE
-    # Resume: a new run object; the limit is the connection's recorded state.
-    rts_r = dict(rts)
-    rts_r[CLAUDE] = dataclasses.replace(rts[CLAUDE], state="limited",
-                                        limit={"limited": True, "problem": "rate"})
-    fresh = policy.RunBilling(chains=dict(chains))
-    again = [i for i in range(len(chains["builder"].entries))
-             if not chain_mod.failed(chain_mod.evaluate(chains["builder"], i, billing=fresh,
-                                                        routes=rts_r, role="builder"))]
-    assert again and again[0] == first_ok[0], (again, first_ok)
-
-
-# Returns: The route and model of the chain's first entry.
-def _first(c: chain_mod.AgentChain) -> tuple[str, str]:
-    return c.entries[0].route, c.entries[0].model

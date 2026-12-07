@@ -1,11 +1,6 @@
 # harness/checks/efficacy.py
 # Purpose: The revert-and-rerun check: does the candidate's own test fail when its source change is reverted.
-# Used by: harness.agents.sdk_stages, harness.decide.test_changes,
-#   harness.loop.{detectors,engine,repair}, harness.pipeline,
-#   harness.record.{resume_identity,taken_up}, scripts.negative_control.run.
-#   Also harness.host.checks, harness.checks.candidate.
-#   Moved from harness.decide.efficacy, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.checks.candidate, harness.haskap_agents.planner, harness.host.checks.
 # Revert the source change, keep the candidate's tests, run the suite, and compare with a
 # baseline rather than with "did the suite fail": a test already failing at the base (a red
 # regression test for the very bug) would otherwise make every candidate look verified. So
@@ -27,8 +22,6 @@ from __future__ import annotations
 
 import ast
 import contextlib
-import hashlib
-import json
 import re
 import subprocess
 from dataclasses import dataclass
@@ -397,15 +390,6 @@ def _write_base(worktree: Path, paths: list[str], base_ref: str,
 # tests, *.test.mjs, were counted as tests at 3), so that a
 # resumed run does not take up a result another rule decided (rule_of).
 RULE_VERSION = 3
-
-
-# Returns: The key of the rule and the inputs an efficacy result was decided with: RULE_VERSION,
-#   the documentation reason (documentation_task) and the test command, hashed. A resumed run
-#   takes up a recorded result only when its key is the same (harness.record.taken_up,
-#   harness.loop.engine), and decides again otherwise.
-def rule_of(*, documentation: str, test_command: str) -> str:
-    blob = json.dumps([documentation or "", test_command or ""]).encode()
-    return f"v{RULE_VERSION}:" + hashlib.sha256(blob).hexdigest()[:16]
 
 
 # Returns: True when rule (a rule_of key) was made by the current RULE_VERSION.

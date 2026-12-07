@@ -202,7 +202,6 @@ def test_its_script_is_sound_shell_and_weakens_nothing():
     assert "ansible.builtin.script" in book[0]["tasks"][1]
 
 
-
 # The person's keys are root's, outside the user's home (which the user, and so its steps, can
 # change): root never writes, follows or changes the ownership of anything there (a link
 # ~/.ssh/authorized_keys.new -> /etc/shadow, or ~/.ssh -> /etc, planted by a step, would
@@ -334,16 +333,6 @@ def test_a_step_placed_on_it_runs_in_its_sandbox_with_no_instance(monkeypatch):
     fit = placement.fit({"entry": "x", "memory_mb": 32000, "gpu": "none", "platforms": ()},
                         registry.get("m-55aa55aa55"))
     assert fit.ok, fit.reasons
-
-
-def test_a_measurement_is_refused_there_with_why():
-    from harness.compute import remote as compute_remote
-    from harness.compute.models import Limits
-
-    registry.add(_record())
-    with pytest.raises(compute_remote.RemoteExecutionError, match="bubblewrap sandbox"), \
-            compute_remote.on_machine("m-55aa55aa55", Limits(mem_mb=512)):
-        pass
 
 
 def test_the_cli_and_the_page_add_one_without_incus(monkeypatch, capsys):

@@ -1,8 +1,8 @@
 # harness/runtime/agent_profiles.py
 # Purpose: Each agent profile's saved model chain (a primary and up to five backups), its catalogue definition and its validation.
-# Used by: harness.agents.chain, harness.agents.roles, harness.providers.availability, harness.ui.server,
-#   harness.workflow.definition, harness.runtime.dispatch_gate (interactive), and 20 other
-#   modules.
+# Used by: harness.catalog.agent_settings, harness.catalog.agent_trash, harness.catalog.custom,
+#   harness.catalog.protocols, harness.haskap_agents.spread, harness.providers.availability and 9
+#   other modules.
 # Every model-driven agent role has one profile, derived from the catalogue
 # (harness/catalog/profiles: name, purpose, engine role, needed capabilities, page section),
 # plus lead variants, the person's custom agents (harness.catalog.custom, section "My
@@ -267,16 +267,6 @@ PROFILES: Sequence[ProfileDef] = _Profiles()
 BY_ID: MutableMapping[str, ProfileDef] = _ById()
 
 
-# Returns: The definition of profile_id: the profile BY_ID has, else Haskap's own helper of
-#   that id (SYSTEM_HELPERS), else None. Read by the code that runs helpers (the delegation
-#   roster and the dispatch checks), never by a page or a setting.
-def definition(profile_id) -> ProfileDef | None:
-    d = BY_ID.get(profile_id)
-    if d is None and isinstance(profile_id, str) and profile_id in SYSTEM_HELPERS:
-        return SYSTEM_HELPERS[profile_id][1]
-    return d
-
-
 # Returns the built-in profile a custom agent's (or Haskap's own capability agent's) tables are
 # read by (its home: its template,
 # else one chosen from its capabilities, custom.home_of), for the tables keyed by built-in
@@ -304,16 +294,6 @@ REVIEWER_PROFILES = frozenset({"reviewer-security", "reviewer-architecture", "le
 # re-exports it.
 def reviewer_profile(profile: str) -> bool:
     return profile in REVIEWER_PROFILES or base_of(profile) in REVIEWER_PROFILES
-
-
-# Tells whether an agent's turns answer a person at the conversation (Haskap,
-# agent id "spec", or a profile whose mode is interactive) rather than run unattended. The
-# entry check (harness.agents.chain.evaluate) and the dispatch gate
-# (harness.runtime.dispatch_gate) both ask this. Moved from harness.agents.chain, which
-# re-exports it.
-def interactive(agent_id: str, profile: str = "") -> bool:
-    d = definition(profile)
-    return agent_id == "spec" or (d is not None and d.mode == "interactive")
 
 
 # Raised by save() for a selection that cannot be saved. problems is the validate() list
@@ -458,22 +438,6 @@ def spread_reviewers() -> bool:
     if handed in ("0", "1"):
         return handed == "1"
     return bool(settings().get("spread_reviewers", False))
-
-
-# Returns the current choice for SPREAD_REVIEWERS_ENV.
-def spread_reviewers_handoff() -> str:
-    return "1" if spread_reviewers() else "0"
-
-
-# Sets the spread-reviewers choice, preserving every profile and other setting.
-# Errors: OSError through _keep_damaged and _write.
-# Side effects: Holds the profiles lock; copies an unparseable file aside first.
-def set_spread_reviewers(on: bool) -> None:
-    with _locked():
-        _keep_damaged()
-        s = settings()
-        s["spread_reviewers"] = bool(on)
-        _write(profiles_raw(), s)
 
 
 # Drops the general Spread models switch an earlier build kept ("spread_models"; there is none

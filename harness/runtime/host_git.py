@@ -1,7 +1,7 @@
 # harness/runtime/host_git.py
 # Purpose: The one way the harness runs git: its own binary, dangerous settings pinned off, confined in agent-writable repositories.
-# Used by: harness.runtime.git_ops, harness.runtime.repo_copy, harness.github.cleanroom, harness.config,
-#   harness.agents.sdk_stages, and 21 other modules.
+# Used by: adapters.bandit_adapter.runner, harness.checks.efficacy, harness.checks.environment,
+#   harness.checks.remeasure, harness.checks.repo_target, harness.config and 21 other modules.
 # The one way the harness runs git. Repositories it touches can hold content it did not
 # write (the working copy and its worktrees are agent-writable; a managed clone holds what
 # GitHub has), and git run there can execute that content through PATH, hooks, or config

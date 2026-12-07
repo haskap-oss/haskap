@@ -107,7 +107,7 @@ class Aux:
     billing: str = "api"
     agents: tuple[str, ...] = ()
     # For paid web search: the subscription search routes that can be
-    # selected instead now (harness.research.routes), by name.
+    # selected instead now (harness.providers.search.routes), by name.
     alternatives: tuple[str, ...] = ()
     # What one of them may still charge beside its plan (``SearchRoute.billing_note``).
     notes: tuple[str, ...] = ()
@@ -278,15 +278,15 @@ def option_list(profile_id: str, rts=None) -> list[Option]:
 
 
 # Returns the paid auxiliary routes a setup would use.
-# Returns: [] without a research agent or when research.run.search_route finds no paid search
+# Returns: [] without a research agent or when search.search_route finds no paid search
 #   connection this run may spend on; else one web_search Aux for that connection, with the
 #   selectable subscription search routes as alternatives and their billing notes.
 def aux_routes(rts, research: bool) -> list[Aux]:
     if not research:
         return []
-    from harness.research import run as research_run
+    from harness.providers.search import search
 
-    found = research_run.search_route(rts)
+    found = search.search_route(rts)
     if not found:
         return []
     from harness import providers

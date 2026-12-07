@@ -1,7 +1,8 @@
 # harness/runtime/proxy.py
 # Purpose: The loopback egress proxy for model calls: holds the provider keys, decides, reserves, forwards and records each request.
-# Used by: harness.lifecycle, harness.agents.roles, harness.agents.sdk_stages, harness.cli,
-#   harness.research.search, scripts/live_check.py.
+# Used by: adapters.codex_adapter.runner, harness.entries.search_service, harness.entries.step,
+#   harness.extract.wire, harness.haskap_agents.gateway, harness.haskap_agents.paid_search and 6
+#   other modules.
 # Agents hold no provider key. Every model call made through Haskap's own model clients
 # leaves through this proxy, which holds the real keys and records what went out, so a
 # call is metered by construction. A minted hx- token is useless anywhere but here: an
@@ -245,13 +246,6 @@ def _rehost_plans() -> dict:
     from harness.entries import rehost
 
     return rehost.PLANS
-
-
-# Returns: The paths a re-hosted entry may send (harness.entries.rehost.PATHS).
-def _rehost_paths() -> dict:
-    from harness.entries import rehost
-
-    return rehost.PATHS
 
 
 # Returns: The model ``name`` a re-hosted or translated client asked for stands for: the run's
@@ -510,10 +504,6 @@ class CallRecord:
     status: int
     tokens: int = 0
     reason: str = ""
-    # Whether the request carried its role's instructions: "present",
-    # "altered", "absent" (instructions_in), or "" when not checked (a
-    # refused request, or a body that is not JSON). Only the verdict is logged, never the request.
-    instructions: str = ""
     # The request's id in requests.jsonl, the call it belongs to, the model it
     # named, its token counts by category, and their calculated cost at the
     # run's pinned prices (None when there was no answer to count).
@@ -582,48 +572,6 @@ NOT_PROCESSED = frozenset({400, 401, 403, 404, 413, 422, 429, 529})
 # Returns: Whether an answer stopped at its output limit (wire.truncated).
 def truncated(provider: str, doc) -> bool:
     return wire.truncated(provider, doc)
-
-
-# Checks whether a request body carries the role's full instructions (system_prompt),
-# the last point at which the harness sees what a provider is sent. The verdict is only
-# recorded on the CallRecord; the request is forwarded whatever it is.
-# Returns: "present" when the whole instructions text is in the body's strings;
-#   "altered" when only the first line of UNTRUSTED_CONTENT_DIRECTIVE is; "absent"
-#   when neither is; "" for an unknown role or a body that is not JSON. Only a loop
-#   engine's role has instructions (harness.agents.prompts, read only for one); a catalog
-#   entry's or a host agent's request is not one.
-def instructions_in(role: str, body: bytes) -> str:
-    from harness.models import Role
-
-    try:
-        known = Role(role)
-    except (ValueError, TypeError):
-        return ""
-    from harness.agents.prompts import UNTRUSTED_CONTENT_DIRECTIVE, system_prompt
-
-    try:
-        told = system_prompt(known)
-        doc = json.loads(body)
-    except (KeyError, ValueError, TypeError, RecursionError):
-        return ""
-    texts: list[str] = []
-
-    # Collects every string in a decoded JSON value into texts, depth first; a stack, not
-    # recursion, so JSON nested past the recursion limit is not a crash.
-    stack = [doc]
-    while stack:
-        v = stack.pop()
-        if isinstance(v, str):
-            texts.append(v)
-        elif isinstance(v, list):
-            stack.extend(reversed(v))
-        elif isinstance(v, dict):
-            stack.extend(reversed(list(v.values())))
-    sent = "\n".join(texts)
-    if told in sent:
-        return "present"
-    opening = UNTRUSTED_CONTENT_DIRECTIVE.split("\n", 1)[0]
-    return "altered" if opening in sent else "absent"
 
 
 # The proxy's shared state: the provider keys it holds, the minted grants, the call
@@ -1166,7 +1114,6 @@ class ProxyState:
             except OSError:
                 return
 
-
     # Appends a request about to be forwarded (or refused at admission) to requests.jsonl
     # beside proxy.jsonl, fsynced, so a request with no answer after a killed run is still
     # on the record with its size and estimate. Nothing is written without a log_path;
@@ -1640,7 +1587,6 @@ class _Handler(BaseHTTPRequestHandler):
     # The request id whose input this handler holds against the task's token limit
     # (_token_check), "" when none.
     _held_tokens = ""
-
 
     # Silences the per-request log BaseHTTPRequestHandler writes to stderr.
     def log_message(self, *args: Any) -> None:
@@ -2647,7 +2593,6 @@ class _Handler(BaseHTTPRequestHandler):
                             else (self.rfile.read(length) if length else b""))
         # The model it names, recorded even for a request refused before it is priced.
         call.model = _model_named(a, body)
-        call.instructions = instructions_in(grant.role, body)
         bridge = None
         if bridged:
             # Read as Chat Completions and sent on as the Messages request it means; from
@@ -4572,8 +4517,7 @@ class _Handler(BaseHTTPRequestHandler):
     # gives it back (do_POST), so requests sent at once cannot pass the limit together.
     # Returns: The refusal detail, or "".
     # Side effects: Sets self._input_est (read by _account) and self._held_tokens (the
-    #   request id holding input); on a refusal notes the call's failure and calls
-    #   token_enforcement.refuse, which pauses the call.
+    #   request id holding input); on a refusal notes the call's failure.
     def _token_check(self, grant: Grant, call: CallRecord, size, requested: int = 0,
                      plan: bool = False) -> str:
         from harness.context import observe
@@ -4608,8 +4552,6 @@ class _Handler(BaseHTTPRequestHandler):
         if not code:
             return ""
         self.state.note_failure(grant.call_id, token_enforcement.failure(code, detail))
-        token_enforcement.refuse(grant.call_id, code=code, detail=detail, role=grant.role,
-                                 model=call.model, provider=grant.adapter or call.provider)
         return detail
 
     # Admits a subscription-billed request: no dollars are reserved and the output limit
@@ -4987,31 +4929,6 @@ class _TrackedHTTPS(urllib.request.HTTPSHandler):
         return self.do_open(functools.partial(_TrackedTLSConnection, state=self._haskap_state,
                                               lease=self._haskap_lease),
                             req, context=self._context)
-
-
-# Stand-in for ProxyState where no socket needs tracking.
-class _Untracked:
-
-    # Does nothing.
-    def opened(self, sock) -> None:
-        return None
-
-
-# Builds urllib handlers for a request Haskap sends on a connection outside this proxy
-# (a run's web search on an API key, harness.research.search): each request on route is
-# written under a lease on its switch (_dispatch_lease, mode "client" when purpose is
-# set).
-# Returns: (_TrackedHTTP, _TrackedHTTPS) with no socket tracking.
-# The requests raise TurnedOff or Disconnected, Refused (dispatch_gate's decision for
-# purpose with auth) or Unknown before a byte is written when none may be sent; a key
-# (fingerprint, read under generation) from before a Disconnect is refused too.
-def leased_handlers(route: str, *, generation: int | None = None,
-                    fingerprint: str | None = None, purpose: str = "", auth=None,
-                    ) -> tuple[urllib.request.BaseHandler, ...]:
-    lease = functools.partial(_dispatch_lease, route, generation=generation,
-                              fingerprint=fingerprint, purpose=purpose, auth=auth,
-                              mode="client" if purpose else "")
-    return (_TrackedHTTP(_Untracked(), lease), _TrackedHTTPS(_Untracked(), lease))
 
 
 # ThreadingHTTPServer whose request threads are kept so Proxy.stop can wait for them.

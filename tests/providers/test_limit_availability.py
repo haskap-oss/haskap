@@ -34,11 +34,8 @@ from pathlib import Path
 
 import pytest
 
-from harness import providers
-from harness.agents import chain as chain_mod
 from harness.providers import accounts, availability
 from harness.runtime import agent_profiles as ap
-from harness.runtime import provider_keys
 from harness.subscription import (
     classify,
     claude_code,
@@ -47,18 +44,14 @@ from harness.subscription import (
     kimi_signin,
     store,
 )
-from harness.subscription.policy import RunBilling
 from tests.support import signin
 from tests.support.limit_world import (
     KIMI_KEY,
     MODELS,
-    NAMES,
     SLUG,
     at,
     connect,
-    consumers,
     hit_limit,
-    planner_can,
     rid,
 )
 from tests.support.planner_world import api
@@ -136,79 +129,6 @@ def test_a_refusal_counts_only_the_tries_a_person_allowed():
 
 
 # ------------------------------------------------------------------ every connection, every consumer
-
-# For each subscription connection, with and without a reset time, every
-# consumer (the card, the picker, Haskap, run setup and execution) says
-# Unavailable with one shared sentence naming the connection and the limit (the
-# time, or that none was given); after the reset passes or a person's Try again,
-# every one says Available.
-@pytest.mark.parametrize("known", [False, True], ids=["unknown-reset", "reset-time"])
-@pytest.mark.parametrize("route", list(MODELS))
-def test_a_recorded_limit_says_unavailable_in_every_consumer_with_the_same_sentence(
-        journey, monkeypatch, route, known):
-    name, route = route, rid(route)
-    sel = connect(monkeypatch, name)
-    if planner_can(sel["model"]):
-        ap.save("spec", sel, [])
-    reset = time.time() + 3600 if known else None
-    hit_limit(name, reset)
-    got = consumers(name, journey)
-    assert {k: v[0] for k, v in got.items()} == {k: False for k in got}, got
-    sentences = {v[1] for v in got.values()}
-    assert len(sentences) == 1, got
-    [sentence] = sentences
-    assert sentence.startswith(NAMES[name]) and "usage limit" in sentence and sentence.endswith(".")
-    assert sentence.count(".") == 1, "one sentence"
-    if known:
-        assert time.strftime("%H:%M", time.localtime(reset)) in sentence
-    else:
-        assert "no reset time was given" in sentence and "retry when you are ready" in sentence
-    r = at(route)
-    assert (r.state, r.usable) == ("limited", False) and r.limit["unknown_reset"] is (not known)
-    # The way on: the provider's time passing; or, with none, a person's Try again.
-    if known:
-        rec = accounts.limit_record(route)
-        accounts._write_limit(route, {**rec, "reset_at": time.time() - 5})
-    else:
-        assert accounts.grant_retry(route)["granted"] is True
-    after = consumers(name, journey)
-    assert {k: v for k, v in after.items()} == {k: (True, "") for k in after}, after
-    assert at(route).state == "ready"
-
-
-# An API key's balance refusal: the run's own chain.Block refuses it for the
-# rest of the run; once kept beyond the run (api_limits, read through the one
-# rule) the next run and availability skip it; Try again lets one call through
-# and sends nothing to allow it.
-def test_an_api_keys_balance_is_kept_by_the_one_rule_and_tried_again_by_a_person(monkeypatch):
-    provider_keys.save("openai", "sk-limit-test-openai-0000000000000000")
-    sel = {"route": "openai", "model": "openai/gpt-5.6-terra"}
-    rts = accounts.routes()
-    assert availability.of(sel, ("tool_calls",), rts=rts)["available"] is True
-    c = chain_mod.AgentChain("builder-a", "builder", "builder", (chain_mod.Entry(**sel),))
-    billing = RunBilling(allowance_usd=1.0)
-    ok = chain_mod.evaluate(c, 0, billing=billing, routes=rts, role="builder")
-    assert chain_mod.failed(ok) == []
-    cause = chain_mod.Cause(chain_mod.LIMIT, classify.EXHAUSTED, "openai_insufficient_quota",
-                            "OpenAI balance used up", None, True)
-    chain_mod.block(billing, "openai", sel["model"], cause)
-    refused = chain_mod.evaluate(c, 0, billing=billing, routes=rts, role="builder")
-    assert chain_mod.failed(refused) == ["availability"]
-    assert "balance used up" in chain_mod.reason_of(refused)
-    assert chain_mod.skip_cause(refused).klass == chain_mod.LIMIT
-    # Nothing kept yet: there is no limit to try again.
-    got = accounts.grant_retry("openai")
-    assert got["ok"] is False and got["granted"] is False and "not at a usage limit" in got["error"]
-    # Kept beyond the run, every consumer reads it through the one rule.
-    assert chain_mod.remember_api_outcome("openai", sel["model"], cause)
-    later = chain_mod.evaluate(c, 0, billing=RunBilling(allowance_usd=1.0),
-                               routes=accounts.routes(), role="builder")
-    assert chain_mod.failed(later) == ["availability"]
-    assert chain_mod.skip_cause(later).code == "openai_insufficient_quota"
-    assert "balance is used up" in availability.of(sel, ("tool_calls",))["reason"]
-    got = accounts.grant_retry("openai")
-    assert got["ok"] is True and got["granted"] is True
-    assert availability.of(sel, ("tool_calls",))["available"] is True
 
 
 # ------------------------------------------------------------------ rejected, expired: never a limit
@@ -490,111 +410,6 @@ def test_try_again_for_a_connection_outside_the_agent_s_chain_does_nothing(journ
 
 
 # ------------------------------------------------------------------ the chain, the order, the spending
-
-# Try again re-enables one connection for one attempt: the plan entry becomes
-# eligible while the paid backup still needs the approved allowance; once the
-# attempt is refused, the run's block and the chain's order decide what is
-# next.
-def test_try_again_re_enables_one_connection_and_leaves_the_chain_and_the_spending_as_they_were(monkeypatch):
-    connect(monkeypatch, "kimi-code")
-    provider_keys.save("openai", "sk-limit-test-openai-0000000000000000")
-    plan = {"route": "kimi-code", "model": MODELS["kimi-code"]}
-    paid = {"route": "openai", "model": "openai/gpt-5.6-terra"}
-    c = chain_mod.AgentChain("builder-a", "builder", "builder", (chain_mod.Entry(**plan), chain_mod.Entry(**paid)))
-    hit_limit("kimi-code")
-    nothing = RunBilling(allowance_usd=0.0)
-    approved = RunBilling(allowance_usd=2.0)
-    for billing, spends in ((nothing, False), (approved, True)):
-        rts = accounts.routes()
-        assert chain_mod.failed(chain_mod.evaluate(c, 0, billing=billing, routes=rts, role="builder")) == ["availability"]
-        backup = chain_mod.evaluate(c, 1, billing=billing, routes=rts, role="builder")
-        assert (chain_mod.failed(backup) == []) is spends, "the paid backup needs the approved allowance"
-    assert accounts.grant_retry("kimi-code")["granted"]
-    for billing, spends in ((nothing, False), (approved, True)):
-        rts = accounts.routes()
-        assert chain_mod.failed(chain_mod.evaluate(c, 0, billing=billing, routes=rts, role="builder")) == [], \
-            "the plan takes its one attempt"
-        backup = chain_mod.evaluate(c, 1, billing=billing, routes=rts, role="builder")
-        assert (chain_mod.failed(backup) == []) is spends, "the spending approval is what it was"
-        assert chain_mod.failed(backup) == ([] if spends else ["spending"])
-    # The first entry's attempt is refused: the run's own finding blocks it for the run, and the
-    # order of the chain decides what is next; the paid entry still needs the allowance.
-    chain_mod.block(nothing, "kimi-code", plan["model"], chain_mod.Cause(
-        chain_mod.LIMIT, classify.EXHAUSTED, "stand_in_limit", "limit", None, True))
-    rts = accounts.routes()
-    assert chain_mod.failed(chain_mod.evaluate(c, 0, billing=nothing, routes=rts, role="builder")) == ["availability"]
-    assert chain_mod.failed(chain_mod.evaluate(c, 1, billing=nothing, routes=rts, role="builder")) == ["spending"]
-
-
-# The paused-run panel offers Try again only for a limited connection of the
-# paused agent's chain with no reset time, Retry now stays off and Wait has
-# nothing to wait for; after three refused tries Try again is replaced by the
-# pause with its end.
-def test_a_paused_run_s_try_again_names_only_the_connections_of_its_chain_and_checks_the_team_would_start(
-        monkeypatch):
-    from harness.subscription import continuation as cont
-
-    connect(monkeypatch, "glm-coding")
-    hit_limit("glm-coding")
-    rec = _recovery(monkeypatch)
-    acts = rec["actions"]
-    glm = next(r for r in rec["routes"] if r["route"] == "glm-coding")
-    assert glm["state"] == "limited" and glm["unknown_reset"] is True and glm["reset_at"] is None
-    assert acts["retry"]["enabled"] is False, "Retry now needs a connection that can be used now"
-    t = acts["try_again"]
-    assert t["shown"] and t["enabled"] and [r["route"] for r in t["routes"]] == ["glm-coding"]
-    assert acts["wait"]["enabled"] is False, "nothing is waited for: the provider gave no time"
-    assert cont.try_again_of("kimi-code", "limited", {"unknown_reset": True, "can_retry": True,
-                                                       "attempts": 1})["can"] is True
-    assert cont.try_again_of("glm-coding", "limited", {"unknown_reset": False}) is None
-    assert cont.try_again_of("glm-coding", "rejected", {"unknown_reset": True}) is None
-    # Three refused tries in a row: replaced by the pause, with its end.
-    for _ in range(2):
-        assert accounts.grant_retry("glm-coding")["granted"]
-        hit_limit("glm-coding")
-    rec = _recovery(monkeypatch)
-    t = rec["actions"]["try_again"]
-    assert t["shown"] and t["enabled"] is False and t["routes"] == []
-    [paused] = t["cooldown"]
-    assert paused["route"] == "glm-coding" and paused["attempts"] == 3 and paused["until"] > time.time()
-
-
-# Returns continuation.recovery for a paused agent whose chain is the GLM
-# Coding Plan alone, from stand-in saved parameters and checkpoint.
-def _recovery(monkeypatch):
-    from harness.subscription import continuation as cont
-
-    params = {"agents": {"builder-a": {"profile": "builder", "chain": [
-        {"route": "glm-coding", "model": MODELS["glm-coding"]}]}}, "run_usd": 1.0}
-    monkeypatch.setattr(cont, "_saved_params", lambda run_dir: params)
-    cp = {"content": {"kind": "plan_limit", "agent": "builder-a", "chain": {"agent": "builder-a"}}}
-    return cont.recovery(Path("/nonexistent-run"), cp, None, [], rts=accounts.routes())
-
-
-# Every consumer of a limit reads it through the one rule: the panel and policy
-# use limit_state or limit_of, each route builder uses _limit_route or
-# limit_state without reading a reset time itself, and every subscription and
-# API key route is listed once.
-def test_every_consumer_of_a_limit_reads_it_through_the_one_rule():
-    import inspect
-
-    from harness.subscription import continuation, policy
-
-    assert not hasattr(continuation, "_limit_reset"), "the paused-run panel reads the availability answer"
-    for fn in (policy.Account.limited_now, availability.limit_reset):
-        assert "limit_state" in inspect.getsource(fn) or "limit_of" in inspect.getsource(fn), fn
-    for name in ("_plan_route", "_kimi_code_route", "_glm_coding_route", "_claude_code_route"):
-        src = inspect.getsource(getattr(accounts, name))
-        assert "_limit_route" in src or "limit_state" in src, name
-        assert "time.time" not in src and "reset_at" not in src, f"{name} must not read a reset time itself"
-    # Every adapter that is a subscription with a record has its limit listed once, and so
-    # does every API key (``api_limits``), read through ``_limit_route`` too.
-    subs = {a.id for a in providers.registry().values() if a.route == providers.SUBSCRIPTION}
-    assert subs == set(accounts.SUBSCRIPTION_LIMIT_ROUTES)
-    keys = {a.id for a in providers.registry().values() if a.route == providers.API}
-    assert keys == set(accounts.LIMIT_ROUTES) - subs
-    src = inspect.getsource(accounts._api_route)
-    assert "_limit_route" in src and "limit_state" in src and "time.time" not in src
 
 
 # ------------------------------------------------------------------ Kimi Code reached with its membership key

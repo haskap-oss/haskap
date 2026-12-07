@@ -143,13 +143,6 @@ def current() -> Settings:
     return _of(_file().get(KEY))
 
 
-# Returns: The choices in effect as the JSON text for ENV.
-def handoff() -> str:
-    s = current()
-    return json.dumps({"all": s.all, "entries": s.entries, "saved_at": s.saved_at},
-                      sort_keys=True)
-
-
 # Returns: The limit of one run. ``ids`` are the entry ids a choice may be saved under, the most
 #   particular first (a skill pack's, then its host agent's); ``step`` is its step's own choice
 #   (None for none). Step, then entry, then every entry.

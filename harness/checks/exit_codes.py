@@ -1,9 +1,6 @@
 # harness/checks/exit_codes.py
 # Purpose: Defines what a test command's exit code (and its own "ran nothing" output) means: failed, cannot run, or collected nothing.
-# Used by: harness.decide.efficacy, harness.record.taken_up, harness.runtime.testing.
-#   Also harness.checks.efficacy.
-#   Moved from harness.decide.exit_codes, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.checks.efficacy, harness.runtime.testing; tests.
 # The revert-and-rerun efficacy check asks whether the suite ran and failed or never ran;
 # harness.runtime.testing and harness.record.taken_up ask the narrower questions answered by
 # runner_error and collected_nothing. All take the answer from here, so it cannot drift.
@@ -11,7 +8,7 @@
 # not read as "the tests fail as claimed". Only codes in GENUINE_FAILURE_CODES count as a
 # genuine failure; every other non-zero code is ambiguous and never treated as one.
 # A separate module so the consumers do not depend on each other. Standard library only,
-# no I/O; held to the harness.decide import rule.
+# no I/O.
 
 from __future__ import annotations
 

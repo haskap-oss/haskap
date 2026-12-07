@@ -1,6 +1,6 @@
 # harness/runtime/token_settings.py
-# Purpose: Reads and saves the task token usage limit (Settings, Execution).
-# Used by: harness.cli, harness.subscription.token_enforcement, harness.ui.server.
+# Purpose: Reads the task token usage limit.
+# Used by: harness.subscription.token_enforcement.
 # One number, kept beside the request settings in <config dir>/run-requests.json under "tokens":
 #     {..., "tokens": {"task_limit": 8000000, "saved_at": <time>}}
 # task_limit is the input tokens all model requests of one task may carry together (each
@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from dataclasses import dataclass
 
 from harness.runtime import private_json, request_settings
@@ -59,12 +58,6 @@ class Settings:
 # Returns the shared settings file path: <config dir>/run-requests.json.
 def _path():
     return private_json.config_dir() / request_settings.NAME
-
-
-# Returns whether v is an int (not a bool) inside the range FIELDS gives for name.
-def _valid(v, name: str) -> bool:
-    lo, hi, _ = FIELDS[name]
-    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
 
 
 # Converts the "tokens" object to Settings.
@@ -109,37 +102,4 @@ def current() -> Settings:
     return _of(_file().get(KEY))
 
 
-# Returns the current setting as the JSON string for ENV: {"task_limit", "saved_at"}, or "{}"
-# when nothing valid was saved (current() then reads the default inside the sandbox).
-def handoff() -> str:
-    s = current()
-    return json.dumps({"task_limit": s.task_limit, "saved_at": s.saved_at} if s.saved else {},
-                      sort_keys=True)
-
-
-# Saves the task token usage limit.
-# Inputs: changes is a dict with task_limit, an int from 500,000 to 200,000,000.
-# Returns: {"ok": True, "settings": current().view()}; {"ok": False, "error"} when changes is
-#   not a dict or has no task_limit; {"ok": False, "errors": {"task_limit": reason}, "error"}
-#   when the value is out of range. Nothing is written on a refusal.
-# Errors: OSError through private_json.write_json.
-# Side effects: Holds request_settings.LOCK (the same file's lock); rewrites the file as saved
-#   (never from ENV or current()) with "tokens" replaced and every other key (the request
-#   settings) kept; adds version 1 if missing.
-def save(changes) -> dict:
-    if not isinstance(changes, dict) or "task_limit" not in changes:
-        return {"ok": False, "error": "send the setting as an object with task_limit"}
-    if not _valid(changes["task_limit"], "task_limit"):
-        lo, hi, _ = FIELDS["task_limit"]
-        why = f"must be a whole number from {lo:,} to {hi:,}"
-        return {"ok": False, "errors": {"task_limit": why}, "error": f"{LABEL}: {why}"}
-    with private_json.locked(request_settings.LOCK):
-        doc = _file()
-        doc[KEY] = {"task_limit": changes["task_limit"], "saved_at": time.time()}
-        doc.setdefault("version", 1)
-        private_json.write_json(_path(), doc)
-    return {"ok": True, "settings": current().view()}
-
-
-__all__ = ("ENV", "FIELDS", "KEY", "LABEL", "TASK_DEFAULT", "Settings", "current", "handoff",
-           "save")
+__all__ = ("ENV", "FIELDS", "KEY", "LABEL", "TASK_DEFAULT", "Settings", "current")

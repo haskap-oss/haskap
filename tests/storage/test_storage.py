@@ -75,34 +75,6 @@ def test_a_root_relative_reference_finds_the_place_after_the_data_root_moves(
         assert paths.from_ref(bad) is None
 
 
-# Checks that the loaded configuration's runs, worktree and copy roots are absolute under
-#   the data root from any directory, dump as written, and give the same workflow settings
-#   digest whatever the data root.
-def test_the_configuration_places_its_roots_and_binds_the_same_digest_anywhere(
-        tmp_path, monkeypatch):
-    from harness.config import load_config
-    from harness.workflow import v4
-
-    cfg_path = ROOT / "config" / "pipeline.yaml"
-    digests = set()
-    for n, where in enumerate((tmp_path, Path("/"))):
-        monkeypatch.chdir(where)
-        monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / f"data{n}"))
-        monkeypatch.delenv("HASKAP_DATA_HOME", raising=False)
-        cfg = load_config(cfg_path, repo_path=tmp_path)
-        assert cfg.runs_root == tmp_path / f"data{n}" / "haskap" / "runs"
-        assert cfg.worktree_root == tmp_path / f"data{n}" / "haskap" / "worktrees"
-        assert cfg.resolved_copy_root == tmp_path / f"data{n}" / "haskap" / "copies"
-        dumped = cfg.model_dump(mode="json")
-        assert (dumped["runs_root"], dumped["worktree_root"]) == ("runs", "worktrees")
-        digests.add(v4.settings_sha256({"models": {"builder-a": "openai/gpt-5.6-terra"}}, cfg,
-                                       cfg_path))
-    assert len(digests) == 1
-    # A copy with another runs_root dumps that one.
-    other = cfg.model_copy(update={"runs_root": tmp_path / "else"})
-    assert other.model_dump(mode="json")["runs_root"] == str(tmp_path / "else")
-
-
 # ------------------------------------------------------------------ recorded paths
 
 # Journals of data moves made by unsupported development versions, each finished, as they

@@ -118,14 +118,6 @@ LAUNCH = {"services": [{"name": "web", "runtime": "python", "argv": ["python", "
           "open_path": "/"}
 
 
-# Returns: LAUNCH (or `declared`) resolved for the tree at app_dir
-#   (harness.specialists.launch.resolve).
-def launch_of(app_dir: Path, declared: dict | None = None) -> dict:
-    from harness.specialists import launch
-
-    return launch.resolve(app_dir, declared or LAUNCH)
-
-
 # A wheel RECORD hash entry: "sha256=" and the unpadded base64url digest.
 def _record_hash(data: bytes) -> str:
     return "sha256=" + base64.urlsafe_b64encode(hashlib.sha256(data).digest()).rstrip(b"=").decode()

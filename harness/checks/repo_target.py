@@ -149,11 +149,3 @@ def check(*, repo_path: Path, snapshot_root: Path, archive_root: Path,
     return out
 
 
-# Returns: The problems as indented plain text for the terminal.
-def format_problems(problems: list[Problem], *, repo_path: Path) -> str:
-    lines = [f"target repository: {repo_path}", ""]
-    for p in problems:
-        lines.append(f"  {p.check}")
-        lines.append(f"    {p.detail}")
-        lines.append(f"    fix: {p.fix}")
-    return "\n".join(lines)

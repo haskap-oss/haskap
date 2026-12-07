@@ -5,7 +5,8 @@
 #   are kept.
 # Used by: pytest (scripts/run_tests.py collects it).
 # The token is not used from the file, from an exported GITHUB_TOKEN, or by a client, clone,
-#   fetch or publisher that read it earlier. Connecting again works. Each refusal is checked
+#   or fetch that read it earlier (a host run's publishing: tests/host/test_publish_routes.py).
+#   Connecting again works. Each refusal is checked
 #   on the GitHub stand-in's request log (no request with the old token after the
 #   disconnection) and on the bare repository standing in for GitHub's git side (nothing
 #   pushed). The server is the real one with the stand-in (tests/support/github_world.py).
@@ -20,11 +21,9 @@ import pytest
 from harness.github import auth
 from harness.github.client import GitHubClient, GitHubError
 from harness.github.clones import ensure_clone
-from harness.github.record import read_publication
 from tests.support.github_world import (
     FULL,
     TOKEN,
-    _publish,
     get,
     git,
     post,
@@ -46,7 +45,7 @@ def _connect_and_choose(ui) -> Path:
 #   repository selection is cleared, every authenticated operation (listing, selecting) is
 #   refused without a request to GitHub or a push (a host run's publishing reads the same
 #   token and refuses without one: tests/host/test_publish_routes.py),
-#   an exported GITHUB_TOKEN is ignored, local clones, changes, runs and the provider key
+#   an exported GITHUB_TOKEN is ignored, local clones, changes and the provider key
 #   are kept, and connecting again allows selecting.
 def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui, monkeypatch):
     from harness.runtime import provider_keys
@@ -85,10 +84,9 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
     assert fake.calls[seen:] == []
     monkeypatch.delenv("GITHUB_TOKEN")
 
-    # Kept: the clone and its local change, the run's folder, the Haskap sign-in (these
-    # requests carry it) and the provider connection.
+    # Kept: the clone and its local change, the Haskap sign-in (these requests carry it) and
+    # the provider connection.
     assert (clone / "notes.txt").read_text() == "mine\n" and (clone / ".git").is_dir()
-    assert (ui["world"]["run_dir"] / "audit.jsonl").is_file()
     assert provider_keys.saved_key("ANTHROPIC_API_KEY") == "sk-ant-unrelated-connection-000000000000"
 
     # Connecting again works: the repository can be chosen and published.
@@ -104,64 +102,13 @@ def test_disconnect_removes_access_clears_the_selection_and_keeps_local_work(ui,
 #   a managed GitHub clone is the GitHub selection.
 def test_a_local_checkout_chosen_by_path_is_not_cleared(ui, tmp_path):
     post(ui, "/api/github/connect", {"token": TOKEN})
-    own = ui["world"]["copy"]
+    own = tmp_path / "own-checkout"
+    subprocess.run(["git", "clone", "-q", str(ui["world"]["clone"]), str(own)], check=True,
+                   capture_output=True)
     ui["state"].target_override = Path(own)
     _, r = post(ui, "/api/github/disconnect", {})
     assert r["cleared_selection"] == ""
     assert Path(get(ui, "/api/meta")["repo_path"]) == Path(own)
-
-
-# Checks that a publisher whose token is forgotten after its /user request raises a
-#   disconnected GitHubError, sends no further request, records no approval, push or pull
-#   request, and pushes nothing.
-def test_a_publisher_holding_the_old_token_stops_before_its_next_request(world):
-    auth.save_token(TOKEN)
-    fake, calls_at_disconnect = world["fake"], []
-
-    # Transport that forwards to the stand-in and forgets the token right after the first
-    #   /user request.
-    # Returns: the stand-in's answer.
-    def disconnect_after_user(method, url, headers, body):
-        out = fake(method, url, headers, body)
-        if url.endswith("/user") and not calls_at_disconnect:
-            auth.forget_token()
-            calls_at_disconnect.append(len(fake.calls))
-        return out
-
-    client = GitHubClient(TOKEN, api="https://api.test", transport=disconnect_after_user,
-                          live=True)
-    with pytest.raises(GitHubError) as exc:
-        _publish(world, client=client)
-    assert exc.value.kind == "disconnected"
-    assert fake.calls[calls_at_disconnect[0]:] == []
-    assert not any(e.get("event") in ("approved", "pushed", "pr_opened")
-                   for e in read_publication("run-1"))
-    assert subprocess.run(["git", "-C", str(world["bare"]), "branch", "--list", "haskap/*"],
-                          capture_output=True, text=True, check=True).stdout.strip() == ""
-
-
-# Checks that a token forgotten between the checks and the push makes the push re-check and
-#   refuse (disconnected), so no branch is pushed.
-def test_a_push_with_the_old_token_is_refused(world):
-    auth.save_token(TOKEN)
-    fake = world["fake"]
-
-    # Transport that forwards to the stand-in and forgets the token when the haskap/ branch
-    #   is looked up.
-    # Returns: the stand-in's answer.
-    def disconnect_on_branch_lookup(method, url, headers, body):
-        out = fake(method, url, headers, body)
-        if "/git/ref/heads/haskap" in url:
-            auth.forget_token()
-        return out
-
-    client = GitHubClient(TOKEN, api="https://api.test", transport=disconnect_on_branch_lookup,
-                          live=True)
-    with pytest.raises(GitHubError) as exc:
-        _publish(world, client=client)
-    assert exc.value.kind == "disconnected"
-    assert subprocess.run(["git", "-C", str(world["bare"]), "branch", "--list", "haskap/*"],
-                          capture_output=True, text=True, check=True).stdout.strip() == "", "pushed"
 
 
 # Checks that a clone refresh holding a token forgotten since raises a disconnected

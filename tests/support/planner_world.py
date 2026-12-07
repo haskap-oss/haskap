@@ -672,13 +672,6 @@ def stop_plan_ui(ui: dict) -> None:
     ui["httpd"].server_close()
     standin.stop_runs(ui)
     standin.stop_signin(ui)
-    state = ui["state"]
-    for child in list(state.started.values()):
-        try:
-            child.process.wait(timeout=60)
-        except Exception:  # noqa: BLE001 - kill what will not end
-            child.process.kill()
-            child.process.wait(timeout=10)
     ui["plan"].close()
     shutil.rmtree(ui["switches"], ignore_errors=True)
 

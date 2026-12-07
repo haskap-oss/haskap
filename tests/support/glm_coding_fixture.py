@@ -70,34 +70,6 @@ class Glm:
         out = rt.run_turn(sid, [{"type": "text", "text": text}], output_schema=schema, **kw)
         return rt, sid, out
 
-    # Makes a builder's call (or `role`'s) through plan_role.run_role_on_plan on the GLM Coding Plan.
-    # Returns: (result, conversation).
-    # Errors: whatever the call raises is left to the test.
-    def role(self, *, role=None, message: str = "Do the task.", workspace=None, store=None,
-             model: str = SPEC_MODEL, **kw):
-        import asyncio
-
-        from harness.agents import schemas
-        from harness.config import ModelSpec, load_config
-        from harness.models import Role
-        from harness.subscription import plan_role
-
-        config = load_config(CONFIG).model_copy(update={"runs_root": self.tmp / "runs",
-                                                        "repo_path": self.tmp})
-        ws = workspace or (self.tmp / "ws")
-        Path(ws).mkdir(exist_ok=True)
-        spec = ModelSpec(model=model, api_key_env="ZAI_CODING_API_KEY")
-        from tests.support.call_scope import call_scope
-
-        # In its call's scope, as sdk_stages makes every call (a test's own when it set one).
-        with call_scope(self.tmp / "call-run", (role or Role.BUILDER).value):
-            return asyncio.run(plan_role.run_role_on_plan(
-                role=role or Role.BUILDER, spec=spec, message=message,
-                response_schema=kw.pop("response_schema", schemas.BuilderOut), config=config,
-                config_path=CONFIG, workspace=ws, hook_log=self.tmp / "hooks.jsonl",
-                provider="glm-coding",
-                resume_dir=(self.tmp / "store") if store is None else store, **kw))
-
 
 # Fixture (function scope): the stand-in Z.ai coding endpoint, the pinned Claude Code found where
 # it is installed, and a stand-in key saved for the GLM Coding Plan, all state in `tmp_path`, in

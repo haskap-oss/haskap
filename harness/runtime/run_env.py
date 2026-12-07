@@ -1,7 +1,8 @@
 # harness/runtime/run_env.py
 # Purpose: Builds the environment for a harness-launched subprocess (credentials stripped, PATH and PYTHONPATH set).
-# Used by: harness.runtime.untrusted, harness.runtime.host_git, harness.agents.confined_tools,
-#   harness.install, harness.providers.quota_claude, and 27 other modules.
+# Used by: adapters.copilot_cli_adapter.plugins, dev.tools.release_archive,
+#   dev.tools.trial.seed_disposable_repo, harness.documents.attach_worker,
+#   harness.documents.install, harness.documents.runtime and 56 other modules.
 # A command run with shell=True (a test command) resolves pytest, ruff or mypy through
 # PATH, which under `python -m harness.cli` need not contain the interpreter's script
 # directory. sysconfig.get_path("scripts") is where the running environment installs

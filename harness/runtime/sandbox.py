@@ -1,10 +1,7 @@
 # harness/runtime/sandbox.py
 # Purpose: Builds, supervises and verifies the bubblewrap sandbox that every agent-running command runs in.
-# Used by: harness.cli, harness.agents.chain, harness.loop.engine, harness.github.publish,
-#   harness.runtime.credentials, harness.runtime.dispatch_gate, harness.machines.capabilities,
-#   harness.runtime.protected_fs, harness.runtime.provider_keys, harness.runtime.switchgate,
-#   harness.context.records_tool, harness.install, harness.specialists.browser,
-#   harness.subscription.runtime_records, harness.ui.server, scripts.negative_control.run.
+# Used by: harness.cli, harness.entries.own_programs, harness.entries.py_source_build,
+#   harness.install, harness.machines.capabilities, harness.providers.chain and 12 other modules.
 # Agents and the code they write run as the user, and the SDK's in-process tools run in
 # the orchestrator, so the unit of isolation is the whole process that runs agents:
 # harness.cli re-executes each of its SANDBOXED_COMMANDS (run, resume, spec, spec-turn,
@@ -685,14 +682,6 @@ def shared_roots(config) -> list[Path]:
         config.resolved_project_root) if p]
 
 
-# Returns the directories of run_id and the runs it continues, nearest first, in the runs
-# folder or the archive: what a resume of it reads inside (harness.record.lineage.of).
-def lineage(runs_root: Path, run_id: str) -> list[Path]:
-    from harness.record import lineage as _lineage
-
-    return _lineage.of(runs_root, run_id)
-
-
 # Returns GIT_AUTHOR_* and GIT_COMMITTER_* names and emails for the sandbox, so commits
 # inside work without ~/.gitconfig: an exported variable first, then the host's global
 # git config, then "haskap" / "haskap@localhost". Those commits are the run's internal
@@ -798,30 +787,6 @@ def _hidden_links(ops: Iterable[tuple[str, str, str]]) -> list[list[str]]:
                     out.append(pair)
                 break
     return out
-
-
-# Returns path, made absolute, as the host spells it: inside the sandbox (MARKER set), a
-# path beneath a link of SPELLINGS_ENV (the longest that fits) has that link replaced by
-# what it resolves to, so a name derived from the resolved path (repo_copy.key_for) and a
-# place the supervisor bound under its resolved spelling are the host's. Unchanged
-# outside the sandbox, or when no link fits or the variable cannot be read.
-def host_spelling(path: Path | str) -> Path:
-    p = os.path.abspath(os.path.expanduser(str(path)))
-    if os.environ.get(MARKER) != "1":
-        return Path(p)
-    try:
-        pairs = json.loads(os.environ.get(SPELLINGS_ENV) or "[]")
-    except ValueError:
-        return Path(p)
-    best: tuple[str, str] | None = None
-    for pair in pairs if isinstance(pairs, list) else []:
-        if not (isinstance(pair, list) and len(pair) == 2 and all(isinstance(x, str) for x in pair)):
-            continue
-        link, real = pair
-        if (p == link or p.startswith(link.rstrip("/") + "/")) and (
-                best is None or len(link) > len(best[0])):
-            best = (link, real)
-    return Path(p) if best is None else Path(best[1] + p[len(best[0]):])
 
 
 # Returns the (bwrap option, source, destination) mounts bwrap_argv makes for binds (_plan).

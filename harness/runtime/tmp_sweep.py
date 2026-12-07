@@ -1,6 +1,6 @@
 # harness/runtime/tmp_sweep.py
 # Purpose: Removes temporary trees left behind by a killed sandbox or browser session.
-# Used by: harness.runtime.sandbox, harness.specialists.browser.
+# Used by: harness.runtime.sandbox.
 # Removes temporary trees a killed process left behind: a sandboxed run's private /tmp
 # (haskap-sandbox-*) and a browser session's work directory (haskap-app-*). The process that
 # makes one removes it when it ends normally, on an exception or on SIGTERM; SIGKILL, an OOM

@@ -1,6 +1,6 @@
 # harness/github/feedback.py
 # Purpose: Reads the feedback GitHub holds on a published pull request (failed checks, unresolved review threads, conflicts) and writes the chosen items as a change request's words.
-# Used by: harness.github.stages (status() and request_changes_from_github()), tests.
+# Used by: harness.ui.run_finish; tests.
 #
 # After a pull request is open, the feedback that matters arrives on GitHub: a check that
 # failed, a reviewer's comment on a line, a base that moved into conflict. Nothing here
@@ -151,27 +151,6 @@ def read(client: GitHubClient, full: str, pr: dict, runs: Sequence[dict],
             "counts": {"checks": sum(1 for i in items if i["kind"] in ("check", "status")),
                        "threads": sum(1 for i in items if i["kind"] == "thread"),
                        "conflicts": any(i["kind"] == "conflicts" for i in items)}}
-
-
-# Returns: (chosen, missing): the items of read whose ids are in ids, in read's order, and
-#   the ids read has no selectable item for (an item GitHub no longer shows, an unknown id,
-#   or the conflicts item, which is never chosen).
-def select(read: dict, ids: Sequence[str]) -> tuple[list[dict], list[str]]:
-    wanted = {str(i) for i in ids}
-    by_id = {i["id"]: i for i in read.get("items") or [] if i.get("selectable") is not False}
-    chosen = [i for i in read.get("items") or [] if i["id"] in wanted and i["id"] in by_id]
-    missing = sorted(wanted - set(by_id))
-    return chosen, missing
-
-
-# Returns: The record of one chosen item for the change request's source: its id, kind and
-#   the few fields that name it (name, path, line, url), never its text.
-def summary_of(item: dict) -> dict:
-    out = {"id": item["id"], "kind": item["kind"]}
-    for k in ("name", "conclusion", "path", "line", "url", "author"):
-        if item.get(k) not in (None, ""):
-            out[k] = item[k]
-    return out
 
 
 # Returns: One item quoted as a block of the change request: what GitHub reports, with the

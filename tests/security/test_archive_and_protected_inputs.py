@@ -1,6 +1,6 @@
 # tests/security/test_archive_and_protected_inputs.py
-# Purpose: Checks that looking inside an input ZIP is safe and that an input the
-#   task protects cannot be changed by an agent's tools.
+# Purpose: Checks that looking inside an input ZIP (harness.runtime.archive_reader, Haskap's
+#   inspect_archive tool) is safe.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # - The archive reader (inspect_archive) runs confined, extracts nothing and
@@ -9,14 +9,10 @@
 #   archives are opened only under the caps; binary entries come back as a hex
 #   head; only archives inside the workspace are opened, however the path is
 #   spelled.
-# - The path guard refuses a tool call that would change a protected input
-#   (HARNESS_PROTECTED), and lets reading it through.
 
 from __future__ import annotations
 
 import io
-import json
-import os
 import subprocess
 import sys
 import zipfile
@@ -24,11 +20,8 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents import archive_tool
 from harness.runtime import archive_inspect, archive_reader, confine
 
-ROOT = Path(__file__).resolve().parents[2]
-CONFIG = ROOT / "config" / "pipeline.yaml"
 CONFINED = pytest.mark.skipif(confine.abi() < 1, reason="no Landlock here")
 
 STEP = ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('bracket'),'2;1');\n"
@@ -76,7 +69,7 @@ def repo(tmp_path):
 # Runs the archive tool's `command` on `entry` with a `kb` KiB read limit and
 # returns its answer.
 def _ask(path: Path, command: str, entry: str = "", kb: int = 4) -> dict:
-    return archive_tool.inspect(path, command=command, entry=entry, max_bytes=kb * 1024)
+    return archive_reader.inspect(path, command=command, entry=entry, max_bytes=kb * 1024)
 
 
 # Listing gives each entry's name, size, compressed size and date, flags names
@@ -163,18 +156,6 @@ def test_a_binary_entry_comes_back_as_a_hex_head_not_as_text(repo):
     assert out["head_hex"].startswith("00 01 02 03")
 
 
-# Boundary: archive location. An absolute path outside, a `..` path and a
-# symlink to an outside archive are refused as outside the working copy; an
-# archive in it resolves.
-def test_only_archives_inside_the_workspace_are_opened(repo, tmp_path):
-    outside = _zip(tmp_path / "outside.zip", {"a.txt": b"a"})
-    (repo / "link.zip").symlink_to(outside)
-    for raw in (str(outside), "../outside.zip", "link.zip"):
-        with pytest.raises(archive_inspect.ArchiveRefused, match="outside your working copy"):
-            archive_inspect.resolve_archive(raw, repo)
-    assert archive_inspect.resolve_archive("parts.zip", repo) == (repo / "parts.zip").resolve()
-
-
 # Boundary: no extraction or execution. Reading a script entry and an entry
 # named to escape writes nothing anywhere under tmp_path; the script is shown
 # as text, not run.
@@ -213,153 +194,3 @@ def test_each_reading_runs_confined_with_only_an_empty_scratch_writable(repo, mo
     assert len(writes) == 1 and Path(writes[0]).name.startswith("haskap-archive-")
     assert str(repo) not in writes[0], "the repository is never writable to the reader"
     assert "SECRET_TOKEN" not in seen["env"]
-
-
-# ------------------------------------------------------------------ protected inputs and the guard
-
-# Runs pathguard as `python -m harness.runtime.pathguard` on one tool call with
-# HARNESS_PROTECTED (and optionally HARNESS_READ_ONLY) set; returns its exit
-# code and stdout.
-def _guard(tool_name: str, tool_input: dict, *, working_dir: Path, protected: list[str],
-           read_only: bool = False) -> tuple[int, str]:
-    env = dict(os.environ, OPENHANDS_SUPPRESS_BANNER="1", HARNESS_CONFIG=str(CONFIG),
-               HARNESS_PROTECTED=json.dumps(protected))
-    if read_only:
-        env["HARNESS_READ_ONLY"] = "1"
-    event = json.dumps({"event_type": "PreToolUse", "tool_name": tool_name,
-                        "tool_input": tool_input, "working_dir": str(working_dir)})
-    proc = subprocess.run([sys.executable, "-m", "harness.runtime.pathguard"], input=event,
-                          capture_output=True, text=True, cwd=ROOT, env=env, check=False)
-    return proc.returncode, proc.stdout
-
-
-# A protected file and a protected folder (with a.step inside it), in several
-# shapes: the guard is judged on what a call does to them, never on one name.
-SHAPES = {
-    "archive": ("parts.zip", "inputs"),
-    "nested": ("data/raw/survey.csv", "fixtures/golden"),
-    "dotted": (".editorconfig", "assets.v2"),
-    "non-ascii": ("données-plan.step", "entrées"),
-}
-CHANGES = [
-    ("file_editor", {"command": "create", "path": "{f}", "file_text": "x"}),
-    ("file_editor", {"command": "str_replace", "path": "{wt}/{d}/a.step", "old_str": "a",
-                     "new_str": "b"}),
-    ("terminal", {"command": "rm -f {f}"}),
-    ("terminal", {"command": "mv {f} /tmp/x.bin"}),
-    ("terminal", {"command": "python gen.py > {d}/a.step"}),
-    ("terminal", {"command": "python gen.py 2>{d}/a.step"}),
-    ("terminal", {"command": "python gen.py 1> {f}"}),
-    ("terminal", {"command": "cp out.bin ./{f}"}),
-    ("terminal", {"command": "cd sub && sed -i 's/a/b/' ../{d}/a.step"}),
-    ("terminal", {"command": "zip {f} extra.step"}),
-    ("terminal", {"command": "truncate -s 0 {wt}/{f}"}),
-    ("terminal", {"command": "git rm {f}"}),
-]
-READS = [
-    ("file_editor", {"command": "view", "path": "{f}"}),
-    ("terminal", {"command": "unzip -l {f}"}),
-    ("terminal", {"command": "python -c \"open('{f}', 'rb').read()\""}),
-    ("terminal", {"command": "cp {f} /tmp/work.bin"}),
-    ("terminal", {"command": "zip out/defects.zip {d}/a.step"}),
-    ("file_editor", {"command": "create", "path": "out/{stem}__gap_v01.step", "file_text": "x"}),
-    ("inspect_archive", {"command": "read", "path": "{f}", "entry": "a.step"}),
-]
-
-
-# Creates a worktree holding the shape's protected file and protected folder
-# (with a.step inside); returns the worktree, file and folder.
-def _tree(tmp_path: Path, shape: str) -> tuple[Path, str, str]:
-    f, d = SHAPES[shape]
-    wt = tmp_path / "wt"
-    (wt / d).mkdir(parents=True)
-    (wt / f).parent.mkdir(parents=True, exist_ok=True)
-    (wt / f).write_bytes(b"PK")
-    (wt / d / "a.step").write_text("a")
-    return wt, f, d
-
-
-# Returns the tool input with {wt}, {f}, {d} and {stem} filled in.
-def _filled(tool_input: dict, wt: Path, f: str, d: str) -> dict:
-    vals = {"wt": str(wt), "f": f, "d": d, "stem": Path(f).stem}
-    return {k: (v.format(**vals) if isinstance(v, str) else v) for k, v in tool_input.items()}
-
-
-# Boundary: protected inputs. For every file and folder shape, each call that
-# would change them (editor create or replace, rm, mv, a redirection, also 1> and 2>,
-# cp over, sed -i, zip into, truncate, git rm) must be refused with exit 2 and "must stay
-# unchanged".
-@pytest.mark.parametrize("shape", SHAPES)
-def test_every_call_that_would_change_a_protected_input_is_refused(tmp_path, shape):
-    wt, f, d = _tree(tmp_path, shape)
-    let_through = []
-    for tool, tool_input in CHANGES:
-        given = _filled(tool_input, wt, f, d)
-        code, out = _guard(tool, given, working_dir=wt, protected=[f, d])
-        if code != 2 or "must stay unchanged" not in json.loads(out or "{}").get("reason", ""):
-            let_through.append((tool, given, code, out))
-    assert not let_through
-
-
-# Reading a protected input (view, unzip -l, open, copy out, zip from it, the
-# archive reader) and writing elsewhere are allowed for every shape.
-@pytest.mark.parametrize("shape", SHAPES)
-def test_reading_a_protected_input_and_writing_elsewhere_are_allowed(tmp_path, shape):
-    wt, f, d = _tree(tmp_path, shape)
-    refused = []
-    for tool, tool_input in READS:
-        given = _filled(tool_input, wt, f, d)
-        code, out = _guard(tool, given, working_dir=wt, protected=[f, d])
-        if code != 0:
-            refused.append((tool, given, code, out))
-    assert not refused
-
-
-# Without protected inputs, the same changes made by terminal commands with relative paths
-# are allowed.
-def test_without_protected_inputs_the_same_writes_are_judged_as_before(tmp_path):
-    wt, f, d = _tree(tmp_path, "archive")
-    for tool, tool_input in CHANGES:
-        if tool == "terminal" and not {"{wt}", "/tmp/"} & set(tool_input["command"].split()):
-            code, out = _guard(tool, _filled(tool_input, wt, f, d), working_dir=wt, protected=[])
-            assert code == 0, (tool_input, out)
-
-
-# Boundary: the archive reader for a read-only role. Its path is still judged
-# against the sandbox root: an archive in the repository is allowed, one
-# outside is refused before the tool runs.
-def test_the_archive_reader_is_a_read_for_a_read_only_role_and_stays_contained(tmp_path):
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    env_extra = {"HARNESS_SANDBOX_ROOT": str(repo)}
-    for path, want in (("parts.zip", 0), (str(tmp_path / "elsewhere.zip"), 2)):
-        env = dict(os.environ, OPENHANDS_SUPPRESS_BANNER="1", HARNESS_CONFIG=str(CONFIG),
-                   HARNESS_READ_ONLY="1", **env_extra)
-        event = json.dumps({"event_type": "PreToolUse", "tool_name": "inspect_archive",
-                            "tool_input": {"command": "list", "path": path},
-                            "working_dir": str(repo)})
-        proc = subprocess.run([sys.executable, "-m", "harness.runtime.pathguard"], input=event,
-                              capture_output=True, text=True, cwd=ROOT, env=env, check=False)
-        assert proc.returncode == want, (path, proc.stdout)
-
-
-# The archive reader is among the tools roles may be given (ALLOWED_TOOLS).
-def test_roles_give_the_archive_reader_to_the_planner_and_to_agents_with_a_workspace():
-    from harness.agents import roles
-
-    assert "HaskapArchiveTool" in roles.ALLOWED_TOOLS
-
-
-# The run's protected inputs are passed to every agent's path guard hook as
-# HARNESS_PROTECTED, and are absent when there are none.
-def test_the_run_s_protected_inputs_reach_every_agent_s_guard(monkeypatch):
-    from harness.agents import roles
-    from harness.decide import protected
-
-    monkeypatch.setattr(protected, "_CURRENT", ())
-    protected.set_current(["sample_276_step.zip", "data/"])
-    cfg = roles.pathguard_hooks(CONFIG, None, None)
-    command = cfg.pre_tool_use[0].hooks[0].command
-    assert "HARNESS_PROTECTED=" in command and '"data"' in command
-    protected.set_current([])
-    assert "HARNESS_PROTECTED" not in roles.pathguard_hooks(CONFIG).pre_tool_use[0].hooks[0].command

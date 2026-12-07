@@ -31,15 +31,6 @@ def test_dotenv_file_is_gitignored():
         assert proc.returncode == 0, f"{name} is not gitignored"
 
 
-# Checks that assert_no_phone_home raises RuntimeError when AUTOMATION_CALLBACK_URL
-# is set (the SDK would POST run metadata to it on workspace exit).
-def test_the_automation_callback_egress_path_is_refused():
-    from harness.record.observability import assert_no_phone_home
-
-    with pytest.raises(RuntimeError):
-        assert_no_phone_home({"AUTOMATION_CALLBACK_URL": "https://example.invalid/cb"})
-
-
 # Checks the source of harness/ for `from harness.cli import` of _SECRETS,
 # secret_for or harden_environment.
 # `python -m harness.cli` runs the module as __main__, so an importer of

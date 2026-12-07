@@ -162,9 +162,9 @@ def _ready() -> bool:
 
 @pytest.mark.skipif(not _ready(), reason="VHS, Codex or bubblewrap is missing")
 def test_codex_records_a_demo_in_the_jail_as_the_brief_says(tmp_path):
+    from harness.entries import kinds as artifacts
     from harness.entries import run as entry_run
     from harness.runtime import execve_guard, proxy
-    from harness.workflow import artifacts
     from tests.entries.test_codex_pack_mcp import Checker as Asked
     from tests.support.standin_responses import Responses, call, text
 

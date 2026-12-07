@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import os
 import shutil
@@ -37,7 +36,6 @@ class NativeRecordView(unittest.TestCase):
         self.addCleanup(env.stop)
         self.tickets = self.root / "tickets"
         self.tickets.mkdir(parents=True)
-
 
     def test_live_outer_denials_and_own_write(self):
         binds = sandbox.Binds()
@@ -146,73 +144,6 @@ Path(output).write_text(json.dumps({'code':result.returncode,'out':result.stdout
         )
         self.assertEqual((own / "changed.txt").read_text(), "candidate change")
         self.assertEqual(secret.read_text(), "trusted run record")
-
-    def test_real_sdk_editor_terminal_protected_input_and_cancellation(self):
-        from harness.runtime import macos_seatbelt
-
-        _, problems = macos_seatbelt.probe()
-        if problems:
-            self.skipTest("native workflow acceptance unavailable: " + "; ".join(problems))
-        if importlib.util.find_spec("openhands") is None:
-            self.skipTest("run with the project's Python environment (missing: openhands)")
-        binds = sandbox.Binds()
-        sandbox.add_interpreter(binds)
-        binds.add_ro(Path(__file__).resolve().parents[2])
-        own, scratch = self.root / "candidate", self.root / "scratch"
-        own.mkdir()
-        scratch.mkdir()
-        (own / "fixed.txt").write_text("protected input")
-        binds.add_rw(own, scratch)
-        output = own / "proof.json"
-        program = r"""
-import json,sys,threading,time
-from pathlib import Path
-from harness.agents.macos_terminal import NativeConfinedTerminalExecutor
-from harness.agents.confined_tools import terminal_env,CONFINED_SHELL,ConfinedEditorExecutor
-from harness.runtime import protected_fs,macos_process
-from openhands.tools.terminal.definition import TerminalAction
-from openhands.tools.file_editor.definition import FileEditorAction
-own,scratch,output=map(Path,sys.argv[1:])
-protected_fs.ensure([own],['fixed.txt'])
-editor=ConfinedEditorExecutor(str(own),[str(own)],str(scratch))
-try:
-    made=editor(FileEditorAction(command='create',path=str(own/'made.txt'),file_text='real edit'))
-    blocked=editor(FileEditorAction(command='str_replace',path=str(own/'fixed.txt'),old_str='protected input',new_str='bad'))
-    assert not made.is_error and blocked.is_error
-finally:editor.close()
-terminal=NativeConfinedTerminalExecutor(str(own),shell_path=str(CONFINED_SHELL),env=terminal_env([own],scratch,network='none'))
-try:
-    answered=terminal(TerminalAction(command='printf native-terminal-ok',timeout=5))
-    blocked=terminal(TerminalAction(command='printf bad >fixed.txt',timeout=5))
-    assert answered.exit_code==0 and 'native-terminal-ok' in str(answered)
-    assert blocked.exit_code!=0
-    terminal(TerminalAction(command='echo $$ >shell.pid',timeout=5))
-    shell=int((own/'shell.pid').read_text())
-    errors=[]
-    def wait_for_command():
-        try:terminal(TerminalAction(command='sleep 30',timeout=35))
-        except Exception as error:errors.append(type(error).__name__)
-    worker=threading.Thread(target=wait_for_command)
-    worker.start();time.sleep(.3);terminal.interrupt();worker.join(timeout=8)
-    assert not worker.is_alive(),'cancelled terminal did not finish'
-    deadline=time.monotonic()+5
-    while (row:=macos_process.stat(shell)) and row['state']!='Z' and time.monotonic()<deadline:time.sleep(.05)
-    assert row is None or row['state']=='Z','cancelled shell survived'
-    output.write_text(json.dumps({'editor':True,'terminal':True,'protected':True,'cancelled':True}))
-finally:terminal.close()
-"""
-        code = macos_sandbox.run_supervised(
-            [sys.executable, "-c", program, str(own), str(scratch), str(output)],
-            binds,
-            cwd=Path(__file__).resolve().parents[2],
-        )
-        self.assertEqual(code, 0)
-        self.assertEqual(
-            json.loads(output.read_text()),
-            dict.fromkeys(["editor", "terminal", "protected", "cancelled"], True),
-        )
-        self.assertEqual((own / "fixed.txt").read_text(), "protected input")
-        self.assertEqual((own / "made.txt").read_text(), "real edit")
 
 
 if __name__ == "__main__":

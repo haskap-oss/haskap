@@ -1,6 +1,8 @@
 # harness/runtime/macos_seatbelt.py
 # Purpose: Fail-closed macOS child confinement: deny-by-default Seatbelt policies applied before any workspace code starts.
-# Used by: harness.runtime.confine, harness.runtime.sandbox, harness.runtime.macos_sandbox, harness.agents.confined_tools, harness.subscription.native_codex.
+# Used by: harness.entries.broker, harness.entries.needs, harness.runtime.browser_relay,
+#   harness.runtime.confine, harness.runtime.confine_check, harness.runtime.macos_jail and 9 other
+#   modules.
 
 """Native, fail-closed macOS child confinement (stdlib-only before exec).
 
@@ -11,7 +13,6 @@ assumed present; callers must not substitute an unsandboxed command on failure.
 
 from __future__ import annotations
 
-import ctypes
 import functools
 import ipaddress
 import json
@@ -353,25 +354,6 @@ def default_readable():
     return list(dict.fromkeys(_real(p) for p in paths if os.path.exists(p)))
 
 
-def register_protected(roots, entries):
-    """Trusted orchestrator registry, consumed when each child policy is built."""
-    added = []
-    for root in roots:
-        root = _real(root)
-        for rel in entries:
-            candidate = Path(root) / rel
-            if not candidate.exists() and not candidate.is_symlink():
-                continue
-            # Preserve lexical path to deny replacement of a symlink too.
-            lexical = os.path.abspath(candidate)
-            if not _under(lexical, root):
-                raise ValueError("protected input is outside its workspace")
-            _PROTECTED.add(lexical)
-            _PROTECTED.add(_real(candidate))
-            added.append(lexical)
-    return added
-
-
 def protected_paths(writable=()):
     roots = [_real(p) for p in writable]
     return sorted(p for p in _PROTECTED if any(_under(p, root) for root in roots))
@@ -668,28 +650,6 @@ def command(
         "--",
         *map(str, argv),
     ]
-
-
-def sandbox_denies(pid, operation, path=None):
-    """Ask the OS about a live process, not an environment marker."""
-    if sys.platform != "darwin":
-        return False
-    library = ctypes.CDLL("/usr/lib/libsandbox.dylib", use_errno=True)
-    check = library.sandbox_check
-    # sandbox_check is variadic: arm64 requires the fixed arguments to be
-    # declared before ctypes can place a following path in its vararg slot.
-    check.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int]
-    check.restype = ctypes.c_int
-    # SANDBOX_FILTER_PATH=1; no argument for operation-only checks.
-    return (
-        check(
-            ctypes.c_int(pid),
-            ctypes.c_char_p(operation.encode()),
-            ctypes.c_int(1 if path is not None else 0),
-            *([ctypes.c_char_p(os.fsencode(path))] if path is not None else []),
-        )
-        > 0
-    )
 
 
 _CARRY_NAME = re.compile(r"[A-Z][A-Z0-9_]{0,63}")

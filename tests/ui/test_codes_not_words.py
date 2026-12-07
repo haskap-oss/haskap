@@ -48,7 +48,7 @@ def test_an_attachment_already_gone_is_told_apart_by_its_class(tmp_path):
 # A connection's web search says whether it searches at all ("searches"), the flag the page reads
 # where it once matched "No web search".
 def test_a_connections_web_search_says_whether_it_searches(monkeypatch, tmp_path):
-    from harness.research import routes
+    from harness.providers.search import routes
     from harness.ui import search_view
     from tests.support import team_world as tw
 

@@ -1,7 +1,6 @@
 # harness/record/audit.py
 # Purpose: Writes and reads a run's append-only audit trail (audit.jsonl).
-# Used by: harness.agents.sdk_stages, harness.cli, harness.lifecycle, harness.pipeline,
-#   harness.record.observability, harness.runtime.{proxy,run_control}, scripts.negative_control.run.
+# Used by: harness.host.{cli,publish}, harness.runtime.proxy, scripts.live_steering.
 # Records are written as JSON Lines as they happen, not assembled at the end, so a
 # crashed run still leaves a usable trail. Every record is an event class declared in
 # harness.record.events: `record` takes the event object, so what lands in the file has
@@ -11,8 +10,7 @@
 # here on `build` and on build spans in spans.jsonl. Both files are under the run
 # directory, outside every agent's working copy; reviewer blindness concerns what
 # reaches a reviewer's packet and snapshot, not what an operator can read afterwards.
-# This file is plain append with no hash chain; the hash-chained artifact is spans.jsonl
-# (harness.record.observability).
+# This file is plain append with no hash chain.
 
 from __future__ import annotations
 

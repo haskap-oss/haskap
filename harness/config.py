@@ -1,11 +1,11 @@
 # harness/config.py
-# Purpose: Loads and validates the configuration (pipeline, agents, modes) into typed models.
-# Used by: harness.cli, harness.pipeline, harness.ui.server, harness.agents.sdk_stages, harness.loop.calls and 19 other modules.
+# Purpose: Loads and validates the configuration (config/pipeline.yaml and its modes) into typed
+#   models.
+# Used by: harness.cli, harness.ui.server, harness.host.checks, harness.runtime.sandbox,
+#   harness.catalog.custom, harness.checks.gate, harness.review.blind and others.
 #
-# Split across two files on purpose:
-#   * config/agents.yaml: per-role model routing and parameters, in one file.
-#   * config/pipeline.yaml: repository, gate rules, budgets, round cap.
-# A mode (config/modes/<mode>.yaml) may overlay only MODE_KEYS.
+# config/pipeline.yaml: the repository and the data roots, the gate rules, the conversation
+# ceiling. A mode (config/modes/<mode>.yaml) may overlay only MODE_KEYS.
 #
 # The deterministic gate reads its rules from here, so these types are plain
 # data with no behaviour an agent could influence at run time. ModelSpec
@@ -34,7 +34,6 @@ from pydantic import (
 )
 
 from harness import paths
-from harness.models import Role
 from harness.paths import harness_root
 
 
@@ -117,18 +116,9 @@ class ModelSpec(BaseModel):
     retry_multiplier: float = 8.0
     seed: int | None = None
 
-    # The backups of this model for a run started without a workflow
-    # definition (``harness run`` from this configuration): they follow it in
-    # its agent's chain, in this order (``harness.workflow.agents.config_chains``),
-    # the one routing a run has. Nothing else reads them.
-    #
-    # Every entry must be the same training family as `model`, enforced at
-    # load time by `_assert_fallbacks_stay_in_family`. That is what makes this
-    # safe: separation is keyed on family, so swapping one model for another
-    # of the same family cannot put a reviewer in its builder's family.
-    # Falling back across families would need the separation argument re-made,
-    # so no fallback does (an exhausted chain loses its slot:
-    # harness.review.blind).
+    # The backups of this model, in order. Every entry should be the same training family
+    # as `model`: separation is keyed on family, so swapping one model for another of
+    # the same family cannot put a reviewer in its builder's family.
     fallbacks: tuple[str, ...] = ()
 
     # Returns: This model, then its fallbacks, in the order they are tried.
@@ -148,13 +138,6 @@ class ModelSpec(BaseModel):
         return self.model_copy(update=update)
 
 
-# A builder slot: its id and model settings.
-class BuilderSpec(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    id: str
-    llm: ModelSpec
-
 
 # The run's cost ceilings.
 class BudgetConfig(BaseModel):
@@ -162,7 +145,6 @@ class BudgetConfig(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    run_usd: float = Field(default=25.0, gt=0)
     stage_usd: dict[str, float] = Field(default_factory=dict)
 
 
@@ -226,13 +208,6 @@ class GateConfig(BaseModel):
 _PLACED = {"runs_root": "runs", "worktree_root": "worktrees"}
 
 
-_SINGLE_ROLES = (
-    Role.PLANNER,
-    Role.RND_COMPARE,
-    Role.SYNTHESIZER,
-    Role.ESCALATION,
-    Role.DEPENDENCY_CHECK,
-)
 
 
 # Limits on conversation attachments.
@@ -323,78 +298,19 @@ class PipelineConfig(BaseModel):
     # the one an operator reads and edits, so it is the one that keeps it, and
     # a config without it is refused rather than silently given pytest.
     test_command: str
-    max_rounds: int = Field(default=3, ge=1)
+    # A custom agent's defaults for one call (harness.catalog.custom reads these fields'
+    # defaults): the most iterations it may take, and its wall-clock ceiling.
     max_iterations_per_agent: int = Field(default=40, ge=1)
-    # Wall-clock ceilings, beside the cost ceilings in `budget`. A provider
-    # that hangs rather than errors burns no tokens, so it never approaches a
-    # cost ceiling; only these bound it. See `harness.record.deadline` for why
-    # there are two.
-    #
-    # The per-role default is deliberately well above `llm.timeout` x
-    # `num_retries` for one call (900 x 5 = 4500s) but far below what forty
-    # iterations of that would allow: a role legitimately retrying a flaky
-    # provider survives, a role that has stopped making progress does not.
     role_timeout_seconds: int = Field(default=5400, ge=1)
-    run_timeout_seconds: int = Field(default=14400, ge=1)
     # How long a plan runtime's turn may receive nothing from the provider (no
     # streamed text, reasoning, item or tool call) before Haskap ends it as a
     # dropped connection: see harness.subscription.idle_bound for why 600 and
-    # why 1800 is the most it may be. It is in the dump, so the settings digest
-    # a saved workflow definition binds covers it.
+    # why 1800 is the most it may be.
     plan_stream_idle_seconds: int = Field(default=600, ge=60, le=1800)
-    # What one Documentation call may write on an API route
-    # (harness.agents.output_allowance): the most one answer may emit (sent as
-    # the provider's own output limit, never above the model's), the most the
-    # whole call may, and how often an answer cut off at its limit is told to
-    # go on in smaller steps before the call fails. In the dump, like
-    # ``plan_stream_idle_seconds``.
-    documentation_output_per_request: int = Field(default=32_000, ge=8192)
-    documentation_output_per_call: int = Field(default=128_000, ge=8192)
-    documentation_output_continuations: int = Field(default=2, ge=0, le=5)
-    builder_concurrency: int = Field(default=3, ge=1)
-
-    roles: dict[Role, ModelSpec]
-    builders: tuple[BuilderSpec, ...]
-    security_reviewers: tuple[ModelSpec, ...]
-    architecture_reviewers: tuple[ModelSpec, ...]
-    # Best-effort spread reviewers across connections: among the models that already pass the
-    # independence floor, give each reviewer role a different connection (subscription or API) from
-    # the other's, with a different model within a connection as a fallback (harness.review.blind.
-    # select_reviewer_models). Only a preference over eligible candidates; it never weakens
-    # separation. Set from the person's Agent-profiles choice; off by default.
-    spread_reviewers: bool = False
 
     gate: GateConfig = GateConfig()
     budget: BudgetConfig = BudgetConfig()
     attachments: AttachmentsConfig = AttachmentsConfig()
-    # Instructions added after a role's own, by role value: what a variant
-    # chosen in a run's workflow definition adds (a Lead Builder's, say;
-    # harness.catalog, harness.workflow.v4.compile_config). Set only by
-    # compiling a definition, whose catalogue digest covers the text; a
-    # configuration file cannot set it (load_config refuses it). Left out of
-    # every dump, so the settings digests of definitions saved before it
-    # existed still match.
-    variant_instructions: dict[str, str] = Field(default_factory=dict, exclude=True)
-    # Engine role -> the delegation its blueprint requires of it (a Delegated
-    # implementation's Lead Builder, a Delegated research's Lead Researcher:
-    # harness.workflow.blueprints.required_delegation), from a compiled
-    # definition's stack plan only; never from a file, left out of dumps.
-    delegation_required: dict[str, dict] = Field(default_factory=dict, exclude=True)
-    # Engine role -> what a saved custom workflow says its stage is for, in a
-    # fixed frame (harness.workflow.v4.stage_purposes), added to the
-    # instructions of whatever agent fills that role. From a compiled
-    # definition's snapshot only; never from a file, left out of dumps.
-    stage_purposes: dict[str, str] = Field(default_factory=dict, exclude=True)
-    # The roles (sdk_stages._fmt_ticket's role words; "*" for every role) the
-    # task's project context is withheld from: the definition turns it off,
-    # or a custom agent in that role is not permitted to use it. From a
-    # compiled definition only; never from a file, left out of dumps.
-    project_context_withheld: tuple[str, ...] = Field(default=(), exclude=True)
-    # Engine role -> effective Communication, used to select each review's packet.
-    review_communication: dict[str, str] = Field(default_factory=dict, exclude=True)
-    # Slot/agent id -> the effective settings recorded on the definition.
-    effective_agent_settings: dict[str, dict] = Field(default_factory=dict, exclude=True)
-
 
     # Makes runs_root and worktree_root absolute through harness.paths.resolve(),
     # so no reader resolves them against the working directory; keeps what the
@@ -422,30 +338,13 @@ class PipelineConfig(BaseModel):
             value = Path(written[0])
         return str(value) if info.mode == "json" else value
 
-    # Errors: Raises ValueError for a configuration missing a single role
-    #   (_SINGLE_ROLES), a builder or either reviewer pool, with duplicate builder
-    #   ids, with a snapshot root inside the repository or the harness checkout
+    # Errors: Raises ValueError for a configuration with a snapshot root inside the repository or the harness checkout
     #   (git there would read the repository's history), or with an archive root
     #   inside the repository unless it is Haskap's own data folder and git cannot
     #   offer it (_ignored_data_home()).
     # Returns: self.
     @model_validator(mode="after")
     def _validate(self) -> PipelineConfig:
-        missing = [r.value for r in _SINGLE_ROLES if r not in self.roles]
-        if missing:
-            raise ValueError(f"agents config is missing roles: {', '.join(missing)}")
-        if not self.builders:
-            raise ValueError("at least one builder must be configured")
-        ids = [b.id for b in self.builders]
-        if len(set(ids)) != len(ids):
-            raise ValueError(f"builder ids must be unique, got {ids}")
-        if not self.security_reviewers:
-            raise ValueError("at least one security reviewer model must be configured")
-        if not self.architecture_reviewers:
-            raise ValueError(
-                "at least one architecture reviewer model must be configured"
-            )
-
         # A snapshot inside the repository under maintenance is readable as
         # that repository: `git log` from within it lists every candidate
         # branch. Rejected at load time rather than left to a reviewer to
@@ -514,15 +413,6 @@ class PipelineConfig(BaseModel):
     def resolved_archive_root(self) -> Path:
         return paths.resolve("archive", self.archive_root)
 
-    # Returns: Every model spec the configuration names: roles, builders and both
-    #   reviewer pools.
-    def all_specs(self) -> tuple[ModelSpec, ...]:
-        return (
-            *self.roles.values(),
-            *(b.llm for b in self.builders),
-            *self.security_reviewers,
-            *self.architecture_reviewers,
-        )
 
 
 MODES_DIR = "modes"
@@ -530,12 +420,10 @@ MODES_DIR = "modes"
 
 # The configuration as committed, with no overlay.
 DEFAULT_MODE = "balanced"
-# What a mode may set: it is a budget overlay (the run's allowance ceiling,
-# its stage ceilings and its rounds), nothing else. Models come from each
-# agent's saved profile and their settings from one table
-# (harness.workflow.v4.spec_for); policy and containment are the same in
+# What a mode may set: it is a budget overlay (its stage ceilings: the spec ceiling is what a
+# conversation with Haskap may spend), nothing else; policy and containment are the same in
 # every mode.
-MODE_KEYS = frozenset({"max_rounds", "budget"})
+MODE_KEYS = frozenset({"budget"})
 
 
 # Returns: Every mode beside this config (config/modes/*.yaml) by name, the
@@ -546,32 +434,15 @@ def available_modes(config_path: str | Path) -> list[str]:
     return [DEFAULT_MODE, *[n for n in names if n != DEFAULT_MODE]]
 
 
-# Loads the pipeline configuration and the agents: file it points at, applies
-# the mode overlay (budget merged two levels deep) and the overrides, then
-# validates.
+# Loads the pipeline configuration, applies the mode overlay (budget merged two levels deep)
+# and the overrides, then validates.
 # Inputs: repo_path, worktree_root and test_command override the file's values
 #   before validation, so the containment validators check them (model_copy
-#   would not re-run them); a run re-loads with repo_path set to its working
-#   copy.
+#   would not re-run them).
 # Returns: The PipelineConfig.
 # Errors: Raises ValueError for a top level that is not a mapping, an unknown
-#   mode or a mode setting keys outside MODE_KEYS, a file that sets
-#   delegation_required, variant_instructions, stage_purposes or
-#   project_context_withheld, and through validation and
-#   _assert_fallbacks_stay_in_family(); OSError and yaml errors through
-#   reading.
-# Returns the person's saved "spread reviewers across connections" choice, or False when the
-# profile store cannot be read (a fresh install, an isolated process, any error): off is the safe
-# default and never weakens separation.
-def _spread_reviewers_setting() -> bool:
-    try:
-        from harness.runtime import agent_profiles
-
-        return agent_profiles.spread_reviewers()
-    except Exception:  # noqa: BLE001 - any failure reads as off, the safe default (above)
-        return False
-
-
+#   mode or a mode setting keys outside MODE_KEYS, and through validation; OSError and
+#   yaml errors through reading.
 def load_config(
     path: str | Path,
     *,
@@ -588,11 +459,9 @@ def load_config(
         )
 
     # A mode is a budget overlay (``MODE_KEYS``): `config/modes/<mode>.yaml`
-    # may restate max_rounds and budget, which replace the base's. `budget`
+    # may restate budget, which replaces the base's. `budget`
     # merges one level down, so a mode can raise run_usd without restating
     # every stage ceiling.
-    agents_ref = raw.pop("agents", None)
-    agents_base = path.parent
     if mode and mode != DEFAULT_MODE:
         mode_path = (path.parent / MODES_DIR / f"{mode}.yaml").resolve()
         if not mode_path.exists():
@@ -617,20 +486,6 @@ def load_config(
                 raw["budget"]["stage_usd"] = {**base["stage_usd"], **mine["stage_usd"]}
         raw.update(overlay)
         raw["mode"] = mode
-    if agents_ref:
-        agents_path = (agents_base / agents_ref).resolve()
-        agents: Any = yaml.safe_load(agents_path.read_text(encoding="utf-8"))
-        if not isinstance(agents, dict):
-            raise ValueError(
-                f"{agents_path}: expected a YAML mapping at the top level"
-            )
-        raw.setdefault("roles", agents.get("roles", {}))
-        for key in (
-            "builders", "security_reviewers", "architecture_reviewers",
-        ):
-            if key in agents:
-                raw.setdefault(key, agents[key])
-
     if repo_path is not None:
         raw["repo_path"] = str(Path(repo_path).expanduser().resolve())
     if worktree_root is not None:
@@ -638,53 +493,5 @@ def load_config(
     if test_command is not None:
         raw["test_command"] = test_command
 
-    if "delegation_required" in raw:
-        raise ValueError(f"{path}: delegation_required comes from a run's workflow definition "
-                         "(its blueprints), not from a configuration file")
-    if "variant_instructions" in raw:
-        raise ValueError(f"{path}: variant_instructions come from a run's workflow definition "
-                         "(its variants), not from a configuration file")
-    for key in ("stage_purposes", "project_context_withheld", "review_communication",
-                "effective_agent_settings"):
-        if key in raw:
-            raise ValueError(f"{path}: {key} comes from a run's workflow definition, not from "
-                             "a configuration file")
-    # The person's global "spread reviewers across connections" choice (Agent profiles), unless the
-    # configuration file states it explicitly. A run's config is a model_copy of this, so the choice
-    # carries to the loop engine's reviewer selection (harness.review.blind.select_reviewer_models).
-    raw.setdefault("spread_reviewers", _spread_reviewers_setting())
     config = PipelineConfig.model_validate(raw)
-    _assert_fallbacks_stay_in_family(config)
     return config
-
-
-# Checks at load that every fallback is the same training family as the model
-# it replaces: separation is keyed on family, so an in-family stand-in changes
-# nothing the rule depends on, and a cross-family one would defeat it during an
-# outage.
-# Errors: Raises ValueError for fallbacks of a model of unknown family, a
-#   fallback of another family, or a duplicate in a chain.
-def _assert_fallbacks_stay_in_family(config: PipelineConfig) -> None:
-    from harness.review.families import UNKNOWN_FAMILY, model_family
-
-    problems: list[str] = []
-    for spec in config.all_specs():
-        head = model_family(spec.model)
-        if head == UNKNOWN_FAMILY and spec.fallbacks:
-            problems.append(
-                f"{spec.model!r} has fallbacks but an unrecognised family; add "
-                "it to harness.review.families._ALIASES"
-            )
-            continue
-        for alt in spec.fallbacks:
-            fam = model_family(alt)
-            if fam != head:
-                problems.append(
-                    f"{spec.model!r} (family {head!r}) lists fallback {alt!r} "
-                    f"which is family {fam!r}; a fallback must stay in family "
-                    "or reviewer separation is not preserved"
-                )
-        if len(set(spec.chain())) != len(spec.chain()):
-            problems.append(f"{spec.model!r} lists a duplicate in its chain")
-    if problems:
-        raise ValueError("invalid fallback chain: " + "; ".join(problems))

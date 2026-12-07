@@ -1,153 +1,17 @@
 # harness/entries/step.py
-# Purpose: The loop engine's adapter step: runs a state's catalog entry for the run
-#   (harness.entries.run) with what the run already holds (its proxy, its risk checker,
-#   the broker its supervisor started, the task as checked, the model chain of the agent
-#   slot the state names), records it on the run's audit, and returns the record the
-#   engine journals and decides on.
-# Used by: harness.loop.engine (Engine._a_adapter).
-#
-# Kept out of the engine so the engine only journals the step and sets step_done or
-# step_failed: the same guards every agent step uses decide where the run goes next.
+# Purpose: A host run's catalog entry step: runs the entry for the run (harness.entries.run)
+#   with what the run already holds (its proxy, its risk checker, the broker its supervisor
+#   started, the task as checked), records it on the run's audit, and returns the step's
+#   record (run_in).
+# Used by: harness.host.graph, scripts/live_steering.py.
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
 
 from harness.entries import broker, support
 from harness.entries import run as entry_run
-
-# Where an entry step keeps its folders, under the run directory.
-ENTRIES_DIR = Path("loop") / "entries"
-
-
-# Returns: (provider route, model) of the first entry of ``slot``'s model chain in the
-#   run's saved definition (workflow.json).
-# Errors: ValueError when the run has no saved definition or the slot has no chain.
-def _route_and_model(run_dir: Path, slot: str) -> tuple[str, str]:
-    from harness.workflow import agents as wf_agents
-    from harness.workflow import definition
-
-    saved = definition.load_saved(run_dir) or {}
-    params = saved.get("parameters") or {}
-    chain = wf_agents.chain_of((params.get("agents") or {}).get(slot) or {})
-    if not chain:
-        raise ValueError(f"the agent slot {slot!r} has no model chain in this run's plan")
-    return chain[0]["route"], chain[0]["model"]
-
-
-# Runs state ``name`` (an ``adapter`` state ``st``) of ``engine``'s run once, in a folder
-# of its own under the run directory.
-# The inputs its step declares that come from an earlier step a catalog entry did are
-# given as named input folders: that entry run's outputs folder (inputs_for).
-# Returns: The record the engine journals: status, detail, the outputs (paths relative to
-#   the run directory), its outputs folder and step, problems, and ``blocker`` (a blocker
-#   cause) when the entry could not be started at all.
-def run_state(engine: Any, name: str, st: Any, oid: str) -> dict:
-    from harness.decide import ticket_doc
-    from harness.entries import registry
-
-    run_dir = Path(engine.run_dir)
-    base = run_dir / ENTRIES_DIR / oid[:16]
-    found = registry.get(st.entry)
-    m = found.manifest if found is not None else None
-    from harness.entries.manifest import workspace_of
-
-    if m is not None and workspace_of(m, st.entry_point) == "ro" \
-            and getattr(engine, "repo", None):
-        # An entry that only reads (a scanner, a research entry reading documents) is given
-        # the run's working copy, which its adapter binds read-only.
-        workspace = Path(engine.repo)
-    else:
-        workspace = base / "workspace"
-        workspace.mkdir(parents=True, exist_ok=True)
-    from harness.entries.manifest import calls_model
-
-    if m is not None and not calls_model(m, st.entry_point):
-        # It calls no model (its entry, or this entry point of it), so it needs no model chain.
-        route, model = "", ""
-    else:
-        try:
-            route, model = _route_and_model(run_dir, st.agent)
-        except ValueError as exc:
-            return _refused(str(exc), "missing_context")
-    point = next((p for p in m.entry_points if p.id == st.entry_point), None) \
-        if m is not None else None
-    try:
-        named = inputs_for(engine, st, point) if point is not None else {}
-    except ValueError as exc:
-        return {**_refused(str(exc), "missing_context"), "step": st.step}
-    rec = run_in(run_dir=run_dir, folder=base, entry=st.entry, entry_point=st.entry_point,
-                 workspace=workspace, task_text=ticket_doc.render(engine.task),
-                 route=route, model=model, config=engine.config, ticket_id=engine.tid,
-                 state=name, record=engine._record, goal=engine.task.problem, inputs=named)
-    # Its step, so a later step that takes its outputs finds this run (inputs_for).
-    return {**rec, "step": st.step}
-
-
-# Returns: The named input folders state ``st`` (entry point ``point``) of ``engine``'s run
-#   is given: for each input its step declares (the run's step table,
-#   harness.loop.steps.info: kind, from, required, and optionally the input's name) that
-#   comes from an earlier step a catalog entry did, the outputs folder of that step's
-#   latest entry run, under the entry point's input it is for (input_name). An input from
-#   the task, or from an agent step (whose files are in the run's working copy, which a
-#   read-only entry is given as its workspace), names no folder.
-# Errors: ValueError when a required input's entry run has no outputs folder, or no input
-#   of the entry point takes it.
-def inputs_for(engine: Any, st: Any, point) -> dict[str, Path]:
-    from harness.loop import steps as loop_steps
-
-    run_dir = Path(engine.run_dir).resolve()
-    runs = [r for r in ((getattr(engine, "facts", None) or {}).get("entry_runs") or {}).values()
-            if isinstance(r, dict)]
-    out: dict[str, Path] = {}
-    table = loop_steps.info(engine, st) if getattr(engine, "phase", None) is not None else {}
-    for ref in table.get("inputs") or ():
-        if not isinstance(ref, dict):
-            continue
-        src = str(ref.get("from") or "task")
-        if src == "task":
-            continue
-        rec = next((r for r in reversed(runs) if r.get("step") == src), None)
-        if rec is None:
-            continue
-        folder = (run_dir / str(rec.get("outputs_dir") or "")).resolve() \
-            if rec.get("outputs_dir") else None
-        if folder is None or run_dir not in folder.parents or not folder.is_dir():
-            if ref.get("required", True):
-                raise ValueError(f"step {src} left no outputs folder for {st.step or 'it'}")
-            continue
-        name = input_name(point, str(ref.get("kind") or ""), str(ref.get("name") or ""))
-        if name in out and out[name] != folder:
-            raise ValueError(f"two earlier steps would both be its {name!r} input")
-        out[name] = folder
-    return out
-
-
-# Returns: The name of the input of entry point ``point`` that takes a folder of ``kind``
-#   from an earlier step: ``wanted`` when it names one; else the one input (other than the
-#   task) of that kind, or a kind it satisfies; else its one input of files (a folder of
-#   any files).
-# Errors: ValueError when no input, or more than one, could take it.
-def input_name(point, kind: str, wanted: str = "") -> str:
-    from harness.entries import kinds as artifacts
-    from harness.entries.manifest import LIBRARY_INPUT
-
-    # (Never its input of files from the person's Library: only Library items go there.)
-    ports = [p for p in point.inputs if p.kind != "task" and p.name != LIBRARY_INPUT]
-    if wanted:
-        if not any(p.name == wanted for p in ports):
-            raise ValueError(f"{point.id} has no input {wanted!r}")
-        return wanted
-    for pick in ([p for p in ports if artifacts.satisfies(kind, p.kind)],
-                 [p for p in ports if p.kind == "files"]):
-        if len(pick) == 1:
-            return pick[0].name
-        if len(pick) > 1:
-            raise ValueError(f"{point.id} has inputs {', '.join(p.name for p in pick)}: the "
-                             "step must name which one takes its input")
-    raise ValueError(f"{point.id} takes no folder of {artifacts.words(kind) if kind else 'files'}")
 
 
 def _refused(detail: str, cause: str, say: dict | None = None) -> dict:
@@ -261,7 +125,7 @@ def run_in(*, run_dir: Path, folder: Path, entry: str, entry_point: str, workspa
     broker_path = os.environ.get(broker.SOCKET_ENV, "")
     if not broker_path:
         return _refused("the entry broker is not running for this run", "tool_defect")
-    checker = _risk_checker(run_dir, config)
+    checker = _risk_checker(run_dir)
     # Its model requests are a call on the run's budget like any agent's: admitted against
     # the stage's allowance before it starts, each request reserved and charged by the proxy
     # on the grant, the call settled at what the proxy recorded when it ends.
@@ -374,16 +238,13 @@ def _relative(path: str, run_dir: Path) -> str:
         return str(path)
 
 
-# Returns: The run's RiskChecker: the same classifier and model check every agent's
-#   commands go through, recording in the run's directory.
-def _risk_checker(run_dir: Path, config):
-    from harness.paths import harness_root
-    from harness.runtime import risk_checker, risk_model
+# Returns: The run's RiskChecker: the same classifier every agent's commands go through,
+#   recording in the run's directory; its safety model is given later, on the run's own
+#   connection (_on_run_connection).
+def _risk_checker(run_dir: Path):
+    from harness.runtime import risk_checker
 
-    model = (risk_model.caller(config=config,
-                               config_path=harness_root() / "config" / "pipeline.yaml")
-             if config is not None else None)
-    return risk_checker.RiskChecker(Path(run_dir), model_caller=model)
+    return risk_checker.RiskChecker(Path(run_dir), model_caller=None)
 
 
 # Gives ``checker`` (the run's RiskChecker) its safety model when it has none (a run with no

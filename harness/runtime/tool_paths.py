@@ -1,8 +1,7 @@
 # harness/runtime/tool_paths.py
 # Purpose: Reads a path a model gives one of Haskap's own tools as a path inside the agent's working copy.
-# Used by: harness.agents.dev_tools, harness.agents.document_tools,
-#   harness.runtime.archive_inspect (resolve_archive, for harness.agents.archive_tool),
-#   harness.delegation.handoff (clean_scope).
+# Used by: harness.documents.attachments, harness.haskap_agents.tools,
+#   harness.haskap_agents.workspace, harness.haskap_agents.workspace_tools.
 #
 # A model names a file relative to its working copy, or by its absolute path: a runtime can
 # tell it the copy's absolute path (the file editor's description does). Both forms are

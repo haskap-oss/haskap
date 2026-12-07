@@ -3,13 +3,11 @@
 #   planted where the account really keeps them cannot be read or listed from
 #   a sandbox.
 # Used by: pytest (scripts/run_tests.py collects it);
-#   tests/security/test_host_places.py imports its planted files, AGENTS probe
-#   and _nothing_of_the_home.
+#   tests/security/test_host_places.py imports its planted files and
+#   _nothing_of_the_home.
 #
 # The account's home directory is the one the system names (pwd), whatever
-# $HOME says. The probes through the builder's and a reviewer's terminal and the
-# documentation example runner (run sandbox with its allow-list and with the
-# whole root shown) and inside each provider runtime's sandbox (Claude Code,
+# $HOME says. The probes inside each provider runtime's sandbox (Claude Code,
 # Codex, Kimi Code) run in tests/security/test_host_places.py, on a host where
 # the home directory is replaced, in a mount namespace of the test's own
 # (tests/support/planted_host.py), by a tmpfs with its entries bound back and
@@ -74,30 +72,6 @@ def _nothing_of_the_home(who: str, r: dict) -> None:
         who, sorted(set(r["acct_home"]) - allowed))
     for name in ("acct_live", "acct_aws"):
         assert r[name] in ("FileNotFoundError", "PermissionError"), (who, name, r[name])
-
-
-# The agents' real start paths in a real run sandbox (test_agent_reach's _host
-# and _run), probing the account's home directory, with the allow-list or with
-# the whole root shown (argv 5).
-AGENTS = r"""
-import json, os, sys
-root, out, files, lists, whole = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), json.loads(sys.argv[4]), sys.argv[5]
-sys.path.insert(0, root)
-import pytest
-from tests.security.test_agent_reach import _host, _run
-mp = pytest.MonkeyPatch()
-try:
-    if whole:
-        mp.setenv("HASKAP_SANDBOX_WHOLE_ROOT", "test: the fallback")
-    host = _host(mp)
-    host["extra_probe"] = files
-    host["extra_list"] = lists
-    res = _run(host)
-finally:
-    mp.undo()
-seen = {k: open(p).read() for k, p in files.items()}
-open(out, "w").write(json.dumps({**res["out"], "host": seen}))
-"""
 
 
 # Unit check: sandbox.homes() hides both the account's home and $HOME, and the

@@ -32,9 +32,8 @@ import pytest
 from harness.entries import broker, install, registry, search_service, support
 from harness.entries import run as entry_run
 from harness.entries.contract import LaunchPlan, OutputFile
-from harness.providers.search import fetch
-from harness.research import helper_search
-from harness.research.search import Hit, SearchError, SearchResult
+from harness.providers.search import fetch, helper_search
+from harness.providers.search.search import Hit, SearchError, SearchResult
 from harness.runtime import dispatch_gate, proxy
 from tests.entries.test_gpt_researcher_adapter import Checker, messages_reply
 from tests.entries.test_routes_by_kind import OPENROUTER_KEY, OPENROUTER_MODEL

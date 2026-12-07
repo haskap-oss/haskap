@@ -245,15 +245,6 @@ _HOSTS = {
     # A run: its supervisor, killed outright or stopped (SIGTERM, as Stop).
     "run-killed": _RUN,
     "run-stopped": _RUN,
-    # A turn of Haskap: the UI's request thread starts it and waits.
-    "planner-turn": """
-from harness.ui import server
-def turn():
-    subprocess.Popen(server._dies_with_this_thread(
-        [sys.executable, str(D / "run_host.py"), MARKER, str(D), TREE])).wait()
-threading.Thread(target=turn, daemon=True).start()
-time.sleep(600)
-""",
     # A check the UI runs itself (an attachment's reader), outside any run.
     "check": """
 from harness.runtime import untrusted
@@ -281,19 +272,9 @@ t.join()
 (D / "thread-ended").write_text("x")
 time.sleep(600)
 """,
-    # The browser checks' sandbox, from the session's own thread.
-    "browser": """
-from harness.specialists import browser
-copy, art = D / "copy", D / "art"
-argv = browser.worker_argv([sys.executable, str(copy / "tree.py"), MARKER, str(art), ""],
-                           browser.worker_binds(copy, art), copy)
-threading.Thread(target=lambda: subprocess.Popen(argv, stdin=subprocess.DEVNULL).wait(),
-                 daemon=True).start()
-time.sleep(600)
-""",
 }
-_WHERE = {"provider-runtime": "home", "browser": "art"}
-_NESTED = ("run-killed", "run-stopped", "planner-turn")
+_WHERE = {"provider-runtime": "home"}
+_NESTED = ("run-killed", "run-stopped")
 
 
 # Returns the pids, other than this process, whose command line holds `marker`.
@@ -333,18 +314,17 @@ def _world(tmp_path: Path, kind: str, marker: str) -> tuple[Path, Path]:
             _git(d, *args)
         (d / ".gitattributes").write_text("f.txt filter=p\n")
         (d / "f.txt").write_text("x\n")
-    for sub in ("home", "bin", "copy", "art"):
+    for sub in ("home", "bin"):
         (d / sub).mkdir()
-    for sub in ("home", "copy"):
-        (d / sub / "tree.py").write_text(_TREE)
+    (d / "home" / "tree.py").write_text(_TREE)
     host = tmp_path / "host.py"
     host.write_text(_HEAD + textwrap.dedent(_HOSTS[kind]))
     return d, host
 
 
 # Boundary: process lifetimes. For each kind of process Haskap starts (a run
-# killed or stopped, a turn of Haskap, a UI check, a confined git filter, a
-# provider runtime, the browser sandbox), the full tree starts, the provider
+# killed or stopped, a UI check, a confined git filter, a provider runtime), the full tree
+# starts, the provider
 # runtime survives the thread that started it, and after the authorized parent
 # is killed (or a run stopped with SIGTERM) no process carrying the marker is
 # left.

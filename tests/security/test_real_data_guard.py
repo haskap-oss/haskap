@@ -180,11 +180,10 @@ def _attempts(where: Path, env: dict, argv: tuple = ()) -> dict:
 
 
 # Checks that, in this process under a test, saving a GitHub token, a provider key or a sign-in
-#   session, removing the token, starting a run's history or archiving a run into a root without
+#   session, removing the token or starting a run's history in a root without
 #   a test marker is refused before anything there changes.
 def test_a_test_cannot_overwrite_a_real_roots_credentials_sessions_or_runs(fake_real, monkeypatch, tmp_path):
     from harness.access import sessions
-    from harness.decide import archive
     from harness.github import auth
     from harness.record import audit
     from harness.runtime import provider_keys
@@ -197,15 +196,10 @@ def test_a_test_cannot_overwrite_a_real_roots_credentials_sessions_or_runs(fake_
     before = _snapshot(fake_real)
     store = sessions.SessionStore(paths.config_dir() / "access-sessions.json",
                                   idle_seconds=60, max_age_seconds=60)
-    run = tmp_path / "runs" / "run-9"
-    run.mkdir(parents=True)
     for attempt in (lambda: auth.save_token(NEW_TOKEN), auth.forget_token,
                     lambda: provider_keys.save("anthropic", NEW_KEY),
                     lambda: store.issue(label="probe"),
-                    lambda: audit.AuditLog(paths.resolve("runs"), "run-1"),
-                    lambda: archive.archive_run(runs_root=tmp_path / "runs", run_id="run-9",
-                                                destination_root=paths.resolve("archive"),
-                                                secrets={})):
+                    lambda: audit.AuditLog(paths.resolve("runs"), "run-1")):
         with pytest.raises(RealDataRefused, match="outside every test root"):
             attempt()
     assert _snapshot(fake_real) == before

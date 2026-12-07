@@ -45,11 +45,10 @@ pour apt.
 agents s'exécute dans bubblewrap. Le terminal d'un agent, son éditeur de
 fichiers et son lecteur d'archives, les tests de la cible, les vérifications de
 Haskap, les exemples de la documentation et git dans une copie de travail
-s'exécutent en plus sous Landlock et un filtre seccomp. Les vérifications dans
-le navigateur et les runtimes des fournisseurs (Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI) s'exécutent chacun dans leur propre bac à sable
+s'exécutent en plus sous Landlock et un filtre seccomp. Les
+runtimes des fournisseurs (Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI) s'exécutent chacun dans leur propre bac à sable
 bubblewrap, sans Landlock ni seccomp. Les outils web
-(`web_search`, `fetch_url`), le lecteur d'enregistrements, `delegate`, `think`, `finish`
-et la liste de tâches s'exécutent dans le propre processus de Haskap. Là où le
+(`web_search`, `fetch_url`) s'exécutent dans le propre processus de Haskap. Là où le
 confinement ne peut pas être mis en place, rien ne démarre. Voir
 [Bac à sable](#bac-à-sable).
 
@@ -115,12 +114,15 @@ preuves du blocage dans un instantané propre et enregistre le résultat
 (`reproduced`, `witness_passed` ou `inconclusive`), mais ce résultat ne change
 pas la décision.
 
-**Les vérifications finales n'appellent aucun modèle.** Tout ce qui se trouve
-sous `harness/decide/` est du code ordinaire qui n'importe aucun SDK de modèle
-ni client HTTP. Les vérifications comprennent la suite de tests sur le candidat
-figé, la vérification que le nouveau test du candidat échoue quand le correctif
-est annulé, une recherche de secrets, les chemins de la liste de refus, des
-limites de taille, la couverture par les relecteurs et le consensus. Chaque
+**Les vérifications d'une modification de code n'appellent aucun modèle.** Les
+vérifications qu'une exécution hôte fait d'une modification de code
+(`harness/host/checks.py`) et la barrière qui en décide
+(`harness/checks/gate.py`) sont du code ordinaire qui n'importe aucun SDK de
+modèle ni client HTTP. Les vérifications comprennent la suite de tests sur le
+candidat figé, la vérification que le nouveau test du candidat échoue quand le
+correctif est annulé, une recherche de secrets, les chemins de la liste de
+refus, les fichiers protégés, des limites de taille, la couverture par les
+relecteurs et le consensus. Chaque
 chemin de décision échoue en position fermée : un délai dépassé, une erreur ou
 une sortie impossible à analyser valent refus.
 
@@ -135,11 +137,6 @@ atteint une limite ([agents.md](../../guides/agents.md#backups)).
 
 **Une exécution n'atteint que ses propres enregistrements.** Voir
 [Portée des enregistrements](#portée-des-enregistrements).
-
-**Les enregistrements d'une exécution sont vérifiés avant l'approbation.** La
-validation post-exécution prouve, à partir des propres enregistrements de
-l'exécution, qu'elle s'est déroulée comme configuré. Voir
-[Contrôles d'intégrité](#contrôles-dintégrité).
 
 **La sortie des outils est affichée à la demande, caviardée.** La vue en direct
 de la page d'une exécution affiche un résumé d'une ligne de chaque appel
@@ -164,12 +161,11 @@ de sortie et de taille de fichier. Un fichier doit se trouver dans la copie
 propre à l'agent. Une base SQLite est ouverte en lecture seule, et un
 autorisateur refuse toute instruction qui écrit, attache une base de données ou
 charge une extension. Haskap n'écrit un graphique dans la copie de travail que
-pour un agent autorisé à y modifier des fichiers, et le contrôle des chemins
-traite ce chemin comme une écriture.
+pour un agent autorisé à y modifier des fichiers.
 
 **Les agents et workflows personnalisés n'obtiennent rien de plus que les
 intégrés.** Un agent personnalisé s'exécute dans le même bac à sable que tout
-agent, avec le même contrôle des chemins, les mêmes fichiers protégés, la même
+agent, avec les mêmes fichiers protégés, la même
 permission réseau, la même gestion des identifiants et la même comptabilité des
 requêtes. Il n'obtient que les outils dont il dispose, et, dans une étape,
 seulement ceux que le rôle de l'étape autorise ; son réglage **Downloads**
@@ -203,8 +199,7 @@ bubblewrap avant de faire quoi que ce soit (`harness/runtime/sandbox.py`) :
 * **Une racine vide, en lecture seule**, qui ne montre que les emplacements
   système dont une exécution a besoin (`harness/runtime/host_view.py`) : `/usr`
   et les liens à côté, les entrées de `/etc` que ses outils lisent (chacune
-  listée avec sa raison), le résolveur DNS quand il y a un réseau, et le dossier
-  de Google Chrome pour les vérifications dans le navigateur. `/etc/passwd` et
+  listée avec sa raison) et le résolveur DNS quand il y a un réseau. `/etc/passwd` et
   `/etc/group` ne nomment que root, vous et nobody. Rien sous `/opt`, `/srv`,
   `/mnt`, `/media`, `/var` ni dans le répertoire personnel d'une autre personne
   n'est visible.
@@ -235,7 +230,7 @@ bubblewrap avant de faire quoi que ce soit (`harness/runtime/sandbox.py`) :
   `config/.env.local`) apparaissant comme des fichiers vides. La copie de
   travail n'est faite qu'à partir des fichiers suivis, donc aucune vérification
   n'en a besoin. Un fichier d'allure secrète suivi se trouve dans la copie de
-  travail, où seul le contrôle des chemins refuse de le lire.
+  travail, où il peut être lu.
 * **Un `/tmp` privé et un nouvel espace de noms PID**, si bien qu'aucun
   processus de l'hôte (le serveur de l'interface, le module de publication)
   n'est visible dans `/proc`.
@@ -282,13 +277,12 @@ d'utilisateur ou un mot de passe n'est pas utilisée
 Tout ce qu'un agent contrôle démarre d'abord par
 `harness/runtime/confine_check.py` : le terminal d'un agent, son éditeur de
 fichiers et son lecteur d'archives, les tests de la cible et les vérifications
-de Haskap, les exemples de la documentation, git dans une copie de travail, le
-bac à sable des vérifications dans le navigateur et ceux des runtimes des
-fournisseurs. Les auxiliaires délégués et les recherches des auxiliaires
-passent par les mêmes chemins. Landlock et le filtre seccomp décrits ci-dessous
-s'appliquent au terminal, à l'éditeur de fichiers, au lecteur d'archives, aux
-tests et vérifications, aux exemples de la documentation et à git. Les bacs à
-sable du navigateur et des runtimes reposent uniquement sur bubblewrap.
+de Haskap, les exemples de la documentation, git dans une copie de travail et
+les bacs à sable des runtimes des fournisseurs. Landlock et le filtre seccomp
+décrits ci-dessous s'appliquent au terminal, à l'éditeur de fichiers, au
+lecteur d'archives, aux tests et vérifications, aux exemples de la
+documentation et à git. Les bacs à sable des runtimes reposent uniquement sur
+bubblewrap.
 
 * **Landlock, ABI 6 ou ultérieure,** limite les écritures à la copie de
   travail ou à l'instantané de revue propre au processus et à un répertoire
@@ -319,20 +313,13 @@ sable du navigateur et des runtimes reposent uniquement sur bubblewrap.
 * **Vérifié après le démarrage.** Le processus confiné vérifie que
   `no_new_privs` est positionné et que son domaine Landlock lui refuse l'envoi
   d'un signal à son lanceur, et refuse sinon d'exécuter sa commande. Le
-  terminal d'un agent est vérifié de l'extérieur une fois son shell lancé. Le
-  terminal tmux du SDK (dont le panneau est un `/bin/bash` non confiné) est
-  remplacé par le terminal confiné de Haskap
-  (`harness/agents/confined_terminal.py`), qui recrée chaque session sous la
-  forme du shell confiné.
-* **Une sonde à chaque démarrage d'exécution.** Chaque exécution lance une
-  sonde à travers chaque confinement (une vérification, et un terminal sans
-  réseau, limité aux registres et ouvert) et enregistre le résultat sous
-  `run_start.confinement`. Une exécution dont la sonde échoue est refusée, et le
-  refus est enregistré.
-
-Une exécution dont les enregistrements montrent une ABI Landlock inférieure à 6
-(`run_start.tool_confinement`) n'est pas proposée à l'approbation : ses agents
-auraient pu écrire son journal.
+  terminal d'un agent est vérifié de l'extérieur une fois son shell lancé.
+* **Une sonde.** `harness sandbox-check` lance une sonde à travers chaque
+  confinement (sans réseau, limité aux registres et ouvert) et vérifie ce que
+  chacune rapporte d'elle-même : `no_new_privs` positionné, le filtre seccomp
+  actif et une écriture hors de son emplacement refusée
+  (`harness/runtime/confine_check.py`). Une sonde qui échoue est signalée comme
+  non confinée.
 
 ### Où Haskap lance des processus
 
@@ -341,18 +328,16 @@ fichiers, sa configuration git, les commandes d'un modèle, un paquet téléchar
 
 | Ce qui démarre | Contenu d'agent | Frontière |
 |---|---|---|
-| Une exécution, une reprise, un tour de conversation, un brouillon de message de commit | lance des agents | bac à sable d'exécution bubblewrap (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), puis la sonde de l'exécution |
+| Une exécution, une reprise, un tour de conversation | lance des agents | bac à sable d'exécution bubblewrap (`--unshare-pid --unshare-ipc --die-with-parent --new-session`) |
 | `sandbox-check` et les vérifications de la cible | le code de la cible | le même bac à sable d'exécution ; ils n'appellent aucun modèle et ne reçoivent aucune clé de fournisseur |
 | Le terminal d'un agent, au démarrage et après chaque réinitialisation | oui | `confine.py` (Landlock, seccomp) sous son superviseur de connexions ; vérifié après le démarrage |
 | L'éditeur de fichiers et le lecteur d'archives | les fichiers qu'ils lisent | `confine.py` sans réseau |
 | Les tests de la cible, les vérifications de Haskap et leurs ré-exécutions, les installations Python de l'exécution, les lecteurs de pièces jointes (`harness/runtime/untrusted.py`) | oui | `confine.py` avec le réseau propre à son type |
 | Les exemples de la documentation et les `--help` documentés | oui | `confine.py` sans réseau |
 | git dans une copie de travail ou un worktree | sa configuration et ses attributs | `host_git.run_confined` (Landlock, sans réseau), lectures comprises. `host_git.run` (réglages de commande désactivés, pas de configuration globale) n'est utilisé que dans les dépôts que Haskap a créés : clones gérés, copies propres et le magasin de commits |
-| Vérifications dans le navigateur : l'application, sa préparation, Chrome | oui | bubblewrap sans réseau, hormis son propre loopback (`--unshare-net`) |
 | Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI | sortie du modèle | chacun dans son propre bac à sable bubblewrap (`--unshare-pid --unshare-ipc --die-with-parent --new-session`, répertoire personnel caché), sans Landlock ni seccomp, sur le réseau de l'ordinateur (GLM : uniquement `api.z.ai`) |
 | Une entrée du catalogue | oui | sa propre prison, lancée par le broker d'entrées de l'exécution hors du bac à sable de l'exécution, avec la vérification des commandes risquées et le proxy de modèles ([Les entrées du catalogue s'exécutent sous les mêmes contrôles](#ce-qui-est-imposé)) |
 | Une étape Git (push, pull request, fusion) | non | votre compte ; il détient le jeton GitHub |
-| Le SDK OpenHands dans une exécution | l'espace de travail | ses mécanismes de plugins et de découverte sont désactivés ; son terminal tmux est remplacé par le terminal confiné |
 | Setup : uv, les runtimes épinglés, Chrome via `sudo apt-get` | non (empreintes épinglées) | votre shell, quand vous lancez `./setup.sh` |
 | Le serveur de l'interface, la démo | non | votre compte |
 
@@ -373,26 +358,7 @@ des tickets qui ne contient que ceux-là :
 Les copies de travail, worktrees, instantanés de revue, nouveaux projets et
 clones gérés de toute autre exécution sont cachés.
 
-**Ce que le lecteur d'enregistrements montre à chaque agent.** Dans sa propre
-exécution, un agent ne lit les enregistrements que par l'outil en lecture seule
-`run_records` (`harness/context/records_tool.py`), à partir d'une liste
-d'autorisation. Chaque portée dépend du rôle de l'appelant :
-
-* Un agent qui écrit la modification (tout le monde sauf un relecteur,
-  l'Evaluator et leurs auxiliaires) ne lit jamais les enregistrements propres
-  aux relecteurs ou à l'Evaluator : leurs recherches, leurs réponses, leurs
-  verdicts de revue et les enregistrements de leurs auxiliaires apparaissent
-  comme une ligne masquée. Le producteur d'une boucle lit toutefois les scores
-  et les preuves de l'Evaluator dans l'état de la boucle, qui constituent le
-  retour de la boucle.
-* Un relecteur sécurité ou architecture lit ses propres enregistrements et ceux de ses auxiliaires, jamais
-  ceux de l'autre revue ni ceux de l'Evaluator.
-* L'Evaluator les lit tous, sauf dans une évaluation de confirmation (Refine
-  contre la confirmation d'une grille d'évaluation), qui ne reçoit pas `run_records` et reçoit un brief sans
-  les scores antérieurs.
-
-Ces règles décident de ce que renvoie l'outil. Comme le masquage de la revue,
-elles ne constituent pas une frontière de lecture (Landlock limite les écritures, pas les lectures). À l'intérieur, une recherche par identifiant (une conversation, une
+À l'intérieur du bac à sable, une recherche par identifiant (une conversation, une
 pièce jointe) est aussi vérifiée par rapport à la liste de la commande : un
 identifiant connu ou deviné est refusé et enregistré dans le
 `record_refusals.jsonl` de l'exécution. Ce qu'un tour écrit et qui nécessite le
@@ -431,14 +397,10 @@ pas être faits, l'agent n'est pas démarré. Le bac à sable peut montrer un m�
 dossier de l'hôte à deux chemins (un dossier de données atteint par un lien
 symbolique que le bac à sable ne montre pas est monté tel qu'écrit et tel que
 résolu). Le superviseur monte alors le fichier en lecture seule à chaque
-chemin : il les trouve par numéro de périphérique et d'inode, pas par nom. Dans
-un workflow en boucle, les fichiers et les tests de l'évaluateur ainsi que la
-grille d'évaluation sont eux aussi des entrées protégées.
+chemin : il les trouve par numéro de périphérique et d'inode, pas par nom.
 
-Les refus du contrôle des chemins et la vérification finale `protected_files`
-(qui refuse un candidat dont le diff touche un chemin protégé) restent en place
-comme garde-fous. L'**Activity** de l'exécution montre chaque tentative en
-termes simples.
+La vérification finale `protected_files` (qui refuse un candidat dont le diff
+touche un chemin protégé) reste en place comme garde-fou.
 
 Limites : le superviseur doit être autorisé à rejoindre les espaces de noms du
 bac à sable (une politique de l'hôte qui l'interdit empêche de démarrer les
@@ -446,37 +408,16 @@ agents d'une tâche qui a des fichiers protégés) ; un renommage à travers l'u
 ces points de montage échoue avec EXDEV, si bien que `mv` et `git mv` vers le
 dossier d'un fichier protégé copient ou échouent ; un chemin protégé qui est un
 lien symbolique protège sa cible, mais le lien peut être remplacé (la
-vérification finale le détecte) ; et la copie jetable de l'application
-qu'utilisent les vérifications dans le navigateur n'est pas couverte. Les
-fichiers de verrouillage, les fichiers de CI et les autres chemins de la liste
-de refus ne sont pas en lecture seule dans un espace de travail : le contrôle
-des chemins refuse un appel d'outil qui en nomme un, et la vérification finale
-`denylist_paths` refuse un candidat qui en modifie un. Une modification que git
+vérification finale le détecte). Les fichiers de verrouillage, les fichiers de
+CI et les autres chemins de la liste de refus ne sont pas en lecture seule dans
+un espace de travail : la vérification finale `denylist_paths` refuse un
+candidat qui en modifie un. Une modification que git
 enregistre sans modification sur le disque (par exemple
 `git update-index` avec `--skip-worktree`) est refusée par la vérification
 finale `protected_files`. Les masques des fichiers d'allure secrète non suivis
 du dépôt cible ne couvrent que les noms de `gate.secret_paths` ; ils ne
 couvrent ni un lien symbolique, ni un fichier non suivi d'un dépôt git
 imbriqué, ni le checkout de Haskap lui-même quand c'est lui la cible.
-
-### Contrôle des chemins
-
-Le contrôle des chemins (path guard, `harness/runtime/pathguard.py`) est un
-hook sur chaque appel d'outil. Pour un relecteur, un rôle en lecture seule et
-un auxiliaire doté de permissions de lecteur ou de relecteur, il refuse les
-appels qui nomment un chemin hors de l'espace de travail propre à l'agent. Il
-ne cantonne pas un constructeur ni l'auxiliaire d'un constructeur à son
-worktree : Landlock limite l'endroit où ils peuvent écrire, pas ce qu'ils
-peuvent nommer ou lire. Pour tout agent, il refuse les appels qui nomment un
-chemin de la liste de refus (configuration de CI, manifestes de déploiement,
-secrets, fichiers de verrouillage, le propre code de décision de Haskap), et
-les appels qui lisent un fichier contenant des identifiants
-(`gate.secret_paths` dans `config/pipeline.yaml` : `.env*`, clés, certificats,
-`*.tfvars`, dossiers `secrets/` et autres du même genre). Un agent peut lire
-les workflows de CI, les Dockerfiles et les définitions de déploiement. Chaque
-décision est une ligne du `hooks.jsonl` de l'exécution. L'exécuteur de hooks du
-SDK échoue en position ouverte, donc la barrière (gate) revérifie la liste de
-refus sur le diff final.
 
 ### L'environnement Python de l'exécution
 
@@ -499,37 +440,6 @@ une dépendance utilisée mais non déclarée, ou déclarée mais non installée
 Supprimez `run-envs/<run>` pour récupérer l'espace une fois l'exécution
 terminée.
 
-### Vérifications dans le navigateur
-
-L'application testée et un Chrome headless s'exécutent ensemble dans un bac à
-sable bubblewrap sans réseau, hormis leur propre loopback (`--unshare-net`),
-lancé par le superviseur de l'exécution hors du bac à sable de l'exécution. Le
-navigateur démarre avec un profil vide, et un filtre de requêtes enregistre
-tout ce que la page a tenté de charger depuis ailleurs. Les commandes de
-lancement ne s'exécutent que dans ce bac à sable, sur une copie du candidat,
-sur des ports choisis par Haskap. À la fin de la session, le groupe de
-processus de chaque service est arrêté, puis chaque autre processus dont il est
-établi qu'il appartient à la session (lancé depuis celle-ci, ou porteur de son
-jeton). Chaque signal passe par un pidfd ouvert avant la vérification du
-processus (celui d'un service, à son démarrage), si bien qu'un processus qui a
-hérité d'un pid réutilisé n'est jamais signalé.
-Tout ce qui reste dans l'espace de noms PID du bac à sable se termine avec
-l'espace de noms.
-
-Une préparation Node qui installe ce que son fichier de verrouillage épingle
-n'atteint les paquets npm que pendant cette étape, via un relais situé hors du
-bac à sable (`harness/specialists/deps.py`). Le relais répond aux requêtes de
-paquets et de tarballs depuis le cache de l'ordinateur d'exécution, récupère ce
-qui manque auprès d'un unique registre amont, et ne transmet aucun en-tête
-envoyé par le client. npm s'exécute avec des configurations utilisateur et
-globale vides et les scripts d'installation désactivés, et vérifie chaque
-tarball par rapport au hash d'intégrité du fichier de verrouillage. pnpm est la
-version épinglée, lancée avec
-`--ignore-scripts --ignore-pnpmfile` ; il installe la version 9.0 du format de
-fichier de verrouillage, et un fichier de verrouillage plus ancien ou une
-organisation en workspace qui installerait autre chose que ce qui est déclaré
-est refusé, avec une explication, avant que quoi que ce soit ne s'exécute.
-
 ### Durée de vie des processus
 
 Tout ce qui se trouve dans le bac à sable d'une exécution se termine avec
@@ -550,22 +460,8 @@ processus détient) et maintient un verrou dessus
 (`harness/runtime/run_control.py`) ; une interface ultérieure reprend le
 contrôle d'une exécution dont l'interface a disparu (`control_reattached`), et
 une exécution dont le processus a disparu sans son `run_end` est enregistrée
-comme `run_orphaned` et se voit proposer **Resume** (reprendre). Une
-exécution, une reprise ou une continuation lancée par l'interface tourne sous
-un processus gardien (`harness/runtime/run_keeper.py`). Le gardien dirige la
-session propre de l'exécution et en est le child subreaper, si bien que chaque
-processus de l'exécution reste son descendant. Quand l'exécution se termine, le
-gardien termine ce que l'exécution a laissé. Tant que l'exécution est en vie,
-le gardien écrit une liste des processus de l'exécution (pid et heure de
-démarrage) quand la liste change, vérifiée toutes les demi-secondes. Si le
-gardien lui-même est tué, une interface ultérieure utilise cette liste et la
-session enregistrée pour terminer ce qui reste. Un processus démarré moins
-d'une demi-seconde avant cela, ou n'importe quel processus quand la liste est
-absente ou endommagée, n'est pas signalé. Un processus qu'aucun enregistrement
-ne prouve appartenir à l'exécution n'est pas signalé. Un tour de conversation
-et une étape Git ont un enregistrement de contrôle mais pas de gardien. Un
-brouillon de message de commit n'a ni l'un ni l'autre ; il se termine avec
-l'interface qui l'a lancé. Haskap n'envoie un signal au processus d'une
+comme `run_orphaned` et se voit proposer **Resume** (reprendre). Un processus qu'aucun
+enregistrement ne prouve appartenir à l'exécution n'est pas signalé. Haskap n'envoie un signal au processus d'une
 exécution qu'après avoir vérifié l'identité du processus par un pidfd. Sur un
 noyau sans signaux de groupe par pidfd, il signale le groupe par son numéro
 uniquement tant que le processus vérifié tourne encore.
@@ -590,18 +486,6 @@ L'endroit où il s'exécute ne lui donne rien de plus.
   `UV_DEFAULT_INDEX`. Un index configuré sur loopback est joint directement, et
   sur loopback le processus joint ce sur quoi il écoute lui-même. Pas d'UDP ni
   de DNS propre : le proxy résout les noms des registres.
-* **browser-app** : un espace de noms réseau qui lui est propre : l'application
-  et Chrome sur leur propre loopback, et, pour une préparation Node, le relais
-  npm sur un socket Unix.
-* **app** : uniquement les adresses données d'une application que Haskap a
-  lancée sur cet ordinateur (`terminal_net.TARGETS`, liste d'autorisation app
-  de `confine_net`) ; toute autre adresse est refusée, et sans adresse donnée
-  il n'atteint rien. L'agent Attacker du workflow Test security reçoit ce mode,
-  dans un espace de noms réseau scellé (voir « La cible scellée » ci-dessous)
-  qui en fait toute la portée du terminal. Comme un processus du bac à sable
-  d'exécution ne peut pas rejoindre un espace de noms, le shell de ce terminal
-  s'exécute côté superviseur (le broker de l'exécution), dans un bac à sable et
-  rattaché à l'espace de noms scellé.
 * **open** : le réseau du bac à sable de l'exécution, avec les limites
   ci-dessous. Seul le terminal d'un agent dont le réglage **Downloads**
   effectif est **Open** le reçoit.
@@ -623,14 +507,13 @@ L'endroit où il s'exécute ne lui donne rien de plus.
 | La création de l'environnement Python de l'exécution, le `--version` d'un runner, la lecture d'une pièce jointe | none |
 | Les exemples de la documentation et les `--help` documentés | none |
 | git dans une copie de travail (et tout filtre qu'il nomme), l'éditeur de fichiers, le lecteur d'archives | none |
-| Vérifications dans le navigateur | browser-app |
 | Le terminal d'un agent | none (Downloads Offline), registries (Downloads Registries only), open (Downloads Open) |
 
 Le réglage de recherche web de l'exécution ne décide d'aucune de ces lignes :
 la recherche web et le lecteur de pages sont des outils propres à Haskap
 ([research.md](../../guides/research.md#who-may-search)), et seul **Downloads** ouvre le
-terminal d'un agent. Désactivée, la recherche web ne retire aucune installation
-ni aucune vérification dans le navigateur ; activée, elle ne donne rien de plus
+terminal d'un agent. Désactivée, la recherche web ne retire aucune installation ;
+activée, elle ne donne rien de plus
 à aucune vérification ni à aucun terminal. Aucune liste d'autorisation ne
 contient un fournisseur de modèles ou un fournisseur de recherche, et aucune
 vérification ne reçoit de clé de fournisseur ni de secret de session. Une
@@ -654,57 +537,6 @@ payante passent par le proxy de sortie, qui détient la clé. Les runtimes
 d'abonnement appellent leur fournisseur directement depuis leur propre bac à
 sable ([Identifiants](#identifiants)).
 
-### La cible scellée
-
-Test security teste la copie d'une application que Haskap lance sur cet
-ordinateur. Il exécute cette copie, ainsi que les terminaux des agents de test,
-dans un espace de noms réseau scellé : un espace de noms réseau privé par
-exécution (`harness/runtime/sealed_net.py`). Comme un processus du bac à sable
-propre à une exécution ne peut ni créer ni rejoindre un espace de noms, celui-ci
-est créé côté superviseur, et les shells qui le rejoignent s'y exécutent aussi :
-l'application lancée (par l'unique chemin de lancement d'application
-qu'utilise la validation dans le navigateur), le processus confiné de chaque
-ré-exécution de preuve, et le terminal en direct de chaque Attacker sont lancés
-par le broker de l'exécution, dans un bac à sable et rattachés à cet unique
-espace de noms.
-
-Ce que permet la cible scellée : l'application lancée se lie à son loopback, et
-un terminal de test (ou une preuve) atteint l'adresse de cette application.
-Rien d'autre n'est joignable, ni depuis un terminal ni depuis l'application
-elle-même :
-
-* pas d'internet : l'espace de noms n'a aucune route hors du loopback, donc un
-  hôte public est refusé avant qu'un seul paquet ne soit envoyé ;
-* pas de loopback de l'hôte : les propres services de Haskap (l'interface et ses
-  ports) et tout autre service sur le loopback de cet ordinateur sont dans un
-  autre espace de noms, donc injoignables ;
-* pas de réseau local, pas de DNS, et pas d'adresse de métadonnées cloud ;
-* un second port dans l'espace de noms, autre que celui de l'application, est
-  refusé par la règle app (défense en profondeur : l'espace de noms seul
-  laisserait ses membres se joindre entre eux, donc le terminal s'exécute aussi
-  en mode app, liste d'autorisation app de `confine_net`, qui n'autorise que
-  l'adresse de l'application lancée).
-
-Pourquoi : les agents de test envoient des entrées arbitraires à une
-application dont on cherche les faiblesses. L'espace de noms scellé garantit
-que, quoi qu'ils fassent, eux ou l'application, rien ne peut atteindre un
-tiers, les autres services de la personne, ni Haskap lui-même : il n'y a rien à
-atteindre que la copie lancée. Le shell du terminal d'un Attacker reçoit aussi
-l'isolation du système de fichiers propre à l'exécution (sa copie de travail en
-lecture seule, les données de Haskap et le dossier personnel cachés, écriture
-uniquement dans son dossier temporaire), le même bac à sable bubblewrap que
-celui de l'application lancée, si bien qu'il ne peut pas plus que l'application
-lire les dossiers de données ou les secrets du dossier personnel. Si l'espace de
-noms ne peut pas être créé ou rejoint, l'étape est refusée comme bloquante
-plutôt qu'exécutée sans confinement. Le démontage termine chaque shell,
-l'application et l'espace de noms, sans laisser de processus, d'espace de noms
-ni de thread.
-
-Un Attacker lit le code de l'application et sonde en direct la copie lancée
-depuis son terminal ; il ne modifie aucun fichier. Haskap ré-exécute chaque
-preuve qu'il renvoie contre une nouvelle copie scellée, la vérité de terrain
-qui décide quelles découvertes sont retenues.
-
 ### Terminaux des agents
 
 * **none** : un agent dont le **Downloads** effectif est **Offline**.
@@ -714,8 +546,7 @@ qui décide quelles découvertes sont retenues.
   (l'enregistrement de son appel l'indique). Les installations `pip`, `uv` et
   `npm` fonctionnent ; un `curl` vers une page web ne fonctionne pas, pas plus
   qu'une connexion à un autre programme de cet ordinateur.
-* **open** : un agent dont le **Downloads** effectif est **Open** dans cette étape
-  (`terminal_net.decide`, `network_of` ; c'est la copie d'exécution d'un agent personnalisé qui est lue).
+* **open** : un agent dont le **Downloads** effectif est **Open** dans cette étape.
   L'exécution garde la valeur qu'elle avait au moment de Start. `pip`, `git` et `curl` fonctionnent, UDP aussi. C'est conforme à sa politique ; ce n'est pas une
   frontière de sortie. Sur loopback, il n'atteint toujours que ce sur quoi ses
   propres processus écoutent, ainsi que le port 53 sur toute adresse loopback
@@ -878,7 +709,7 @@ des réglages, en mode 600, que chaque bac à sable cache). Rien de ce que lance
 proxy de sortie (`harness/runtime/proxy.py`), qui détient les clés. Un agent
 reçoit une autorisation (grant) par exécution qui ne signifie rien hors du
 processus qui l'a émise. Chaque requête que le proxy transmet est journalisée
-dans `proxy.jsonl` et rapprochée des spans de l'exécution. Le travail lancé
+dans `proxy.jsonl`. Le travail lancé
 depuis la page utilise la clé enregistrée dans **Settings > Models**
 (`haskap-data/config/provider-keys.json`, mode 600, caché du bac à sable),
 jamais une clé exportée dans un shell.
@@ -899,7 +730,7 @@ Code conserve la session de connexion Claude dans son propre dossier de
 configuration ; Haskap ne la lit jamais.
 Les outils propres au runtime sont désactivés : les outils du rôle sont ceux de
 Haskap, servis via MCP depuis l'intérieur du bac à sable de l'exécution, par
-les mêmes exécuteurs, le même contrôle des chemins et le même confinement.
+les mêmes exécuteurs et le même confinement.
 Haskap écrit la configuration du runtime et ignore les instructions, hooks,
 skills et plugins déposés dans son répertoire personnel ou son répertoire de
 travail. La page reçoit l'e-mail, l'abonnement et l'état du compte, jamais un
@@ -920,41 +751,6 @@ avant d'envoyer le jeton (`harness.github.auth.require_current`), si bien que
 la publication, la récupération (fetch), le clonage et la liste des dépôts sont
 refusés sans qu'aucune requête n'atteigne GitHub. Haskap ne révoque pas le
 jeton sur GitHub ; supprimez-le dans les réglages de jetons de GitHub.
-
-## Contrôles d'intégrité
-
-La barrière dit si une modification a passé ses tests, ses vérifications
-requises et ses revues. La validation post-exécution
-(`harness/decide/postrun.py`) dit si les propres enregistrements de l'exécution
-montrent qu'elle a été produite comme configuré : chaque appel de modèle
-comptabilisé (autorisations, débits, journal du proxy), chaque appel d'outil
-contrôlé (un enregistrement du contrôle des chemins par appel), chaque appel de
-modèle avec les instructions de son rôle, chaque appel d'abonnement conforme à
-l'enregistrement de son plan, chaque étape configurée et chaque règle de la
-barrière présentes, et l'archive complète. Un échec est enregistré sous
-`postrun_failed`.
-
-L'exécution enregistre son résultat en dernier (`postrun_result`), lié à une
-empreinte du journal d'audit qui le précède, de `spans.jsonl`, `hooks.jsonl`,
-`proxy.jsonl` et
-`workflow.json`, ainsi qu'à l'identité du candidat jugé par la barrière. Le résultat est l'un de quatre
-états (`harness/decide/integrity.py`) :
-
-| État | Signification |
-|---|---|
-| Pending (en attente) | l'exécution n'est pas terminée, ou sa validation est encore en cours |
-| Passed (réussi) | aucune constatation de niveau requis, et le résultat correspond toujours aux preuves et au candidat |
-| Failed (échoué) | une vérification requise a trouvé une violation |
-| Indeterminate (indéterminé) | des preuves requises manquent : une vérification n'a pas pu être établie, la validation ne s'est jamais terminée, les preuves ou le candidat ont changé après elle, ou le résultat n'est lié à aucun commit ni arbre de candidat |
-
-Seul Passed permet l'approbation et la publication, et rien ne passe outre les
-autres états. Les constatations informatives (un appel refusé par le proxy de
-sortie) sont affichées comme des avertissements et ne bloquent pas. Une reprise
-est une nouvelle exécution avec sa propre validation. Les enregistrements ne
-sont jamais réécrits : la réévaluation selon les règles actuelles est
-recalculée à partir des enregistrements à chaque lecture. La façon dont
-l'approbation utilise ces résultats est décrite dans
-[workflows.md](../../guides/workflows.md#review-and-approval).
 
 ## Limites
 
@@ -1036,15 +832,10 @@ instructions peuvent l'amener à mal utiliser cet accès, par exemple pour écri
 du mauvais code dans sa propre copie ou pour rendre un compte rendu erroné. Les
 vérifications, la revue indépendante et votre approbation sont là pour cela.
 
-**Le contrôle des chemins juge ce qu'un appel d'outil nomme, pas ce que fait un
-programme.** Une fois une commande autorisée, un script qu'elle écrit ou
-exécute peut calculer d'autres chemins. Landlock limite toujours l'endroit où
-il peut écrire ; il ne limite pas ce qu'il peut lire.
-
 **Le contenu récupéré n'est pas digne de confiance.** Le README d'une
-dépendance ou un message d'erreur distant peut contenir des instructions. Le
-contrôle des chemins et Landlock bornent ce qu'une instruction injectée peut
-atteindre sur le disque. Rien ne borne ce qu'un constructeur peut être
+dépendance ou un message d'erreur distant peut contenir des instructions.
+Landlock borne l'endroit où une instruction injectée peut écrire sur le
+disque. Rien ne borne ce qu'un constructeur peut être
 convaincu d'écrire dans sa propre copie de travail, qui passe ensuite en revue
 comme toute autre modification. Les agents signalent les tentatives d'injection
 qu'ils soupçonnent, et l'interface les affiche, mais ce sont les affirmations
@@ -1071,8 +862,8 @@ l'exécution des tests d'un constructeur prend effet quand la suite se termine.
 **Les verrous sont locaux.** Le contrôle des exécutions utilise `flock`, qui ne
 coordonne pas deux ordinateurs partageant un même dossier d'exécutions.
 
-**Le journal d'audit ne révèle pas les falsifications.** `spans.jsonl` est
-chaîné par hachage ; `audit.jsonl` est en ajout seul avec un fsync par ligne,
+**Le journal d'audit ne révèle pas les falsifications.** `audit.jsonl` est en
+ajout seul avec un fsync par ligne,
 ce qui survit à un plantage mais pas à une modification.
 
 **L'usage à distance dépend de votre passerelle.** La configuration Caddy
@@ -1081,12 +872,6 @@ adresses non privées après la poignée de main TLS ; le pare-feu de l'hôte es
 le véritable périmètre. Une session d'appareil est un identifiant au porteur
 stocké dans le navigateur concerné. Haskap n'est pas conçu pour être exposé à
 internet ([remote.md](../../install/remote.md#https-gateway)).
-
-**Les spécialistes jugent, Haskap vérifie.** Un échec dans le navigateur ne
-bloque que lorsqu'une assertion que Haskap a exécutée échoue à nouveau lors du
-rejeu sans le modèle. Une constatation visuelle ne bloque jamais. Un
-utilisateur simulé est un modèle qui joue une personne, étiqueté comme tel ; ce
-n'est pas une preuve concernant de vrais utilisateurs.
 
 **Un seul propriétaire.** L'interface est conçue pour une seule personne. Le
 code par e-mail ne vaut que ce que valent la boîte mail du propriétaire et le

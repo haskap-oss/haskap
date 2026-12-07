@@ -52,18 +52,15 @@ class Exited:
 
 
 # The journey's UI with Claude Code reported as installed (the GLM Coding Plan runs through it),
-# every process the page starts recorded in "spawned" instead of run, and every saved agent
-# profile cleared.
+# and every saved agent profile cleared.
 @pytest.fixture
 def world(journey, monkeypatch):
     monkeypatch.setattr(claude_code, "installed", lambda: INSTALLED)
-    spawned: list[list[str]] = []
-    monkeypatch.setattr(journey["state"], "spawn", lambda argv, **kw: spawned.append(argv) or Exited())
     # The journey's person has saved profiles for its own runs; these tests
     # start from a person who has saved none and saves what each one needs.
     for d in ap.PROFILES:
         ap.clear(d.id)
-    return {**journey, "spawned": spawned}
+    return journey
 
 
 # ------------------------------------------------------------------ the world

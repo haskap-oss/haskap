@@ -1,9 +1,8 @@
 # harness/subscription/kimi_signin.py
 # Purpose: Continue with Kimi: the Kimi Code CLI's device-code sign-in, the account record, status, sign-out and model list.
-# Used by: harness.ui.server, harness.cli, harness.github.drafts,
-#   harness.subscription (broker, continuation),
-#   harness.providers (accounts, connections, kimi_usage, last_used, quota, quota_kimi),
-#   harness.research (refusals, routes).
+# Used by: harness.haskap_agents.hosting, harness.providers.accounts,
+#   harness.providers.client_models, harness.providers.connections, harness.providers.kimi_usage,
+#   harness.providers.last_used and 6 other modules.
 # A Kimi Code account signed in to Haskap's own Kimi Code CLI through the CLI's
 # documented device-code login (its server API ``/api/v1/oauth/login``; ``kimi login``
 # is the same flow in a terminal). ``POST`` starts a device authorization: Kimi

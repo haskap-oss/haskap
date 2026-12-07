@@ -1,6 +1,8 @@
 # harness/runtime/macos_process.py
 # Purpose: Darwin process identity and exit observation (kqueue), with group signals only to a verified live leader.
-# Used by: harness.agents.confined_terminal, harness.runtime.run_control, harness.runtime.switchgate, harness.ui.server.
+# Used by: harness.entries.broker, harness.entries.signin_hold, harness.runtime.macos_jail,
+#   harness.runtime.macos_seatbelt, harness.runtime.macos_sockets, harness.runtime.memory_limit and
+#   5 other modules.
 
 """Darwin process identity and exit observation; no /proc or Linux syscalls.
 

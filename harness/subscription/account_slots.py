@@ -1,7 +1,7 @@
 # harness/subscription/account_slots.py
 # Purpose: Limits plan sessions per subscription account across runs on this computer, with flock-held lock files.
-# Used by: harness.subscription.plan_role, harness.subscription.broker, harness.subscription.continuation,
-#   harness.research.helper_search.
+# Used by: harness.providers.eligibility, harness.providers.search.helper_search,
+#   harness.subscription.broker.
 # ``plan_role`` counts the plan sessions of one run process. This module counts them
 # per subscription account (``account_of``: the ChatGPT plan, the Claude subscription,
 # the GLM Coding Plan, Kimi Code; each on its own) across every run, conversation turn
@@ -215,36 +215,3 @@ async def take(provider: str, n: int) -> Slot:
     return slot
 
 
-# A plan subscription's places in one run process (the semaphore), each also a place
-# on the account across runs (``take``): ``acquire`` waits for both and ``release``
-# gives both back. ``reserve`` takes a process place only, for a rate refusal that
-# lowered the count (``plan_role.throttle``); it is never given back and holds no file.
-class AccountGate(asyncio.Semaphore):
-    # A gate of ``value`` places for ``provider``.
-    def __init__(self, provider: str, value: int):
-        super().__init__(value)
-        self.provider, self.places = provider, value
-        self._slots: list[Slot] = []
-
-    # Takes a place of this process alone (no account place).
-    async def reserve(self) -> bool:
-        return await super().acquire()
-
-    # Takes a place of this process, then one of the account's (waiting for it); the
-    # first is given back if the second fails or is cancelled.
-    # Returns: True.
-    async def acquire(self) -> bool:
-        await super().acquire()
-        try:
-            slot = await take(self.provider, self.places)
-        except BaseException:
-            super().release()
-            raise
-        self._slots.append(slot)
-        return True
-
-    # Gives back one account place (the last taken) and one place of this process.
-    def release(self) -> None:
-        if self._slots:
-            self._slots.pop().release()
-        super().release()

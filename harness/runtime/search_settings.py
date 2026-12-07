@@ -2,9 +2,9 @@
 # Purpose: Reads and saves the search connection settings and each profile's Downloads,
 #   Communication and Interrupts. Web search itself has no setting: it is on for every agent
 #   that can search, with no search limit (the owner's decision, 2026-11-20).
-# Used by: harness.runtime.dispatch_gate, harness.runtime.terminal_net,
-#   harness.research.search_policy, harness.research.routes, harness.ui.search_settings_view,
-#   harness.cli, and 4 other modules.
+# Used by: harness.catalog.agent_settings, harness.catalog.custom, harness.entries.search_service,
+#   harness.providers.search.routes, harness.runtime.dispatch_gate, harness.runtime.search_default
+#   and 3 other modules.
 # Settings > Web search and each agent profile's settings, kept in <config dir>/web-search.json,
 # apart from the profiles' models (agent-profiles.json), so a model change never changes an
 # agent's settings. The file:
@@ -305,17 +305,6 @@ def current() -> Settings:
 # run's environment cannot change the result.
 def saved() -> Settings:
     return _of(_read_migrated())
-
-
-# Returns the current settings as the JSON string that current() reads back from ENV
-# (without saved_at). harness.cli puts it in a sandboxed turn's environment.
-def handoff() -> str:
-    s = current()
-    return json.dumps({"fallback": s.fallback,
-                       "paid": {"enabled": s.paid_enabled, "confirmed": s.paid_on,
-                                "connection": s.paid_connection},
-                       "profiles": s.profiles,
-                       "profile_settings": s.profile_settings}, sort_keys=True)
 
 
 # Writes doc to the settings file with version 1 and saved_at set to now.

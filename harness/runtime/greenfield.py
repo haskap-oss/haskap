@@ -1,13 +1,11 @@
 # harness/runtime/greenfield.py
 # Purpose: Creates a new git repository with an initial commit so a run can start a project.
-# Used by: harness.cli, harness.agents.sdk_stages.
+# Used by: harness.cli, harness.ui.plan_runs.
 # Creates a base for a new project. The efficacy check reverts a candidate's source and
 # tests to a base commit and reruns the suite, so a run needs a base: this creates a real
 # repository with a real initial commit, and the run that follows is an ordinary run.
 # The first commit holds no behaviour, so a first round has nothing for revert-and-rerun to
-# measure. A root base is not an exemption from the efficacy check: exemptions are decided
-# in harness.pipeline.exemption_reason and efficacy_check_result; whether the base is the
-# root commit is only recorded (base_is_root).
+# measure. Whether the base is the root commit is only recorded (base_is_root).
 
 from __future__ import annotations
 
@@ -57,14 +55,6 @@ def _git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
 def has_commits(repo: Path) -> bool:
     out = _git(Path(repo), "rev-parse", "--verify", "HEAD")
     return out.returncode == 0
-
-
-# Returns whether ref has no parent commit (rev-parse ref^ fails).
-# Also True when ref does not resolve or git fails. Used by harness.agents.sdk_stages to
-# record base_is_root. Asked of the repository, not of the diff: a candidate controls its
-# diff but not whether the commit it was cut from has a parent.
-def is_root_commit(repo: Path, ref: str = "HEAD") -> bool:
-    return _git(Path(repo), "rev-parse", f"{ref}^").returncode != 0
 
 
 # Returns a new, git-initialised project in root named from objective: slug_for(objective), or

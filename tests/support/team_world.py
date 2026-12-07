@@ -1,9 +1,9 @@
 # tests/support/team_world.py
-# Purpose: A person with some connections and saved agent profiles, for the tests of team setup.
-# Used by: tests/planning/test_blueprints.py, tests/delegation/test_delegation_agents.py,
-#   tests/installation/test_setup_api.py, tests/journeys/test_default_setup.py,
-#   tests/support/demo_records.py and 55 other test modules.
-# Team setup is harness.workflow.agents, harness.workflow.v4 and the setup endpoints. The routes are
+# Purpose: A person with some connections and saved agent profiles, for the tests of agent
+#   profiles, search and setup pages.
+# Used by: tests/ui, tests/planning, tests/research_vision, tests/subscriptions and
+#   tests/journeys modules (routes, route, sel, save, save_team, config).
+# The routes are
 # a stand-in for accounts.routes() (what a person has connected, permitted, been limited on): the
 # tests of setup are about how the team is built from saved profiles and edits, not about how a key
 # is accepted. Nothing here touches the network, a credential or the real configuration: profiles
@@ -107,40 +107,3 @@ def config(mode: str = "trial"):
     return load_config(CONFIG, mode=mode)
 
 
-# Parameters of a definition without agents (the shape of definitions saved before agents
-# existed): the structure of the blueprint `stack` (stack.DEFAULT when none is given) and the
-# `models` given, nothing chosen for anyone. Validation refuses such a definition as an earlier
-# build's; it is for what reads records (estimates, views).
-def legacy_parameters(stack: list[str] | None = None, *, models: dict | None = None,
-                      builders: int | None = None, usage: dict | None = None,
-                      mode: str = "trial") -> dict:
-    from harness.workflow import v4
-
-    p = v4.build_parameters(config(mode), stack, builders=builders)
-    for k in ("agents", "on_chain_exhausted", "allowance_approved", "usage"):
-        p.pop(k, None)
-    p["models"] = dict(models or {})
-    if usage is not None:
-        p["usage"] = usage
-    return p
-
-
-# Legacy parameters with one model per slot: builders GPT, research Kimi, reviewers Claude (a
-# pool), the roles of the plan GPT.
-def one_each(stack: list[str] | None = None, **kw) -> dict:
-    from harness.workflow import resolve
-    from harness.workflow import stack as stack_mod
-
-    ids = list(stack_mod.DEFAULT if stack is None else stack)
-    t = stack_mod.workflow_team({"stack": ids})
-    n = min(max(kw.get("builders") or t.builders.get("default", 1), t.builders.get("min", 1)),
-            t.builders.get("max", 1))
-    models = {}
-    for s in resolve.team_slots(t, n):
-        if s.pool:
-            models[s.id] = [CLAUDE, CLAUDE2]
-        elif s.role == "rnd_compare":
-            models[s.id] = KIMI
-        else:
-            models[s.id] = GPT
-    return legacy_parameters(ids, models=models, **kw)

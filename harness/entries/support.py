@@ -690,17 +690,9 @@ def runs_on(m: EntryManifest, model: str) -> bool:
     return not refusal(m, connection)
 
 
-# Returns: The whole matrix: {connection: {compute: reason or ""}}.
-def matrix(m: EntryManifest) -> dict[str, dict[str, str]]:
-    return {c: {k: refusal(m, c, k) for k in COMPUTE} for c in CONNECTIONS}
-
-
 # Returns: The matrix of what the adapter does not do: {connection: {compute: reason or
 #   ""}}, this computer's own lacks left out (the contract test's view).
 def adapter_matrix(m: EntryManifest) -> dict[str, dict[str, str]]:
     return {c: {k: adapter_refusal(m, c, k) for k in COMPUTE} for c in CONNECTIONS}
 
 
-# Returns: Whether ``m`` is supported in every cell (a catalog entry, not a preview).
-def fully_supported(m: EntryManifest) -> bool:
-    return all(not why for row in matrix(m).values() for why in row.values())

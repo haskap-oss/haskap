@@ -1,8 +1,7 @@
 # harness/runtime/pause_request.py
 # Purpose: The owner's request that a run pause at its next safe point (pause.json in the run
 #   folder): written by Pause, read by whatever drives the run between its steps.
-# Used by: harness.loop.engine (which re-exports these for the loop engine's callers),
-#   harness.host.cli (`harness host pause`, `harness host resume`), harness.ui.host_runs.
+# Used by: harness.host.cli, harness.host.graph, harness.ui.host_runs.
 #
 # Kept apart from the loop engine so the LangGraph host's commands need nothing of it.
 

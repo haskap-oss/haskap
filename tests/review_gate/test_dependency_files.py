@@ -1,33 +1,26 @@
 # tests/review_gate/test_dependency_files.py
 # Purpose: Checks that pnpm lockfiles and pyproject.toml are read by their structure
-#   (harness.runtime.dep_files, harness.decide.checks.deps): pnpm-lock.yaml versions
-#   5.x, 6.x and 9.x (single projects and workspaces) and pyproject.toml tables (PEP
-#   621, 518 and 735, Poetry, uv, PDM); unsupported or invalid files are said, never
-#   guessed; the gate and the loop's final checks answer them with Haskap's own
-#   status; and dep_set and the launch use the same files.
+#   (harness.runtime.dep_files, harness.checks.deps): pnpm-lock.yaml versions 5.x, 6.x and
+#   9.x (single projects and workspaces) and pyproject.toml tables (PEP 621, 518 and 735,
+#   Poetry, uv, PDM); unsupported or invalid files are said, never guessed; and the
+#   candidate checks answer them with Haskap's own status (harness.checks.dependency_status).
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # A change's view compares both versions of each file (the candidate's whole file with
 # the diff's hunks taken back off it) or reads a hunk on its own. Fixtures are
-# synthetic (tests/fixtures/dependency_files); the real pipeline, gate and loop judge
-# run with stand-in stages, and real git makes the diffs.
+# synthetic (tests/fixtures/dependency_files), and real git makes the diffs.
 
 from __future__ import annotations
 
-import asyncio
 import json
-import shutil
 import subprocess
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-from harness.decide.checks import dependency_status as ds
-from harness.decide.checks import deps
-from harness.models import Diff
-from harness.record.audit import AuditLog
-from harness.runtime import dep_files, dep_set
+from harness.checks import dependency_status as ds
+from harness.checks import deps
+from harness.runtime import dep_files
 
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "dependency_files"
 PNPM = FIX / "pnpm"
@@ -134,11 +127,25 @@ def test_a_lockfile_that_is_not_yaml_or_has_no_version_is_the_change_s_error():
         assert got.value.status == dep_files.FAILED
 
 
+# Returns a reader of the text of each path in tree: "" for an empty regular file, None for
+# none (as the candidate checks read a tree).
+def _text_reader(tree: Path):
+    root = Path(tree)
+
+    # Returns the text of path in the tree.
+    def read(path: str) -> str | None:
+        p = root / path
+        if not p.is_file() or p.is_symlink():
+            return None
+        return p.read_bytes().decode("utf-8", "replace")
+    return read
+
+
 # Checks that every supported fixture lockfile agrees with its package.json files.
 @pytest.mark.parametrize("name", ["v5-single", "v6-single", "v6-workspace", "v9-single",
                                   "v9-workspace"])
 def test_each_fixture_is_in_sync_with_its_package_json(name):
-    assert dep_files.contradictions(dep_set.text_reader(PNPM / name)) == []
+    assert dep_files.contradictions(_text_reader(PNPM / name)) == []
 
 
 # Checks that a package.json declaring a dependency or specifier the lockfile does not
@@ -148,7 +155,7 @@ def test_a_lockfile_out_of_sync_with_package_json_is_said():
 
     # Reads the fixture tree, with packages/ui/package.json changed.
     def read(path):
-        text = dep_set.text_reader(tree)(path)
+        text = _text_reader(tree)(path)
         if path == "packages/ui/package.json":
             pkg = json.loads(text)
             pkg["dependencies"]["zod"] = "^3.23.8"
@@ -233,7 +240,7 @@ def _change(tmp: Path, before: dict[str, str], after: dict[str, str | None]):
             (repo / rel).write_text(text)
     _git(repo, "add", "-A")
     patch = _git(repo, "diff", "--cached", "--no-color", "--no-renames", "HEAD")
-    return patch, dep_set.text_reader(repo)
+    return patch, _text_reader(repo)
 
 
 # Returns a view's changes as ("+" or "-", name, spec).
@@ -388,21 +395,6 @@ LONG = BASE.replace('keywords = ["ledger", "accounting"]',
                                          'license = {text = "MIT"}\nversion = "0.3.0"\n')
 
 
-# Checks that the dependency check's own reading of a patch takes the gate's view
-# with the candidate's files, even where the hunk alone would read a keyword as a
-# requirement.
-def test_the_check_is_asked_about_the_gate_s_view_of_the_same_patch(tmp_path):
-    after = LONG.replace('    "bookkeeping",\n', '    "bookkeeping",\n    "ledgers",\n')
-    after = after.replace('    "httpx>=0.27",\n', '    "httpx>=0.27",\n    "Flask>=3",\n')
-    patch, read = _change(tmp_path, {"pyproject.toml": LONG}, {"pyproject.toml": after})
-    alone = deps.dependency_view(patch)
-    assert ("+", "ledgers", "") in _rows(alone), "a keyword out of view reads as a requirement"
-    deps._VIEWS.clear()
-    gate = deps.extract_dependency_changes(patch, read)
-    assert [(c.name, c.spec) for c in gate] == [("Flask", ">=3")]
-    assert deps.extract_dependency_changes(patch) == gate
-
-
 # Checks that a version line whose table is outside the hunk is still not a package.
 def test_a_version_out_of_the_hunk_s_view_of_its_table_is_still_not_a_package(tmp_path):
     after = LONG.replace('version = "0.3.0"', 'version = "0.3.1"')
@@ -422,23 +414,6 @@ def test_a_new_workspace_link_is_not_a_package_change(tmp_path):
         "        specifier: workspace:*\n        version: link:../api\n")
     patch, read = _change(tmp_path, files, {"pnpm-lock.yaml": lock})
     assert deps.dependency_view(patch, read).changes == ()
-
-
-# Checks that the final checks' dependency row fails and says the files cannot be
-# read, naming the TOML error.
-def test_the_final_checks_row_says_the_problem(tmp_path):
-    from harness.decide import execution_evidence
-
-    bad = (PY / "invalid.toml").read_text()
-    patch, _read = _change(tmp_path, {"pyproject.toml": BASE}, {"pyproject.toml": bad})
-    build = SimpleNamespace(gate_diff=Diff(patch=patch, files=("pyproject.toml",),
-                                           lines_changed=3),
-                            worktree_path=str(tmp_path / "repo"), commit_sha="", base_ref="",
-                            branch="b", candidate_id="c")
-    row = execution_evidence.dependency_row([], ticket_id="T-1", build=build, scope="approved")
-    assert row["passed"] is False
-    assert row["detail"].startswith("its dependency files cannot be read or rebuilt from: "
-                                    "pyproject.toml is not valid TOML")
 
 
 # Returns every file of the pnpm fixture `name` as {relative path: text}.
@@ -554,7 +529,7 @@ def test_a_pyproject_dependency_its_uv_lock_does_not_lock(tmp_path):
         == []
 
 
-# ------------------------------------------------------------------ the gate and the loop
+# ------------------------------------------------------------------ Haskap's own status
 
 # Checks Haskap's own answer and gate entry for a failed and an undetermined problem,
 # and none without problems.
@@ -573,204 +548,6 @@ def test_haskap_s_own_answer_for_each_problem_kind():
                                       "supported (y)")
     assert ds.of_problems([]) is None
 
-
-# Returns a BuildResult for candidate `cid` with `patch` on worktree `tree`.
-def _build(tmp: Path, patch: str, tree: Path, cid="c-1"):
-    from harness.models import BuildResult, SuiteResults
-
-    return BuildResult(builder_id="b", approach_id="A1", branch=f"harness/run/{cid}",
-                       model="openai/gpt-5.6-terra", family="openai",
-                       diff=Diff(patch=patch, files=("pyproject.toml",), lines_changed=2),
-                       test_results=SuiteResults(passed=True, command="t", summary="ok"),
-                       worktree_path=str(tree), candidate_id=cid)
-
-
-# Runs the loop judge's dependency check on `patch`, with a stand-in check answering
-# `answer`. Returns: (checks, audit entries, the changes the check was asked about).
-def _loop(tmp_path, patch, tree, answer=None):
-    from harness.loop import judge as judge_mod
-
-    asked: list = []
-
-    # Stand-in dependency check: records the changes and returns `answer`.
-    async def dependency_check(diff):
-        asked.append(deps.extract_dependency_changes(diff.patch))
-        return answer
-
-    checks: dict = {"_details": {}}
-    audit = AuditLog(tmp_path / "runs", "run-loop")
-    asyncio.run(judge_mod._dependency_check(_build(tmp_path, patch, tree), SimpleNamespace(id="T-1"),
-                                            SimpleNamespace(dependency_check=dependency_check),
-                                            checks, audit, 1))
-    return checks, audit.entries(), asked
-
-
-# Checks that the loop refuses invalid TOML with Haskap's own words without asking the
-# check.
-def test_the_loop_s_final_checks_block_invalid_toml_without_asking(tmp_path):
-    bad = (PY / "invalid.toml").read_text()
-    patch, _read = _change(tmp_path, {"pyproject.toml": BASE}, {"pyproject.toml": bad})
-    checks, entries, asked = _loop(tmp_path, patch, tmp_path / "repo")
-    assert asked == [] and checks["dependency_scan"] is False
-    assert "pyproject.toml is not valid TOML" in checks["_details"]["dependency_scan"]
-    [rec] = [e for e in entries if e["event"] == "dependency_check"]
-    assert rec["outcome"] == "refused" and ds.of_record(rec) == ds.FAILED
-    assert rec["findings"][0].startswith("pyproject.toml is not valid TOML")
-
-
-# Checks that the loop asks the check only about the added dependency, not the version
-# bump.
-def test_the_loop_asks_about_the_structural_view_of_a_version_bump_and_a_dependency(tmp_path):
-    from harness.pipeline import DependencyAssessment
-
-    after = BASE.replace('version = "0.3.0"', 'version = "0.4.0"').replace(
-        'cli = ["rich>=13.7"]', 'cli = ["rich>=13.7", "typer>=0.12"]')
-    patch, _read = _change(tmp_path, {"pyproject.toml": BASE}, {"pyproject.toml": after})
-    checks, entries, asked = _loop(tmp_path, patch, tmp_path / "repo",
-                                   DependencyAssessment(approved=True, risk="low"))
-    assert [[(c.name, c.spec, c.added) for c in a] for a in asked] == [[("typer", ">=0.12",
-                                                                         True)]]
-    [rec] = [e for e in entries if e["event"] == "dependency_check"]
-    assert rec["specs"] == ["added typer >=0.12 (pyproject.toml)"] and checks["dependency_scan"]
-
-
-# Checks that a version bump alone skips the dependency check in the loop.
-def test_a_version_bump_alone_is_not_applicable_in_the_loop(tmp_path):
-    patch, _read = _change(tmp_path, {"pyproject.toml": BASE},
-                           {"pyproject.toml": BASE.replace('"0.3.0"', '"0.4.0"')})
-    checks, entries, asked = _loop(tmp_path, patch, tmp_path / "repo")
-    assert asked == [] and "dependency_scan" not in checks
-    assert [e["stage"] for e in entries if e["event"] == "stage_skipped"] == ["dependency_check"]
-
-
-# Checks through the pipeline that round 1's invalid pyproject.toml is refused without
-# asking the check and sent back, and round 2's fix is asked about its added
-# dependency only.
-def test_the_gate_refuses_invalid_toml_sends_it_back_and_asks_about_the_fix(config, ticket,
-                                                                           tmp_path):
-    from dataclasses import replace
-
-    from harness.pipeline import DependencyAssessment
-    from tests.review_gate import test_gate_sent_back as sb
-
-    bad = (PY / "invalid.toml").read_text()
-    good = BASE.replace('version = "0.3.0"', 'version = "0.3.1"').replace(
-        '    "httpx>=0.27",\n', '    "httpx>=0.27",\n    "tenacity>=8.3",\n')
-    trees = {}
-    for name, text in (("bad", bad), ("good", good)):
-        patch, _r = _change(tmp_path / name, {"pyproject.toml": BASE}, {"pyproject.toml": text})
-        trees[name] = (patch, tmp_path / name / "repo")
-    stages, _seen = sb._stages(answer=lambda patch: DependencyAssessment(approved=True,
-                                                                        risk="low"))
-    asked: list = []
-    told: list = []
-
-    # Stand-in build: the invalid file in round 1, the fixed one after.
-    async def build(ticket, approach, round_no, instructions, chain=None):
-        told.append((instructions or "") + (chain.findings if chain else ""))
-        patch, tree = trees["bad" if round_no == 1 else "good"]
-        return _build(tmp_path, patch, tree, cid=f"c-{round_no}").model_copy(update={
-            "branch": f"harness/run/A1-{round_no}", "commit_sha": f"{round_no}".ljust(40, "0"),
-            "efficacy_outcome": "verified"})
-
-    # Stand-in dependency check: records the changes and approves.
-    async def dependency_check(diff):
-        asked.append([(c.name, c.spec) for c in deps.extract_dependency_changes(diff.patch)])
-        return DependencyAssessment(approved=True, risk="low")
-
-    stages = replace(stages, build=build, dependency_check=dependency_check)
-    outcome, entries = sb._go(config, ticket, stages, tmp_path / "runs", rounds=2)
-    recs = [e for e in entries if e["event"] == "dependency_check"]
-    assert [r["outcome"] for r in recs] == ["refused", "approved"]
-    assert "pyproject.toml is not valid TOML" in recs[0]["findings"][0]
-    assert [e for e in entries if e["event"] == "gate_sent_back"]
-    assert "pyproject.toml is not valid TOML" in told[1]
-    assert asked == [[("tenacity", ">=8.3")]]          # never "version"
-    gate = [e for e in entries if e["event"] == "gate"]
-    first = next(f for f in gate[0]["findings"] if f["check"] == "required_check:dependency_scan")
-    assert ds.of_gate_finding(first) == ds.FAILED
-    assert outcome.status != "escalated_gate"
-
-
-# ------------------------------------------------------------------ dep_set and the launch
-
-# Checks that dep_set finds a pnpm workspace's package files, its digest changes with
-# them, and its record states an out-of-sync lockfile.
-def test_dep_set_digests_a_pnpm_workspace_s_package_files(tmp_path):
-    tree = tmp_path / "t"
-    shutil.copytree(PNPM / "v9-workspace", tree)
-    found = dep_set.files(tree)
-    assert {"pnpm-lock.yaml", "pnpm-workspace.yaml", "package.json", "apps/site/package.json",
-            "packages/ui/package.json"} <= set(found)
-    before = dep_set.digest(found)
-    p = tree / "packages" / "ui" / "package.json"
-    p.write_text(p.read_text().replace("^18.3.3", "^18.3.4"))
-    assert dep_set.digest(dep_set.files(tree)) != before
-    assert dep_set.record(tree)["problems"] == [(
-        "pnpm-lock.yaml is out of sync with package.json (packages/ui/package.json asks for "
-        "@types/react ^18.3.4, the lockfile was made for ^18.3.3): pnpm install "
-        "--frozen-lockfile refuses it")]
-
-
-# Checks the install command chosen for a pnpm lockfile, an npm lockfile (preferred)
-# and a yarn lockfile (none).
-@pytest.mark.parametrize("files,want", [
-    ({"pnpm-lock.yaml": "x"}, ("pnpm-lock.yaml", ["pnpm", "install", "--frozen-lockfile"])),
-    ({"package-lock.json": "{}", "pnpm-lock.yaml": "x"}, ("package-lock.json", ["npm", "ci"])),
-    ({"yarn.lock": "x"}, ("", [])),
-])
-def test_a_node_project_is_installed_from_exactly_its_lockfile(tmp_path, files, want):
-    for name, text in files.items():
-        (tmp_path / name).write_text(text)
-    assert dep_set.node_install(tmp_path) == want
-
-
-# Checks that dep_set.problems states an unsupported lockfile, invalid TOML and an
-# out-of-date uv.lock.
-def test_dep_set_says_what_cannot_be_rebuilt_from(tmp_path):
-    shutil.copytree(PNPM / "v7-unsupported", tmp_path / "old")
-    assert dep_set.problems(tmp_path / "old") == [(
-        "pnpm lockfile version 7.0 isn't supported (Haskap reads lockfile versions 5.x, 6.x "
-        "and 9.x)")]
-    (tmp_path / "py").mkdir()
-    (tmp_path / "py" / "pyproject.toml").write_text((PY / "invalid.toml").read_text())
-    [said] = dep_set.problems(tmp_path / "py")
-    assert said.startswith("pyproject.toml is not valid TOML")
-    (tmp_path / "py" / "pyproject.toml").write_text(BASE.replace(
-        '"pydantic>=2.6,<3",', '"pydantic>=2.6,<3",\n    "orjson>=3.10",'))
-    (tmp_path / "py" / "uv.lock").write_text((PY / "uv.lock").read_text())
-    assert dep_set.problems(tmp_path / "py") == [(
-        "pyproject.toml declares orjson, which uv.lock does not lock: the lockfile is out of "
-        "date with pyproject.toml, and an environment rebuilt from it would not have it")]
-
-
-# Checks that a pnpm project's launch prepares with a frozen-lockfile install, and
-# validation says when the sandbox has no pnpm or the lockfile version is not one its
-# pinned pnpm installs.
-def test_a_pnpm_project_s_launch_installs_with_a_frozen_lockfile(tmp_path, monkeypatch):
-    from harness.runtime import toolchains
-    from harness.specialists import launch
-
-    shutil.copytree(PNPM / "v6-single", tmp_path / "app")
-    (tmp_path / "app" / "server.js").write_text("require('http').createServer().listen()\n")
-    got = launch.native(tmp_path / "app")
-    [svc] = got["services"]
-    assert svc["prepare"] == ["pnpm", "install", "--frozen-lockfile"]
-    assert "pnpm-lock.yaml: pnpm install --frozen-lockfile before it starts" in got["evidence"]
-    # The sandbox's toolchains have no pnpm: said, not run and failed later.
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    monkeypatch.setattr(toolchains, "path_entries", lambda pnpm_too=False: [str(bin_dir)])
-    said = launch.validate(got, tmp_path / "app")
-    assert any("it runs pnpm, which the browser sandbox does not have" in s for s in said)
-    (bin_dir / "pnpm").write_text("#!/bin/sh\n")
-    (bin_dir / "pnpm").chmod(0o755)
-    # The pinned pnpm installs lockfile version 9.0 only (it refuses
-    # a 6.0 one with --frozen-lockfile), which is said before anything runs.
-    said = launch.validate(got, tmp_path / "app")
-    assert any("pnpm-lock.yaml is lockfile version 6.0" in s for s in said), said
-    shutil.copy(PNPM / "v9-single" / "pnpm-lock.yaml", tmp_path / "app" / "pnpm-lock.yaml")
-    assert not any("pnpm" in s for s in launch.validate(got, tmp_path / "app"))
 
 
 V5_PEERS = """lockfileVersion: 5.4

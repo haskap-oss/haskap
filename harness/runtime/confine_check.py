@@ -1,10 +1,7 @@
 # harness/runtime/confine_check.py
 # Purpose: Refuses to start agent-controlled execution where it cannot be confined, and probes confinement at run start.
-# Used by: harness.runtime.untrusted, harness.runtime.sandbox, harness.runtime.host_git,
-#   harness.runtime.host_view, harness.agents.confined_terminal, harness.agents.confined_tools,
-#   harness.agents.archive_tool, harness.cli, harness.documents.attachments,
-#   harness.specialists.browser, harness.subscription.claude_code,
-#   harness.subscription.codex_runtime, harness.subscription.kimi_server.
+# Used by: harness.cli, harness.documents.attachments, harness.entries.support, harness.install,
+#   harness.local_llm.install, harness.local_llm.server and 15 other modules.
 # The checks a start site calls before it starts something an agent controls, so it
 # fails closed instead of running unconfined. Landlock sites (started through
 # harness.runtime.confine: the terminal, the file editor, the archive reader, checks,

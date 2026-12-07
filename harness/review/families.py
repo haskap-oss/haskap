@@ -1,7 +1,7 @@
 # harness/review/families.py
 # Purpose: Model-family identity and the rule that reviewers are not from the builder's family.
-# Used by: harness.cli, harness.agents.sdk_stages, harness.loop.calls, harness.agents.roles,
-#   harness.config and 12 other modules.
+# Used by: harness.checks.review, harness.host.checks, harness.host.estimate,
+#   harness.host.refusals, harness.models, and 4 other modules; tests.
 #
 # The separation rule: a reviewer never shares a family with any model that
 # wrote the candidate it reviews. A family is the company that trained the

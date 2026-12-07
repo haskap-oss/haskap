@@ -24,8 +24,6 @@ import pytest
 
 from harness import providers
 from harness.providers import limits
-from harness.record import prices
-from harness.record.budget import Ledger
 from harness.runtime import provider_keys
 from harness.runtime import proxy as proxy_mod
 from harness.runtime.proxy import Proxy
@@ -72,12 +70,6 @@ def _post(base: str, path: str, token: str, body: dict) -> tuple[int, dict]:
 # Returns the proxy log's JSON lines.
 def _rows(log):
     return [json.loads(ln) for ln in log.read_text().splitlines()]
-
-
-# Returns a ledger with a $5 ceiling and envelope, priced for `models`.
-def _ledger(models=("kimi/kimi-k3",)) -> Ledger:
-    return Ledger(run_usd_ceiling=5.0, envelope_usd=5.0,
-                  prices=prices.snapshot_for(list(models)))
 
 
 # A grant on the Kimi Platform adapter reaches Kimi's endpoint with Kimi's key
@@ -152,65 +144,6 @@ def test_a_pre_adapter_grant_still_reaches_openai_by_path(upstreams):
     finally:
         p.stop()
     assert openai.seen and openai.seen[0]["path"] == "/v1/chat/completions"
-
-
-# Kimi Platform requests are priced from the pinned table using Kimi's
-# documented usage fields (prompt, cache read and write, output); a model with
-# no pinned price is refused with 400, never charged $0.
-def test_kimi_platform_is_priced_at_the_pinned_table_and_unpriced_models_are_refused(upstreams, tmp_path):
-    kimi, _ = upstreams
-    log = tmp_path / "proxy.jsonl"
-    ledger = _ledger()
-    p = Proxy(SECRETS, log_path=log, run_id="run-k", ledger=ledger).start()
-    try:
-        token, _ = p.state.mint(role="builder", adapter="kimi", call_id="")
-        status, _ = _post(p.base_url, "/chat/completions", token,
-                          {"model": "kimi-k3", "messages": [{"role": "user", "content": "x"}],
-                           "max_completion_tokens": 1000})
-        refused, _ = _post(p.base_url, "/chat/completions", token,
-                           {"model": "kimi-k2.6", "messages": [{"role": "user", "content": "x"}]})
-    finally:
-        p.stop()
-    assert status == 200
-    row = _rows(log)[0]
-    # The stand-in reports 1200 prompt tokens, 1000 of them cached and 200
-    # written to the cache, and 80 output: Kimi's documented usage fields.
-    expect = prices.snapshot_for(["kimi/kimi-k3"]).models["kimi/kimi-k3"].cost(
-        prices.Usage(prompt=1200, cache_read=1000, cache_write=200, output=80))
-    assert row["calculated_usd"] == pytest.approx(round(expect, 6))
-    assert row["usage"] == {"prompt": 1200, "cache_read": 1000, "cache_write": 200, "output": 80}
-    # kimi-k2.6 is not in this run's pinned table: refused, never $0.
-    assert refused == 400
-    assert "no price is known" in _rows(log)[1]["reason"]
-    assert len([s for s in kimi.seen if s["method"] == "POST"]) == 1
-
-
-# Kimi Code requests are billed as subscription, counted in requests and not
-# dollars: with HASKAP_PLAN_MAX_REQUESTS=2 the third is refused with 400, the
-# ledger stays at $0, and the Kimi Code key is the one sent.
-def test_kimi_code_is_counted_in_requests_not_dollars(upstreams, tmp_path, monkeypatch):
-    kimi, _ = upstreams
-    monkeypatch.setenv("HASKAP_PLAN_MAX_REQUESTS", "2")
-    log = tmp_path / "proxy.jsonl"
-    ledger = _ledger()
-    p = Proxy(SECRETS, log_path=log, run_id="run-k", ledger=ledger).start()
-    try:
-        token, _ = p.state.mint(role="builder", adapter="kimi-code", call_id="call-1")
-        answers = [_post(p.base_url, "/chat/completions", token,
-                         {"model": "kimi-for-coding", "messages": [{"role": "user", "content": "x"}]})[0]
-                   for _ in range(3)]
-    finally:
-        p.stop()
-    assert answers == [200, 200, 400], "the third request is past the call's bound"
-    rows = _rows(log)
-    assert [r["billing"] for r in rows] == ["subscription"] * 3
-    assert rows[0]["calculated_usd"] is None and rows[0]["reserved_usd"] is None
-    assert rows[0]["usage"]["prompt"] == 900
-    assert "bound of 2 requests" in rows[2]["reason"]
-    assert ledger.usd == 0.0
-    sent = [s for s in kimi.seen if s["method"] == "POST"]
-    assert {s["headers"]["Authorization"] for s in sent} == {"Bearer " + kimi_standin.CODE_KEY}
-    assert len(sent) == 2
 
 
 # Each documented Kimi Code refusal answer is classified to its failure kind,
@@ -324,44 +257,6 @@ def test_the_key_check_lists_kimi_platform_models_and_sends_nothing_for_a_plan(m
     assert zai.requests == [] and zai.gets == [] and zai.violations == []
     assert [s["path"] for s in kimi.seen] == ["/v1/models"]
     assert kimi.seen[0]["headers"]["User-Agent"] == USER_AGENT
-
-
-# Every adapter declares what the proxy and page need: forwarding adapters an
-# https base URL (a local model's: the address saved in Settings), paths and a credential; others are never handed to the model
-# client; subscriptions their usage units; one card's adapters never share a
-# route kind or credential; and no subscription model has a per-token price.
-def test_every_adapter_declares_what_the_proxy_and_page_need():
-    for a in providers.registry().values():
-        assert a.name and a.card and a.route in (providers.API, providers.SUBSCRIPTION)
-        if a.protocols and a.id == "local":
-            # A local model's server: its address is the person's, saved in Settings and read
-            # at each request (harness.providers.local_models), its key optional.
-            assert a.base_url == "" and a.paths and a.env
-        elif a.protocols:
-            assert a.base_url.startswith("https://") and a.paths
-            assert a.env, f"{a.id} forwards requests but names no credential"
-        else:
-            # Run by its own program: the model client is never handed it.
-            assert providers.client_model(f"{a.id}/m-1") == f"{a.id}/m-1", a.id
-        if a.route == providers.SUBSCRIPTION:
-            assert a.usage_units, f"{a.id} must say what its usage is counted in"
-    assert providers.client_model("kimi/kimi-k3") == "openai/kimi-k3"
-    assert providers.client_model("kimi-code/kimi-for-coding") == "openai/kimi-for-coding"
-    assert providers.split("kimi-code/k3") == ("kimi-code", "k3")
-    # Same company, different routes: one card, an API and a subscription
-    # with their own credentials, never interchangeable references.
-    cards: dict[str, list] = {}
-    for a in providers.registry().values():
-        cards.setdefault(a.card, []).append(a)
-    for card, same in cards.items():
-        assert len({a.route for a in same}) == len(same), card
-        assert len({a.env for a in same if a.env}) == len([a for a in same if a.env]), card
-        assert len({providers.adapter_of(f"{a.id}/m-1").id for a in same}) == len(same), card
-    # A plan's use is its quota: no subscription model has a per-token price.
-    from harness.runtime import dispatch_gate
-
-    assert not [m for m in prices.configured().models
-                if dispatch_gate.billing_class(providers.split(m)[0]) == "subscription"]
 
 
 # Reviewer independence is keyed on the training family: Kimi Code's aliases,

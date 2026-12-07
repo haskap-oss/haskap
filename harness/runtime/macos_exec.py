@@ -1,6 +1,7 @@
 # harness/runtime/macos_exec.py
 # Purpose: The scoped host-side child executor for Darwin's non-nestable Seatbelt: a fresh, narrowed policy per launched target.
-# Used by: harness.agents.confined_terminal, harness.runtime.confine, harness.runtime.confine_check, harness.runtime.macos_sandbox.
+# Used by: harness.runtime.browser_relay, harness.runtime.confine, harness.runtime.confine_check,
+#   harness.runtime.macos_sandbox.
 
 """Scoped host-side child executor for Darwin's non-nestable Seatbelt.
 
@@ -27,7 +28,6 @@ import subprocess
 import sys
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 AUTH_ENV = "HASKAP_MACOS_EXEC_AUTH"
@@ -822,25 +822,3 @@ if __name__ == "__main__":
     raise SystemExit(126)
 
 
-def session_problems(pid):
-    mp = sibling("macos_process")
-    arguments, _ = mp.args_environment(pid)
-    names = [os.fsdecode(arg) for arg in arguments]
-    if str(HERE) not in names or "--client" not in names:
-        return ["the native terminal is not the fixed execution client"]
-    try:
-        request = Path(names[names.index("--client") + 1])
-    except (ValueError, IndexError):
-        return ["native terminal request is missing"]
-    deadline = time.monotonic() + 5
-    while time.monotonic() < deadline:
-        try:
-            fd = os.open(request.with_suffix(".ready"), os.O_RDONLY | os.O_NOFOLLOW)
-            with os.fdopen(fd) as file:
-                record = json.load(file)
-            if ask({"action": "status", "id": record["id"]}).get("ready") is True:
-                return []
-        except (OSError, ValueError, KeyError):
-            pass
-        time.sleep(0.05)
-    return ["the host executor did not verify the actual terminal sandbox"]

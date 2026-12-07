@@ -33,11 +33,9 @@ SHOTS = shots_folder("subscription-journey")
 
 
 # Function-scoped fixture: the stand-in UI with the ChatGPT plan stand-ins and the
-# pinned toolchains; indirect parameters may name keys to withhold. Each child's stderr
-# is kept in child-logs for diagnosis.
+# pinned toolchains; indirect parameters may name keys to withhold.
 # Returns: The UI dict plus "tmp", "world" (the PlanWorld) and "switches".
-# Side effects: Stops the server, the continuation scheduler and the children, and
-#   closes the stand-ins afterwards.
+# Side effects: Stops the server and closes the stand-ins afterwards.
 @pytest.fixture
 def plan_journey(tmp_path, monkeypatch, request):
     from harness.github import client as gh_client
@@ -65,29 +63,9 @@ def plan_journey(tmp_path, monkeypatch, request):
     for k, v in world.env().items():
         monkeypatch.setenv(k, v)
     started = standin.start_ui(tmp_path, switches)
-    # What each child said on stderr, kept for diagnosis (the UI discards it).
-    logs = tmp_path / "child-logs"
-    logs.mkdir()
-    spawn = started["state"].spawn
-
-    # Starts a child as the UI does, with its stderr in a numbered log file.
-    # Returns: The started process.
-    def logged(argv, **kw):
-        if kw.get("stderr") is not None:
-            # Handed to the child, which keeps it for its life.
-            kw["stderr"] = open(logs / f"{len(list(logs.iterdir()))}.log", "w")  # noqa: SIM115
-        return spawn(argv, **kw)
-
-    started["state"].spawn = logged
     yield {**started, "tmp": tmp_path, "world": world, "switches": switches}
     started["httpd"].shutdown()
     started["httpd"].server_close()
-    for child in list(started["state"].started.values()):
-        try:
-            child.process.wait(timeout=60)
-        except Exception:  # noqa: BLE001 - kill what will not end
-            child.process.kill()
-            child.process.wait(timeout=10)
     world.close()
     shutil.rmtree(switches, ignore_errors=True)
 

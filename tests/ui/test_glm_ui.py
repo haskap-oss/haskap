@@ -57,26 +57,14 @@ SIZES = {"desktop": (1280, 900), "phone": (390, 844)}
 CODING_KEY = "a1b2c3d4e5f60718293a4b5c6d7e8f90.CodingPlanKey0001"
 API_KEY = "b2c3d4e5f60718293a4b5c6d7e8f90a1.GeneralApiKey00002"
 INSTALLED = {"version": "2.1.285", "home": "/nonexistent", "binary": "/nonexistent/claude"}
-# Stand-in for a started process that has already exited with `code`.
-class Exited:
-    # Keeps the exit code that poll reports.
-    def __init__(self, code=1):
-        self.code = code
-
-    # Returns the exit code, as Popen.poll does for an ended process.
-    def poll(self):
-        return self.code
 
 
-# The journey's UI with Claude Code reported as installed and every process the page
-# would start recorded instead of run.
-# Returns: the journey dict plus "spawned", the list of recorded argv lists.
+# The journey's UI with Claude Code reported as installed.
+# Returns: the journey dict.
 @pytest.fixture
 def glm(journey, monkeypatch):
     monkeypatch.setattr(claude_code, "installed", lambda: INSTALLED)
-    spawned: list[list[str]] = []
-    monkeypatch.setattr(journey["state"], "spawn", lambda argv, **kw: spawned.append(argv) or Exited())
-    return {**journey, "spawned": spawned}
+    return journey
 
 
 # Scrolls the element `target` to the top and takes a screenshot named `name` when
@@ -273,7 +261,6 @@ def test_a_key_is_saved_masked_replaced_and_disconnected_without_ever_being_show
     for k in (CODING_KEY, CODING_KEY[:-4] + "0009"):
         assert k not in html and k not in stored
     assert pk.saved_key("ZAI_CODING_API_KEY") is None and pk.saved_key("ZAI_API_KEY") is None
-    assert glm["spawned"] == [], "saving and removing a key starts no process and asks no model anything"
 
 
 # A GLM API key saved earlier is connected again: its own row in Connected, Available, the
@@ -306,7 +293,6 @@ def test_a_glm_api_key_saved_earlier_is_connected_again_beside_the_plan(
     out = _call(glm, "POST", "/api/providers/glm/disconnect")[1]
     assert out["ok"], out
     assert pk.saved_key("ZAI_API_KEY") is None and pk.saved_key("ZAI_CODING_API_KEY") == CODING_KEY
-    assert glm["spawned"] == []
 
 
 # With a key saved, the GLM card has no check, test or verify control, nothing is
@@ -321,7 +307,7 @@ def test_connecting_is_never_a_request_to_the_provider_and_no_check_flow_is_left
         assert not page.errors, page.errors
     finally:
         page.close()
-    assert left == [] and ids == [] and glm["spawned"] == []
+    assert left == [] and ids == []
     assert _call(glm, "POST", "/api/models/check", {"provider": "glm", "route": "glm-coding", "model": "glm-5.3"})[0] == 404
 
 

@@ -40,11 +40,10 @@ dessen Signaturschlüssel per Fingerprint festgelegt ist. Setup nutzt sudo nur f
 **Agenten arbeiten in einer Sandbox.** Jeder Befehl, der Agenten ausführt, läuft innerhalb von
 bubblewrap. Das Terminal eines Agenten, sein Dateieditor und sein Archivleser, die
 Tests des Ziels, Haskaps Prüfungen, Dokumentationsbeispiele und git in einer Arbeitskopie
-laufen zusätzlich unter Landlock und einem seccomp-Filter. Die Browser-Prüfungen und die
+laufen zusätzlich unter Landlock und einem seccomp-Filter. Die
 Provider-Laufzeitumgebungen (Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI) laufen jeweils in einer eigenen
 bubblewrap-Sandbox, ohne Landlock oder seccomp. Die Web-Werkzeuge
-(`web_search`, `fetch_url`), der Leser für Aufzeichnungen, `delegate`, `think`, `finish`
-und die Aufgabenliste laufen in Haskaps eigenem Prozess. Wo sich die Einschränkung nicht
+(`web_search`, `fetch_url`) laufen in Haskaps eigenem Prozess. Wo sich die Einschränkung nicht
 herstellen lässt, startet nichts. Siehe [Sandbox](#sandbox).
 
 **Katalogeinträge laufen unter denselben Kontrollen.** Jeder Katalogeintrag ist ein
@@ -96,11 +95,12 @@ für die Runde, unabhängig von ihren Belegen. Haskap führt die Belege der Bloc
 einem sauberen Snapshot aus und zeichnet das Ergebnis auf (`reproduced`, `witness_passed` oder
 `inconclusive`), aber das Ergebnis ändert die Entscheidung nicht.
 
-**Die abschließenden Prüfungen machen keine Modellaufrufe.** Alles unter `harness/decide/` ist
-reiner Code, der kein Modell-SDK und keinen HTTP-Client importiert. Zu den Prüfungen gehören die
-Testsuite auf dem eingefrorenen Kandidaten, die Prüfung, dass der neue Test des Kandidaten
-bei zurückgenommenem Fix fehlschlägt, ein Secret-Scan, Pfade auf der Denylist, Größenlimits,
-die Abdeckung durch Reviewer und der Konsens. Jeder Entscheidungspfad sperrt im Fehlerfall: Ein Timeout,
+**Die Prüfungen einer Codeänderung machen keine Modellaufrufe.** Die Prüfungen, die ein Host-Lauf
+an einer Codeänderung vornimmt (`harness/host/checks.py`), und das Gate, das über sie entscheidet
+(`harness/checks/gate.py`), sind reiner Code, der kein Modell-SDK und keinen HTTP-Client importiert.
+Zu den Prüfungen gehören die Testsuite auf dem eingefrorenen Kandidaten, die Prüfung, dass der neue
+Test des Kandidaten bei zurückgenommenem Fix fehlschlägt, ein Secret-Scan, Pfade auf der Denylist,
+geschützte Dateien, Größenlimits, die Abdeckung durch Reviewer und der Konsens. Jeder Entscheidungspfad sperrt im Fehlerfall: Ein Timeout,
 ein Fehler oder eine Ausgabe, die sich nicht parsen lässt, ist eine Verweigerung.
 
 **Einstellungen und Modelle sind an den Lauf gebunden.** Jeder Lauf speichert die Workflow-Definition,
@@ -112,10 +112,6 @@ nicht verfügbar ist oder an einem Limit steht ([agents.md](../../guides/agents.
 
 **Ein Lauf erreicht seine eigenen Aufzeichnungen und sonst nichts.** Siehe
 [Reichweite der Aufzeichnungen](#reichweite-der-aufzeichnungen).
-
-**Die Aufzeichnungen eines Laufs werden vor der Freigabe geprüft.** Die Validierung nach dem Lauf weist anhand
-der eigenen Aufzeichnungen des Laufs nach, dass er wie konfiguriert lief. Siehe
-[Integritätsprüfungen](#integritätsprüfungen).
 
 **Werkzeugausgaben werden auf Anfrage gezeigt, geschwärzt.** Die Live-Ansicht der Laufseite zeigt eine
 einzeilige Zusammenfassung jedes Werkzeugaufrufs, nie seine Ausgabe. Wer einen
@@ -137,10 +133,10 @@ und Limits für CPU-Zeit, Speicher, Laufzeit, Ausgabe und Dateigröße. Eine Dat
 in der eigenen Kopie des Agenten liegen. Eine SQLite-Datenbank wird nur lesend geöffnet, und ein
 Authorizer verweigert jede Anweisung, die schreibt, eine Datenbank anhängt oder eine
 Erweiterung lädt. Haskap schreibt ein Diagramm nur für einen Agenten in die Arbeitskopie, der
-dort Dateien ändern darf, und der Pfadwächter bewertet diesen Pfad als Schreibzugriff.
+dort Dateien ändern darf.
 
 **Eigene Agenten und Workflows bekommen nicht mehr als die eingebauten.** Ein eigener Agent
-läuft in derselben Sandbox wie jeder Agent, mit demselben Pfadwächter, denselben geschützten
+läuft in derselben Sandbox wie jeder Agent, mit denselben geschützten
 Dateien, derselben Netzwerkberechtigung, demselben Umgang mit Zugangsdaten und derselben Erfassung der Anfragen. Er
 bekommt nur die Werkzeuge, die er hat, und in einem Schritt nur diejenigen, die die Rolle des Schritts
 erlaubt; seine Einstellung **Downloads** macht seine Befehle Offline, auf die
@@ -171,7 +167,7 @@ irgendetwas tut (`harness/runtime/sandbox.py`):
 * **Ein leeres, nur lesbares Root**, das nur die Systemorte zeigt, die ein Lauf braucht
   (`harness/runtime/host_view.py`): `/usr` und die Links daneben, die `/etc`-Einträge,
   die seine Werkzeuge lesen (jeder mit seinem Grund aufgeführt), den DNS-Resolver, wo
-  es ein Netzwerk gibt, und den Ordner von Google Chrome für die Browser-Prüfungen.
+  es ein Netzwerk gibt.
   `/etc/passwd` und `/etc/group` nennen nur root, Sie und nobody. Nichts unter
   `/opt`, `/srv`, `/mnt`, `/media`, `/var` oder dem Home-Verzeichnis einer anderen Person
   wird gezeigt.
@@ -195,8 +191,8 @@ irgendetwas tut (`harness/runtime/sandbox.py`):
   und seine secret-artigen Dateien, die git nicht verfolgt (Namen, die zu
   `gate.secret_paths` passen, etwa `certs/dev.key` oder `config/.env.local`), als
   leere Dateien gezeigt werden. Die Arbeitskopie wird nur aus verfolgten Dateien erstellt, sodass keine Prüfung
-  sie braucht. Eine verfolgte secret-artige Datei ist in der Arbeitskopie, wo nur
-  der Pfadwächter das Lesen verweigert.
+  sie braucht. Eine verfolgte secret-artige Datei ist in der Arbeitskopie, wo sie
+  gelesen werden kann.
 * **Ein privates `/tmp` und ein neuer PID-Namespace**, sodass kein Host-Prozess (der UI-Server,
   der Publisher) in `/proc` sichtbar ist.
 * **Eine Umgebung mit Allow-List.** Der Prozess des Laufs erhält keine
@@ -235,12 +231,10 @@ Passwort enthält, wird nicht verwendet (`harness/runtime/python_index.py`).
 
 Alles, was ein Agent steuert, startet zuerst über `harness/runtime/confine_check.py`:
 das Terminal eines Agenten, sein Dateieditor und Archivleser, die Tests des Ziels
-und Haskaps Prüfungen, Dokumentationsbeispiele, git in einer Arbeitskopie, die
-Sandbox der Browser-Prüfungen und die Sandboxes der Provider-Laufzeitumgebungen. Delegierte Helfer
-und Helfer-Suchen nutzen dieselben Wege. Landlock und der unten beschriebene seccomp-Filter
+und Haskaps Prüfungen, Dokumentationsbeispiele, git in einer Arbeitskopie und
+die Sandboxes der Provider-Laufzeitumgebungen. Landlock und der unten beschriebene seccomp-Filter
 gelten für das Terminal, den Dateieditor, den Archivleser, Tests und Prüfungen,
-Dokumentationsbeispiele und git. Die Browser- und Laufzeit-Sandboxes sind
-nur bubblewrap.
+Dokumentationsbeispiele und git. Die Laufzeit-Sandboxes sind nur bubblewrap.
 
 * **Landlock ABI 6 oder neuer** beschränkt Schreibzugriffe auf die eigene Arbeitskopie des Prozesses
   oder seinen Review-Snapshot und ein Scratch-Verzeichnis und beschränkt Signale und abstrakte
@@ -266,17 +260,12 @@ nur bubblewrap.
 * **Nach dem Start geprüft.** Der eingeschränkte Prozess prüft, dass `no_new_privs`
   gesetzt ist und dass seine Landlock-Domäne ihm ein Signal an seinen Starter verweigert, und
   verweigert andernfalls die Ausführung seines Befehls. Das Terminal eines Agenten wird von
-  außen geprüft, sobald seine Shell läuft. Das tmux-Terminal des SDK (dessen Pane eine
-  nicht eingeschränkte `/bin/bash` ist) wird durch Haskaps eingeschränktes Terminal ersetzt
-  (`harness/agents/confined_terminal.py`), das jede Sitzung als die
-  eingeschränkte Shell neu erstellt.
-* **Ein Test bei jedem Start eines Laufs.** Jeder Lauf startet einen Test durch jede
-  Einschränkung (eine Prüfung sowie ein Terminal ohne Netzwerk, eines nur mit Registries und eines
-  offen) und zeichnet das Ergebnis als `run_start.confinement` auf. Ein Lauf, dessen Test
-  fehlschlägt, wird verweigert, und die Verweigerung wird aufgezeichnet.
-
-Ein Lauf, dessen Aufzeichnungen eine Landlock-ABI unter 6 zeigen (`run_start.tool_confinement`),
-wird nicht zur Freigabe angeboten: Seine Agenten hätten sein Log schreiben können.
+  außen geprüft, sobald seine Shell läuft.
+* **Ein Test.** `harness sandbox-check` startet einen Test durch jede
+  Einschränkung (ohne Netzwerk, nur mit Registries und offen) und prüft, was jeder
+  über sich selbst meldet: `no_new_privs` gesetzt, der seccomp-Filter aktiv und ein Schreibzugriff
+  außerhalb seines Orts verweigert (`harness/runtime/confine_check.py`). Ein fehlgeschlagener
+  Test wird als nicht eingedämmt gemeldet.
 
 ### Wo Haskap Prozesse startet
 
@@ -285,18 +274,16 @@ Git-Konfiguration, die Befehle eines Modells, ein heruntergeladenes Paket.
 
 | Was startet | Agenteninhalt | Grenze |
 |---|---|---|
-| Ein Lauf, eine Fortsetzung, eine Runde einer Unterhaltung, ein Entwurf einer Commit-Nachricht | startet Agenten | bubblewrap-Sandbox des Laufs (`--unshare-pid --unshare-ipc --die-with-parent --new-session`), dann der Test des Laufs |
+| Ein Lauf, eine Fortsetzung, eine Runde einer Unterhaltung | startet Agenten | bubblewrap-Sandbox des Laufs (`--unshare-pid --unshare-ipc --die-with-parent --new-session`) |
 | `sandbox-check` und die Prüfungen des Ziels | der Code des Ziels | dieselbe Sandbox des Laufs; sie machen keinen Modellaufruf und bekommen keinen Provider-Schlüssel |
 | Das Terminal eines Agenten, beim Start und nach jedem Zurücksetzen | ja | `confine.py` (Landlock, seccomp) unter seinem Verbindungs-Supervisor; nach dem Start geprüft |
 | Der Dateieditor und der Archivleser | die Dateien, die sie lesen | `confine.py` ohne Netzwerk |
 | Die Tests des Ziels, Haskaps Prüfungen und Wiederholungen, die Python-Installationen des Laufs, Leser für Anhänge (`harness/runtime/untrusted.py`) | ja | `confine.py` mit dem Netzwerk seiner Art |
 | Dokumentationsbeispiele und dokumentiertes `--help` | ja | `confine.py` ohne Netzwerk |
 | git in einer Arbeitskopie oder einem Worktree | seine Konfiguration und Attribute | `host_git.run_confined` (Landlock, kein Netzwerk), auch für Lesezugriffe. `host_git.run` (Befehlseinstellungen aus, keine globale Konfiguration) wird nur in Repositorys verwendet, die Haskap angelegt hat: verwaltete Klone, saubere Kopien und der Commit-Speicher |
-| Browser-Prüfungen: die Anwendung, ihre Vorbereitung, Chrome | ja | bubblewrap ohne Netzwerk außer dem eigenen Loopback (`--unshare-net`) |
 | Claude Code, Codex, Kimi Code CLI, GitHub Copilot CLI | Modellausgabe | jeweils in einer eigenen bubblewrap-Sandbox (`--unshare-pid --unshare-ipc --die-with-parent --new-session`, Home verborgen), ohne Landlock oder seccomp, im Netzwerk des Rechners (GLM: nur `api.z.ai`) |
 | Ein Katalogeintrag | ja | sein eigenes Jail, gestartet vom Eintrags-Broker des Laufs außerhalb der Sandbox des Laufs, mit der Prüfung riskanter Befehle und dem Modell-Proxy ([Katalogeinträge laufen unter denselben Kontrollen](#was-durchgesetzt-wird)) |
 | Ein Git-Schritt (Push, Pull Request, Merge) | nein | Ihr Konto; es hält das GitHub-Token |
-| Das OpenHands SDK innerhalb eines Laufs | der Workspace | seine Plugin- und Discovery-Mechanismen sind abgeschaltet; sein tmux-Terminal wird durch das eingeschränkte ersetzt |
 | Setup: uv, die festgepinnten Laufzeitumgebungen, Chrome über `sudo apt-get` | nein (festgelegte Digests) | Ihre Shell, wenn Sie `./setup.sh` ausführen |
 | Der UI-Server, die Demo | nein | Ihr Konto |
 
@@ -316,24 +303,7 @@ Tickets-Ordners, die nur diese enthält:
 Die Arbeitskopien, Worktrees, Review-Snapshots, neuen Projekte und
 verwalteten Klone jedes anderen Laufs sind verborgen.
 
-**Was der Leser für Aufzeichnungen jedem Agenten zeigt.** Innerhalb seines eigenen Laufs liest ein Agent
-Aufzeichnungen nur über das nur lesende Werkzeug `run_records`
-(`harness/context/records_tool.py`), anhand einer Allow-List. Jeder Bereich gehört zur
-Rolle des Aufrufers:
-
-* Ein Agent, der die Änderung schreibt (jeder außer einem Reviewer, dem Evaluator und
-  deren Helfern), liest nie die eigenen Aufzeichnungen der Reviewer oder des Evaluators:
-  Deren Suchen, Antworten, Review-Urteile und die Aufzeichnungen ihrer Helfer erscheinen als
-  verborgene Zeile. Der Producer einer Schleife liest weiterhin die Bewertungen und Belege des Evaluators
-  im Zustand der Schleife, denn sie sind das Feedback der Schleife.
-* Ein Sicherheits- oder Architektur-Reviewer liest seine eigenen Aufzeichnungen und die seiner Helfer, nie
-  die des anderen Reviews oder des Evaluators.
-* Der Evaluator liest sie alle, außer in einer bestätigenden Bewertung (die Bestätigung von Refine
-  gegen eine Rubrik), die kein `run_records` bekommt und einen Auftrag ohne
-  frühere Bewertungen.
-
-Diese Regeln bestimmen, was das Werkzeug zurückgibt. Wie die Verblindung des Reviews sind sie
-keine Lesegrenze (Landlock beschränkt Schreibzugriffe, nicht Lesezugriffe). Im Inneren wird auch ein Nachschlagen per ID (eine Unterhaltung, ein
+Innerhalb der Sandbox wird auch ein Nachschlagen per ID (eine Unterhaltung, ein
 Anhang) gegen die Liste des Befehls geprüft: Eine bekannte oder erratene ID
 wird verweigert und in `record_refusals.jsonl` des Laufs aufgezeichnet. Was eine Runde schreibt
 und dafür den ganzen Ordner braucht (die laufende Nummer einer neuen Aufgabe, das geprüfte Transkript),
@@ -365,44 +335,24 @@ hat die Rechte, sie anzulegen oder rückgängig zu machen (`harness/runtime/prot
 Die Sandbox kann einen Host-Ordner unter zwei Pfaden zeigen (ein Datenordner, der über
 einen symbolischen Link erreicht wird, den die Sandbox nicht zeigt, wird wie geschrieben und
 wie aufgelöst gebunden). Der Supervisor hängt die Datei dann unter jedem Pfad nur lesbar ein: Er
-findet sie über Geräte- und Inode-Nummer, nicht über den Namen. In einem Schleifen-Workflow sind die
-Dateien und Tests des Evaluators und die Rubrik ebenfalls geschützte Eingaben.
+findet sie über Geräte- und Inode-Nummer, nicht über den Namen.
 
-Die Verweigerungen des Pfadwächters und die abschließende Prüfung `protected_files` (die einen
-Kandidaten verweigert, dessen Diff einen geschützten Pfad berührt) bleiben als Rückfallebenen. Die
-**Activity** des Laufs zeigt jeden Versuch in einfachen Worten.
+Die abschließende Prüfung `protected_files` (die einen Kandidaten verweigert, dessen Diff einen
+geschützten Pfad berührt) bleibt als Rückfallebene.
 
 Grenzen: Der Supervisor muss den Namespaces der Sandbox beitreten dürfen (eine Host-Richtlinie,
 die das verweigert, hält die Agenten einer Aufgabe mit geschützten Dateien an); ein
 Umbenennen über einen dieser Mountpoints hinweg scheitert mit EXDEV, sodass `mv` und `git mv`
 in den Ordner einer geschützten Datei kopieren oder scheitern; ein geschützter Pfad, der ein
 symbolischer Link ist, schützt sein Ziel, aber der Link kann ersetzt werden (die abschließende
-Prüfung erkennt das); und die Wegwerfkopie der Anwendung für die Browser-Prüfungen ist
-nicht abgedeckt. Lockfiles, CI-Dateien und die anderen Pfade auf der Denylist sind in einem Workspace nicht
-nur lesbar: Der Pfadwächter verweigert einen Werkzeugaufruf, der einen davon nennt,
-und die abschließende Prüfung `denylist_paths` verweigert einen Kandidaten, der einen davon ändert. Eine
+Prüfung erkennt das). Lockfiles, CI-Dateien und die anderen Pfade auf der Denylist sind in einem Workspace nicht
+nur lesbar: Die abschließende Prüfung `denylist_paths` verweigert einen Kandidaten, der einen davon ändert. Eine
 Änderung, die git ohne Änderung auf der Platte aufzeichnet (zum Beispiel
 `git update-index` mit `--skip-worktree`), wird von der abschließenden Prüfung
 `protected_files` verweigert. Die Masken für nicht verfolgte secret-artige Dateien im Ziel-Repository
 decken nur Namen in `gate.secret_paths` ab; sie decken keinen
 symbolischen Link ab, keine Datei in einem verschachtelten Git-Repository, die nicht verfolgt wird, und auch nicht
 Haskaps eigenen Checkout, wenn er das Ziel ist.
-
-### Pfadwächter
-
-Der Pfadwächter (`harness/runtime/pathguard.py`) ist ein Hook an jedem Werkzeugaufruf.
-Für einen Reviewer, eine nur lesende Rolle und einen Helfer mit Leser- oder Reviewer-Berechtigungen
-verweigert er Aufrufe, die einen Pfad außerhalb des eigenen Workspaces des Agenten
-nennen. Einen Builder oder den Helfer eines Builders hält er nicht in seinem Worktree:
-Landlock beschränkt, wohin sie schreiben können, nicht, was sie nennen oder lesen können. Für
-jeden Agenten verweigert er Aufrufe, die einen Pfad auf der Denylist nennen (CI-Konfiguration,
-Deployment-Manifeste, Secrets, Lockfiles, Haskaps eigenen Entscheidungscode),
-und Aufrufe, die eine Datei mit Zugangsdaten lesen
-(`gate.secret_paths` in `config/pipeline.yaml`: `.env*`, Schlüssel, Zertifikate,
-`*.tfvars`, `secrets/`-Ordner und Ähnliches). Ein Agent darf CI-Workflows,
-Dockerfiles und Deployment-Definitionen lesen. Jede Entscheidung ist eine Zeile in
-`hooks.jsonl` des Laufs. Der Hook-Executor des SDK schlägt offen fehl (fail open), deshalb prüft das Gate die
-Denylist noch einmal gegen den finalen Diff.
 
 ### Die Python-Umgebung des Laufs
 
@@ -421,31 +371,6 @@ Umgebung des übergebenen Kandidaten aus seinem Baum neu und blockiert bei einer
 verwendet, aber nicht deklariert, oder deklariert, aber nicht installiert ist. Löschen Sie `run-envs/<run>`,
 um den Platz zurückzugewinnen, sobald der Lauf beendet ist.
 
-### Browser-Prüfungen
-
-Die zu testende Anwendung und ein headless Chrome laufen zusammen in einer bubblewrap-Sandbox
-ohne Netzwerk außer dem eigenen Loopback (`--unshare-net`), gestartet vom
-Supervisor des Laufs von außerhalb der Sandbox des Laufs. Der Browser startet mit einem
-leeren Profil, und ein Anfragefilter zeichnet alles auf, was die Seite von anderswo
-zu laden versuchte. Die Startbefehle laufen nur in dieser Sandbox, auf einer Kopie des
-Kandidaten, auf Ports, die Haskap wählt. Wenn die Sitzung endet, wird die Prozessgruppe jedes
-Dienstes beendet, dann jeder andere Prozess, der nachweislich zur Sitzung gehört (von ihr gestartet
-oder mit ihrem Token versehen). Jedes Signal geht über einen pidfd, der geöffnet wird, bevor der
-Prozess geprüft wird (der eines Dienstes bei dessen Start), sodass ein Prozess, der eine
-wiederverwendete PID übernommen hat, nie ein Signal bekommt.
-Alles andere, was im PID-Namespace der Sandbox übrig bleibt, endet mit dem Namespace.
-
-Eine Node-Vorbereitung, die installiert, was ihr Lockfile festlegt, erreicht npm-Pakete
-nur, während dieser Schritt läuft, über ein Relay außerhalb der Sandbox
-(`harness/specialists/deps.py`). Das Relay beantwortet Paket- und Tarball-Anfragen
-aus dem Cache des ausführenden Rechners, holt Fehlendes von einer einzigen Upstream-Registry
-und leitet keinen Header weiter, den der Client gesendet hat. npm läuft mit leerer Benutzer- und
-globaler Konfiguration und abgeschalteten Install-Skripten und prüft jeden Tarball gegen
-den Integritäts-Hash des Lockfiles. pnpm ist die festgepinnte Version, ausgeführt mit
-`--ignore-scripts --ignore-pnpmfile`; es installiert Lockfile-Version 9.0, und ein
-älteres Lockfile oder ein Workspace-Layout, das anders als deklariert installieren würde, wird
-in Worten verweigert, bevor irgendetwas läuft.
-
 ### Lebensdauer von Prozessen
 
 Alles in der Sandbox eines Laufs endet mit dem Lauf: Der PID-Namespace der Sandbox
@@ -461,19 +386,8 @@ zeichnet die Prozessidentität jedes Laufs auf (PID, die Startzeit dieser PID la
 die Boot-ID und ein Token, das nur dieser Prozess hält) und hält eine Sperre darauf
 (`harness/runtime/run_control.py`); eine spätere UI übernimmt die Steuerung eines Laufs, dessen
 UI verschwunden ist (`control_reattached`), und ein Lauf, dessen Prozess ohne sein
-`run_end` verschwunden ist, wird als `run_orphaned` aufgezeichnet und bekommt **Resume** angeboten. Ein Lauf, eine Fortsetzung
-oder eine Weiterführung, die die UI startet, läuft unter einem Keeper-Prozess
-(`harness/runtime/run_keeper.py`). Der Keeper führt die eigene Session des Laufs an und
-ist ihr Child Subreaper, sodass jeder Prozess des Laufs sein Nachkomme bleibt. Wenn
-der Lauf endet, beendet der Keeper, was der Lauf hinterlassen hat. Solange der Lauf lebt, schreibt der
-Keeper eine Liste der Prozesse des Laufs (PID und Startzeit), wenn sich die Liste
-ändert, geprüft jede halbe Sekunde. Wird der Keeper selbst beendet, nutzt eine spätere UI
-diese Liste und die aufgezeichnete Session, um zu beenden, was übrig ist. Ein Prozess, der
-weniger als eine halbe Sekunde davor gestartet ist, oder jeder Prozess, wenn die Liste
-fehlt oder beschädigt ist, bekommt kein Signal. Ein Prozess, den keine Aufzeichnung als zum
-Lauf gehörig nachweist, bekommt kein Signal. Eine Runde einer Unterhaltung und ein Git-Schritt
-haben eine Steuerungsaufzeichnung, aber keinen Keeper. Ein Entwurf einer Commit-Nachricht hat keins von beidem; er
-endet mit der UI, die ihn gestartet hat. Haskap schickt einem Prozess eines Laufs
+`run_end` verschwunden ist, wird als `run_orphaned` aufgezeichnet und bekommt **Resume** angeboten. Ein Prozess, den keine Aufzeichnung als zum
+Lauf gehörig nachweist, bekommt kein Signal. Haskap schickt einem Prozess eines Laufs
 erst dann ein Signal, wenn es die Identität des Prozesses über einen pidfd geprüft hat. Auf einem
 Kernel ohne pidfd-Gruppensignale signalisiert es die Gruppe nur so lange per Nummer, wie
 der geprüfte Prozess noch läuft.
@@ -497,16 +411,6 @@ einer festen Menge, die sich danach richtet, was der Prozess ist (`harness/runti
   `UV_DEFAULT_INDEX` nennen. Ein konfigurierter Index auf Loopback wird direkt erreicht,
   und auf Loopback erreicht der Prozess, worauf er selbst lauscht. Kein UDP und kein
   eigenes DNS: Der Proxy löst die Namen der Registries auf.
-* **browser-app**: ein eigener Netzwerk-Namespace: die Anwendung und Chrome auf
-  ihrem eigenen Loopback und für eine Node-Vorbereitung das npm-Relay auf einem Unix-Socket.
-* **app**: nur die angegebenen Adressen einer Anwendung, die Haskap auf diesem
-  Rechner gestartet hat (`terminal_net.TARGETS`, App-Allow-List von `confine_net`); jede andere
-  Adresse wird verweigert, und ohne angegebene Adresse erreicht er nichts. Der Attacker-Agent
-  des Workflows Test security bekommt diesen Modus, innerhalb eines versiegelten
-  Netzwerk-Namespace (siehe „Das versiegelte Ziel“ unten), der ihn zur gesamten Reichweite
-  des Terminals macht. Weil ein Prozess in der Sandbox des Laufs keinem Namespace
-  beitreten kann, läuft die Shell dieses Terminals auf der Seite des Supervisors (dem Broker
-  des Laufs), in einer Sandbox und dem versiegelten Namespace beigetreten.
 * **open**: das Netzwerk der Sandbox des Laufs, mit den unten genannten Grenzen. Nur das
   Terminal eines Agenten, dessen wirksame Einstellung **Downloads** auf **Open** steht, bekommt es.
 * **loopback**: nur die Loopback-Ports, auf denen sein eigener Prozessbaum lauscht (er darf
@@ -525,13 +429,12 @@ einer festen Menge, die sich danach richtet, was der Prozess ist (`harness/runti
 | Erstellen der Python-Umgebung des Laufs, `--version` eines Runners, Lesen eines Anhangs | none |
 | Dokumentationsbeispiele und dokumentiertes `--help` | none |
 | git in einer Arbeitskopie (und jeder Filter, den es nennt), der Dateieditor, der Archivleser | none |
-| Browser-Prüfungen | browser-app |
 | Das Terminal eines Agenten | none (Downloads Offline), registries (Downloads Registries only), open (Downloads Open) |
 
 Die Websuche-Einstellung des Laufs entscheidet über keine dieser Zeilen: Websuche und der
 Seitenleser sind Haskaps eigene Werkzeuge ([research.md](../../guides/research.md#who-may-search)),
 und allein **Downloads** öffnet das Terminal eines Agenten. Abgeschaltet nimmt die Websuche
-keiner Installation und keiner Browser-Prüfung etwas weg; eingeschaltet gibt sie keiner Prüfung und keinem
+keiner Installation etwas weg; eingeschaltet gibt sie keiner Prüfung und keinem
 Terminal mehr. Keine Allow-List enthält einen
 Modell-Provider oder einen Such-Provider, und keine Prüfung erhält einen Provider-Schlüssel oder ein
 Sitzungs-Secret. Eine Cloud-Metadaten-Adresse (`169.254.169.254`, `169.254.170.2`,
@@ -551,49 +454,6 @@ Modellanfragen gehen nicht über ein Terminal. Anfragen an eine kostenpflichtige
 den Egress-Proxy, der den Schlüssel hält. Abo-Laufzeitumgebungen rufen ihren
 Provider direkt aus ihrer eigenen Sandbox auf ([Zugangsdaten](#zugangsdaten)).
 
-### Das versiegelte Ziel
-
-Test security testet die Kopie einer Anwendung, die Haskap auf diesem
-Rechner startet. Es führt diese Kopie und die Terminals der testenden Agenten innerhalb eines versiegelten
-Netzwerk-Namespace aus: ein privater Netzwerk-Namespace pro Lauf
-(`harness/runtime/sealed_net.py`). Weil ein Prozess in der eigenen Sandbox eines Laufs
-keinen Namespace anlegen oder ihm beitreten kann, wird der Namespace auf der Seite des Supervisors angelegt,
-und die Shells, die ihm beitreten, laufen ebenfalls dort: Die gestartete Anwendung (über den
-einen App-Startpfad, den auch die Browser-Validierung nutzt), der eingeschränkte Prozess jeder
-Wiederholung eines Nachweises und das Live-Terminal jedes Attackers werden vom Broker des Laufs gestartet,
-in einer Sandbox und dem einen Namespace beigetreten.
-
-Was das versiegelte Ziel erlaubt: Die gestartete Anwendung bindet an ihr Loopback, und ein
-testendes Terminal (oder ein Nachweis) erreicht die Adresse dieser Anwendung. Sonst ist nichts
-erreichbar, weder aus einem Terminal noch aus der Anwendung selbst:
-
-* kein Internet: Der Namespace hat keine Route jenseits von Loopback, daher wird ein öffentlicher Host
-  verweigert, bevor ein Paket gesendet wird;
-* kein Host-Loopback: Haskaps eigene Dienste (die UI und ihre Ports) und jeder andere
-  Dienst auf dem Loopback dieses Rechners liegen in einem anderen Namespace und sind daher
-  unerreichbar;
-* kein lokales Netzwerk, kein DNS und keine Cloud-Metadaten-Adresse;
-* ein zweiter Port innerhalb des Namespace, der nicht der Anwendung gehört, wird von der
-  App-Regel verweigert (Defense in Depth: Der Namespace allein würde seine Mitglieder einander
-  erreichen lassen, deshalb läuft das Terminal zusätzlich im App-Modus, App-Allow-List von `confine_net`,
-  die nur die Adresse der gestarteten Anwendung erlaubt).
-
-Warum: Die testenden Agenten schicken beliebige Eingaben an eine Anwendung, die auf
-Schwachstellen getestet wird. Der versiegelte Namespace garantiert, dass, was auch immer sie oder die
-Anwendung tun, weder Dritte noch die anderen Dienste der Person noch
-Haskap selbst erreichen kann: Es gibt nichts zu erreichen außer der gestarteten Kopie. Die Terminal-Shell
-eines Attackers bekommt außerdem die eigene Dateisystem-Isolation des Laufs (seine Arbeitskopie
-nur lesbar, Haskaps Daten und der Home-Ordner verborgen, Schreiben nur in seinen Scratch-Ordner),
-dieselbe bubblewrap-Sandbox, die die gestartete Anwendung bekommt, sodass sie Datenordner
-oder Secrets im Home nicht mehr lesen kann als die Anwendung. Lässt sich der Namespace
-nicht anlegen oder ihm nicht beitreten, wird der Schritt als Blocker verweigert, statt
-ohne Eindämmung zu laufen. Der Abbau beendet jede Shell, die Anwendung und den
-Namespace, ohne dass ein Prozess, Namespace oder Thread übrig bleibt.
-
-Ein Attacker liest den Code der Anwendung und testet die gestartete Kopie live aus
-seinem Terminal; er ändert keine Datei. Haskap führt jeden Nachweis, den er zurückgibt, erneut gegen eine
-frische versiegelte Kopie aus; das ist die Grundwahrheit, die entscheidet, welche Befunde weitergehen.
-
 ### Agenten-Terminals
 
 * **none**: ein Agent, dessen wirksame Einstellung **Downloads** **Offline** ist.
@@ -602,8 +462,7 @@ frische versiegelte Kopie aus; das ist die Grundwahrheit, die entscheidet, welch
   Terminal, das kein entschiedener Aufruf festgelegt hat (die Aufzeichnung seines Aufrufs vermerkt das). Installationen mit `pip`, `uv`
   und `npm` funktionieren; `curl` auf eine Webseite nicht, und ebenso wenig eine
   Verbindung zu einem anderen Programm auf diesem Rechner.
-* **open**: ein Agent, dessen wirksame Einstellung **Downloads** in diesem Schritt **Open** ist
-  (`terminal_net.decide`, `network_of`; gelesen wird die Laufkopie eines eigenen Agenten).
+* **open**: ein Agent, dessen wirksame Einstellung **Downloads** in diesem Schritt **Open** ist.
   Der Lauf behält den Wert, den er beim Start hatte. `pip`, `git` und `curl` funktionieren, ebenso UDP. Das liegt innerhalb seiner Richtlinie; es ist keine Egress-Grenze.
   Auf Loopback erreicht es weiterhin nur, worauf seine eigenen Prozesse lauschen,
   und Port 53 auf jeder Loopback-Adresse (Namensauflösung), und Unix-Sockets nur an
@@ -755,8 +614,7 @@ liegt, Modus 600, den jede Sandbox verbirgt). Nichts, was ein Lauf startet, kann
 **Provider-Schlüssel.** Anfragen an kostenpflichtige APIs gehen über den Egress-Proxy
 (`harness/runtime/proxy.py`), der die Schlüssel hält. Ein Agent bekommt einen Grant pro Lauf,
 der außerhalb des Prozesses, der ihn ausgestellt hat, nichts bedeutet. Jede Anfrage,
-die der Proxy weiterleitet, wird in `proxy.jsonl` protokolliert und mit den Spans des Laufs
-abgeglichen. Arbeit, die von der Seite aus gestartet wird, nutzt den unter **Settings > Models** gespeicherten Schlüssel
+die der Proxy weiterleitet, wird in `proxy.jsonl` protokolliert. Arbeit, die von der Seite aus gestartet wird, nutzt den unter **Settings > Models** gespeicherten Schlüssel
 (`haskap-data/config/provider-keys.json`, Modus 600, vor der Sandbox verborgen),
 nie einen in einer Shell exportierten Schlüssel.
 Die Seite erhält einen Schlüssel nie
@@ -772,7 +630,7 @@ Sandbox eines Laufs verbirgt, und der Lauf erreicht eine Laufzeitumgebung nur ü
 Schlüssel pro Lauf, den die Werkzeuge seiner Agenten nicht haben. Claude Code hält die Claude-Anmeldung
 in seinem eigenen Konfigurationsordner; Haskap liest sie nie.
 Die eigenen Werkzeuge der Laufzeitumgebung sind abgeschaltet: Die Werkzeuge der Rolle sind die von Haskap, bereitgestellt
-über MCP aus der Sandbox des Laufs heraus, über dieselben Executors, denselben Pfadwächter
+über MCP aus der Sandbox des Laufs heraus, über dieselben Executors
 und dieselbe Einschränkung. Haskap schreibt die Konfiguration der Laufzeitumgebung und ignoriert
 Anweisungen, Hooks, Skills und Plugins, die in ihrem Home- oder Arbeitsverzeichnis
 platziert wurden. Die Seite erhält die E-Mail-Adresse, das Abo und den Status des Kontos, nie ein
@@ -791,35 +649,6 @@ bevor er das Token sendet (`harness.github.auth.require_current`), sodass
 Veröffentlichen, Fetchen, Klonen und die Repository-Liste verweigert werden, ohne dass eine
 Anfrage GitHub erreicht. Haskap widerruft das Token nicht auf GitHub; löschen Sie es
 in GitHubs Token-Einstellungen.
-
-## Integritätsprüfungen
-
-Das Gate sagt, ob eine Änderung ihre Tests, Pflichtprüfungen und Reviews bestanden hat.
-Die Validierung nach dem Lauf (`harness/decide/postrun.py`) sagt, ob die eigenen Aufzeichnungen
-des Laufs zeigen, dass sie wie konfiguriert entstanden ist: jeder Modellaufruf belegt
-(Grants, Abbuchungen, Proxy-Log), jeder Werkzeugaufruf bewacht (eine Pfadwächter-Aufzeichnung pro
-Aufruf), jeder Modellaufruf mit den Anweisungen seiner Rolle, jeder Abo-Aufruf
-passend zu seiner Planaufzeichnung, jede konfigurierte Stufe und Gate-Regel vorhanden
-und das Archiv vollständig. Ein Fehlschlag wird als `postrun_failed` aufgezeichnet.
-
-Der Lauf zeichnet sein Ergebnis zuletzt auf (`postrun_result`), gebunden an einen Digest des
-Audit-Logs davor, von `spans.jsonl`, `hooks.jsonl`, `proxy.jsonl` und
-`workflow.json` sowie an die Identität des Kandidaten, den das Gate beurteilt hat. Das Ergebnis ist einer von vier
-Zuständen (`harness/decide/integrity.py`):
-
-| Zustand | Bedeutung |
-|---|---|
-| Pending (ausstehend) | Der Lauf ist nicht beendet, oder seine Validierung läuft noch |
-| Passed (bestanden) | kein Pflichtbefund, und das Ergebnis passt weiterhin zu den Belegen und zum Kandidaten |
-| Failed (fehlgeschlagen) | eine Pflichtprüfung hat einen Verstoß gefunden |
-| Indeterminate (unbestimmt) | Pflichtbelege fehlen: Eine Prüfung ließ sich nicht feststellen, die Validierung wurde nie abgeschlossen, die Belege oder der Kandidat haben sich danach geändert, oder das Ergebnis bindet keinen Commit und keinen Baum eines Kandidaten |
-
-Nur Passed erlaubt Freigabe und Veröffentlichung, und nichts setzt die anderen
-Zustände außer Kraft. Informative Befunde (ein Aufruf, den der Egress-Proxy verweigert hat) werden als
-Warnungen gezeigt und blockieren nicht. Eine Fortsetzung ist ein neuer Lauf mit eigener Validierung.
-Aufzeichnungen werden nie umgeschrieben: Eine Neubewertung nach den aktuellen Regeln wird bei jedem Lesen
-aus den Aufzeichnungen ermittelt. Wie die Freigabe diese Ergebnisse nutzt, steht in
-[workflows.md](../../guides/workflows.md#review-and-approval).
 
 ## Einschränkungen
 
@@ -892,13 +721,9 @@ seine Basis, aber seine Anweisungen können ihn dazu bringen, diesen Zugriff sch
 Beispiel um in seiner eigenen Kopie schlechten Code zu schreiben oder einen falschen Bericht abzugeben. Dafür
 gibt es die Prüfungen, das unabhängige Review und Ihre Freigabe.
 
-**Der Pfadwächter beurteilt, was ein Werkzeugaufruf nennt, nicht, was ein Programm tut.** Sobald
-ein Befehl erlaubt ist, kann ein Skript, das er schreibt oder ausführt, andere Pfade berechnen.
-Landlock beschränkt weiterhin, wohin es schreiben kann; es beschränkt nicht, was es lesen kann.
-
 **Abgerufene Inhalte sind nicht vertrauenswürdig.** Die README einer Abhängigkeit oder eine entfernte Fehlermeldung
-kann Anweisungen enthalten. Der Pfadwächter und Landlock begrenzen, was eine
-eingeschleuste Anweisung auf der Platte erreichen kann. Nichts begrenzt, wozu ein Builder
+kann Anweisungen enthalten. Landlock begrenzt, wohin eine
+eingeschleuste Anweisung auf der Platte schreiben kann. Nichts begrenzt, wozu ein Builder
 überredet werden kann, in seine eigene Arbeitskopie zu schreiben, die dann wie
 jede andere Änderung ins Review geht. Agenten melden vermutete Injection-Versuche, und die UI zeigt
 sie an, aber das sind die eigenen Behauptungen der Agenten, kein Detektor.
@@ -922,8 +747,7 @@ wirkt, wenn die Suite zurückkehrt.
 **Sperren sind lokal.** Die Laufsteuerung nutzt `flock`, das zwei
 Rechner, die sich einen Runs-Ordner teilen, nicht koordiniert.
 
-**Das Audit-Log ist nicht manipulationssicher.** `spans.jsonl` ist per Hash verkettet;
-`audit.jsonl` ist nur erweiterbar (append-only) mit einem fsync pro Zeile, was einen Absturz übersteht, aber
+**Das Audit-Log ist nicht manipulationssicher.** `audit.jsonl` ist nur erweiterbar (append-only) mit einem fsync pro Zeile, was einen Absturz übersteht, aber
 keine Bearbeitung.
 
 **Die Nutzung aus der Ferne hängt von Ihrem Gateway ab.** Die generierte Caddy-Konfiguration liefert
@@ -931,11 +755,6 @@ HTTPS mit einer eigenen Zertifizierungsstelle aus und verweigert nicht-private A
 TLS-Handshake; die Firewall des Hosts ist der eigentliche Perimeter. Eine Gerätesitzung ist ein
 Bearer-Credential im Speicher dieses Browsers. Haskap ist nicht dafür gedacht, dem
 Internet zugewandt zu sein ([remote.md](../../install/remote.md#https-gateway)).
-
-**Spezialisten urteilen, Haskap prüft.** Ein Browser-Fehlschlag blockiert nur, wenn eine
-von Haskap ausgeführte Assertion bei der Wiederholung ohne das Modell erneut fehlschlägt. Ein visueller
-Befund blockiert nie. Ein simulierter Benutzer ist ein Modell, das als Person agiert, und als solches
-gekennzeichnet; er ist kein Beleg über echte Benutzer.
 
 **Ein Eigentümer.** Die UI ist für eine Person ausgelegt. Der E-Mail-Code ist nur so
 stark wie das Postfach des Eigentümers und das Mailkonto, das die Codes sendet: Schützen Sie

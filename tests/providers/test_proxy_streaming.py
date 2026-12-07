@@ -24,7 +24,6 @@ import urllib.request
 
 import pytest
 
-from harness.record import prices
 from harness.record.budget import Ledger
 from harness.runtime import proxy as proxy_mod
 from harness.subscription import classify
@@ -60,7 +59,6 @@ def upstream(monkeypatch):
 def _ledger() -> Ledger:
     led = Ledger(run_usd_ceiling=5.0, stage_usd_ceilings={},
                  envelope_usd=5.0)
-    led.prices = prices.snapshot_for([SONNET, TERRA])
     return led
 
 

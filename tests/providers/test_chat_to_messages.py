@@ -24,7 +24,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 from harness.providers import chat_messages as cm
-from harness.record import prices
 from harness.record.budget import Ledger
 
 SONNET = "anthropic/claude-sonnet-5"
@@ -330,7 +329,6 @@ def _world(monkeypatch, tmp_path, up, run=5.0):
     monkeypatch.delenv("HASKAP_MAX_OUTPUT_TOKENS", raising=False)
     monkeypatch.setitem(proxy_mod.UPSTREAM, "anthropic", up.url)
     led = Ledger(run_usd_ceiling=run, stage_usd_ceilings={}, envelope_usd=run * 1.1)
-    led.prices = prices.snapshot_for([SONNET])
     led.admit(call_id="call-c", stage="build", role="entry", model=SONNET)
     p = proxy_mod.Proxy({"ANTHROPIC_API_KEY": "sk-ant-standin-key-xxxxxxxx"},
                         log_path=tmp_path / "proxy.jsonl", run_id="run-c", ledger=led).start()

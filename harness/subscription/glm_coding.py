@@ -1,7 +1,8 @@
 # harness/subscription/glm_coding.py
 # Purpose: The GLM Coding Plan connection's own record (key fingerprint, last limit, refusal state); never the key.
-# Used by: harness.providers (accounts, last_used, quota, quota_zai), harness.subscription (broker, continuation),
-#   harness.research (refusals, routes), harness.cli.
+# Used by: harness.providers.accounts, harness.providers.last_used, harness.providers.quota,
+#   harness.providers.quota_zai, harness.providers.search.refusals, harness.providers.search.routes
+#   and 1 other modules.
 # The plan is reached with a Z.ai coding-plan API key saved on the GLM card
 # (``harness.runtime.provider_keys``, adapter ``glm-coding``, ``ZAI_CODING_API_KEY``)
 # or, in a command-line run, exported in its shell. There is no sign-in. Haskap sends

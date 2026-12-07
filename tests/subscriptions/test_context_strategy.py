@@ -17,18 +17,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import json
-from pathlib import Path
 
 import pytest
 
 from harness.catalog import capabilities as cap
 from harness.runtime import agent_profiles as ap
 from harness.runtime import context_strategy as cs
-from harness.subscription import request_limit
 
-ROOT = Path(__file__).resolve().parents[2]
 PAIRS = [(r, ref) for r in cap.route_ids() if r != "glm" for ref in cap.models_on(r)]
 
 
@@ -36,11 +32,6 @@ PAIRS = [(r, ref) for r in cap.route_ids() if r != "glm" for ref in cap.models_o
 @pytest.fixture(autouse=True)
 def _no_task(monkeypatch):
     monkeypatch.setattr(cs, "_TASK", {})
-
-
-# Sets each profile's context mode for this process through cs.ENV.
-def _modes(monkeypatch, **profiles) -> None:
-    monkeypatch.setenv(cs.ENV, json.dumps({"profiles": profiles}))
 
 
 # ------------------------------------------------------------------ the policy
@@ -162,155 +153,12 @@ def test_a_chain_is_worked_out_per_position_and_a_fallback_recomputes():
     assert cs.positions("builder", [{}, chain[0]])[0] is None
 
 
-# Checks on API keys that the builder's condenser window follows the mode, reviewers and
-# the evaluator refuse condensation, and research is condensed only when lean.
-def test_on_an_api_key_the_condenser_follows_the_strategy_and_never_condenses_a_review(
-        monkeypatch):
-    from harness.agents import roles
-    from harness.config import ModelSpec
-    from harness.models import Role
-    from harness.review import masking
-
-    spec = ModelSpec(model="anthropic/claude-opus-5-5", api_key_env="ANTHROPIC_API_KEY")
-    base = masking.window_for(spec.model)
-    seen = {}
-    for mode in cs.MODES:
-        _modes(monkeypatch, builder=mode, research=mode, evaluator=mode,
-               **{"reviewer-security": mode})
-        b = roles._condenser_for(Role.BUILDER, spec)
-        assert b.window == round(base * cs.MASK_SCALE[cs.behaviour("builder", mode)])
-        seen[mode] = b.window
-        for r in (Role.EVALUATOR, Role.SECURITY_REVIEWER):
-            assert isinstance(roles._condenser_for(r, spec), masking.RefuseCondensation)
-        research = roles._condenser_for(Role.RND_COMPARE, spec)
-        # Lean: every agent with tools is condensed; otherwise only builders.
-        assert (research is not None) is (cs.behaviour("research", mode) == cs.LEAN)
-    assert seen[cs.QUALITY] > seen[cs.AUTO] > seen[cs.CONSERVE]
-
-
-# Checks that the context mode is saved per profile, invalid values are refused, and the
-# handoff carries it into a run.
-def test_the_saved_setting_is_per_profile_and_handed_to_a_run(monkeypatch):
-    monkeypatch.delenv(cs.ENV, raising=False)
-    assert cs.current().mode_of("builder") == cs.AUTO
-    assert cs.save_profile("builder", cs.CONSERVE)["ok"]
-    assert not cs.save_profile("builder", "global")["ok"]
-    assert not cs.save_profile("nobody", cs.AUTO)["ok"]
-    assert cs.current().mode_of("builder") == cs.CONSERVE
-    assert cs.current().mode_of("evaluator") == cs.AUTO
-    monkeypatch.setenv(cs.ENV, cs.handoff())
-    assert cs.for_call("builder", "openai", "gpt-5.6-sol", plan=True).behaviour == cs.LEAN
-    assert cs.for_call("builder", "openai", "openai/gpt-5.6-sol", plan=False).route == "openai"
-
-
-# Checks how task complexity is derived from the workflow definition.
-def test_task_complexity_comes_from_the_definition():
-    assert cs.complexity_of({"stack": ["diagnose-repair"]}) == cs.SMALL
-    assert cs.complexity_of({"stack": ["prepare", "implement-delegated"]}) == cs.LARGE
-    assert cs.complexity_of({"stack": ["implement"], "builders": 2}) == cs.LARGE
-    assert cs.complexity_of({"stack": ["implement", "independent-review"]}) == cs.MEDIUM
-    assert cs.complexity_of(None) == cs.MEDIUM
-
-
 # ------------------------------------------------------------------ the state card
-
-# Stand-in plan session that reports a compaction in its first turn and answers in its
-# second, keeping every text Haskap sends.
-class _FakeSession:
-    # Keeps the shared record dict and a turn count.
-    def __init__(self, record: dict):
-        self.record, self.on_item, self.on_started, self.n = record, None, None, 0
-
-    # Records the text sent and returns a compaction report on turn one, the answer
-    # after.
-    def turn(self, *, text, **_kw):
-        self.record["texts"].append(text)
-        self.n += 1
-        usage = {"inputTokens": 1000, "outputTokens": 10}
-        if self.n == 1:
-            return {"status": "completed", "text": "thinking aloud, no answer", "requests": 1,
-                    "usage": usage, "request_usage": [usage],
-                    "context": {"compactions": [{"trigger": "auto"}], "last_input_tokens": 900}}
-        return {"status": "completed", "text": json.dumps({"summary": "done"}), "requests": 1,
-                "usage": usage, "request_usage": [usage], "context": {}}
-
-    # Does nothing.
-    def close(self):
-        pass
-
-
-# Checks on every plan route that after a compaction the next turn begins with the state
-# card (role, run, stage and the exact task) before the answer prompt, and that the
-# session used the coordinator's own strategy.
-@pytest.mark.parametrize("provider,model", [
-    ("claude-code", "anthropic/claude-opus-5-5"), ("glm-coding", "glm-coding/glm-5.3"),
-    ("openai", "openai/gpt-5.6-sol"), ("kimi-code-signin", "kimi-code/k3")])
-def test_after_a_compaction_the_next_turn_carries_the_state_card_on_every_route(
-        tmp_path, monkeypatch, provider, model):
-    from pydantic import BaseModel
-
-    from harness.config import ModelSpec, load_config
-    from harness.models import Role
-    from harness.subscription import plan_role
-
-    # Minimal response schema for the synthesizer.
-    class Out(BaseModel):
-        summary: str
-
-    record: dict = {"texts": [], "opened": []}
-
-    # Stand-in for plan_role.session: records its arguments and returns a _FakeSession.
-    def fake_session(**kw):
-        record["opened"].append(kw)
-        return _FakeSession(record), {"thread_id": "thread-1"}
-
-    monkeypatch.setattr(plan_role, "session", fake_session)
-    _modes(monkeypatch, coordinator=cs.CONSERVE)
-    request_limit.reset()
-    task = "Combine the two reviews of candidate abc1234 (tree 5e6f7a8b).\n" + "evidence " * 200
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"runs_root": tmp_path / "runs", "repo_path": tmp_path})
-    out, conv = asyncio.run(plan_role.run_role_on_plan(
-        role=Role.SYNTHESIZER, spec=ModelSpec(model=model, api_key_env="X"), message=task,
-        response_schema=Out, config=config, config_path=ROOT / "config/pipeline.yaml",
-        provider=provider, run_id="run-card", stage="synthesis"))
-    assert out is not None and out.summary == "done"
-    first, second = record["texts"]
-    assert "BEFORE YOU GO ON" not in first
-    # The card first, then the turn Haskap meant to send.
-    assert second.startswith("BEFORE YOU GO ON")
-    assert "- Role: synthesizer" in second and "Run run-card, stage synthesis" in second
-    assert "THE TASK AS FIRST GIVEN (exact)\n" + task in second, "the task, exact"
-    assert "read it again rather than relying on the condensed summary" in second
-    assert second.index(task) < second.index(plan_role.ANSWER_ONLY)
-    # The session was asked for the coordinator's own strategy on this model.
-    [opened] = record["opened"]
-    want = cs.for_call("coordinator", provider, model, plan=True)
-    assert opened["context"] == want.behaviour == cs.LEAN
-    assert conv.runtime["context_strategy"] == want.view()
-    assert conv.runtime["state_cards"] == 1
-
-
-# Checks that a task too long for the card is saved exactly in a file the card names,
-# and is repeated whole when there is nowhere to keep it.
-def test_a_task_too_long_to_repeat_is_kept_exact_in_a_file_and_named(tmp_path):
-    from harness.context import continuity
-
-    task = "x" * (continuity.CARD_TASK_CHARS + 1)
-    card = continuity.state_card(continuity.CallPins(task=task, role="builder",
-                                                     scratch=tmp_path))
-    path = tmp_path / continuity.CARD_TASK_FILE
-    assert path.read_text() == task and str(path) in card["text"]
-    assert task not in card["text"], "named, not cut and not repeated"
-    # Without anywhere to keep it, it is repeated whole: never cut.
-    whole = continuity.state_card(continuity.CallPins(task=task, role="builder"))
-    assert task in whole["text"]
 
 
 # ------------------------------------------------------------------ the pinned runtimes
 
 from harness.runtime import confine
-from tests.support.claude_standin import needs_claude_code
 from tests.support.plan_standin import needs_codex
 
 pin = pytest.mark.toolchain
@@ -346,49 +194,8 @@ def test_codex_compacts_where_the_lean_strategy_says_and_not_otherwise(
 
 
 from tests.subscriptions.test_claude_runtime import world  # noqa: F401
-from tests.support.policy_lift import lift_claude_relay  # noqa: F401
-
-COMPACTING = "Your task is to create a detailed summary of the conversation so far"
-
-
-# Checks with the pinned Claude Code that a 1M model is compacted at 180,000 tokens only
-# when lean, and only through documented settings.
-@pin
-@needs_claude_code()
-@pytest.mark.parametrize("behaviour,compacts", [(cs.LEAN, True), (cs.FULL, False)])
-def test_claude_code_holds_a_1m_model_to_200k_only_when_lean(world, behaviour,  # noqa: F811
-                                                             compacts):
-    from harness.subscription import claude_runtime as cr
-    from tests.support.claude_standin import text_of
-
-    big = {"input_tokens": 3000, "cache_read_input_tokens": 172_000,
-           "cache_creation_input_tokens": 5000, "output_tokens": 50}
-
-    # Stand-in Anthropic reply: a summary for compaction requests, a large tool call
-    # first, then an answer.
-    def reply(body, n):
-        if COMPACTING in text_of(body):
-            return {"text": "<summary>the summary</summary>", "usage": {"input_tokens": 2000}}
-        if n == 0:
-            return {"tool": "mcp__haskap__nothing", "input": {"x": 1}, "usage": big}
-        return {"text": "done", "usage": {"input_tokens": 1200, "output_tokens": 20}}
-
-    world.reply = reply
-    ctx = cs.concrete("claude-code", "claude-sonnet-5", behaviour)
-    rt = cr.ClaudeRuntime(instructions="ROLE: probe.", context=ctx)
-    rt.start()
-    sid = rt.start_thread(model="claude-sonnet-5", instructions="ROLE: probe.")["id"]
-    out = rt.run_turn(sid, [{"type": "text", "text": "go"}], output_schema=None, timeout=180)
-    rt.close()
-    assert out.status == "completed", out.error
-    # 180,000 tokens of a 1,000,000-token window: compacted only when held to
-    # its documented 200K, never by an undocumented setting.
-    assert bool(out.context.get("compactions")) is compacts
-    assert rt.boundary["context"]["settings"] == ctx.settings
-    assert all(cap.control("claude-code", k).documented for k in ctx.settings)
-
-
 from tests.support.kimi_fixture import kimi, needs_real_cli  # noqa: F401
+from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 
 
 # Checks with the pinned Kimi Code CLI that at 180,000 of 262,144 tokens the lean

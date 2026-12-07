@@ -1,19 +1,14 @@
 # tests/compute/test_resources_routing.py
-# Purpose: Checks credential-free resource views, named/generic routing and request journals.
+# Purpose: Checks credential-free resource views: This PC as the default and the saved
+#   machines, with no secret, and Check now.
 # Used by: pytest targeted compute tests.
 
 from __future__ import annotations
 
 import json
 
-from harness.compute import (
-    SkyPilotAdapter,
-    check_now,
-    list_resources,
-    request_journal,
-    route,
-)
-from harness.loop.spec import ENVELOPE
+from harness.compute.models import DEFAULT_LIMITS as ENVELOPE
+from harness.compute.resources import check_now, list_resources
 from harness.machines import capabilities
 
 
@@ -62,41 +57,3 @@ def test_check_now_asks_the_machine_and_returns_its_new_state(monkeypatch):
     result = check_now("VM1", checker=checker)
     assert called == {"mid": "m-vm1"}
     assert result["reachable"] is True and result["state"] == "ready"
-
-
-def test_named_routing_selects_the_saved_machine_and_journals_without_credentials(tmp_path, monkeypatch):
-    monkeypatch.setattr(capabilities, "local_capabilities", lambda: set())
-    machines = list_resources(hosts=[_host()])
-    decision = route(tmp_path, {"name": "VM1", "gpu": True, "memory_mb": 8192,
-                                "minutes": 40, "reason": "train the declared model"},
-                     run_id="run-9", available=machines)
-    assert decision["recommended"] == "saved-machine"
-    saved, raise_local, decline = decision["options"]
-    assert saved["resource"]["id"] == "m-vm1" and saved["fits"] is True
-    assert saved["slower"] is True and raise_local["kind"] == "raise-local-limits"
-    assert decline["fits"] is False
-    journal = request_journal(tmp_path)
-    assert journal[0]["run_id"] == "run-9" and journal[0]["request"]["reason"]
-    visible = json.dumps(decision) + json.dumps(journal)
-    assert "token" not in visible
-
-
-def test_generic_routing_finds_gpu_and_offers_raised_local_limits(tmp_path, monkeypatch):
-    monkeypatch.setattr(capabilities, "local_capabilities", lambda: set())
-    machines = list_resources(hosts=[_host()])
-    gpu = route(tmp_path, {"gpu": True, "memory_mb": 4096, "minutes": 20},
-                available=machines)
-    assert gpu["options"][0]["resource"]["id"] == "m-vm1"
-    local_only = [machine for machine in machines if machine["kind"] == "local"]
-    raised = route(tmp_path, {"memory_mb": 4096, "minutes": 40}, available=local_only)
-    assert raised["recommended"] == "raise-local-limits"
-    choice = raised["options"][1]
-    assert choice["fits"] is True and choice["slower"] is True
-    assert choice["limits"] == {"mem_mb": 4096, "cpu_s": 2400, "timeout_s": 2400}
-    assert raised["options"][2]["kind"] == "decline"
-
-
-def test_future_pool_is_explicitly_not_set_up():
-    status = SkyPilotAdapter().status()
-    assert status["not_set_up"] is True and status["state"] == "not_set_up"
-    assert set(status["backends"]) == {"cloud", "kubernetes", "slurm", "ssh"}

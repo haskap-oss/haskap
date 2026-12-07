@@ -1,7 +1,7 @@
 # harness/context/observe.py
 # Purpose: What Haskap can observe of an agent's context window, per runtime.
-# Used by: harness.agents.sdk_stages, harness.runtime.proxy, harness.subscription.claude_runtime,
-#   harness.subscription.codex_runtime, harness.subscription.kimi_runtime, and 1 other module.
+# Used by: harness.runtime.proxy, harness.subscription.claude_runtime,
+#   harness.subscription.codex_runtime, harness.subscription.kimi_runtime; tests.
 
 # Reads what each runtime already reported about an agent's context, and nothing it
 # did not report (names checked against the pinned runtimes). Makes no requests.
@@ -108,64 +108,3 @@ def usage(*, runtime: str, reported: dict | None, supplied_chars: int, model_ref
             "compactions": len(reported.get("compactions") or [])}
 
 
-# Adds one turn's report to a call's context record: compactions appended, and
-# last_input_tokens / context_window replaced when the turn has them.
-# Returns: into, mutated.
-def merge(into: dict, turn: dict | None) -> dict:
-    turn = turn or {}
-    into.setdefault("compactions", [])
-    into["compactions"] += list(turn.get("compactions") or [])
-    for k in ("last_input_tokens", "context_window"):
-        if turn.get(k):
-            into[k] = turn[k]
-    return into
-
-
-# Returns what the SDK's metrics hold of an API call's context: last_input_tokens from
-# the last token usage's prompt tokens and context_window from LiteLLM's window for the
-# model, each only when positive; {} when the metrics cannot be read.
-def sdk_reported(conversation) -> dict:
-    out: dict = {}
-    try:
-        metrics = conversation.conversation_stats.get_combined_metrics()
-        per = list(getattr(metrics, "token_usages", None) or [])
-    except Exception:  # noqa: BLE001 - nothing reported
-        return out
-    if per:
-        last = per[-1]
-        prompt = int(getattr(last, "prompt_tokens", 0) or 0)
-        if prompt > 0:
-            out["last_input_tokens"] = prompt
-        window = int(getattr(last, "context_window", 0) or 0)
-        if window > 0:
-            out["context_window"] = window
-    return out
-
-
-# Builds the audit events of one call's context: one ContextCondensed per compaction the
-# runtime reported and per masking pass by Haskap (masked), then one ContextUsage whose
-# compaction count includes the masking passes.
-# Returns: the list of events (not recorded here).
-def events(*, ticket_id: str, agent: str, role, conversation_id: str, runtime: str,
-           reported: dict | None, supplied_chars: int, model_ref: str = "",
-           masked: int = 0) -> list:
-    from harness.record import events
-
-    reported = dict(reported or {})
-    out: list = []
-    for c in reported.get("compactions") or []:
-        out.append(events.ContextCondensed(ticket_id=ticket_id, agent=agent, role=role,
-                                    conversation_id=conversation_id, runtime=runtime,
-                                    trigger=c.get("trigger") or "auto",
-                                    pre_tokens=c.get("pre_tokens"), observed_by="runtime_event"))
-    for _ in range(masked):
-        out.append(events.ContextCondensed(ticket_id=ticket_id, agent=agent, role=role,
-                                    conversation_id=conversation_id, runtime=runtime,
-                                    trigger="haskap_masking", observed_by="haskap"))
-    if masked:
-        reported["compactions"] = [*(reported.get("compactions") or []), *([{}] * masked)]
-    out.append(events.ContextUsage(ticket_id=ticket_id, agent=agent, role=role,
-                            conversation_id=conversation_id,
-                            **usage(runtime=runtime, reported=reported,
-                                    supplied_chars=supplied_chars, model_ref=model_ref)))
-    return out

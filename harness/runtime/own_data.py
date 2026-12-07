@@ -1,7 +1,6 @@
 # harness/runtime/own_data.py
 # Purpose: Decides whether a path named in a run's records belongs to this installation and may be followed.
-# Used by: harness.cli, harness.paths, harness.github.publish, harness.loop.engine,
-#   harness.decide.execution_evidence, and 10 other modules.
+# Used by: harness.paths, harness.record.lineage, harness.ui.conversation_list.
 # A run's records name places by absolute path: the ticket it started from
 # (run_start.ticket_path), its working copy and source repository (working_copy,
 # working-state/index.jsonl), a relocation. Code that reads a run (the resume preview,
@@ -163,15 +162,3 @@ def run_named(runs_root: str | Path, name) -> Path | None:
     return Path(runs_root) / text
 
 
-# Returns base / rel for a path a record names relative to base (a checkpoint's file, a
-# measurement's output), or None where it would leave base.
-# Returns: None for an empty rel, one starting with "/" or "~", one containing NUL, or one
-#   with a ".." part; otherwise base / rel.
-# Judged by name only, so nothing is touched; a symlink inside base is not detected.
-def inside(base: str | Path, rel) -> Path | None:
-    text = str(rel or "")
-    if not text or text.startswith(("/", "~")) or "\0" in text:
-        return None
-    if any(part == ".." for part in Path(text).parts):
-        return None
-    return Path(base) / text

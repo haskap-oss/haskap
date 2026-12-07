@@ -1,7 +1,8 @@
 # harness/subscription/broker.py
 # Purpose: Starts and serves plan-runtime sessions for a sandboxed run from outside its sandbox, where the credentials are.
-# Used by: harness.subscription (plan_role, account_slots, request_enforcement), harness.cli (``supervise``),
-#   harness.agents (chain, sdk_stages), harness.research.helper_search.
+# Used by: harness.entries.rehost, harness.haskap_agents.hosting, harness.host.cli,
+#   harness.providers.chain, harness.providers.search.helper_search, harness.runtime.proxy and 3
+#   other modules.
 # Each plan runtime holds or reaches a credential (Codex the ChatGPT access token,
 # Claude Code and the Kimi Code CLI their own sign-ins, Claude Code on the GLM Coding
 # Plan the Z.ai key), so it runs outside the run's sandbox, started by the run's
@@ -1408,31 +1409,6 @@ def remote_routes(ids=None) -> dict | None:
     return routes if isinstance(routes, dict) else None
 
 
-# Tells the run's supervisor what a call on a key came to (``completed``, or ``failed``
-# with the failure's view), so it is kept where the sandbox cannot (``Broker.key_outcome``).
-# Returns: True when kept; False without a broker or an answer.
-def report_key_outcome(route: str, outcome: str, failure: dict | None = None, model: str = "") -> bool:
-    path = os.environ.get(SOCKET_ENV)
-    if not path:
-        return False
-    from harness.runtime.credentials import secret_for
-
-    key = os.environ.get(KEY_ENV) or secret_for(KEY_ENV) or ""
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        sock.settimeout(5)
-        sock.connect(path)
-        f = sock.makefile("rw", encoding="utf-8")
-        f.write(json.dumps({"op": "key_outcome", "key": key, "route": route, "outcome": outcome,
-                            "failure": failure, "model": model}) + "\n")
-        f.flush()
-        return bool(json.loads(f.readline() or "{}").get("ok"))
-    except (OSError, ValueError):
-        return False
-    finally:
-        sock.close()
-
-
 # The workspace a run names for its session: an existing directory by absolute path,
 # or None. Only its name is used.
 def _workspace(given) -> Path | None:
@@ -1484,34 +1460,6 @@ def session(*, provider: str, model: str, instructions: str, tools_socket: Path 
 
 # ------------------------------------------------------------------ the supervisor
 
-# For the run's supervisor, before the sandbox starts: the subscription connections
-# the agents' chains name, checked against the accounts now, and a factory for the
-# broker. A definition without agents' chains gets nothing.
-# Inputs: ``settled`` are agents a resume makes no request for, whose connections are
-#   not required.
-# Returns: (env for the run, refusal or "", start(private_tmp, roots) or None).
-def supervise(definition: dict | None, config, config_path,
-              settled: frozenset = frozenset()) -> tuple[dict, str, object]:
-    from harness.agents import chain
-
-    if definition is None or not chain.chain_mode(definition):
-        return {}, "", None
-    return _supervise_chains(definition, settled)
-
-
-# The keys a run's calls will be sent with, as fingerprints: each API key and, when
-# Kimi Code is reached by its membership key (``via`` ``key``), that key.
-def _key_fingerprints(via: str) -> dict[str, str]:
-    from harness.providers import api_limits
-
-    out = {r: fp for r in api_limits.ROUTES if (fp := api_limits.fingerprint(r))}
-    if via != "key":
-        return out
-    from harness.subscription import kimi_key
-
-    fp = kimi_key.fingerprint()
-    return {**out, "kimi-code": fp} if fp else out
-
 
 # Why a subscription connection cannot run a session now (a ``route_policy``
 # restriction on its runtime way in, its runtime not installed, or its sign-in or key
@@ -1553,119 +1501,3 @@ def _route_refusal(route: str) -> str:
     return ""
 
 
-# ``supervise`` for a definition whose agents carry chains: every subscription
-# connection any chain entry names is served (a call may move to one); a connection
-# that cannot run now is marked in the snapshot handed to the run instead of ending
-# it, unless an agent is left with no entry that can run (then refused with the
-# reason). Also refuses a run whose task needs search it cannot do, and works out the
-# sessions, search grants, accounts and environment the broker and run get.
-# Returns: (env, refusal or "", start factory or None).
-def _supervise_chains(definition: dict,
-                      settled: frozenset = frozenset()) -> tuple[dict, str, object]:
-    import secrets
-
-    from harness.agents import chain
-    from harness.subscription import kimi_signin, policy
-
-    chains = chain.chains_of(definition["parameters"])
-    refusals: dict[str, str] = {}
-    for route in sorted({e.route for c in chains.values() for e in c.entries
-                         if chain.kind_of(e.route) == "subscription"}):
-        why = _route_refusal(route)
-        if why:
-            refusals[route] = why
-    snap = chain.with_refusals(chain.snapshot(), refusals)
-    problems = []
-    for aid in sorted(chains):
-        c = chains[aid]
-        if aid in settled:
-            continue                # a resume answers its calls from the records
-        # A connection at a limit still counts: the call finds that out and
-        # moves on or pauses there.
-        rows = [snap.get(e.route) or {} for e in c.entries]
-        if not any(r.get("state") in ("ready", "limited") for r in rows):
-            problems.append(
-                f"{c.name} ({aid}) has no model that can run now: "
-                + "; ".join(r.get("reason") or f"{e.route} is not connected"
-                            for r, e in zip(rows, c.entries, strict=True)))
-    if problems:
-        return {}, "; ".join(problems), None
-    usable = {r for r in {e.route for c in chains.values() for e in c.entries}
-              if chain.kind_of(r) == "subscription" and r not in refusals
-              and (snap.get(r) or {}).get("state") != "not_connected"}
-    plan_roles = sorted({(c.role, e.model) for c in chains.values() for e in c.entries
-                         if e.route in usable})
-    models = {policy.plan_model(m) for _, m in plan_roles}
-    # The sessions the broker may start: each subscription entry's model on
-    # its connection's own runtime (``Adapter.session``), by the id that
-    # runtime is given; Kimi Code's only on its sign-in.
-    allowed: set[tuple[str, str]] = set()
-    accounts: dict[str, str] = {}
-    for c in chains.values():
-        for e in c.entries:
-            a = providers.adapter(e.route)
-            if e.route not in usable or a is None or not a.session:
-                continue
-            if e.route == "kimi-code":
-                if kimi_signin.via() == "signin":
-                    allowed.add((KIMI, e.model))
-            elif providers.split(e.model)[0] == a.serves:
-                allowed.add((a.session, policy.plan_model(e.model)))
-    # Web search (harness.research.routes): a run whose task needs it and that
-    # cannot search is refused here, before anything starts; otherwise the
-    # runtimes it may search on, and the selected search connection's helper
-    # sessions, are what the broker may grant.
-    from harness.providers.search import routes as search_routes
-
-    searching = search_routes.start_refusal(definition["parameters"])
-    if searching:
-        return {}, searching, None
-    search_on, helpers = search_routes.broker_grants(definition["parameters"], usable={
-        r for r in usable} | {r for r in search_routes.SUBSCRIPTION_ROUTES
-                              if r not in refusals and (snap.get(r) or {}).get("state")
-                              == "ready"})
-    allowed |= helpers
-    for p_, _m in helpers:
-        usable.add(search_routes.CONNECTION_OF[p_])
-    if "claude-code" in usable:
-        from harness.subscription import claude_signin
-
-        accounts[CLAUDE] = str((claude_signin.account() or {}).get("org") or "")
-    if "glm-coding" in usable:
-        from harness.subscription import glm_coding
-
-        accounts[GLM] = glm_coding.fingerprint()
-    via = kimi_signin.via() if "kimi-code" in usable else ""
-    env = {chain.CHAIN_ROUTES_ENV: json.dumps(snap), ROLES_ENV: json.dumps(plan_roles),
-           kimi_signin.VIA_ENV: via, ACCOUNTS_ENV: json.dumps(accounts),
-           search_routes.GRANTS_ENV: json.dumps(sorted(search_on))}
-    # The search refusals in force now (harness.research.refusals): the run,
-    # which cannot read this machine's state, says them as every page does.
-    from harness.providers.search import refusals as search_refusals
-
-    env[search_refusals.ENV] = json.dumps(search_refusals.all_current())
-    # Started even for a team on API routes alone: the broker is also how the
-    # running sandboxed team learns what the supervisor sees of its connections
-    # now (``remote_routes``), which a disconnection or a replaced key changes.
-    key = secrets.token_urlsafe(32)
-    env.update({SOCKET_ENV: "/tmp/" + SOCKET_NAME, KEY_ENV: key})
-    key_fps = _key_fingerprints(via)
-
-    # Builds the run's Broker in ``private_tmp`` with the start refusals and, when search
-    # is granted, the run's shared search budget (less ``searched`` by earlier runs) and
-    # strict flag.
-    def start(private_tmp: Path, roots: list[Path], *, searched: int = 0):
-        b = Broker(Path(private_tmp) / SOCKET_NAME, Path(private_tmp), roots, key=key,
-                   models=models, allowed=allowed, key_fingerprints=key_fps, search=search_on)
-        b.refusals = dict(refusals)
-        if search_on:
-            # The run's searches, shared by its sessions; ``searched``: those
-            # the runs it continues used (``search_usage.before``).
-            from harness.providers.search.helper_search import SearchCounter
-
-            b.search_budget = SearchCounter(limit=search_routes.search_limit(
-                definition["parameters"]), used=max(0, int(searched or 0)))
-            b.search_strict = search_routes.strict_of(definition["parameters"])
-        return b
-
-    return env, "", start

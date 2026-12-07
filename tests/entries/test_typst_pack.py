@@ -75,9 +75,9 @@ POSTER = ('#set page(width: 30cm, height: 42cm, margin: 2cm, fill: rgb("#f4efe6"
 
 @pytest.mark.skipif(not _ready(), reason="Typst, Codex or bubblewrap is missing")
 def test_codex_typesets_a_poster_in_the_jail(tmp_path):
+    from harness.entries import kinds as artifacts
     from harness.entries import run as entry_run
     from harness.runtime import proxy
-    from harness.workflow import artifacts
     from tests.entries.test_codex_pack_mcp import Checker
     from tests.support.standin_responses import Responses, call, text
 

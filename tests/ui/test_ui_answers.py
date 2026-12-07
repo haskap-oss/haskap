@@ -27,50 +27,6 @@ UI_DIR = ROOT / "harness" / "ui"
 # ------------------------------------------------------- what a run was about
 
 
-# ------------------------------------------------------ where the change is
-
-
-# ------------------------------------------------------------- interrupted
-
-
-# ------------------------------------------------------------ the guard alert
-
-
-# pathguard.hook_line records the attempted command and the whole denial reason, and
-# pathguard's escape branch records one event whose reason string is the one the agent
-# gets.
-def test_the_guard_records_what_was_attempted_and_the_whole_reason():
-    from harness.runtime import pathguard
-
-    line = pathguard.hook_line(
-        {"tool_name": "terminal", "session_id": "s",
-         "tool_input": {"command": "ls /tmp/haskap-snapshots"}},
-        "deny", "path escapes the sandbox: /tmp/haskap-snapshots is outside /tmp/x",
-        run_id="run-1")
-    assert line["attempted"] == "ls /tmp/haskap-snapshots"
-    assert line["reason"].endswith("is outside /tmp/x")
-
-    source = (ROOT / "harness/runtime/pathguard.py").read_text()
-    body = source[source.index("        if escapes:"):]
-    body = body[:body.index("return 2")]
-    assert body.count("_record(event") == 1
-    assert 'reason = ("path escapes the sandbox: ' in body, (
-        "the agent's reason and the recorded reason must be one string")
-
-
-# A file_editor create call is logged as "create <path>" without the file's contents.
-def test_file_contents_never_reach_the_hook_log():
-    from harness.runtime import pathguard
-
-    line = pathguard.hook_line(
-        {"tool_name": "file_editor", "session_id": "s",
-         "tool_input": {"command": "create", "path": "/x/a.py",
-                        "file_text": "SECRET = 'sk-not-in-the-log'"}},
-        "allow", "", run_id="run-1")
-    assert line["attempted"] == "create /x/a.py"
-    assert "sk-not-in-the-log" not in json.dumps(line)
-
-
 # ------------------------------------------------------------------ the server
 
 # A UI server on a free port over a scratch runs folder, with a signed-in owner session

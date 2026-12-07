@@ -1,12 +1,12 @@
 # harness/catalog/custom.py
 # Purpose: Custom agents: the record, its store with version history, the catalogue overlay, effective tools, export and import.
-# Used by: harness.catalog (catalog() overlay), harness.catalog.protocols, harness.runtime.agent_profiles,
-#   harness.workflow, harness.ui (custom agent routes).
+# Used by: harness.catalog, harness.catalog.agent_settings, harness.catalog.agent_trash,
+#   harness.catalog.protocols, harness.crews.crew, and 13 other modules; tests.
 #
 # A custom agent is a person's own agent: a name, a purpose, instructions, the skills it
 # carries from installed skill packs (skills: [{entry, skill}], only skills a pack's manifest
 # offers, harness.haskap_agents.catalog_view.skill_problem; given to it when it runs as a
-# guest's skill is, harness.workflow.v4.custom_addition, and as a host workflow's step,
+# guest's skill is, and as a host workflow's step,
 # harness.host.saved_agents, which pins its version from history) and the capabilities it may use (harness.catalog.enforcement.CAPABILITIES_SELECTABLE: read
 # files, edit files, run commands, web access, project context, run records, see images, use the
 # app in a browser, and the like). It has no fixed role: the slot or step it
@@ -27,14 +27,11 @@
 # the previous record in "history" (the last HISTORY_KEEP).
 #
 # Catalogue overlay: harness.catalog.catalog() returns the YAML library with the usable
-# custom agents (Catalog.custom). Inside using(params), or after install(definition) in a
-# run's process, the custom agents are the run's snapshot (parameters.custom_agents) and
-# never the store, so editing, disabling or deleting an agent never changes a started run.
+# custom agents (Catalog.custom).
 
 from __future__ import annotations
 
 import contextlib
-import contextvars
 import dataclasses
 import hashlib
 import json
@@ -105,10 +102,6 @@ EXPORT_FORMAT = "haskap-agent"
 EXPORT_VERSION = 2
 # The fields of an expected input or output (ArtifactRef).
 REF_KEYS = ("kind", "name", "required", "format")
-# Record fields a run's snapshot leaves out: they do not change what the agent does.
-_NOT_SNAPSHOT = {"history", "created", "saved_at", "enabled", "mention"}
-# Record fields a catalogue digest leaves out (wording a person reads).
-_DISPLAY = {"name", "description"}
 _TEXT_OK = re.compile(r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*$")
 
 
@@ -234,43 +227,10 @@ class CustomAgent(BaseModel):
     def record(self) -> dict:
         return self.model_dump(mode="json", by_alias=True)
 
-    # Returns: What a run's snapshot holds: the record without history, times and the
-    #   enabled state.
-    def engine(self) -> dict:
-        return {k: v for k, v in self.record().items() if k not in _NOT_SNAPSHOT}
-
     # Returns: The tool ids (enforcement.TOOLS) of base its capabilities name, finish kept.
     def tool_ids(self, base) -> tuple[str, ...]:
         mine = tools_of_capabilities(self.capabilities)
         return tuple(t for t in base.tools if t in mine)
-
-    # Returns: The Profile this agent runs as in the slot of base (harness.catalog.Profile,
-    #   the slot's built-in profile or lead variant's base): the slot's executor,
-    #   permissions, authority, output and model slots, under this agent's id, version,
-    #   name and purpose, with its instructions (added after the role's by the caller),
-    #   the slot's tools its capabilities name (tool_ids), the slot's model needs and its
-    #   own, and the slot's limits lowered by its own.
-    def as_base(self, base):
-        lim = base.limits
-        upd: dict[str, Any] = {}
-        if self.limits.timeout_minutes:
-            mine = self.limits.timeout_minutes * 60
-            upd["timeout_seconds"] = min(mine, lim.timeout_seconds or mine)
-        if self.limits.requests_per_call:
-            mine = self.limits.requests_per_call
-            upd["requests_per_call"] = min(mine, lim.requests_per_call or mine)
-        needs = tuple(dict.fromkeys([*base.model.needs, *self.needs]))
-        return base.model_copy(update={
-            "id": self.id, "version": self.version, "name": self.name,
-            "purpose": self.purpose or self.description or base.purpose,
-            "useful_when": self.description or base.useful_when,
-            "instructions": self.instructions, "tools": self.tool_ids(base),
-            "model": base.model.model_copy(update={"needs": needs}),
-            "limits": lim.model_copy(update=upd), "group": GROUP,
-            "web_search": self.web_search or base.web_search,
-            "downloads": self.downloads or base.downloads,
-            "communication": self.communication or base.communication,
-            "interrupts": self.interrupts or base.interrupts})
 
 
 # Returns: The built-in profile a custom agent's tables (model order, demand, Web search
@@ -327,18 +287,18 @@ def default_work_kind(base_id: str) -> str:
 
 
 # Returns: The artifact kinds an agent may name as inputs and outputs
-#   (harness.workflow.artifacts.KINDS).
+#   (harness.entries.kinds.KINDS).
 def _kinds() -> dict:
-    from harness.workflow import artifacts
+    from harness.entries import kinds
 
-    return artifacts.KINDS
+    return kinds.KINDS
 
 
 # Returns: A problem sentence for a list of expected inputs or outputs (ArtifactRef
 #   fields), "" when they are sound: known kinds, each kind once, text fields of at most 60
 #   characters, and for outputs no kind only Haskap makes (artifacts.agent_output_problem).
 def _refs_problem(v, *, outputs: bool) -> str:
-    from harness.workflow import artifacts
+    from harness.entries import kinds as artifacts
 
     if not isinstance(v, list | tuple):
         return "Must be a list."
@@ -495,26 +455,6 @@ def problems(data: dict, cat, *, names: frozenset[str] = frozenset(),
 def unusable(agent: CustomAgent, cat) -> list[str]:
     data = {k: v for k, v in agent.record().items() if k in EDITABLE}
     return [p["message"] for p in problems(data, cat, check_names=False)]
-
-
-# Returns: The host programs the agent's capabilities need that host (the names this
-#   computer has, as the hosts check reports them) lacks: [{"capability", "message"}], one
-#   per capability; [] when host is None (not judged).
-def missing(agent: CustomAgent, host: set[str] | None) -> list[dict]:
-    if host is None:
-        return []
-    words = {"chrome": "Chrome", "playwright": "Playwright", "bubblewrap": "bubblewrap",
-             "documents": "the document readers"}
-    out = []
-    for c in agent.capabilities:
-        cap = CAPABILITIES_SELECTABLE.get(c)
-        need = [n for n in (cap.host_needs if cap is not None else ()) if n not in host]
-        lacking = [words.get(n, n) for n in need]
-        if lacking:
-            # Each is part of the installation: ./setup.sh installs or repairs it.
-            out.append({"capability": c, "message": f"{cap.label} needs "
-                        f"{' and '.join(lacking)} on this computer. Run ./setup.sh."})
-    return out
 
 
 # ------------------------------------------------------------------ store
@@ -974,171 +914,22 @@ def remove_damaged(name: str) -> None:
 # ------------------------------------------------------------------ catalogue overlay
 
 
-# The run's snapshot in this context (using()); None outside one.
-_SNAPSHOT: contextvars.ContextVar[dict | None] = contextvars.ContextVar(
-    "haskap_custom_agents_snapshot", default=None)
-# The snapshot installed for this whole process (install()); None when none is.
-_INSTALLED: dict | None = None
 _OVERLAYS: dict[tuple, Any] = {}
 
 
-# Returns: params["custom_agents"] as a dict ({} when absent or not an object).
-def _snapshot_of(params: dict | None) -> dict:
-    snap = (params or {}).get("custom_agents") if isinstance(params, dict) else None
-    return dict(snap) if isinstance(snap, dict) else {}
-
-
-# Within the block, catalog() holds the custom agents of params' snapshot
-# (parameters.custom_agents) and none from the store.
-@contextlib.contextmanager
-def using(params: dict | None):
-    token = _SNAPSHOT.set(_snapshot_of(params))
-    try:
-        yield
-    finally:
-        _SNAPSHOT.reset(token)
-
-
-# Makes catalog() hold the custom agents of the definition's snapshot, and none from the
-# store, for the rest of this process (a run's process; the store is hidden from it).
-# Side effects: Sets the module global _INSTALLED.
-def install(definition: dict | None) -> None:
-    global _INSTALLED
-    _INSTALLED = _snapshot_of((definition or {}).get("parameters"))
-
-
-# Returns: {id: CustomAgent} for the records of a snapshot that parse and are usable in lib;
-#   the others are left out (check_snapshot names them).
-def _from_snapshot(snap: dict, lib) -> dict[str, CustomAgent]:
-    out = {}
-    for cid, rec in snap.items():
-        if cid in BUILTIN_IDS:
-            # Haskap's own agents come from this build, never from a snapshot.
-            continue
-        try:
-            migrated, _ = _migrate_doc(rec) if isinstance(rec, dict) else (rec, False)
-            a = CustomAgent.model_validate(migrated)
-        except (ValidationError, TypeError, ValueError):
-            continue
-        if a.id == cid and not unusable(a, lib):
-            out[cid] = a
-    return out
-
-
-# Returns: lib (the YAML library) with its custom agents: the snapshot in force (using(),
-#   install()) when there is one, else the usable records in the store. The result is
-#   cached (a snapshot by its object, the store by its files' stamp), so the same inputs
-#   give the same object.
+# Returns: lib (the YAML library) with the usable custom agents of the store. The result is
+#   cached by the store's files' stamp, so the same inputs give the same object.
 def overlay(lib):
-    snap = _SNAPSHOT.get()
-    if snap is None:
-        snap = _INSTALLED
-    if snap is not None:
-        key = (id(lib), "snapshot", id(snap))
-    else:
-        key = (id(lib), "store", str(store_dir()), stamp())
+    key = (id(lib), str(store_dir()), stamp())
     hit = _OVERLAYS.get(key)
-    if hit is not None and hit[0] is lib and hit[2] is snap:
+    if hit is not None and hit[0] is lib:
         return hit[1]
-    if snap is not None:
-        custom = _from_snapshot(snap, lib)
-    else:
-        custom = {cid: a for cid, a in _records().items() if not unusable(a, lib)}
+    custom = {cid: a for cid, a in _records().items() if not unusable(a, lib)}
     cat = dataclasses.replace(lib, custom=custom)
     if len(_OVERLAYS) > 16:
         _OVERLAYS.clear()
-    _OVERLAYS[key] = (lib, cat, snap)
+    _OVERLAYS[key] = (lib, cat)
     return cat
-
-
-# Returns: What a catalogue digest (harness.catalog.Catalog.digest) holds for an agent: its
-#   snapshot record without the wording a person reads (_DISPLAY).
-def digest_record(agent: CustomAgent) -> dict:
-    return {k: v for k, v in agent.engine().items() if k not in _DISPLAY}
-
-
-# Returns: The snapshot for a run's parameters.custom_agents: {id: engine record} for each
-#   id, from the store.
-# Errors: KeyError for an id that is not a usable stored agent.
-def snapshot(ids) -> dict[str, dict]:
-    lib = _library()
-    out = {}
-    for cid in ids:
-        a = get(cid)
-        if a is None or unusable(a, lib):
-            raise KeyError(cid)
-        out[cid] = a.engine()
-    return out
-
-
-# Returns: What is wrong with params' snapshot (parameters.custom_agents), as sentences;
-#   [] when there is none or it is sound: each record parses as this schema with its own
-#   id, is usable in the library, every custom id params' agents use is in it, and each
-#   custom agent a slot runs as (parameters.variants) may fill that slot's protocol
-#   (harness.catalog.protocols.eligible).
-def check_snapshot(params: dict) -> list[str]:
-    from harness.catalog import protocols
-
-    raw = params.get("custom_agents") if isinstance(params, dict) else None
-    if raw is None:
-        raw = {}
-    if not isinstance(raw, dict):
-        return ["custom_agents must be an object"]
-    lib = _library()
-    out: list[str] = []
-    good: dict[str, CustomAgent] = {}
-    for cid, rec in raw.items():
-        if not isinstance(rec, dict) or rec.get("schema") != SCHEMA:
-            out.append(f"custom agent {cid!r} is not of schema {SCHEMA}")
-            continue
-        if set(rec) & _NOT_SNAPSHOT:
-            out.append(f"custom agent {cid!r} holds {', '.join(sorted(set(rec) & _NOT_SNAPSHOT))}")
-            continue
-        try:
-            migrated, _ = _migrate_doc(rec)
-            a = CustomAgent.model_validate(migrated)
-        except ValidationError as exc:
-            out.append(f"custom agent {cid!r} cannot be read: {exc.errors()[0]['msg']}")
-            continue
-        if a.id != cid:
-            out.append(f"custom agent {cid!r} holds the id {a.id!r}")
-            continue
-        out += [f"custom agent {cid!r}: {m}" for m in unusable(a, lib)]
-        good[cid] = a
-    agents = params.get("agents") if isinstance(params.get("agents"), dict) else {}
-    used = {str(v.get("profile")) for v in agents.values() if isinstance(v, dict)}
-    for cid in sorted(u for u in used if ID_RE.match(u)):
-        if cid not in raw:
-            out.append(f"custom agent {cid!r} is used but not in custom_agents")
-    variants = params.get("variants") if isinstance(params.get("variants"), dict) else {}
-    for base, vid in variants.items():
-        if isinstance(vid, str) and vid in good:
-            bad = [x["message"] for x in protocols.eligible(
-                good[vid], protocols.for_slot(base)) if x["blocks"] == "save"]
-            out += [f"custom agent {vid!r}: {m}" for m in bad]
-    return out
-
-
-# Returns: The ids of the enabled, usable custom agents (in the catalogue now) that may fill
-#   a team slot of slot_profile (harness.catalog.protocols.options of its protocol; its lead
-#   protocol when lead).
-def custom_options(slot_profile: str, lead: bool = False) -> list[str]:
-    from harness.catalog import protocols
-
-    pid = protocols.for_slot(slot_profile, lead)
-    return protocols.options(pid) if pid else []
-
-
-# Returns: The custom agent profile_id in the catalogue now, or Haskap's own agent of that id
-#   (builtin_agent); None for any other id.
-def _agent(profile_id: str) -> CustomAgent | None:
-    from harness import catalog as cat_mod
-
-    if not isinstance(profile_id, str):
-        return None
-    if profile_id in BUILTIN_IDS:
-        return builtin_agent(profile_id)
-    return cat_mod.catalog().custom.get(profile_id)
 
 
 _BUILTIN: dict[str, CustomAgent] | None = None
@@ -1165,73 +956,6 @@ def builtin_agents() -> dict[str, CustomAgent]:
 # Returns: Haskap's own agent bid (builtin_agents), or None.
 def builtin_agent(bid: str) -> CustomAgent | None:
     return builtin_agents().get(bid) if isinstance(bid, str) else None
-
-
-# Returns: The sentence a workflow or setup that uses a removed built-in agent (REMOVED) is
-#   refused with; "" for any other value.
-def removed_sentence(agent_id) -> str:
-    name = REMOVED.get(agent_id) if isinstance(agent_id, str) else None
-    return (f"This workflow uses an agent Haskap no longer has: {name}. Recreate it with "
-            "Designer.") if name else ""
-
-
-# Returns: The record of custom agent profile_id in the catalogue now (a run's snapshot first,
-#   else the store's usable records) as JSON data, or None for any other id.
-def record_of(profile_id: str) -> dict | None:
-    a = _agent(profile_id)
-    return a.record() if a is not None else None
-
-
-# Returns: The version of custom agent cid in the store now; None when it is deleted,
-#   unreadable or unusable. Never reads a run's snapshot.
-def current_version(cid: str) -> int | None:
-    a = get(cid)
-    return a.version if a is not None and not unusable(a, _library()) else None
-
-
-# Returns: The capabilities of custom agent profile_id in the catalogue now (a run's
-#   snapshot first); None for any other id (no narrowing).
-def capabilities_of(profile_id: str) -> frozenset[str] | None:
-    a = _agent(profile_id)
-    return frozenset(a.capabilities) if a is not None else None
-
-
-# Returns: The tools a custom agent may be given, as catalogue tool ids (enforcement.TOOLS:
-#   those its capabilities name, finish included), for the enforcers to intersect with
-#   what a role builds; None for any other id (no narrowing).
-def tool_mask(profile_id: str) -> frozenset[str] | None:
-    caps = capabilities_of(profile_id)
-    return tools_of_capabilities(caps) if caps is not None else None
-
-
-# Returns: A custom agent's own lower limits {"requests_per_call": int|None,
-#   "timeout_seconds": int|None}; {} for any other id.
-def limits_of(profile_id: str) -> dict:
-    a = _agent(profile_id)
-    if a is None:
-        return {}
-    t = a.limits.timeout_minutes
-    return {"requests_per_call": a.limits.requests_per_call,
-            "timeout_seconds": t * 60 if t else None}
-
-
-# Returns: Whether the agent may be given the task's project context: its project_context
-#   capability for a custom agent, True for any other id (the role rules decide).
-def project_context_allowed(profile_id: str) -> bool:
-    a = _agent(profile_id)
-    return True if a is None else a.project_context
-
-
-# Returns: The name a run's definition (or parameters) gives custom agent cid: its snapshot
-#   name, else the store's, else cid.
-def name_of(definition_or_params: dict | None, cid: str) -> str:
-    d = definition_or_params or {}
-    params = d.get("parameters") if isinstance(d.get("parameters"), dict) else d
-    rec = _snapshot_of(params).get(cid)
-    if isinstance(rec, dict) and isinstance(rec.get("name"), str):
-        return rec["name"]
-    a = get(cid)
-    return a.name if a is not None else cid
 
 
 # Computes what an agent can do: its capabilities intersected with the slot it fills, the
@@ -1335,22 +1059,14 @@ def templates() -> list[dict]:
             "interrupts": a.interrupts} for a in builtin_agents().values()]
 
 
-# Returns: The artifact kinds an agent may name as inputs and outputs
-#   (harness.workflow.artifacts.view()).
-def artifacts() -> list[dict]:
-    from harness.workflow import artifacts as arts
-
-    return arts.view()
-
-
 # Returns: What the agent's saved model chain cannot do for it, one sentence each: every model
 #   that lacks a model capability its capabilities need (it is skipped when the agent runs),
-#   then, when none has them, that it cannot run (harness.workflow.agents.no_model_sentence).
+#   then, when none has them, that it cannot run (harness.catalog.protocols.no_model_sentence).
 #   [] without a saved chain.
 def chain_notes(agent: CustomAgent) -> list[str]:
-    from harness.catalog.enforcement import model_info
+    from harness.catalog.enforcement import model_info, model_name
+    from harness.catalog.protocols import no_model_sentence
     from harness.runtime import agent_profiles as ap
-    from harness.workflow import agents as wf_agents
 
     cfg = ap.get(agent.id)
     if cfg is None:
@@ -1364,10 +1080,10 @@ def chain_notes(agent: CustomAgent) -> list[str]:
             continue
         missed |= set(lacking)
         what = "read images" if "vision" in lacking else "call tools"
-        name = wf_agents.model_name(e.get("model", ""))
+        name = model_name(e.get("model", ""))
         out.append(f"{name} cannot {what}; it is skipped when {agent.name} runs.")
     if out and not any_ok:
-        out.append(wf_agents.no_model_sentence(agent.name, missed))
+        out.append(no_model_sentence(agent.name, missed))
     return out
 
 
@@ -1375,19 +1091,18 @@ def chain_notes(agent: CustomAgent) -> list[str]:
 #   "side", "enabled", "version", "created", "saved_at", "history" [{"version",
 #   "saved_at"}], "usable", "problems", "reason" (the first problem, "" when usable),
 #   "effective" (None when not usable), "eligible_for" (protocols.eligible_for),
-#   "missing" (missing() for host, the host programs this computer has; None: not judged)
 #   and "chain_notes" (chain_notes()).
 #   Which workflows use it is the routes' to add.
 # Errors: KeyError for an unknown id.
-def view(cid: str, host: set[str] | None = None) -> dict:
+def view(cid: str) -> dict:
     a = get(cid)
     if a is None:
         raise KeyError(cid)
-    return _view(a, _library(), host)
+    return _view(a, _library())
 
 
 # Returns: view() for an agent a, with lib the YAML library.
-def _view(a: CustomAgent, lib, host: set[str] | None = None) -> dict:
+def _view(a: CustomAgent, lib) -> dict:
     from harness.catalog import agent_settings, protocols
 
     why = unusable(a, lib)
@@ -1397,7 +1112,7 @@ def _view(a: CustomAgent, lib, host: set[str] | None = None) -> dict:
                 "version": a.version, "created": a.created, "saved_at": a.saved_at,
                 "history": [{"version": h.version, "saved_at": h.saved_at} for h in a.history],
                 "usable": not why, "problems": why, "reason": why[0] if why else "",
-                "effective": None, "eligible_for": [], "missing": missing(a, host),
+                "effective": None, "eligible_for": [],
                 "chain_notes": chain_notes(a),
                 "agent_settings": agent_settings.profile_view(a.id)})
     if not why:
@@ -1411,14 +1126,14 @@ def _view(a: CustomAgent, lib, host: set[str] | None = None) -> dict:
 #   "capabilities": the capability catalogue, "templates": templates(), "protocols": the
 #   fillable protocols}.
 # Side effects: listing() keeps damaged files aside.
-def views(host: set[str] | None = None) -> dict:
+def views() -> dict:
     from harness.catalog import agent_settings, protocols
     from harness.catalog.enforcement import capability_catalogue
 
     got = listing()
     lib = _library()
     capabilities = [c for c in capability_catalogue() if c["id"] != "network_commands"]
-    return {"agents": [_view(a, lib, host) for a in got["agents"].values()],
+    return {"agents": [_view(a, lib) for a in got["agents"].values()],
             "unusable": got["unusable"], "capabilities": capabilities,
             "templates": templates(), "protocols": protocols.fillable(),
             "setting_choices": agent_settings.declarations()}
@@ -1498,9 +1213,16 @@ def importable_skills(skills: list) -> tuple[list, list[str]]:
 # Returns: {"ok": bool, "problems": [{"field", "message"}] (each message names its field),
 #   "agent": fields to create it with ({} when refused), "left_out": a sentence for each skill
 #   it does not keep (importable_skills)}. Refused: another format or version, a key the format does not
-#   have, a field over its limit, an unknown capability, template or artifact kind. A file
-#   over 256 KB is the caller's to refuse before parsing.
+#   have, a field over its limit, an unknown capability, template or artifact kind, or a file
+#   over MAX_FILE_BYTES.
 def parse_import(doc: Any) -> dict:
+    try:
+        size = len(json.dumps(doc, ensure_ascii=False).encode("utf-8"))
+    except (TypeError, ValueError):
+        size = MAX_FILE_BYTES + 1
+    if size > MAX_FILE_BYTES:
+        return {"ok": False, "agent": {}, "problems": [
+            {"field": "format", "message": f"The file is larger than {MAX_FILE_BYTES // 1024} KB."}]}
     if not isinstance(doc, dict) or doc.get("format") != EXPORT_FORMAT:
         return {"ok": False, "agent": {}, "problems": [
             {"field": "format", "message": "This is not a Haskap agent file."}]}
@@ -1517,6 +1239,40 @@ def parse_import(doc: Any) -> dict:
         return {"ok": False, "agent": {}, "problems": [_field_named(b) for b in bad],
                 "left_out": gone}
     return {"ok": True, "agent": data, "problems": [], "left_out": gone}
+
+
+# The largest agent file read (the page reads at most this much too).
+MAX_FILE_BYTES = 256 * 1024
+
+
+# Returns: A file name for an export: the name in lowercase words joined by hyphens.
+def file_name(name: str, kind: str = "agent") -> str:
+    words = re.sub(r"[^a-z0-9]+", "-", str(name).lower()).strip("-")[:48] or kind
+    return f"{words}.haskap-{kind}.json"
+
+
+# Returns: The agent names in use here, in lower case: the custom agents' and the built-in
+#   profiles'.
+def taken_names() -> set[str]:
+    from harness.runtime import agent_profiles as ap
+
+    out = {d.name.lower() for d in ap.BY_ID.values()}
+    with contextlib.suppress(Exception):
+        out |= {a.name.lower() for a in listing()["agents"].values()}
+    return out
+
+
+# Returns: name when it is not taken, else "name 2", "name 3" ... (cut to fit the name's
+#   longest, LENGTHS).
+def free_name(name: str, taken: set[str]) -> str:
+    if name.lower() not in taken:
+        return name
+    most = LENGTHS["name"][1]
+    for n in range(2, 1000):
+        cand = f"{name[:most - len(str(n)) - 1].rstrip()} {n}"
+        if cand.lower() not in taken:
+            return cand
+    return name
 
 
 # The fields of an agent as the agent editor names them (page/myagents.js), for import refusals.

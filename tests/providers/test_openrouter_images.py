@@ -20,7 +20,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from harness.record import prices
 from harness.record.budget import Ledger
 from harness.runtime import images as images_mod
 from harness.runtime import openrouter_images as ori
@@ -128,7 +127,6 @@ def _world(monkeypatch, tmp_path, up, *, keys=None, adapter="anthropic"):
 
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openrouter", up.url + "/api/v1")
     led = Ledger(run_usd_ceiling=10.0, stage_usd_ceilings={}, envelope_usd=10.5)
-    led.prices = prices.snapshot_for(["anthropic/claude-sonnet-5"])
     led.admit(call_id="call-i", stage="build", role="entry", model="anthropic/claude-sonnet-5")
     p = proxy_mod.Proxy(keys if keys is not None else {"ANTHROPIC_API_KEY": "sk-ant-x" * 4,
                                                        "OPENROUTER_API_KEY": KEY},

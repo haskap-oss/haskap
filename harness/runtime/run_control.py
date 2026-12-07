@@ -1,9 +1,8 @@
 # harness/runtime/run_control.py
 # Purpose: Identifies a run's process tree safely (pidfd, start time, boot id, token) and which UI window controls and may stop it.
-# Used by: harness.ui.server, harness.subscription.kimi_server, harness.subscription.kimi_runtime,
-#   harness.runtime.switchgate, harness.runtime.untrusted, harness.specialists.browser,
-#   harness.specialists.browser_worker, harness.install; tests under tests/security,
-#   tests/journeys and tests/execution.
+# Used by: harness.install, harness.runtime.confined_driver, harness.runtime.switchgate,
+#   harness.runtime.untrusted, harness.subscription.kimi_runtime, harness.subscription.kimi_server
+#   and 4 other modules.
 # A detached run outlives the UI that started it, so stopping it cannot depend on that UI's
 # Popen. Identity: a run's root pid is trusted only together with its kernel start time
 # (/proc stat field 22), the boot id and a random token in the run's environment (TOKEN_ENV);
@@ -21,17 +20,12 @@ from __future__ import annotations
 
 import contextlib
 import errno
-import fcntl
-import hashlib
 import json
 import os
 import re
-import secrets
 import select
 import signal
-import stat
 import sys
-import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -46,11 +40,6 @@ ACTIVE, PAUSED, STOPPING, STOPPED, ORPHANED, ENDED = (
 # Outcomes that leave a run paused: resumable where it stopped.
 PAUSED_STATUSES = frozenset({"paused_scope", "paused_budget", "paused_limit", "paused_by_owner",
                              "escalated_deadline", "escalated_request_bound"})
-
-
-# Returns: A new random 32-hex-character token for a run's process (TOKEN_ENV).
-def new_token() -> str:
-    return secrets.token_hex(16)
 
 
 # Returns: This boot's id from /proc/sys/kernel/random/boot_id, or "" when unreadable.
@@ -185,17 +174,6 @@ def alive(ident: Identity | None) -> bool:
         return False
     os.close(fd)
     return True
-
-
-# Returns: True when the process at the identity's pid matches its start time and boot but
-#   its token cannot be seen in its environment: it may be the run's and cannot be shown to be,
-#   so callers neither signal it nor treat it as gone. False without a token.
-def unverified(ident: Identity | None) -> bool:
-    if ident is None or not ident.token:
-        return False
-    st = proc_stat(ident.pid)
-    return (st is not None and st["state"] not in ("Z", "X") and st["start"] == ident.start
-            and ident.boot == boot_id() and not carries(ident.pid, ident.token))
 
 
 # Sends sig to the process with this identity through a pidfd verified right before.
@@ -424,18 +402,6 @@ def pin_child(proc) -> tuple[int, Identity] | None:
     return fd, Identity(int(proc.pid), st["start"], boot)
 
 
-# Returns: argv run under the run keeper (harness/runtime/run_keeper.py, this interpreter in
-#   isolated mode), which writes its list of the run's processes to members.
-def keeper_argv(argv: list[str], members: Path) -> list[str]:
-    import sys
-
-    if sys.platform == "darwin":
-        return [sys.executable, "-I", "-S", str(Path(__file__).with_name("macos_keeper.py")), str(members), "--", *argv]
-
-    return [sys.executable, "-I", "-S", str(Path(__file__).with_name("run_keeper.py")),
-            str(members), "--", *argv]
-
-
 # Linux's pidfd_send_signal flag (6.9 and later) that signals the process group of the pidfd's
 # process: that group itself, not whatever group has its number now.
 PIDFD_SIGNAL_PROCESS_GROUP = 1 << 2
@@ -516,317 +482,6 @@ def end_group(root: Identity, *, grace: float, term: bool = True, poll: float = 
     return True
 
 
-# Classifies a run as a person reads it.
-# Inputs: running is whether the run's record says it is running; process is "alive" or "gone"
-#   (verified) or "unknown" (no identity to verify).
-# Returns: STOPPING or ACTIVE for a live process (by stop_requested); for a record still
-#   running, ORPHANED when its process is gone, else ACTIVE; otherwise PAUSED for a status in
-#   PAUSED_STATUSES, STOPPED for status "interrupted" or state "stopped", ORPHANED for state
-#   "interrupted", else ENDED.
-def classify(*, running: bool, status: str, state: str, process: str,
-             stop_requested: bool) -> str:
-    if process == "alive":
-        return STOPPING if stop_requested else ACTIVE
-    if running:
-        return ORPHANED if process == "gone" else ACTIVE
-    if status in PAUSED_STATUSES:
-        return PAUSED
-    if status == "interrupted" or state == "stopped":
-        return STOPPED
-    if state == "interrupted":
-        return ORPHANED
-    return ENDED
-
-
-# Returns: <state dir>/run-control/<first 16 hex of sha256 of the resolved runs_root>, the
-#   directory for that runs root's control records (never inside a run).
-def control_dir(runs_root: Path) -> Path:
-    from harness import paths
-
-    digest = hashlib.sha256(str(Path(runs_root).resolve()).encode()).hexdigest()[:16]
-    return paths.state_dir() / "run-control" / digest
-
-
-# Returns: True for a run key safe to use as a file name (letters, digits, ".", "_", "-",
-#   starting with a letter or digit, at most 201 characters, no "..").
-def valid_key(key: str) -> bool:
-    return bool(_KEY.fullmatch(key or "")) and ".." not in key
-
-
-# The control records (<key>.json), lock files (<key>.lock) and stderr files of one runs root,
-# as one UI process sees them. _held maps each key this process controls to the open lock fd
-# that holds its exclusive flock; control lasts until release() or the process ends. The
-# directory is created 0700; lock files and records are created 0600 without following a
-# symlink (O_NOFOLLOW), and the member list is read that way. read(), holder() and
-# trim_stderr() open their files by ordinary path.
-class Registry:
-    # Inputs: directory overrides control_dir(runs_root). holder_info (set by the caller) returns
-    #   extra fields written into a lock file this process takes.
-    def __init__(self, runs_root: Path, directory: Path | None = None) -> None:
-        self.dir = Path(directory) if directory is not None else control_dir(runs_root)
-        self._held: dict[str, int] = {}
-        self._lock = threading.Lock()
-        self.holder_info: Callable[[], dict] = dict
-
-    # Returns: The path of key's file with suffix.
-    # Errors: ValueError for a key valid_key rejects (no path traversal through a key).
-    def _path(self, key: str, suffix: str) -> Path:
-        if not valid_key(key):
-            raise ValueError(f"not a run key: {key!r}")
-        return self.dir / f"{key}{suffix}"
-
-    # Opens key's lock file, creating it 0600 (and the directory 0700) when missing.
-    # Returns: The open fd.
-    # Errors: OSError when the path is a symlink (O_NOFOLLOW) or not a regular file; ValueError
-    #   through _path for an invalid key.
-    def _open(self, key: str, flags: int) -> int:
-        self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        fd = os.open(self._path(key, ".lock"), flags | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     0o600)
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            os.close(fd)
-            raise OSError(f"{self._path(key, '.lock')} is not a regular file")
-        return fd
-
-    # Takes control of key with a non-blocking exclusive flock on its lock file.
-    # Returns: True when this process holds it (already or now); False while another process
-    #   holds the lock.
-    # Errors: Through _open (OSError, ValueError).
-    # Side effects: Keeps the lock fd open; rewrites the lock file with this process's identity,
-    #   the time and holder_info() (informational, read by holder()).
-    def take(self, key: str) -> bool:
-        with self._lock:
-            if key in self._held:
-                return True
-            fd = self._open(key, os.O_RDWR)
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                os.close(fd)
-                return False
-            os.ftruncate(fd, 0)
-            me = identify(os.getpid())
-            os.pwrite(fd, json.dumps({**(me.as_dict() if me else {"pid": os.getpid()}),
-                                      "since": time.time(), **self.holder_info()}).encode(), 0)
-            self._held[key] = fd
-            return True
-
-    # Returns: True when this process holds key's lock.
-    def holds(self, key: str) -> bool:
-        with self._lock:
-            return key in self._held
-
-    # Returns: True when another process holds key's lock (a shared non-blocking flock fails);
-    #   False when this process holds it, no lock file exists, or the file cannot be opened.
-    def held_elsewhere(self, key: str) -> bool:
-        if self.holds(key) or not self._path(key, ".lock").exists():
-            return False
-        try:
-            fd = self._open(key, os.O_RDONLY)
-        except OSError:
-            return False
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        finally:
-            os.close(fd)
-        return False
-
-    # Returns: What key's holder wrote into the lock file, or {} when unreadable. For display
-    #   only: it is not proof of who holds the lock.
-    def holder(self, key: str) -> dict:
-        try:
-            return json.loads(self._path(key, ".lock").read_text() or "{}")
-        except (OSError, ValueError):
-            return {}
-
-    # Unlocks and closes key's lock fd when this process holds it; the file stays.
-    def release(self, key: str) -> None:
-        with self._lock:
-            fd = self._held.pop(key, None)
-        if fd is not None:
-            with contextlib.suppress(OSError):
-                fcntl.flock(fd, fcntl.LOCK_UN)
-            os.close(fd)
-
-    # Releases every key this process holds.
-    def release_all(self) -> None:
-        for key in list(self._held):
-            self.release(key)
-
-    # Returns: key's control record, or None for an invalid key, a missing or unreadable file,
-    #   malformed JSON or a non-dict body.
-    def read(self, key: str) -> dict | None:
-        if not valid_key(key):
-            return None
-        try:
-            body = json.loads(self._path(key, ".json").read_text())
-        except (OSError, ValueError):
-            return None
-        return body if isinstance(body, dict) else None
-
-    # Replaces key's control record atomically and durably (temp file 0600, fsync, os.replace,
-    # directory fsync).
-    # Errors: PermissionError when this process does not hold key's lock; OSError from the writes.
-    def write(self, key: str, body: dict) -> None:
-        if not self.holds(key):
-            raise PermissionError(f"{key} is not controlled by this process")
-        path = self._path(key, ".json")
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     0o600)
-        try:
-            os.write(fd, json.dumps(body).encode())
-            os.fsync(fd)
-        finally:
-            os.close(fd)
-        os.replace(tmp, path)
-        dfd = os.open(self.dir, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
-        try:
-            os.fsync(dfd)
-        finally:
-            os.close(dfd)
-
-    # Merges fields into key's record and writes it.
-    # Returns: The record as written.
-    # Errors: Through write (PermissionError when not the controller).
-    def update(self, key: str, **fields) -> dict:
-        body = {**(self.read(key) or {}), **fields}
-        self.write(key, body)
-        return body
-
-    # Returns: The stderr file path for the process started under key (creates the directory).
-    def stderr_path(self, key: str) -> Path:
-        self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        return self._path(key, ".stderr")
-
-    # Returns: The path of the list key's run keeper writes (creates the directory).
-    # Errors: ValueError through _path for an invalid key.
-    def members_path(self, key: str) -> Path:
-        self.dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        return self._path(key, ".members")
-
-    # Reads the list key's run keeper wrote of its tree (harness.runtime.run_keeper).
-    # Returns: (the keeper's Identity, each member's pid -> start time, whether the keeper led a
-    #   session of its own); (None, {}, False) for an invalid key, a missing, unreadable,
-    #   symlinked or malformed file, another boot's list, or a list whose token is not token (an
-    #   empty token matches none). A list the keeper closed (its run ended) has no members.
-    def members(self, key: str, token: str) -> tuple[Identity | None, dict[int, str], bool]:
-        none: tuple[Identity | None, dict[int, str], bool] = (None, {}, False)
-        keeper, body = self._member_list(key, token)
-        if keeper is None:
-            return none
-        found = {int(p): s for p, s in body["members"].items()
-                 if isinstance(p, str) and p.isdigit() and int(p) > 1
-                 and isinstance(s, str) and s.isdigit() and int(s) >= int(keeper.start)}
-        return keeper, found, body.get("leads_session") is True
-
-    # Returns: The keeper's Identity when key's member list (read as members reads it) is the
-    #   one its keeper writes last, after the run and every process it left have ended
-    #   ("ended": true); None otherwise, as for any list members refuses.
-    def closed(self, key: str, token: str) -> Identity | None:
-        keeper, body = self._member_list(key, token)
-        return keeper if keeper is not None and body.get("ended") is True \
-            and body["members"] == {} else None
-
-    # Reads and checks key's member list for members and closed.
-    # Returns: (the keeper's Identity, the list's JSON object), or (None, {}) for an invalid
-    #   key, an empty token, a missing, unreadable, symlinked or malformed file, another boot's
-    #   list, a list whose token is not token or one naming no keeper.
-    def _member_list(self, key: str, token: str) -> tuple[Identity | None, dict]:
-        if not valid_key(key) or not token:
-            return None, {}
-        try:
-            fd = os.open(self._path(key, ".members"), os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
-        except OSError:
-            return None, {}
-        try:
-            with os.fdopen(fd, "rb") as fh:
-                body = json.loads(fh.read(4 << 20) or b"{}")
-        except (OSError, ValueError):
-            return None, {}
-        if not isinstance(body, dict) or body.get("token") != token \
-                or body.get("boot") != boot_id() or not isinstance(body.get("members"), dict):
-            return None, {}
-        keeper = Identity.from_dict({**(body.get("keeper") or {}), "boot": body["boot"],
-                                     "token": token}) \
-            if isinstance(body.get("keeper"), dict) else None
-        return (keeper, body) if keeper is not None else (None, {})
-
-    STDERR_MAX = 8 << 20
-
-    # Empties key's stderr file once it is larger than STDERR_MAX (8 MiB) and writes a one-line
-    # note in its place, so a chatty run cannot fill the disk. The run's writer appends, so it
-    # continues at the new end. OSError is ignored.
-    def trim_stderr(self, key: str) -> None:
-        path = self._path(key, ".stderr")
-        with contextlib.suppress(OSError):
-            if path.stat().st_size > self.STDERR_MAX:
-                with open(path, "r+b") as fh:
-                    fh.truncate(0)
-                    fh.write(b"[earlier output cut: more than 8 MB]\n")
-
-    # Returns: The valid keys that have a <key>.json control record, sorted; [] when the directory
-    #   cannot be listed.
-    def recorded(self) -> list[str]:
-        try:
-            names = sorted(p.name for p in self.dir.iterdir())
-        except OSError:
-            return []
-        return [n[:-5] for n in names if n.endswith(".json") and valid_key(n[:-5])]
-
-
-# Returns: True when the run's audit.jsonl has a run_end event; False when it has none or cannot
-#   be read.
-def has_run_end(run_dir: Path) -> bool:
-    from harness.record.jsonl import read_jsonl
-
-    try:
-        return any(e.get("event") == "run_end" for e in read_jsonl(Path(run_dir) / "audit.jsonl"))
-    except Exception:  # noqa: BLE001 - unreadable: not an ending this can see
-        return False
-
-
-# Appends one of the UI's own events to a run's audit log; nothing else in the record changes.
-# Inputs: event provides to_record(run_id); process_gone says whether the run's process ended.
-# Returns: True when appended; False when audit.jsonl is a symlink, not a file, unreadable, or
-#   does not start with run_start or spec_start.
-# Errors: OSError from the append (open, write, fsync); through AuditLog.record.
-# Side effects: While the run lives, one O_APPEND write plus fsync (the kernel places it after
-#   the run's own complete writes). Once it is gone, through AuditLog.record, which first cuts a
-#   line the run never finished.
-def append_event(run_dir: Path, run_id: str, event, *, process_gone: bool) -> bool:
-    from harness.record.audit import AuditLog
-
-    path = Path(run_dir) / "audit.jsonl"
-    if path.is_symlink() or not path.is_file():
-        return False
-    # Only after the run's own first line: a log opens with its start.
-    try:
-        with open(path, "rb") as fh:
-            head = json.loads(fh.readline() or b"{}")
-    except (OSError, ValueError):
-        return False
-    if not isinstance(head, dict) or head.get("event") not in ("run_start", "spec_start"):
-        return False
-    if process_gone:
-        log = AuditLog(Path(run_dir).parent, run_id)
-        try:
-            log.record(event)
-        finally:
-            log.close()             # the UI lives on: never a descriptor per event
-        return True
-    line = (json.dumps(event.to_record(run_id), ensure_ascii=False) + "\n").encode()
-    fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC)
-    try:
-        os.write(fd, line)
-        os.fsync(fd)
-    finally:
-        os.close(fd)
-    return True
-
-
 def signal_pin(fd: int, sig: int) -> None:
     """Platform exit-observed signal; Linux retains the atomic pidfd operation."""
     if sys.platform == "darwin":
@@ -841,27 +496,6 @@ def _pid_names() -> list[str]:
         from harness.runtime import macos_process
         return [str(pid) for pid in macos_process.pids()]
     return os.listdir("/proc")
-
-
-def register_spawn(pid: int, token: str) -> None:
-    """Bind a known child to its UI-issued token without reading its credentials.
-
-    Modern Darwin omits environment strings from KERN_PROCARGS2. A 0600 receipt
-    outside every run sandbox binds the actual spawned child, boot and start time.
-    Only the trusted UI creates receipts; agent code cannot reach this directory.
-    """
-    if sys.platform != "darwin" or not token:
-        return
-    st = proc_stat(pid)
-    if st is None or st["ppid"] != os.getpid():
-        return
-    from harness.paths import state_dir
-    place = state_dir() / "native-processes"
-    place.mkdir(parents=True, mode=0o700, exist_ok=True)
-    path = place / f"{int(pid)}.json"
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        json.dump({"pid":pid,"start":st["start"],"boot":boot_id(),"token":token},fh)
 
 
 def _native_receipt(pid: int, token: str) -> bool:

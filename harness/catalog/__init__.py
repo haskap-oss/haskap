@@ -1,44 +1,37 @@
 # harness/catalog/__init__.py
 # Purpose: The agent library: versioned agent profiles and variants, loaded from YAML.
-# Used by: harness.agents.prompts, harness.agents.roles, harness.config,
-#   harness.context.observe, and 32 other modules.
+# Used by: harness.catalog.agent_settings, harness.catalog.capabilities, harness.catalog.custom,
+#   harness.catalog.protocols, harness.local_llm.catalogue, and 6 other modules; tests.
 #
-# One registry, read by the workflow validator (harness.workflow.definition),
-# the engine (through the definition it validates), the Agent profiles page
-# (harness.runtime.agent_profiles derives its profiles from it) and the setup
-# page, so what the page offers, what validation accepts and what a run
-# executes come from the same files.
+# One registry, read by the Agent profiles page (harness.runtime.agent_profiles derives its
+# profiles from it), the person's own agents (harness.catalog.custom) and what checks and runs
+# an agent's capabilities (harness.catalog.protocols, enforcement), so what the page offers and
+# what runs come from the same files.
 #   * A profile (profiles/<id>.yaml) says what an agent is for: its class,
 #     inputs and outputs, tools, model capabilities, environment, requested
 #     permissions, budget stage, retry and stop behaviour, and authority. It
-#     names an executor (harness.catalog.enforcement.EXECUTORS), the engine
-#     path that runs it, and may ask for no more than that path provides
-#     (Profile.problems()).
+#     names an executor (harness.catalog.enforcement.EXECUTORS) and may ask for
+#     no more than that executor provides (Profile.problems()).
 #   * A variant (profiles/<id>.yaml with variant_of) runs as one of its base
-#     profiles, chosen per run in the team's variants parameter
-#     (harness.workflow.v4). It takes everything from the base and may set only
+#     profiles. It takes everything from the base and may set only
 #     VARIANT_FIELDS (its name and descriptions, instructions added after the
 #     base role's, and that it needs delegation); load() refuses a variant file
 #     that sets anything else, so a variant cannot widen what its base may do.
-#   * A team is a stack of workflow blueprints (blueprints/<id>.yaml,
-#     harness.workflow.blueprints), compiled into a WorkflowTeam.
 #   * A custom agent (harness.catalog.custom) is a person's own agent saved
 #     from the Agent profiles page. Like a variant it runs as one base profile
-#     and may only narrow it; catalog() adds the usable ones (Catalog.custom),
-#     or a run's snapshot of them, to the YAML library that load() reads.
+#     and may only narrow it; catalog() adds the usable ones (Catalog.custom)
+#     to the YAML library that load() reads.
 # A profile names no model (each agent's model chain is the person's saved
 # agent profile), and nothing in a profile can grant a permission, change an
 # executor's restrictions or change the decision policy, which live in code.
 #
-# More profiles and blueprints can be added without code in a directory listed
-# in HASKAP_CATALOG_PATH (profiles/ and blueprints/ beneath it).
+# More profiles can be added without code in a directory listed in HASKAP_CATALOG_PATH
+# (profiles/ beneath it).
 # No model, network or SDK imports.
 
 from __future__ import annotations
 
 import contextlib
-import hashlib
-import json
 import os
 import re
 import threading
@@ -355,9 +348,9 @@ class Variant(BaseModel):
                 out.append(f"variant_of names {pid!r}, which does not take part in runs")
                 continue
             if "delegation" in self.requires:
-                from harness.delegation import PERMISSIONS
+                from harness.catalog.enforcement import HELPER_PERMISSIONS
 
-                if not PERMISSIONS.get(base.role):
+                if not HELPER_PERMISSIONS.get(base.role):
                     out.append(f"{pid!r} cannot ask for helpers, so a variant that requires "
                                "delegation cannot run as it")
             bases.append(base)
@@ -375,91 +368,6 @@ class Variant(BaseModel):
         if area.lower().endswith(" reviewer"):
             area = area[: -len(" reviewer")]
         return f"{self.name} ({area.lower()})"
-
-    # Returns: The Profile this variant runs as in place of base: the base's
-    #   executor, tools, permissions, model needs, limits and output, under the
-    #   variant's id, name and descriptions, the authority detail with
-    #   authority_note added, and the variant's instructions (added to the base
-    #   role's by the caller).
-    def as_base(self, base: Profile) -> Profile:
-        detail = " ".join(x for x in (base.authority.detail, self.authority_note) if x)
-        return base.model_copy(update={
-            "id": self.id, "version": self.version, "name": self.name_for(base),
-            "purpose": self.purpose, "useful_when": self.useful_when, "runs": self.runs,
-            "authority": base.authority.model_copy(update={"detail": detail}),
-            "instructions": self.instructions})
-
-
-# A team member: a profile id, whether it is always present or joins only in
-# the case its profile's runs names, and why.
-class Member(BaseModel):
-    model_config = ConfigDict(frozen=True, extra="forbid")
-    profile: str
-    # required: always in the team; conditional: joins only in the case the
-    # profile's `runs` names (the dependency check, the escalation summary).
-    part: Literal["required", "conditional"] = "required"
-    why: str = ""
-    # Agent-setting parameters this workflow sets for the member; absent keys inherit.
-    parameters: dict[str, str] = Field(default_factory=dict)
-
-
-# The team a stack of blueprints compiles to; the docstring is the pydantic
-# schema description and is kept as it is.
-class WorkflowTeam(BaseModel):
-    """The team a stack of workflow blueprints compiles to
-    (``harness.workflow.blueprints.compose``): what the engine's generation
-    reads. Never a file: teams are stacks."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    id: str
-    version: int = Field(ge=1)
-    name: str
-    summary: str
-    useful_when: str
-    workflow: Literal["build", "investigate", "loop"]
-    members: tuple[Member, ...]
-    builders: dict[str, int] = Field(default_factory=lambda: {"default": 1, "min": 1, "max": 1})
-    # Explicit sharing this team allows: [from-profile, to-profile].
-    sharing: tuple[tuple[str, str], ...] = ()
-    meta: str = ""
-    order: int = 100
-    # The leads its blueprints name (base profile id -> variant id, as a
-    # team's ``variants``).
-    variants: dict[str, str] = Field(default_factory=dict)
-    # What a loop stack produces (artifact names, harness.workflow.blueprints):
-    # a candidate brings Haskap's final checks and your approval, anything
-    # else a report.
-    outputs: tuple[str, ...] = ()
-
-    # Errors: Raises ValueError unless the id is lowercase letters, digits and
-    #   hyphens.
-    @field_validator("id")
-    @classmethod
-    def _id(cls, v: str) -> str:
-        if not _ID.match(v):
-            raise ValueError("must be lowercase letters, digits and hyphens")
-        return v
-
-    # Returns: "<id>@<version>".
-    @property
-    def ref(self) -> str:
-        return f"{self.id}@{self.version}"
-
-    # Returns: The member profile ids, in order.
-    def member_ids(self) -> list[str]:
-        return [m.profile for m in self.members]
-
-
-# Wording a person reads and nothing executes: left out of a team's digest,
-# so correcting a description does not stop a saved run from resuming. What
-# an agent is told (its instructions) and everything the engine reads stay in.
-_TEAM_DISPLAY = {"name", "summary", "useful_when", "meta", "order",
-                     # A run records its own variants.
-                     "variants"}
-_PROFILE_DISPLAY = {"name", "purpose", "useful_when", "runs", "reads", "changes", "retry",
-                    "stops", "group"}
-_VARIANT_DISPLAY = {"name", "purpose", "useful_when", "runs"}
 
 
 # The loaded library: profiles and variants by id, and the file each came from
@@ -495,30 +403,6 @@ class Catalog:
             return self.custom[cid]
         except KeyError:
             raise CatalogError(f"no custom agent {cid!r}") from None
-
-    # Returns: The sha256 of what a run's team is made from: the team, every
-    #   profile in it and every variant or custom agent it uses, as loaded,
-    #   without the display wording (_TEAM_DISPLAY and the like). A saved
-    #   definition records it, so a profile edited after a run started is
-    #   refused on resume.
-    def digest(self, team: WorkflowTeam, profile_ids: list[str],
-               variant_ids: list[str] = ()) -> str:
-        from harness.catalog import custom as custom_mod
-
-        body = {"workflow": team.model_dump(mode="json", exclude=_TEAM_DISPLAY),
-                "profiles": {p: self.profiles[p].model_dump(mode="json", by_alias=True,
-                                                             exclude=_PROFILE_DISPLAY)
-                             for p in sorted(set(profile_ids))}}
-        mine = sorted({v for v in variant_ids if v in self.custom and v not in self.variants})
-        lead = sorted(set(variant_ids) - set(mine))
-        if lead:
-            body["variants"] = {v: self.variants[v].model_dump(mode="json",
-                                                               exclude=_VARIANT_DISPLAY)
-                                for v in lead}
-        if mine:
-            body["custom"] = {c: custom_mod.digest_record(self.custom[c]) for c in mine}
-        return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":"))
-                              .encode()).hexdigest()
 
 
 # Returns: The directories profiles are loaded from: the built-in one, then
@@ -605,66 +489,6 @@ def load(paths: list[Path] | None = None) -> Catalog:
     return Catalog(profiles=profiles, sources=sources, variants=variants)
 
 
-# Returns: What makes a workflow team unusable, as messages ([] when usable):
-#   members that are duplicates, variants, unknown or not team profiles;
-#   variants that are not of a member; for build, a missing builder,
-#   coordinator or either reviewer and builder counts outside 1..the builder's
-#   instance cap; for loop, a candidate output without both reviewers; for an
-#   investigation, a builder or coordinator, or no research or specialist; and
-#   sharing pairs whose receiver does not accept what is shared.
-def workflow_team_problems(t: WorkflowTeam, profiles: dict[str, Profile],
-                      variants: dict[str, Variant] | None = None) -> list[str]:
-    out: list[str] = []
-    ids = t.member_ids()
-    if len(set(ids)) != len(ids):
-        out.append("a profile is listed twice in members")
-    for pid in ids:
-        if pid in (variants or {}):
-            out.append(f"{pid!r} is a variant: a team uses it in place of its base profile, "
-                       "through the run's variants, not as a member")
-        elif pid not in profiles:
-            out.append(f"profile {pid!r} does not exist")
-        elif profiles[pid].availability != "team":
-            out.append(f"profile {pid!r} does not take part in runs")
-    for base, vid in t.variants.items():
-        if base not in ids:
-            out.append(f"variants names {base!r}, which is not a member of this workflow")
-        elif vid not in (variants or {}) or base not in variants[vid].variant_of:
-            out.append(f"variants: {vid!r} is not a variant of {base!r}")
-    if out:
-        return out
-    roles = [profiles[p].role for p in ids]
-    if t.workflow == "build":
-        for need, why in (("builder", "a build workflow needs a builder"),
-                          ("synthesizer", "a build workflow needs the coordinator"),
-                          ("security_reviewer", "every candidate is reviewed for security"),
-                          ("architecture_reviewer", "every candidate is reviewed for design")):
-            if need not in roles:
-                out.append(why)
-        lo, dflt, hi = (t.builders.get(k, 1) for k in ("min", "default", "max"))
-        cap = profiles[next(p for p in ids if profiles[p].role == "builder")].instances["max"]
-        if not (1 <= lo <= dflt <= hi <= cap):
-            out.append(f"builders must satisfy 1 <= min <= default <= max <= {cap}")
-    elif t.workflow == "loop":
-        # A loop stack (harness.workflow.blueprints): its roles are its
-        # blueprints'; a candidate it offers is reviewed like any change's.
-        if "candidate" in t.outputs and not {"security_reviewer", "architecture_reviewer"} \
-                <= set(roles):
-            out.append("a loop that offers a candidate needs both independent reviewers")
-    else:
-        if any(r in ("builder", "synthesizer") for r in roles):
-            out.append("an investigation produces a report; it has no builder or coordinator")
-        if not any(profiles[p].exec.specialist or profiles[p].role == "rnd_compare" for p in ids):
-            out.append("an investigation needs research or at least one specialist")
-    for a, b in t.sharing:
-        if a not in ids or b not in ids:
-            out.append(f"sharing {a!r} -> {b!r} names a profile not in this workflow")
-        elif profiles[a].outputs.schema_name not in profiles[b].accepts:
-            out.append(f"sharing {a!r} -> {b!r}: {b!r} does not accept "
-                       f"{profiles[a].outputs.schema_name}")
-    return out
-
-
 _CACHE: dict[tuple[str, ...], tuple[tuple, Catalog]] = {}
 
 
@@ -698,8 +522,7 @@ def library() -> Catalog:
     return loaded
 
 
-# Returns: The library (library()) with its custom agents: a run's snapshot
-#   when one is in force, else the usable ones saved now
+# Returns: The library (library()) with the usable custom agents saved now
 #   (harness.catalog.custom.overlay). The same inputs give the same object.
 # Errors: CatalogError through load().
 def catalog() -> Catalog:
@@ -708,15 +531,10 @@ def catalog() -> Catalog:
     memo = getattr(_PINNED, "memo", None)
     if memo is None:
         return custom.overlay(library())
-    # Inside pinned(): the catalogue read first in this block, while the custom-agent
-    # snapshot in force (custom.using / custom.install) is still the same object.
-    snap = (custom._SNAPSHOT.get(), custom._INSTALLED)
-    hit = memo.get("hit")
-    if hit is not None and hit[0][0] is snap[0] and hit[0][1] is snap[1]:
-        return hit[1]
-    cat = custom.overlay(library())
-    memo["hit"] = (snap, cat)
-    return cat
+    # Inside pinned(): the catalogue read first in this block.
+    if "hit" not in memo:
+        memo["hit"] = custom.overlay(library())
+    return memo["hit"]
 
 
 # Returns: This thread's pinned() memo (a dict a computation inside the block may keep
@@ -725,7 +543,7 @@ def pin_memo() -> dict | None:
     return getattr(_PINNED, "memo", None)
 
 
-# This thread's pinned() block: {"hit": ((snapshot, installed), Catalog)} or {} once
+# This thread's pinned() block: {"hit": Catalog} or {} once
 # entered; no attribute outside one.
 _PINNED = threading.local()
 
@@ -734,7 +552,6 @@ _PINNED = threading.local()
 # custom-agent store once and returns that same catalogue for the rest of the block
 # (one consistent view for a computation that asks for it many times, such as every
 # model on every connection for the pickers), instead of statting them on each call.
-# A change to the custom-agent snapshot in force inside the block is still followed.
 # Blocks nest; the outermost one ends the pin.
 @contextlib.contextmanager
 def pinned():

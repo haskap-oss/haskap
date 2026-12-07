@@ -87,7 +87,7 @@ def _refused(w, path, *, method, session="", base="", headers=None):
 # more than 80 paths.
 def test_the_route_list_is_read_from_the_server():
     found = routes()
-    for expected in ("/api/meta", "/api/library", "/api/conversations", "/api/access", "/api/providers",
+    for expected in ("/api/meta", "/api/library/items", "/api/conversations", "/api/access", "/api/providers",
                      "/api/attachments", "/api/agent-profiles/x", "/api/github/connect"):
         assert expected in found, expected
     assert len(found) > 80

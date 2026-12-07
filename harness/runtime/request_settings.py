@@ -1,7 +1,7 @@
 # harness/runtime/request_settings.py
-# Purpose: Reads and saves the model request limits per run and per conversation with Haskap (Settings, Execution).
-# Used by: harness.cli, harness.runtime.token_settings, harness.subscription.request_budget,
-#   harness.haskap_agents.conversation, harness.ui.server.
+# Purpose: Reads the model request limits per run and per conversation with Haskap.
+# Used by: harness.haskap_agents.conversation, harness.runtime.request_limit,
+#   harness.runtime.token_settings.
 # Settings > Execution, kept in <config dir>/run-requests.json:
 #     {"version": 1, "ceiling": 500, "margin_pct": 50, "fallback": 100,
 #      "ask_above_pct": 100, "planning": 100, "revisions": 5, "saved_at": <time>,
@@ -26,7 +26,6 @@ from __future__ import annotations
 
 import json
 import os
-import time
 from dataclasses import dataclass
 
 from harness.runtime import private_json
@@ -104,13 +103,6 @@ def _path():
     return private_json.config_dir() / NAME
 
 
-# Returns whether v is an int (not a bool) inside the range FIELDS gives for name.
-# Errors: KeyError for a name not in FIELDS.
-def _valid(v, name: str = "ceiling") -> bool:
-    lo, hi, _ = FIELDS[name]
-    return isinstance(v, int) and not isinstance(v, bool) and lo <= v <= hi
-
-
 # Each field's label on Settings > Execution, as a problem names it.
 WORDS = {"ceiling": "Most a run can be given",
          "margin_pct": "Safety margin over the expected use (%)",
@@ -166,45 +158,5 @@ def current() -> Settings:
     return _of(doc) if isinstance(doc, dict) else Settings()
 
 
-# Returns the current settings as the JSON string for ENV: every field and saved_at, or "{}"
-# when nothing valid was saved (current() then reads defaults inside the sandbox).
-def handoff() -> str:
-    s = current()
-    return json.dumps({**{k: getattr(s, k) for k in FIELDS}, "saved_at": s.saved_at}
-                      if s.saved else {}, sort_keys=True)
-
-
-# Saves Settings > Execution "Model requests per run".
-# Inputs: changes is a dict with at least one of ceiling and fallback (10 to 10000),
-#   margin_pct and ask_above_pct (0 to 1000), planning (5 to 1000), revisions (1 to 50). Other
-#   keys are ignored.
-# Returns: {"ok": True, "settings": current().view()}; {"ok": False, "error"} when changes is
-#   not a dict or has none of the fields; {"ok": False, "errors": {field: reason}, "error"}
-#   when any given value is out of range. Nothing is written on a refusal.
-# Errors: OSError through private_json.write_json.
-# Side effects: Holds the run-requests.lock flock; rewrites the file from the file as saved
-#   (never from ENV or current()) with version 1, the given fields and saved_at now. Every
-#   other key (the fields not given, an unusable one included, and tokens) is written back as
-#   it was. With ENV set, the saved values apply once ENV is removed.
-def save(changes) -> dict:
-    if not isinstance(changes, dict) or not any(k in changes for k in FIELDS):
-        return {"ok": False, "error": "send the setting as an object with "
-                                      + ", ".join(FIELDS)}
-    errors = {k: f"must be a whole number from {FIELDS[k][0]} to {FIELDS[k][1]}"
-              for k in FIELDS if k in changes and not _valid(changes[k], k)}
-    if errors:
-        return {"ok": False, "errors": errors,
-                "error": "; ".join(f"{k}: {v}" for k, v in errors.items())}
-    with private_json.locked(LOCK):
-        try:
-            old = json.loads(_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError, UnicodeDecodeError):
-            old = {}
-        doc = {**(old if isinstance(old, dict) else {}), "version": 1,
-               **{k: changes[k] for k in FIELDS if k in changes}, "saved_at": time.time()}
-        private_json.write_json(_path(), doc)
-    return {"ok": True, "settings": current().view()}
-
-
 __all__ = ("CEILING_DEFAULT", "ENV", "FIELDS", "MINIMUM", "PLANNING_DEFAULT", "Settings",
-           "current", "handoff", "save")
+           "current")

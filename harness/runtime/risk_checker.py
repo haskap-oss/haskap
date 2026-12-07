@@ -439,53 +439,6 @@ def require_download_approval(
     )
 
 
-def download_override(run_dir: Path, action: ActionMetadata | Mapping) -> dict | None:
-    """Reads the person's latest exact-action download decision without creating a request."""
-    from harness.record import interruptions
-
-    action = ActionMetadata.of(action)
-    key = _approval_key(action)
-    rows = interruptions.history(Path(run_dir))
-    requests = {row.get("id"): row for row in rows if row.get("event") == "person_request"}
-    for row in reversed(rows):
-        if row.get("event") != "person_decision":
-            continue
-        made = requests.get(row.get("request_id"))
-        details = made.get("details") if isinstance(made, dict) else {}
-        if made is None or made.get("approval_kind") != "download" or details.get("approval_key") != key:
-            continue
-        allowed = row.get("action") in {
-            interruptions.APPROVE_ONCE, interruptions.APPROVE_RUN, "approve", "approved"
-        }
-        return {"allowed": allowed, "request": made, "decision": row}
-    return None
-
-
-def grant_download_override(
-    run_dir: Path, action: ActionMetadata | Mapping, *, agent: str, reason: str = "Person approved",
-    by: str = "person",
-) -> dict:
-    """Creates and approves a durable exact-action download override for the run-page integration."""
-    from harness.record import interruptions
-
-    action = ActionMetadata.of(action)
-    key = _approval_key(action)
-    made = next((row for row in reversed(interruptions.pending(Path(run_dir)))
-                 if row.get("approval_kind") == "download"
-                 and isinstance(row.get("details"), dict)
-                 and row["details"].get("approval_key") == key), None)
-    if made is None:
-        try:
-            return require_download_approval(run_dir, action, agent=agent, reason=reason)
-        except interruptions.PersonPaused as paused:
-            made = paused.request
-    decision = interruptions.decide(
-        Path(run_dir), request_id=made["id"], request_sha256=made["sha256"],
-        action=interruptions.APPROVE_RUN, key="risk-checker-" + _approval_key(action), by=by,
-    )
-    return {"allowed": True, "request": made, "decision": decision}
-
-
 def _assessment(raw: Any) -> Decision:
     if hasattr(raw, "model_dump"):
         raw = raw.model_dump()
@@ -637,15 +590,6 @@ class RiskChecker:
         return blocked
 
 
-async def check_action(action: ActionMetadata | Mapping, **kwargs) -> Decision:
-    """Convenience entry point; checker/run_dir/model_caller are keyword arguments."""
-    checker = kwargs.pop("checker", None) or RiskChecker(
-        kwargs.pop("run_dir", None), model_caller=kwargs.pop("model_caller", None),
-        known_hosts=kwargs.pop("known_hosts", ()), known_sources=kwargs.pop("known_sources", ()),
-    )
-    return await checker.check(action, **kwargs)
-
-
 __all__ = (
     "MAX_DOWNLOAD_BYTES",
     "MAX_REQUESTS_PER_RUN",
@@ -656,10 +600,7 @@ __all__ = (
     "Classification",
     "Decision",
     "RiskChecker",
-    "check_action",
     "classify",
-    "download_override",
-    "grant_download_override",
     "packet",
     "require_download_approval",
 )

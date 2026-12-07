@@ -994,7 +994,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                 for r in risk_rows)}
     if makes_deck:
         from harness.documents import decks
-        from harness.workflow import artifacts
+        from harness.entries import kinds as artifacts
 
         deck = next((o.path for o in outcome.outputs if o.kind == "deck"), None)
         drawn = decks.preview(deck, run_dir / "slide-previews") if deck else {}
@@ -1087,7 +1087,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                     for r in rows)}
     if makes_clip:
         from harness.documents import frames
-        from harness.workflow import artifacts
+        from harness.entries import kinds as artifacts
 
         clip = next((o.path for o in outcome.outputs if o.kind == "video"), None)
         got = frames.take(clip, run_dir / "frames") if clip else {}
@@ -1124,7 +1124,7 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
     if designs:
         import zipfile
 
-        from harness.workflow import artifacts
+        from harness.entries import kinds as artifacts
 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path} ({o.path.stat().st_size} bytes)")
@@ -1156,8 +1156,8 @@ def main(entry: str, model: str, entry_point: str = "change", second: str = "") 
                     e.get("control") == "stack_stopped" and not e.get("exceeded")
                     for e in stack)}
     if made_with:
+        from harness.entries import kinds as artifacts
         from harness.entries import way_out as way_out_rows
-        from harness.workflow import artifacts
 
         for o in outcome.outputs:
             print(f"  output {o.name} ({o.kind}): {o.path} ({o.path.stat().st_size} bytes)")

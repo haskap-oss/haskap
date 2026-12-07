@@ -1,6 +1,6 @@
 # harness/catalog/agent_settings.py
-# Purpose: The Web search, Downloads, Communication and Interrupts declarations, defaults and workflow inheritance.
-# Used by: harness.catalog, harness.research.search_policy, harness.workflow, harness.ui and Designer.
+# Purpose: The Web search, Downloads, Communication and Interrupts declarations and defaults of each agent profile.
+# Used by: harness.catalog, harness.runtime (search_settings, agent_profiles, risk_checker), harness.record.storage, harness.ui.server.
 
 from __future__ import annotations
 
@@ -14,8 +14,6 @@ SILENT, NOTIFY, ASK, APPROVAL, APPROVE_ALL = "silent", "notifies", "asks", "appr
 AGENT, WORKFLOW, RUN = "agent", "workflow", "run"
 SOURCE_WORDS = {AGENT: "From the agent profile", WORKFLOW: "Set by this workflow",
                 RUN: "Changed for this run"}
-REVIEW_ROLES = frozenset({"security_reviewer", "architecture_reviewer", "evaluator"})
-REASON_MAX = 200
 
 
 @dataclass(frozen=True)
@@ -84,7 +82,6 @@ TRAITS = {
     )),
 }
 FIELDS = tuple(TRAITS)
-PARAMETER_KEYS = frozenset({*FIELDS, "reason"})
 
 
 def declarations() -> dict[str, dict]:
@@ -175,116 +172,3 @@ def profile_view(profile_id: str, *, settings=None) -> dict:
     return describe({"profile": profile_id, **values})
 
 
-def workflow_view(profile_id: str, parameters: Mapping | None, *, settings=None) -> dict:
-    values = profile_values(profile_id, settings=settings)
-    sources = {key: AGENT for key in FIELDS}
-    reasons = {key: "" for key in FIELDS}
-    mine = parameters or {}
-    for key in FIELDS:
-        if key != "web_search" and mine.get(key) in TRAITS[key].values:
-            values[key] = mine[key]
-            sources[key] = WORKFLOW
-            reasons[key] = str(mine.get("reason") or "")[:REASON_MAX]
-    return describe({"profile": profile_id, **values, "sources": sources, "reasons": reasons})
-
-
-def effective(params: Mapping | None, *, settings=None) -> dict[str, dict]:
-    from harness.research import search_policy
-    from harness.workflow import agents as workflow_agents
-
-    params = workflow_agents.inherit_agent_parameters(dict(params or {}))
-    run_mode = str(params.get("search_mode") or search_policy.PROFILE)
-    agents = params.get("agents") if isinstance(params.get("agents"), Mapping) else {}
-    overrides = params.get("agent_parameters") \
-        if isinstance(params.get("agent_parameters"), Mapping) else {}
-    out = {}
-    for aid, raw in agents.items():
-        if not isinstance(raw, Mapping):
-            continue
-        profile = str(raw.get("profile") or "")
-        values = profile_values(profile, settings=settings)
-        sources = {key: AGENT for key in FIELDS}
-        reasons = {key: "" for key in FIELDS}
-        mine = overrides.get(aid) if isinstance(overrides.get(aid), Mapping) else {}
-        for key in FIELDS:
-            value = mine.get(key)
-            if key != "web_search" and value in TRAITS[key].values:
-                values[key] = value
-                sources[key] = WORKFLOW
-                reasons[key] = str(mine.get("reason") or "")[:REASON_MAX]
-        if run_mode == search_policy.DISABLE:
-            # The person turned search off for this one run (`--no-search`).
-            values["web_search"] = OFF
-            sources["web_search"] = RUN
-            reasons["web_search"] = "Turned off for this run."
-        out[str(aid)] = {"profile": profile, **values, "sources": sources, "reasons": reasons}
-    return out
-
-
-def review_warnings(params: Mapping | None, rows: Mapping[str, Mapping]) -> list[dict]:
-    from harness.research import search_policy
-    from harness.workflow import composed
-
-    agents = search_policy.team_agents(params or {})
-    reviewing = {composed.slot_id(str(s.get("id"))) for s in composed.steps_of(params or {})
-                 if s.get("mode") == "review"}
-    out = []
-    for aid, row in rows.items():
-        communication = row.get("communication")
-        if communication == BLIND or ((agents.get(aid) or {}).get("role") not in REVIEW_ROLES
-                                      and aid not in reviewing):
-            continue
-        label = TRAITS["communication"].choice(str(communication)).label \
-            if communication in TRAITS["communication"].values else str(communication)
-        out.append({"agent": aid, "profile": row.get("profile", ""),
-                    "communication": communication,
-                    "message": f"Review independence is reduced: {aid} has Communication "
-                               f"{label}, not Blind."})
-    return out
-
-
-def attach(params: Mapping, *, settings=None) -> dict:
-    out = dict(params)
-    rows = effective(out, settings=settings)
-    out["effective_agent_settings"] = rows
-    out["review_warnings"] = review_warnings(out, rows)
-    return out
-
-
-def recorded(params: Mapping | None, *, settings=None) -> dict[str, dict]:
-    # Only the run's own record may answer this. An older run has no labels to show; recomputing
-    # them from today's profiles would rewrite its history. New runs attach these at Start.
-    params = params or {}
-    rows = params.get("effective_agent_settings")
-    if isinstance(rows, Mapping) and all(isinstance(row, Mapping) for row in rows.values()):
-        return {str(aid): dict(row) for aid, row in rows.items()}
-    return {}
-
-
-def parameter_problems(params: Mapping) -> list[tuple[str, str]]:
-    raw = params.get("agent_parameters")
-    if raw is None:
-        return []
-    if not isinstance(raw, Mapping):
-        return [("parameters.agent_parameters", "must be an object of agent settings")]
-    agents = params.get("agents") if isinstance(params.get("agents"), Mapping) else {}
-    out = []
-    for aid, values in raw.items():
-        path = f"parameters.agent_parameters.{aid}"
-        if aid not in agents:
-            out.append((path, "names an agent this workflow does not have"))
-            continue
-        if not isinstance(values, Mapping) or set(values) - PARAMETER_KEYS:
-            out.append((path, "must contain only web_search, downloads, communication, interrupts and reason"))
-            continue
-        for key in FIELDS:
-            if key in values and values[key] not in TRAITS[key].values:
-                out.append((f"{path}.{key}",
-                            f"must be one of: {', '.join(TRAITS[key].values)}"))
-            elif key in values and not TRAITS[key].choice(values[key]).available:
-                out.append((f"{path}.{key}",
-                            f"{TRAITS[key].choice(values[key]).label} is not available in this build"))
-        if "reason" in values and (not isinstance(values["reason"], str)
-                                   or len(values["reason"]) > REASON_MAX):
-            out.append((f"{path}.reason", f"must be text of at most {REASON_MAX} characters"))
-    return out

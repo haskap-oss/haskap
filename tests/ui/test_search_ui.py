@@ -5,7 +5,7 @@
 #   tests/ui/test_search_backend_ui.py (_page, _shot, pytestmark, world),
 #   tests/ui/test_search_strict_ui.py (_page, _shot, world).
 #
-# All of them read the one search record (harness.research.routes, viewed by
+# All of them read the one search record (harness.providers.search.routes, viewed by
 # harness.ui.search_view and page/search.js).
 # The connections are SIMULATED (tests.support.team_world): the Claude subscription,
 # Kimi Code and the ChatGPT plan ready, the GLM Coding Plan turned off, a Kimi Platform
@@ -74,7 +74,7 @@ def world(journey, monkeypatch):
     search_settings.save({"paid_enabled": True})
     search_settings.save_profile("research", "on")
     searches: list[str] = []
-    from harness.research import helper_search, search
+    from harness.providers.search import helper_search, search
 
     for mod in (search, helper_search):
         for name in dir(mod):
@@ -185,7 +185,7 @@ def test_provider_cards_say_each_routes_search(world, tmp_path):
 # Check again button; showing sends nothing, and Check again (a stand-in that succeeds)
 # is the one check sent and restores the card.
 def test_a_refused_routes_card_says_why_and_check_again_is_the_one_search(world, tmp_path):
-    from harness.research import refusals
+    from harness.providers.search import refusals
 
     refusals.record("chatgpt", "http 401 Unauthorized: This ChatPass credential is not "
                                "authorized for the requested operation. (type "
@@ -227,7 +227,7 @@ def test_a_refused_routes_card_says_why_and_check_again_is_the_one_search(world,
 # When Check again is refused again, the card keeps the provider's reason once and the
 # status says only when it was checked.
 def test_check_again_refused_again_says_when_and_never_repeats_the_reason(world, tmp_path):
-    from harness.research import refusals
+    from harness.providers.search import refusals
 
     why = ("http 401 Unauthorized: This ChatPass credential is not authorized for the "
            "requested operation. (type rejected_by_hardened_oauth_boundary)")

@@ -1,7 +1,6 @@
 # tests/research_vision/test_attachments.py
 # Purpose: Checks PDF and text attachments: kept with their digest, read page by page in
-#   the confined worker, and refused rather than sent half-read; and that a resume refuses a task
-#   file that changed.
+#   the confined worker, and refused rather than sent half-read.
 # Used by: pytest (scripts/run_tests.py collects it); tests/journeys/test_new_feature_flows.py
 #   imports text_pdf.
 
@@ -218,21 +217,3 @@ def test_a_worker_that_cannot_be_confined_fails_the_attachment(tmp_path, monkeyp
     assert att.load(tmp_path, rec["id"])["state"] == "failed", "the saved record is not left processing"
 
 
-# A resume runs with an unchanged task file and refuses one whose bytes changed since
-# the run started.
-def test_a_resume_refuses_a_task_file_that_changed_since_the_run_started(tmp_path):
-    import argparse
-
-    from harness import cli
-    from harness.decide.requirement_changes import ticket_sha256
-
-    ticket = tmp_path / "0001-T-1.md"
-    ticket.write_text("# T-1: x\n\n<!-- haskap-ticket v2 -->\n\n## Problem\n\np\n\n"
-                      "## Expected files\n\n- (none)\n\n## Definition of done\n\nd\n\n"
-                      "## Notes\n\nWritten from these attachments: rules.pdf sha256 aaa\n")
-    started = ticket_sha256(ticket.read_bytes())
-    args = argparse.Namespace(ticket=str(ticket), expect_ticket_sha256=started)
-    assert not isinstance(cli._approved_ticket(args, audit=None), str), "unchanged: it runs"
-    ticket.write_text(ticket.read_text().replace("sha256 aaa", "sha256 bbb"))
-    why = cli._approved_ticket(args, audit=None)
-    assert isinstance(why, str) and "not the one the run being resumed started from" in why

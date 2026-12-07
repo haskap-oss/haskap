@@ -257,13 +257,3 @@ def test_wire_fidelity_cases_are_refused_on_a_mac():
         fidelity.run_wire_case(None, None, {}, None, Path("/nonexistent"))
 
 
-def test_doc_checks_read_the_native_codex_help_on_a_mac(tmp_path):
-    from harness.runtime import toolchains
-    from harness.specialists import doc_checks
-
-    found = _native(tmp_path)
-    with patch.object(native_codex, "enabled", return_value=True), \
-            patch.object(native_codex, "installed", return_value=found), \
-            patch.object(toolchains, "codex", return_value=None):
-        argv, name = doc_checks.PinnedHelp().program("codex")
-    assert argv == [str(found["binary"])] and name == f"Codex {native_codex.VERSION}"

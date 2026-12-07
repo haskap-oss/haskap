@@ -1,6 +1,6 @@
 # harness/runtime/testing.py
 # Purpose: Runs the target project's test suite in a worktree, confined, with one rerun of a red result.
-# Used by: harness.agents.sdk_stages, harness.cli.
+# Used by: harness.host.checks.
 # Runs the project's test suite against a worktree, confined as untrusted.TESTS.
 # Flaky-test policy: a red result is rerun once; a green rerun is recorded as
 # flaky_suspected and reran_after_failure, because "it passed the second time" is a claim

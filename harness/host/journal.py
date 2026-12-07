@@ -1,9 +1,6 @@
 # harness/host/journal.py
 # Purpose: Journals a run's own operations (a loop run's, a host run's finished steps) so a resume never redoes finished work.
-# Used by: harness.loop.engine, harness.record.resume_identity.
-#   Also harness.host.graph (a host run's finished steps), harness.subscription.runtime_records.
-#   Moved from harness.loop.journal, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.host.crew_step, harness.host.graph.
 #
 # Haskap's own operations in a loop run (loop/journal.jsonl), so a resumed run does
 # not redo finished work. op_id is derived from (root run id, phase, state,

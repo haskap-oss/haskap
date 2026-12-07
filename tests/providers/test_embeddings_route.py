@@ -27,7 +27,6 @@ from pathlib import Path
 
 import pytest
 
-from harness.record import prices
 from harness.record.budget import Ledger
 from harness.runtime import embeddings
 from harness.tool_search import runtime as ts_runtime
@@ -91,7 +90,6 @@ def _world(monkeypatch, tmp_path, up, *, keys=None, adapter="anthropic", makes=T
 
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openai", up.url + "/v1")
     led = Ledger(run_usd_ceiling=5.0, stage_usd_ceilings={}, envelope_usd=5.5)
-    led.prices = prices.snapshot_for(["anthropic/claude-sonnet-5"])
     led.admit(call_id="call-e", stage="build", role="entry", model="anthropic/claude-sonnet-5")
     p = proxy_mod.Proxy(keys if keys is not None else {"ANTHROPIC_API_KEY": "sk-ant-x" * 4,
                                                        "OPENAI_API_KEY": KEY},

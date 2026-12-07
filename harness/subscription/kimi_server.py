@@ -1,8 +1,8 @@
 # harness/subscription/kimi_server.py
 # Purpose: Runs and talks to Haskap's own sandboxed Kimi Code CLI server (``kimi web``) and prepares the CLI's home.
-# Used by: harness.subscription (kimi_signin, kimi_runtime, runtime_records), harness.providers (accounts,
-#   connections, kimi_usage), harness.ui.server; ``python -m harness.subscription.kimi_server`` prints
-#   ``describe()``.
+# Used by: harness.install, harness.providers.accounts, harness.providers.connections,
+#   harness.providers.kimi_usage, harness.subscription.kimi_macos, harness.subscription.kimi_runtime
+#   and 2 other modules.
 # Kimi documents one way for another program to sign a Kimi Code account in and read
 # its usage: the Kimi Code CLI's local server (``kimi web``), whose REST API starts,
 # polls, cancels and ends a managed device-code login and reports the account and its

@@ -1,28 +1,16 @@
 # tests/support/chain_world.py
-# Purpose: A run's per-agent chains, executed through the production path, for tests.
-# Used by: tests/execution/test_chain_execution.py, tests/providers/test_connection_switch.py,
-#   tests/planning/test_chain_policy.py, tests/journeys/test_prelive_routes.py,
-#   tests/context/test_continuation_paths.py and 22 other test modules.
-# ChainWorld is one run's record directory, audit log, ledger and billing, built from a definition
-# whose `parameters.agents` carry the chains under test, and the way to make a role call on it:
-# run_traced_role builds the agent, the egress proxy forwards by the grant's route, the ledger
-# admits each call, and a plan route runs the real pinned Claude Code against its stand-in
-# (tests/support/glm_coding_fixture.py). Only the providers are stand-ins:
-# * the Kimi Platform: tests/support/kimi_standin.py (KimiApi), answering each request with a
-#   reply in its own shape or a Kimi error {"status", "error"} (the GLM API is not supported);
-# * the Anthropic and OpenAI APIs: tests/support/provider_standin.py (Apis), whose
-#   `script(provider, body, n)` answers with a tool call (the SDK's finish) or an error
-#   {"status", "error", "headers"};
-# * the GLM Coding Plan: tests/support/zai_coding_world.py, the pinned Claude Code running against it.
-# A test saves each connection the way a person saves it (the provider key store, the plan's
-# account record), so harness.providers.availability judges what is connected exactly as in a real
-# run, and disconnects one by removing its key. Apis and KimiApi only put the keys their stand-ins
-# accept in this process's credential store (credentials._SECRETS), which the egress proxy sends.
+# Purpose: The provider API stand-ins the connection and limit tests share: the Anthropic and
+#   OpenAI APIs (Apis), the Kimi Platform (KimiApi) and the providers' own error answers.
+# Used by: tests/providers/test_connection_switch.py, tests/providers/test_api_key_refusals_kept.py,
+#   tests/journeys/test_recommendation_journey.py,
+#   tests/spending/test_disabled_routes_not_dispatched.py.
+# Only the providers are stand-ins: the Kimi Platform (tests/support/kimi_standin.py) and the
+# Anthropic and OpenAI APIs (tests/support/provider_standin.py). Apis and KimiApi only put the
+# keys their stand-ins accept in this process's credential store (credentials._SECRETS), which
+# the egress proxy sends.
 
 from __future__ import annotations
 
-import asyncio
-import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -151,148 +139,3 @@ def insufficient_quota() -> dict:
         "message": "You exceeded your current quota"}}}
 
 
-# One chain entry: a route and a model.
-def entry(route: str, model: str) -> dict:
-    return {"route": route, "model": model}
-
-
-# One agent of a definition: its profile, parent and chain.
-def agent(profile: str, *chain: dict, parent: str | None = None) -> dict:
-    return {"profile": profile, "parent": parent, "chain": list(chain), "edited": False}
-
-
-# A version 4 definition whose parameters are what the chain executor reads: the frozen agents, the
-# approved allowance, the run's allowance in USD and what happens when a chain runs out.
-def definition(agents: dict, *, allowance: bool | float = True, run_usd: float = 3.0,
-               on_exhausted: str = "pause") -> dict:
-    params = {"agents": agents, "run_usd": run_usd, "allowance_approved": allowance,
-              "on_chain_exhausted": on_exhausted}
-    return {"version": 4, "parameters": params}
-
-
-# One run on chains. State: the run directory, the config, the chains of the definition, the
-# ledger (priced for the API models on the chains), the audit log, the tracer and `billing`, the
-# run's RunBilling.
-class ChainWorld:
-    # Builds the run's records and billing from `definition_` and makes every model spec fail fast.
-    # Inputs: ceiling bounds the ledger (run and every stage); api_retries is the client retry count.
-    def __init__(self, tmp_path: Path, config, definition_: dict, monkeypatch, *,
-                 run_id: str = "run-chain", ceiling: float = 3.0, api_retries: int = 0):
-        from harness.agents import chain
-        from harness.record import prices
-        from harness.record.audit import AuditLog
-        from harness.record.budget import Ledger
-        from harness.record.observability import TraceLog, Tracer
-        from harness.subscription import policy
-
-        self.tmp, self.run_id = Path(tmp_path), run_id
-        self.root = self.tmp / "runs"
-        self.run_dir = self.root / run_id
-        self.run_dir.mkdir(parents=True, exist_ok=True)
-        self.definition = definition_
-        self.config = config.model_copy(update={"repo_path": self.tmp, "runs_root": self.root})
-        self.chains = chain.chains_of(definition_["parameters"])
-        api_models = sorted({e.model for c in self.chains.values() for e in c.entries
-                             if chain.kind_of(e.route) == "api"})
-        self.ledger = Ledger(run_usd_ceiling=ceiling,
-                             envelope_usd=ceiling,
-                             stage_usd_ceilings={s: ceiling for s in
-                                                 ("compare", "build", "review", "synthesize",
-                                                  "dependency_check", "escalate", "plan")},
-                             prices=prices.snapshot_for(api_models) if api_models else None)
-        self.audit = AuditLog(self.root, run_id)
-        self.tracer = Tracer(TraceLog(self.root, run_id))
-        self.billing = policy.RunBilling.from_definition(definition_, self.run_dir)
-        self.billing.audit = self.audit
-        self._patch_specs(monkeypatch, api_retries)
-
-    # Makes every model run with settings that fail fast (one-second retry waits, `retries` retries):
-    # the chain is what is under test, not a client's retry wait.
-    # Side effects: monkeypatches harness.workflow.v4.spec_for for the test.
-    @staticmethod
-    def _patch_specs(monkeypatch, retries: int) -> None:
-        from harness import providers
-        from harness.config import ModelSpec
-        from harness.workflow import v4
-
-        # The fast-failing ModelSpec for `model`, on its provider's key variable.
-        def spec_for(model, role, config_path):
-            a = providers.adapter_of(model)
-            return ModelSpec(model=model, api_key_env=a.env if a else "LLM_API_KEY",
-                             temperature=1.0, max_output_tokens=4000, num_retries=retries,
-                             retry_min_wait=1, retry_max_wait=1)
-
-        monkeypatch.setattr(v4, "spec_for", spec_for)
-
-    # The ModelSpec the run uses for `model`.
-    def spec(self, model: str):
-        from harness.workflow import v4
-
-        return v4.spec_for(model, "builder", CONFIG)
-
-    # ------------------------------------------------------------ calls
-
-    # Makes one call of `agent_id` from its primary, the way a stage makes it, with the run's billing
-    # and current agent set, inside the egress proxy.
-    # Returns: run_traced_role's (out, conversation).
-    # Errors: whatever the call raises is left to the test.
-    def call(self, agent_id: str = "research", *, role=None, schema=None, message="Compare.",
-             stage="compare", workspace=None, runtime_env=None, **extra):
-        from harness.agents import chain as chain_mod
-        from harness.agents import sdk_stages
-        from harness.agents.schemas import CompareOut
-        from harness.models import Role
-        from harness.runtime import proxy as proxy_mod
-        from harness.subscription import policy
-
-        tracer = extra.pop("tracer", self.tracer)
-        chain = self.chains[agent_id]
-        role = role or Role(chain.role)
-        schema = schema or CompareOut
-        spec = self.spec(chain.entries[0].model)
-
-        # Runs the traced role with the billing and agent context variables set, resetting them after.
-        async def go():
-            tok = policy.BILLING.set(self.billing)
-            ag = chain_mod.CURRENT_AGENT.set(agent_id)
-            try:
-                with proxy_mod.egress(runs_root=self.root, run_id=self.run_id,
-                                      ledger=self.ledger):
-                    return await sdk_stages.run_traced_role(
-                        stage=stage, tracer=tracer, ledger=self.ledger, run_id=self.run_id,
-                        audit=self.audit, role=role, spec=spec, message=message,
-                        response_schema=schema, config=self.config, config_path=CONFIG,
-                        workspace=workspace or self.tmp,
-                        hook_log=(self.run_dir / "hooks.jsonl").resolve(), **extra)
-            finally:
-                policy.BILLING.reset(tok)
-                chain_mod.CURRENT_AGENT.reset(ag)
-
-        return asyncio.run(go())
-
-    # ------------------------------------------------------------ what happened
-
-    # The run's audit events named `name`; [] without an audit log.
-    def events(self, name: str) -> list[dict]:
-        path = self.run_dir / "audit.jsonl"
-        if not path.exists():
-            return []
-        rows = [json.loads(x) for x in path.read_text().splitlines()]
-        return [r for r in rows if r.get("event") == name]
-
-    # The run's chain_transition events.
-    def transitions(self) -> list[dict]:
-        return self.events("chain_transition")
-
-    # The run's billing.jsonl rows; [] without the file.
-    def billing_rows(self) -> list[dict]:
-        path = self.run_dir / "billing.jsonl"
-        return [json.loads(x) for x in path.read_text().splitlines()] if path.exists() else []
-
-    # (route, model) of every call that ran, in order, from the record (plan calls and dispatched
-    # API calls).
-    def route_calls(self) -> list[tuple[str, str]]:
-        rows = [r for r in (json.loads(x) for x in
-                            (self.run_dir / "audit.jsonl").read_text().splitlines())
-                if r.get("event") in ("plan_call", "call_dispatched")]
-        return [(r.get("route", ""), r["model"]) for r in rows]

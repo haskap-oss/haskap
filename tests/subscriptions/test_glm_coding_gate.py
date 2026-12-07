@@ -22,13 +22,11 @@ from typing import ClassVar
 
 import pytest
 
-from harness.decide.postrun import glm_evidence_problems
 from harness.subscription import claude_code as cc
 from harness.subscription import claude_runtime as cr
 from harness.subscription import zai_gate
 from tests.support import glm_coding_fixture as fixture
 from tests.support.glm_coding_fixture import (
-    SCHEMA,
     needs_claude,
 )
 from tests.support.zai_coding_world import KEY, MESSAGES, ZaiCodingWorld
@@ -322,85 +320,6 @@ class LocalGate(zai_gate.Gate):
     def _local(self, host, port):
         LocalGate.asked.append((host, port))
         return type(self).world.serve_tls()
-
-
-# Function-scoped fixture: the pinned Claude Code on the GLM Coding Plan with LocalGate
-# as its way out (local-only mode off, no stand-in proxy).
-# Returns: The glm fixture (yielded).
-@pytest.fixture
-def gated(glm, monkeypatch):
-    monkeypatch.delenv("HASKAP_LOCAL_ONLY")
-    assert cc.standin() is None, "no stand-in proxy: the gate is the way out"
-    LocalGate.world, LocalGate.asked = glm.world, []
-    monkeypatch.setattr(zai_gate, "Gate", LocalGate)
-    yield glm
-
-
-# Starts the runtime, checks it uses LocalGate, and makes it trust the stand-in's
-# certificate authority.
-# Returns: The runtime.
-def _start(rt, world):
-    rt.start()
-    assert isinstance(rt.gate, LocalGate) and rt.net["ca"] is None
-    # Claude Code checks the certificate as it would Z.ai's; the stand-in's
-    # authority is the one this test trusts.
-    rt.net["ca"] = world.authority.pem
-    return rt
-
-
-# Checks that a turn completes through the gate to api.z.ai only, the boundary records
-# it, the evidence passes the post-run check, and the gate is closed with the runtime.
-@pytest.mark.toolchain
-@needs_claude()
-def test_a_turn_goes_through_the_gate_to_api_z_ai_and_the_gate_records_it(gated):
-    gated.world.queue({"structured": {"ok": True}})
-    rt = gated.runtime()
-    _start(rt, gated.world)
-    sid = rt.start_thread(model="glm-5.3", instructions="R")["id"]
-    out = rt.run_turn(sid, [{"type": "text", "text": "hi"}], output_schema=SCHEMA)
-    try:
-        assert out.status == "completed" and json.loads(out.text) == {"ok": True}, out.error
-        assert rt.boundary["network_reached"] == ["api.z.ai:443"]
-        assert rt.boundary["network_refused"] == []
-        assert LocalGate.asked and set(LocalGate.asked) == {("api.z.ai", 443)}
-        w = gated.world
-        assert w.foreign == [] and w.hosts() == {"api.z.ai"} and w.count("ok") == 1
-        assert w.messages_requests()[0]["key_ok"] is True
-        rec = {"provider": "glm-coding", "thread_id": sid, "requests": out.requests,
-               "runtime": {**rt.boundary, "cli_version": cc.pinned_version(),
-                           "account": rt.auth["org"]}}
-        assert glm_evidence_problems(rec, {"accounts": {"glm-coding": rt.auth["org"]}}) == []
-        path = Path(rt.gate.path)
-    finally:
-        rt.close()
-    assert not path.exists(), "the gate is closed with the runtime"
-
-
-# Checks that Claude Code with a test-only Anthropic endpoint reaches nothing: the gate
-# refuses and records it, nothing is resolved, and the evidence check names the wrong
-# endpoint.
-@pytest.mark.toolchain
-@needs_claude()
-def test_claude_code_pointed_at_anthropic_reaches_nothing_and_the_gate_records_the_refusal(gated):
-    profile = dataclasses.replace(cc.GLM_CODING, endpoint="https://api.anthropic.com")
-    rt = cr.ClaudeRuntime(instructions="R", profile=profile, credential=KEY)
-    _start(rt, gated.world)
-    sid = rt.start_thread(model="glm-5.3", instructions="R")["id"]
-    out = rt.run_turn(sid, [{"type": "text", "text": "hi"}], output_schema=None, timeout=120)
-    try:
-        assert out.status == "failed", "no answer came from anywhere"
-        assert rt.boundary["network_refused"] and set(rt.boundary["network_refused"]) == {
-            "api.anthropic.com:443"}
-        assert rt.boundary["network_reached"] == []
-        assert gated.world.requests == [] and gated.world.foreign == []
-        assert LocalGate.asked == [], "the resolver was never asked for Anthropic's address"
-        # And the evidence says so: the endpoint was not Z.ai's.
-        rec = {"provider": "glm-coding", "thread_id": sid, "requests": out.requests,
-               "runtime": {**rt.boundary, "cli_version": cc.pinned_version(),
-                           "account": rt.auth["org"]}}
-        assert glm_evidence_problems(rec, None) == ["it did not use Z.ai's coding endpoint"]
-    finally:
-        rt.close()
 
 
 # Checks the control for world.foreign: through the stand-in's proxy a request to

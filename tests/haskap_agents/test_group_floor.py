@@ -403,8 +403,6 @@ def _saved_agent(**fields):
 # and Haskap does not reply), × sends it away, and @login-auditor (its handle, as the
 # composer's @ list types it) brings it back with what it knew.
 def test_a_saved_agent_is_mentioned_speaks_with_its_own_instructions_and_leaves(tmp_path):
-    from harness.workflow import v4
-
     a = _saved_agent()
     cid, op, made = _world(
         tmp_path,
@@ -419,9 +417,8 @@ def test_a_saved_agent_is_mentioned_speaks_with_its_own_instructions_and_leaves(
     s = made[1]
     told = s.kw["instructions"]
     assert told.startswith("# Login Auditor, in a Haskap conversation")
-    assert "Look for timing leaks first." in told and v4.CUSTOM_FRAME.format(name=a.name) in told
-    # (The same words a workflow step gives its instructions and skills in.)
-    assert groupchat.AGENT_SKILLS == v4.SKILLS_FRAME and groupchat.AGENT_WORDS == v4.CUSTOM_FRAME
+    assert "Look for timing leaks first." in told
+    assert groupchat.AGENT_WORDS.format(name=a.name) in told
     assert "give_verdict" not in s.listed and {"claim_topic", "list_entries"} <= set(s.listed)
     assert (s.calls[0]["max_requests"], s.calls[0]["timeout"]) == (7, 300.0)
     assert "The person asks you:\n@Login Auditor look over the fix" in s.texts[0]

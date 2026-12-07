@@ -1,9 +1,8 @@
 # harness/runtime/dispatch_gate.py
 # Purpose: Decides whether one provider request may be sent now (connection state, provider rules, billing, search).
-# Used by: harness.runtime.proxy, harness.runtime.switchgate, harness.subscription.broker,
-#   harness.agents.roles, harness.providers.availability, harness.research.run,
-#   harness.research.search; tests under tests/spending, tests/providers, tests/planning,
-#   tests/security and tests/github.
+# Used by: harness.entries.run, harness.haskap_agents.conversation,
+#   harness.providers.availability, harness.providers.eligibility, harness.providers.model_evidence,
+#   harness.providers.search.key_search and 3 other modules.
 # decide() is the single rule for whether one request may leave Haskap now: a model request
 # on an API key, a subscription runtime's session or turn, a runtime's web search, or a paid
 # search Haskap sends itself. It checks, in order: the route is a known, supported adapter;
@@ -256,29 +255,4 @@ def _search(route: str, name: str, billing: str, auth: Authorization, s, state: 
         return Decision(False, route, billing, SEARCH_STRICT, f"{name}: {why}", state)
     return Decision(True, route, billing, state=state)
 
-
-# Builds the Authorization of the call running now from context variables.
-# Inputs: billing is a policy billing object (default: policy.BILLING.get()); search,
-#   paid_search, strict and model are copied in as given.
-# Returns: An Authorization with position = the active chain entry's index (0 when no entry
-#   is active), approved_usd = the billing's allowance_usd (0 when there is no billing),
-#   where = "planner" when agent_profiles.interactive judges the active entry the conversation's,
-#   else "run" (also "run" when no entry is active), and in_run when there is a billing
-#   other than a conversation with Haskap's (RunBilling.conversation).
-def for_call(billing=None, *, search: bool = True, paid_search: bool = False,
-             strict: bool = False, model: str = "") -> Authorization:
-    from harness.providers import chain
-    from harness.runtime.agent_profiles import interactive
-    from harness.subscription import policy
-
-    b = billing if billing is not None else policy.BILLING.get()
-    act = chain.active()
-    position = act.index if act is not None else 0
-    approved = float(b.allowance_usd or 0.0) if b is not None else 0.0
-    # The same reading the entry check made (``harness.agents.chain.evaluate``), so an entry
-    # that passed there as the conversation's is not judged here as a run's.
-    where = "planner" if act is not None and interactive(act.agent_id, act.profile) else "run"
-    return Authorization(position=position, approved_usd=approved, search=search,
-                         paid_search=paid_search, strict=strict, model=model, where=where,
-                         in_run=b is not None and not getattr(b, "conversation", False))
 

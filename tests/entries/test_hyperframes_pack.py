@@ -241,7 +241,7 @@ def test_the_jail_renders_a_composition_to_an_mp4_with_no_network(tmp_path):
         dead.close()
         shutil.rmtree(ptmp, ignore_errors=True)
     assert exited.get("event") == "exited" and exited["returncode"] == 0, exited
-    from harness.workflow import artifacts
+    from harness.entries import kinds as artifacts
 
     assert artifacts.check_file("video", out / "video.mp4") == ""
     assert artifacts.check_file("image", out / "still.png") == ""

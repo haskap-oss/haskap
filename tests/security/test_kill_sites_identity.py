@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import signal
 import subprocess
 import sys
@@ -177,7 +178,7 @@ def test_a_session_number_another_session_took_is_not_the_runs(mine):
 # token and one without it. A Tree started afresh (a UI taking over) ends both: the token
 # carrier shows the session number is still the run's.
 def test_a_crashed_runs_session_is_still_ended(mine):
-    token = run_control.new_token()
+    token = secrets.token_hex(16)
     code = ("import os, subprocess, sys\n"
             "env = {k: v for k, v in os.environ.items() if k != sys.argv[1]}\n"
             "a = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"

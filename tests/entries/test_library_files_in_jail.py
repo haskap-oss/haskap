@@ -206,14 +206,11 @@ def test_the_agents_that_read_files_take_library_files():
     assert library_inputs.port_for(pdf, "pdf") == "documents"
 
 
-def test_a_library_input_is_never_documents_to_work_on_or_an_earlier_steps_folder():
-    from harness.entries import step
+def test_a_library_input_is_never_documents_to_work_on():
     from harness.ui import host_runs
 
     claude = registry.get("claude-code").manifest.entry_points[0]
     assert host_runs._documents_input(claude) == ""
-    with pytest.raises(ValueError, match="takes no folder"):
-        step.input_name(claude, "files")
     bad = copy.deepcopy(_manifest())
     bad["entry_points"][0]["inputs"][1]["required"] = True
     with pytest.raises(ValueError, match="takes only files from the person's Library"):

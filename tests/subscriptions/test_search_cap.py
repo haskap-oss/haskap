@@ -26,16 +26,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from harness.research import native
-from harness.research.tools import HaskapWebSearchAction, WebSearchExecutor
-from harness.subscription import broker, classify, search_cap
-from harness.subscription import claude_runtime as cr
 from harness.subscription.codex_runtime import AppServer
 from tests.support import glm_coding_fixture as glm_fixture
-from tests.support.claude_standin import ClaudeWorld, needs_claude_code
-from tests.support.kimi_fixture import needs_real_cli
-from tests.support.kimi_world import reply_call, reply_text
-from tests.support.plan_standin import needs_codex
+from tests.support.claude_standin import ClaudeWorld
 from tests.support.policy_lift import lift_claude_relay  # noqa: F401
 from tests.support.standin_openai_auth import OpenAIAuth
 from tests.support.standin_responses import Responses, call, text
@@ -43,30 +36,6 @@ from tests.support.standin_responses import Responses, call, text
 glm = glm_fixture.glm
 TID = "thread-1"
 FOUND = [{"title": "Haskap", "url": "https://example.org/haskap", "snippet": "a berry"}]
-LATE = [{"title": "Late", "url": "https://example.org/late", "snippet": "after the stop"}]
-
-
-# Returns the rows of the research.jsonl in path.
-def _rows(path):
-    return [json.loads(x) for x in (path / "research.jsonl").read_text().splitlines()]
-
-
-# Builds a research setup with a search policy from params and ready chatgpt, kimi and
-# claude-code routes, for a researcher on connection.
-# Returns: The ResearchSetup.
-def _researcher(tmp_path, params, *, connection="kimi"):
-    from harness.research import run as research_run
-    from harness.research.records import ResearchLog
-    from harness.research.search import UnavailableSearch
-    from harness.research.tools import ResearchSetup
-    from tests.support import team_world as tw
-
-    rts = {i: tw.route(i) for i in ("chatgpt", "kimi", "claude-code")}
-    policy = research_run.policy_for({"parameters": params}, UnavailableSearch())
-    policy.rts = rts
-    return ResearchSetup(log=ResearchLog(tmp_path, agent="research"), charge=lambda u, d: None,
-                         permit=lambda t, u: None, web=frozenset({"web_search", "fetch_url"}),
-                         policy=policy, connection=connection)
 
 
 # ------------------------------------------------------------ a stand-in app-server
@@ -165,43 +134,6 @@ def _runtime(tmp_path, server, **kw) -> AppServer:
 TWO = [("send", "item/started", {"item": _search("ws1", "haskap berry")}),
        ("send", "item/completed", {"item": _search("ws1", "haskap berry", FOUND, done=True)}),
        ("send", "item/started", {"item": _search("ws2", "haskap again")})]
-LATE_DONE = [("send", "item/completed", {"item": _search("ws2", "haskap again", LATE,
-                                                         done=True)})]
-
-
-# Checks that with an allowance of 1 the turn is interrupted once the second search
-# starts, fails as the role's search limit, keeps the first search's results, and takes
-# none of the stopped search's, even reported after the stop.
-def test_a_codex_turn_is_interrupted_at_the_first_search_past_its_allowance(tmp_path):
-    server = PipeServer(TWO, on_interrupt=LATE_DONE)
-    seen: list = []
-    rt = _runtime(tmp_path, server, search_cap=1)
-    rt.on_item = seen.append
-    try:
-        out = rt.run_turn(TID, [{"type": "text", "text": "go"}], output_schema=None, timeout=30)
-    finally:
-        server.close()
-    # Stopped once, by the runtime's own interrupt, when the second started.
-    assert len(server.interrupts) == 1
-    assert server.interrupts[0] >= server.started_at("ws2")
-    assert out.status == "failed" and out.error["codexErrorInfo"] == search_cap.CODE
-    failure = classify.classify(out.error, out.rate_limits)
-    assert (failure.kind, failure.code) == (classify.ROLE, search_cap.CODE)
-    # The first search keeps its results; the second is a limit, none taken,
-    # even the ones the runtime reported after the stop.
-    searches = [i for i in out.items if i["type"] == "webSearch"]
-    assert [i["id"] for i in searches] == ["ws1", "ws2"]
-    assert searches[0]["status"] == "completed"
-    assert [h.url for h in native.hits_of(searches[0])] == ["https://example.org/haskap"]
-    assert search_cap.is_limit(searches[1]) and searches[1]["results"] is None
-    assert native.hits_of(searches[1]) == []
-    assert "example.org/late" not in json.dumps(out.items) + json.dumps(seen)
-    assert [i["id"] for i in seen if i["type"] == "webSearch"] == ["ws1", "ws2"]
-    assert rt.boundary["search_allowance"] == {"cap": 1, "started": 1, "stopped": 1,
-                                               "reported_after_stop": 1,
-                                               "enforced_by": "interrupt"}
-    # Codex asks nothing first: whether the stopped search was sent is unknown.
-    assert searches[1]["sent"] == "unknown"
 
 
 # Checks that searches within the allowance are not interrupted.
@@ -215,101 +147,6 @@ def test_searches_within_the_allowance_are_not_stopped(tmp_path):
         server.close()
     assert server.interrupts == [] and out.status == "completed", out.error
     assert [i["status"] for i in out.items if i["type"] == "webSearch"] == ["completed"] * 2
-
-
-# Stand-in for broker.session on a helper turn, running the Codex path of
-# broker.Session.turn against a PipeServer. Records each open's arguments.
-class _Session:
-    # Keeps the folder, script, interrupt steps and the list of opens.
-    def __init__(self, tmp_path, script, on_interrupt, opened: list):
-        self.tmp, self.script, self.on_interrupt, self.opened = (tmp_path, script, on_interrupt,
-                                                                 opened)
-        self.on_item = None
-
-    # Opens a session: starts a PipeServer and an AppServer with the granted cap.
-    # Returns: Itself and the thread info.
-    def __call__(self, **kw):
-        self.opened.append(kw)
-        self.server = PipeServer(self.script, self.on_interrupt)
-        self.rt = _runtime(self.tmp, self.server, search_cap=kw.get("search_cap"))
-        return self, {"thread_id": TID}
-
-    # Runs one turn and returns it as broker.Session.turn does.
-    def turn(self, **kw) -> dict:
-        self.rt.on_item = self.on_item
-        r = self.rt.run_turn(TID, [{"type": "text", "text": kw["text"]}], output_schema=None,
-                             timeout=30)
-        failure = classify.classify(r.error, r.rate_limits) if r.status != "completed" else None
-        return {"status": r.status, "text": r.text, "usage": r.usage, "requests": r.requests,
-                "failure": failure.view() if failure else None, "runtime": dict(self.rt.boundary)}
-
-    # Closes the stand-in app-server.
-    def close(self) -> None:
-        self.server.close()
-
-
-# Checks that a helper session has no search cap (web search has no search limit, by the
-# owner's decision of 2026-11-20): it keeps its first result, its second search runs too, no
-# limit failure is recorded, and both are counted as the run's searches.
-@pytest.mark.usefixtures("web_search_on")
-def test_a_helper_search_has_no_cap_and_counts_every_search_it_ran(tmp_path):
-    opened: list = []
-    setup = _researcher(tmp_path, {"search_connection": "chatgpt"})
-    setup.policy.session = _Session(tmp_path / "rt", TWO, LATE_DONE, opened)
-    out = WebSearchExecutor(setup)(HaskapWebSearchAction(query="haskap berry", limit=3))
-    assert not out.is_error, out.text
-    assert "example.org/haskap" in out.text
-    assert [(o["search"], o["search_cap"]) for o in opened] == [(True, None)]
-    rows = _rows(tmp_path)
-    assert [r["kind"] for r in rows] == ["search"]
-    assert rows[0]["via"] == "helper" and not rows[0]["usage"].get("searches_stopped")
-    assert setup.policy.counter.used == rows[0]["usage"]["searches"] == 2
-
-
-# Checks that a role's own Codex granted the run's one remaining search is stopped at
-# the second and the run's limit of 3 is kept.
-@pytest.mark.usefixtures("web_search_on")
-def test_a_roles_own_codex_search_past_the_runs_searches_left_is_stopped_and_not_counted(
-        tmp_path):
-    from harness.research import tools as research_tools
-
-    setup = _researcher(tmp_path, {"search_limit": 3}, connection="chatgpt")
-    setup.policy.counter.count(2)       # another role's two searches
-    handle = research_tools.install(setup)
-    try:
-        own, cap = research_tools.native_grant(handle, "chatgpt")
-        assert cap == 1, "the run's searches left"
-        server = PipeServer(TWO, on_interrupt=LATE_DONE)
-        rt = _runtime(tmp_path / "rt", server, search_cap=cap)
-        rt.on_item = lambda item: research_tools.note_native(own, item, "chatgpt")
-        try:
-            out = rt.run_turn(TID, [{"type": "text", "text": "go"}], output_schema=None,
-                              timeout=30)
-        finally:
-            server.close()
-            research_tools.uninstall(own)
-    finally:
-        research_tools.uninstall(handle)
-    assert len(server.interrupts) == 1 and out.error["codexErrorInfo"] == search_cap.CODE
-    search, limit = _rows(tmp_path)
-    assert (search["kind"], search["via"], search["result_count"]) == ("search", "own", 1)
-    assert not search.get("over_limit")
-    assert (limit["kind"], limit["failure"], limit["via"]) == ("failure", "limit", "own")
-    assert limit["usage"]["searches"] == 0 and limit["usage"]["stopped"] == 1
-    # The run's limit is kept: three searches, never four.
-    assert setup.policy.counter.used == 3 and setup.policy.counter.left == 0
-
-
-# Checks that a search Haskap stopped at the allowance is not recorded as the provider
-# refusing the sign-in, whatever its message says.
-def test_a_search_stopped_at_the_allowance_is_never_kept_as_the_providers_refusal():
-    from harness.research import refusals
-
-    item = search_cap.limit_item({"id": "ws2"}, 1, refused=True)
-    item["error"]["message"] += " (http 403 Forbidden)"
-    assert refusals.kind_of(item["error"]["message"]) == "refused"
-    assert refusals.note_item("chatgpt", item) is None
-    assert refusals.current("chatgpt") is None
 
 
 # ------------------------------------------------------------ the pinned Codex
@@ -371,70 +208,7 @@ def plan(tmp_path, monkeypatch):
     auth.close()
 
 
-# Checks with the pinned Codex that a helper turn is not stopped at its second search (no
-# search cap): one search record, no limit failure.
-@pytest.mark.usefixtures("web_search_on")
-@needs_codex()
-@pytest.mark.toolchain
-def test_the_pinned_codex_helper_turn_has_no_search_cap(plan):
-    setup = _researcher(plan["tmp"], {"search_connection": "chatgpt"})
-    out = WebSearchExecutor(setup)(HaskapWebSearchAction(query="haskap berry", limit=3))
-    assert not out.is_error, out.text
-    rows = _rows(plan["tmp"])
-    # No search cap: no limit failure, every search it ran counted.
-    assert [(r["kind"], r.get("failure")) for r in rows] == [("search", None)]
-    assert rows[0]["result_count"] >= 1 and rows[0]["usage"]["searches"] >= 1
-    print("PINNED_CODEX_SENT", len(plan["sent"]))
-
-
-# Checks with the pinned Codex that a researcher granted the run's one search is stopped
-# at its second, continues in its session and answers.
-@pytest.mark.usefixtures("web_search_on")
-@needs_codex()
-@pytest.mark.toolchain
-def test_a_researcher_on_codex_past_the_runs_limit_is_stopped_and_finishes_its_work(
-        plan, config):
-    import asyncio
-    from pathlib import Path
-
-    from pydantic import BaseModel
-
-    from harness.config import ModelSpec
-    from harness.models import Role
-    from harness.research.tools import install, uninstall
-    from harness.subscription import plan_role
-
-    # Minimal response schema for the research role.
-    class Out(BaseModel):
-        answer: str
-
-    setup = _researcher(plan["tmp"] / "run", {"search_limit": 1}, connection="chatgpt")
-    handle = install(setup)
-    cfg = config.model_copy(update={"repo_path": plan["tmp"], "runs_root": plan["tmp"] / "runs"})
-    try:
-        out, conv = asyncio.run(plan_role.run_role_on_plan(
-            role=Role.RND_COMPARE, spec=ModelSpec(model="openai/gpt-6-luna",
-                                                  api_key_env="OPENAI_API_KEY"),
-            message="research it", response_schema=Out, config=cfg,
-            config_path=Path(__file__).resolve().parents[2] / "config/pipeline.yaml",
-            provider="openai", research=handle))
-    finally:
-        uninstall(handle)
-    assert out is not None and out.answer == "with what was found"
-    rows = _rows(plan["tmp"] / "run")
-    assert [(r["kind"], r.get("failure"), r["via"]) for r in rows] == [
-        ("search", None, "own"), ("failure", "limit", "own")]
-    assert not rows[0].get("over_limit") and setup.policy.counter.used == 1
-    assert conv.runtime.get("search_allowance", {}).get("stopped") == 1
-    print("PINNED_CODEX_OWN_SENT", len(plan["sent"]))
-
-
 # ------------------------------------------------------------ Claude Code
-
-# Returns how many tool_result blocks the request's messages hold.
-def _tool_results(body) -> int:
-    return sum(1 for m in body.get("messages") or [] if isinstance(m.get("content"), list)
-               for b in m["content"] if isinstance(b, dict) and b.get("type") == "tool_result")
 
 
 # Function-scoped fixture: a stand-in Anthropic signed in through Claude Code with
@@ -454,130 +228,6 @@ def claude(tmp_path, monkeypatch):
     yield w
     claude_signin.cancel()
     w.close()
-
-
-# Checks that Claude Code's allowance of 2 holds across the session's turns: the excess
-# search is refused unsent as a limit, and a turn with none left is offered no search
-# tool.
-@needs_claude_code()
-@pytest.mark.toolchain
-def test_claude_codes_cap_is_kept_across_the_sessions_turns_and_its_refusals_are_limits(claude):
-    sent: list = []
-    offered: list = []
-    # The model searches until the session's results number ``upto``.
-    upto = {"n": 1}
-
-    # Stand-in Anthropic reply: searches until the session's tool results reach upto,
-    # then answers; records sent searches and whether WebSearch was offered.
-    def answer(body, n):
-        tools = body.get("tools") or []
-        if any(str(t.get("type") or "").startswith("web_search") for t in tools):
-            sent.append(n)
-            return {"text": "Haskap (https://example.org/haskap) is a berry."}
-        names = [t.get("name") for t in tools]
-        offered.append("WebSearch" in names)
-        k = _tool_results(body)
-        if "WebSearch" in names and k < upto["n"]:
-            return {"tool": "WebSearch", "input": {"query": f"haskap {k}"}}
-        return {"text": "done"}
-
-    claude.reply = answer
-    rt = cr.ClaudeRuntime(instructions="R", search=True, search_cap=2)
-    rt.start()
-    sid = rt.start_thread(model="claude-sonnet-5", instructions="R")["id"]
-    out = rt.run_turn(sid, [{"type": "text", "text": "find it"}], output_schema=None)
-    assert out.status == "completed", out.error
-    assert len(sent) == 1
-    # The next turn asks for two more, with one left: Claude Code's own cap
-    # (this turn's, what the session has left) sent one and did not run the
-    # other; the turn goes on and answers.
-    upto["n"] = 3
-    out = rt.run_turn(sid, [{"type": "text", "text": "find more"}], output_schema=None)
-    assert out.status == "completed", out.error
-    assert len(sent) == 2
-    searches = [i for i in out.items if i["type"] == "webSearch"]
-    assert [i["status"] for i in searches] == ["completed", "failed"]
-    assert search_cap.is_limit(searches[1]) and "was not sent" in searches[1]["error"]["message"]
-    assert "text" not in searches[1] and native.hits_of(searches[1]) == []
-    # Refused when Claude Code asked to run it, before anything was sent.
-    assert rt.boundary["search_allowance"]["enforced_by"] == "permission"
-    # A turn with none left has no search tool at all.
-    offered.clear()
-    upto["n"] = 9
-    out = rt.run_turn(sid, [{"type": "text", "text": "and again"}], output_schema=None)
-    assert out.status == "completed", out.error
-    assert offered and not any(offered) and len(sent) == 2
-    assert rt.boundary["tools_offered"] == []
-
-
-# Checks that a Claude helper turn searching twice keeps the first result, records the
-# second as an unsent limit, and is not kept as a provider refusal.
-@pytest.mark.usefixtures("web_search_on")
-@needs_claude_code()
-@pytest.mark.toolchain
-def test_a_claude_helper_turn_that_searches_twice_keeps_the_first_and_records_a_limit(
-        claude, tmp_path):
-    sent: list = []
-
-    # Stand-in Anthropic reply: two WebSearch calls, then the result list.
-    def answer(body, n):
-        tools = body.get("tools") or []
-        if any(str(t.get("type") or "").startswith("web_search") for t in tools):
-            sent.append(n)
-            return {"text": "Haskap (https://example.org/haskap) is a berry."}
-        k = _tool_results(body)
-        if "WebSearch" in [t.get("name") for t in tools] and k < 2:
-            return {"tool": "WebSearch", "input": {"query": f"haskap {k}"}}
-        return {"text": "1. Haskap https://example.org/haskap"}
-
-    claude.reply = answer
-    setup = _researcher(tmp_path, {"search_connection": "claude-code"})
-    out = WebSearchExecutor(setup)(HaskapWebSearchAction(query="haskap berry"))
-    assert not out.is_error, out.text
-    assert len(sent) == 1
-    search, limit = _rows(tmp_path)
-    assert search["kind"] == "search" and search["result_count"] == 1
-    assert (limit["failure"], limit["target"]) == ("limit", "haskap 1")
-    assert "was not sent" in limit["reason"]
-    assert setup.policy.counter.used == 1
-    # Claude Code's own cap is not the provider refusing the sign-in.
-    from harness.research import refusals
-
-    assert refusals.current("claude-code") is None
-
-
-# Checks that on the GLM plan the search past the allowance is refused at Claude Code's
-# permission prompt, so Z.ai's server is called once.
-@needs_claude_code()
-@pytest.mark.toolchain
-def test_the_glm_plans_search_past_the_allowance_is_refused_before_it_is_sent(glm):
-    from tests.subscriptions.test_search_runtimes import _serve_search_mcp
-
-    calls = _serve_search_mcp(glm.world)
-
-    # Stand-in Z.ai reply: two GLM search calls, then an answer.
-    def reply(body, n):
-        names = [t.get("name") for t in body.get("tools") or []]
-        k = _tool_results(body)
-        if cr.GLM_SEARCH_TOOL in names and k < 2:
-            return {"tool": cr.GLM_SEARCH_TOOL, "input": {"search_query": f"haskap {k}"}}
-        return {"text": "done"}
-
-    glm.world.reply = reply
-    rt = glm.runtime(search=True, search_cap=1)
-    _, _, out = glm.turn(rt=rt)
-    # Claude Code asks Haskap before each call of the search server
-    # (``--permission-prompt-tool stdio``); the one past the allowance is
-    # refused there and the turn goes on to its answer.
-    assert out.status == "completed", out.error
-    searches = [i for i in out.items if i["type"] == "webSearch"]
-    assert [i["status"] for i in searches] == ["completed", "failed"]
-    assert [h.url for h in native.hits_of(searches[0])] == ["https://example.org/haskap"]
-    assert search_cap.is_limit(searches[1]) and searches[1]["sent"] is False
-    assert "was not sent" in searches[1]["error"]["message"]
-    assert rt.boundary["search_allowance"]["enforced_by"] == "permission"
-    # Z.ai's server was called once: the refused search never reached it.
-    assert sum(1 for c in calls if c["rpc"] == "tools/call") == 1
 
 
 # ------------------------------------------------------------ the Kimi Code CLI
@@ -604,44 +254,3 @@ def _serve_kimi_search(world) -> list:
     return seen
 
 
-# Checks with the pinned Kimi Code CLI that with an allowance of 1 the hook lets one
-# search through and refuses the next two unsent.
-@pytest.mark.usefixtures("web_search_on")
-@needs_real_cli()
-@pytest.mark.toolchain
-def test_the_kimi_code_cli_search_past_its_allowance_is_refused_before_it_is_sent(kimi):
-    kimi.real()
-    searched = _serve_kimi_search(kimi.world)
-
-    # Stand-in Kimi reply: three WebSearch calls while offered, then an answer.
-    def script(body, n):
-        names = [t["function"]["name"] for t in body.get("tools") or []]
-        k = sum(1 for m in body.get("messages") or [] if m.get("role") == "tool")
-        if "WebSearch" in names and k < 3:
-            return reply_call("WebSearch", {"query": f"haskap {k}"})
-        return reply_text('{"answer": "done"}')
-
-    kimi.world.script = script
-    kimi.sign_in()
-    s = broker.Session(provider=broker.KIMI, model="kimi-code/kimi-for-coding",
-                       instructions="R", tools_socket=None, search=True, search_cap=1)
-    items: list = []
-    s.on_item = items.append
-    try:
-        s.open()
-        out = s.turn(text="find it", images=[], output_schema=None)
-    finally:
-        s.close()
-    print("KIMI_OUT", json.dumps({k: out.get(k) for k in ("status", "failure", "runtime")})[:3000])
-    # The CLI asks before each WebSearch (Haskap's ``ask`` rule);
-    # the ones past the allowance are refused there and the turn answers.
-    assert out["status"] == "completed", out
-    searches = [i for i in items if i.get("type") == "webSearch"]
-    assert searches[0]["status"] == "completed"
-    assert [h.url for h in native.hits_of(searches[0])] == ["https://example.org/haskap"]
-    assert len(searches) == 3 and all(search_cap.is_limit(x) for x in searches[1:])
-    assert [x["query"] for x in searches[1:]] == ["haskap 1", "haskap 2"]
-    assert all(x["sent"] is False and native.hits_of(x) == [] for x in searches[1:])
-    # Only the allowed search reached the provider.
-    assert len(searched) == 1
-    assert out["runtime"]["search_allowance"]["enforced_by"] == "hook"

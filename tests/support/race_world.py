@@ -2,19 +2,12 @@
 # Purpose: Processes for the connection-switch race tests, each run as its own process.
 # Used by: tests/providers/test_switch_race.py, tests/providers/test_disconnect_race.py,
 #   tests/execution/test_resume_reconnect.py (they run this file by path with a command name;
-#   it also runs itself: `hammer` inside the sandbox from `supervise`, and `runtime` from `plan`).
+#   it also runs itself: `runtime` from `plan`).
 # Each runs as its own process, the way Haskap's do, so the ordering measured is the one between
 # processes:
 # * `standin LOG PORTFILE DELAY`: a provider stand-in that writes one line per request it
 #   receives, with the host's monotonic clock at its arrival (time.monotonic: the same clock in
 #   every process of this host), then answers after DELAY seconds;
-# * `supervise TMP OUT UPSTREAM THREADS BURST [KEY [GENS]]`: a run's supervisor, which starts
-#   `hammer` in a real sandbox (sandbox.run_supervised) with the switch's lease service
-#   (switchgate.with_service), as `harness run` and `harness spec-turn` do;
-# * `hammer OUT UPSTREAM THREADS BURST`: inside the sandbox, a run's egress proxy
-#   (harness.runtime.proxy) and THREADS clients sending Anthropic API requests through it without
-#   pause, until OUT/burst exists; then BURST requests at once; what each got, with its clock, in
-#   OUT/results.json;
 # * `plan TMP OUT ROUTE UPSTREAM`: a supervisor's broker session (broker.Session) on the
 #   subscription ROUTE, whose stand-in runtime is a process that sends requests to the stand-in
 #   from 8 threads without pause (as a runtime holding its own connections does); the turns'
@@ -112,29 +105,6 @@ def standin(log: str, portfile: str, delay: str) -> None:
     srv.serve_forever()
 
 
-# Runs `hammer` in a real sandbox (read-write TMP, read-only checkout and interpreter) with the
-# switch's lease service, as a run's supervisor does.
-# Inputs: key is handed in as ANTHROPIC_API_KEY when given; gens are the connection generations
-#   the supervisor read the key under (JSON), handed in as `harness run` hands them.
-# Returns: the sandboxed command's exit code from sandbox.run_supervised.
-# Side effects: writes OUT/supervisor.pid.
-def supervise(tmp: str, out: str, upstream: str, threads: str, burst: str, key: str = "",
-              gens: str = "") -> int:
-    sys.path.insert(0, str(ROOT))
-    from harness.runtime import credentials, sandbox, switchgate
-
-    b = sandbox.Binds()
-    b.add_rw(Path(tmp))
-    b.add_ro(ROOT)
-    sandbox.add_interpreter(b)
-    (Path(out) / "supervisor.pid").write_text(str(os.getpid()))
-    return sandbox.run_supervised(
-        [sys.executable, str(Path(__file__).resolve()), "hammer", out, upstream, threads, burst],
-        b, cwd=Path(tmp), services=switchgate.with_service(None),
-        env_extra={**({"ANTHROPIC_API_KEY": key} if key else {}),
-                   **({credentials.GENERATIONS_ENV: gens} if gens else {})} or None)
-
-
 # Returns a function that sends one Anthropic Messages request to `base` with the token as
 # x-api-key and `who` as the client name (no environment proxies).
 def _client(base: str, token: str, who: str, body: bytes = BODY):
@@ -160,30 +130,6 @@ def _client(base: str, token: str, who: str, body: bytes = BODY):
         return {"t0": t0, "t1": time.monotonic(), "status": status}
 
     return one
-
-
-# Inside the sandbox: starts a run's egress proxy holding the Anthropic key and drives it (_drive).
-# Errors: AssertionError when not run in the sandbox.
-# Side effects: moves a handed-in key out of the environment into the process's store, as the
-#   command line does; writes OUT/held-at-start.json and OUT/results.json.
-def hammer(out: str, upstream: str, threads: str, burst: str) -> None:
-    sys.path.insert(0, str(ROOT))
-    from harness.runtime import credentials, sandbox
-    from harness.runtime import proxy as proxy_mod
-
-    o = Path(out)
-    assert os.environ.get(sandbox.MARKER) == "1", "not in the sandbox"
-    proxy_mod.UPSTREAM["anthropic"] = upstream
-    if os.environ.get("ANTHROPIC_API_KEY"):
-        # Handed in by the supervisor, as a run's keys are: moved out of the
-        # environment into the process's store, as the command line does.
-        credentials.harden_environment(["ANTHROPIC_API_KEY"])
-        keys = credentials.snapshot()
-    else:
-        keys = {"ANTHROPIC_API_KEY": "sk-ant-race-standin-0000"}
-    p = proxy_mod.Proxy(keys, log_path=o / "proxy.jsonl", run_id="race").start()
-    (o / "held-at-start.json").write_text(json.dumps(_held(p)))
-    _drive(p, o, upstream, threads, burst)
 
 
 # What this process still holds of the Anthropic API key: in the proxy, in the credential store,
@@ -422,6 +368,6 @@ def runtime(upstream: str) -> None:
 
 if __name__ == "__main__":
     cmd, *rest = sys.argv[1:]
-    out = {"standin": standin, "supervise": supervise, "hammer": hammer, "plan": plan,
+    out = {"standin": standin, "plan": plan,
            "runtime": runtime, "stale": stale}[cmd](*rest)
     sys.exit(out if isinstance(out, int) else 0)

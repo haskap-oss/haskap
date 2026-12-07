@@ -1,8 +1,6 @@
 # harness/github/record.py
 # Purpose: Reads and writes a run's publication record (no network, no git).
-# Used by: harness.cli, harness.ui.server, harness.ui.reader, harness.ui.story,
-#   harness.github.publish, harness.github.stages, harness.github.drafts,
-#   harness.record.truthful, harness.runtime.newer_base.
+# Used by: harness.context.project_sources; tests.
 #
 # Split from publish so the UI's reader can say where a publication stands
 # without importing anything that calls GitHub.
@@ -19,12 +17,10 @@
 
 from __future__ import annotations
 
-import contextlib
-import fcntl
 import os
 import re
 import stat
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from harness.record.statuses import PUBLISHABLE  # noqa: F401 - re-exported
@@ -390,16 +386,6 @@ def publication_state(records: Sequence[dict], *, lock_present: bool = False,
     return out
 
 
-# Returns: approval_of() for records, read through publication_state() (also for an empty
-#   record, whose publication_state() answer has no "approval").
-def approval_state(records: Sequence[dict], *, lock_present: bool = False,
-                   lineage: dict | None = None, follow_up: dict | None = None) -> dict:
-    pub = publication_state(records, lock_present=lock_present, lineage=lineage,
-                            follow_up=follow_up)
-    return pub.get("approval") or approval_of(records, pub, lock_present=lock_present,
-                                              lineage=lineage, follow_up=follow_up)
-
-
 # The approval states of a run's candidate (approval_of()).
 APPROVAL_STATES = ("awaiting_approval", "changes_requested", "approved", "publishing",
                    "published", "failed", "rejected", "approved_locally")
@@ -662,192 +648,8 @@ _ERRORS = frozenset({"network", "rate_limit", "api", "git", "busy", "interrupted
                      "integrity_pending", "disconnected", "exited"})
 
 
-# Returns: Each Git step the publication record holds, in record order, as Activity
-#   shows it: {"step", "ts", "state", "words", "error", "recovery", "pr_number",
-#   "git_state", "operation"}. step is "prepared", "pushed", "pr_opened",
-#   "marked_ready", "merged" or "observed" (a state GitHub reported that no earlier
-#   step reached), said in state_words() (a push that found the branch already at
-#   the commit pushed nothing and is not a step); "refused" or "failed" with the recorded
-#   error; "retried" when an operation that failed is carried out again (the same
-#   authorization resumed, or the same operation approved again); "declined",
-#   "changes_requested", "revision_started", "rejected" (decisions: nothing sent);
-#   "revision_pushed" (a revision pushed onto a branch an earlier run published). ts is
-#   the record's own time, "" when the record has none (never a guess).
-def journal_entries(records: Sequence[dict]) -> list[dict]:
-    from harness.record.revision import shown_number
-
-    ops = {r.get("auth_id"): str(r.get("operation") or "") for r in records
-           if r.get("event") == "authorized"}
-    out: list[dict] = []
-    reached, pr_number = "", None
-    failed_auth: set = set()      # authorizations whose last step failed
-    failed_ops: set = set()       # operations whose last authorization failed
-
-    # Appends one entry for record rec at the git state reached so far.
-    def add(step, rec, state, words, op="", **extra):
-        out.append({"step": step, "ts": str(rec.get("ts") or ""), "state": state,
-                    "words": words, "error": "", "recovery": "", "pr_number": pr_number,
-                    "git_state": reached, "operation": op, **extra})
-
-    # Returns: What operation op is, inside a sentence ("publishing" for an unknown one).
-    def doing(op):
-        return _DOING.get(op, "publishing")
-
-    for r in records:
-        ev, aid = r.get("event"), r.get("auth_id")
-        op = ops.get(aid, "") if aid else ""
-        if ev == "authorized":
-            if op in failed_ops:
-                add("retried", r, "done", "Tried again: " + doing(op), op)
-            failed_ops.discard(op)
-            continue
-        if ev == "step" and aid in failed_auth:
-            failed_auth.discard(aid)
-            failed_ops.discard(op)
-            add("retried", r, "done", "Tried again: " + doing(op), op)
-            continue
-        gs = {"commit_prepared": "commit_prepared_locally", "pushed": "published_to_branch",
-              "pr_marked_ready": "pr_ready_for_review", "merged": "merged"}.get(str(ev))
-        if ev == "pr_opened":
-            pr_number = r.get("number")
-            gs = "draft_pr_opened" if r.get("draft", True) else "pr_ready_for_review"
-        elif ev in ("pr_marked_ready", "merged", "pr_observed") and r.get("number"):
-            pr_number = r.get("number")
-        if ev == "pr_observed":
-            gs = str(r.get("git_state") or "")
-            if not gs or gs == reached:
-                continue
-        if ev == "pushed" and r.get("follow_up"):
-            # A revision pushed onto the branch an earlier run of its lineage published.
-            n = r.get("pr_number")
-            add("revision_pushed", r, "done",
-                f"Revised commit {str(r.get('tip') or '')[:12]} pushed to {r.get('branch')} as a "
-                "fast-forward" + (f"; pull request #{n} now shows it" if n else ""), op)
-            reached = reached or "published_to_branch"
-            continue
-        if ev == "pr_opened" and r.get("follow_up"):
-            # The pull request the revision's push updated (not opened again).
-            pr_number = r.get("number")
-            reached = "draft_pr_opened" if r.get("draft", True) else "pr_ready_for_review"
-            continue
-        if ev == "pushed" and r.get("reused"):
-            continue              # the branch already held the commit: nothing was pushed
-        if gs:
-            reached = gs
-            words = state_words({"git_state": gs, "pr_number": pr_number,
-                                 "branch": r.get("branch")})
-            add({"commit_prepared": "prepared", "pushed": "pushed", "pr_opened": "pr_opened",
-                 "pr_marked_ready": "marked_ready", "merged": "merged"}.get(str(ev), "observed"),
-                r, "done", words, op, **({"commit": str(r.get("final_commit") or "")[:12]}
-                                         if ev == "commit_prepared" else {}))
-        elif ev == "failed":
-            op = op or str(r.get("operation") or "")
-            kind = str(r.get("kind") or "")
-            refused = kind not in _ERRORS
-            err = str(r.get("error") or "").strip()
-            words = doing(op)[:1].upper() + doing(op)[1:] + (" was refused" if refused
-                                                              else " failed")
-            add("refused" if refused else "failed", r, "failed",
-                words + (": " + err if err else ""), op)
-            out[-1].update(error=err, recovery=str(r.get("recovery") or ""), kind=kind)
-            if aid:
-                failed_auth.add(aid)
-                failed_ops.add(op)
-        elif ev == "declined":
-            op = str(r.get("operation") or "")
-            failed_ops.discard(op)
-            add("declined", r, "done", "Declined: " + doing(op), op)
-        elif ev == "changes_requested":
-            n = shown_number(r.get("revision"))
-            add("changes_requested", r, "done",
-                f"Changes requested{f' (Revision {n})' if n else ''}. Nothing was sent to "
-                "GitHub.")
-        elif ev == "revision_started":
-            n = shown_number(r.get("revision"))
-            add("revision_started", r, "done",
-                f"Revision{f' {n}' if n else ''} started in run {r.get('revision_run_id')}")
-        elif ev == "rejected":
-            add("rejected", r, "done", "Rejected and stopped. Nothing was sent to GitHub.")
-    return out
-
-
-# Tries to take the run's publish lock: a kernel flock (exclusive) on the lock file,
-# held for the life of the context and released by the kernel when the holder exits. The
-# file is never removed. Only a publisher carrying out an authorization holds it
-# (harness.github.stages.execute()); a holder means a publication is running.
-# Inputs: wait is how long to keep trying, in seconds (0: once): lock_held() takes the
-#   lock shared for an instant, which must not turn a publisher away.
-# Returns: A context manager yielding True when the lock was taken, False when
-#   it is already held.
-@contextlib.contextmanager
-def hold_lock(run_id: str, *, wait: float = 0.0) -> Iterator[bool]:
-    with _flock(run_id, LOCK, fcntl.LOCK_EX, wait) as taken:
-        yield taken
-
-
 # How long a decision waits for another decision about the same run, in seconds.
 DECISION_WAIT = 20.0
 DECISION_LOCK = "decision.lock"
 
 
-# Takes the run's decision lock (exclusive), which serialises every decision about the
-# run's candidate (harness.github.stages: authorize, decline, request_changes, reject,
-# note_revision, and execute's check that its authorization is still valid). A decision
-# holding it is not a publication: readers ask lock_held(), which reads the publish lock
-# only.
-# Returns: A context manager yielding True when taken within wait seconds, else False.
-@contextlib.contextmanager
-def decision_lock(run_id: str, *, wait: float = DECISION_WAIT) -> Iterator[bool]:
-    with _flock(run_id, DECISION_LOCK, fcntl.LOCK_EX, wait) as taken:
-        yield taken
-
-
-# Takes flock mode (non-blocking, tried again every 20 ms until wait seconds passed) on the
-# run's lock file name, created 0600 with O_NOFOLLOW.
-# Returns: A context manager yielding whether it was taken; released on exit.
-@contextlib.contextmanager
-def _flock(run_id: str, name: str, mode: int, wait: float) -> Iterator[bool]:
-    import time
-
-    fd = _open(record_dir(run_id, create=True) / name, os.O_RDWR | os.O_CREAT)
-    try:
-        until = time.monotonic() + max(0.0, wait)
-        while True:
-            try:
-                fcntl.flock(fd, mode | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= until:
-                    yield False
-                    return
-                time.sleep(0.02)
-        try:
-            yield True
-        finally:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-    finally:
-        os.close(fd)
-
-
-# Returns: True when the run's publish lock is held now (a publisher holds it); False when
-#   it is free, missing, or the run id is invalid. Asked with a shared lock taken for an
-#   instant, so two readers never see each other as a publisher.
-def lock_held(run_id: str) -> bool:
-    try:
-        path = record_dir(run_id) / LOCK
-        if not path.exists():
-            return False
-        fd = _open(path, os.O_RDONLY)
-    except (OSError, ValueError):
-        return False
-    try:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return True
-        fcntl.flock(fd, fcntl.LOCK_UN)
-        return False
-    except OSError:
-        return False
-    finally:
-        os.close(fd)

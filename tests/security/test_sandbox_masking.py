@@ -2,7 +2,7 @@
 # Purpose: Checks that Haskap's own places stay out of a run's reach wherever
 #   they are, with the real bubblewrap sandbox.
 # Used by: pytest (scripts/run_tests.py collects it);
-#   tests/security/test_agent_reach.py imports its seeded world helpers (_seed,
+#   tests/security/test_host_places.py imports its seeded world helpers (_seed,
 #   _layout, _inside_checkout, _config) and TOKEN and KEY;
 #   tests/security/test_terminal_egress.py, test_terminal_net.py,
 #   test_terminal_net_boundaries.py and test_ssh_host_reach.py import _seed,
@@ -238,23 +238,6 @@ def test_a_data_root_outside_the_checkout_with_settings_inside_it(monkeypatch):
     assert paths.data_dir() == data and paths.config_dir() == home / "config"
     world = _seed(home)
     _contained(_probe(world), world)
-
-
-# Boundary: a resume. The sandbox shows the run it continues read-only (its
-# record readable, not writable) and no other run.
-def test_a_resume_reads_the_runs_it_continues_and_no_other(monkeypatch):
-    home = _inside_checkout("home")
-    _layout(monkeypatch, HASKAP_HOME=home)
-    world = _seed(home)
-    old = world["runs"] / "run-old"
-    assert sandbox.lineage(world["runs"], "run-old") == [old]
-    r = _probe(world, read_runs=sandbox.lineage(world["runs"], "run-old"))
-    assert r["verify"] == []
-    assert set(r["seen"]["runs"]["list"]) == {"run-new", "claims", "run-old"}
-    assert "run_start" in r["seen"]["old"]["text"]
-    assert r["seen"]["other"]["exists"] is False
-    # Read-only: its records are not changed from inside.
-    assert r["writes"]["old"] in ("OSError", "PermissionError") and not (old / "note.txt").exists()
 
 
 # sandbox.mount_plan adds no access: every writable bind and read-only bind is

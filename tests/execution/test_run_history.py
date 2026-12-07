@@ -1,49 +1,16 @@
 # tests/execution/test_run_history.py
-# Purpose: Checks that every file of a run is scanned for secrets when it is archived, and the
-#   target repository and test command checks made before a run.
+# Purpose: Checks the target repository and test command checks (harness.checks.repo_target)
+#   and how the command line sets them.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import pytest
 
-from harness.decide import archive
-from tests.support import audit_fixture
-
-# The repository checkout, and an Anthropic-shaped key for the secret scan.
+# The repository checkout.
 ROOT = Path(__file__).resolve().parents[2]
-SECRET = "sk-ant-" + "q" * 60
-
-
-# Creates runs/run-hist with a finished ready_for_pr audit and two spans costing 1.25 and
-#   0.75 USD.
-# Returns: the run directory.
-def _run_dir(tmp_path: Path) -> Path:
-    d = tmp_path / "runs" / "run-hist"
-    d.mkdir(parents=True)
-    audit_fixture.finished(d, "ready_for_pr")
-    (d / "spans.jsonl").write_text(
-        json.dumps({"stage": "build", "cost_usd": 1.25, "grant_id": "grant-a"}) + "\n"
-        + json.dumps({"stage": "review", "cost_usd": 0.75, "grant_id": "grant-b"}) + "\n")
-    return d
-
-
-# A secret in any file of the run directory makes archive_run refuse and write nothing: it scans
-#   every file there, so a file needs no write path of its own.
-def test_a_file_in_the_run_is_scanned_and_archived_like_any_artifact(tmp_path):
-    run_dir = _run_dir(tmp_path)
-    (run_dir / "notes.jsonl").write_text(
-        json.dumps({"session_id": "spec-x", "objective": f"key is {SECRET}"}) + "\n")
-
-    with pytest.raises(archive.SecretInArtifactError, match="ANTHROPIC_API_KEY"):
-        archive.archive_run(runs_root=tmp_path / "runs", run_id="run-hist",
-                            destination_root=tmp_path / "durable",
-                            secrets={"ANTHROPIC_API_KEY": SECRET})
-    assert not (tmp_path / "durable" / "run-hist").exists(), (
-        "a refused archive still wrote something")
 
 
 # --------------------------------------------------------------------------
@@ -213,16 +180,11 @@ def test_every_command_that_reads_tickets_can_find_them(argv):
     parsed = build_parser().parse_args(["--tickets-root", "/elsewhere", *argv])
     assert parsed.tickets_root == "/elsewhere"
 
-# harness.config.harness_root equals pathguard's own root, and repo_target uses the same
-#   function. pathguard computes the root to put it on sys.path, which makes `harness` importable,
-#   so it cannot import the shared one; this test ties the two (as tests/storage/test_archive.py
-#   does for ARCHIVE_MARKER).
+# repo_target uses harness.config.harness_root, the one definition of the harness root.
 def test_one_definition_of_the_harness_root():
     from harness.checks.repo_target import harness_root as via_repo_target
     from harness.config import harness_root
-    from harness.runtime import pathguard
 
-    assert harness_root() == pathguard._REPO_ROOT
     assert via_repo_target is harness_root, (
         "repo_target derives the root again instead of using the one definition")
 

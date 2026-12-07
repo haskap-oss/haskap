@@ -75,9 +75,9 @@ DECK = ("---\\nmarp: true\\ntheme: default\\npaginate: true\\nmath: mathjax\\n--
 @pytest.mark.skipif(not _ready(), reason="Marp, Codex or bubblewrap is missing")
 def test_codex_converts_a_deck_in_the_jail(tmp_path):
     from harness.documents import decks
+    from harness.entries import kinds as artifacts
     from harness.entries import run as entry_run
     from harness.runtime import proxy
-    from harness.workflow import artifacts
     from tests.entries.test_codex_pack_mcp import Checker
     from tests.support.standin_responses import Responses, call, text
 

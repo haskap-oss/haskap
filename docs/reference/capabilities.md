@@ -67,7 +67,7 @@ proven on every provider and computer.
 * **Limits**: the API spending limit, request limits, token limits and
   plan-limit pauses ([billing-and-limits.md](../models/billing-and-limits.md)).
 * **Sandbox and network**: bubblewrap, Landlock, seccomp, the network
-  permissions, the egress proxy, the path guard and record scope
+  permissions, the egress proxy and record scope
   ([security.md](security.md)).
 * **Access**: owner password and emailed code, the first-run setup link,
   recovery, signed-in browsers, Gmail SMTP for codes; the SSH tunnel

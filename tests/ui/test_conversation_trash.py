@@ -6,8 +6,8 @@
 #   the project context.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# The world is tests/support/github_world.py's (the real UI server over a finished run awaiting
-# approval, GitHub stood in, signed in). Conversations with Haskap are saved records written into
+# The world is tests/support/github_world.py's (the real UI server with
+# GitHub stood in, signed in). Conversations with Haskap are saved records written into
 # Haskap's conversation store; runs started without a conversation are audit logs written by the
 # real writers (tests/support/audit_fixture.py). Times are moved with the `now` the cleanup
 # functions take (a fake clock), never by waiting. No model is asked anything and nothing
@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import time
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 
@@ -45,15 +46,16 @@ def _planner(cid: str, request: str = "Add a word counter to the text tools.") -
     return cid
 
 
-# Writes a run started without a conversation (its own entry): finished with status, or still
-# going (no status, end False).
+# Writes a run started without a conversation (its own entry): ended (a run_end line, as an
+# ended run's log closes; status is not read), or still going (end False).
 # Returns: the run directory.
 def _run(ui, run_id, status="no_change_needed", end=True, objective="count words"):
-    d = ui["world"]["run_dir"].parent / run_id
-    recs = [af.run_start(objective=objective), *([af.outcome(status)] if status else [])]
+    d = Path(ui["state"].runs_root) / run_id
+    af.write(d, af.run_start(objective=objective))
     if end:
-        recs.append(af.run_end())
-    af.write(d, *recs)
+        with open(d / "audit.jsonl", "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"ts": "2026-10-19T08:00:00Z", "run_id": run_id,
+                                 "event": "run_end"}) + "\n")
     return d
 
 

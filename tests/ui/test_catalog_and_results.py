@@ -278,8 +278,7 @@ def results_run(runs: Path):
     af.write(run_dir, af.run_start(objective="make things"),
              events.AdapterFinished(ticket_id="T-1", state="build", entry_id="demo",
                                     entry_point="make", status="completed", outputs=outputs,
-                                    problems=[], grant_id="g1"),
-             af.outcome("completed"), af.run_end())
+                                    problems=[], grant_id="g1"))
     return run_dir
 
 

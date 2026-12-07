@@ -180,13 +180,6 @@ def used_bytes() -> int:
                                             paths.resolve("tickets")))
 
 
-def biggest(count: int = 5) -> list[dict]:
-    from harness import paths
-
-    return sorted(index([paths.resolve("runs"), paths.resolve("archive")], paths.resolve("tickets")),
-                  key=lambda row: row["size"], reverse=True)[:count]
-
-
 def tombstones() -> list[dict]:
     path = private_json.config_dir() / TOMBSTONES
     return jsonl.read_jsonl(path) if path.is_file() else []

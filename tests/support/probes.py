@@ -77,17 +77,6 @@ def link_ids(graph: dict) -> Iterable[tuple[str, str]]:
                 yield h["link"]["kind"], h["link"]["id"]
 
 
-# The CONSTRAINTS section of a loop brief as it was sent, to compare briefs; "" when there is none.
-def constraints_of(text: str) -> str:
-    from harness.context.brief import CONSTRAINTS_CLOSE
-
-    start = text.find("\nCONSTRAINTS\n")
-    if start < 0:
-        return ""
-    end = text.find(CONSTRAINTS_CLOSE, start)
-    return text[start + 1:end + len(CONSTRAINTS_CLOSE)] if end >= 0 else text[start + 1:]
-
-
 # The capabilities models.yaml records for a model (an unknown model has none).
 def model_capabilities(model: str) -> set[str]:
     from harness.catalog import enforcement

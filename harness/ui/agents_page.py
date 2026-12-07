@@ -450,12 +450,12 @@ def card_of(r: dict, you: str = "@you") -> dict:
 #   file (harness.catalog.custom.export_agent: structure and words only).
 def export_all() -> dict:
     from harness.catalog import custom
-    from harness.workflow import custom_workflows as cw
 
     files = []
     for a in (custom.listing().get("agents") or {}).values():
         try:
-            files.append({"name": cw.file_name(a.name, "agent"), "file": custom.export_agent(a.id)})
+            files.append({"name": custom.file_name(a.name, "agent"),
+                          "file": custom.export_agent(a.id)})
         except Exception:  # noqa: BLE001,S112 - one that cannot be exported is left out
             continue
     return {"files": files}
@@ -515,7 +515,7 @@ def _listed() -> list[dict]:
 #   the inputs each asks for each time in the file's "inputs" (one list per workflow, in order)
 #   when any asks for one.
 def export_workflows(state) -> dict:
-    from harness.workflow import custom_workflows as cw
+    from harness.catalog import custom
 
     docs, said = [], []
     for doc in _listed_docs(state):
@@ -529,7 +529,7 @@ def export_workflows(state) -> dict:
             and all(r["workflow"].get("name") == d.get("name") for r, d in zip(rows, docs,
                                                                                 strict=True)):
         file["inputs"] = asks
-    return {"name": cw.file_name("workflows", "workflows"), "file": file, "left_out": said}
+    return {"name": custom.file_name("workflows", "workflows"), "file": file, "left_out": said}
 
 
 # Reads an import file of workflows and, with ``confirm``, keeps them. The file must be exactly

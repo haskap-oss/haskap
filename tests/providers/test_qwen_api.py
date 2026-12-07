@@ -97,7 +97,7 @@ def test_the_model_list_is_read_for_the_keys_region(studio, region):
                                          "qwen3.7-flash": {"input": 0.05, "output": 0.4}}
     p = prices.price_of("qwen/qwen3.8-max")
     assert p is not None and "model list" in p.source
-    assert json.dumps(pk.statuses()).count(KEY) == 0, "the key is never returned"
+    assert json.dumps([pk.status(p) for p in pk.PROVIDERS]).count(KEY) == 0, "the key is never returned"
 
 
 # A key the region refuses is rejected; nothing is offered or priced.

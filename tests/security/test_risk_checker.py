@@ -178,27 +178,10 @@ def test_verdict_schema_pass_maps_to_allow():
     assert run(checker.check(MODELLED)).allowed
 
 
-def test_approval_pauses_then_durable_exact_action_override_allows(tmp_path):
-    run_dir = tmp_path / "run"
-    checker = rc.RiskChecker(run_dir)
-    with pytest.raises(interruptions.PersonPaused):
-        run(checker.check(MODELLED, interrupts="approval", agent="builder-a"))
-    assert rc.download_override(run_dir, MODELLED) is None
-    pending = interruptions.pending(run_dir)
-    assert len(pending) == 1 and pending[0]["approval_kind"] == "download"
-
-    granted = rc.grant_download_override(run_dir, MODELLED, agent="builder-a")
-    assert granted["allowed"] and rc.download_override(run_dir, MODELLED)["allowed"]
-    approved = run(rc.RiskChecker(run_dir).check(MODELLED, interrupts="approve_all", agent="builder-a"))
-    assert approved.allowed and approved.person_override
-    rows = jsonl.read_jsonl(run_dir / rc.RECORD_FILE)
-    assert rows[-1]["source"] == "person_override" and rows[-1]["reason"]
-
-
 def test_without_approval_a_blocked_action_creates_no_person_request(tmp_path):
     run_dir = tmp_path / "run"
     decision = run(rc.RiskChecker(run_dir).check(MODELLED, interrupts="silent"))
-    assert not decision.allowed and interruptions.pending(run_dir) == []
+    assert not decision.allowed and interruptions.history(run_dir) == []
 
 
 def test_catalogue_profile_is_no_tools_bounded_and_light():
@@ -255,7 +238,7 @@ def test_a_download_fed_to_a_shell_is_refused_by_rule_without_a_model_or_approva
     assert decision.reason == rc.PIPE_TO_SHELL_REFUSAL
     # No model was asked, nothing counted on its requests, and no person was asked either.
     assert model.packets == [] and checker.requests_used == 0
-    assert interruptions.pending(run_dir) == []
+    assert interruptions.history(run_dir) == []
     rows = jsonl.read_jsonl(run_dir / rc.RECORD_FILE)
     assert [(r["decision"], r["source"]) for r in rows] == [("block", "rule")]
 

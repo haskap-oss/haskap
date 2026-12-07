@@ -4,7 +4,7 @@
 #   the browser's jail behind the same in-jail forwarder as every entry's, that the pinned
 #   browser is told to use for every request (--proxy-server, loopback not bypassed). It lets
 #   a request through only to a public address, by the same rules as Haskap's fetch
-#   (harness.research.fetch.address_refusal: loopback, private, link-local, shared, multicast,
+#   (harness.providers.search.fetch.address_refusal: loopback, private, link-local, shared, multicast,
 #   reserved, unspecified and cloud metadata addresses refused, also inside IPv6 forms), on
 #   ports 80 and 443 only; every address the name resolves to is checked, and the connection
 #   goes to a checked address, never to the name, so a second DNS answer cannot move it. A

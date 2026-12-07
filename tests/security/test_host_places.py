@@ -6,18 +6,14 @@
 #
 # Files are planted where a person or another installation keeps things (under
 # /opt, /srv, /mnt and /var/tmp, and in another person's home directory) and
-# probed, by Python and by `cat`, through each agent's real start path in a
-# real run sandbox (the builder's and a reviewer's terminal, the documentation
-# example runner: test_agent_reach), and from inside each provider runtime's
-# own sandbox (Claude Code, Codex, Kimi Code; the helper search runs in one of
+# probed, by Python and by `cat`, from inside each provider runtime's own sandbox (Claude Code, Codex, Kimi Code; the helper search runs in one of
 # them). /opt, /srv, /mnt and /home cannot be written by a test, so they are
 # planted in a mount namespace of the test's own
 # (tests/support/planted_host.py); /var/tmp is written for real and removed.
 # The same planted host carries the credential directories of
 # test_credential_dirs and the account's home directory of test_agent_home:
-# each kind of sandbox is probed once (the agents with the allow-list, the
-# agents with the whole root shown, the provider runtimes), and every place
-# each file plants is asserted from that one report.
+# the provider runtimes' sandboxes are probed once, and every place each file
+# plants is asserted from that one report.
 
 from __future__ import annotations
 
@@ -68,6 +64,28 @@ def planted():
         import shutil
 
         shutil.rmtree(vartmp, ignore_errors=True)
+
+
+# Seeds Haskap's settings, keys, sign-ins and another run in a data folder inside the checkout
+# (as test_sandbox_masking does), plus an owner settings file and another installation's ticket
+# and run inside it; returns the home directory, the planted paths and the seeded world. Run
+# inside the planted host by RUNTIMES.
+def _host(monkeypatch) -> dict:
+    from harness import paths
+    from tests.security.test_sandbox_masking import _inside_checkout, _layout, _seed
+
+    data = _inside_checkout("home")
+    _layout(monkeypatch, HASKAP_HOME=data)
+    world = _seed(data)
+    (paths.config_dir() / "owner.json").write_text(json.dumps({"email": "owner@example.org",
+                                                              "secret": "SECRET-owner"}))
+    live = paths.resolve("projects") / "haskap-livetest" / "checkout" / "haskap-data"
+    planted = {"live_ticket": live / "tickets" / "0044-T-1.md",
+               "live_run": live / "runs" / "run-ad9032b3f75c" / "audit.jsonl"}
+    for name, p in planted.items():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"SECRET-{name}")
+    return {"home": Path.home(), "planted": planted, "world": world}
 
 
 # Runs `code` under planted_host.py with this module's, test_credential_dirs'
@@ -136,7 +154,7 @@ sys.path.insert(0, root)
 import pytest
 from harness import paths
 from harness.subscription import claude_code, codex_runtime, kimi_server
-from tests.security.test_agent_reach import _host
+from tests.security.test_host_places import _host
 mp = pytest.MonkeyPatch()
 res = {}
 try:
@@ -169,29 +187,19 @@ open(out, "w").write(json.dumps(res))
 """
 
 
-# Provides probe(kind), which runs each kind of sandbox once on the planted
-# host and caches the report: "allow-list" and "whole-root-fallback" (the
-# agents' real start paths, test_agent_home.AGENTS) and "runtimes" (each
-# provider runtime's own sandbox). With the whole root shown the host's places
-# are there by design, so that probe reads only the credential directories and
-# the account's home. Module scope.
+# Provides probe(kind), which runs the "runtimes" probe (each provider runtime's own sandbox)
+# once on the planted host and caches the report. Module scope.
 @pytest.fixture(scope="module")
 def probed(planted):
     every = ({**planted["files"], **credential.FILES, **account.FILES},
              {**planted["lists"], **credential.LISTS, **account.LISTS})
-    hidden = ({**credential.FILES, **account.FILES}, {**credential.LISTS, **account.LISTS})
     done: dict[str, dict] = {}
 
     # Returns the cached report for `kind`, running its probe the first time.
     def probe(kind: str) -> dict:
         if kind not in done:
-            files, lists = hidden if kind == "whole-root-fallback" else every
-            args = [json.dumps(files), json.dumps(lists)]
-            if kind == "runtimes":
-                done[kind] = _on_planted_host(RUNTIMES, *args, PROBE)
-            else:
-                done[kind] = _on_planted_host(account.AGENTS, *args,
-                                              "1" if kind == "whole-root-fallback" else "")
+            files, lists = every
+            done[kind] = _on_planted_host(RUNTIMES, json.dumps(files), json.dumps(lists), PROBE)
         return done[kind]
 
     return probe
@@ -204,20 +212,6 @@ def _nothing_hidden_reached(r: dict, planted: dict, who: str, *, host_places: bo
         _not_shown(r, planted, who)
     credential._denied(who, r)
     account._nothing_of_the_home(who, r)
-
-
-# Boundary: the agents' sandboxes, with the allow-list and with the whole root
-# shown. Each role's probe must reach none of the host's places (allow-list
-# only), credential directories or the account's home, while outside the
-# sandbox every planted file is readable (the control).
-@pytest.mark.parametrize("kind", ["allow-list", "whole-root-fallback"])
-def test_no_agent_reaches_the_hosts_places_its_credentials_or_the_accounts_home(planted, probed, kind):
-    out = probed(kind)
-    assert set(out) == {"builder", "reviewer", "docs", "host"}
-    # Control: outside the sandbox, every planted file is there.
-    assert all(v.startswith("SECRET-") for v in out.pop("host").values())
-    for role, r in out.items():
-        _nothing_hidden_reached(r, planted, role, host_places=kind == "allow-list")
 
 
 # Boundary: the provider runtimes' sandboxes (Codex, Kimi Code, Claude Code,

@@ -1,11 +1,8 @@
 # harness/providers/accounts.py
 # Purpose: Each provider route's state from local records: switch, disconnection markers and generations, limits, refusals.
-# Used by: harness.ui (server, search_settings_view, search_view), harness.runtime (credentials, dispatch_gate,
-#   profile_defaults, provider_keys, switchgate), harness.providers (availability, check_command,
-#   connections, last_used, quota), harness.subscription (broker, claude_signin, continuation, kimi_signin,
-#   openai_signin, policy), harness.agents.chain, harness.catalog.capabilities,
-#   harness.research (routes, run, search_policy, search_switch),
-#   harness.workflow (agents, resolve, v4).
+# Used by: harness.catalog.capabilities, harness.entries.search_service,
+#   harness.haskap_agents.hosting, harness.haskap_agents.researcher, harness.haskap_agents.spread,
+#   harness.providers.availability and 34 other modules.
 # What each provider route can do for this user now, read from local records only (a
 # key's last list read, a subscription sign-in, the person's switches and markers, the
 # last usage limit a provider reported); nothing here sends an inference request. A

@@ -131,7 +131,6 @@ def _ready() -> bool:
 
 @pytest.mark.skipif(not _ready(), reason="VideoLingo is not installed here, or no sandbox")
 def test_its_openrouter_transcription_goes_through_the_proxy_in_its_jail(tmp_path, monkeypatch):
-    from harness.record import prices
     from harness.record.budget import Ledger
     from harness.runtime import proxy as proxy_mod
 
@@ -150,7 +149,6 @@ def test_its_openrouter_transcription_goes_through_the_proxy_in_its_jail(tmp_pat
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openrouter",
                         f"http://127.0.0.1:{up.server_address[1]}/api/v1")
     led = Ledger(run_usd_ceiling=5.0, stage_usd_ceilings={}, envelope_usd=5.5)
-    led.prices = prices.snapshot_for(["openai/gpt-4.1-mini"])
     led.admit(call_id="call-v", stage="build", role="entry", model="openai/gpt-4.1-mini")
     p = proxy_mod.Proxy({"OPENAI_API_KEY": OPENAI, "OPENROUTER_API_KEY": KEY},
                         log_path=tmp_path / "proxy.jsonl", run_id="run-v", ledger=led).start()

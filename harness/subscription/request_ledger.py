@@ -1,8 +1,7 @@
 # harness/subscription/request_ledger.py
 # Purpose: The run's durable, flock-guarded count of model requests and tokens (``request_ledger.jsonl``): requests reserved or taken before they are sent.
-# Used by: harness.subscription (request_limit, request_budget), harness.loop.engine,
-#   harness.research.refusals, harness.ui (reader, scope_view, context_view), harness.github.drafts,
-#   harness.cli.
+# Used by: harness.subscription.request_limit, harness.providers.search.refusals (the checks'
+#   ledger).
 # ``<run>/request_ledger.jsonl`` is the run's durable count behind ``request_limit``.
 # Line ops: ``limit`` (the request limit and who set it: the first line, and again
 # when a larger one is approved; the last one read is ``Book.header``); ``reserve``
@@ -111,7 +110,6 @@ class Book:
     @property
     def held_tokens(self) -> int:
         return sum(self.token_holds.values())
-
 
     # Takes one ledger line into the count. Each id counts once; a ``release`` of a
     # counted id takes back its count and its conservative parts; unknown ops are ignored.
@@ -261,147 +259,10 @@ class _Tx:
 
 # ------------------------------------------------------------------ what runs used
 
-# A run's ledger as written, or None when it has none or it cannot be opened.
-def read(run_dir: Path | str) -> Book | None:
-    b = Book(run_dir)
-    if b.path is None or not b.path.is_file():
-        return None
-    try:
-        fd = os.open(b.path, os.O_RDONLY)
-    except OSError:
-        return None
-    try:
-        b._sync(fd)
-    finally:
-        os.close(fd)
-    return b
-
 
 # What a run that never got to send anything records (a start refused, or
 # stopped before its session opened): with no ledger, it sent none.
 _UNSTARTED = frozenset({"run_start", "run_failed", "run_interrupted", "run_end"})
 
 
-# Whether a run with no ledger shows it never sent a model request: its proxy log is
-# empty or missing and its audit holds only start and end events. An unreadable audit
-# counts as "may have sent".
-def _sent_nothing(run_dir: Path) -> bool:
-    from harness.record.jsonl import read_jsonl
-
-    try:
-        if (run_dir / "proxy.jsonl").stat().st_size:
-            return False
-    except OSError:
-        pass
-    try:
-        rows = read_jsonl(run_dir / "audit.jsonl")
-    except (OSError, ValueError):
-        return False
-    return all(isinstance(e, dict) and e.get("event") in _UNSTARTED for e in rows)
-
-
-# The last positive request limit a run recorded in its audit (``request_limit_set``),
-# or None.
-def _recorded_limit(run_dir: Path) -> int | None:
-    from harness.record.jsonl import read_jsonl
-
-    try:
-        rows = read_jsonl(run_dir / "audit.jsonl")
-    except (OSError, ValueError):
-        return None
-    got = [e.get("limit") for e in rows if isinstance(e, dict)
-           and e.get("event") == "request_limit_set"]
-    got = [n for n in got if isinstance(n, int) and not isinstance(n, bool) and n > 0]
-    return got[-1] if got else None
-
-
-# The model requests a run used, as its ledger says when this is called (every
-# display of a run's count reads this, never a count a pause wrote down).
-# Returns: {requests, settled, confirmed, unreported, open, stopped, left, source,
-#   limit}. ``requests`` is ``settled`` (settled and taken) plus ``open`` (reserved,
-#   not settled: held by a call still running, or counted at its grant for one that
-#   never reported back); ``left`` is the limit less both (None with no limit or no
-#   ledger). ``source``
-#   is "ledger" (counted; an unsettled reservation counts at its grant); "none" (no
-#   ledger and the record shows nothing was sent: 0); "unrecorded" (no ledger, may
-#   have sent: ``requests`` None, ``limit`` the recorded limit if any); or
-#   "unsupported" (made by an earlier build, ``run_build.made_earlier``: unknown too).
-def consumed(run_dir: Path | str) -> dict:
-    run_dir = Path(run_dir)
-    b = read(run_dir)
-    if b is None:
-        from harness.record import run_build
-
-        if run_build.made_earlier(run_dir):
-            source = "unsupported"
-        else:
-            source = "none" if _sent_nothing(run_dir) else "unrecorded"
-        known = source == "none"
-        return {"requests": 0 if known else None, "settled": 0 if known else None,
-                "confirmed": 0 if known else None, "unreported": 0, "open": 0, "stopped": 0,
-                "left": None, "source": source,
-                "limit": None if known else _recorded_limit(run_dir)}
-    return {"requests": b.spent + b.reserved, "settled": b.spent, "confirmed": b.confirmed,
-            "unreported": b.unreported + b.reserved, "open": b.reserved, "stopped": b.stopped,
-            "left": None if b.limit is None else max(0, b.limit - b.spent - b.reserved),
-            "source": "ledger", "limit": b.limit}
-
-
-# What ``run_dir`` and the runs it continues used together.
-# Returns: Sums of the known ``requests`` and ``confirmed``, ``unsupported`` (run ids
-#   whose count is unknown, so the total is a lower bound), ``unreported``,
-#   ``stopped`` and the per-run rows.
-def lineage_used(run_dir: Path | str) -> dict:
-    from harness.record import lineage
-
-    rows = []
-    for d in lineage.dirs(Path(run_dir)):
-        if d.is_dir():
-            rows.append({"run_id": d.name, **consumed(d)})
-    return {"requests": sum(r["requests"] or 0 for r in rows),
-            "confirmed": sum(r["confirmed"] or 0 for r in rows),
-            "unsupported": [r["run_id"] for r in rows if r["requests"] is None],
-            "unreported": sum(r["unreported"] for r in rows),
-            "stopped": sum(r["stopped"] for r in rows), "runs": rows}
-
-
-# The requests ``run_dir`` and the runs it continues counted for calls whose ``call``
-# note matches every ``match`` value (``Book.usage``; for example ``loop=0``, a loop's
-# own count as harness.loop.engine reads it), each run's ledger once; None when no run
-# of the lineage has a ledger (nothing is known, never 0).
-def lineage_usage(run_dir: Path | str, **match) -> int | None:
-    from harness.record import lineage
-
-    total = None
-    for d in lineage.dirs(Path(run_dir)):
-        b = read(d) if d.is_dir() else None
-        if b is not None:
-            total = (total or 0) + sum(b.usage(**match).values())
-    return total
-
-
-# The tokens ``prev_dir`` and the runs it continues carried, from each run's own
-# ``tokens`` lines (never ``tokens_before``, so a chain of resumes is not counted
-# twice).
-# Returns: Known ``input`` and ``output`` sums, ``unknown`` (runs with no token
-#   records plus turns that reported no usage) and per-run rows (None figures and
-#   ``recorded`` False for a run with no token records).
-def lineage_tokens(prev_dir: Path | str) -> dict:
-    from harness.record import lineage
-
-    rows = []
-    for d in lineage.dirs(Path(prev_dir)):
-        b = read(d) if d.is_dir() else None
-        known = bool(b is not None and b._token_ids)
-        rows.append({"run_id": d.name, "input": int(b.tokens["input"]) if known else None,
-                     "output": int(b.tokens["output"]) if known else None,
-                     "recorded": known,
-                     "unknown_turns": int(b.tokens.get("unknown") or 0) if known else 0})
-    return {"input": sum(r["input"] or 0 for r in rows),
-            "output": sum(r["output"] or 0 for r in rows),
-            "unknown": sum((0 if r["recorded"] else 1) + r["unknown_turns"] for r in rows),
-            "runs": rows}
-
-
-__all__ = ("FILE", "Book", "Grant", "consumed", "lineage_tokens", "lineage_usage", "lineage_used",
-           "new_id", "read")
+__all__ = ("FILE", "Book", "Grant", "new_id")

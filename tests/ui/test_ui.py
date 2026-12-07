@@ -144,9 +144,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "profile_defaults.restore": "puts a backup's profiles back",
         "profile_defaults.fill_new_connections": "fills empty profiles once a new subscription "
                                                  "connection is usable",
-        "agent_profiles.set_spread_reviewers": "saves the Spread reviewers across connections switch",
-        "request_settings.save": "saves the model requests per run",
-        "token_settings.save": "saves the task token usage limit",
         "key_spend_cap.save": "saves the spending cap for pay-per-use keys",
         "search_settings_view.save": "saves the web search settings",
         "paid_search_view.save": "saves Paid web search (on or off, and which key)",
@@ -158,12 +155,6 @@ def test_every_write_server_py_causes_goes_through_a_named_module():
         "library_view.delete": "permanently deletes selected Library bytes and records their tombstones",
         "library_view.save_limit": "saves the Library storage limit",
         "download_scope.set_enabled": "saves the Models & usage Safety checks switch",
-        # A run the UI started (an earlier window's) and its records.
-        "run_control.append_event": "appends one of the UI's own events to the run's audit log",
-        "run_control.register_spawn": "writes a 0600 receipt binding a run the UI started to its "
-                                      "token (macOS keeps no environment to read it from)",
-        "drafts.remove_leftovers": "removes what interrupted drafting calls and Haskap "
-                                   "turns left in the runs folder, once their process is gone",
         # (A conversation's paid backups, its larger budget, an edited message, a project chosen at its start and a
         # refused key recorded during its turn went with the earlier planner's turns,
         # M13 S5.)

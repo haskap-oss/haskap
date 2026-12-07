@@ -258,9 +258,9 @@ def _ready() -> bool:
 
 @pytest.mark.skipif(not _ready(), reason="OCRmyPDF or bubblewrap is missing")
 def test_the_jail_makes_a_scanned_page_searchable(tmp_path):
+    from harness.entries import kinds as artifacts
     from harness.entries import run as entry_run
     from harness.runtime import proxy
-    from harness.workflow import artifacts
 
     ws = tmp_path / "ws"
     ws.mkdir()

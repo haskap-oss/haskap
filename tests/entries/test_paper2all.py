@@ -35,7 +35,15 @@ from pathlib import Path
 
 import pytest
 
-from harness.entries import areas, broker, install, licence_accept, packs, registry, upstream
+from harness.entries import (
+    areas,
+    broker,
+    install,
+    licence_accept,
+    packs,
+    registry,
+    upstream,
+)
 
 ID = "paper2all"
 COMMIT = "0639654f6dc023c0372de5e7f0484e03e5b25c25"
@@ -149,7 +157,7 @@ def test_paper2all_comes_from_its_own_repository_by_sha256():
 
 def test_its_environment_is_its_freeze_less_what_cannot_install():
     lock = (ADAPTER / "requirements.lock").read_text()
-    names = {m.group(1).lower() for m in re.finditer(r"^([A-Za-z0-9_.-]+)(?:==| @)", lock, re.M)}
+    names = {m.group(1).lower() for m in re.finditer(r"^([A-Za-z0-9_.-]+)(?:==| @)", lock, re.MULTILINE)}
     # asknews (httpx below 0.28, against the freeze's 0.28.1), vLLM and the CUDA builds out.
     assert not names & {"asknews", "vllm", "xformers", "triton"}
     assert not any(n.startswith("nvidia-") for n in names)
@@ -177,7 +185,7 @@ def test_paper2video_and_markers_models_are_for_an_nvidia_gpu():
     assert (env.python, env.gpu, env.layered) == ("3.10", "nvidia", False)
     lock = (ADAPTER / env.lockfile).read_text()
     assert "torch==2.7.0" in lock and "whisperx==3.4.3" in lock and "elevenlabs==" in lock
-    assert not re.search(r"^whisper==", lock, re.M)
+    assert not re.search(r"^whisper==", lock, re.MULTILINE)
     assert "openai_whisper-20250625.tar.gz" in (ADAPTER / env.builds).read_text()
     for name in ("marker", "paper2video"):
         d = m.install.optional_data[name]
@@ -396,7 +404,7 @@ class _Scripted:
                     "'click',e=>{e.preventDefault();document.querySelector(a.getAttribute("
                     "'href')).scrollIntoView({behavior:'smooth'})}));</script></body></html>")
             return "website", js({"index.html": html})
-        m = re.search(r"```html\s*\n(.*?)\n```", user, re.S)
+        m = re.search(r"```html\s*\n(.*?)\n```", user, re.DOTALL)
         if m:
             return "code", "```html\n" + m.group(1) + "\n```"
         return "other", js({})
@@ -405,7 +413,6 @@ class _Scripted:
 # The proxy, its OpenRouter and OpenAI routes at the scripted server, pricing the models
 # Paper2Web and Paper2Poster name, and a grant of the run on each route.
 def _proxy(tmp_path: Path, monkeypatch, up: _Scripted):
-    from harness.record import prices
     from harness.record.budget import Ledger
     from harness.runtime import proxy as proxy_mod
 
@@ -414,7 +421,6 @@ def _proxy(tmp_path: Path, monkeypatch, up: _Scripted):
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openrouter", up.url + "/api/v1")
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openai", up.url + "/v1")
     led = Ledger(run_usd_ceiling=50.0, stage_usd_ceilings={}, envelope_usd=55.0)
-    led.prices = prices.snapshot_for(models)
     led.admit(call_id="call-t", stage="build", role="entry", model=models[0])
     p = proxy_mod.Proxy({"OPENROUTER_API_KEY": KEY, "OPENAI_API_KEY": OPENAI_KEY},
                         log_path=tmp_path / "proxy.jsonl", run_id="run-t", ledger=led).start()

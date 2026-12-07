@@ -1,7 +1,6 @@
 # harness/catalog/protocols.py
 # Purpose: What a team slot or workflow step demands of the agent that fills it, and the one check of whether an agent may fill it.
-# Used by: harness.catalog.custom, harness.workflow.agents, harness.delegation.agents,
-#   harness.workflow.custom_workflows, harness.ui.custom_routes.
+# Used by: harness.catalog.custom; tests.
 #
 # A protocol is the part of a role that the engine enforces: the built-in profile whose
 # executor, permissions, authority and output it runs on, the capabilities it requires,
@@ -9,8 +8,7 @@
 # Eligibility (eligible()) is computed from the protocol and the agent's capabilities
 # (harness.catalog.enforcement.CAPABILITIES_SELECTABLE), never from the agent's name or
 # from what it was copied from: a custom agent may lead, help, review or coordinate when
-# its capabilities fit. A lead protocol adds the delegate interface and keeps the
-# workflow's delegation requirement (harness.workflow.blueprints.problems). Haskap's own
+# its capabilities fit. A lead protocol adds the delegate interface. Haskap's own
 # functions (Haskap, the dependency check, the escalation summary) are
 # system-owned: no agent can fill them, and approval,
 # the final checks and publishing are not steps at all. No model, network or SDK imports.
@@ -149,15 +147,6 @@ _KIND_CAPS = {"builder": {_READ, _EDIT, _RUN}, "reviewer": {_READ, _EDIT, _RUN},
               "reader": {_READ}}
 
 
-# Returns: The protocol id a team slot of slot_profile demands; its lead protocol when the
-#   workflow has that slot lead helpers. "" for a profile with none.
-def for_slot(slot_profile: str, lead: bool = False) -> str:
-    pid = SLOT_PROTOCOLS.get(slot_profile, "")
-    if lead and f"lead_{pid}" in PROTOCOLS:
-        return f"lead_{pid}"
-    return pid
-
-
 # Returns: The custom agent record (harness.catalog.custom.CustomAgent) agent names, from the
 #   catalogue now (a run's snapshot first), or Haskap's own agent in that format
 #   (custom.builtin_agent); agent itself when it is one; None otherwise.
@@ -175,9 +164,23 @@ def _custom(agent):
     return None
 
 
+# The roles a task's project context is given to (a built-in profile's Project context
+# capability).
+CONTEXT_ROLES = frozenset({"builder", "security_reviewer", "architecture_reviewer", "synthesizer",
+                           "rnd_compare", "test_engineer", "evaluator"})
+
+
+# Returns: The sentence for an agent none of whose models can do what it needs (lacking:
+#   "vision", "tool_calls").
+def no_model_sentence(name: str, lacking) -> str:
+    words = [w for n, w in (("vision", "reads images"), ("tool_calls", "calls tools"))
+             if n in lacking] or ["can do its work"]
+    return f"None of {name}'s models {' and '.join(words)}, so it cannot run. Add one in Agents."
+
+
 # Returns: The capabilities of agent: a custom agent's own (an id, its record or record
 #   dict), a built-in profile's derived from its tools, its executor and whether its role is
-#   given project context (harness.workflow.v4.CONTEXT_WORDS) (a lead variant's from its
+#   given project context (CONTEXT_ROLES) (a lead variant's from its
 #   base, a built-in helper's from its kind); None for an unknown agent.
 def capabilities_of(agent) -> frozenset[str] | None:
     if isinstance(agent, dict):
@@ -199,11 +202,9 @@ def capabilities_of(agent) -> frozenset[str] | None:
         p = cat.profiles.get(cat.variants[agent].variant_of[0])
     if p is None:
         return None
-    from harness.workflow.v4 import CONTEXT_WORDS
-
     ex = EXECUTORS.get(p.executor)
     return capabilities_of_tools(p.tools, web=bool(ex and ex.web_when_allowed),
-                                 needs=p.model.needs, context=bool(CONTEXT_WORDS.get(p.role)))
+                                 needs=p.model.needs, context=p.role in CONTEXT_ROLES)
 
 
 # Returns: The name of agent for a sentence.
@@ -229,22 +230,6 @@ def labels(caps) -> str:
 def _rank(cid: str) -> int:
     order = list(CAPS)
     return order.index(cid) if cid in order else len(order)
-
-
-# Returns: "writer" when agent may change files (Edit files), else "reader": how a work step
-#   of a composed workflow runs it.
-def work_mode(agent) -> str:
-    return "writer" if _EDIT in (capabilities_of(agent) or ()) else "reader"
-
-
-# Returns: The permissions an agent with caps has as a helper of a lead whose own are
-#   lead_kind (harness.delegation.PERMISSIONS kinds): "reader" without Edit files and Run
-#   commands; with either, the lead's kind when that is "builder" or "reviewer", else
-#   "builder" (more than a reader lead has: harness.delegation.agents.may_serve refuses it).
-def helper_kind(caps, lead_kind: str = "builder") -> str:
-    if not set(caps or ()) & {_EDIT, _RUN}:
-        return "reader"
-    return lead_kind if lead_kind in ("builder", "reviewer") else "builder"
 
 
 # Returns: The model capabilities the models of agent's saved chain have, one set per entry
@@ -302,22 +287,10 @@ def eligible(agent, protocol_id: str, step_needs=()) -> list[dict]:
     elif not out:
         chain = _chain_caps(agent)
         if chain and not any(needs - {"text"} <= c for c in chain):
-            from harness.workflow.agents import no_model_sentence
-
             missed = {n for n in needs - {"text"} if any(n not in c for c in chain)}
             out.append({"field": "models", "blocks": "run",
                         "message": no_model_sentence(name, missed)})
     return out
-
-
-# Returns: The ids of the enabled custom agents in the catalogue now whose capabilities fit
-#   protocol_id (eligible() gives nothing that blocks saving), in creation order.
-def options(protocol_id: str, step_needs=()) -> list[str]:
-    from harness import catalog as cat_mod
-
-    return [cid for cid, a in cat_mod.catalog().custom.items()
-            if a.enabled and not [x for x in eligible(a, protocol_id, step_needs)
-                                  if x["blocks"] == "save"]]
 
 
 # Returns: For a page, every fillable protocol with whether agent may fill it:

@@ -1,7 +1,6 @@
 # harness/context/project_context.py
 # Purpose: Chooses what a conversation may use from the other conversations of its project (eligibility read at each request), searches and ranks the indexed items, and builds the project knowledge view.
-# Used by: harness.ui.project_context_view, harness.context.project_context_tool (search,
-#   detail).
+# Used by: harness.ui.project_context_view; tests.
 # Runs on the host only (the UI server). Eligibility is read fresh at every call from
 # conversations.json (membership, the
 # project's "share_context", the conversation's "use_context", Trash) and the deletion
@@ -18,9 +17,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import math
 import re
-from datetime import UTC, datetime
 from pathlib import Path
 
 # How many characters of an item's text a search answer gives (a read gives DETAIL_CHARS).
@@ -87,22 +84,6 @@ _CUT_OLD = re.compile(r"(?i)\s+(?:to|with|for|and|by|in|on|because|so|but|as|now
 _ARTICLE = re.compile(r"(?i)^(?:the|a|an|using|our|my|that|this)\s+")
 
 
-# Returns: The current UTC time.
-def _now() -> datetime:
-    return datetime.now(UTC)
-
-
-# Returns: The time of an ISO text ("...Z" or with an offset), or None.
-def _when(ts: object) -> datetime | None:
-    if not isinstance(ts, str) or not ts:
-        return None
-    try:
-        d = datetime.fromisoformat(ts)
-    except ValueError:
-        return None
-    return d if d.tzinfo else d.replace(tzinfo=UTC)
-
-
 # Returns: text with every secret the established filters know removed (at output, with the
 #   known secrets as they are now).
 def _redact(text: object) -> str:
@@ -135,42 +116,6 @@ def ref_of(key: str, taken: dict[str, str] | None = None) -> str:
     return "K" + h[:n]
 
 
-# Returns: The distinct search terms of text, at most MAX_TERMS: lower-case words of 3 or
-#   more letters or digits, common words left out, in order of appearance. Only letters and
-#   digits: no search syntax from the text reaches the index.
-def query_terms(text: str) -> list[str]:
-    out: list[str] = []
-    for w in _WORD.findall(str(text or "").lower()):
-        if w in _STOP or w in out:
-            continue
-        out.append(w)
-        if len(out) >= MAX_TERMS:
-            break
-    return out
-
-
-# Returns: The phrases text says it replaces ("instead of X", "switch from X", ...), each
-#   normalised (lower case, cut before "to"/"with"/..., an article left out); phrases of
-#   fewer than 3 characters or common words only are left out.
-def replaced_phrases(text: str) -> list[str]:
-    from harness.context import project_sources
-
-    out = []
-    for m in project_sources.REPLACE_CUE.finditer(str(text or "")):
-        old = _CUT_OLD.sub("", m.group("old")).strip(" .,;:!?'\"").lower()
-        old = _ARTICLE.sub("", old).strip()
-        if len(old) >= 3 and any(w not in _STOP for w in _WORD.findall(old)) and old not in out:
-            out.append(old)
-    return out
-
-
-# Returns: text lower-cased with its whitespace collapsed (for phrase matching); a word's
-#   trailing full stop (a sentence end) is not part of it.
-def _norm(text: str) -> str:
-    words = (w.rstrip(".") for w in re.findall(r"[\w./+-]+", str(text or "").lower()))
-    return " " + " ".join(w for w in words if w) + " "
-
-
 # Opens the derived index unless one is given.
 # Yields: The index.
 @contextlib.contextmanager
@@ -191,98 +136,6 @@ def _opened(tickets_root, index):
 # ---------------------------------------------------------------------------------------
 # Eligibility
 # ---------------------------------------------------------------------------------------
-
-# Decides, from the records as they are now, which conversations session_id may use.
-# Inputs: index, when given, drops members whose source is unsupported or damaged and gives
-#   the runs session_id owns.
-# Returns: {"session_id", "project_id", "project_name", "allowed", "why" (""|"ungrouped"|
-#   "sharing_off"|"conversation_off"|"trashed"|"store_unreadable"|"not_found"),
-#   "conversations": {cid: {"kind", "title", "relation", "of_runs" (the runs its relations
-#   name)}} (the other members: not in Trash,
-#   not deleted, readable), "own_runs": [run ids session_id owns], "related_runs": [run ids
-#   its relations name]}. Never raises for a damaged store.
-def eligibility(tickets_root: Path | str, session_id: str, *, index=None) -> dict:
-    from harness.record import conversation_trash
-    from harness.record import conversations as conv
-
-    out = {"session_id": session_id, "project_id": "", "project_name": "", "allowed": False,
-           "why": "", "conversations": {}, "own_runs": [], "related_runs": []}
-    store = conv.read_all(tickets_root)
-    if store["problem"]:
-        out["why"] = "store_unreadable"
-        return out
-    try:
-        deleted = conversation_trash.deleted_ids(Path(tickets_root))
-    except OSError:
-        out["why"] = "store_unreadable"
-        return out
-    rec = store["conversations"].get(session_id)
-    if session_id in deleted:
-        out["why"] = "not_found"
-        return out
-    if rec and rec["trashed_at"]:
-        out["why"] = "trashed"
-        return out
-    pid = rec["project_id"] if rec else ""
-    project = store["projects"].get(pid) if pid else None
-    if project is None:
-        out["why"] = "ungrouped"
-        return out
-    out.update(project_id=pid, project_name=project["name"])
-    if not project["share_context"]:
-        out["why"] = "sharing_off"
-        return out
-    if not rec["use_context"]:
-        out["why"] = "conversation_off"
-        return out
-    members = {cid: r for cid, r in store["conversations"].items()
-               if cid != session_id and r["project_id"] == pid and not r["trashed_at"]
-               and cid not in deleted}
-    if index is not None and members:
-        states = index.source_states(set(members)) or {}
-        members = {cid: r for cid, r in members.items()
-                   if states.get(cid, "ok") not in ("unsupported", "damaged")}
-        out["own_runs"] = list(index.runs_of(session_id) or [])
-    own = {session_id, *out["own_runs"]}
-    related_runs = []
-    rel_of: dict[str, str] = {}
-    for x in rec["relations"]:
-        if x["of"]["kind"] == "run":
-            related_runs.append(x["of"]["id"])
-        elif x["of"]["id"] in members:
-            rel_of[x["of"]["id"]] = x["kind"]
-    for cid, r in members.items():
-        for x in r["relations"]:
-            if x["of"]["id"] in own:
-                rel_of.setdefault(cid, x["kind"])
-    out["related_runs"] = related_runs
-    out["conversations"] = {cid: {"kind": r["kind"], "title": r["title"],
-                                  "relation": rel_of.get(cid, ""),
-                                  "of_runs": [x["of"]["id"] for x in r["relations"]
-                                              if x["of"]["kind"] == "run"]}
-                            for cid, r in members.items()}
-    out["allowed"] = True
-    return out
-
-
-# Returns: The conversation ids whose items session_id may be given: its project's other
-#   members, and itself (for its own runs' outcomes).
-def _scope_ids(elig: dict) -> set[str]:
-    return {*elig["conversations"], elig["session_id"]} if elig["allowed"] else set()
-
-
-# Returns: True when item it may be given to elig's conversation: in the eligible set, not
-#   of a run in exclude_runs nor of a conversation about one (a revision's clarification: its
-#   answers are already in the revision turn).
-def _usable(it: dict, elig: dict, exclude_runs=()) -> bool:
-    sid = elig["session_id"]
-    cid = it.get("conversation_id") or ""
-    if cid not in elig["conversations"] and cid != sid:
-        return False
-    if exclude_runs and set((elig["conversations"].get(cid) or {}).get("of_runs") or ()) \
-            & set(exclude_runs):
-        return False
-    return not (it.get("run_id") and it["run_id"] in exclude_runs)
 
 
 # Puts the person's correction o in item c in place of its text (kept as "original", never
@@ -315,197 +168,9 @@ def _title_of(c: dict, title: str) -> str:
     return title
 
 
-# Returns: True when the person's decision about the key means the item is never supplied.
-def _withheld(override: dict | None) -> bool:
-    return bool(override) and override["action"] in ("exclude", "remove")
-
-
 # ---------------------------------------------------------------------------------------
 # Ranking
 # ---------------------------------------------------------------------------------------
-
-# Ranks the candidates of one query for elig's conversation.
-# Inputs: cands are index items with "bm25" and "matched"; overrides the person's
-#   decisions; replaced the phrases the current conversation's own words replace; repo the
-#   current repository or folder.
-# Returns: The ranked items, best first, each the index item plus "score", "rel",
-#   "superseded" (bool), "successor" (key or ""), "override" ("" | "corrected") and the
-#   supplied "text" (a correction in place of the original).
-def _ranked(ix, cands: list[dict], elig: dict, overrides: dict, *, terms: list[str],
-            repo: str = "", exclude_runs=(), replaced=(), now: datetime | None = None) -> list[dict]:
-    now = now or _now()
-    by_key: dict[str, dict] = {}
-    for c in cands:
-        if c.get("key") and _usable(c, elig, exclude_runs) \
-                and not _withheld(overrides.get(c["key"])):
-            by_key[c["key"]] = dict(c)
-    # A correction the person wrote is searched too: its words may not be in the original.
-    for key, o in overrides.items():
-        if o["action"] != "correct" or key in by_key:
-            continue
-        hits = [t for t in terms if t in o["text"].lower()]
-        if not hits:
-            continue
-        it = ix.item(key)
-        if it and _usable(it, elig, exclude_runs):
-            by_key[key] = {**it, "bm25": None, "matched": hits}
-    if not by_key:
-        return []
-    _relevance(by_key, terms)
-    # Replacement by the person's own words, across the project's conversations: computed
-    # now, inside the eligible set, so a move never leaves a stale link.
-    replacers = _replacers(ix, elig, overrides, exclude_runs)
-    for c in list(by_key.values()):
-        o = overrides.get(c["key"])
-        c["override"] = ""
-        c["successor"] = ""
-        c["superseded"] = False
-        if o and o["action"] == "correct":
-            _correct(c, o)
-        if o and o["action"] == "outdated":
-            c["superseded"] = True
-            continue
-        if c.get("superseded_by"):
-            c["superseded"] = True
-            c["successor"] = c["superseded_by"]
-        if c["override"] or c.get("status") not in _USER_STATUSES \
-                or c.get("kind") not in _USER_KINDS:
-            continue
-        own = _norm(c.get("text") or "")
-        if any(f" {p} " in own for p in replaced):
-            c["superseded"] = True          # the current conversation's own words replace it
-            c["successor"] = ""
-            continue
-        mine = set(replaced_phrases(c.get("text") or ""))
-        for r in replacers:
-            if r["key"] == c["key"] or (r["ts"] or "") <= (c.get("ts") or ""):
-                continue
-            if any(f" {p} " in own and p not in mine for p in r["phrases"]):
-                c["superseded"] = True
-                if not c["successor"]:
-                    c["successor"] = r["key"]
-    # A superseded item is shown only beside what replaced it: the successor joins the
-    # candidates with the relevance of what it replaces.
-    for c in list(by_key.values()):
-        s = c["successor"]
-        if c["superseded"] and s and s not in by_key:
-            it = ix.item(s)
-            if it and _usable(it, elig, exclude_runs) and not _withheld(overrides.get(s)) \
-                    and (overrides.get(s) or {}).get("action") != "outdated":
-                by_key[s] = {**it, "bm25": None, "matched": [], "rel": c["rel"],
-                             "override": "", "successor": "", "superseded": False}
-                o = overrides.get(s)
-                if o and o["action"] == "correct":
-                    _correct(by_key[s], o)
-    related_cids = {cid for cid, m in elig["conversations"].items() if m["relation"]}
-    related_runs = set(elig["related_runs"])
-    want_repo = str(repo or "").lower()
-    for c in by_key.values():
-        when = _when(c.get("ts"))
-        age = max(0.0, (now - when).total_seconds() / 86400) if when else 3650.0
-        context = 1.0
-        if want_repo and str(c.get("repo") or "").lower() == want_repo:
-            context *= 1.15
-        if c.get("conversation_id") in related_cids or (c.get("run_id") in related_runs):
-            context *= 1.1
-        c["score"] = (c["rel"] * KIND_W.get(c.get("kind"), 0.8)
-                      * VERIFY_W.get(c.get("status"), 0.7)
-                      * (0.6 + 0.4 * math.exp(-age / 120)) * context
-                      * (0.3 if c["superseded"] else 1.0))
-    return sorted(by_key.values(), key=lambda c: (-c["score"], c.get("key") or ""))
-
-
-# Returns: word without one common ending ("parser", "parse", "parsing" -> "pars"), so the
-#   coverage of a request's words does not depend on a word's form.
-def _stem(word: str) -> str:
-    for end in _ENDINGS:
-        if word.endswith(end) and len(word) - len(end) >= 3:
-            return word[:-len(end)]
-    return word
-
-
-# Sets each candidate's "matched" (the request's terms it holds, in any form), "cov" (0..1, its
-#   share of the matched term weight against the best candidate's) and "rel" (0..1).
-# Relevance blends bm25 against the best candidate (sqlite: lower is better) with term
-#   coverage: in a small project a word in most items has almost no bm25 weight, so an item
-#   holding most of the request's words but not its one rare word would fall far below the top.
-#   A term's coverage weight is 1 + ln(candidates / candidates holding it): rarer terms count
-#   more, a common term never counts nothing.
-def _relevance(by_key: dict[str, dict], terms: list[str]) -> None:
-    stems = {t: _stem(t) for t in terms}
-    for c in by_key.values():
-        words = {_stem(x) for x in _WORD.findall(f"{c.get('title') or ''} {c.get('text') or ''}"
-                                                 .lower())}
-        have = set(c.get("matched") or []) | {t for t, st in stems.items() if st in words}
-        c["matched"] = [t for t in terms if t in have]
-    n = len(by_key)
-    df: dict[str, int] = {}
-    for c in by_key.values():
-        for t in c["matched"]:
-            df[t] = df.get(t, 0) + 1
-    weight = {t: 1.0 + math.log(n / k) for t, k in df.items()}
-    for c in by_key.values():
-        c["cov"] = sum(weight[t] for t in c["matched"])
-    top_cov = max((c["cov"] for c in by_key.values()), default=0.0)
-    best = max((-(c["bm25"]) for c in by_key.values() if isinstance(c.get("bm25"), int | float)),
-               default=0.0)
-    for c in by_key.values():
-        c["cov"] = c["cov"] / top_cov if top_cov > 0 else 0.0
-        b = c.get("bm25")
-        if isinstance(b, int | float) and best > 0:
-            c["rel"] = 0.5 * max(0.0, -b) / best + 0.5 * c["cov"]
-        else:
-            c["rel"] = c["cov"]
-
-
-# Returns: The eligible items in the person's own words that say what they replace, newest
-#   first: [{"key", "ts", "phrases"}].
-def _replacers(ix, elig: dict, overrides: dict, exclude_runs) -> list[dict]:
-    out = []
-    rows = ix.items_of(_scope_ids(elig), kinds=list(_USER_KINDS), limit=KNOWLEDGE_SCAN) or []
-    for it in rows:
-        if it.get("status") not in _USER_STATUSES or not _usable(it, elig, exclude_runs) \
-                or _withheld(overrides.get(it.get("key"))):
-            continue
-        phrases = replaced_phrases(it.get("text") or "")
-        if phrases:
-            out.append({"key": it["key"], "ts": it.get("ts") or "", "phrases": phrases})
-    return out
-
-
-# Returns: ranked with each current item whose words (normalised) an earlier, better ranked
-#   current item already has merged into that item: it is left out of the list and named in the
-#   better one's "also" (its key, conversation, date and status), so a source is never dropped.
-def _merged(ranked: list[dict]) -> list[dict]:
-    first: dict[str, dict] = {}
-    out = []
-    for c in ranked:
-        words = _norm(c.get("text") or "").strip()
-        if c.get("superseded") or not words:
-            out.append(c)
-            continue
-        if words in first:
-            first[words].setdefault("also", []).append(c)
-            continue
-        c["also"] = []
-        first[words] = c
-        out.append(c)
-    return out
-
-
-# Returns: The conversation ids of items and of the sources merged into them.
-def _conversations_of(items: list[dict]) -> set[str]:
-    return {x.get("conversation_id") or "" for c in items for x in [c, *(c.get("also") or [])]}
-
-
-# Returns: items without a superseded item whose successor is not among them.
-def _with_successors(items: list[dict]) -> list[dict]:
-    while True:
-        keys = {c["key"] for c in items}
-        left = [c for c in items if not c["superseded"] or c["successor"] in keys]
-        if len(left) == len(items):
-            return left
-        items = left
 
 
 # ---------------------------------------------------------------------------------------
@@ -524,47 +189,6 @@ def _labels(c: dict) -> tuple[str, str]:
     return kind, project_sources.LABELS.get(c.get("status"), str(c.get("status") or ""))
 
 
-# Returns: The pack item of ranked item c (text clipped to limit, redacted).
-def _pack_item(c: dict, elig: dict, titles: dict, refs: dict, *, limit: int = ITEM_CHARS) -> dict:
-    kind_label, status_label = _labels(c)
-    cid = c.get("conversation_id") or ""
-    member = elig["conversations"].get(cid) or {}
-    terms = list(c.get("matched") or [])
-    reason = f"{kind_label}, {status_label}"
-    if member.get("relation"):
-        reason += f"; from a related conversation ({member['relation']})"
-    return {"ref": refs[c["key"]], "key": c["key"], "conversation_id": cid,
-            "conversation_kind": member.get("kind") or "run",
-            "conversation_title": _line(_redact(_title_of(
-                c, member.get("title") or titles.get(cid) or _fallback_title(c, cid))), 120),
-            "kind": c.get("kind") or "", "kind_label": kind_label,
-            "status": c.get("status") or "", "status_label": status_label,
-            "current": not c.get("superseded"),
-            "superseded_by_ref": refs.get(c.get("successor") or "", ""),
-            "supersedes_refs": [],
-            "override": c.get("override") or "",
-            "text": _line(_redact(c.get("text")), limit), "ts": c.get("ts") or "",
-            "run_id": c.get("run_id") or "", "candidate_id": c.get("candidate_id") or "",
-            "message_id": c.get("message_id") or "",
-            "artifact": _line(_redact(c.get("artifact")), 300),
-            "conditions": _line(_redact(c.get("conditions")), 300),
-            "repo": c.get("repo") or "",
-            "ticket": c.get("ticket") or "",
-            "why": {"terms": terms, "reason": reason},
-            "also": [{"key": a["key"], "ref": refs.get(a["key"], ""),
-                      "conversation_id": a.get("conversation_id") or "",
-                      "conversation_kind": (elig["conversations"].get(
-                          a.get("conversation_id") or "") or {}).get("kind") or "run",
-                      "conversation_title": _line(_redact(_title_of(a, (elig["conversations"].get(
-                          a.get("conversation_id") or "") or {}).get("title") or titles.get(
-                          a.get("conversation_id") or "") or _fallback_title(
-                          a, a.get("conversation_id") or ""))), 120),
-                      "status": a.get("status") or "", "status_label": _labels(a)[1],
-                      "ts": a.get("ts") or "", "run_id": a.get("run_id") or "",
-                      "message_id": a.get("message_id") or ""}
-                     for a in c.get("also") or []]}
-
-
 # Returns: The {"ready", "indexed", "known"} part of the index's state.
 def _index_state(ix) -> dict:
     try:
@@ -573,102 +197,6 @@ def _index_state(ix) -> dict:
         st = {}
     return {"ready": bool(st.get("ready")), "indexed": int(st.get("indexed") or 0),
             "known": int(st.get("known") or 0)}
-
-
-# Brings the index up to date for the eligible conversations, within SCAN_BUDGET_S.
-def _freshen(ix, tickets_root, roots, elig: dict) -> None:
-    ix.scan(Path(tickets_root), list(roots or []), budget_s=SCAN_BUDGET_S, only=_scope_ids(elig))
-
-
-# Searches the project context of session_id's conversation (the project_context tool).
-# Returns: {"items": [at most limit pack items, best first]} or {"error"} (not allowed: the
-#   reason; an index error). Never raises.
-def search(tickets_root: Path | str, roots, session_id: str, query: str, *,
-           limit: int = SEARCH_LIMIT, index=None) -> dict:
-    from harness.context import project_knowledge
-
-    try:
-        with _opened(tickets_root, index) as ix:
-            elig = eligibility(tickets_root, session_id, index=ix)
-            if not elig["allowed"]:
-                return {"error": f"project context is off: {elig['why']}"}
-            _freshen(ix, tickets_root, roots, elig)
-            terms = query_terms(query)
-            if not terms:
-                return {"items": []}
-            overrides = project_knowledge.read(tickets_root)["overrides"]
-            cands = ix.candidates(terms, _scope_ids(elig), limit=CANDIDATES) or []
-            ranked = _ranked(ix, cands, elig, overrides, terms=terms)
-            chosen = _with_successors(_merged(ranked)[:max(1, min(int(limit), SEARCH_LIMIT))])
-            refs = {c["key"]: ref_of(c["key"]) for c in ranked}
-            titles = ix.titles(_conversations_of(chosen)) or {}
-            return {"items": [_pack_item(c, elig, titles, refs) for c in chosen]}
-    except Exception as exc:  # noqa: BLE001 - said to the tool
-        return {"error": f"project context is not available: {type(exc).__name__}"}
-
-
-# Gives one item of session_id's project context in full (the project_context tool's read).
-# Inputs: ref, a reference supplied earlier; keys, references already resolved {ref: key}.
-# Returns: {"item": pack item with text up to DETAIL_CHARS, "related": [at most 3 items it
-#   replaces or that replace it]} or {"error"} for a reference that is not an eligible item
-#   now. Never raises.
-def detail(tickets_root: Path | str, roots, session_id: str, ref: str, *, keys=None,
-           index=None) -> dict:
-    from harness.context import project_knowledge
-
-    ref = str(ref or "").strip()
-    if not re.fullmatch(r"K[0-9a-f]{6,64}", ref):
-        return {"error": "not a project context reference"}
-    try:
-        with _opened(tickets_root, index) as ix:
-            elig = eligibility(tickets_root, session_id, index=ix)
-            if not elig["allowed"]:
-                return {"error": f"project context is off: {elig['why']}"}
-            overrides = project_knowledge.read(tickets_root)["overrides"]
-            key = (keys or {}).get(ref, "")
-            it = ix.item(key) if key else None
-            if it is None:
-                it = _find_ref(ix, elig, ref)
-            if it is None or not _usable(it, elig) or _withheld(overrides.get(it["key"])):
-                return {"error": f"{ref} is not in this project's context now"}
-            c = {**it, "matched": [], "superseded": bool(it.get("superseded_by")),
-                 "successor": it.get("superseded_by") or "", "override": ""}
-            o = overrides.get(it["key"])
-            if o and o["action"] == "correct":
-                _correct(c, o)
-            elif o and o["action"] == "outdated":
-                c["superseded"] = True
-            near = []
-            for k in [it.get("superseded_by") or "", *(it.get("supersedes") or [])]:
-                other = ix.item(k) if k else None
-                if other and _usable(other, elig) and not _withheld(overrides.get(k)):
-                    near.append({**other, "matched": [], "superseded": bool(
-                        other.get("superseded_by")), "successor": other.get("superseded_by")
-                        or "", "override": ""})
-            near = near[:3]
-            refs = {x["key"]: ref_of(x["key"]) for x in [c, *near]}
-            if c["successor"]:
-                refs.setdefault(c["successor"], ref_of(c["successor"]))
-            titles = ix.titles({x.get("conversation_id") or "" for x in [c, *near]}) or {}
-            return {"item": _pack_item(c, elig, titles, refs, limit=DETAIL_CHARS),
-                    "related": [_pack_item(x, elig, titles, refs) for x in near]}
-    except Exception as exc:  # noqa: BLE001 - said to the tool
-        return {"error": f"project context is not available: {type(exc).__name__}"}
-
-
-# Returns: The eligible index item whose reference is ref, or None (pages through the
-#   eligible items).
-def _find_ref(ix, elig: dict, ref: str) -> dict | None:
-    offset = 0
-    while True:
-        rows = ix.items_of(_scope_ids(elig), limit=KNOWLEDGE_SCAN, offset=offset) or []
-        for it in rows:
-            full = "K" + hashlib.sha256(str(it.get("key") or "").encode("utf-8")).hexdigest()
-            if full.startswith(ref):
-                return it
-        if len(rows) < KNOWLEDGE_SCAN:
-            return None
-        offset += KNOWLEDGE_SCAN
 
 
 # ---------------------------------------------------------------------------------------

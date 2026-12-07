@@ -1,9 +1,7 @@
 # tests/planning/test_custom_agent_skills.py
 # Purpose: Custom agents carry skills from installed skill packs (harness.catalog.custom
-#   ``skills``): a save keeps only skills a pack's manifest offers from a pack installed here; a run
-#   gives the agent each skill as a guest is given its own (the pack's credit, then its SKILL.md
-#   unmodified: harness.workflow.v4.custom_addition, harness.haskap_agents.catalog_view); Agents
-#   and workflows lists each skill with its pack, licence and risk; export keeps them, and an
+#   ``skills``): a save keeps only skills a pack's manifest offers from a pack installed here
+#   (harness.haskap_agents.catalog_view); Agents and workflows lists each skill with its pack, licence and risk; export keeps them, and an
 #   import never gains a skill from a pack that is not installed or not listed; Haskap's New agent
 #   conversation proposes an agent with skills and Save agent keeps them.
 # Used by: pytest. The store is the test's own (tests/conftest.py's XDG_CONFIG_HOME); packs are
@@ -14,9 +12,8 @@ from __future__ import annotations
 import pytest
 
 from harness.catalog import custom
-from harness.haskap_agents import catalog_view, groupchat, planner
+from harness.haskap_agents import catalog_view, planner
 from harness.ui import agents_page
-from harness.workflow import v4
 from tests.haskap_agents.test_haskap_agents import CLAUDE, _error, opener
 from tests.support.skill_packs import install_packs
 
@@ -77,34 +74,6 @@ def test_a_skill_that_cannot_be_carried_is_refused(packs):
     assert custom.listing()["agents"] == {}, "nothing refused was written"
 
 
-# When the agent runs, each skill is given as a guest's is: the pack's credit, then its SKILL.md
-# unmodified, after the agent's own words, through the same loader the guests use.
-def test_a_run_gives_the_agent_its_skills_as_a_guest_is_given_its_own(packs):
-    a = custom.create(AGENT)
-    told = v4.custom_addition(a)
-    assert told.index("Read the plan, then report the risks.") < told.index("Skills from Haskap")
-    assert ("--- Skill from the catalog: premortem, from Premortem "
-            "(https://github.com/PabloNAX/premortem-skill, MIT, pinned c43a3945eff7) ---") in told
-    assert PREMORTEM in told and RED_TEAM in told
-    assert told.index(PREMORTEM) < told.index(RED_TEAM)
-    # The Critic's skill is the same pack's same text, read the same way.
-    assert groupchat.skill_text(groupchat.GUESTS["critic"]) == PREMORTEM
-    # A run's snapshot holds them, and the agent in it is given them too.
-    snap = custom.snapshot([a.id])
-    assert snap[a.id]["skills"] == AGENT["skills"]
-    with custom.using({"custom_agents": snap}):
-        from harness import catalog as cat_mod
-
-        assert PREMORTEM in v4.custom_addition(cat_mod.catalog().custom[a.id])
-
-
-# An agent with no words of its own but a skill is still given its skill.
-def test_skills_alone_are_given(packs):
-    a = custom.create({**AGENT, "purpose": "", "instructions": "", "description": "",
-                       "skills": AGENT["skills"][:1]})
-    assert v4.custom_addition(a).startswith("Skills from Haskap's catalog that Launch checker")
-
-
 # A pack uninstalled after the save: the agent is unusable, saying which pack to install again,
 # so no run starts without its skill.
 def test_an_agent_whose_pack_is_gone_says_so(packs, monkeypatch, tmp_path):
@@ -112,8 +81,6 @@ def test_an_agent_whose_pack_is_gone_says_so(packs, monkeypatch, tmp_path):
     install_packs(monkeypatch, tmp_path / "later", {"plan-critique": {"red-team-review": RED_TEAM}})
     why = custom.unusable(custom.get(a.id), custom._library())
     assert why and "Premortem is not installed here" in why[0], why
-    with pytest.raises(KeyError):
-        custom.snapshot([a.id])
 
 
 # Agents and workflows' View agent lists each skill with its pack, licence and risk, linked to the

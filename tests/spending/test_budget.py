@@ -1,6 +1,6 @@
 # tests/spending/test_budget.py
 # Purpose: Checks the money ledger's ceilings (run and stage), allowances and spend
-#   attribution, and that the pipeline stops on a budget stop.
+#   attribution, and that every configured stage ceiling can bind.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
 # The ledger is harness/record/budget.py; what each ceiling can and cannot prevent
@@ -82,50 +82,6 @@ def test_stages_without_a_configured_ceiling_are_unbounded_by_stage():
     led.check(stage="escalate")  # no per-stage ceiling configured
 
 
-# Checks that run_ticket with an already exhausted run budget raises
-# BudgetExceeded before any of three concurrent builders starts.
-def test_the_run_is_stopped_before_builder_fan_out_not_after(config, ticket, tmp_path):
-    import asyncio
-
-    from harness.models import Approach
-    from harness.pipeline import Stages, run_ticket
-    from harness.record.audit import AuditLog
-
-    started: list[str] = []
-
-    # Stand-in build that records the approach and fails the test if it starts.
-    async def build(t, approach, round_no, instructions, chain=None):
-        started.append(approach.id)
-        raise AssertionError("a builder started despite an exhausted budget")
-
-    # Stand-in stage that fails the test if it runs.
-    async def never(*a, **k):
-        raise AssertionError("stage ran despite an exhausted budget")
-
-    # Stand-in escalation that returns its reason as text.
-    async def escalate(reason, context):
-        return f"ESCALATION: {reason}"
-
-    led = Ledger(run_usd_ceiling=1.0)
-    led.charge(stage="plan", role="planner", cost_usd=1.5)  # already over
-
-    with pytest.raises(BudgetExceeded):
-        asyncio.run(
-            run_ticket(
-                ticket=ticket,
-                approaches=[Approach(id=f"A{i}", summary="s", tradeoffs="t")
-                            for i in range(3)],
-                config=config,
-                stages=Stages(build=build, review=never, synthesize=never,
-                              escalate=escalate,
-                              snapshot_for=lambda c, s, *_: tmp_path),
-                audit=AuditLog(tmp_path, "run-budget"),
-                ledger=led,
-            )
-        )
-    assert not started, "builders fanned out before the budget was checked"
-
-
 # Checks that allowance() with share=3 gives each of three builders a third of the
 # build stage ceiling, through the call the builders use.
 def test_concurrent_builders_each_get_a_share_not_the_whole_stage_budget():
@@ -177,80 +133,6 @@ def test_allowance_is_unbounded_for_a_stage_with_no_ceiling():
     assert led.allowance(stage="escalate") == pytest.approx(10.0)
 
 
-# Checks that find_budget_error finds a BudgetExceeded inside an ExceptionGroup
-# and returns None for an unrelated error.
-def test_a_budget_stop_is_found_inside_an_exception_group():
-    from harness.record.budget import find_budget_error
-
-    group = ExceptionGroup(
-        "review of branch 'x' did not complete",
-        [RuntimeError("provider 500"), BudgetExceeded("stage 'review'", 5.0, 5.0, "USD")],
-    )
-    assert isinstance(find_budget_error(group), BudgetExceeded)
-    assert find_budget_error(RuntimeError("unrelated")) is None
-
-
-# Checks that a review stage budget stop ends the run before synthesis, is recorded
-# once as budget_exceeded (not review_failed), and is marked recorded so the CLI
-# does not record it again.
-def test_an_exhausted_review_stage_stops_the_run_rather_than_logging_a_failure(
-    config, ticket, tmp_path
-):
-    import asyncio
-
-    from harness.models import Approach, BuildResult, Diff, SuiteResults
-    from harness.pipeline import Stages, run_ticket
-    from harness.record.audit import AuditLog
-
-    # Stand-in build returning a passing BuildResult.
-    async def build(t, approach, round_no, instructions, chain=None):
-        return BuildResult(
-            builder_id="b", approach_id=approach.id, branch=f"br-{approach.id}",
-            model="openai/gpt-5.6-terra", family="openai",
-            diff=Diff(patch="p", files=("a.py",), lines_changed=1),
-            test_results=SuiteResults(passed=True, command="t", summary="ok"),
-            worktree_path="/tmp/x", candidate_id="candidate-a",
-        )
-
-    # Stand-in review that raises a review stage BudgetExceeded.
-    async def review(packet, spec, role, snapshot, *_):
-        raise BudgetExceeded("stage 'review'", 5.0, 5.0, "USD")
-
-    synthesized = []
-
-    # Stand-in synthesis that records its round and fails the test if it runs.
-    async def synthesize(t, builds, outcomes, round_no):
-        synthesized.append(round_no)
-        raise AssertionError("synthesis ran after the review budget was spent")
-
-    # Stand-in escalation.
-    async def escalate(reason, context):
-        return "ESCALATION"
-
-    audit = AuditLog(tmp_path, "run-budget-review")
-    with pytest.raises(BudgetExceeded) as caught:
-        asyncio.run(
-            run_ticket(
-                ticket=ticket,
-                approaches=[Approach(id="A0", summary="s", tradeoffs="t")],
-                config=config,
-                stages=Stages(build=build, review=review, synthesize=synthesize,
-                              escalate=escalate,
-                              snapshot_for=lambda c, s, *_: tmp_path),
-                audit=audit, human_approved=True,
-            )
-        )
-    assert not synthesized
-    events = [e["event"] for e in audit.entries()]
-    assert events.count("budget_exceeded") == 1
-    assert "review_failed" not in events, "a budget stop was logged as a review failure"
-    # Marked, so the CLI catching the same exception on the way out does not
-    # record the stop a second time.
-    assert caught.value.recorded is True
-
-
-
-
 # Checks that a run ceiling stop keeps scope "run" and names the stage whose check
 # tripped.
 def test_a_budget_stop_knows_the_stage_whose_check_tripped():
@@ -271,52 +153,6 @@ def test_spend_is_broken_out_by_role_and_by_builder_separately():
     summary = led.summary()
     assert summary["usd_by_role"] == {"builder": 3.0, "security_reviewer": 0.5}
     assert summary["usd_by_builder"] == {"builder-a": 1.0, "builder-b": 2.0}
-
-
-# Checks that a build stage budget stop from one builder stops the run even when
-# another builder returned a result.
-def test_an_exhausted_build_stage_stops_even_if_one_builder_survived(
-    config, ticket, tmp_path
-):
-    import asyncio
-
-    from harness.models import Approach, BuildResult, Diff, SuiteResults
-    from harness.pipeline import Stages, run_ticket
-    from harness.record.audit import AuditLog
-
-    # Stand-in build: A0 returns a result, the others raise a build stage
-    # BudgetExceeded.
-    async def build(t, approach, round_no, instructions, chain=None):
-        if approach.id == "A0":
-            return BuildResult(
-                builder_id="b", approach_id="A0", branch="br-A0", model="openai/gpt-5.6-terra",
-                family="openai", diff=Diff(patch="p", files=("a.py",), lines_changed=1),
-                test_results=SuiteResults(passed=True, command="t", summary="ok"),
-                worktree_path="/tmp/x",
-            )
-        raise BudgetExceeded("stage 'build'", 4.0, 4.0, "USD")
-
-    # Stand-in stage that fails the test if it runs.
-    async def never(*a, **k):
-        raise AssertionError("a later stage ran after the build budget was spent")
-
-    # Stand-in escalation.
-    async def escalate(reason, context):
-        return "ESCALATION"
-
-    with pytest.raises(BudgetExceeded):
-        asyncio.run(
-            run_ticket(
-                ticket=ticket,
-                approaches=[Approach(id=f"A{i}", summary="s", tradeoffs="t")
-                            for i in range(3)],
-                config=config,
-                stages=Stages(build=build, review=never, synthesize=never,
-                              escalate=escalate,
-                              snapshot_for=lambda c, s, *_: tmp_path),
-                audit=AuditLog(tmp_path, "run-budget-build"), human_approved=True,
-            )
-        )
 
 
 # Checks that every stage ceiling in config/pipeline.yaml names a stage some
@@ -368,23 +204,3 @@ def test_asking_for_an_allowance_does_not_count_as_being_charged():
     led.check(stage="compare")
     led.charge(stage="build", role="builder", cost_usd=0.2)
     assert led.summary()["usd_by_stage"] == {"build": 0.2}
-
-
-# Checks through postrun.check_stage_spend that a stage whose allowance was read
-# but never charged fails stage-ceiling-unused, using the real ledger's summary.
-def test_a_stage_that_was_only_metered_fails_the_ceiling_check():
-    from pathlib import Path
-
-    from harness.config import load_config
-    from harness.decide import postrun
-
-    config = load_config(Path(__file__).resolve().parents[2] / "config/pipeline.yaml")
-    led = Ledger(run_usd_ceiling=40.0,
-                 stage_usd_ceilings=dict(config.budget.stage_usd))
-    for stage in config.budget.stage_usd:
-        led.allowance(stage=stage)
-        if stage != "compare":
-            led.charge(stage=stage, role="r", cost_usd=0.01)
-    violations = postrun.check_stage_spend(config, led.summary(), {}, {})
-    assert [v.invariant for v in violations] == ["stage-ceiling-unused"]
-    assert "'compare'" in violations[0].detail

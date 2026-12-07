@@ -1,7 +1,8 @@
 # harness/subscription/claude_code.py
 # Purpose: Runs the pinned, unmodified Claude Code in a bubblewrap sandbox of its own, for the Claude subscription and the GLM Coding Plan.
-# Used by: harness.subscription (claude_runtime, claude_signin, broker, glm_coding, runtime_records),
-#   harness.providers (accounts, connections, quota_claude), harness.install, harness.ui.server.
+# Used by: adapters.claude_code_adapter.runner, harness.entries.broker,
+#   harness.entries.signin_hold, harness.haskap_agents.gateway, harness.install,
+#   harness.providers.accounts and 11 other modules.
 # Anthropic permits running Claude Code in another product on conditions
 # (code.claude.com/docs/en/legal-and-compliance): the binary installed and run as
 # published, no built-in authentication method removed or restricted, each person

@@ -370,19 +370,9 @@ def _builder_account(run_dir: Path) -> str:
     return said
 
 
-# Returns: The criterion row's evidence state (harness.decide.completeness.evidence_state):
-#   the recorded one, else computed from its status, basis and evidence.
+# Returns: The criterion row's recorded evidence state, "unverified" when it has none.
 def _criterion_state(row: dict) -> str:
-    if row.get("state"):
-        return str(row["state"])
-    try:
-        from harness.decide import completeness
-
-        return completeness.evidence_state(str(row.get("status") or ""),
-                                           str(row.get("basis") or ""),
-                                           row.get("evidence") or [])[0]
-    except Exception:  # noqa: BLE001 - a row that does not read is unverified
-        return "unverified"
+    return str(row.get("state") or "unverified")
 
 
 # Returns: The provenance of a check as conditions words: command, candidate commit and tree.
@@ -739,23 +729,3 @@ def owners_of(facts: dict[str, dict], gone: set[str]) -> dict[str, str]:
             if not f.get("unsupported") and not f.get("refused") and rid not in gone}
 
 
-# Returns: {run id: {"root", "owner", "parent", "started", "ticket" (resolved), "dir"}} for
-#   every run of roots ([(label, path)], the live one first wins) that is listed (owners_of),
-#   read now from the run logs.
-def owners(tickets_root: Path, roots) -> dict[str, dict]:
-    from harness.record import conversation_trash, run_dirs
-    from harness.ui import conversation_list
-
-    facts: dict[str, dict] = {}
-    where: dict[str, tuple[str, Path]] = {}
-    for label, d in run_dirs.run_dirs(list(roots)):
-        f = conversation_list.run_facts(d)
-        if f.get("start"):
-            facts[d.name] = f
-            where[d.name] = (label, d)
-    own = owners_of(facts, conversation_trash.deleted_ids(Path(tickets_root)))
-    return {rid: {"root": where[rid][0], "owner": cid, "dir": where[rid][1],
-                  "parent": facts[rid].get("revision_of") or facts[rid].get("resumed_from") or "",
-                  "started": facts[rid].get("started") or "",
-                  "ticket": resolved(str(facts[rid].get("ticket_path") or ""))}
-            for rid, cid in own.items()}

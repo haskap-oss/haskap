@@ -162,7 +162,7 @@ class World:
         monkeypatch.setattr(result_review, "connected", list)
         monkeypatch.setattr(registry, "get", lambda eid, base=None: CATALOG.get(eid))
         monkeypatch.setattr(entry_run, "run_entry", self._run_entry)
-        monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir, config: object())
+        monkeypatch.setattr(entry_step, "_risk_checker", lambda run_dir: object())
         monkeypatch.setenv(broker.SOCKET_ENV, "/tmp/haskap-host-test.sock")
 
     # The stand-in for harness.checks.review.ask: records the request, answers it with

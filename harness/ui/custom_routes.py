@@ -71,20 +71,6 @@ def answer(state, method: str, path: str, body: dict) -> tuple[int, dict]:
     return 404, {"error": "no such endpoint"}
 
 
-# Returns: (config, config_path) of this window, as a run it starts loads them.
-def _config(state):
-    return state._workflow_config(), state.config_path
-
-
-# Returns: The host capabilities of this computer (as /api/library reads them); None when
-#   they cannot be read.
-def _capabilities(state):
-    try:
-        return set((state.hosts([])["hosts"] or [{}])[0].get("capabilities") or [])
-    except Exception:  # noqa: BLE001 - then the hosts are not judged here; Start judges them
-        return None
-
-
 # ------------------------------------------------------------------ agents
 
 # Returns: An agent's page view (harness.catalog.custom.view, with what this computer lacks
@@ -92,7 +78,7 @@ def _capabilities(state):
 def _agent_view(state, cid: str) -> dict:
     from harness.catalog import custom
 
-    return {**custom.view(cid, _capabilities(state)), "used_by": _users(cid)}
+    return {**custom.view(cid), "used_by": _users(cid)}
 
 
 # Returns: (422, the agent's problems) for an AgentRefused.
@@ -105,9 +91,8 @@ def _agents(state, method: str, rest: list[str], body: dict) -> tuple[int, dict]
     from harness.catalog import custom
 
     if not rest and method == "GET":
-        got = custom.views(_capabilities(state))
+        got = custom.views()
         return 200, {**got, "agents": [{**a, "used_by": _users(a["id"])} for a in got["agents"]],
-                     "artifacts": custom.artifacts(),
                      "problems": [u["message"] for u in got.get("unusable") or []]}
     if not rest and method == "POST":
         try:
@@ -168,72 +153,68 @@ def _fields(body: dict) -> dict:
 # ------------------------------------------------------------------ workflows
 
 
-
 # ------------------------------------------------------------------ files
 
 # Answers POST /api/custom/export {"workflow": id} or {"agent": id}: the file's JSON and a
 # file name. Nothing secret, no model chain, no authorization.
 def _export(body: dict) -> tuple[int, dict]:
     from harness.catalog import custom
-    from harness.workflow import custom_workflows as cw
 
     if isinstance(body.get("agent"), str):
         a = custom.get(body["agent"])
         if a is None:
             raise KeyError(body["agent"])
-        return 200, {"ok": True, "name": cw.file_name(a.name, "agent"),
+        return 200, {"ok": True, "name": custom.file_name(a.name, "agent"),
                      "file": custom.export_agent(a.id)}
     return 400, {"ok": False, "error": "name an agent"}
 
 
-# Returns: An agent file whose agent has a name not used here (custom_workflows.free_name).
+# Returns: An agent file whose agent has a name not used here (harness.catalog.custom.free_name).
 def _freely_named(doc: dict) -> dict:
-    from harness.workflow import custom_workflows as cw
+    from harness.catalog import custom
 
     agent = doc.get("agent") if isinstance(doc.get("agent"), dict) else None
     if agent is None or not isinstance(agent.get("name"), str):
         return doc
-    return {**doc, "agent": {**agent, "name": cw.free_name(agent["name"], cw.taken_names())}}
+    return {**doc, "agent": {**agent, "name": custom.free_name(agent["name"],
+                                                               custom.taken_names())}}
 
 
 # Answers POST /api/custom/import {"file", "confirm"}: without confirm, the preview (what
-# would be made and what each agent can do; nothing written); with it, the import. A file
-# that is refused writes nothing.
+# would be made and what the agent can do; nothing written); with it, the import. A file
+# that is refused, or is not an agent file, writes nothing.
 def _import(state, body: dict) -> tuple[int, dict]:
     from harness.catalog import custom
-    from harness.workflow import custom_workflows as cw
 
     doc = body.get("file")
-    if isinstance(doc, dict) and doc.get("format") == "haskap-agent":
-        doc = _freely_named(doc)
-    parsed = cw.parse_import(doc)
+    if not isinstance(doc, dict) or doc.get("format") != custom.EXPORT_FORMAT:
+        return 422, {"ok": False, "problems": [tr("The file is not a Haskap workflow or agent.")]}
+    doc = _freely_named(doc)
+    parsed = custom.parse_import(doc)
     if not parsed["ok"]:
-        return 422, {"ok": False, "problems": parsed["problems"]
-                     or [tr("The file is not a Haskap workflow or agent.")]}
-    if parsed["kind"] == "agent":
-        if body.get("confirm") is not True:
-            from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
+        return 422, {"ok": False, "problems": [
+            p.get("message", str(p)) if isinstance(p, dict) else str(p)
+            for p in parsed["problems"]] or [tr("The file is not a Haskap workflow or agent.")]}
+    if body.get("confirm") is not True:
+        from harness.catalog.enforcement import CAPABILITIES_SELECTABLE as caps
 
-            fields = parsed.get("agent") or {}
-            chosen = [c for c in fields.get("capabilities") or () if c in caps]
-            # The skills it keeps (from skill packs installed here), and each it leaves out.
-            skills = [tr("{name} skill", name=s["skill"]) for s in fields.get("skills") or ()
-                      if isinstance(s, dict)]
-            return 200, {"ok": True, "preview": {
-                "kind": "agent", "name": fields.get("name", ""),
-                "agents": [{"name": fields.get("name", ""), "capabilities": chosen,
-                            "can": [caps[c].label for c in chosen] + skills}],
-                "lines": [tr("It gets no model, Web search Off, project context Off, and no "
-                             "Web access, and Downloads set to Package registries."),
-                          *(parsed.get("left_out") or []),
-                          tr("Nothing runs until you use it in a task.")]}}
-        try:
-            a = custom.import_agent(_freely_named(doc))
-        except custom.AgentRefused as exc:
-            return 422, {"ok": False, "problems": [p.get("message", str(p)) if isinstance(
-                p, dict) else str(p) for p in exc.problems]}
-        view = _agent_view(state, a.id)
-        return 200, {"ok": True, "agent": view, "agents": [view]}
-    # A workflow file: the earlier Workflows page that kept them is gone, so none is imported.
-    return 422, {"ok": False, "problems": [tr("Workflows are not imported here any more: this "
-                                              "file holds a workflow, not an agent.")]}
+        fields = parsed.get("agent") or {}
+        chosen = [c for c in fields.get("capabilities") or () if c in caps]
+        # The skills it keeps (from skill packs installed here), and each it leaves out.
+        skills = [tr("{name} skill", name=s["skill"]) for s in fields.get("skills") or ()
+                  if isinstance(s, dict)]
+        return 200, {"ok": True, "preview": {
+            "kind": "agent", "name": fields.get("name", ""),
+            "agents": [{"name": fields.get("name", ""), "capabilities": chosen,
+                        "can": [caps[c].label for c in chosen] + skills}],
+            "lines": [tr("It gets no model, Web search Off, project context Off, and no "
+                         "Web access, and Downloads set to Package registries."),
+                      *(parsed.get("left_out") or []),
+                      tr("Nothing runs until you use it in a task.")]}}
+    try:
+        a = custom.import_agent(doc)
+    except custom.AgentRefused as exc:
+        return 422, {"ok": False, "problems": [p.get("message", str(p)) if isinstance(
+            p, dict) else str(p) for p in exc.problems]}
+    view = _agent_view(state, a.id)
+    return 200, {"ok": True, "agent": view, "agents": [view]}

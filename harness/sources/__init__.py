@@ -1,45 +1,5 @@
 # harness/sources/__init__.py
-# Purpose: Public API for known-source declarations and verified offline caches.
-# Used by: harness applications and tests/sources; no agent sandbox network access is granted.
-
-from harness.sources.library import (
-    ApprovalRequiredError,
-    ChecksumError,
-    SourceError,
-    SourceFetchError,
-    SourceSizeError,
-    UnknownSourceError,
-    approve,
-    cache_verified,
-    cached_path,
-    declarations,
-    fetch,
-    handed,
-    handoff,
-    mounts,
-    register,
-    remove_cached,
-    revoke,
-    view,
-)
-
-__all__ = [
-    "ApprovalRequiredError",
-    "ChecksumError",
-    "SourceError",
-    "SourceFetchError",
-    "SourceSizeError",
-    "UnknownSourceError",
-    "approve",
-    "cache_verified",
-    "cached_path",
-    "declarations",
-    "fetch",
-    "handed",
-    "handoff",
-    "mounts",
-    "register",
-    "remove_cached",
-    "revoke",
-    "view",
-]
+# Purpose: The known-source declarations and the folders mounted read-only for them
+#   (harness.sources.library).
+# Used by: harness.sources.library's importers (harness.cli, harness.runtime.sandbox,
+#   harness.runtime.download_scope, harness.record.library).

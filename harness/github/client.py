@@ -1,7 +1,7 @@
 # harness/github/client.py
 # Purpose: The GitHub REST calls Haskap makes.
-# Used by: harness.cli, harness.ui.server, harness.github.publish, harness.github.stages,
-#   harness.github.clones, scripts.trial.seed_disposable_repo.
+# Used by: dev.tools.trial.seed_disposable_repo, harness.github.clones, harness.github.feedback,
+#   harness.github.publishing, harness.host.cli, and 4 other modules; tests.
 #
 # Standard library HTTP over an injectable transport, so every call can be
 # exercised without the network. Every failure is a GitHubError carrying a
@@ -313,14 +313,6 @@ class GitHubClient:
         if row is None:
             return False
         return row.get("verified") is True and row.get("visibility") != "private"
-
-    # Returns: The login GitHub links commit sha's author to (GET
-    #   /repos/{full_name}/commits/{sha}: its "author"), "" when GitHub links no
-    #   account (an email it does not know).
-    def commit_author_login(self, full_name: str, sha: str) -> str:
-        _, _, d = self._call("GET", f"/repos/{full_name}/commits/{quote(sha, safe='')}")
-        author = (d or {}).get("author") if isinstance(d, dict) else None
-        return str(author.get("login") or "") if isinstance(author, dict) else ""
 
     # Returns: The account's repositories (owner, collaborator, organisation
     #   member), most recently pushed first, at most limit (100 per page).

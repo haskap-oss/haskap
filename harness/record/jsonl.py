@@ -1,17 +1,10 @@
 # harness/record/jsonl.py
 # Purpose: Reads and appends the JSON Lines run artifacts with one parsing contract for every log.
-# Used by: harness.cli, harness.agents.{chain,resume_notes,sdk_stages},
-#   harness.decide.{criterion_checks,execution_evidence,integrity},
-#   harness.github.{drafts,publish,record},
-#   harness.loop.{dep_handoff,engine}, harness.record.{audit,calls,checkpoints,
-#   escalation_facts,observability,reassess,rerun_logs,resume_identity,resume_needs,
-#   resume_preview,run_build,taken_up,taken_up_candidate,truthful,work_plan},
-#   harness.research.{evidence,evidence_gate,records,search_switch,search_usage},
-#   harness.review.tree_binding, harness.runtime.{newer_base,run_control,workcopy_state},
-#   harness.specialists.{documentation,engine,runners,selector_fix},
-#   harness.subscription.{continuation,policy,request_budget,request_ledger,runtime_records},
-#   harness.ui.{completeness_view,evidence_view,process_graph,reader,run_graph,scope_view,search_activity,
-#   server,taken_up_said,troubleshooting}, harness.workflow.{definition,estimate}.
+# Used by: harness.record.{artifacts,audit,downloads,interruptions,library,run_dirs},
+#   harness.host.{apply,deliverables,journal,needs_you},
+#   harness.haskap_agents.{activity,groupchat,ledger,workspace}, harness.crews.runs,
+#   harness.github.record, harness.providers.model_evidence, harness.runtime.risk_checker,
+#   harness.ui.{conversation_care,host_runs,result_view,run_changes,run_finish}.
 # Every *.jsonl the harness writes (audit, spans, proxy, hooks, the
 # publication record) is appended one whole line at a time, newline last, so the
 # newline is the commit point. A final line with no newline is an incomplete write

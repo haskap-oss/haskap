@@ -62,9 +62,9 @@ def _zip() -> bytes:
 # output). Returns: the world with "standin" and "zip_id".
 @pytest.fixture
 def ww(world, monkeypatch, tmp_path):  # noqa: F811
-    from harness.record import artifacts
     from harness.runtime import agent_profiles as ap
     from harness.ui import library_view, server
+    from tests.support import library_items
     from tests.support import team_world as tw
 
     monkeypatch.setattr(server.UIState, "github_status", lambda self: {
@@ -74,10 +74,7 @@ def ww(world, monkeypatch, tmp_path):  # noqa: F811
     ap.save("spec", {"route": "claude-code", "model": "anthropic/claude-haiku-5-5"}, [])
     standin = planner_standin.install(monkeypatch)
     state = world["state"]
-    run_dir = state.runs_root / "run-budget"
-    (run_dir / "rec").mkdir(parents=True, exist_ok=True)
-    (run_dir / "rec" / "budget.zip").write_bytes(_zip())
-    artifacts.record(run_dir, name="budget.zip", kind="files", step="build", store="rec/budget.zip")
+    library_items.add(state.tickets_root, "budget.zip", _zip())
     ids = {i["name"]: i["id"] for i in library_view.answer(state)["items"]}
     return {**world, "standin": standin, "zip_id": ids["budget.zip"]}
 

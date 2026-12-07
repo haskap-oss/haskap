@@ -1,10 +1,9 @@
 # harness/runtime/archive_inspect.py
 # Purpose: Lists a ZIP archive's entries and reads a bounded excerpt of one, without extracting anything.
-# Used by: harness.agents.archive_tool and harness.haskap_agents.tools (imported), and
-#   harness.runtime.archive_reader (run by file path as a confined worker process).
+# Used by: harness.haskap_agents.tools, harness.runtime.archive_reader.
 # Looks inside a ZIP archive without extracting it: lists its entries and reads a
-# bounded excerpt of one entry. harness.agents.archive_tool uses it to show agents what
-# an input archive holds. Standard library only.
+# bounded excerpt of one entry, to show agents what an input archive holds. Standard
+# library only.
 # Guarantees enforced here: nothing is extracted or written (entries are read into memory
 # in chunks, so an entry name never chooses a path on disk) and nothing is executed (bytes
 # are returned as text or a hex head). An entry is never read when its name is unsafe
@@ -288,28 +287,6 @@ def read_entry(path: str | Path, entry: str, max_bytes: int = DEFAULT_EXCERPT) -
     if _looks_binary(data):
         return {**out, "binary": True, "head_hex": data[:64].hex(" ")}
     return {**out, "binary": False, "text": data.decode("utf-8", "replace")}
-
-
-# Resolves the archive path a tool call names to a file inside root.
-# Inputs: raw is the path from the tool call (relative to root or absolute inside it, ~ is
-# expanded); root is the repository or the agent's copy of it.
-# Returns: The resolved absolute path (symbolic links followed).
-# Errors: ArchiveRefused when the resolved path is outside root (through '..' or a link:
-# harness.runtime.tool_paths.in_copy, whose sentence says what is accepted) or is not a
-# regular file (an empty raw names root itself, which is refused as not a file).
-# The check is made once, at call time; the worker opens the path later.
-def resolve_archive(raw: str, root: Path) -> Path:
-    from harness.runtime.tool_paths import in_copy
-
-    root = Path(root).resolve()
-    rel = in_copy(root, str(Path(raw).expanduser()) if raw else "", what="The archive",
-                  example="inputs/parts.zip")
-    if rel.startswith("!"):
-        raise ArchiveRefused(rel[1:])
-    p = (root / rel).resolve()
-    if not p.is_file():
-        raise ArchiveRefused(f"{raw} is not a file in the repository")
-    return p
 
 
 # Formats a list_entries or read_entry result as the text the agent reads.

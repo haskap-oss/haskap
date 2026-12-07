@@ -1,6 +1,6 @@
 # harness/runtime/role_setup.py
 # Purpose: Each agent profile's model demand (light, standard, deep) and the reasoning setting sent for its role, with sources.
-# Used by: harness.runtime.profile_defaults, harness.subscription.plan_role, harness.agents.roles.
+# Used by: harness.providers.model_evidence, harness.runtime.profile_defaults.
 # The recommended setup (harness.runtime.profile_defaults) gives each agent profile a model by
 # its demand: light (scoped work: a helper's one assignment, a dependency check, a summary;
 # the most quota-efficient eligible model), standard (ordinary

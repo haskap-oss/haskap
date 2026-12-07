@@ -1,7 +1,8 @@
 # harness/runtime/toolchains.py
 # Purpose: The toolchains config/toolchains.yaml declares (Node, pnpm, uv, Codex, Kimi Code, Claude Code) and where they are installed.
-# Used by: harness.install, harness.runtime.sandbox, harness.runtime.run_python, harness.providers.availability,
-#   harness.decide.environment, and 16 other modules.
+# Used by: adapters._shared.injail.package_install, adapters.claude_code_adapter.runner,
+#   adapters.codex_adapter.runner, adapters.copilot_cli_adapter.runner,
+#   adapters.hermes_agent_adapter.runner, adapters.pi_adapter.runner and 59 other modules.
 # The toolchains declared in config/toolchains.yaml and where they are installed on this
 # host: under install_root() ($HASKAP_TOOLCHAINS, else the data root's toolchains folder),
 # which the sandboxes hide with the rest of Haskap's data. bind mounts installed toolchains
@@ -678,30 +679,3 @@ def bind(binds, pnpm_too: bool = False) -> None:
             binds.add_ro(app)
 
 
-# Returns declared against installed for node, codex, kimi_code, claude_code, pnpm and copilot
-# ({declared, installed, home}; installed is "" when not installed and checked), plus the
-# browser declaration, for the setup page and ./setup.sh.
-def describe() -> dict:
-    decl = declared()
-    n = node()
-    c = codex()
-    k = kimi_code()
-    cc = claude_code()
-    pn = pnpm()
-    cp = copilot()
-    return {"node": {"declared": (decl.get("node") or {}).get("version", ""),
-                     "installed": n["version"] if n else "", "home": str(node_home())},
-            "codex": {"declared": (decl.get("codex") or {}).get("version", ""),
-                      "installed": c["version"] if c else "", "home": str(codex_home_dir())},
-            "kimi_code": {"declared": (decl.get("kimi_code") or {}).get("version", ""),
-                          "installed": k["version"] if k else "",
-                          "home": str(kimi_code_home_dir())},
-            "claude_code": {"declared": (decl.get("claude_code") or {}).get("version", ""),
-                            "installed": cc["version"] if cc else "",
-                            "home": str(claude_code_home_dir())},
-            "pnpm": {"declared": (decl.get("pnpm") or {}).get("version", ""),
-                     "installed": pn["version"] if pn else "", "home": str(pnpm_home_dir())},
-            "copilot": {"declared": (decl.get("copilot") or {}).get("version", ""),
-                        "installed": cp["version"] if cp else "",
-                        "home": str(copilot_home_dir())},
-            "browser": decl.get("browser") or {}}

@@ -1,9 +1,7 @@
 # harness/runtime/private_json.py
 # Purpose: Writes Haskap's settings files privately (0600) and atomically, one writer at a time, and reads their values safely.
-# Used by: harness.runtime.search_settings, harness.runtime.request_settings,
-#   harness.runtime.token_settings, harness.runtime.context_strategy, harness.runtime.ui_target, harness.research.refusals,
-#   harness.runtime.agent_profiles, harness.runtime.saved_teams, harness.runtime.remote_access,
-#   harness.haskap_agents.licence_memory.
+# Used by: harness.catalog.agent_trash, harness.catalog.custom, harness.context.project_knowledge,
+#   harness.crews.chat, harness.crews.rules, harness.crews.runs and 42 other modules.
 # Shared helpers for the settings files Haskap writes in its settings folder. The lock
 # and the atomic write are separate: a caller that needs one writer at a time holds
 # locked() around its read, change and write_json(). Nothing here reads a credential

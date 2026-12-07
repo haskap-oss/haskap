@@ -1,7 +1,6 @@
 # harness/runtime/git_ops.py
 # Purpose: Git worktrees for builders, candidate commits, frozen candidates, and diffs computed from git, not reported by agents.
-# Used by: harness.loop.engine, harness.agents.sdk_stages, harness.cli, harness.delegation.runner,
-#   harness.decide.completeness, and 13 other modules.
+# Used by: harness.checks.deps, harness.host.apply, harness.host.checks, harness.host.graph.
 # Builders' git worktrees, candidate commits, frozen candidates, exported trees and diffs.
 # Worktree isolation is a thin wrapper over git worktree. Diff facts (file list, line
 # counts, the patch whose sha256 approvals compare) are computed here from git, never
@@ -11,14 +10,12 @@
 
 from __future__ import annotations
 
-import contextlib
 import hashlib
 import os
 import re
 import shutil
 import stat
 import tempfile
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,13 +63,6 @@ def is_generated(path: str) -> bool:
             or path == ".coverage"
             or any(p in ("__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache",
                          "node_modules") or p.endswith(".egg-info") for p in parts[:-1]))
-
-
-# Returns stdout of git in a repository the harness owns (host_git.out, unconfined); never
-# for the working copy or a worktree, which take _agent_git.
-# Errors: GitError on a non-zero exit when check.
-def _git(repo: Path, *args: str, check: bool = True) -> str:
-    return host_git.out(repo, *args, check=check)
 
 
 # Runs git confined (host_git.run_confined) in the working copy or a worktree, whose config,
@@ -129,103 +119,6 @@ class Worktree:
         return (self.path, *((self.git_dir,) if self.git_dir else ()))
 
 
-# Creates a worktree for a builder on branch, cut at base_ref of the working copy repo.
-# Inputs: root is the directory worktrees go under; the directory name is branch with "/"
-#   replaced by "_". An existing directory of that name is removed first.
-# Returns: The Worktree, with base_ref resolved to a commit sha.
-# Errors: GitError through copy_git_dir or _agent_git (an unknown base_ref included);
-#   ConfinementRefused through host_git.run_confined; OSError from mkdir.
-# Side effects: Creates root and the worktree directory; creates or resets the branch in
-#   the copy (git worktree add -B).
-# Each builder gets its own checkout, so concurrent builders cannot see or overwrite each
-# other's files, and a reviewer cannot learn authorship from another builder's tree.
-def create_worktree(
-    *, repo: Path, root: Path, branch: str, base_ref: str = "HEAD"
-) -> Worktree:
-    repo = repo.resolve()
-    root = root.resolve()
-    root.mkdir(parents=True, exist_ok=True)
-    path = root / branch.replace("/", "_")
-
-    if path.exists():
-        remove_worktree(repo=repo, path=path)
-
-    git_dir = copy_git_dir(repo)
-    base_sha = _agent_git(repo, "rev-parse", base_ref).strip()
-    # -B, not -b: branch names are stable within a run, so a resumed run asks
-    # for a branch that already exists even though its worktree is gone. -B
-    # resets it to the base commit, which is what idempotent resumption means
-    # here: the builder redoes its work from base rather than inheriting a
-    # half-finished tree from the crashed attempt.
-    # The directory is made first, so the confinement can name it: the
-    # checkout runs whatever smudge filter the copy's config names, and it may
-    # write this worktree and the git directory and nothing else.
-    path.mkdir()
-    _agent_git(repo, "worktree", "add", "--force", "-B", branch, str(path), base_sha,
-               writable=(path, git_dir))
-    return Worktree(path=path, branch=branch, base_ref=base_sha, git_dir=git_dir)
-
-
-# Returns the commit branch holds on top of base in the copy, for a resumed run to adopt;
-# None when the run that made the branch recorded a different base (or none), the branch
-# does not exist, or it still sits at base.
-# Inputs: recorded_base is the base the earlier run recorded building on. Requiring it to
-#   equal base is stricter than an ancestry check on purpose: if the target moved back to
-#   an ancestor, a commit built on the later base still descends from it, and adopting it
-#   would put the commits between the two into the candidate's diff.
-# Errors: ConfinementRefused, GitUnsafe through host_git.run_confined (read confined).
-def candidate_commit(*, repo: Path, branch: str, base: str,
-                     recorded_base: str | None) -> str | None:
-    if recorded_base != base:
-        return None
-    tip = _agent_git(repo, "rev-parse", "--verify", "--quiet",
-                     f"refs/heads/{branch}^{{commit}}", check=False).strip()
-    return tip if tip and tip != base else None
-
-
-# Fast-forwards a fresh worktree's branch to commit (git merge --ff-only, confined).
-# The branch was just cut at the base and commit descends from it, so nothing is merged or
-# rewritten and the diff against the base is exactly the commit's change.
-# Errors: GitError through _agent_git when the merge is not a fast-forward.
-def adopt_commit(*, worktree: Worktree, commit: str) -> None:
-    _agent_git(worktree.path, "merge", "--ff-only", "--quiet", commit,
-               writable=worktree.writable)
-
-
-# Puts the work saved as commit back into a fresh worktree as uncommitted changes: the
-# branch and index back at the base (git reset --mixed), the files as in commit. New files
-# of the commit are left untracked. Used for a paused agent's worktree on resume.
-# Errors: GitError through adopt_commit or _agent_git.
-def restore_uncommitted(*, worktree: Worktree, commit: str) -> None:
-    adopt_commit(worktree=worktree, commit=commit)
-    _agent_git(worktree.path, "reset", "--quiet", "--mixed", worktree.base_ref,
-               writable=worktree.writable)
-
-
-# Deletes a worktree directory from the harness (no git runs in it: git worktree remove
-# checks status first, which would run the copy's clean filters), then lets confined git
-# prune the copy's record of it.
-# Returns: Nothing.
-# Errors: ConfinementRefused or GitUnsafe through host_git.run_confined; a GitError
-#   (copy_git_dir) is suppressed. Deletion failures are ignored (rmtree ignore_errors).
-# Side effects: Releases protected-input mounts under path (protected_fs.release_under),
-#   restores modes under it (anchored at path.parent, links not followed), removes it.
-def remove_worktree(*, repo: Path, path: Path) -> None:
-    from harness.record.reclaim import restore_tree
-    from harness.runtime import protected_fs
-
-    if os.path.lexists(path):
-        # Its protected inputs' read-only mounts first: a mount point cannot
-        # be removed (harness.runtime.protected_fs).
-        protected_fs.release_under(path)
-        # Anchored at the worktree root, which the harness chose; nothing
-        # below it is followed if it is a link (harness.record.reclaim).
-        restore_tree(path, root=path.parent)
-        shutil.rmtree(path, ignore_errors=True)
-    with contextlib.suppress(GitError):
-        _agent_git(repo, "worktree", "prune", writable=(copy_git_dir(repo),), check=False)
-
-
 # Worktree directory names are `harness_<run_id>-r<N>_<hash>`, from
 # `opaque_branch_name` with "/" replaced. The run id is recoverable from the
 # name, which is what lets a later process tell one run's leftovers from
@@ -239,51 +132,6 @@ def remove_worktree(*, repo: Path, path: Path) -> None:
 # and export (``.docs-base``, ``.docs``: harness.specialists.documentation).
 _WORKTREE_NAME = re.compile(
     r"^harness_(?P<run>run-.+)-r\d+_[0-9a-f]+(?:\.(?:frozen|check|docs-base|docs))?$")
-
-
-# Groups the directories under root whose names match _WORKTREE_NAME by run id.
-# Returns: run id -> paths (sorted); includes the .frozen, .check, .docs-base and .docs
-#   siblings. {} when root cannot be listed.
-def worktrees_by_run(root: Path) -> dict[str, list[Path]]:
-    out: dict[str, list[Path]] = {}
-    try:
-        entries = sorted(p for p in Path(root).iterdir() if p.is_dir())
-    except OSError:
-        return out
-    for path in entries:
-        m = _WORKTREE_NAME.match(path.name)
-        if m:
-            out.setdefault(m.group("run"), []).append(path)
-    return out
-
-
-# Removes every directory worktrees_by_run attributes to run_id under root: the worktrees
-# and their .frozen, .check, .docs-base and .docs siblings.
-# Returns: The paths removed (attempted; removal errors are ignored).
-# Errors: Through remove_worktree.
-# Side effects: Restores modes under each (an agent may have changed them), deletes it,
-#   prunes the copy's worktree records. The committed work survives: it is on the branch,
-#   which is not deleted.
-def remove_run_worktrees(*, repo: Path, root: Path, run_id: str) -> list[Path]:
-    from harness.record.reclaim import restore_tree
-
-    removed: list[Path] = []
-    for path in worktrees_by_run(root).get(run_id, []):
-        # Removable even if an agent took its modes (harness.record.reclaim).
-        restore_tree(path, root=root)
-        remove_worktree(repo=repo, path=path)
-        removed.append(path)
-    return removed
-
-
-# Returns the text of path at ref in a repository the harness owns (a frozen candidate), or
-# None when git cannot show it (absent there, or any other git failure). Used to read the
-# base version of a changed test file.
-def file_at(repo: Path, ref: str, path: str) -> str | None:
-    try:
-        return _git(repo, "show", f"{ref}:{path}")
-    except GitError:
-        return None
 
 
 # Returns lines added plus removed from git diff --numstat output. A binary file reports
@@ -373,91 +221,6 @@ _BACKUP = re.compile(r"^(?:\.(?P<swap>.+)\.sw[op]|\.#(?P<lock>.+)|(?P<stem>.+?)"
                      r"(?:\.bak\d*|\.orig|\.rej|~))$")
 SCRATCH_DIRS = ("workspace/", "scratch/", "tmp/")
 SCRATCH_NAMES = ("*.tmp",)
-
-
-# Returns the path that path is named as a backup of (x.bak, x.bakN, x.orig, x.rej, x~,
-# .x.swp, .x.swo, .#x), in the same directory; "" when the name is not a backup name.
-def _backup_of(path: str) -> str:
-    head, _, name = path.rpartition("/")
-    m = _BACKUP.match(name)
-    if not m:
-        return ""
-    stem = m.group("swap") or m.group("lock") or m.group("stem") or ""
-    return f"{head}/{stem}" if head else stem
-
-
-# Classifies a file new since the base.
-# Inputs: declared are the paths the accepted task names; present are the other files of
-#   the candidate and of the base.
-# Returns: ("keep", ""), ("set_aside", reason) or ("flag", reason). A declared file is always
-#   kept. A backup name is set aside only when the file it backs up is present (also
-#   checked without a leading scratch directory); otherwise it may be the only copy and is
-#   flagged. A file under a scratch directory or named *.tmp is kept and flagged.
-def classify_new_file(path: str, *, declared: frozenset[str],
-                      present: frozenset[str]) -> tuple[str, str]:
-    import fnmatch
-
-    if path in declared:
-        return "keep", ""
-    stem = _backup_of(path)
-    if stem:
-        rel = stem.split("/", 1)[1] if stem.startswith(SCRATCH_DIRS) else stem
-        original = next((x for x in (stem, rel) if x in present), "")
-        if original:
-            return "set_aside", f"a backup of {original}, which the change contains"
-        return "flag", f"named like a backup of {stem}, which is not in the change"
-    if path.startswith(SCRATCH_DIRS):
-        return "flag", f"under {path.split('/', 1)[0]}/, often a scratch folder; kept"
-    if any(fnmatch.fnmatchcase(path.rsplit("/", 1)[-1], pat) for pat in SCRATCH_NAMES):
-        return "flag", "named like a temporary file; kept"
-    return "keep", ""
-
-
-# commit_all, with unambiguous backups (classify_new_file) kept out of the commit.
-# Inputs: set_aside is a harness-owned directory outside the worktree; declared as for
-#   classify_new_file.
-# Returns: (sha, ((path, reason) set aside), ((path, reason) kept but flagged)).
-# Errors: GitError through _agent_git or commit_all; OSError from copying.
-# Side effects: Stages all changes; copies each set-aside regular file (never a link) into
-#   set_aside, then unstages it; commits. A set-aside entry that is a link or not a regular
-#   file is kept out of the commit but not copied. Nothing is deleted from the worktree.
-# Only files new since the base are considered: a tracked file that matches a backup name
-# is part of the project.
-def commit_candidate(*, worktree: Worktree, message: str, set_aside: Path,
-                     declared: frozenset[str] = frozenset(),
-                     ) -> tuple[str, tuple[tuple[str, str], ...], tuple[tuple[str, str], ...]]:
-    # Confined git in the worktree, writable the worktree and git_dir; returns stdout.
-    def git(*args: str) -> str:
-        return _agent_git(worktree.path, *args, writable=worktree.writable)
-
-    git("add", "-A", "--", ".", *_ARTIFACT_EXCLUDES)
-    _unstage_generated(git, worktree.base_ref)
-    added = [p for p in git("diff", "--cached", "--name-only", "--no-renames",
-                            "--diff-filter=A", worktree.base_ref, "--").splitlines() if p]
-    staged = set(git("diff", "--cached", "--name-only", "--no-renames",
-                     worktree.base_ref, "--").splitlines())
-    tracked = set(git("ls-tree", "-r", "--name-only", worktree.base_ref).splitlines())
-    aside: list[tuple[str, str]] = []
-    flagged: list[tuple[str, str]] = []
-    for p in added:
-        verdict, why = classify_new_file(p, declared=declared,
-                                         present=frozenset((staged | tracked) - {p}))
-        if verdict == "set_aside":
-            aside.append((p, why))
-        elif verdict == "flag":
-            flagged.append((p, why))
-    if aside:
-        root = Path(set_aside)
-        for rel, _why in aside:
-            src = worktree.path / rel
-            if src.is_symlink() or not src.is_file():
-                continue
-            dst = root / rel
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(src, dst, follow_symlinks=False)
-        git("reset", "-q", "--", *(p for p, _ in aside))
-    sha = commit_all(worktree=worktree, message=message, exclude=tuple(p for p, _ in aside))
-    return sha, tuple(aside), tuple(flagged)
 
 
 # Returns HEAD of the working copy or a worktree, read with confined git and nothing
@@ -566,54 +329,6 @@ def export_tree(git_dir: Path, sha: str, dest: Path) -> Path:
         if not link.resolve().is_relative_to(real):
             raise GitError(f"{link.relative_to(dest)} links outside the tree")
     return dest
-
-
-# Whether every change from base to sha, outside paths ignore accepts, only removes content.
-# Inputs: git_dir is a repository the harness owns (a frozen candidate); ignore(path) skips
-#   a path.
-# Returns: True when each path is a whole-file deletion (D), or a modification (M) of a
-#   regular file with unchanged mode whose old and new blobs are text (no NUL, valid UTF-8)
-#   and whose new lines are the old lines with some removed, in order. True also when
-#   there is no change. False for anything else and whenever git fails.
-# Decided from git's raw change list and the blobs, never from the absence of + lines,
-# which a binary modification does not have.
-def deletes_only(git_dir: Path, base: str, sha: str, *,
-                 ignore: Callable[[str], bool] = lambda _p: False) -> bool:
-    raw = host_git.run(git_dir, "diff", "--raw", "-z", "--no-renames", "--no-abbrev",
-                       "--end-of-options", base, sha, "--", binary=True)
-    if raw.returncode != 0:
-        return False
-    fields = raw.stdout.split(b"\0")
-    i = 0
-    while i + 1 < len(fields) and fields[i]:
-        meta, path = fields[i].decode("ascii", "replace"), fields[i + 1].decode(
-            "utf-8", "surrogateescape")
-        i += 2
-        if ignore(path):
-            continue
-        try:
-            old_mode, new_mode, old_sha, new_sha, status = meta.lstrip(":").split()
-        except ValueError:
-            return False
-        if status == "D":
-            continue
-        if status != "M" or old_mode != new_mode or old_mode not in ("100644", "100755"):
-            return False
-        old, new = (host_git.run(git_dir, "cat-file", "blob", s, binary=True)
-                    for s in (old_sha, new_sha))
-        if old.returncode or new.returncode:
-            return False
-        if b"\0" in old.stdout or b"\0" in new.stdout:
-            return False
-        try:
-            old_lines = old.stdout.decode("utf-8").splitlines(keepends=True)
-            new_lines = new.stdout.decode("utf-8").splitlines(keepends=True)
-        except UnicodeDecodeError:
-            return False
-        remaining = iter(old_lines)
-        if not all(any(line == kept for kept in remaining) for line in new_lines):
-            return False
-    return True
 
 
 # Returns the change from base to sha as a Diff (patch, files, lines_changed; its sha256 is

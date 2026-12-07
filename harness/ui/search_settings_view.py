@@ -15,7 +15,7 @@
 
 from __future__ import annotations
 
-from harness.research import routes
+from harness.providers.search import routes
 from harness.runtime import search_settings
 
 

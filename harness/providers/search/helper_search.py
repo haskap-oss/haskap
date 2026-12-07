@@ -1,10 +1,7 @@
 # harness/providers/search/helper_search.py
 # Purpose: Web search through one bounded helper turn on a separately selected subscription runtime.
-# Used by: harness.research.tools, harness.research.run, harness.research.refusals,
-#   harness.research.planner_search, harness.subscription.broker.
-#   Also harness.entries.search_service.
-#   Moved from harness.research.helper_search, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.entries.search_service, harness.haskap_agents.researcher,
+#   harness.providers.search.key_search, harness.providers.search.refusals.
 
 # Web search through a separately selected search connection: one bounded helper turn on
 # that subscription's own runtime (Codex, Claude Code, Kimi Code CLI, or Claude Code on
@@ -67,6 +64,21 @@ class SearchQuota(SearchError):
 # provider_reason the provider's own words, cleaned, which is what the refusal keeps.
 class SearchRefused(SearchUnavailable):
     provider_reason: str = ""
+
+
+# Returns: What kind of failure a search error is, in one word for a person's check of a
+#   connection (harness.providers.search.refusals): "limit", "cancelled", "timeout", "quota",
+#   "refused", "unavailable", else "failed".
+def failure_kind(exc: SearchError) -> str:
+    from harness.providers.search.search import SearchRateLimited
+
+    for cls, kind in ((SearchLimitReached, "limit"), (SearchCancelled, "cancelled"),
+                      (SearchTimedOut, "timeout"), (SearchQuota, "quota"),
+                      (SearchRefused, "refused"),
+                      (SearchRateLimited, "quota"), (SearchUnavailable, "unavailable")):
+        if isinstance(exc, cls):
+            return kind
+    return "failed"
 
 
 # How many searches a run has made, and its limit when it has one (None, the default:
@@ -133,15 +145,14 @@ class RuntimeSearch:
     max_cost_usd = 0.0
 
     # Inputs: route is the selected search connection; model the helper's model on it;
-    #   counter the run's shared search count; session, status and loop are the broker's
-    #   session factory, the connection's state now and the run's event loop (stand-ins in
-    #   tests); search_mode is Codex's search mode ("" for the others); strict is Strict
+    #   counter the run's shared search count; session and status are the broker's
+    #   session factory and the connection's state now (stand-ins in tests); search_mode is Codex's search mode ("" for the others); strict is Strict
     #   search limits.
     def __init__(self, route: routes.SearchRoute, *, model: str, counter: SearchCounter,
                  timeout: float = routes.HELPER_TIMEOUT_SECONDS,
                  max_requests: int = routes.HELPER_MAX_REQUESTS,
                  cancelled: Callable[[], bool] = lambda: False, session=None,
-                 status: Callable[[], routes.SearchRoute] | None = None, loop=None,
+                 status: Callable[[], routes.SearchRoute] | None = None,
                  search_mode: str = "", strict: bool = False) -> None:
         self.route, self.model, self.counter = route, model, counter
         # Strict search limits (``routes.strict_of``): the helper session is
@@ -159,10 +170,6 @@ class RuntimeSearch:
         # disconnected since the run started is refused, nothing sent).
         self._session = session
         self._status = status or (lambda: routes.route_for(route.connection, _routes_now()))
-        # The run's event loop, whose per-account gates (``plan_role._gate``)
-        # every plan session of the run waits in; None: the account's places
-        # across runs only (``account_slots``).
-        self.loop = loop
         self.last: dict = {}
 
     # Runs one search through a helper turn.
@@ -203,48 +210,18 @@ class RuntimeSearch:
             place()
 
     # Waits for a place on the provider's account, within the search's time limit.
-    # Returns: a function that gives the place back. Uses the run's gate for the provider
-    #   (plan_role._gate, on the run's loop) when called off that loop; otherwise the
-    #   account's place across runs (account_slots).
+    # Returns: a function that gives the place back: the account's place across runs
+    #   (account_slots).
     # Errors: SearchCancelled or SearchTimedOut while waiting; the taken search is then
     #   given back to the counter.
     def _place(self, provider: str):
-        import asyncio
         import time
 
-        from harness.subscription import account_slots, plan_role
+        from harness.subscription import account_slots
+        from harness.subscription.broker import PLAN_CONCURRENCY
 
         deadline = time.monotonic() + self.timeout
-        try:
-            here = asyncio.get_running_loop()
-        except RuntimeError:
-            here = None
-        # From the loop's own thread its gate cannot be waited for here (the
-        # loop would wait on itself): the account's place across runs then.
-        if self.loop is not None and self.loop.is_running() and here is not self.loop:
-            box: dict = {}
-
-            # Takes the run's gate for the provider on the run's loop and returns it.
-            async def enter():
-                box["gate"] = gate = plan_role._gate(provider)
-                await gate.acquire()
-                return gate
-
-            fut = asyncio.run_coroutine_threadsafe(enter(), self.loop)
-            while True:
-                try:
-                    gate = fut.result(timeout=0.2)
-                    return lambda: self.loop.call_soon_threadsafe(gate.release)
-                except TimeoutError:
-                    pass
-                if self.cancelled() or time.monotonic() > deadline:
-                    fut.cancel()
-                    self.counter.count(-1)
-                    raise (SearchCancelled("the search was stopped while it waited for a "
-                                           "place on the account") if self.cancelled() else
-                           SearchTimedOut("every place on the account stayed in use for the "
-                                          "search's time limit; nothing was sent"))
-        n = plan_role.places()
+        n = account_slots.cap(PLAN_CONCURRENCY)
         while True:
             slot, held_by = account_slots.try_take(provider, n)
             if slot is not None:

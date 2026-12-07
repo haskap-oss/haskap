@@ -24,7 +24,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import signal
 import subprocess
 import sys
 import threading
@@ -33,13 +32,10 @@ from pathlib import Path
 
 import pytest
 
-from harness.agents import chain
 from harness.providers import accounts
 from harness.runtime import agent_profiles as ap
-from harness.runtime import provider_keys as pk
 from harness.runtime import sandbox, switchgate
-from tests.planning.test_team_tree_ui import _api
-from tests.support import kimi_standin, provider_standin, race_world
+from tests.support import race_world
 
 ROOT = Path(__file__).resolve().parents[2]
 CAN, WHY = sandbox.available()
@@ -96,142 +92,10 @@ def _profiles_digest() -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else ""
 
 
-# Posts the page's switch request for `route`; returns the clock before it, the
-# clock at its answer, and the answer. Asserts HTTP 200.
-def _switch(w, route: str, on: bool) -> tuple[float, float, dict]:
-    t0 = time.monotonic()
-    status, body = _api(w, "POST", f"/api/providers/{route}/switch", {"on": on})
-    t1 = time.monotonic()
-    assert status == 200, body
-    return t0, t1, body
-
-
 # ------------------------------------------------------------------ API requests
-
-# A sandboxed run's egress proxy sends Anthropic API requests from 16 clients
-# without pause (answered at once, or after 50 ms so many are in flight) when
-# the Anthropic API is turned off on the page: no request arrives after the
-# page's answer, every later request and a burst of 64 are refused unsent,
-# requests already written are answered and recorded as in flight, the Claude
-# subscription's switch is untouched, and turning the API on again sends
-# nothing and changes no saved profile.
-@needs_sandbox
-@pytest.mark.parametrize("standin", [0.0, 0.05], indirect=True,
-                         ids=["answered-at-once", "answered-after-50ms"])
-def test_no_api_request_reaches_the_provider_after_the_switch_is_acknowledged(
-        journey, standin, tmp_path):
-    w = journey
-    pk.save("anthropic", provider_standin.GOOD["anthropic"])
-    pk.save("kimi", kimi_standin.PLATFORM_KEY)
-    ap.save("builder", {"route": "anthropic", "model": "anthropic/claude-sonnet-5"},
-            [{"route": "kimi", "model": "kimi/kimi-k3"}])
-    saved = _profiles_digest()
-    out = tmp_path / "out"
-    out.mkdir()
-    sup = subprocess.Popen([sys.executable, SCRIPT, "supervise", str(tmp_path), str(out),
-                            standin["base"], "16", "64"])
-    try:
-        _wait(lambda: (out / "hammering").exists(), 60, "the sandboxed run")
-        _wait(lambda: len(_lines(standin["log"])) >= 40, 60, "requests at the stand-in")
-        time.sleep(0.3)
-        t_req, t_ack, body = _switch(w, "anthropic", False)
-        # The clients go on for a while after the answer; then the burst.
-        time.sleep(0.5)
-        (out / "burst").write_text("1")
-        assert sup.wait(120) == 0
-    finally:
-        if sup.poll() is None:
-            sup.send_signal(signal.SIGTERM)
-            sup.wait(30)
-    res = json.loads((out / "results.json").read_text())
-    arrivals = [r["mono"] for r in _lines(standin["log"])]
-    hammer, burst = res["hammer"], res["burst"]
-    late = [a for a in arrivals if a >= t_ack]
-    assert late == [], f"{len(late)} request(s) reached the stand-in after the acknowledgement"
-    after = [r for r in hammer if r["t0"] >= t_ack]
-    assert after and {r["status"] for r in after} == {403}, "refused unsent after the answer"
-    assert len(burst) == 64 and {r["status"] for r in burst} == {403}
-    rows = _lines(out / "proxy.jsonl")
-    sent = [r for r in rows if r.get("sent_mono") is not None]
-    assert sent and max(r["sent_mono"] for r in sent) < t_ack
-    assert len(sent) == len(arrivals), "each request the stand-in saw is one the proxy sent"
-    refused = [r for r in rows if r["status"] == 403]
-    assert refused and all("turned off" in r["reason"] and r["sent_mono"] is None
-                           for r in refused)
-    in_flight = [r for r in rows if r.get("in_flight_when_turned_off")]
-    assert all(r["sent_mono"] < t_ack and r["status"] == 200 for r in in_flight)
-    applied = body["applied"]
-    assert applied["unconfirmed"] == [] and applied["processes"] >= 2, applied
-    assert body["route"]["switch"] is False
-    assert accounts.routes()["claude-code"].switch is True, "the subscription's own switch"
-    # On again: nothing is sent by itself, no saved profile is rewritten.
-    n = len(arrivals)
-    _switch(w, "anthropic", True)
-    time.sleep(0.5)
-    assert len(_lines(standin["log"])) == n
-    assert _profiles_digest() == saved
-    assert accounts.routes()["anthropic"].switch is True
-    _report(f"api_proxy_{standin['delay']}", {
-        "requests_at_standin": n, "last_arrival_before_ack_ms": round((t_ack - max(arrivals)) * 1000, 2),
-        "ack_latency_ms": round((t_ack - t_req) * 1000, 1),
-        "hammer_requests_after_ack": len(after), "burst": len(burst),
-        "in_flight_when_turned_off": len(in_flight),
-        "refused_at_dispatch_after_check": sum(1 for r in refused if r.get("model")),
-        "applied": applied})
 
 
 # ------------------------------------------------------------------ subscription runtimes
-
-# For each subscription, a broker session whose runtime sends from 8
-# connections without pause: turning the subscription off ends the runtime's
-# processes before the page's answer, nothing arrives after it, the turn ends
-# on the turned-off refusal with its earlier requests counted, the next turn
-# starts nothing, and every other switch stays on.
-@pytest.mark.parametrize("standin", [0.0], indirect=True, ids=["answered-at-once"])
-@pytest.mark.parametrize("route", ["claude-code", "chatgpt", "kimi-code", "glm-coding"])
-def test_a_subscription_runtime_is_ended_before_the_switch_is_acknowledged(
-        journey, standin, tmp_path, route):
-    w = journey
-    out = tmp_path / "out"
-    out.mkdir()
-    proc = subprocess.Popen([sys.executable, SCRIPT, "plan", str(tmp_path), str(out), route,
-                             standin["base"]])
-    try:
-        _wait(lambda: (out / "plan-open").exists(), 60, "the session")
-        _wait(lambda: len(_lines(standin["log"])) >= 40, 60, "the runtime's requests")
-        time.sleep(0.3)
-        t_req, t_ack, body = _switch(w, route, False)
-        killed = json.loads((out / "killed.json").read_text())
-        assert proc.wait(60) == 0
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-            proc.wait(10)
-    for pid in killed["pids"]:
-        assert switchgate._gone(pid), f"runtime process {pid} outlived the switch"
-    assert killed["at"] < t_ack
-    time.sleep(0.5)
-    arrivals = [r["mono"] for r in _lines(standin["log"])]
-    late = [a for a in arrivals if a >= t_ack]
-    assert late == [], f"{len(late)} request(s) reached the stand-in after the acknowledgement"
-    plan = json.loads((out / "plan.json").read_text())
-    first, second = plan["first"], plan["second"]
-    assert first["failure"]["code"] == chain.TURNED_OFF
-    assert first["turned_off"] == {"route": route, "runtime_ended": True,
-                                   "requests_sent_before": 1, "recalled": False}
-    assert second["failure"]["code"] == chain.TURNED_OFF
-    assert len((out / "runtimes.txt").read_text().split()) == 1, "nothing started after"
-    assert body["applied"]["runtimes_ended"] == 1 and body["applied"]["unconfirmed"] == []
-    pair = dict(PAIRS).get(route)
-    if pair is not None:
-        assert accounts.routes()[pair].switch is True, "the API of the same provider is untouched"
-    assert all(r.switch for k, r in accounts.routes().items() if k != route), "nor any other"
-    _report(f"subscription_{route}", {
-        "requests_at_standin": len(arrivals),
-        "last_arrival_before_ack_ms": round((t_ack - max(arrivals)) * 1000, 2),
-        "ack_latency_ms": round((t_ack - t_req) * 1000, 1),
-        "killed_before_ack_ms": round((t_ack - killed["at"]) * 1000, 2),
-        "applied": body["applied"]})
 
 
 # ------------------------------------------------------------------ one connection, not its pair
@@ -320,51 +184,3 @@ def test_an_off_message_for_a_connection_that_is_on_holds_up_no_request():
         t.join()
 
 
-# A sandboxed command that may make a model request gets its supervisor's switch lease
-# service socket and key in its sandbox, and that key is a registered credential name, so no
-# agent process inherits it. (No sandboxed command that calls a model is left: Haskap
-# `spec-turn` went in M13 S5 and the Designer's drafting call with the Designer, so a stand-in
-# command is checked.)
-def test_every_sandboxed_command_reads_the_switch_from_its_supervisor(monkeypatch, tmp_path):
-    import shutil
-    import tempfile
-
-    from harness import cli
-    from harness.config import load_config
-
-    assert switchgate.KEY_ENV in credentials_names()
-    config = load_config(ROOT / "config/pipeline.yaml").model_copy(
-        update={"runs_root": tmp_path / "runs"})
-    monkeypatch.setattr(cli, "_config_for", lambda _args: config)
-    monkeypatch.setattr(sandbox, "verify", lambda: ["not contained"])
-    monkeypatch.setattr(sandbox, "available", lambda: (True, ""))
-    got: dict = {}
-
-    # Stand-in sandbox.run_supervised: keeps the extra environment and runs the services hook
-    # in a short private directory, as the real supervisor makes, to collect what it adds.
-    def run_supervised(argv, binds, *, env_extra=None, services=None, **kw):
-        got["env"] = dict(env_extra or {})
-        private = Path(tempfile.mkdtemp(prefix="pv-"))
-        try:
-            extra, stop = services(private)
-            got["env"].update(extra)
-            stop()
-        finally:
-            shutil.rmtree(private, ignore_errors=True)
-        return 0
-
-    monkeypatch.setattr(sandbox, "run_supervised", run_supervised)
-    (tmp_path / "tickets").mkdir()
-    args = cli.argparse.Namespace(func=lambda a: 0, config=str(ROOT / "config/pipeline.yaml"),
-                                  tickets_root=str(tmp_path / "tickets"))
-    assert cli._enter_sandbox(args, ["agent-command"]) == 0
-    env = got["env"]
-    assert "HASKAP_PLAN_SOCKET" not in env
-    assert env[switchgate.SOCKET_ENV] == "/tmp/" + switchgate.SOCKET_NAME
-    assert env[switchgate.KEY_ENV]
-
-
-# Returns: every credential name the hardening knows.
-def credentials_names():
-    from harness.runtime import credentials
-    return credentials.credential_names()

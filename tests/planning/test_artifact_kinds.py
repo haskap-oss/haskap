@@ -1,23 +1,17 @@
 # tests/planning/test_artifact_kinds.py
-# Purpose: Checks artifact-kind declarations, viewer formats and the check/review policy (the
-#   loop engine's own checks by kind, LOOP_ENGINE_CHECKS).
+# Purpose: Checks artifact-kind declarations and viewer formats (harness.entries.kinds).
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
 
-from harness.workflow import artifacts
+from harness.entries import kinds as artifacts
 
 ANCHORS = {"part", "drawing", "text-range", "none"}
-CHECKS = {"", "proofs"}
-REVIEWERS = {"", "code"}
 
 
 def test_every_kind_has_valid_self_declarations():
-    # No kind declares a special check or reviewer: the loop engine's own table holds its
-    # checks (the catalog's host runs the same general checks on every kind).
-    assert set(artifacts.LOOP_ENGINE_CHECKS.values()) <= CHECKS
-    assert set(artifacts.LOOP_ENGINE_REVIEWERS.values()) <= REVIEWERS
-    assert all(artifacts.get(k) is not None for k in artifacts.LOOP_ENGINE_CHECKS)
+    # No kind declares a special check (the catalog's host runs the same general checks on
+    # every kind).
     for kind in artifacts.kinds().values():
         assert kind.anchor in ANCHORS
         assert not hasattr(kind, "check")
@@ -31,31 +25,3 @@ def test_every_kind_has_valid_self_declarations():
     assert artifacts.get("paper").from_ == "latex-source"
     assert artifacts.get("paper").follows
     assert artifacts.get("paper").element_map == "synctex"
-
-
-def test_view_serialises_links_and_known_formats_without_new_ui_code():
-    rows = {row["id"]: row for row in artifacts.view()}
-    assert rows["paper"]["from"] == "latex-source"
-    assert rows["paper"]["viewable"]
-    assert rows["browser-screenshots"]["viewable"]
-    assert rows["cad-model"]["viewable"]
-    assert not rows["diagram-source"]["viewable"], "unknown formats stay under Files"
-    assert rows["cad-model"]["check"] == "" and rows["cad-model"]["reviewer"] == ""
-    assert rows["security-findings"]["check"] == "proofs"
-
-
-def test_check_and_code_review_policy_comes_from_kinds_not_workflow_identity():
-    model_steps = [{"mode": "write", "outputs": [{"kind": "cad-model"}]}]
-    assert artifacts.checks_for(model_steps) == set()
-    assert not artifacts.code_review_required(model_steps)
-
-    ordinary = [{"mode": "write", "outputs": [{"kind": "candidate"}]}]
-    assert artifacts.code_review_required(ordinary)
-    mixed = [*model_steps, *ordinary]
-    assert artifacts.checks_for(mixed) == set()
-    assert artifacts.code_review_required(mixed)
-
-    assert artifacts.code_review_required([{"mode": "write", "outputs": []}])
-    assert not artifacts.code_review_required([{"mode": "review", "outputs": []}])
-    assert artifacts.checks_for([{"mode": "write", "outputs": [{"kind": "security-findings"}]}]) \
-        == {"proofs"}

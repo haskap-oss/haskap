@@ -13,8 +13,8 @@ import contextlib
 
 import pytest
 
-from harness.config import BuilderSpec, GateConfig, ModelSpec, PipelineConfig
-from harness.models import BuildResult, Diff, Role, SuiteResults, Ticket
+from harness.config import GateConfig, PipelineConfig
+from harness.models import BuildResult, Diff, SuiteResults, Ticket
 from tests.support.claude_fixture import (
     claude,  # noqa: F401 - Claude sign-in on the stand-in
 )
@@ -285,34 +285,13 @@ def _own_command_line_flag(monkeypatch):
     monkeypatch.setattr(provider_keys, "_COMMAND_LINE", [False])
 
 
-# Autouse, per test: resets request_bounds._ADDED, so requests added by an in-process
-#   `harness resume --more-requests` do not apply to the next test's calls.
+# Autouse, per test: a fresh request ledger for this process (request_limit.STATE), so one
+#   test's counted requests and held tokens never reach the next test's calls.
 @pytest.fixture(autouse=True)
-def _own_added_requests(monkeypatch):
-    from harness.subscription import request_bounds
-
-    monkeypatch.setattr(request_bounds, "_ADDED", 0)
-
-
-# Autouse, per test: gives harness.decide.protected an empty list of protected inputs, so
-#   the inputs an in-process run protected (pipeline.run_ticket, a loop) do not reach the
-#   next test's agents.
-@pytest.fixture(autouse=True)
-def _own_protected_inputs(monkeypatch):
-    from harness.decide import protected
-
-    monkeypatch.setattr(protected, "_CURRENT", ())
-
-
-# Autouse, per test: resets the process's request limit (request_limit.reset) before and
-#   after the test, so one test's exhausted limit never stops the next test's calls.
-@pytest.fixture(autouse=True)
-def _own_request_limit():
+def _own_request_ledger(monkeypatch):
     from harness.subscription import request_limit
 
-    request_limit.reset()
-    yield
-    request_limit.reset()
+    monkeypatch.setattr(request_limit, "STATE", request_limit._State())
 
 
 # Autouse, per test: closes and clears conversation._LIVE (the process’s live in-process
@@ -404,16 +383,6 @@ def web_search_on(monkeypatch):
     monkeypatch.setattr(search_settings, "_read", lambda: {"enabled": True, **read()})
 
 
-# Autouse, per test: clears the custom agents a run's process installed
-#   (harness.catalog.custom.install), so an in-process CLI run does not leave its snapshot
-#   in place of the next test's saved agents.
-@pytest.fixture(autouse=True)
-def _own_custom_agents(monkeypatch):
-    from harness.catalog import custom
-
-    monkeypatch.setattr(custom, "_INSTALLED", None)
-
-
 # Autouse, per test: after the test's own fixtures are torn down, fails the test when a UI
 #   it started and closed still has turns of Haskap, runs, publishers or marked processes
 #   running (tests.support.ui_leaks.check stops what it finds).
@@ -490,26 +459,7 @@ def _git_identity(monkeypatch):
         monkeypatch.setenv(name, "test@haskap.invalid")
 
 
-# Returns: a ModelSpec for model on the DeepInfra endpoint with DEEPINFRA_API_KEY.
-def _spec(model: str) -> ModelSpec:
-    return ModelSpec(model=model, base_url=DI, api_key_env="DEEPINFRA_API_KEY")
-
-
-# Returns: a ModelSpec for model whose key is read from the AK variable.
-def _api(model: str) -> ModelSpec:
-    return ModelSpec(model=model, api_key_env="AK")
-
-
-# Returns: a ModelSpec for anthropic/claude-opus-4-5 at the given temperature, key from AK.
-def _frontier(temperature: float) -> ModelSpec:
-    return ModelSpec(
-        model="anthropic/claude-opus-4-5", api_key_env="AK", temperature=temperature
-    )
-
-
-# Per test: a PipelineConfig on tmp_path with planner, R&D, synthesizer, escalation and
-#   dependency-check roles, three builders of families other than the reviewers', one
-#   security and one architecture reviewer, and a small gate.
+# Per test: a PipelineConfig on tmp_path with a small gate.
 @pytest.fixture
 def config(tmp_path) -> PipelineConfig:
     return PipelineConfig(
@@ -517,22 +467,6 @@ def config(tmp_path) -> PipelineConfig:
         # Required: it lives in config/pipeline.yaml and nowhere else, so
         # nothing hands it out by default.
         test_command="pytest -q",
-        roles={
-            Role.PLANNER: _frontier(0.2),
-            Role.RND_COMPARE: _frontier(0.75),
-            Role.SYNTHESIZER: _frontier(0.3),
-            Role.ESCALATION: _frontier(0.3),
-            Role.DEPENDENCY_CHECK: _api("glm/glm-5.3"),
-        },
-        # Builders of the supported families other than the reviewers' (a
-        # model of any other family is unrecognised, and review refuses it).
-        builders=(
-            BuilderSpec(id="builder-a", llm=_api("openai/gpt-5.6-terra")),
-            BuilderSpec(id="builder-b", llm=_api("anthropic/claude-sonnet-5")),
-            BuilderSpec(id="builder-c", llm=_api("openai/gpt-5.6-sol")),
-        ),
-        security_reviewers=(_spec("deepinfra/moonshotai/Kimi-K2-Instruct-0905"),),
-        architecture_reviewers=(_spec("deepinfra/zai-org/GLM-4.5"),),
         gate=GateConfig(
             max_diff_files=5,
             max_diff_lines=100,
@@ -612,14 +546,6 @@ def journey(tmp_path, monkeypatch):
     started["httpd"].server_close()
     standin.stop_runs(started)
     standin.stop_signin(started)
-    # Every process the UI started is waited for, so none outlives the test
-    # as a zombie in the next one's process tree.
-    for child in list(started["state"].started.values()):
-        try:
-            child.process.wait(timeout=60)
-        except Exception:  # noqa: BLE001 - kill what will not end
-            child.process.kill()
-            child.process.wait(timeout=10)
     shutil.rmtree(switches, ignore_errors=True)
 
 

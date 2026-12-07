@@ -114,8 +114,7 @@ def glb_run(runs: Path, run_id: str = "run-g1") -> Path:
                                     outputs=[{"name": "model", "kind": "3d-model",
                                               "path": "loop/entries/x/outputs/model.glb",
                                               "sha256": hashlib.sha256(data).hexdigest()}],
-                                    problems=[], grant_id="g1"),
-             af.outcome("completed"), af.run_end())
+                                    problems=[], grant_id="g1"))
     return d
 
 

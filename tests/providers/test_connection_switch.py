@@ -1,11 +1,7 @@
 # tests/providers/test_connection_switch.py
 # Purpose: Checks "Use this connection": one switch per connection, and routing
 #   that follows it.
-# Used by: pytest (scripts/run_tests.py collects it); its fixtures and helpers
-#   (apis, kimi_api, keys, world, _worktree, kimi_posts, kimi_finish, KEYS and
-#   the model names) are imported by tests/providers/test_connection_switch_plan.py,
-#   test_disconnect_in_run.py, test_disconnect_runtimes.py and
-#   tests/execution/test_resume_reconnect_runtimes.py.
+# Used by: pytest (scripts/run_tests.py collects it).
 #
 # Every connection on Model providers has its own switch (the Claude
 # subscription and the Anthropic API, the ChatGPT plan and the OpenAI API, Kimi
@@ -35,15 +31,12 @@ from typing import ClassVar
 
 import pytest
 
-from harness.agents import chain
 from harness.providers import accounts, api_limits, availability, connections
 from harness.runtime import agent_profiles as ap
 from harness.runtime import provider_keys as pk
-from harness.subscription import plan_role
 from tests.support import chain_world as cw
 from tests.support import kimi_standin, provider_standin
 from tests.support import limit_world as lw
-from tests.support.chain_world import agent, definition, entry
 
 # The dormant path the provider rules keep Haskap from using, exercised
 # against stand-ins only (docs/models/providers-policy.md).
@@ -298,56 +291,6 @@ def test_the_pickers_say_unavailable_for_every_model_of_a_connection_that_is_off
     assert "not_permitted" in availability.NEEDS_CONNECTION
 
 
-# Team setup shows the backup in use as each connection goes off, keeps the
-# chain's order, says what to do when nothing is left (with links to each
-# connection and the profile), and is back on the primary when all are on;
-# profiles are never rewritten.
-def test_team_setup_shows_the_backup_in_use_and_what_to_do_when_nothing_is_left(here, monkeypatch):
-    from harness.workflow import v4
-    from tests.support import team_world as tw
-
-    for r in ("chatgpt", "openai", "kimi", "anthropic"):
-        connect(monkeypatch, r)
-    tw.save_team(builder=(sel("chatgpt"), sel("openai"), sel("kimi")), research=(sel("anthropic"),))
-    saved = digest(profiles_file())
-    p = v4.build_parameters(tw.config())
-
-    # Returns the setup tree's team payload.
-    def team() -> dict:
-        t = v4.team_payload(p, tw.config(), tw.CONFIG)
-        return t.get("team", t)
-
-    # Returns the Builder agent from the team payload.
-    def builder() -> dict:
-        return next(a for a in team()["agents"] if a["profile"] == "builder")
-
-    b = builder()
-    assert b["effective"]["index"] == 0 and b["blocked"] is None
-    accounts.set_permitted("chatgpt", False)
-    b = builder()
-    assert b["effective"]["index"] == 1
-    assert b["effective"]["note"].startswith("Using backup 1: ") and "OpenAI (API)" in b["effective"]["note"]
-    assert b["effective"]["primary_note"].endswith("unavailable: turned off")
-    assert [e["route"] for e in b["chain"]] == ["chatgpt", "openai", "kimi"], "order kept"
-    accounts.set_permitted("openai", False)
-    b = builder()
-    assert b["effective"]["note"] == "Using backup 2: Kimi K2.6 · Kimi Platform (API)"
-    accounts.set_permitted("kimi", False)
-    b = builder()
-    assert b["effective"] is None and b["blocked"]["message"].startswith("Cannot start")
-    anchors = [link["anchor"] for link in b["blocked"]["links"]]
-    assert anchors == ["#settings/models/chatgpt", "#settings/models/openai",
-                       "#settings/models/kimi", "#agent-profiles"]
-    said = [x["message"] for x in team()["problems"]]
-    assert any(m.startswith("Builder cannot start") for m in said), said
-    for r in ("chatgpt", "openai", "kimi"):
-        accounts.set_permitted(r, True)
-    assert builder()["effective"]["index"] == 0
-    assert not any(m.startswith("Builder cannot start") for m in
-                   (x["message"] for x in team()["problems"]))
-    assert digest(profiles_file()) == saved
-
-
 # ------------------------------------------------------------------ credentials and switches
 
 # A new key or a new sign-in keeps a connection's switch off and every profile
@@ -455,190 +398,12 @@ def kimi_api(monkeypatch):
     srv.server_close()
 
 
-# Returns the chat completion requests the Kimi Platform stand-in received.
-def kimi_posts(srv) -> list[dict]:
-    return [s for s in srv.seen if s["method"] == "POST" and s["path"] == "/v1/chat/completions"]
-
-
-# Returns a Kimi Platform stand-in answer calling the SDK's finish tool with
-# `args`.
-def kimi_finish(args: dict) -> dict:
-    return {"tool_call": ("finish", args)}
-
-
 # Saves the Kimi Platform, Anthropic and OpenAI stand-in keys; function scope.
 @pytest.fixture
 def keys(apis, kimi_api):
     pk.save("kimi", kimi_standin.PLATFORM_KEY)
     pk.save("anthropic", provider_standin.GOOD["anthropic"])
     pk.save("openai", provider_standin.GOOD["openai"])
-
-
-# Returns a ChainWorld for the agents' definition; allowance, run_usd and
-# on_exhausted go to the definition, other keywords to ChainWorld.
-def world(tmp_path, config, monkeypatch, agents, **kw):
-    opts = {k: kw.pop(k) for k in ("allowance", "run_usd", "on_exhausted") if k in kw}
-    return cw.ChainWorld(tmp_path, config, definition(agents, **opts), monkeypatch, **kw)
-
-
-# Creates a git repository with one commit and returns a harness worktree of
-# it.
-def _worktree(tmp_path):
-    from harness.runtime import git_ops
-
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=repo, check=True)
-    (repo / "README.md").write_text("x\n")
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
-    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "b"],
-                   cwd=repo, check=True)
-    return git_ops.create_worktree(repo=repo, root=tmp_path / "wts", branch="harness/t/aaaa",
-                                   base_ref="HEAD")
-
-
-# An entry whose connection is off is passed over without a request (one
-# chain transition, not_permitted); turned on, the next call is on the primary,
-# and the run's chain is as recorded.
-def test_an_entry_whose_connection_is_off_is_passed_over_without_a_request(
-        tmp_path, config, monkeypatch, kimi_api, apis, keys):
-    w = world(tmp_path, config, monkeypatch, {"research": agent(
-        "research", entry("anthropic", SONNET), entry("kimi", KIMI))})
-    frozen = json.dumps(w.definition, sort_keys=True)
-    accounts.set_permitted("anthropic", False)
-    kimi_api.replies = [kimi_finish(cw.FINISH_RESEARCH)]
-    out, _ = w.call("research")
-    assert out is not None and apis.posts("anthropic") == [] and len(kimi_posts(kimi_api)) == 1
-    [hop] = w.transitions()
-    assert (hop["from_route"], hop["to_route"], hop["outcome"]) == ("anthropic", "kimi", "switched")
-    assert hop["cause"]["route_state"] == "not_permitted"
-    # On again: the next call is on the primary, at its own place.
-    accounts.set_permitted("anthropic", True)
-    out, _ = w.call("research")
-    assert out is not None and len(apis.posts("anthropic")) == 1 and len(kimi_posts(kimi_api)) == 1
-    assert json.dumps(w.definition, sort_keys=True) == frozen, "the run's chain is as recorded"
-
-
-# Turned off while a builder's call runs, no further request goes through it:
-# the call continues on OpenAI told what was done, the command ran once, the
-# proxy records the refusal as unsent, and nothing is kept against the key.
-def test_turned_off_while_a_call_runs_no_new_request_goes_through_it_and_done_work_stays_once(
-        tmp_path, config, monkeypatch, apis, keys):
-    from harness.agents.schemas import BuilderOut
-    from harness.models import Role
-
-    wt = _worktree(tmp_path)
-    w = world(tmp_path, config, monkeypatch, {"builder-a": agent(
-        "builder", entry("anthropic", SONNET), entry("openai", GPT))})
-    seen: list[int] = []
-
-    # Scripted answer: on the Anthropic request turns the API off and asks for one
-    # terminal command; otherwise finishes.
-    def anthropic(provider, body, n):
-        if provider == "anthropic":
-            seen.append(n)
-            # The person turns the connection off while this request is answered.
-            accounts.set_permitted("anthropic", False)
-            return {"tool": "terminal", "args": {"command": "echo once >> effects.txt"}}
-        return {"tool": "finish", "args": {"message": "done", "implemented": True,
-                                           "what_changed": "finished it"}}
-
-    apis.srv.script = anthropic
-    out, _ = w.call("builder-a", role=Role.BUILDER, schema=BuilderOut, stage="build",
-                    message="Add notes.", workspace=wt.path)
-
-    assert out is not None and out.implemented
-    assert len(apis.posts("anthropic")) == 1, "no request after the switch went off"
-    assert (wt.path / "effects.txt").read_text().splitlines() == ["once"], "done once, kept"
-    [hop] = w.transitions()
-    assert (hop["from_route"], hop["to_route"]) == ("anthropic", "openai")
-    assert hop["cause"]["code"] == chain.TURNED_OFF and hop["cause"]["class"] == chain.UNAVAILABLE
-    # The next entry was told what the one before did, and redid nothing.
-    first = apis.posts("openai")[0]["body"]
-    text = json.dumps(first)
-    assert "earlier attempt" in text and "Add notes." in text
-    # What the proxy refused is on the record as not sent.
-    rows = [json.loads(x) for x in (w.run_dir / "proxy.jsonl").read_text().splitlines()]
-    refused = [r for r in rows if r.get("status") == 403]
-    assert refused and "turned off" in refused[-1].get("reason", "")
-    # Nothing was kept against the key: turning it off is not a refusal by Anthropic.
-    kept = api_limits.record("anthropic") or {}
-    assert kept.get("limit") is None and not kept.get("models")
-
-
-# With every connection of the chain off, the call pauses for credentials with
-# its work saved and nothing to wait for, nothing is sent; turning them on
-# resumes and spends nothing by itself, the pause panel offers "Turn ... back
-# on", and the next call runs on the primary.
-def test_every_connection_off_pauses_with_work_saved_and_turning_on_starts_nothing(
-        tmp_path, config, monkeypatch, kimi_api, apis, keys):
-    from harness.subscription import continuation
-
-    w = world(tmp_path, config, monkeypatch, {"research": agent(
-        "research", entry("anthropic", SONNET), entry("kimi", KIMI))})
-    for r in ("anthropic", "kimi"):
-        accounts.set_permitted(r, False)
-    with pytest.raises(plan_role.PlanPaused) as paused:
-        w.call("research")
-    stop = paused.value
-    assert stop.reason == "credentials" and stop.chain["connection"] is True
-    assert [e["problem"] for e in stop.chain["entries"]] == ["not_permitted", "not_permitted"]
-    assert stop.chain["reset_at"] is None, "nothing to wait for: the person decides"
-    assert apis.posts() == [] and kimi_posts(kimi_api) == []
-    [event] = w.events("chain_exhausted")
-    assert event["action"] == "paused"
-    spent, billing = w.ledger.usd, w.billing_rows()
-    # The person turns the connections back on. Nothing resumes and nothing is spent.
-    for r in ("anthropic", "kimi"):
-        accounts.set_permitted(r, True)
-    time.sleep(1.0)
-    assert apis.posts() == [] and kimi_posts(kimi_api) == []
-    assert w.ledger.usd == spent and w.billing_rows() == billing
-    # What the pause panel offers for such a connection: turning it back on.
-    assert continuation.FIX_WORDS["not_permitted"].format(name="Anthropic API") == \
-        "Turn Anthropic API back on"
-    # The person resumes: the primary, at its own place.
-    out, _ = w.call("research")
-    assert out is not None and len(apis.posts("anthropic")) == 1
-
-
-# Boundary: switches inside a sandbox. Every read asks the supervisor's lease
-# service, which reads the switch file at that moment (never the copy handed
-# at start); a guessed key is refused, and with no supervisor to ask the lease
-# is refused.
-def test_a_sandboxed_run_reads_the_switch_from_its_supervisor_never_a_copy(here, monkeypatch):
-    import tempfile
-
-    from harness.runtime import sandbox, switchgate
-
-    snap = {r: {"connected": True, "permitted": True, "state": "ready", "reason": "",
-                "switch": True, "offered": None} for r in ("anthropic", "kimi")}
-    monkeypatch.setenv(chain.CHAIN_ROUTES_ENV, json.dumps(snap))
-    monkeypatch.setattr("harness.providers.chain._live", None)
-    d = Path(tempfile.mkdtemp(prefix="sw-"))
-    svc = switchgate.Service(d / "s.sock", "key-of-this-run")
-    monkeypatch.setenv(sandbox.MARKER, "1")
-    monkeypatch.setenv(switchgate.SOCKET_ENV, str(d / "s.sock"))
-    monkeypatch.setenv(switchgate.KEY_ENV, "key-of-this-run")
-    try:
-        assert chain.switched_off("anthropic") is False
-        accounts.set_permitted("anthropic", False)
-        assert chain.switched_off("anthropic") is True, "the copy still says on"
-        assert chain.routes_now()["anthropic"].on is False
-        assert chain.switched_off("kimi") is False
-        with pytest.raises(switchgate.TurnedOff), switchgate.lease("anthropic"):
-            pass
-        with switchgate.lease("kimi"):
-            pass
-        monkeypatch.setenv(switchgate.KEY_ENV, "an-agent-guessing")
-        with pytest.raises(switchgate.Unknown):
-            switchgate.is_on("kimi")
-    finally:
-        svc.stop()
-        d.rmdir()
-    monkeypatch.delenv(switchgate.SOCKET_ENV)
-    with pytest.raises(switchgate.Unknown), switchgate.lease("kimi"):
-        pass
 
 
 # Stand-in plan runtime with a real process per turn, as Claude Code has: the
@@ -698,116 +463,3 @@ class _Runtime:
             self.proc.wait()
 
 
-# A plan turn turned off while it runs: the runtime's process is gone before
-# the switch returns, the call ends on the turned-off refusal, no new turn
-# starts, and the record keeps what the turn did for the next entry.
-def test_a_plan_turn_is_ended_before_the_switch_is_acknowledged(
-        tmp_path, here, monkeypatch, config):
-    import asyncio
-    import threading
-
-    from harness.agents.schemas import CompareOut
-    from harness.models import Role
-    from harness.subscription import broker
-
-    connect(monkeypatch, "glm-coding")
-    _Runtime.started = []
-    rt: list[_Runtime] = []
-    monkeypatch.setattr(broker.Session, "_start",
-                        lambda self: (rt.append(_Runtime(self)), self._adopt(rt[-1])))
-
-    # Opens a broker session on the GLM Coding Plan.
-    def opened(**kw):
-        s = broker.Session(provider=broker.GLM, model="glm-5.3", instructions="x",
-                           tools_socket=None)
-        return s, s.open()
-
-    monkeypatch.setattr(plan_role, "session", opened)
-    acked = threading.Event()
-
-    # Waits for the turn's process, turns the plan off, and records whether the
-    # process was still alive when the switch returned.
-    def turn_off_when_running():
-        while not _Runtime.started:
-            time.sleep(0.01)
-        accounts.set_permitted("glm-coding", False)
-        rt[0].alive_when_acknowledged = _Runtime.started[0].poll() is None
-        acked.set()
-
-    threading.Thread(target=turn_off_when_running, daemon=True).start()
-    c = chain.AgentChain("research", "research", "rnd_compare",
-                         (chain.Entry("glm-coding", "glm-coding/glm-5.3"),
-                          chain.Entry("kimi", KIMI)))
-    tok = chain.ACTIVE.set(chain.Active("research", 0, c.entries[0]))
-    try:
-        with pytest.raises(plan_role.PlanRefused) as refused:
-            asyncio.run(plan_role.run_role_on_plan(
-                role=Role.RND_COMPARE, spec=_spec("glm-coding/glm-5.3"), message="Compare.",
-                response_schema=CompareOut, config=config.model_copy(
-                    update={"repo_path": tmp_path, "runs_root": tmp_path / "runs"}),
-                config_path=cw.CONFIG, provider="glm-coding", resume_dir=tmp_path / "rec"))
-    finally:
-        chain.ACTIVE.reset(tok)
-    assert acked.wait(10)
-    assert rt[0].alive_when_acknowledged is False, "the runtime ended before the switch returned"
-    f = refused.value.failure
-    assert f.code == chain.TURNED_OFF and chain.cause_of(f).klass == chain.UNAVAILABLE
-    assert len(_Runtime.started) == 1, "no new turn on a connection that is off"
-    rec = next((tmp_path / "rec").rglob("*.json"))
-    kept = json.loads(rec.read_text())
-    assert kept["status"] == "failed" and kept["items"], "what the turn did is kept for the handoff"
-    assert kept["turned_off"] == {"route": "glm-coding", "runtime_ended": True,
-                                  "requests_sent_before": 1, "recalled": False}
-
-
-# Returns a ModelSpec for a GLM Coding Plan model.
-def _spec(model: str):
-    from harness.config import ModelSpec
-
-    return ModelSpec(model=model, api_key_env="ZAI_CODING_API_KEY", temperature=1.0,
-                     max_output_tokens=4000, num_retries=0)
-
-
-# Inside a sandbox the plan's turn runs in the supervisor's broker: the switch
-# reaches the broker's session at once, its runtime is killed before the switch
-# returns, the run gets the turned-off refusal with the requests sent before
-# it, and a new turn starts nothing.
-def test_a_turn_served_by_the_runs_broker_ends_before_the_switch_returns(here, monkeypatch):
-    import tempfile
-    import threading
-
-    from harness.subscription import broker
-
-    connect(monkeypatch, "glm-coding")
-    _Runtime.started = []
-    rt: list[_Runtime] = []
-    monkeypatch.setattr(broker.Session, "_start",
-                        lambda self: (rt.append(_Runtime(self)), self._adopt(rt[-1])))
-    d = Path(tempfile.mkdtemp(prefix="br-"))
-    b = broker.Broker(d / "plan.sock", d, [d], key="k", models={"glm-5.3"},
-                      provider=broker.GLM, allowed={(broker.GLM, "glm-5.3")})
-    try:
-        rs = broker.RemoteSession(str(d / "plan.sock"))
-        rs.open_remote(key="k", provider=broker.GLM, model="glm-5.3", instructions="x",
-                       tools_socket="", resume_thread="")
-        out: dict = {}
-        t = threading.Thread(target=lambda: out.update(rs.turn(
-            text="go", images=[], output_schema=None)), daemon=True)
-        t.start()
-        while not _Runtime.started:
-            time.sleep(0.01)
-        accounts.set_permitted("glm-coding", False)
-        assert _Runtime.started[0].poll() is not None, "ended before the switch returned"
-        t.join(10)
-        assert out["failure"]["code"] == chain.TURNED_OFF
-        assert out["turned_off"] == {"route": "glm-coding", "runtime_ended": True,
-                                     "requests_sent_before": 1, "recalled": False}
-        again = rs.turn(text="go on", images=[], output_schema=None)
-        assert again["failure"]["code"] == chain.TURNED_OFF
-        assert len(_Runtime.started) == 1, "nothing started after the switch went off"
-        rs.close()
-    finally:
-        b.stop()
-        for p in d.iterdir():
-            p.unlink()
-        d.rmdir()

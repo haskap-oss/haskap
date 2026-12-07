@@ -1,10 +1,9 @@
 # harness/ui/server.py
-# Purpose: The owner's local HTTP server for the browser UI: serves the page and its API, reads run records, and starts runs and publishes.
+# Purpose: The owner's local HTTP server for the browser UI: serves the page and its API, reads
+#   records, and starts host runs.
 # Used by: harness.cli (harness ui); scripts/demo_ui.py through
 #   tests.support.standin; tests under tests/ui, tests/github, tests/journeys and others.
 #
-# The owner's local HTTP server: the page, its API over the run records, and the
-# children it starts (runs, resumes, commit-message drafting, publishes).
 # Locality: serve() binds the socket to 127.0.0.1 only. Every request is also checked
 # for a loopback Host header, or the remote-access address while remote access is on
 # and the request came through the gateway (Handler._host_is_loopback), so a page
@@ -27,28 +26,14 @@
 # and without the session every request is refused.
 # Not protected against: code running unsandboxed as the owner can read the browser
 # profile's storage.
-# What the server does: reads run records (this package writes no file itself;
+# What the server does: reads records (this package writes no file itself;
 # tests/ui/test_ui.py checks the ASTs for write-mode open() and the Path/shutil write
-# calls; os.open, used for the children's stderr files, is not among them); starts
-# host runs (harness.ui.host_runs), with an argv list and no shell, each of which dies with
-# the thread waiting for it (the loop runs, resumes, publishes, turns of Haskap and git drafts it started
-# went with the old system, M13 S4 and S5); keeps control of what it
-# started across restarts (harness.runtime.run_control: control records in the state
-# directory, control_reattached and run_orphaned appended to a run's audit log); keeps
+# calls); starts host runs (harness.ui.host_runs), with an argv list and no shell; keeps
 # catalog entries' long-lived services running while what they need is there, unless the
-# person turned them off (harness.entries.services, ticked by the run-control loop); and
-# causes the writes a person asks for, each made by the module that owns it
-# (conversations and attachments, tickets, the GitHub token and clones, provider keys
-# and switches, agent profiles and settings, saved teams, remote access, execution
-# hosts, checkpoint and continuation decisions). Approving a Git operation records its
-# authorization (harness.github.stages: also a decline, and a pull request state GitHub
-# reported) and spawns "harness publish --authorization", which re-verifies the
-# candidate, makes the final commit, pushes it, opens or marks ready or merges the pull
-# request, and writes each step to the publication record.
-# The owner's controls are the only input it passes to a run in flight: Stop (SIGTERM,
-# then whatever still runs after the grace period is killed), Pause of a loop (a
-# request the loop engine reads at its next safe point) and steering instructions
-# (harness.delegation.steering). It never passes anything between a run's agents.
+# person turned them off (harness.entries.services, ticked by the control loop), and their
+# scheduled jobs; and causes the writes a person asks for, each made by the module that owns it
+# (conversations and attachments, the GitHub token and clones, provider keys and switches,
+# agent profiles and settings, remote access, machines).
 
 from __future__ import annotations
 
@@ -60,14 +45,12 @@ import sys
 import threading
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, parse_qsl, urlparse
 
 from harness.config import PipelineConfig
-from harness.record import events
-from harness.runtime import child_reaper, language
+from harness.runtime import language
 from harness.runtime.run_env import subprocess_env
 from harness.ui.words import said_error_text, tr
 
@@ -180,85 +163,11 @@ GITHUB_TOKEN_SETTINGS = "https://github.com/settings/tokens"
 # makes a link (planner_options "why_link").
 AGENTS_PAGE = "Agents and workflows"
 
-# A wrapper that makes ``argv`` die when the thread that started it ends (and
-# so when the UI is killed or crashes): PR_SET_PDEATHSIG, set before the exec
-# (it is kept across it). The signal is tied to the forking thread, so the
-# wrapper must be started from a thread that waits for the child. If the
-# parent is already gone before the setting took hold, nothing starts.
-_DIE_WITH_PARENT = (
-    "import ctypes, os, signal, sys\n"
-    "ctypes.CDLL(None, use_errno=True).prctl(1, signal.SIGKILL, 0, 0, 0)\n"
-    "if os.getppid() != int(sys.argv[1]):\n    sys.exit(1)\n"
-    "os.execvp(sys.argv[2], sys.argv[2:])\n")
 
-
-# Returns argv wrapped in _DIE_WITH_PARENT (run with this interpreter in isolated mode),
-# so the child receives SIGKILL when the thread that forked it ends.
-def _dies_with_this_thread(argv: list[str]) -> list[str]:
-    import os
-
-    if sys.platform == "darwin":
-        from harness.runtime import macos_process
-        parent = macos_process.stat(os.getpid())
-        if parent is None:
-            raise RuntimeError("the native supervisor could not identify its parent")
-        return [sys.executable, "-I", "-S", str(Path(__file__).resolve().parents[1] / "runtime" / "macos_keeper.py"),
-                "", "--parent", str(os.getpid()), parent["start"], "--", *argv]
-    return [sys.executable, "-I", "-S", "-c", _DIE_WITH_PARENT, str(os.getpid()), *argv]
-
-
-# A child run this process started: its run id, process and stderr file.
-@dataclass
-class StartedRun:
-    run_id: str
-    process: subprocess.Popen
-    # What the child printed on stderr (``StderrFile``): said on
-    # the run page when it exits before writing its record.
-    stderr: StderrFile | None = None
-
-
-# A child's stderr in a file beside its control record (the state directory, 0600;
-# harness.runtime.run_control), never in the run's record. A file, not a pipe: a run that
-# outlives a restarted UI would otherwise fail at its next write to stderr.
-class StderrFile:
-    LIMIT = 6000
-
-    # Stores the file's path.
-    def __init__(self, path: Path) -> None:
-        self.path = Path(path)
-
-    # Returns the file's text bounded to LIMIT bytes of its head and of its tail (with the
-    # number of bytes cut between them) and redacted (harness.record.rerun_logs.redact);
-    # "" when it cannot be read. wait is accepted and ignored.
-    def text(self, wait: float = 1.0) -> str:
-        from harness.record.rerun_logs import redact
-
-        del wait                         # what was written is there already
-        try:
-            with open(self.path, "rb") as fh:
-                size = fh.seek(0, 2)
-                fh.seek(0)
-                head = fh.read(self.LIMIT)
-                tail = b""
-                if size > 2 * self.LIMIT:
-                    fh.seek(size - self.LIMIT)
-                    tail = fh.read(self.LIMIT)
-                elif size > self.LIMIT:
-                    tail = fh.read()
-        except OSError:
-            return ""
-        cut = size - len(head) - len(tail)
-        body = head.decode("utf-8", "replace") + (
-            f"\n[... {cut} bytes cut ...]\n" if cut > 0 else "") + tail.decode("utf-8", "replace")
-        return redact(body).strip()
-
-
-# Returns a cache key for an append-only record: (mtime_ns, size). A confined process
-# can reset a file's time, never shrink or rewrite it.
-# Errors: OSError through stat().
-def _version(path: Path) -> tuple[int, int]:
-    st = path.stat()
-    return st.st_mtime_ns, st.st_size
+# Returns: names (unique, in order) joined with commas and "and" before the last.
+def _joined(names: list[str]) -> str:
+    names = list(dict.fromkeys(names))
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
 # Everything the server holds: where to read (config, runs, archive, tickets), the
@@ -314,7 +223,6 @@ class UIState:
         # (harness.record.library_inputs), as the Library page reads it.
         from harness.record import library_inputs
         library_inputs.register([self.runs_root, self.archive_root], self.tickets_root)
-        self.started: dict[str, StartedRun] = {}
         # GitHub: where the API and git live (overridable so the whole path can
         # be exercised against local stand-ins), where clones go, and the
         # publish children this process spawned.
@@ -327,86 +235,30 @@ class UIState:
         self.github_transport = None
         self.clones_root = clones_root()
         self._github_web = GITHUB_WEB
-        self.publishing: dict[str, subprocess.Popen] = {}
-        # Every child the UI starts goes through here, so a test can capture
-        # the argv without replacing subprocess.Popen for the whole process.
-        # The argv a test sees is the child's own: a run's keeper is added below
-        # it (popen).
-        self.spawn = self.popen
-        self._summaries: dict[tuple, object] = {}
         self._lock = threading.Lock()
         # Moving a conversation to Trash, restoring it and deleting it happen under this lock
         # (harness.ui.conversation_care), so two of them never act on one at once.
         self._conv_lock = threading.Lock()
-        # The drafting children running now, by drafting id (run_git_draft), and whether
-        # this window is stopping (stop_drafts, stop_checks): then none is started and each
-        # is ended.
-        self._draft_procs: dict[str, subprocess.Popen] = {}
-        # The targeted criterion-check children running now (run_criterion_tests).
-        self._check_procs: dict[str, subprocess.Popen] = {}
-        self._drafts_stopping = threading.Event()
         self._allowances: dict[str, float | None] = {}
-        # Requests already acted on (a run started, a run resumed), so a
-        # resent request returns what the first began instead of beginning a
-        # second. In memory, like the processes they started.
-        self._requests: dict[str, dict] = {}
         # Sign-ins in progress (harness.subscription.openai_signin), by id. (The scheduler that
         # resumed loop runs paused at a plan limit went with the run page, M13 S4.)
         self._attempts: dict[str, object] = {}
-        # Every run and turn this UI starts is written down with its process's
-        # identity and held by this process (harness.runtime.run_control), so
-        # a UI restarted later finds it, takes control of it, and can stop it.
-        from harness.runtime import run_control
-
-        self.control = run_control.Registry(self.runs_root)
-        self.control.holder_info = lambda: {"port": getattr(self, "port", None)}
-        # Runs this process controls but did not start (taken over from a
-        # window that ended): run id -> when.
-        self._reattached: dict[str, float] = {}
-        self._stopping: set[str] = set()
-        # Held while a stop is decided and begun: one SIGTERM however many ask at once.
-        self._stop_lock = threading.RLock()
-        self._spawn_local = threading.local()
-        self._spawning: set[str] = set()
-        # Revision runs whose start is recorded (revision_started) and whose process is not yet
-        # in started: they are starting, not ended (_revision_run_state).
-        self._revisions_starting: set[str] = set()
-        self._finishing = threading.Lock()
-        self._publish_lock = threading.Lock()
-        # This process, as its control records name the window that started a run.
-        import os
-
-        me = run_control.identify(os.getpid())
-        self._me = me.as_dict() if me is not None else {}
         self._control_stop = threading.Event()
         self._control_thread: threading.Thread | None = None
 
+    # ---- The control loop -------------------------------------------------
 
-    # ---- Run control across restarts -------------------------------------
-    #
-    # harness.runtime.run_control: every run and turn this UI starts is
-    # written down with its process's verified identity, and held by this
-    # process. A window started later reconciles those records: a run whose
-    # window ended is taken over (Stop works again), a stop that window began
-    # is finished, and a run whose process is gone without an ending is
-    # recorded as such (``run_orphaned``), with Resume as for any interrupted
-    # run. A run another live window holds is left to it.
+    TICK_SECONDS = 5.0
 
-    CONTROL_SCAN_SECONDS = 5.0
-
-    # Reconciles the run-control records now, then every CONTROL_SCAN_SECONDS until
-    # stop_control: a run whose window ended is taken over (Stop works again), a stop that
-    # window began is finished, and a run whose process is gone without an ending is
-    # recorded as run_orphaned. A run another live window holds is left to it.
+    # Ticks catalog entries' long-lived services and the notifications now, then every
+    # TICK_SECONDS until stop_control, and the entries' scheduled jobs when due.
     # Side effects: Starts a daemon thread (once).
     def start_control(self) -> None:
         if self._control_thread is not None:
             return
-        self._control_done: set[str] = set()
-        self.control_scan()
 
-        # Runs control_scan every CONTROL_SCAN_SECONDS until stopped; an error is printed to
-        # stderr and the next scan tries again.
+        # Ticks every TICK_SECONDS until stopped; an error is printed to stderr and the next
+        # tick tries again.
         def loop() -> None:
             from harness.entries import schedules, services
 
@@ -429,11 +281,7 @@ class UIState:
 
             run_services()
             watch()
-            while not self._control_stop.wait(self.CONTROL_SCAN_SECONDS):
-                try:
-                    self.control_scan()
-                except Exception as exc:  # noqa: BLE001 - the next scan tries again
-                    print(f"run control: {type(exc).__name__}: {exc}", file=sys.stderr)
+            while not self._control_stop.wait(self.TICK_SECONDS):
                 run_services()
                 watch()
                 if time.monotonic() - fired >= schedules.TICK_SECONDS:
@@ -444,12 +292,11 @@ class UIState:
                     except Exception as exc:  # noqa: BLE001 - the next tick tries again
                         print(f"entry schedules: {type(exc).__name__}: {exc}", file=sys.stderr)
 
-        self._control_thread = threading.Thread(target=loop, name="run-control", daemon=True)
+        self._control_thread = threading.Thread(target=loop, name="control", daemon=True)
         self._control_thread.start()
 
-    # Stops the scan, the conversation cleanup, the idle-session reaper and the project context
-    # index (after its current pass), and releases every run this window controls (another
-    # window takes them over), and stops the drafting and targeted criterion-check children.
+    # Stops the control loop, the conversation cleanup, the idle-session reaper, Crews and the
+    # project context index (after its current pass).
     def stop_control(self) -> None:
         self._control_stop.set()
         sweeper = getattr(self, "conversation_sweeper", None)
@@ -464,9 +311,6 @@ class UIState:
         indexer = getattr(self, "context_indexer", None)
         if indexer is not None:
             indexer.stop(wait=10.0)
-        self.control.release_all()
-        self.stop_drafts()
-        self.stop_checks()
 
     # Wakes the project context index (harness.context.project_indexer) after a change it may
     # need to index: a message, an answer, a run started or ended, a project change. Nothing
@@ -479,312 +323,6 @@ class UIState:
             # A failure here: the next timed pass indexes it.
             with contextlib.suppress(Exception):
                 indexer.wake()
-
-
-    # Ends every targeted criterion-check child this window started that still runs, as
-    # stop_drafts ends the drafting children: by verified identity (run_control.pin_child,
-    # then run_control.end_tree: SIGTERM, DRAFT_STOP_GRACE, then SIGKILL to its tree). No
-    # check starts after this.
-    # Side effects: signals processes; run_criterion_tests then answers that the check could
-    #   not run, so its tests give no result.
-    def stop_checks(self) -> None:
-        import contextlib
-        import os
-        import time
-
-        from harness.runtime import run_control
-
-        self._drafts_stopping.set()
-        with self._lock:
-            procs = list(self._check_procs.values())
-        for proc in procs:
-            if getattr(proc, "returncode", 0) is not None or not getattr(proc, "pid", 0):
-                continue
-            pinned = run_control.pin_child(proc)
-            if pinned is None:
-                continue
-            fd, root = pinned
-            try:
-                run_control.end_tree(root, deadline=time.time() + self.DRAFT_STOP_GRACE)
-            finally:
-                os.close(fd)
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=5)
-
-    # How long a drafting child stopped with its window has to write its record (SIGTERM)
-    # before it and everything under it is killed.
-    DRAFT_STOP_GRACE = 5.0
-
-    # Ends every drafting child this window started that still runs, by its verified identity
-    # (run_control.pin_child: a pidfd while it is still this process's unreaped child; then
-    # run_control.end_tree: SIGTERM, the grace, then SIGKILL to it and its descendants), and
-    # waits for the drafting threads (harness.github.drafts.join_all). No child is started
-    # after this. A child that was reaped already is not signalled (its pid may be another's).
-    # Side effects: signals processes; the drafts they were making stay the records' text.
-    def stop_drafts(self) -> None:
-        import contextlib
-        import os
-        import time
-
-        from harness.github import drafts
-        from harness.runtime import run_control
-
-        self._drafts_stopping.set()
-        with self._lock:
-            procs = list(self._draft_procs.values())
-        for proc in procs:
-            if getattr(proc, "returncode", 0) is not None or not getattr(proc, "pid", 0):
-                continue
-            pinned = run_control.pin_child(proc)
-            if pinned is None:
-                continue
-            fd, root = pinned
-            try:
-                run_control.end_tree(root, deadline=time.time() + self.DRAFT_STOP_GRACE)
-            finally:
-                os.close(fd)
-            with contextlib.suppress(Exception):
-                proc.wait(timeout=5)
-        drafts.join_all(timeout=10)
-
-    # Runs one reconciliation pass: each control record that is not done, not being spawned
-    # here and not held by another live window is taken and adopted (_adopt). A record that
-    # cannot be read (damaged) is left as it is: it proves nothing, so nothing is signalled or
-    # closed on its account.
-    def control_scan(self) -> None:
-        done = getattr(self, "_control_done", set())
-        for key in self.control.recorded():
-            with self._lock:
-                spawning = key in self._spawning
-            if key in done or spawning:
-                continue
-            rec = self.control.read(key)
-            if rec is None:
-                continue
-            if rec.get("done"):
-                done.add(key)
-                continue
-            if self.control.held_elsewhere(key) or not self.control.take(key):
-                continue
-            self._adopt(key, rec)
-
-    # Tells whether this process started key (its record names this process, or it is among
-    # the runs held in memory).
-    def _spawned_here(self, key: str, rec: dict | None = None) -> bool:
-        if self._me and (rec or {}).get("spawned_by") == self._me:
-            return True
-        with self._lock:
-            return key in self.started
-
-    # Returns the process identity a control record names, or None. A record whose window
-    # did not live to complete it (no process yet) is completed from its token
-    # (run_control.find), else from its keeper's list of its tree, which names the keeper with
-    # the same token (Registry.members), and written back when this process holds it.
-    def _identity(self, key: str, rec: dict | None):
-        from harness.runtime import run_control
-
-        rec = rec or {}
-        ident = run_control.Identity.from_dict(rec.get("process") or {})
-        if ident is None and rec.get("token") and not rec.get("done") \
-                and not self._spawned_here(key, rec):
-            ident = run_control.find(str(rec["token"])) \
-                or self.control.members(key, str(rec["token"]))[0]
-            if ident is not None and self.control.holds(key):
-                self.control.update(key, process=ident.as_dict())
-        return ident
-
-    # Returns the evidence of key's process tree beyond its root, as run_control.Tree takes it:
-    # {"seed": the members its keeper listed, "leader": whether the root leads a session of its
-    # own}, from the control record (its "session", seen as the process started) and the
-    # keeper's list, which counts only when it names ident itself as the keeper. {} for no ident.
-    def _evidence(self, key: str, rec: dict | None, ident) -> dict:
-        if ident is None:
-            return {}
-        rec = rec or {}
-        keeper, seed, leads = self.control.members(key, str(rec.get("token") or ""))
-        if keeper is None or (keeper.pid, keeper.start) != (ident.pid, ident.start):
-            seed, leads = {}, False
-        return {"seed": seed, "leader": rec.get("session") == ident.pid or leads}
-
-    # Takes over key's live process now held here, or closes its record. An unverifiable
-    # identity is released untouched; a gone process is finished (_finish). Taking over a
-    # run another window started appends control_reattached to the run's audit log, and a
-    # stop the record asks for is carried out (_begin_stop).
-    def _adopt(self, key: str, rec: dict) -> None:
-        import time
-
-        from harness.runtime import run_control
-
-        ident = self._identity(key, rec)
-        if run_control.unverified(ident):
-            self.control.release(key)
-            return
-        if key in self._stopping:
-            return                       # its stop ends it, and closes its record
-        if not run_control.alive(ident):
-            self._finish(key, rec, ident)
-            return
-        if not self._spawned_here(key, rec) and key not in self._reattached:
-            self._reattached[key] = time.time()
-            previous = (rec.get("controller") or rec.get("spawned_by") or {}).get("pid")
-            rec = self.control.update(key, controller=self._me, reattached_at=time.time())
-            if rec.get("kind") in ("run", "resume"):
-                run_control.append_event(self.runs_root / key, key, events.ControlReattached(
-                    pid=ident.pid, previous_controller=previous if isinstance(previous, int) else None),
-                    process_gone=False)
-        self.control.trim_stderr(key)
-        stop = rec.get("stop")
-        if stop and key not in self._stopping:
-            self._begin_stop(key, ident, stop)
-
-    # Closes key's record once its process is gone, under _finishing: nothing when this
-    # process does not hold it or another process was started under the key since;
-    # otherwise _finish_held.
-    def _finish(self, key: str, rec: dict, ident=None, reason: str = "") -> None:
-        with self._finishing:
-            if not self.control.holds(key):
-                return
-            now = self.control.read(key) or {}
-            if rec.get("token") and now.get("token") != rec.get("token"):
-                # Another process was started under this key since (a
-                # conversation's next turn): its record and lock are its own.
-                return
-            rec = now or rec                        # as it is now: once, whoever comes first
-            if rec.get("done"):
-                self.control.release(key)
-                return
-            self._finish_held(key, rec, ident, reason)
-
-    # _finish under its lock: kills whatever of the process tree is left (each process
-    # verified), appends run_orphaned (once) to a run's audit log that has no ending, marks
-    # the control record done and releases it.
-    def _finish_held(self, key: str, rec: dict, ident, reason: str) -> None:
-        import time
-
-        from harness.runtime import run_control
-
-        if ident is not None:
-            # What its tree left running (its sessions, what its keeper listed,
-            # what carries its token) does not outlive it, each process verified
-            # before its signal.
-            run_control.end_tree(ident, deadline=0, term=False,
-                                 **self._evidence(key, rec, ident))
-        run_dir = self.runs_root / key
-        if rec.get("kind") in ("run", "resume") and not rec.get("orphan_recorded") \
-                and (run_dir / "audit.jsonl").is_file() and not run_control.has_run_end(run_dir):
-            pid = ident.pid if ident is not None else 0
-            if run_control.append_event(run_dir, key, events.RunOrphaned(pid=pid, reason=reason),
-                                        process_gone=True):
-                rec = self.control.update(key, orphan_recorded=True)
-        self.control.update(key, done=True, ended_at=time.time())
-        self.control.release(key)
-        self._reattached.pop(key, None)
-        getattr(self, "_control_done", set()).add(key)
-
-    # Carries out a recorded stop: SIGTERM now unless already sent (recording that it was
-    # sent while this process holds the record), then, in a background thread, kills the rest
-    # of the tree at its deadline (requested_at plus grace) and finishes the record.
-    def _begin_stop(self, key: str, ident, stop: dict) -> None:
-        import signal
-        import time
-
-        from harness.runtime import run_control
-
-        with self._stop_lock:
-            if key in self._stopping:
-                return                   # begun already (a scan and a Stop at once)
-            self._stopping.add(key)
-            deadline = float(stop.get("requested_at") or time.time()) \
-                + float(stop.get("grace") or 0)
-            began = self.control.read(key)
-            recorded = began is not None
-            if not stop.get("term_sent") and run_control.send(ident, signal.SIGTERM) \
-                    and recorded and self.control.holds(key):
-                self.control.update(key, stop={**stop, "term_sent": True})
-
-        # Ends the tree at the deadline and finishes the record when the process is gone.
-        def run() -> None:
-            try:
-                killed = run_control.end_tree(ident, deadline=deadline, term=False,
-                                              **self._evidence(key, began, ident))
-                # Escalated when anything of it had to be killed: under a keeper
-                # the run is its child, and the keeper may end itself once the
-                # run is killed.
-                if recorded and not run_control.alive(ident):
-                    self._finish(key, began, ident,
-                                 reason="stop_escalated" if killed else "")
-            finally:
-                self._stopping.discard(key)
-
-        threading.Thread(target=run, name=f"stop-{key}", daemon=True).start()
-
-    # Starts argv with spawn_run under control (_controlled), the spawn seeing key and the
-    # record's token.
-    # Returns: spawn_run's result.
-    # Errors: RuntimeError through _controlled when another window holds key.
-    def _spawn_controlled(self, key: str, argv: list[str], kind: str):
-        # Runs spawn_run with the control token and key set on the thread for the spawn.
-        def start(token: str):
-            self._spawn_local.token, self._spawn_local.key = token, key
-            try:
-                return self.spawn_run(argv)
-            finally:
-                self._spawn_local.token = self._spawn_local.key = ""
-
-        return self._controlled(key, kind, start, lambda out: out[0])
-
-    # Runs start(token) with key held and written down first (its token), then records its
-    # process's identity (process_of of the result), so nothing starts that a restarted UI
-    # could not find.
-    # Returns: what start returned.
-    # Errors: RuntimeError when another window holds key; if start raises, the record is
-    #   closed and released and the error re-raised.
-    def _controlled(self, key: str, kind: str, start, process_of):
-        import time
-
-        from harness.runtime import run_control
-
-        with self._lock:
-            self._spawning.add(key)
-        try:
-            if not self.control.take(key):
-                raise RuntimeError(f"{key} is controlled by another Haskap window")
-            token = run_control.new_token()
-            getattr(self, "_control_done", set()).discard(key)    # a key used again
-            self.control.write(key, {"key": key, "kind": kind, "token": token,
-                                     "spawned_at": time.time(), "spawned_by": self._me})
-            try:
-                out = start(token)
-            except BaseException:
-                self.control.update(key, done=True, ended_at=time.time())
-                self.control.release(key)
-                raise
-            pid = getattr(process_of(out), "pid", None)
-            if isinstance(pid, int):
-                run_control.register_spawn(pid, token)
-            ident = run_control.identify(pid, token) if isinstance(pid, int) else None
-            # Its own session and process group (numbered by its pid), seen with
-            # the identity checked: every session its tree makes is its own.
-            st = run_control.proc_stat(pid) if ident is not None else None
-            leads = st is not None and st["start"] == ident.start \
-                and st["session"] == st["pgrp"] == pid
-            self.control.update(key, process=ident.as_dict() if ident is not None else None,
-                                **({"session": pid} if leads else {}))
-            return out
-        finally:
-            with self._lock:
-                self._spawning.discard(key)
-
-    # Returns the verified identity of key's process while it runs, else None (also for an
-    # invalid key).
-    def live_identity(self, key: str):
-        from harness.runtime import run_control
-
-        if not run_control.valid_key(key):
-            return None
-        ident = self._identity(key, self.control.read(key))
-        return ident if run_control.alive(ident) else None
-
 
     # ---- Subscription plans ----------------------------------------------
     #
@@ -842,7 +380,6 @@ class UIState:
         with self._lock:
             attempts = list(self._attempts.values())
         return openai_signin.callback(attempts, query)
-
 
     # ---- GitHub ----------------------------------------------------------
     #
@@ -1030,16 +567,7 @@ class UIState:
                         private=repo.private, role_push=repo.can_push, cloned=True)
         return {**found, "repo": repo.to_json(), "clone": str(path), "access": access}
 
-
-    # ---- Git stages (harness.github.stages) ------------------------------
-    #
-    # After review, each Git operation is its own authorization: prepare the
-    # final commit, push it to a branch, open a pull request, mark a draft pull
-    # request ready for review, merge it, or (an advanced choice) commit directly
-    # to the default branch; a decline is recorded too. The page reads
-    # the plan, previews the exact sentence, records the authorization here,
-    # and the publish child carries it out (`harness publish --authorization`).
-
+    # ---- Where records are, and access ----------------------------------
 
     # Returns the run roots: [("live", runs root), ("archive", archive root)].
     @property
@@ -1104,90 +632,12 @@ class UIState:
 
         return access_web.authorize(session, client=client) is not None
 
-
-    # Starts argv with subprocess.Popen and kw (UIState.spawn's default). The environment is
-    # the caller's env exactly as given (every caller passes one made by subprocess_env), else
-    # subprocess_env(): never this process's own. For a run spawn_run starts under control,
-    # argv runs under its run keeper (run_control.keeper_argv, the member list path set for
-    # this thread by spawn_run), which hands that environment on to the run unchanged, so the
-    # process returned is the keeper's.
+    # Starts argv with subprocess.Popen and kw. The environment is the caller's env exactly as
+    # given (every caller passes one made by subprocess_env), else subprocess_env(): never this
+    # process's own.
     # Returns: The Popen.
     def popen(self, argv: list[str], *, env: dict | None = None, **kw) -> subprocess.Popen:
-        from harness.runtime import run_control
-
-        members = getattr(self._spawn_local, "members", None)
-        if members is not None:
-            argv = run_control.keeper_argv(argv, members)
         return subprocess.Popen(argv, env=env if env is not None else subprocess_env(), **kw)
-
-    # Starts a run, resume or continuation child detached: stdin and stdout to DEVNULL (the
-    # run's artifacts are the record), stderr to a 0600 file of its own (O_NOFOLLOW) so a
-    # child that exits before writing its record can say why, in a new session, with the
-    # control token in its environment when one is set for this spawn, and then under its run
-    # keeper (popen: the keeper is the process returned; a test's spawn sees the run's argv).
-    # Returns: (the process, its StderrFile).
-    # Side effects: The child is reaped when it exits (child_reaper).
-    def spawn_run(self, argv: list[str]) -> tuple[subprocess.Popen, StderrFile]:
-        import os
-        import uuid
-
-        from harness.runtime import run_control
-
-        env = subprocess_env()
-        # Its own token and key (``_spawn_controlled``): how a restarted UI knows it.
-        token = getattr(self._spawn_local, "token", "")
-        key = getattr(self._spawn_local, "key", "") or f"spawn-{uuid.uuid4().hex[:12]}"
-        if token:
-            env[run_control.TOKEN_ENV] = token
-            # Under its keeper (harness.runtime.run_keeper, added by popen): its whole
-            # tree stays the keeper's descendant, and what it leaves when it ends is ended.
-            self._spawn_local.members = self.control.members_path(key)
-        err = self.control.stderr_path(key)
-        fd = os.open(err, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_CLOEXEC,
-                     0o600)
-        try:
-            proc = self.spawn(argv, cwd=str(Path.cwd()), env=env,
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=fd, start_new_session=True)
-        finally:
-            self._spawn_local.members = None
-            os.close(fd)
-        # Reaped as soon as it exits, not when a page next asks (child_reaper).
-        child_reaper.watch(proc)
-        return proc, StderrFile(err)
-
-
-    # Builds "python -m harness.cli <command>" with this UI's config, tickets root and target:
-    # the one builder for every child the UI starts.
-    # Inputs: mode None means the UI's own mode ("" for balanced); "" means none (a child
-    #   that must use a recorded mode, such as resume). repo, a repository something
-    #   recorded, wins over the UI's current target when it differs; test_command goes with it.
-    # Returns: the argv list.
-    def cli_argv(self, *command: str, mode: str | None = None,
-                 repo: str | None = None, test_command: str | None = None) -> list[str]:
-        if mode is None:
-            mode = self.config.mode if getattr(self.config, "mode", "") != "balanced" else ""
-        with self._lock:
-            target, command_override = self.target_override, self.test_command_override
-        current = self.target_path()
-        if repo and not (current is not None and Path(repo).resolve() == current.resolve()):
-            where = ["--repo", str(repo), *(["--test-command", test_command]
-                                            if test_command else [])]
-        else:
-            # The UI's own target, as it was given: `--self` is a permission,
-            # not only a path, and is handed on as one.
-            chosen = command_override or test_command
-            where = [*(["--repo", str(target)] if target else self.target_args),
-                     *(["--test-command", chosen] if target and chosen else [])]
-        return [sys.executable, "-m", "harness.cli", "--config", str(self.config_path),
-                "--tickets-root", str(self.tickets_root.resolve()),
-                *where, *(["--mode", mode] if mode else []), *command]
-
-
-    # A stopped run writes its record, postrun and archive first.
-    RUN_STOP_GRACE = 300.0
-    # How long a resume waits for the run's own process to end.
-    RESUME_WAIT = 20.0
 
     # ---- What runs work on ------------------------------------------------
 
@@ -1208,18 +658,6 @@ class UIState:
             return Path(self.config.repo_path).resolve()
         return None
 
-    # Returns the test runner the repository names when it differs from the configured
-    # default ("npm test" for a package.json with a test script), else None.
-    def detected_test_command(self, repo) -> str | None:
-        from harness.checks.environment import detect_test_command
-
-        if not repo or not Path(repo).is_dir():
-            return None
-        found = detect_test_command(Path(repo), self.config.test_command)
-        return (found["command"] if found["source"] == "detected" and found["command"]
-                and found["command"] != self.config.test_command else None)
-
-
     # Returns what one conversation in mode may spend (its spec stage limit), None when the
     # mode's config cannot be read. Cached per mode.
     def allowance_for(self, mode: str) -> float | None:
@@ -1236,12 +674,14 @@ class UIState:
             self._allowances[mode] = value
         return value
 
-    # Tells whether a workflow run this backend started is under way (an in-app install is
+    # Tells whether a host run this backend started is under way (an in-app install is
     # refused meanwhile: harness.runtime.app_install).
     def work_under_way(self) -> bool:
-        with self._lock:
-            runs = list(self.started.values())
-        return any(r.process.poll() is None for r in runs)
+        from harness.ui import host_runs
+
+        with host_runs._LOCK:
+            procs = [proc for proc, _kind in host_runs._PROCS.values()]
+        return any(proc.poll() is None for proc in procs)
 
     # ---- Attachments ------------------------------------------------------
 
@@ -1297,7 +737,7 @@ class UIState:
                                 "recovery": tr("Your message and files are kept; nothing was "
                                                "sent.")})
 
-    # ---- Haskap and team resolution (harness.workflow.resolve) -------
+    # ---- Haskap's model and its connections -------
 
     # Describes Haskap's conversation as its saved agent profile sets it, and the
     # allowance a new conversation may spend, shown before the first turn (which authorises
@@ -1322,9 +762,9 @@ class UIState:
     # planner_options() under the catalogue pin.
     def _planner_options(self) -> dict:
         from harness import providers
+        from harness.catalog.enforcement import model_name
         from harness.providers import accounts, availability
         from harness.runtime import agent_profiles as ap
-        from harness.workflow import resolve
 
         rts = accounts.routes()
         cfg = ap.get("spec")
@@ -1334,7 +774,7 @@ class UIState:
             a = availability.of(e, needs, profile="spec", rts=rts)
             adapter = providers.adapter(e["route"])
             chain.append({**e, "slot": "primary" if i == 0 else f"backup {i}",
-                          "name": resolve.model_name(e["model"]),
+                          "name": model_name(e["model"]),
                           "route_name": adapter.name if adapter else e["route"],
                           "route_kind": adapter.route if adapter else "",
                           "billing": ("plan" if adapter is not None
@@ -1377,7 +817,7 @@ class UIState:
         page = tr("Agents and workflows")
         why = ("" if selected else
                (tr("Haskap has no model yet. {names} can run it. Choose one in {page}.",
-                   names=resolve._join(ready, 'and'), page=page)
+                   names=_joined(ready), page=page)
                 if ready else
                 tr("Haskap has no model yet. Nothing that can run it is connected yet: connect "
                    "a plan or add an API key in Model providers, then choose its model in "
@@ -1401,35 +841,6 @@ class UIState:
                 "why_link": page if page in why else "",
                 "allowance_usd": self.allowance_for(self.config.mode)}
 
-
-    # ---- Revisions after Request changes (harness.record.revision) -----------
-    #
-    # The person's Request changes on a run's candidate (harness.github.stages.request_changes,
-    # recorded in its publication journal) starts a revision: the run's Haskap
-    # conversation plans it (a revision turn), then a new run of the lineage builds it from
-    # the reviewed candidate (`harness resume --revision`). The run revised keeps its records
-    # and its candidate; its revision journal says how far the revision got.
-
-
-    # Revisions that did not start for a reason that may pass (Try again starts them):
-    # Haskap was busy or not set up, the run could not start or its working copy
-    # was not found.
-    RETRYABLE_NOT_STARTED = ("failed", "working_copy", "busy", "no_planner")
-
-
-    # ---- Clarification of unclear feedback (harness.record.revision) ---------
-    #
-    # Feedback that names nothing to change (revision.classify_feedback, no model), or that
-    # Haskap's revision turn asks about (RevisionPlanOut.clarify), opens a
-    # clarification conversation: a new conversation linked to the run, its conversation,
-    # the candidate and the change request. The run's revision waits ("clarifying"); the
-    # change request stays open and the candidate stays as it was. The person's answer goes,
-    # with the feedback, to the run's own revision turn (the same request and revision
-    # number). At most revision.MAX_QUESTIONS questions are asked; after that, or when the
-    # person returns to the review, the request closes without changes ("withdrawn") and
-    # the candidate is offered again. No model turn runs in the clarification conversation.
-
-
     # ---- Library and storage (harness.record.library) ----------------------
 
     def library_answer(self, query) -> dict:
@@ -1449,7 +860,6 @@ class UIState:
         if body is not None:
             return library_view.save_limit(body)
         return library_view.summary(self)
-
 
     # ---- Machines (harness.machines; Settings, Machines) ----------------------
 
@@ -1473,7 +883,7 @@ class UIState:
     # Answers GET /api/providers: what the Model providers page shows, from local records
     # only (no request, no quota; harness.providers.connections builds each route entry):
     # {"cards", "providers" (the same entries flat), "permits" (each route's Use this
-    # connection switch), "running" ({"runs": the runs this UI is running})}. Each route carries
+    # connection switch)}. Each route carries
     # its web search line (search_view.card) and, for ChatGPT, can_connect (local only). No
     # variable name, key location, runtime version or claim that a model was tested. Keys
     # are saved, deleted and checked by harness.runtime.provider_keys; this process never
@@ -1481,8 +891,6 @@ class UIState:
     def providers(self, local: bool = True) -> dict:
         from harness.providers import accounts, connections
 
-        with self._lock:
-            running = sum(1 for r in self.started.values() if r.process.poll() is None)
         rts = accounts.routes(cwd=Path.cwd())
         shown = connections.cards(rts, cwd=Path.cwd())
         from harness.ui import search_view
@@ -1495,8 +903,7 @@ class UIState:
                 r["search"] = search_view.card(r["id"], rts)
         return {"cards": shown,
                 "providers": [r for card in shown for r in card["routes"]],
-                "permits": accounts.permissions(),
-                "running": {"runs": running}}
+                "permits": accounts.permissions()}
 
     # Returns one route entry as providers() shows it, or None for an unknown route.
     def route_view(self, pid: str) -> dict | None:
@@ -2007,7 +1414,6 @@ class UIState:
             return 400, {"ok": False, "error": str(exc)}
         return 200, {"ok": True, **out}
 
-
     # Applies the previewed default setup ("apply", only with the preview's digest, plus the
     # customised profiles ticked to replace and the changes unticked), or restores a backup
     # (any other action). profile_defaults backs the saved profiles up first.
@@ -2058,14 +1464,14 @@ class UIState:
 
     # Answers POST /api/search/check {"connection"}: the person's Check again on a
     # subscription connection whose search the provider refused for its sign-in
-    # (harness.research.refusals.check_again), one bounded search on that subscription, the
+    # (harness.providers.search.refusals.check_again), one bounded search on that subscription, the
     # only search this page ever sends, one at a time per connection (_SEARCH_CHECKS).
     # Returns: (200, what the check found with the connection's search card); 422 for a
     #   connection that is not a subscription's; 409 when its search was not refused or a
     #   check of it is already running.
     def search_check_again(self, body: dict, session=None) -> tuple[int, dict]:
         from harness.providers import accounts
-        from harness.research import refusals, routes
+        from harness.providers.search import refusals, routes
         from harness.ui import search_view
 
         conn = body.get("connection") if isinstance(body, dict) else None
@@ -2085,32 +1491,7 @@ class UIState:
                 _SEARCH_CHECKS.discard(conn)
         return 200, {**out, "search": search_view.card(conn, accounts.routes())}
 
-    # ---- Workflow (coding/pipeline@1) -----------------------------------
-    #
-    # The page shows the team and budget from these and lets a person change
-    # the supported parameters. Every check here is the backend's
-    # (harness.workflow.definition); the run checks again before it starts.
-
-    # Returns the config a run started from this UI would load (as cli_argv starts it): the
-    # current target, its test command (an empty override is none; else the runner the
-    # repository names) and mode (else the UI's own).
-    # Errors: through load_config.
-    def _workflow_config(self, mode: str = ""):
-        from harness.config import load_config
-
-        with self._lock:
-            target, command = self.target_override, self.test_command_override
-        # Loaded as the run this UI starts will load it (``cli_argv``): the
-        # definition's settings digest covers the test command too.
-        if not target:
-            command = self.config.test_command if "--test-command" in self.target_args else None
-        # An empty override is none, exactly as cli_argv reads it: choosing a
-        # repository with the field left blank stores "". Then the runner the
-        # repository names, as start_run uses it.
-        command = command or self.detected_test_command(target or self.config.repo_path)
-        return load_config(self.config_path, repo_path=target or self.config.repo_path,
-                           mode=mode or self.config.mode, test_command=command)
-
+    # ---- The repository runs work on -------------------------------------
 
     # Returns {"repo", "branch", "folder", "remote"} of the checkout a run's copy was made
     # from: its GitHub repository (None without a GitHub origin), branch, folder name and
@@ -2136,7 +1517,6 @@ class UIState:
             with self._lock:
                 self._origins[origin] = cached
         return dict(cached)
-
 
     # Returns a run page's data with secrets removed from its free text the way the report's
     # are (harness.record.redaction.Redactor.free_text, also knowing the asking session):
@@ -2178,7 +1558,6 @@ class UIState:
         return {"path": str(repo), "ok": not problems, "exists": True,
                 "problems": [{"check": p.check, "detail": p.detail, "fix": p.fix}
                              for p in problems]}
-
 
     # Points later runs at a repository after inspect_target's checks (with test_command,
     # which replaces the config's for this target and is checked too); refused with the
@@ -2281,14 +1660,6 @@ class UIState:
             "entries": [{"name": d.name, "path": str(d),
                          "is_repo": (d / ".git").exists()} for d in entries],
         }
-
-
-# Returns the id a request names itself with when it is 8 to 64 characters of
-# [A-Za-z0-9_-], else a fresh "req-<hex>" (a client that sends none gets no idempotency).
-def _request_id(body: dict) -> str:
-    import uuid
-    rid = str(body.get("request_id") or "")
-    return rid if re.fullmatch(r"[A-Za-z0-9_-]{8,64}", rid) else f"req-{uuid.uuid4().hex}"
 
 
 # Why Haskap cannot start when no model of its chain can see images (planner_options "why").
@@ -2739,7 +2110,6 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(body)
             return None
 
-
         if path.startswith("/model3d-frame/"):
             # The Results tab's 3D viewer of a glTF result: fixed files and three.js pinned by
             # sha256, no data (the page sends it the model), sandboxed by its own policy (an
@@ -2980,7 +2350,6 @@ class Handler(BaseHTTPRequestHandler):
                 "desktop": desktop_wording.describe(),
             })
 
-
         if path == "/api/github":
             return self._json(200, self.state.github_status())
 
@@ -3023,27 +2392,12 @@ class Handler(BaseHTTPRequestHandler):
             skip = [x for x in (query.get("skip") or [""])[0].split(",") if x]
             return self._json(200, self.state.profile_defaults(include, skip))
 
-        if path == "/api/request-settings":
-            # Settings → Execution: the ceiling of a run's default request
-            # limit (harness.runtime.request_settings). Reads a local file.
-            from harness.runtime import request_settings
-
-            return self._json(200, {"settings": request_settings.current().view()})
         if path == "/api/key-spend-cap":
             # Settings, Models: the spending cap for pay-per-use keys and today's spending on
             # keys (harness.runtime.key_spend_cap). Reads local files.
             from harness.runtime import key_spend_cap
 
             return self._json(200, key_spend_cap.view())
-        if path == "/api/token-settings":
-            # Settings → Execution: the token limits (harness.runtime.token_settings),
-            # with how each connection holds them. Reads a local file.
-            from harness.runtime import token_settings
-            from harness.subscription import token_enforcement
-
-            return self._json(200, {"settings": token_settings.current().view(),
-                                    "routes": token_enforcement.routes_view()})
-
         if path == "/api/library/items":
             query = parse_qs(url.query)
             return self._json(200, self.state.library_answer(
@@ -3101,16 +2455,6 @@ class Handler(BaseHTTPRequestHandler):
                 opts = _planner_page_form(opts)
             return self._json(200, opts)
 
-        if path == "/api/library":
-            import contextlib
-
-            from harness.ui import team as team_mod
-
-            caps = set()
-            with contextlib.suppress(Exception):
-                caps = set((self.state.hosts([])["hosts"] or [{}])[0].get("capabilities") or [])
-            return self._json(200, team_mod.library(capabilities=caps))
-
         if path == "/api/install":
             # What ./setup.sh installed and what sign-in uses, for the page
             # that ends setup and for Settings; never a secret.
@@ -3139,7 +2483,6 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/access":
             return self._json(200, self.state.access(local=self._is_local(),
                                                      current=self._session_header()))
-
 
         if path == "/api/browse":
             return self._json(200, self.state.browse(
@@ -3342,12 +2685,6 @@ class Handler(BaseHTTPRequestHandler):
                                           str(body.get("test_command") or ""))
             return self._json(200 if found["ok"] else 400, found)
 
-        if path == "/api/request-settings":
-            # Saves the ceiling only; it approves no run's larger budget.
-            from harness.runtime import request_settings
-
-            out = request_settings.save(body)
-            return self._json(200 if out["ok"] else 422, out)
         if path == "/api/key-spend-cap":
             # Settings, Models: the spending cap for pay-per-use keys, a day
             # (harness.runtime.key_spend_cap); it approves nothing and sends nothing.
@@ -3355,22 +2692,6 @@ class Handler(BaseHTTPRequestHandler):
 
             out = key_spend_cap.save(body.get("usd_per_day"))
             return self._json(200 if out["ok"] else 422, out)
-        if path == "/api/token-settings":
-            # Saves the token limits; sends nothing to any provider.
-            from harness.runtime import token_settings
-
-            out = token_settings.save(body)
-            return self._json(200 if out["ok"] else 422, out)
-
-        if path == "/api/agent-profiles/spread-reviewers":
-            # Settings → Agent profiles: the "spread reviewers across connections" switch. A local
-            # record only (no provider is contacted). Separation is never weakened by it.
-            from harness.runtime import agent_profiles
-
-            on = bool(body.get("on"))
-            agent_profiles.set_spread_reviewers(on)
-            return self._json(200, {"ok": True, "spread_reviewers": on})
-
         if path == "/api/library/delete":
             try:
                 return self._json(200, self.state.library_delete(body))
@@ -3619,7 +2940,6 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(200, self.state.subscription_action(
                 action, body, port=self.server.server_address[1]))
 
-
         if path in ("/api/profile-defaults/apply", "/api/profile-defaults/restore"):
             # Apply recommended setup / Restore previous profiles
             # (harness.runtime.profile_defaults): the profiles are backed up first.
@@ -3637,7 +2957,6 @@ class Handler(BaseHTTPRequestHandler):
             # Refresh availability: model lists and compatibility, no inference.
             return self._json(*self.state.catalog_refresh(body))
 
-
         if path == "/api/github/connect":
             # A token is a credential: entered over a connection that crossed
             # no network, or HTTPS through the gateway, like a provider key.
@@ -3653,7 +2972,6 @@ class Handler(BaseHTTPRequestHandler):
             found = self.state.github_select(str(body.get("full_name") or "").strip(),
                                              str(body.get("test_command") or ""))
             return self._json(200 if found.get("ok") else 400, found)
-
 
         if path.startswith("/api/project/") and path.endswith("/knowledge"):
             # The person's correction, exclusion, outdated mark, removal or restore of one item
@@ -3708,7 +3026,6 @@ class Handler(BaseHTTPRequestHandler):
 
     # ---- handlers --------------------------------------------------------
 
-
     # Returns a checkout's current branch, or "" (git is asked each time).
     @staticmethod
     def _branch_of(checkout: Path) -> str:
@@ -3723,30 +3040,9 @@ class Handler(BaseHTTPRequestHandler):
         return out.stdout.strip() if out.returncode == 0 else ""
 
 
-# Returns a task's text (its name under tickets_root, at most 20,000 characters) for the
-# Auto web search rules, or None without one or when it cannot be read.
-def _ticket_text(tickets_root, ticket_path: str) -> str | None:
-    if not ticket_path:
-        return None
-    try:
-        return (Path(tickets_root) / Path(ticket_path).name).read_text(encoding="utf-8")[:20000]
-    except (OSError, UnicodeDecodeError):
-        return None
-
-
-# Returns the attachment ids and acknowledged partial reads a request names: strings
-# only, at most 20 of each.
-def _attached(body: dict) -> dict:
-    ids = body.get("attachments") or []
-    ack = body.get("acknowledge_partial") or []
-    ok = lambda xs: tuple(str(x) for x in xs if isinstance(x, str))[:20] if isinstance(xs, list) else ()
-    return {"attachments": ok(ids), "acknowledged": ok(ack)}
-
-
 # The UI's threaded HTTP server. Shut down or closed, it stops the continuation scheduler
 # (which reads whatever environment is current at each scan, so outliving its server in
-# one process it would act on another's places), then UIState.stop_control (releases every
-# run this window controls, ends its drafting children and the SSH hosts' shared connections).
+# one process it would act on another's places), then UIState.stop_control.
 class _UIServer(ThreadingHTTPServer):
     # A browser that closed its connection before the answer was sent (a reload, a
     # closed tab) is routine: nothing is logged. Any other error is logged as before.
@@ -3764,7 +3060,6 @@ class _UIServer(ThreadingHTTPServer):
         system_checks.cancel()
         app_install.cancel()
         state = getattr(self.RequestHandlerClass, "state", None)
-        # Its runs are let go, for another window to take over.
         if state is not None and hasattr(state, "stop_control"):
             state.stop_control()
         if sys.platform == "darwin":
@@ -3778,14 +3073,14 @@ class _UIServer(ThreadingHTTPServer):
 
             kvm_vm.stop_on_quit()
 
-    # Stops serving, then releases the runs.
+    # Stops serving, then the continuations.
     def shutdown(self) -> None:
         try:
             super().shutdown()
         finally:
             self._stop_continuations()
 
-    # Closes the socket, then releases the runs.
+    # Closes the socket, then stops the continuations.
     def server_close(self) -> None:
         try:
             super().server_close()
@@ -3794,12 +3089,10 @@ class _UIServer(ThreadingHTTPServer):
 
 
 # Builds the UI server on 127.0.0.1:port (never 0.0.0.0), not yet serving: restores the
-# repository chosen last, starts the continuation scheduler, the run-control scan and the
-# conversation cleanup (conversation_care.Sweeper) and the idle-session reaper
-# (harness.haskap_agents.conversation.Reaper),
-# removes what drafting calls and turns of Haskap of an ended window left
-# (drafts.remove_leftovers, drafting.remove_leftovers), and fills empty agent profiles from subscriptions connected since Haskap last looked
-# (profile_defaults.fill_new_connections); a
+# repository chosen last, starts the control loop, the conversation cleanup
+# (conversation_care.Sweeper), the idle-session reaper (harness.haskap_agents.conversation.Reaper),
+# Crews, the pull request watch and the project context index, and fills empty agent profiles
+# from subscriptions connected since Haskap last looked (profile_defaults.fill_new_connections); a
 # failure of those is printed to stderr. Every request but the public routes needs the
 # owner's session (Handler._locked); there is no way to start it without that.
 # Returns: the server (call serve_forever on it).
@@ -3822,8 +3115,7 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     httpd = _UIServer(("127.0.0.1", port), handler)
     httpd.daemon_threads = True
     state.port = httpd.server_address[1]
-    # The runs earlier windows started: reconciled now, and every few seconds
-    # (harness.runtime.run_control).
+    # Catalog entries' services, notifications and scheduled jobs, ticked every few seconds.
     state.start_control()
     # Trash's retention and automatic cleanup of inactive conversations: now, and every
     # hour (harness.ui.conversation_care.Sweeper).
@@ -3864,15 +3156,6 @@ def serve(*, config: PipelineConfig, config_path: Path, tickets_root: Path,
     except Exception as exc:  # noqa: BLE001 - retrieval then says the index is not ready
         state.context_indexer = None
         print(f"starting the project context index failed: {type(exc).__name__}", file=sys.stderr)
-    # What drafting calls and turns of Haskap of a window that ended left in the runs
-    # folder, when their process is verified gone (harness.github.drafts.remove_leftovers).
-    try:
-        from harness.github import drafts
-
-        drafts.remove_leftovers(Path(config.runs_root))
-    except Exception as exc:  # noqa: BLE001 - a tidy-up, never a reason not to start
-        print(f"removing what interrupted drafting left failed: {type(exc).__name__}",
-              file=sys.stderr)
     # A subscription connected while no Haskap window was looking (on a new
     # data root: every one already signed in) fills the empty profiles as a
     # sign-in on the page does.

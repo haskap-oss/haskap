@@ -1,6 +1,6 @@
 # harness/documents/confined.py
 # Purpose: Runs the documents driver confined and bounded, on Haskap's confined runner (harness.runtime.confined_driver).
-# Used by: harness.agents.document_tools, tests/documents/.
+# Used by: harness.haskap_agents.tools.
 #
 # Each request is one new process tree on the interpreter Haskap runs on, isolated and without
 # site packages (-I -S), started through harness.runtime.confined_driver.run: Landlock (it writes only

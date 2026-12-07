@@ -1,6 +1,6 @@
 # tests/execution/test_commit_with_left_out_artifacts.py
-# Purpose: Checks that commit_all takes a builder's own commit when the only files left in
-#   the worktree are untracked artifacts the commit leaves out.
+# Purpose: Checks that commit_all takes a commit already made in the copy when the only files left in
+#   it are untracked artifacts the commit leaves out.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -33,8 +33,7 @@ def test_a_builders_commit_is_taken_despite_a_left_out_pycache(tmp_path):
     _git(copy, "add", "-A")
     _git(copy, "commit", "-qm", "base")
     base = _git(copy, "rev-parse", "HEAD")
-    wt = git_ops.create_worktree(repo=copy, root=copy / ".haskap-worktrees",
-                                 branch="harness/run-t/abc", base_ref=base)
+    wt = git_ops.Worktree(path=copy, branch="", base_ref=base, git_dir=git_ops.copy_git_dir(copy))
     (wt.path / "a.py").write_text("x = 2\n")
     _git(wt.path, "commit", "-qam", "the builder's own commit")
     own = _git(wt.path, "rev-parse", "HEAD")
@@ -54,8 +53,7 @@ def test_only_a_left_out_artifact_is_still_nothing_to_commit(tmp_path):
     _git(copy, "add", "-A")
     _git(copy, "commit", "-qm", "base")
     base = _git(copy, "rev-parse", "HEAD")
-    wt = git_ops.create_worktree(repo=copy, root=copy / ".haskap-worktrees",
-                                 branch="harness/run-t/abc", base_ref=base)
+    wt = git_ops.Worktree(path=copy, branch="", base_ref=base, git_dir=git_ops.copy_git_dir(copy))
     (wt.path / "__pycache__").mkdir()
     (wt.path / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"\0")
     with pytest.raises(git_ops.GitError, match="nothing to commit"):

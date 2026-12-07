@@ -1,10 +1,8 @@
 # harness/runtime/protected_fs.py
 # Purpose: Mounts the task's protected inputs read-only in every workspace inside a run's sandbox.
-# Used by: harness.runtime.untrusted, harness.runtime.sandbox, harness.runtime.git_ops,
-#   harness.agents.confined_tools, harness.review.snapshot, harness.documents.attachments,
-#   harness.decide.completeness, harness.decide.criterion_checks, harness.delegation.workspaces,
-#   harness.loop.measure, harness.specialists.engine, harness.specialists.runners.
-# Ticket.protected_files (the run's list: harness.decide.protected) names inputs the
+# Used by: harness.documents.attachments, harness.runtime.git_ops, harness.runtime.sandbox,
+#   harness.runtime.untrusted.
+# Ticket.protected_files names inputs the
 # task must not change. The path guard and the gate refuse changes by tool call and
 # by diff; this module makes the refusal hold for any program: before a terminal,
 # the file editor or a check starts in a workspace, the orchestrator (ensure) asks the
@@ -97,62 +95,6 @@ def _ask(msg: dict, timeout: float = 60.0) -> dict:
     return answer
 
 
-# Makes the protected inputs read-only in each workspace of roots where they exist,
-# before something starts writing there.
-# Inputs: protected defaults to the run's list (harness.decide.protected.current()).
-# Returns: The "<root>/<rel>" paths newly made read-only; [] when there is nothing to
-#   do, outside the sandbox, or when every pair was done before.
-# Errors: ProtectionUnavailable inside the sandbox when there is no service, it does not
-#   answer (OSError, ValueError), a workspace is not one of the sandbox's places
-#   (NOT_OURS), or the answer holds an error (a refused key, a mount failure).
-# Side effects: Records done pairs and their workspaces in _DONE and _ROOTS. Pairs
-#   skipped for any reason but "not there" (for example a path that leads outside its
-#   workspace) are recorded as done and not asked again. An input created after the
-#   call is not protected until ensure runs again.
-def ensure(roots: Iterable[Path | str], protected: Iterable[str] | None = None) -> list[str]:
-    if protected is None:
-        from harness.checks import protected as registry
-
-        protected = registry.current()
-    entries = [str(p).strip().strip("/") for p in protected if str(p).strip().strip("/")]
-    if not entries:
-        return []
-    if sys.platform == 'darwin':
-        from harness.runtime import macos_seatbelt
-        return macos_seatbelt.register_protected(roots, entries)
-    with _lock:
-        todo = []
-        for root in dict.fromkeys(str(Path(r).resolve()) for r in roots if r):
-            for rel in entries:
-                if (root, rel) not in _DONE and os.path.lexists(os.path.join(root, rel)):
-                    todo.append([root, rel])
-        if not todo or not _in_sandbox():
-            return []
-        try:
-            answer = _ask({"op": "protect", "items": todo})
-        except (OSError, ValueError) as exc:
-            raise ProtectionUnavailable("the task's protected files could not be made "
-                                        f"read-only (the supervisor did not answer: {exc}); "
-                                        "not starting") from exc
-        for root, rel, _target in answer.get("protected") or []:
-            _DONE.add((root, rel))
-            _ROOTS.add(root)
-        # A path that leads outside its workspace is not mounted over: a write
-        # through it lands outside, where the agent's Landlock confinement
-        # refuses it unless that place is writable for the agent too.
-        for root, rel, why in answer.get("skipped") or []:
-            if why == NOT_OURS:
-                raise ProtectionUnavailable(
-                    f"the task's protected files could not be made read-only in {root}: "
-                    "it is not one of the run's own places; not starting")
-            if why != "not there":
-                _DONE.add((root, rel))
-        if answer.get("error"):
-            raise ProtectionUnavailable("the task's protected files could not be made "
-                                        f"read-only ({answer['error']}); not starting")
-        return [f"{root}/{rel}" for root, rel, _t in answer.get("protected") or []]
-
-
 # Asks the service to unmount this process's protection mounts beneath path (a workspace
 # about to be deleted: a mount point cannot be removed). A no-op outside the sandbox or
 # when this process made none there.
@@ -174,25 +116,6 @@ def release_under(path: Path | str) -> None:
             _ROOTS.discard(r)
         for pair in [p for p in _DONE if p[0] in mine]:
             _DONE.discard(pair)
-
-
-# Context manager yielding a new temporary directory (prefix as given) for a throwaway
-# copy the candidate's code runs in (untrusted.run protects inputs there too).
-# Side effects: On exit, releases its protection mounts and removes it, ignoring every
-#   error: what cannot be removed stays in the temporary directory (the sandbox's
-#   private /tmp inside the sandbox) and never fails the run.
-@contextlib.contextmanager
-def temporary_tree(prefix: str):
-    import shutil
-    import tempfile
-
-    tmp = Path(tempfile.mkdtemp(prefix=prefix))
-    try:
-        yield tmp
-    finally:
-        with contextlib.suppress(Exception):
-            release_under(tmp)
-        shutil.rmtree(tmp, ignore_errors=True)
 
 
 # --------------------------------------------------------------------------

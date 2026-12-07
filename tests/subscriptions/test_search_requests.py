@@ -71,23 +71,6 @@ def _finish(rt, st, out):
     return rt._finish(out, st, SimpleNamespace(returncode=0))
 
 
-# Checks that an allowed search adds one request to the turn and is recorded as
-# search_requests, a field the record keeps.
-def test_a_websearch_is_counted_with_the_turns_requests_and_labelled_as_the_searchs():
-    rt, _ = _runtime()
-    st, out = _init(rt)
-    assert _search(rt, st, out, "m1", "ws1")["behavior"] == "allow"
-    _answer(rt, st, out, "m2")
-    done = _finish(rt, st, out)
-    # Two loop requests and the search's own.
-    assert done.requests == 3
-    assert rt.boundary["search_requests"] == 1
-    # The record keeps it (sdk_stages.CLAUDE_EVIDENCE).
-    from harness.agents import sdk_stages
-
-    assert "search_requests" in sdk_stages.CLAUDE_EVIDENCE
-
-
 # Checks that on the GLM Coding Plan a search is not counted as a model request.
 def test_on_the_glm_plan_the_search_servers_call_is_not_a_model_request():
     rt, _ = _runtime(profile=cc.GLM_CODING)

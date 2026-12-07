@@ -1,8 +1,8 @@
 # harness/runtime/approval_settings.py
 # Purpose: Reads and saves the owner's approval mode (Settings, Approval) and decides, for one
 #   finished run, whether that mode approves it or asks the person.
-# Used by: harness.ui.approval_mode (applies the decision when a run's checks have finished,
-#   records it in the run's audit log) and harness.ui.entries_routes (the Settings page).
+# Used by: harness.host.apply, harness.ui.entries_routes, harness.ui.host_runs,
+#   harness.ui.plan_runs.
 #
 # Kept in <config dir>/approval-mode.json:
 #     {"version": 1, "mode": "ask", "saved_at": <time>,

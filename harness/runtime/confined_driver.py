@@ -113,11 +113,6 @@ def scope() -> tuple[list[str], list[str]]:
     return list(dict.fromkeys([*out, *hidden])), list(keep)
 
 
-# Returns: The places a driver run may not read (scope()'s first part).
-def hidden_places() -> list[str]:
-    return scope()[0]
-
-
 # Reads a stream to its end on a thread, keeping at most limit bytes.
 # State: data (kept bytes), total (bytes read), over (set once total passes 8 * limit).
 class _Capped:

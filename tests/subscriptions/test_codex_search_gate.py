@@ -1,8 +1,7 @@
 # tests/subscriptions/test_codex_search_gate.py
 # Purpose: Checks that Codex's search limit is kept before dispatch on the pinned Codex
 #   0.160 through Haskap's PreToolUse hook, and what stays best effort.
-# Used by: pytest (scripts/run_tests.py collects it);
-#   tests/subscriptions/test_search_backend.py imports _turn.
+# Used by: pytest (scripts/run_tests.py collects it).
 # Codex runs a PreToolUse hook before its standalone search tool (named webrun to the
 # hook) and sends nothing when the hook blocks it. In a session granted search the hook
 # is Haskap's (codex_runtime.GATE_TOOL): it asks the session, which takes one search
@@ -108,39 +107,6 @@ def test_searches_asked_for_at_once_send_no_more_than_the_allowance_and_keep_the
     # The allowed one completed with its results (no interrupt ended it).
     assert states == [("completed", None), ("failed", False), ("failed", False)]
     assert out.status == "completed" and not out.error
-
-
-# Checks that two concurrent sessions sharing a run budget of 2 send at most 2 searches
-# and refuse the rest at the limit.
-@needs_codex()
-def test_sessions_sharing_the_runs_last_searches_send_no_more_than_the_limit(codex):  # noqa: F811
-    from harness.research.helper_search import SearchCounter
-
-    budget = SearchCounter(limit=2)
-    results: dict = {}
-
-    # Stand-in Responses reply: two searches per session, then "done".
-    def script(body, n):
-        # Each session searches twice, one after the other, then answers.
-        calls = sum(1 for it in body.get("input", []) if it.get("type") == "function_call")
-        return _web(f"haskap {n}") if calls < 2 else text("done")
-
-    codex["script"] = script
-
-    # Runs one session's turn and keeps its result under name.
-    def one(name):
-        results[name] = _turn(codex, None, budget=budget, name=name)
-
-    ts = [threading.Thread(target=one, args=(n,)) for n in ("left", "right")]
-    for t in ts:
-        t.start()
-    for t in ts:
-        t.join(240)
-    sent = len(codex["search"])
-    asked = sum(len(_searches(r[1])) for r in results.values())
-    assert sent <= 2 and budget.used == sent, (sent, budget.used, asked)
-    refused = [s for r in results.values() for s in _searches(r[1]) if s.get("sent") is False]
-    assert all(search_cap.is_limit(s) for s in refused)
 
 
 # Checks the best-effort case: when the hook times out or cannot start Codex searches,

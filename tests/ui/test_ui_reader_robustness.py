@@ -3,23 +3,14 @@
 #   or unusual.
 # Used by: pytest (scripts/run_tests.py collects it).
 #
-# A forwarded stream the proxy recorded a fault for is the provider's failure, never a
-# proxy refusal, and is counted with the relayed failures.
-# A run's resolved_routes whose routes are not a list is read as no routes, never a
-# crash.
-# A loop workflow whose plan has no phase for it is a 422, never an uncaught
-# StopIteration.
 # A recovery submission when harness.access.owner.load finds no record is a 409, whether
 # or not Python runs with -O.
-# The resume words cache keeps one entry per run, however often its records change.
 
 from __future__ import annotations
 
 import subprocess
 import sys
 from pathlib import Path
-
-from tests.planning.test_blueprints import CONFIG, world  # noqa: F401 - the fixed team
 
 ROOT = Path(__file__).resolve().parents[2]
 

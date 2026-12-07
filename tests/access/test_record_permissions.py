@@ -30,10 +30,7 @@ from harness.record import events, reclaim
 from harness.record.audit import AuditLog
 from harness.record.jsonl import read_jsonl
 from harness.runtime import confine, sandbox
-from tests.execution import test_run_frame
 from tests.support import probes
-
-frame = test_run_frame.frame  # the stubbed run frame
 
 pytestmark = pytest.mark.skipif(confine.abi() < 6, reason="no Landlock ABI 6")
 
@@ -50,7 +47,7 @@ def _confined(sh: str, writable: Path) -> subprocess.CompletedProcess:
 def _start(root: Path) -> AuditLog:
     log = AuditLog(root / "runs", "run-x")
     log.record(events.RunStart(objective="o", ticket_path="", config="c", mode="m",
-                               resumed_from="", tool_confinement=8))
+                               resumed_from=""))
     return log
 
 
@@ -220,29 +217,6 @@ def test_the_mount_layout_for_a_run(tmp_path):
     # The shared roots are hidden (an empty directory), not mounted read-only.
     assert str(tmp_path / "runs") not in {str(p) for p in b.read_only}
     assert {tmp_path / "runs", tmp_path / "archive"} <= set(b.hidden)
-
-
-# Checks that a working copy whose .git modes a builder removed is still reused by
-# the next run.
-def test_a_working_copy_whose_modes_were_taken_is_reused(tmp_path):
-    from harness.runtime import repo_copy
-
-    origin = tmp_path / "origin"
-    origin.mkdir()
-    for args in (["init", "-q", "-b", "main"], ["config", "user.email", "t@t"],
-                 ["config", "user.name", "t"]):
-        subprocess.run(["git", "-C", str(origin), *args], check=True)
-    (origin / "a.py").write_text("x = 1\n")
-    subprocess.run(["git", "-C", str(origin), "add", "-A"], check=True)
-    subprocess.run(["git", "-C", str(origin), "commit", "-qm", "c"], check=True)
-    first = repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-1")
-    repo_copy.release(first.path)
-    ws = tmp_path / "ws"
-    ws.mkdir()
-    assert _confined(f"find {first.path}/.git -depth -exec chmod 000 {{}} +", ws).returncode == 0
-    again = repo_copy.prepare(origin=origin, copy_root=tmp_path / "copies", run_id="run-2")
-    assert again.reused and (again.path / "a.py").read_text() == "x = 1\n"
-    repo_copy.release(again.path)
 
 
 # --- Restoring never leaves its anchor ---

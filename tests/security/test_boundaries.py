@@ -1,24 +1,11 @@
 # tests/security/test_boundaries.py
-# Purpose: Checks the four boundaries around publishing: credentials, a
-#   trustworthy approval screen, local write protection and base freshness.
-# Used by: pytest (scripts/run_tests.py collects it); its helpers (_cli,
-#   _move_main, needs_sandbox, ROOT) are imported by
-#   tests/security/test_fail_closed.py, tests/github/test_base_refresh.py,
-#   tests/github/test_git_stages.py, tests/subscriptions/test_kimi_signin.py,
-#   tests/ui/test_ui_in_browser.py and tests/ui/test_workflow_ui.py.
-#
-# 1. Credentials. Agent-running commands start only inside the sandbox, and
-#    from inside it the GitHub token file, SSH keys, keyring and daemon sockets
-#    are unreachable. The UI's spec turn runs in a sandboxed child, not in the
-#    process that holds the token.
-# 2. A trustworthy approval screen. A record the reader can display is not
-#    thereby publishable; an unavailable diff is an answer, never a crash; the
-#    next step after a failure is one that can work.
-# 3. Local write protection. Every /api request needs an owner session, sent
-#    as a header.
-# 4. Base freshness. If the default branch moved since the checks ran,
-#    publishing requires a decision naming the exact new head, and the sentence
-#    the person approves says the combination was not tested.
+# Purpose: Checks the boundaries around credentials and the page: agent-running commands run
+#   only inside the sandbox, which keeps the GitHub token, SSH keys, keyring and daemon sockets
+#   out of reach; the page sends what the person says under the name the server reads; every
+#   /api request needs an owner session, sent as a header; a GitHub token never reaches a
+#   mounted file, a managed clone or the credential store.
+# Used by: pytest (scripts/run_tests.py collects it); its helpers (_cli, needs_sandbox, ROOT) are
+#   imported by other tests.
 
 from __future__ import annotations
 
@@ -38,12 +25,9 @@ from pathlib import Path
 import pytest
 
 from harness.github import auth
-from harness.github import publish as pub
-from harness.github.record import read_publication
 from harness.runtime import sandbox
 from harness.ui import server
-from tests.support import audit_fixture as af
-from tests.support.github_world import TOKEN, _publish, git
+from tests.support.github_world import TOKEN
 
 ROOT = Path(__file__).resolve().parents[2]
 CAN_SANDBOX, WHY_NOT = sandbox.available()
@@ -307,20 +291,8 @@ def test_any_command_line_the_sandbox_makes_starts_without_the_terminal(tmp_path
 
 
 # --------------------------------------------------------------------------
-# 2. A trustworthy approval screen
+# 2. What the page sends
 # --------------------------------------------------------------------------
-
-# Refused before any path in the record is looked at.
-_NOWHERE = pub.Locations(copy_roots=(), agent_writable=())
-
-
-# Writes a run record with a build and a ready_for_pr outcome and an
-# archive.json of the given schema version; returns the run folder.
-def _headless(run_dir: Path, *, schema=7):
-    af.write(run_dir, af.build(), af.outcome("ready_for_pr"))
-    (run_dir / "archive.json").write_text(json.dumps({"schema_version": schema}))
-    return run_dir
-
 
 # The page sends what the person says under `request`, the name Haskap's route reads
 # (a spec reply went to `/turn` as `text` until M13 S5).
@@ -458,80 +430,6 @@ def test_the_session_never_reaches_a_child(locked, monkeypatch, tmp_path):
     assert session not in json.dumps(seen["env"] or {})
 
 
-# --------------------------------------------------------------------------
-# 4. Base freshness
-# --------------------------------------------------------------------------
-
-# Pushes `n` commits to the world's origin main from its seed clone and returns
-# the new head.
-def _move_main(w, n=2):
-    seed = w["tmp"] / "seed"
-    for i in range(n):
-        (seed / f"other-{time.monotonic_ns()}.txt").write_text(str(i))
-        git(seed, "add", "-A")
-        git(seed, "commit", "-qm", f"other {i}")
-    git(seed, "push", "-q", "origin", "main")
-    return git(w["bare"], "rev-parse", "main")
-
-
-# A fresh base publishes without a decision and records base_fresh.
-def test_a_fresh_base_publishes_without_a_decision(world):
-    c = pub.candidate_of(world["run_dir"], world["where"])
-    f = pub.freshness(c, world["client"], "acme/widgets", "main")
-    assert f["fresh"] is True and f["ahead_by"] == 0
-    assert _publish(world)["state"] == "published"
-    approved = next(r for r in read_publication(world["run_dir"].name) if r["event"] == "approved")
-    assert approved["base_fresh"] is True and approved["stale_accepted"] is False
-
-
-# Boundary: base freshness. A moved default branch refuses publishing without
-# a decision (stale_base, naming the commit count), and no PR or branch is made.
-def test_a_moved_default_branch_refuses_publishing_without_a_decision(world):
-    head = _move_main(world)
-    c = pub.candidate_of(world["run_dir"], world["where"])
-    f = pub.freshness(c, world["client"], "acme/widgets", "main")
-    assert f == {"fresh": False, "default_branch": "main", "base_sha": world["base_sha"],
-                 "head_sha": head, "ahead_by": 2}
-    with pytest.raises(pub.PublishRefused) as exc:
-        _publish(world)
-    assert exc.value.kind == "stale_base" and "2 commit(s)" in str(exc.value)
-    assert world["fake"].pulls == [] and git(world["bare"], "rev-parse", "--verify", "--quiet",
-                                             "refs/heads/haskap/run-1", check=False) == ""
-    assert not any(r["event"] == "approved" for r in read_publication(world["run_dir"].name))
-
-
-# A decision about one head does not cover a later one: publishing is refused
-# as moved again.
-def test_a_decision_about_one_head_does_not_cover_a_later_one(world):
-    first = _move_main(world, 1)
-    _move_main(world, 1)
-    with pytest.raises(pub.PublishRefused) as exc:
-        _publish(world, accept_stale_head=first)
-    assert exc.value.kind == "stale_base" and "moved again" in str(exc.value)
-    assert world["fake"].pulls == [] and git(world["bare"], "branch", "--list", "haskap/*") == ""
-
-
-# Publishing a stale base deliberately records the decision, and the sentence approved says
-# that the change was not tested with those commits.
-def test_publishing_a_stale_base_deliberately_says_so_in_the_record_and_the_pr(world):
-    head = _move_main(world)
-    assert _publish(world, accept_stale_head=head)["state"] == "published"
-    recs = read_publication(world["run_dir"].name)
-    approved = next(r for r in recs if r["event"] == "approved")
-    assert approved["stale_accepted"] is True and approved["remote_head"] == head
-    assert approved["commits_since_base"] == 2
-    sentence = next(r for r in recs if r["event"] == "authorized")["sentence"]
-    assert "was not tested together with those commits" in sentence
-    assert world["base_sha"][:12] in sentence and head[:12] in sentence
-
-
-# Publication errors never carry the token, and the redactor replaces it.
-def test_errors_never_carry_the_token_through_the_new_paths(world):
-    _move_main(world)
-    with pytest.raises(pub.PublishRefused) as exc:
-        _publish(world)
-    assert TOKEN not in str(exc.value) and TOKEN not in json.dumps(exc.value.to_json())
-    assert auth.redact(TOKEN, TOKEN) == "[token]"
 
 
 # --------------------------------------------------------------------------

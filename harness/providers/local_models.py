@@ -206,12 +206,6 @@ def clear() -> None:
         settings.save(way=None)
 
 
-# Returns: The JSON a sandboxed process is handed (ENV), "" when not set up.
-def handoff() -> str:
-    s = load()
-    return json.dumps(s.view(), sort_keys=True) if s is not None else ""
-
-
 # Returns: The server's address requests go to ("" when not set up): for a model Haskap runs,
 #   its server's address while it runs (prepare() starts it), marked used.
 def base_url() -> str:

@@ -1,9 +1,9 @@
 # harness/runtime/confine.py
 # Purpose: Confines agent-controlled processes with Landlock and seccomp: writes only beneath given paths, a named network.
-# Used by: harness.runtime.untrusted, harness.runtime.sandbox, harness.runtime.host_git,
-#   harness.runtime.confine_check, harness.agents.confined_tools, harness.agents.confined_terminal,
-#   harness.agents.archive_tool, harness.cli, harness.install; run as a program by
-#   harness/runtime/confined_shell (--from-env) and by every argv that command() builds.
+# Used by: harness.install, harness.local_llm (install, server), harness.runtime.untrusted,
+#   harness.runtime.sandbox, harness.runtime.host_git, harness.runtime.confine_check and other
+#   modules; run as a program by harness/runtime/confined_shell (--from-env) and by every argv
+#   that command() builds.
 # Confines what agents control (the terminal's shell and its children, the editor
 # worker, the target's tests, confined git, the archive reader) inside the run's
 # bubblewrap sandbox, where the orchestrator itself may write its records. A nested

@@ -17,7 +17,6 @@ import urllib.request
 
 import pytest
 
-from harness.decide.postrun import check_proxy_calls
 from harness.runtime.proxy import Proxy, classify_route
 
 
@@ -114,54 +113,6 @@ def test_every_call_is_logged_with_role_and_route(proxy, tmp_path):
     assert "token" not in entries[0]
 
 
-# 34 proxy calls under one span's grant reconcile with no violation: a span
-# wraps a whole run_role, so identity, not counts, reconciles.
-def test_many_calls_under_one_grant_reconcile_cleanly():
-    spans = [{"model": "m", "grant_id": "grant-aaaa"}]
-    calls = [{"status": 200, "role": "builder", "route": "/responses",
-              "grant_id": "grant-aaaa"} for _ in range(34)]
-    assert check_proxy_calls(spans, calls) == []
-
-
-# A call carrying a grant no span claimed is flagged as
-# "proxy-call-without-span".
-def test_a_call_carrying_an_unclaimed_grant_is_flagged():
-    spans = [{"model": "m", "grant_id": "grant-aaaa"}]
-    calls = [{"status": 200, "role": "builder", "route": "/responses",
-              "grant_id": "grant-aaaa"},
-             {"status": 200, "role": "?", "route": "/v1/messages",
-              "grant_id": "grant-zzzz"}]
-    got = [v.invariant for v in check_proxy_calls(spans, calls)]
-    assert got == ["proxy-call-without-span"]
-
-
-# A 403 is reported as "proxy-refused-a-call", separately from an unclaimed
-# call.
-def test_postrun_reports_a_refusal_separately_from_an_unclaimed_call():
-    got = [v.invariant for v in check_proxy_calls(
-        [{"model": "m", "grant_id": "grant-aaaa"}],
-        [{"status": 403, "role": "builder", "route": "/admin",
-          "reason": "route not permitted", "grant_id": "grant-aaaa"}],
-    )]
-    assert got == ["proxy-refused-a-call"]
-
-
-# A span without a grant is reported ("span-without-grant"), and the call is
-# still reconciled and flagged as unclaimed: an empty set of known grants must
-# not skip the comparison.
-def test_a_span_without_a_grant_is_reported_not_excused():
-    got = [v.invariant for v in check_proxy_calls(
-        [{"model": "m", "stage": "review"}],
-        [{"status": 200, "role": "r", "route": "/responses",
-          "grant_id": "grant-whatever"}])]
-    assert "span-without-grant" in got, got
-    # And the call itself is still reconciled: an empty set of known grants (the
-    # case an ungranted span creates) must not skip the comparison, so asserting
-    # the span violation alone would not prove it.
-    assert "proxy-call-without-span" in got, (
-        f"an unattributable call was excused because no span had a grant: {got}")
-
-
 # The log carries the grant's public id (the id spans record), never the token
 # or a fragment of it, and that id is not accepted as a grant.
 def test_the_log_names_the_grant_and_never_carries_the_token(tmp_path):
@@ -196,7 +147,7 @@ def test_every_proxy_line_carries_the_shared_envelope(tmp_path):
     assert entry["run_id"] == "run-x"
     assert entry["ts"]
     assert set(entry) == {"ts", "run_id", "grant_id", "role", "builder_id",
-                          "provider", "route", "status", "tokens", "reason", "instructions",
+                          "provider", "route", "status", "tokens", "reason",
                           "request_id", "call_id", "model", "usage", "calculated_usd",
                           "reserved_usd", "forwarded_output", "exceeded", "usage_unknown",
                           "truncated", "billing", "answered_model", "family",
@@ -326,7 +277,6 @@ def test_a_bad_content_length_or_deep_json_in_a_request_body_is_not_a_crash():
     # stack (RecursionError) is read as not JSON, as a malformed body is.
     from types import SimpleNamespace
 
-    from harness.models import Role
     from harness.providers import wire
     from harness.runtime import proxy as px
 
@@ -343,7 +293,3 @@ def test_a_bad_content_length_or_deep_json_in_a_request_body_is_not_a_crash():
     assert px._documented_tool_outputs(deep) == deep
     stream_body = b"[" * 100000 + b'"stream"' + b"]" * 100000
     assert px._stream_request(wire.OPENAI_CHAT, stream_body)[0] is False
-    assert px.instructions_in(next(iter(Role)).value, deep) == ""
-    # Nested past the walk's depth but not the parser's: still read (as no told text).
-    shallow = b"[" * 3000 + b"]" * 3000
-    assert px.instructions_in(next(iter(Role)).value, shallow) == "absent"

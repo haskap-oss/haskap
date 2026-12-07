@@ -1,13 +1,7 @@
 # harness/record/lineage.py
 # Purpose: Resolves a run's lineage: the run and every run it continues, nearest first.
-# Used by: harness.agents.{resume_lineage,resume_notes,sdk_stages}, harness.cli,
-#   harness.decide.execution_evidence, harness.delegation, harness.loop.engine,
-#   harness.record.{claims,escalation_facts,resume_needs,run_build,taken_up,work_plan},
-#   harness.research.{dependency_search,evidence_gate,search_switch,search_usage},
-#   harness.runtime.{sandbox,workcopy_state}, harness.specialists.{documentation,engine},
-#   harness.subscription.{continuation,request_budget,request_ledger},
-#   harness.ui.{context_view,process_graph,reader,run_graph,server,taken_up_said},
-#   harness.workflow.estimate.
+# Used by: harness.cli (register_config), harness.record.{artifacts,interruptions},
+#   harness.ui.server.
 # The one resolver of "the runs this run continues": every lineage walk (the graph, the
 # context view, the evidence, the working copy, successors) uses it, with one limit
 # (LIMIT) and the same places (the archive included), so what the Graph tab shows is
@@ -28,7 +22,7 @@ import json
 import os
 import re
 import threading
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from pathlib import Path
 
 # Far beyond any real chain; a bound so a damaged record cannot loop. The one
@@ -189,11 +183,6 @@ def dirs(run_dir: Path | str, *, extra_roots: Iterable[Path] = (), limit: int = 
     return [d for d, _ in walk(run_dir, extra_roots=extra_roots, limit=limit)]
 
 
-# Returns: The runs run_dir continues, nearest first, without run_dir itself.
-def before(run_dir: Path | str, **kw) -> list[Path]:
-    return dirs(run_dir, **kw)[1:]
-
-
 # Returns: The run run_dir directly continues, where it is (or would be), or None.
 def parent(run_dir: Path | str) -> Path | None:
     got = dirs(run_dir, limit=2)
@@ -223,64 +212,5 @@ def root(run_dir: Path | str) -> str:
     return chain[-1].name
 
 
-# Returns: The root a run about to start records: its own id, or the root of the run it resumes.
-def tree_root(runs_root: Path | str, run_id: str, resumed_from: str = "") -> str:
-    chain = of(runs_root, resumed_from) if resumed_from else []
-    return root(chain[0]) if chain else run_id
-
-
-# Returns: True when a run's last `run_failed` record has outcome "refused" and no role
-#   ever started.
-def refused_to_start(rows: Iterable[dict]) -> bool:
-    rows = list(rows)
-    failed = [e for e in rows if e.get("event") == "run_failed"]
-    worked = any(e.get("event") == "role_started" for e in rows)
-    return bool(failed) and failed[-1].get("outcome") == "refused" and not worked
-
-
-# Returns: The ids of runs, beside run_dir and in the places grouped with it, whose
-#   run_start names run_dir as resumed_from, sorted; runs that refused to start are left
-#   out unless include_refused.
-def successors(run_dir: Path | str, *, include_refused: bool = False) -> list[str]:
-    run_dir = Path(run_dir)
-    out: set[str] = set()
-    for root_ in places_of(run_dir.parent):
-        try:
-            names = [p.name for p in root_.iterdir()]
-        except OSError:
-            continue
-        for name in names:
-            if name == run_dir.name or name in out or not _plain(name) \
-                    or origin_of(root_ / name) != run_dir.name:
-                continue
-            # Read first, judged after: only a run that names this one.
-            d = _in_place(name, root_)
-            if d is None:
-                continue
-            if not include_refused and refused_to_start(_rows(d, whole=True)):
-                continue
-            out.add(name)
-    return sorted(out)
-
-
-# Finds the nearest run of the lineage for which `has(run_dir)` gives a truthy answer: the
-#   run that last reached that point, whatever an older run recorded there.
-# Returns: (run directory, answer), or (None, None) when none (or run_dir is None).
-#   Exceptions raised by `has` are suppressed and count as no answer.
-def nearest(run_dir: Path | str | None, has: Callable[[Path], object], *,
-            include_self: bool = True) -> tuple[Path | None, object]:
-    if run_dir is None:
-        return None, None
-    chain = dirs(run_dir)
-    for d in chain if include_self else chain[1:]:
-        got = None
-        with contextlib.suppress(Exception):
-            got = has(d)
-        if got:
-            return d, got
-    return None, None
-
-
-__all__ = ("LIMIT", "before", "dirs", "find", "nearest", "of", "origin_of", "parent",
-           "places_of", "refused_to_start", "register", "register_config", "root",
-           "start_of", "successors", "tree_root", "walk")
+__all__ = ("LIMIT", "dirs", "find", "of", "origin_of", "parent", "places_of", "register",
+           "register_config", "root", "start_of", "walk")

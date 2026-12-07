@@ -1,17 +1,15 @@
 # harness/subscription/classify.py
 # Purpose: Classifies a failed plan turn (or API error) into Haskap's failure kinds, from structured signals first.
-# Used by: harness.subscription (plan_role, broker, continuation, policy, claude_runtime, kimi_runtime,
-#   token_enforcement), harness.providers (accounts, api_limits, limits, route_policy, zai), harness.agents
-#   (chain, sdk_stages, spec), harness.runtime (proxy, provider_keys), harness.research (evidence_gate,
-#   helper_search), harness.ui.story, scripts.plan_check, scripts.plan_probe.
+# Used by: harness.haskap_agents.gateway, harness.host.refusals, harness.providers.accounts,
+#   harness.providers.api_limits, harness.providers.chain, harness.providers.limits and 11 other
+#   modules.
 # What a failed plan turn was, and what may follow it. Decided from structured
 # signals: the runtime's ``codexErrorInfo`` and its HTTP status, the provider's JSON
 # error code where the runtime passes the body through, and the rate-limit snapshot
 # the provider reported. Message text is read only where no code was passed, for a
 # documented code named in it or the two known limit wordings (``_LIMIT_WORDS``);
 # otherwise it is only shown. What the signals cannot tell is recorded as unknown.
-# Whether the agent's chain moves to its next entry is ``harness.agents.chain.cause_of``;
-# what the call otherwise ends on is ``plan_role.outcome_for``:
+# What the call ends on:
 #   kind                  retried  moves along the chain           otherwise
 #   allowance_exhausted   no       yes                             pause
 #   rate_limited          backoff  yes, after its retries          pause

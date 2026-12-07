@@ -3,8 +3,9 @@
 #   keeps a limit only where one is given (none by default: web search has no search limit,
 #   by the owner's decision of 2026-11-20; each search is still recorded and still asks the
 #   run's dispatch decision).
-# Used by: harness.subscription (plan_role, codex_runtime, kimi_runtime, claude_runtime), harness.research
-#   (tools, run, helper_search, dependency_search, refusals), harness.record.work_plan.
+# Used by: harness.providers.search.helper_search, harness.providers.search.refusals,
+#   harness.subscription.broker, harness.subscription.claude_runtime,
+#   harness.subscription.codex_runtime, harness.subscription.kimi_runtime.
 # A session granted web search gets an allowance (``broker.Session.search_cap``), with no
 # cap unless one is given (an older run's record): a helper turn and a role on its own
 # runtime search with no limit (``research.tools.native_grant``). Codex takes no cap of its own, Claude Code's
@@ -204,44 +205,6 @@ class Allowance:
             left = self.budget.left
             out["run_left"] = None if left is None else max(0, int(left))
         return out
-
-
-# The searches one role call may make in all (``PER_CALL``), across its chain's
-# sessions and Haskap's own tool; thread-safe. Taken as each is allowed, given back
-# when one was not sent.
-class CallSearches:
-    # A per-call budget of ``cap`` searches.
-    def __init__(self, cap: int) -> None:
-        import threading
-
-        self.cap, self.used = int(cap), 0
-        self._lock = threading.Lock()
-
-    # Searches still available to the call.
-    @property
-    def left(self) -> int:
-        with self._lock:
-            return max(0, self.cap - self.used)
-
-    # Takes one search if any is left. Returns False when the cap is reached.
-    def take(self) -> bool:
-        with self._lock:
-            if self.used >= self.cap:
-                return False
-            self.used += 1
-            return True
-
-    # Adds ``n`` searches a session ran within its grant (negative ``n`` gives back),
-    # never below 0.
-    def count(self, n: int = 1) -> None:
-        with self._lock:
-            self.used = max(0, self.used + n)
-
-
-# The per-call budget for ``role``, or None when only the run's limit applies.
-def per_call(role: str) -> CallSearches | None:
-    cap = PER_CALL.get(str(role or ""))
-    return CallSearches(cap) if cap is not None else None
 
 
 # The record of a search stopped at the allowance: a failed ``webSearch`` item with

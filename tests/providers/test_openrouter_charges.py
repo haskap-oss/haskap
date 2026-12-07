@@ -160,7 +160,6 @@ def _world(monkeypatch, tmp_path, up, *, search=True):
 
     monkeypatch.setitem(proxy_mod.UPSTREAM, "openrouter", up.url + "/api/v1")
     led = Ledger(run_usd_ceiling=10.0, stage_usd_ceilings={}, envelope_usd=10.5)
-    led.prices = prices.snapshot_for(["openrouter/anthropic/claude-sonnet-5.5"])
     led.admit(call_id="call-o", stage="build", role="entry",
               model="openrouter/anthropic/claude-sonnet-5.5")
     p = proxy_mod.Proxy({"OPENROUTER_API_KEY": KEY}, log_path=tmp_path / "proxy.jsonl",

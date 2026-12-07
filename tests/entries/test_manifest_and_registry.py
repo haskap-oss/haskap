@@ -256,10 +256,8 @@ def test_support_matrix_names_every_missing_piece():
     assert "does not work on a local model" in support.refusal(closed, "local")
     assert support.connection_of("chatgpt") == "chatgpt_sub"
     assert support.connection_of("anthropic") == "api_key"
-    assert not support.fully_supported(m)
-    grid = support.matrix(m)
-    assert set(grid) == set(manifest.CONNECTIONS)
-    assert all(set(row) == set(support.COMPUTE) for row in grid.values())
+    # Not every connection and compute is supported (a machine is refused above).
+    assert any(support.refusal(m, c, k) for c in manifest.CONNECTIONS for k in support.COMPUTE)
 
 
 # A need this computer cannot give is refused with what is missing; one it can give is

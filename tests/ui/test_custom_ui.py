@@ -6,7 +6,7 @@
 #
 # The real UI server on the stand-ins (the journey fixture of tests/conftest.py) with its own
 # isolated configuration: every record is made through the page, and the stores
-# (harness.catalog.custom, harness.workflow.custom_workflows) are read back to check what was
+# (harness.catalog.custom) are read back to check what was
 # saved. No model request is sent while editing and validating; the run of the J3 test uses the
 # provider stand-ins only. HASKAP_TEST_SHOTS names a directory for screenshots
 # (custom-ui/*-standin.png) at 1440x900, 768x1024 and 390x844.
@@ -92,15 +92,20 @@ def _still(page, hash_: str, ready: str, sels: tuple[str, ...]) -> list:
 # With the Anthropic backup removed (the store), it says too that none of its models reads
 # images. (The editor that showed these notes is gone.)
 def test_the_server_says_which_saved_model_is_skipped_once_see_images_is_on(journey):
+    from harness import providers
     from harness.catalog import custom
+    from harness.providers import accounts
     from harness.runtime import agent_profiles as ap
-    from harness.workflow import agents
     from tests.planning.test_agent_profiles_ui import call
-    from tests.support.journeys import CLAUDE_API, GLM_PLAN
+
+    glm_plan = {"route": "glm-coding", "model": "glm-coding/glm-5.3"}
+    claude_api = {"route": "anthropic", "model": "anthropic/claude-sonnet-5"}
 
     a = custom.create({"name": "Screen checker", "template": "reviewer-security",
                        "description": "Checks what the change looks like."})
-    ap.save(a.id, GLM_PLAN, [CLAUDE_API], rts=agents.static_routes())
+    rts = {d.id: accounts.Route(adapter=d, connected=True, permitted=True, state="ready")
+           for d in providers.registry().values()}
+    ap.save(a.id, glm_plan, [claude_api], rts=rts)
 
     def notes():
         rows = call(journey, "GET", "/api/custom/agents")[1]["agents"]
@@ -109,7 +114,7 @@ def test_the_server_says_which_saved_model_is_skipped_once_see_images_is_on(jour
     before = notes()
     custom.update(a.id, {"capabilities": sorted({*a.capabilities, "see_images"})})
     saved = notes()
-    ap.save(a.id, GLM_PLAN, [], rts=agents.static_routes())
+    ap.save(a.id, glm_plan, [], rts=rts)
     alone = notes()
     skipped = "GLM-5.3 (Coding Plan) cannot read images; it is skipped when Screen checker runs."
     assert before == [], before

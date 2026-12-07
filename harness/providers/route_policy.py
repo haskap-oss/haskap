@@ -1,7 +1,8 @@
 # harness/providers/route_policy.py
 # Purpose: The product's restrictions on reaching a provider (a connection, a way in, or a step), from its rules.
-# Used by: harness.providers (accounts, connections), harness.runtime.dispatch_gate, harness.subscription
-#   (broker, claude_signin, kimi_signin), harness.agents.chain.
+# Used by: harness.haskap_agents.gateway, harness.providers.accounts,
+#   harness.providers.connections, harness.runtime.dispatch_gate, harness.subscription.broker,
+#   harness.subscription.claude_signin and 1 other modules.
 # Which ways of reaching a provider Haskap may use under that provider's current rules
 # (docs/models/providers-policy.md records each source, the date read and the passages
 # relied on). A connection, one way into it (``RUNTIME``: the provider's own runtime;

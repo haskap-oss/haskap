@@ -1,36 +1,23 @@
 # harness/ui/search_view.py
-# Purpose: Describes web search routes, billing and per-agent search resolution in the pages' words.
-# Used by: harness.ui.server, harness.ui.search_settings_view, harness.workflow.v4.
+# Purpose: Describes web search routes and their billing in the pages' words.
+# Used by: harness.ui.search_settings_view, harness.ui.server.
 #
-# Web search as the pages show it: one view of harness.research.routes, so a route says
-# the same thing on Model providers, Agent profiles, Haskap's team review, the
-# Start page and a run's Activity: its name, whether it can be chosen now (and why not),
-# and one short line on what it is billed to. Nothing here sends a request, reads a
-# credential or starts a search: it reads the connections' local records through
-# routes. Fetching a known URL and reading the repository are not search.
-# route_rows: every search route with billing_line (and warning for the paid route).
-# role: what an agent on one connection can do for search by itself; when it cannot,
-# limitation names the adapter and the record's reason, and alternatives are the routes
-# that could be selected instead. team: a team's selection, the route each searching
-# agent gets (routes.resolve) and, when search is required and cannot run, blocked
-# with Start's reason. card: one Model providers card's search line.
+# Web search as the pages show it: one view of harness.providers.search.routes, so a route
+# says the same thing on Model providers and Settings: its name, whether it can be chosen now
+# (and why not), and one short line on what it is billed to. Nothing here sends a request,
+# reads a credential or starts a search: it reads the connections' local records through
+# routes. row: one search route with billing_line (and warning for the paid route). card: one
+# Model providers card's search line.
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 
-from harness.research import routes
+from harness.providers.search import routes
 
 # What pays for an included search, by connection: "Included in your <plan> usage."
 PLAN = {routes.CHATGPT: "ChatGPT plan", routes.CLAUDE: "Claude subscription",
         routes.KIMI_CODE: "Kimi Code membership", routes.GLM_CODING: "GLM Coding Plan"}
-# Haskap's adapter for a connection, by the name the Model providers page gives it.
-ADAPTER = {routes.CHATGPT: "ChatGPT plan", routes.CLAUDE: "Claude subscription",
-           routes.KIMI_CODE: "Kimi Code", routes.GLM_CODING: "GLM Coding Plan",
-           routes.KIMI_PLATFORM: "Kimi Platform API", "openai": "OpenAI API",
-           "anthropic": "Anthropic API", "glm": "GLM API", "openrouter": "OpenRouter API",
-           "gemini": "Gemini API", "qwen": "Qwen API", "copilot": "GitHub Copilot",
-           "local": "Local model"}
 
 
 # Returns text with whitespace collapsed, capitalised and ending in one full stop ("" stays "").
@@ -67,194 +54,6 @@ def row(route: routes.SearchRoute) -> dict:
     if route.connection == routes.KIMI_PLATFORM:
         out["warning"] = routes.PAID_WARNING
     return out
-
-
-# Returns row() of every search route in routes.routes(rts) order (subscriptions first,
-# the paid route last).
-def route_rows(rts: Mapping | None = None) -> list[dict]:
-    return [row(r) for r in routes.routes(rts).values()]
-
-
-# Returns why an agent on connection does not search by itself: the adapter by name and
-# the record's own reason (or that its paid search runs only when selected for a run).
-def limitation(connection: str, own: routes.SearchRoute) -> str:
-    from harness.ui.words import tr
-
-    adapter = ADAPTER.get(connection, connection)
-    if own.billing == routes.API and own.status == routes.AVAILABLE:
-        if connection == routes.KIMI_PLATFORM:
-            return tr("Haskap's {adapter} adapter does not search on its own: its search is paid "
-                      "per search, and runs only when you select it for a run.", adapter=adapter)
-        return tr("Haskap's {adapter} adapter does not search on its own: its search is paid "
-                  "per search, and runs only when no connected plan can search and Paid web "
-                  "search is on.", adapter=adapter)
-    # (The record's own reason is English: one already naming Haskap's adapter is said as is.)
-    why = own.reason.rstrip(".") if own.reason else ""
-    if why.startswith("Haskap's"):
-        return f"{why[:1].upper()}{why[1:]}."
-    if not own.reason:
-        why = tr("it has no search Haskap can use")
-    return tr("Haskap's {adapter} adapter cannot search here: {why}.", adapter=adapter, why=why)
-
-
-# Describes what an agent on connection can do for search by itself (routes.role_view).
-# Inputs: rts defaults to the connections' records (accounts.routes()).
-# Returns: {"connection", "adapter", "own" (a row), "searches_itself", "limitation" (""
-#   when it searches itself), "alternatives" (rows that could be selected)}.
-def role(connection: str, rts: Mapping | None = None) -> dict:
-    if rts is None:
-        from harness.providers import accounts
-
-        rts = accounts.routes()
-    rv = routes.role_view(connection, rts)
-    own = routes.route_for(connection, rts)
-    alts = [row(routes.route_for(a["connection"], rts)) for a in rv["alternatives"]]
-    return {"connection": connection, "adapter": ADAPTER.get(connection, connection),
-            "own": row(own), "searches_itself": rv["searches_itself"],
-            "limitation": "" if rv["searches_itself"] else limitation(connection, own),
-            "alternatives": alts}
-
-
-# Returns the route an agent's chain begins on: the first entry whose connection is on,
-# connected and ready, else the first entry's route ("" without entries).
-def _starts_on(entries, rts: Mapping) -> str:
-    for e in entries:
-        r = rts.get(e.route)
-        if r is not None and r.on and r.connected and not r.disconnected and r.state == "ready":
-            return e.route
-    return entries[0].route if entries else ""
-
-
-# Returns the route an agent's searches take, in words for the run's Search connection
-# box: the route chosen for this run, its own connection's, the saved fallback or
-# Automatic with the route picked, or "no search route" when it gets none.
-def route_words(res: routes.Resolution, sel: routes.Selection) -> str:
-    from harness.ui.words import tr
-
-    if res.route is None or not res.ok:
-        return tr("no search route")
-    if sel.connection:
-        return res.route.name
-    if res.via == routes.OWN:
-        return tr("its own connection, {name}", name=res.route.name)
-    if sel.default:
-        return tr("your fallback → {name}", name=res.route.name)
-    return tr("Automatic → {name}", name=res.route.name)
-
-
-# Builds the Search connection box's "now" line from the same resolutions as the agent cards.
-# Inputs: agents are team()'s agent entries; with a policy, only the agents it lets
-#   search count.
-# Returns: {"line", "routed" (true when every counted agent has a route), "billing" (the
-#   billing line when they all share one route, else "")}.
-def connection(agents: list[dict], policy: Mapping | None, rts: Mapping) -> dict:
-    from harness.ui.words import tr
-
-    may = {r["agent"] for r in (policy or {}).get("agents") or () if r.get("search")}
-    rows = [a for a in agents if policy is None or a["agent"] in may]
-    if not rows:
-        return {"line": "", "routed": False, "billing": ""}
-    words = list(dict.fromkeys(a["route_words"] for a in rows))
-    if len(words) == 1:
-        line = tr("{name}: {route}", name=rows[0]["name"], route=words[0]) if len(rows) == 1 \
-            else tr("Each agent that may search: {route}", route=words[0])
-    else:
-        line = "; ".join(tr("{name}: {route}", name=a["name"], route=a["route_words"])
-                         for a in rows)
-    routed = all(a["resolution"]["ok"] for a in rows)
-    shared = {(a["resolution"].get("route") or {}).get("id") for a in rows}
-    bill = ""
-    if routed and len(shared) == 1:
-        r = rows[0]["resolution"]["route"]
-        bill = billing_line(routes.route_for(r["id"], rts)) if r.get("id") else ""
-    return {"line": line, "routed": routed, "billing": bill}
-
-
-# Describes a team's search as its review and the Start page show it.
-# Inputs: params are the team's run parameters; rts defaults to accounts.routes().
-# Returns: {"selected", "default", "off", "required", "policy" (search_policy.view with
-#   each agent's "permission" and a "summary"), "connection", "routes", "agents" (per
-#   searching agent: connection, role, resolution, line, route_words), "paid",
-#   "choices" (offered only when search is required and no agent gets a route),
-#   "warning", "blocked" (Start's refusal when search is required, else "")}.
-#   A team whose research agents cannot be listed is treated as having none.
-def team(params: Mapping | None, rts: Mapping | None = None) -> dict:
-    from harness.agents import chain
-    from harness.research import run as research_run
-    from harness.ui.words import tr
-
-    if rts is None:
-        from harness.providers import accounts
-
-        rts = accounts.routes()
-    params = dict(params or {})
-    sel = routes.selection(params)
-    rows = route_rows(rts)
-    chains = chain.chains_of(params)
-    try:
-        # With search off for the run, the agents whose roles declare search
-        # are still listed, so each can be said to be off.
-        searching = research_run.research_agents(params, held=not sel.off)
-    except Exception:  # noqa: BLE001 - a malformed team is said elsewhere
-        searching = []
-    # Paid search's one rule and the run's approved allowance, as Start reads them.
-    from harness.research import search_policy
-
-    approved = not search_policy.paid_refusal(params)
-    cap = chain.approved_allowance(dict(params))
-    agents = []
-    for aid in searching:
-        c = chains.get(aid)
-        if c is None:
-            continue
-        conn = _starts_on(c.entries, rts)
-        if sel.off:
-            res = routes.Resolution(None, refusal=tr("web search is off for this run"))
-        else:
-            res = routes.resolve(conn, selected=sel.connection or None, paid_approved=approved,
-                                 cap_usd=cap, rts=rts, default=sel.default or None)
-        if res.route is not None and res.ok:
-            line = tr("Searches through {name}.", name=res.route.name) + " " \
-                + billing_line(res.route)
-        elif res.route is None and sel.connection == routes.KIMI_PLATFORM and not sel.off \
-                and routes.route_for(routes.KIMI_PLATFORM, rts).available:
-            # Selected and connected; waiting only for the run's spending approval.
-            paid = routes.route_for(routes.KIMI_PLATFORM, rts)
-            line = tr("Searches through {name} once you set the run's API spending limit.",
-                      name=paid.name)
-        else:
-            line = _sentence(res.refusal)
-        agents.append({"agent": aid, "name": c.name, "connection": conn,
-                       "role": role(conn, rts), "resolution": res.view(), "line": line,
-                       "route_words": route_words(res, sel)})
-    gets = [a for a in agents if a["resolution"]["ok"]
-            or (sel.connection == routes.KIMI_PLATFORM and not sel.off
-                and routes.route_for(routes.KIMI_PLATFORM, rts).available)]
-    # The search connections that could serve the run now, offered as
-    # choices when Start must wait (none is chosen for the person).
-    choices = [row(r) for r in routes.alternatives(params, rts=rts)] \
-        if sel.required and agents and not gets else []
-    # Why a required search cannot run: Start's own answer, in the same words.
-    blocked = _sentence(routes.start_refusal(params, rts=rts)) if sel.required else ""
-    paid = sel.connection == routes.KIMI_PLATFORM and not sel.off
-    # Who may search (harness.research.search_policy): the run level, each
-    # agent's permission and why; a required search it rules out is said in
-    # its own words before any route's.
-    from harness.research import search_policy
-
-    policy = search_policy.view(params, rts=rts)
-    if policy:
-        # The effective permission, in the words every page uses (search_permission).
-        from harness.ui import search_permission
-
-        for r in policy["agents"]:
-            r["permission"] = search_permission.of(r)
-        policy["summary"] = search_permission.summary(policy["agents"], mode=policy["mode"])
-    return {"selected": sel.connection, "default": sel.default, "off": sel.off,
-            "required": sel.required, "policy": policy,
-            "connection": connection(agents, policy, rts),
-            "routes": rows, "agents": agents, "paid": paid, "choices": choices,
-            "warning": routes.PAID_WARNING if paid else "", "blocked": blocked}
 
 
 # Returns: What web search on API key ``connection`` costs and when it is used, in words.

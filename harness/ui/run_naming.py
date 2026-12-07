@@ -19,37 +19,12 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import datetime
 
 from harness.record import conversations as conv
 from harness.ui.words import tr
 
 KINDS = ("first", "revision", "continued", "resumed")
 UNTITLED = "Untitled conversation"
-
-
-# Returns: {run id: facts} of every run whose start is recorded, from the state's run roots (the
-#   first place that has it).
-def facts_of(state) -> dict[str, dict]:
-    from harness.record import run_dirs
-    from harness.ui import conversation_list
-
-    out: dict[str, dict] = {}
-    for _source, d in run_dirs.run_dirs(state.roots):
-        if d.name in out:
-            continue
-        f = conversation_list.run_facts(d)
-        if f.get("start"):
-            out[d.name] = f
-    return out
-
-
-# Returns: A sort key for a recorded start time: earlier first, an unreadable one last.
-def _when(ts: str) -> tuple[int, float]:
-    try:
-        return 0, datetime.fromisoformat(str(ts)).timestamp()
-    except (TypeError, ValueError):
-        return 1, 0.0
 
 
 # Returns: A run's task title from its facts: its request made concise, else its ticket's
@@ -59,43 +34,6 @@ def task_title(f: dict) -> str:
 
     return conv.request_title(str(f.get("objective") or "")) \
         or conv.request_title(conversation_list.ticket_headline(str(f.get("ticket_path") or "")))
-
-
-# Names every run of facts (facts_of).
-# Returns: {run id: {"relation" {"kind" (KINDS), "revision" (shown number or None),
-#   "from_run_id"}, "continued_in_run_id", "revised_in_run_id" (its newest revision run),
-#   "display_label" (its task title)}}. A record an unsupported development version made
-#   (facts "unsupported") is named like any other.
-def name_runs(facts: dict[str, dict]) -> dict[str, dict]:
-    from harness.record.revision import shown_number
-
-    runs = facts
-    later: dict[str, list[str]] = {}
-    revised: dict[str, list[str]] = {}
-    for rid, f in runs.items():
-        if f.get("resumed_from") and not f.get("revision_of") and not f.get("refused"):
-            later.setdefault(f["resumed_from"], []).append(rid)
-        if f.get("revision_of"):
-            revised.setdefault(f["revision_of"], []).append(rid)
-
-    # Returns: The newest of the runs ids ("" for none).
-    def newest(ids: list[str]) -> str:
-        return max(ids, key=lambda r: (_when(runs[r].get("started") or ""), r)) if ids else ""
-
-    out: dict[str, dict] = {}
-    for rid, f in runs.items():
-        rel = {"kind": "first", "revision": None,
-               "from_run_id": f.get("revision_of") or f.get("resumed_from") or ""}
-        if f.get("revision_of"):
-            rel.update(kind="revision", revision=shown_number(f.get("revision")) or None)
-        elif f.get("resumed_from"):
-            rel["kind"] = "continued"
-        elif f.get("reattached"):
-            rel["kind"] = "resumed"
-        out[rid] = {"relation": rel, "continued_in_run_id": newest(later.get(rid) or []),
-                    "revised_in_run_id": newest(revised.get(rid) or []),
-                    "display_label": task_title(f)}
-    return out
 
 
 # Returns: title(cid), the title shown for conversation cid: the title its person gave, else a
@@ -127,15 +65,3 @@ def _facts_of_run(state, rid: str) -> dict:
     return conversation_list.run_facts(found[1]) if found else {}
 
 
-# Returns: Run run_id's naming (name_runs) with what its page's breadcrumb shows: "title" (its
-#   own entry's title, its task) and "project" ({"id", "name"} of the project its entry is in,
-#   or None); None for a run whose start is not recorded.
-def for_run(state, run_id: str) -> dict | None:
-    got = name_runs(facts_of(state)).get(run_id)
-    if got is None:
-        return None
-    store = conv.read_all(state.tickets_root)
-    pid = (store["conversations"].get(run_id) or {}).get("project_id") or ""
-    project = store["projects"].get(pid) if pid else None
-    return {**got, "title": conversation_title(state, run_id),
-            "project": {"id": pid, "name": project["name"]} if project else None}

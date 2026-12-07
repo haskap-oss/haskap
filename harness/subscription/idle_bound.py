@@ -1,7 +1,6 @@
 # harness/subscription/idle_bound.py
 # Purpose: Ends a plan turn whose runtime sends nothing for too long, as a dropped connection.
-# Used by: harness.subscription.codex_runtime, harness.subscription.kimi_runtime (``Watch``, ``message``,
-#   ``CODE``), harness.subscription.plan_role (``seconds_of``).
+# Used by: harness.subscription.codex_runtime, harness.subscription.kimi_runtime.
 # A provider that stops streaming without closing the connection costs the run its
 # time and no tokens, so no token ceiling comes near it. Seen with the ChatGPT plan
 # through the pinned Codex 0.160.0: a reasoning item, then nothing for 15 minutes
@@ -33,28 +32,6 @@ SETTING = "plan_stream_idle_seconds"
 # The failure's code, on every runtime (``classify``); Codex's own error
 # names are camelCase, and the turn's error carries this one.
 CODE = "haskapStreamIdle"
-
-
-# The idle bound for a run's plan calls.
-# Returns: ``HASKAP_PLAN_IDLE_SECONDS`` when set to a positive number (capped at
-#   ``MAX_SECONDS``, not raised to ``MIN_SECONDS``; used by checks and tests); else the
-#   configuration's ``plan_stream_idle_seconds`` (default ``DEFAULT_SECONDS``) held
-#   between ``MIN_SECONDS`` and ``MAX_SECONDS``.
-def seconds_of(config) -> float:
-    from harness.paths import env
-
-    raw = (env("PLAN_IDLE_SECONDS", "") or "").strip()
-    try:
-        given = float(raw) if raw else None
-    except ValueError:
-        given = None
-    if given is not None and given > 0:
-        return float(min(given, MAX_SECONDS))
-    try:
-        value = float(getattr(config, SETTING, DEFAULT_SECONDS) or DEFAULT_SECONDS)
-    except (TypeError, ValueError):
-        value = float(DEFAULT_SECONDS)
-    return float(min(max(value, MIN_SECONDS), MAX_SECONDS))
 
 
 # A duration in words: whole or one-decimal minutes from 120 seconds, else seconds.

@@ -1,7 +1,8 @@
 # harness/runtime/untrusted.py
 # Purpose: Runs the target's code (test suites, witnesses, probes, installs) confined, with a fixed network per kind.
-# Used by: harness.runtime.testing, harness.runtime.run_python, harness.decide.evidence,
-#   harness.decide.efficacy, harness.loop.measure, and 7 other modules.
+# Used by: adapters._shared.project_deps, harness.checks.efficacy, harness.checks.remeasure,
+#   harness.checks.repo_target, harness.documents.attachments, harness.runtime.confined_driver and 4
+#   other modules.
 # Every run of the target's code (its suite, a reviewer's witness, Haskap's re-runs of
 # either, installs, probes, documentation examples, attachment readers) goes through
 # confine.command. Enforced by Landlock and seccomp in harness.runtime.confine: the
@@ -61,17 +62,6 @@ NETWORK = {TESTS: confine.REGISTRIES, INSTALLS: confine.REGISTRIES,
            ATTACHMENTS: confine.NONE}
 
 
-# Lists the network of every kind of process Haskap starts on untrusted code, as a
-# run's start records it (events.RunStart.network, through harness.cli).
-# Returns: NETWORK plus "git", "editor" and "archive" (none), "browser" ("browser-app":
-#   the browser checks' own loopback and npm's registry relay for a Node preparation)
-#   and "terminal" ("by-role": each call's RoleStarted.terminal_network). A
-#   description only: nothing is enforced here.
-def permissions() -> dict[str, str]:
-    return {**NETWORK, "git": confine.NONE, "editor": confine.NONE,
-            "archive": confine.NONE, "browser": "browser-app", "terminal": "by-role"}
-
-
 # Runs command confined in cwd with the fixed network of its kind.
 # Inputs: command is a shell string (run by /bin/sh -c) or an argv; kind must be a key
 #   of NETWORK; writable adds writable paths; cwd_writable=False leaves cwd read-only;
@@ -104,7 +94,6 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
     argv = ["/bin/sh", "-c", command] if isinstance(command, str) else list(command)
     from harness.runtime import (
         confine_check,
-        protected_fs,
         run_python,
         sandbox,
         terminal_net,
@@ -116,9 +105,6 @@ def run(command: str | Sequence[str], *, kind: str, cwd: Path,
     # Nothing starts where it could not be confined (ConfinementRefused).
     confine_check.require_confined("doc-example" if kind == DOC_EXAMPLES else "check")
 
-    # The task's protected inputs in the places it may write, read-only
-    # before it starts (harness.runtime.protected_fs).
-    protected_fs.ensure([*([cwd] if cwd_writable else []), *writable])
     token = secrets.token_hex(12)
     with tempfile.TemporaryDirectory(prefix="haskap-untrusted-",
                                      ignore_cleanup_errors=True) as scratch:

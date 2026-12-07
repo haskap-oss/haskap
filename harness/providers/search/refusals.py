@@ -1,10 +1,8 @@
 # harness/providers/search/refusals.py
 # Purpose: Keeps, between runs, a provider's refusal of search for a subscription sign-in, and Check again.
-# Used by: harness.research.routes, harness.research.helper_search, harness.research.native,
-#   harness.research.run, harness.ui.server and 3 other modules.
-#   Also harness.subscription.broker, harness.subscription.codex_runtime.
-#   Moved from harness.research.refusals, kept there as a re-export of this module for the old
-#   system until it is deleted.
+# Used by: harness.providers.search.helper_search, harness.providers.search.key_search,
+#   harness.providers.search.native, harness.providers.search.routes,
+#   harness.runtime.search_settings, harness.subscription.broker and 2 other modules.
 
 # Keeps, between runs, that a provider refused search for a subscription's sign-in (for
 # example a ChatGPT plan's search refused with HTTP 401 at the provider's OAuth
@@ -248,11 +246,6 @@ def current(connection: str) -> dict | None:
     return None
 
 
-# Returns every refusal in force, by connection (what a supervisor passes in ENV).
-def all_current() -> dict[str, dict]:
-    return {c: e for c in _WHO if (e := current(c)) is not None}
-
-
 # Returns the refusal as the pages say it ("<who> refused search for this <sign-in> on
 # <runtime> <version>: <reason>"), or "" for no entry.
 def words(connection: str, entry: dict | None) -> str:
@@ -455,9 +448,7 @@ def _check_again(connection: str, *, session=None, timeout: float | None = None,
         return {"ok": False, "outcome": "refused", "reason": exc.reason,
                 "usage": search.last.get("usage")}
     except SearchError as exc:
-        from harness.research.tools import failure_kind
-
-        return {"ok": False, "outcome": failure_kind(exc), "reason": exc.reason,
+        return {"ok": False, "outcome": hs.failure_kind(exc), "reason": exc.reason,
                 "usage": search.last.get("usage")}
     confirm(connection)
     return {"ok": True, "outcome": "searched", "reason": "", "results": len(found.hits),

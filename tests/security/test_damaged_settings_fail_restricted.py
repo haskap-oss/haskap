@@ -21,7 +21,7 @@ import pytest
 
 from harness import paths, providers
 from harness.providers import accounts
-from harness.research import search_policy
+from harness.providers.search import search_policy
 from harness.runtime import agent_profiles as ap
 from harness.runtime import dispatch_gate as dg
 from harness.runtime import profile_defaults as pd
@@ -87,7 +87,7 @@ def test_an_unusable_paid_search_switch_never_allows_paid_search(bad):
 # dispatch decision allows is still allowed for the same reasons as before.
 @pytest.mark.parametrize("bad", NOT_WHOLE + [101, 7])
 def test_a_saved_search_limit_of_any_kind_is_retired_and_ignored(bad):
-    from harness.research import routes
+    from harness.providers.search import routes
 
     _put(ss.NAME, {"version": 1})
     assert ss.saved().limit_per_run is None is routes.MAX_SEARCHES_PER_RUN
@@ -132,8 +132,6 @@ def test_a_partly_written_web_search_file_reads_as_the_defaults(raw):
 # valid margin, so it is left out here; it is below the ceiling's range in the next case.)
 @pytest.mark.parametrize("bad", [x for x in NOT_WHOLE if x != 0] + [-5, 10001])
 def test_an_unusable_request_limit_is_the_strictest_never_wider(bad):
-    from harness.subscription import request_budget
-
     path = _put(rs.NAME, {"version": 1, "ceiling": bad, "margin_pct": bad, "fallback": 250,
                           "ask_above_pct": bad, "planning": bad, "revisions": bad,
                           "tokens": {"task_limit": 900_000}})
@@ -141,16 +139,12 @@ def test_an_unusable_request_limit_is_the_strictest_never_wider(bad):
     s = rs.current()
     assert (s.ceiling, s.margin_pct, s.ask_above_pct, s.planning, s.revisions) == (10, 0, 0, 5, 1)
     assert s.fallback == 250, "a valid field beside it is kept"
-    assert request_budget.ceiling() == 10
-    assert request_budget.approve_above(40) <= 40, "no room above the allowance without asking"
     assert ts.current().task_limit == 900_000
     notice = s.view()["notice"]
     for words in rs.WORDS.values():
         if words != rs.WORDS["fallback"]:
             assert words in notice
     assert rs.WORDS["fallback"] not in notice
-    # The sandboxed run is handed the strict values, never the defaults.
-    assert json.loads(rs.handoff())["ceiling"] == 10
     assert path.read_bytes() == before
 
 
@@ -175,7 +169,6 @@ def test_an_unusable_task_token_limit_is_the_lowest(bad):
         return
     assert s.task_limit == 500_000 and s.saved
     assert token_enforcement.run_input_limit() == 500_000
-    assert json.loads(ts.handoff())["task_limit"] == 500_000
     assert "Task token usage limit" in s.view()["notice"]
     assert rs.current().ceiling == 300
 

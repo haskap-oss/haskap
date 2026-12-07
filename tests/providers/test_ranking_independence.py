@@ -206,32 +206,6 @@ def test_requirements_change_the_kind_of_a_builder_on_scientific_work(monkeypatc
     assert pd.kind_for("research", {"work": ["coding"]}) == "deep"
 
 
-# The run suggestion: only for a seat whose saved chain would run outside the first tier of the
-# task's kind; the suggested chain is eligible now, from subscriptions unless the run's spending
-# is approved, never on a turned-off connection; nothing is written.
-def test_the_run_suggestion_is_eligible_and_run_only(monkeypatch):
-    rts = world(monkeypatch, "chatgpt-off")
-    seats = [{"id": "builder", "profile": "builder", "chain": [
-                 {"route": "kimi-code", "model": KFC}, {"route": "glm-coding", "model": FLASH}]},
-             {"id": "builder-2", "profile": "builder", "chain": [
-                 {"route": "claude-code", "model": SONNET}]},
-             {"id": "reviewer-security", "profile": "reviewer-security", "chain": [
-                 {"route": "chatgpt", "model": SOL}, {"route": "kimi-code", "model": K3}]}]
-    sci = {"work": ["scientific_analysis"], "difficulty": "hard"}
-    assert pd.suggest_for_run(seats, None, rts) == {}
-    assert pd.suggest_for_run(seats, {"work": ["coding"], "difficulty": "routine"}, rts) == {}
-    got = pd.suggest_for_run(seats, sci, rts)
-    assert set(got) == {"builder"}, "Sonnet is suited to deep work; K3 serves the reviewer"
-    s = got["builder"]
-    assert s["kind"] == "deep" and s["chain"][0]["model"] in pd.ORDERS["deep"][0]
-    assert all(e["route"] in SUBS and e["route"] != "chatgpt" for e in s["chain"])
-    assert s["why"].startswith("This task needs scientific analysis: ")
-    paid = pd.suggest_for_run(seats, sci, rts, allow_api=True)["builder"]["chain"]
-    kinds = [providers.adapter(e["route"]).route for e in paid]
-    assert kinds == sorted(kinds, key=lambda k: k != providers.SUBSCRIPTION), "paid entries last"
-    assert not ap._path().exists(), "a suggestion writes no profile"
-
-
 # Custom agents are ranked by their declared work kind (else their template's); a chain the person saved for a custom agent is kept by Apply.
 def test_custom_agents_rank_by_their_declared_kind_and_saved_chains_are_kept(monkeypatch):
     from harness.catalog import custom

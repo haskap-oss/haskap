@@ -14,7 +14,6 @@ from __future__ import annotations
 import json
 import os
 import stat
-import time
 from pathlib import Path
 
 import pytest
@@ -328,44 +327,6 @@ def test_saving_a_subscription_key_fills_empty_profiles_through_the_server(monke
     saved = ap.saved()
     assert "builder" in saved and saved["builder"].primary["route"] == "glm-coding"
     assert pd.notice().startswith("GLM Coding Plan connected")
-
-
-# ------------------------------------------------------------------ turned off, turned on
-
-
-# A paused run held up by a connection that was turned off waits for the person: it is not due
-# when the connection is turned on again, while the same pause without the switch would be due.
-def test_a_paused_run_held_up_by_a_turned_off_connection_is_not_resumed_when_it_is_turned_on(
-        tmp_path, monkeypatch):
-    from harness.subscription import continuation
-
-    rts = world(("claude-code", "chatgpt"))
-    monkeypatch.setattr(accounts, "routes", lambda cwd=None: rts)
-    run = tmp_path / "run"
-    (run / "checkpoints").mkdir(parents=True)
-    (run / "audit.jsonl").write_text(json.dumps(
-        {"event": "ticket_outcome", "status": "paused_limit"}) + "\n")
-    content = {"kind": "plan_limit", "reason": "limit", "on_limit": "resume_automatically",
-               "reset_at": time.time() - 3600, "failure": {"kind": "exhausted"}}
-    cp = {"checkpoint_id": "cp-1", "sha256": "x", "content": content}
-    monkeypatch.setattr(continuation, "checkpoint", lambda run_dir: cp)
-    team = {"agents": {"builder": {"profile": "builder", "chain": [
-        {"route": "claude-code", "model": "anthropic/claude-sonnet-5-5"}]}}}
-    monkeypatch.setattr(continuation, "_saved_params", lambda run_dir: team)
-    # What the run's own start checks would say, on the connections as they are.
-    monkeypatch.setattr(continuation, "resume_problems", lambda run_dir, *a: (
-        ["Builder cannot start"] if rts["claude-code"].state != "ready" else []))
-    later = time.time() + 86400
-    # Turned off: not due, and from now on it waits for the person.
-    rts["claude-code"] = route("claude-code", "not_permitted", permitted=False)
-    ok, _why = continuation.due(run, later, "connected")
-    assert ok is False and continuation.intent(run, cp)["mode"] == "manual"
-    # Turned on again: eligible, but nothing resumes by itself.
-    rts["claude-code"] = route("claude-code")
-    assert continuation.due(run, later, "connected")[0] is False
-    # The same pause with the connection never turned off would be due.
-    (run / continuation.INTENT).unlink()
-    assert continuation.due(run, later, "connected")[0] is True
 
 
 # The fill notice is said once: once the page reports it shown (notice_seen with its

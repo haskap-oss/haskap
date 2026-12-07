@@ -2,13 +2,10 @@
 # Purpose: The deterministic checks of a candidate code change, shared by the loop engine and
 #   the catalog's host: the automated checks (tests, secrets, efficacy, the dependency view),
 #   the dependency check where no model is asked, and the verdict and consensus events.
-# Used by: harness.host.checks (a host run's check of a code change), harness.pipeline (which
-#   re-exports these names for the loop engine and its callers), harness.loop.judge.
+# Used by: harness.checks.dependency_status, harness.host.checks.
 #
-# Moved from harness.pipeline and harness.loop.judge unchanged, so the host's candidate checks
-# need nothing of the loop engine. The tests check of a suite that ran no test, as the task's
-# criteria decide it, stays the loop engine's (harness.pipeline.tests_without_suite, which needs
-# the task's criteria) and is passed in as no_suite. No model, network or
+# The tests check of a suite that ran no test, as the task's criteria decide it, is passed in
+# as no_suite. No model, network or
 # SDK imports.
 
 from __future__ import annotations
@@ -75,17 +72,6 @@ def _dependency_words(answer: DependencyAssessment) -> str:
 def _dependency_specs(changes) -> list[str]:
     return [f"{'added' if d.added else 'removed'} "
             + " ".join(x for x in (d.name, d.spec) if x) + f" ({d.manifest})" for d in changes]
-
-
-# Names which exemption let this candidate past the efficacy check, for the
-# run-over-run counts grouped by it.
-# Returns: "approved_removal" when an approved requirement removal waives
-#   efficacy, else "no_suite_at_base" when the base commit has no suite, else
-#   "already_failing".
-def exemption_reason(build: BuildResult, changes: Sequence[RequirementChange] = ()) -> str:
-    if removal_waives_efficacy(build, changes):
-        return "approved_removal"
-    return "no_suite_at_base" if build.base_has_no_suite else "already_failing"
 
 
 # Decides whether the efficacy (regression) requirement is satisfied:
