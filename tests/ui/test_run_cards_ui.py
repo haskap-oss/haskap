@@ -98,6 +98,8 @@ def _before_a_step(root):
                     {"id": "ask", "type": "person", "question": "Go on?", "of": ["run"]}]
     wf["edges"] = [{"from": "run", "to": "ask", "when": ["completed"]},
                    {"from": "ask", "to": "run2", "when": ["accept"]},
+                   # (Ask for changes goes back to the step before it, as Haskap's own do.)
+                   {"from": "ask", "to": "run", "when": ["revise"], "max": 2},
                    {"from": "run2", "to": "check", "when": ["completed"]},
                    *[e for e in wf["edges"] if e["from"] in ("check", "approve")]]
     (d / "host" / "workflow.json").write_text(json.dumps(wf))

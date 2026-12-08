@@ -271,7 +271,7 @@ def test_a_waiting_run_page_and_the_decision(ui, ready):  # noqa: F811
     _waiting(state.host_runs_root, "host-w1")
     status, v = call(ui, "GET", "/api/entry-runs/host-w1")
     assert status == 200 and v["state"] == "waiting" and v["can"] == {
-        "decide": True, "pause": False, "resume": False, "stop": False}
+        "decide": True, "revise": True, "pause": False, "resume": False, "stop": False}
     assert v["question"] == "Keep it?" and v["entry"]["name"] == "gitleaks"
     texts = [e["text"] for e in v["events"]]
     assert "Haskap's checks passed: checked 1 output(s)." in texts
@@ -321,7 +321,8 @@ def test_pause_resume_and_stop_follow_the_runs_state(ui, ready, monkeypatch):  #
                                                            "pid": pid["now"]})
     try:
         status, v = call(ui, "GET", "/api/entry-runs/host-p1")
-        assert v["can"] == {"decide": False, "pause": True, "resume": False, "stop": True}
+        assert v["can"] == {"decide": False, "revise": False, "pause": True, "resume": False,
+                            "stop": True}
         status, out = call(ui, "POST", "/api/entry-runs/host-p1/pause", {})
         assert status == 200 and (d / "pause.json").is_file()
         assert call(ui, "GET", "/api/entry-runs/host-p1")[1]["can"]["pause"] is False
