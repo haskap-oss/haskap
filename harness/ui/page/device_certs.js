@@ -13,7 +13,7 @@
 function drawDeviceCerts(d, redraw){
   const certs = d.device_certs || [];
   const card = setCard(T('Device certificates'),
-    T('The HTTPS gateway lets in only a device with one of these certificates. Without one, the connection fails before the sign-in page. The sign-in still applies.'),
+    T('A certificate is a small file that proves a device is yours. Only devices with one can open Haskap from outside, and you still sign in.'),
     'access-certs');
   const list = el('div', 'set-list'); list.id = 'access-cert-list'; card.append(list);
   const shown = certs.filter(c => c.state !== 'revoked');
@@ -37,9 +37,12 @@ function drawDeviceCerts(d, redraw){
   const lead = shown.length ? '' : T('No device has a certificate yet.');
   const more = revoked ? T('{n} revoked', {n: revoked}) : '';
   if (d.local) {
-    const make = el('button', null, T('Make a certificate for a device')); make.type = 'button'; make.id = 'access-cert-make';
+    const make = el('button', null, shown.length ? T('Make a certificate for a device') : T('Another device…')); make.type = 'button'; make.id = 'access-cert-make';
     make.onclick = () => makeDeviceCert(d, redraw);
-    card.append(setRow(null, [lead, more].filter(Boolean).join(' · ') || null, make));
+    // (The first one, in one press: most people want their phone, with the usual settings.)
+    const quick = shown.length ? null : el('button', 'primary', T('Make one for my phone'));
+    if (quick) { quick.type = 'button'; quick.id = 'access-cert-quick'; quick.onclick = () => quickDeviceCert(d, redraw, certs); }
+    card.append(setRow(null, [lead, more].filter(Boolean).join(' · ') || null, ...(quick ? [quick] : []), make));
   } else {
     const why = platformText(T('Only a browser on the execution computer, connected to it directly, can make or revoke device certificates.'));
     const p = el('p', 'set-d', [lead, more, why].filter(Boolean).join(' · ')); p.id = 'access-cert-local'; card.append(p);
@@ -74,6 +77,24 @@ function gatewaySaid(g){
   return '';
 }
 
+// Makes a certificate for the person's phone in one press, with the usual settings (named "My
+// phone", or "My phone 2" when that name is taken by one of ``certs``; the current encryption),
+// and shows it as Make a certificate for a device does once made.
+function quickDeviceCert(d, redraw, certs){
+  const taken = new Set((certs || []).map(c => c.name));
+  const base = T('My phone');
+  let name = base, i = 2;
+  while (taken.has(name)) name = base + ' ' + i++;
+  const s = setPop(T('Make a certificate for a device'), {part: 'access-cert-pop', wide: true});
+  const msg = setStatus('access-cert-said'); msg.textContent = T('Making it…'); s.body.append(msg);
+  post('/api/access/device-cert', {name, legacy: false}).catch(reachError).then(r => {
+    if (!r.ok) { msg.textContent = r.error || T('That did not work.');
+      const close = el('button', null, T('Close')); close.type = 'button'; close.onclick = s.close; s.foot.append(close); return; }
+    showMadeCert(s, r, redraw, true);
+    s.body.append(el('p', 'dim', T('If it won’t import on an older iPhone or iPad (before iOS 18), use Another device… and choose the older encryption.')));
+  });
+}
+
 // Make a certificate for a device, in a pop-up: the device's name (and the older encryption for an
 // older iPhone, iPad or Mac), then the .p12 file to download, its one-time password and how to
 // import it. why: a line said first (the gateway cannot start without a certificate).
@@ -100,8 +121,9 @@ function makeDeviceCert(d, redraw, why){
 }
 
 // Shows the made certificate in pop-up s: the .p12 file to download, its one-time password (shown
-// only here) and how to import it on each kind of device; Done draws the page again.
-function showMadeCert(s, r, redraw){
+// only here) and how to import it on each kind of device (a phone's only, with phone); Done draws
+// the page again.
+function showMadeCert(s, r, redraw, phone){
   const bytes = Uint8Array.from(atob(r.p12), ch => ch.charCodeAt(0));
   const url = URL.createObjectURL(new Blob([bytes], {type: 'application/x-pkcs12'}));
   const dl = el('a', 'button primary', T('Download {file}', {file: r.filename})); dl.href = url; dl.download = r.filename; dl.id = 'access-cert-download';
@@ -109,7 +131,7 @@ function showMadeCert(s, r, redraw){
   const steps = [
     [el('div', null, T('Download the file and copy it to the device.')), dl],
     [el('div', null, T('Its password, shown only now:')), pw, copyBtn(r.password)],
-    [el('div', null, T('Import it on the device with that password:')), importHelp()],
+    [el('div', null, T('Import it on the device with that password:')), importHelp(phone)],
     [el('div', null, T('Open the gateway’s address on the device. When the browser asks which certificate to use, choose “{name}”. Then sign in as usual.', {name: r.cert.name}))],
     [el('div', null, T('Delete the file wherever you copied it. Whoever has the file and its password can reach the sign-in page.'))]];
   s.body.replaceChildren(el('p', null, T('The certificate for {name} is ready. It lasts until {when}.', {name: r.cert.name, when: recorded(r.cert.expires)})),
@@ -123,7 +145,8 @@ function showMadeCert(s, r, redraw){
 }
 
 // Returns: short import steps for each kind of device, as a list.
-function importHelp(){
+// phone: only a phone's (iPhone or iPad, Android), for a certificate made for a phone.
+function importHelp(phone){
   const ul = el('ul', 'access-cert-import'); ul.dataset.part = 'access-cert-import';
   for (const [who, how] of [
     [T('iPhone or iPad'), T('Open the file (AirDrop, Mail or Files), then in Settings tap Profile Downloaded, Install, and enter the password. Safari offers it at the address.')],
@@ -131,7 +154,7 @@ function importHelp(){
     [T('Mac'), T('Double-click the file, add it to the login keychain and enter the password. Safari and Chrome use it.')],
     [T('Windows'), T('Double-click the file, choose Current User, enter the password and let Windows choose the store. Edge and Chrome use it.')],
     [T('Linux'), T('In Chrome: Settings > Privacy and security > Security > Manage certificates > Your certificates > Import.')],
-    [T('Firefox (any system)'), T('Settings > Privacy & Security > Certificates > View Certificates > Your Certificates > Import.')]]) {
+    [T('Firefox (any system)'), T('Settings > Privacy & Security > Certificates > View Certificates > Your Certificates > Import.')]].slice(0, phone ? 2 : 6)) {
     const li = el('li'); li.append(el('strong', null, who + ': '), how); ul.append(li);
   }
   return ul;

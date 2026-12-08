@@ -13,8 +13,8 @@ async function riskCheckerRow(){
     row.id = 'risk-checker-settings'; return row;
   }
   // (harness/runtime/download_scope.py: Off runs the workspace's commands without asking any model.)
-  const line = setSays({true: T('A checker model looks at risky commands in Haskap’s workspace first; it never sees fetched pages or tool output. With no checker model, they are refused. A run checks its steps’ commands either way.'),
-    false: T('Risky commands in Haskap’s workspace run without being checked. A run still checks its steps’ commands.')}, data.enabled !== false);
+  const line = setSays({true: T('A model checks risky commands before they run. With none connected, they’re refused.'),
+    false: T('Risky commands run without being checked. Runs still check their steps’ commands.')}, data.enabled !== false);
   const sw = setSwitch(data.enabled !== false, T('Safety checks'), async on => {
     status.textContent = T('Saving…');
     const out = await post('/api/risk-checker', {enabled: on}).catch(e => ({ok: false, error: String(e)}));

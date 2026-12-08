@@ -639,7 +639,7 @@ def graph_page(entry_id: str, point: str = "") -> tuple[int, dict]:
                                  point=repr(point[:80]))}
     drawn = point or m.entry_points[0].id
     return 200, {**g, "entry_point": drawn,
-                 "entry_points": [{"id": p.id, "summary": " ".join(p.summary.split()),
+                 "entry_points": [{"id": p.id, "summary": catalog_text(p.summary),
                                    "own": p.id in m.graph.entry_points}
                                   for p in m.entry_points]}
 

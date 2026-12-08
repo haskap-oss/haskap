@@ -924,10 +924,8 @@ PHASES = {"starting": N_("Starting the setup"), "image": N_("Downloading Debian"
           "boot": N_("Starting it for the first time (Debian installs its packages)"),
           "check": N_("Checking that a step's sandbox works in it"), "ready": N_("Ready")}
 
-ABOUT = N_("Steps you place on it run in a small Debian VM on this PC, in Haskap's sandbox "
-           "there: a machine of its own, without a second computer. It starts only when such a "
-           "step runs, stops by itself a few minutes later and when you quit Haskap, and never "
-           "asks for your password (it needs KVM, /dev/kvm, and your distribution's QEMU).")
+ABOUT = N_("A small Debian VM on this PC for steps you place on it. It starts when a step needs "
+           "it and stops on its own. It needs KVM and QEMU.")
 SETUP_ABOUT = N_("Haskap downloads Debian 13 (about {size}, checked against its pinned "
                  "fingerprints) and starts it with this PC's QEMU, where Debian installs its "
                  "packages. This takes several minutes and a few GB of disk. Nothing is "
@@ -970,8 +968,7 @@ def status() -> dict:
                              else str(s["error"]))}
     if not s.get("ready"):
         return {**out, "state": "absent",
-                "detail": tr("Not set up. Once it is, it is one of the machines steps can run "
-                             "on.")}
+                "detail": tr("Steps can run on it once it’s set up.")}
     if why:
         return {**out, "state": "failed",
                 "detail": tr("It cannot start here now: {why}.", why=shown(why))}

@@ -444,11 +444,12 @@ def catalog_text(text) -> str:
 
 # Returns: Every text of the catalog's entries that catalog_text translates (summaries, outcomes,
 #   ways of working, risk reasons, the reasons of what they don't support, what each account it
-#   declares is used for), from the entries in the checkout, and the texts of the third-party
+#   declares is used for, their graphs' words and where you can step in), the names of the kinds
+#   entries take and make, from the entries in the checkout, and the texts of the third-party
 #   accounts they use (harness.entries.accounts.person_texts: names that are words, what each
 #   does, field labels, setup steps), each once.
 def catalog_keys() -> list[str]:
-    from harness.entries import accounts, registry
+    from harness.entries import accounts, entry_graph, injection, kinds, registry
 
     out: dict[str, None] = {}
     for eid in registry.listed():
@@ -456,14 +457,21 @@ def catalog_keys() -> list[str]:
             m = registry.load_one(eid).manifest
         except Exception:  # noqa: BLE001, S112 - an entry that does not load shows nothing
             continue
+        graph = entry_graph.texts(m.graph) if getattr(m, "graph", None) is not None else []
+        inj = injection.of(m)
+        marks = [b.label for b in inj.between] + [p.label for p in inj.inside]
         for t in [m.summary, getattr(m, "outcome", ""), *(p.summary for p in m.entry_points),
                   *m.risk.reasons, *(x.reason for x in m.exceptions),
-                  *(u.why for u in (getattr(m, "account_use", None) or {}).values())]:
+                  *(u.why for u in (getattr(m, "account_use", None) or {}).values()),
+                  *graph, *marks]:
             t = " ".join(str(t or "").split())
             if t:
                 out.setdefault(t, None)
     for t in accounts.person_texts():
         out.setdefault(t, None)
+    # (The names of what entries take and make, on their graphs and in Deliverables.)
+    for k in kinds.kinds().values():
+        out.setdefault(" ".join(k.name.split()), None)
     return list(out)
 
 

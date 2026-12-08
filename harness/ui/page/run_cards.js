@@ -678,8 +678,8 @@ async function crOpenPrRow(){
   const data = await api('/api/finish-settings').catch(e => ({error: String(e)}));
   const status = setStatus('finish-settings-status');
   if (data.error) { const row = setRow(T('When you approve, open a pull request'), null, el('p', 'problem', T('Could not load this setting: {error}', {error: data.error}))); row.id = 'finish-settings'; return row; }
-  const line = setSays({true: T('For a project on GitHub: Approve pushes the change to a branch and opens a pull request, then Haskap watches its checks.'),
-    false: T('Approve keeps the change on a branch on this computer until you publish it from Deliverables.')}, data.open_pr !== false);
+  const line = setSays({true: T('On a GitHub project, Approve opens a pull request and Haskap watches its checks.'),
+    false: T('Approve keeps the change on a branch here.')}, data.open_pr !== false);
   const sw = setSwitch(data.open_pr !== false, T('When you approve, open a pull request'), async on => {
     status.textContent = T('Saving…');
     const out = await post('/api/finish-settings', {open_pr: on}).catch(e => ({ok: false, error: String(e)}));

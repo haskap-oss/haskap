@@ -189,38 +189,48 @@ def running_gap(m, connection: str) -> bool:
 #   (before, after, after:<own step>, running, or the inside point's step), "label", "how" (how
 #   Haskap delivers it, in words)}].
 def points(m, point_id: str = "") -> list[dict]:
+    from harness.ui.words import catalog_text, tr
+
     inj = of(m)
+    # (In the person's language: Haskap's own words through tr, the entry's own labels through
+    # the catalog's translations.)
     out = [{"id": "before", "kind": "between", "where": "before",
-            "label": "Before it", "how": "Another agent or entry runs first, and hands it on."},
-           {"id": "after", "kind": "between", "where": "after", "label": "After it",
-            "how": ("Another agent or entry looks at what it made and passes it on, or sends "
-                    "it back to it, at most the times you say.")}]
+            "label": tr("Before it"), "how": tr("Another agent or entry runs first, and hands it on.")},
+           {"id": "after", "kind": "between", "where": "after", "label": tr("After it"),
+            "how": tr("Another agent or entry looks at what it made and passes it on, or sends "
+                      "it back to it, at most the times you say.")}]
     steps = set(m.graph.flow(point_id or m.entry_points[0].id).step_ids()) \
         if m.graph is not None else set()
     for b in inj.between:
         if b.after in steps:
             out.append({"id": f"after-{b.after}", "kind": "between", "where": f"after:{b.after}",
-                        "label": b.label or "Between its own steps",
-                        "how": ("Haskap holds it when it has finished this step, so you or "
-                                "Haskap can look, write a note and let it go on.")})
+                        "label": catalog_text(b.label) if b.label else tr("Between its own steps"),
+                        "how": tr("Haskap holds it when it has finished this step, so you or "
+                                  "Haskap can look, write a note and let it go on.")})
     if m.models is None or m.models.protocol != "none":
         out.append({"id": "running", "kind": "running", "where": "running",
-                    "label": "While it works",
-                    "how": ("A note you or Haskap write goes into its next model request, "
-                            "marked as a note and recorded; it can be held and let go.")})
+                    "label": tr("While it works"),
+                    "how": tr("A note you or Haskap write goes into its next model request, "
+                              "marked as a note and recorded; it can be held and let go.")})
     else:
         out.append({"id": "running", "kind": "running", "where": "running",
-                    "label": "While it works",
-                    "how": "It can be held and let go (it calls no model, so takes no note)."})
+                    "label": tr("While it works"),
+                    "how": tr("It can be held and let go (it calls no model, so takes no note).")})
     for p in inj.inside:
+        event = p.event or p.at
+        note = "note" in p.carries
+        if p.at == "session":
+            how = tr("A note reaches it as a message of yours in its own session.")
+        elif p.tools:
+            how = tr("At its own {event} before {tools}, Haskap can give it a note.",
+                     event=event, tools=", ".join(p.tools)) if note else tr(
+                "At its own {event} before {tools}, Haskap checks what it is about to do.",
+                event=event, tools=", ".join(p.tools))
+        else:
+            how = tr("At its own {event}, Haskap can give it a note.", event=event) if note \
+                else tr("At its own {event}, Haskap checks what it is about to do.", event=event)
         out.append({"id": p.id, "kind": "inside", "where": p.step or "inside",
-                    "label": p.label,
-                    "how": ("A note reaches it as a message of yours in its own session."
-                            if p.at == "session" else
-                            f"At its own {p.event or p.at} "
-                            + (f"before {', '.join(p.tools)} " if p.tools else "")
-                            + ("Haskap can give it a note." if "note" in p.carries
-                               else "Haskap checks what it is about to do."))})
+                    "label": catalog_text(p.label), "how": how})
     return out
 
 

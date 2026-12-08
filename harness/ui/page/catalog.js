@@ -97,6 +97,12 @@ const CATALOG_CSS = `
 .modal.cat-pop .sheet>.body{padding:14px 20px 18px;gap:12px;min-height:0}
 .modal.cat-pop .foot2{display:none}
 .cat-pop-graph{display:flex;flex-direction:column;height:min(68vh,720px);height:min(68dvh,720px);min-height:300px}
+/* The graph's pop-up: a fixed height, the graph taking what the choice above it leaves, so the
+   body has nothing to scroll (a scrolled body hid the choice's heading under the credit line);
+   on a window too short for the graph's least height it still scrolls. */
+.modal.cat-pop.cat-pop-wide .sheet{height:min(86vh,860px);height:min(86dvh,860px)}
+.modal.cat-pop.cat-pop-wide .sheet>.body{display:flex;flex-direction:column}
+.modal.cat-pop.cat-pop-wide .cat-pop-graph{flex:1 1 auto;height:auto;min-height:260px}
 .cat-graph-point{display:grid;gap:4px;font-size:13.5px}.cat-graph-point select{width:100%;max-width:100%;font:inherit}
 /* View workflow (the mockup's W2): the project as GitHub titles it, the description, the
    "Needs from you" box when it has a hard requirement (the one box inside), a thin line, then

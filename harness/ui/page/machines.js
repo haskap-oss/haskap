@@ -339,7 +339,7 @@ function measureLimitsRow(m){
 function linuxVmBytes(n){ const mb = Number(n) / 1048576; return mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'; }
 function linuxVmCard(vm, redraw){
   const id = vm.id || 'mac-linux-vm', where = vm.where || T('this Mac');
-  const card = setCard(vm.label || T("This Mac's Linux VM"), vm.about || T('Entries that need Linux (a virtual display, containers, commands checked one by one, the public web) run in a small Linux VM on this Mac. It starts only when such a step runs, stops by itself a few minutes later and when you quit Haskap, and never asks for your password.'), 'linux-vm');
+  const card = setCard(vm.label || T("This Mac's Linux VM"), vm.about || T('Entries that need Linux run in a small Linux VM on this Mac. It starts when a step needs it and stops on its own.'), 'linux-vm');
   const tones = {running: ['on', T('Running'), 'ok'], stopped: ['on', T('Ready'), 'ok'], 'setting-up': ['', T('Setting up'), ''], failed: ['bad', T('Stopped'), 'warn'], absent: ['', T('Not set up'), ''], unavailable: ['', T('Not available'), '']};
   const tone = tones[vm.state] || ['', vm.state, ''];
   const status = setStatus('linux-vm-status');
@@ -379,10 +379,10 @@ function linuxVmCard(vm, redraw){
     m.onchange = save; c.onchange = save;
     const reset = setLink(T('Use the defaults')); reset.id = 'linux-vm-defaults';
     reset.onclick = async () => { const r = await machinePost(id, 'settings', {memory_mb: null, cpus: null}); if (r.ok) redraw(); else said.textContent = r.error || T('Not saved.'); };
-    const desc = T("For {where} the default is {gb} GB and {cores}; you can give it {min} to {max} GB (at most half of {where}'s memory) and {cmin} to {cmax} cores ({perf}).",
-      {where, gb: gb(mem.default), cores: plural(cpu.default, T('{n} core', {n: cpu.default}), T('{n} cores', {n: cpu.default})), min: gb(mem.min), max: gb(mem.max),
-        cmin: cpu.min, cmax: cpu.max, perf: vm.cores_word || T('its performance cores')})
-      + ' ' + (vm.running ? T('The VM is running: a change applies the next time it starts.') : T('A change applies the next time the VM starts.'));
+    // (The default and the most it may have; the least is the inputs' own.)
+    const desc = T('Default {gb} GB and {cores}, up to {max} GB and {cmax} cores.',
+      {gb: gb(mem.default), cores: plural(cpu.default, T('{n} core', {n: cpu.default}), T('{n} cores', {n: cpu.default})), max: gb(mem.max), cmax: cpu.max})
+      + ' ' + T('Changes apply the next time it starts.');
     const set = setRow(T('Memory and CPU cores'), desc, field, reset, said); set.id = 'linux-vm-limits';
     card.append(set);
   }

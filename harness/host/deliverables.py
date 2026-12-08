@@ -39,11 +39,13 @@ CHECK_WORDS = {"passed": "Checks passed", "failed": "Checks did not pass",
                "running": "Checked when it is done", "": "Not checked yet"}
 
 
+# Returns: The name of kind ``kid`` in the person's language (the catalog's words), or the id.
 def _kind_name(kid: str) -> str:
     from harness.entries import kinds
+    from harness.ui.words import catalog_text
 
     k = kinds.get(kid)
-    return k.name if k else kid
+    return catalog_text(k.name) if k else kid
 
 
 def _records(run_dir: Path) -> list[dict]:
