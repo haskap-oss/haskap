@@ -147,10 +147,12 @@ def test_the_finish_card_changes_in_place_from_done_to_merged(journey, tmp_path,
         ui = page.js("const q = s => document.querySelector(s);"
                      " return {opts: [...q('[data-part=rc-merge-method]').options].map(o => o.text),"
                      " chosen: q('[data-part=rc-merge-method]').value, says: q('[data-part=rc-merge-says]').innerText,"
-                     " summary: q('[data-part=rc-merge-message] summary').innerText, open: q('[data-part=rc-merge-message]').open}")
+                     " summary: q('[data-part=rc-merge-message] summary').innerText.replace(/\\s+/g, ' '), open: q('[data-part=rc-merge-message]').open,"
+                     " tall: q('[data-part=rc-merge-message] summary').offsetHeight, hover: q('[data-part=rc-merge-message] summary b').title}")
         assert ui["opts"] == ["Create a merge commit", "Squash and merge", "Rebase and merge"], ui
         assert ui["chosen"] == "merge" and "merge commit" in ui["says"] and not ui["open"], ui
-        assert ui["summary"].startswith("Message ") and ui["summary"].endswith("(#1)"), ui
+        assert ui["summary"].startswith("Commit message ") and ui["summary"].endswith("(#1)"), ui
+        assert ui["tall"] < 30 and ui["hover"].endswith("(#1)"), ui
         # Squash, the message opened and its title changed; the card drawn again keeps both.
         page.js("const q = s => document.querySelector(s);"
                 " const sel = q('[data-part=rc-merge-method]'); sel.value = 'squash'; sel.dispatchEvent(new Event('change'));"

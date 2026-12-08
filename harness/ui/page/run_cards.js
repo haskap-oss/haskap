@@ -43,12 +43,15 @@ const RUN_CARDS_CSS = `
 .rc-menu button{justify-content:flex-start;text-align:start;border:0;background:transparent;padding:7px 10px;border-radius:min(6px,var(--r-cap));font:inherit;color:inherit;cursor:pointer}
 .rc-menu button:hover,.rc-menu button:focus-visible{background:var(--panel)}
 .rc-menu button.danger{color:var(--st-failed)}
-.rc-msg summary{cursor:pointer;color:var(--dim);overflow-wrap:anywhere}
-.rc-msg summary b{color:var(--ink);font-weight:500}
+.rc-msg{contain:inline-size;min-width:0}
+.rc-msg summary{cursor:pointer;color:var(--dim);display:flex;align-items:center;min-width:0;white-space:nowrap}
+.rc-msg summary>span{flex:none;margin-inline-end:6px}
+.rc-msg summary b{color:var(--ink);font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .rc-msg[open] summary b{display:none}
 .rc-msg-edit{display:grid;gap:8px;margin-top:8px}
 .rc-msg-edit input,.rc-msg-edit textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
 .rc-msg-edit textarea{min-height:0;resize:vertical}
+.rc-msg-edit textarea.rc-msg-title{resize:none;overflow:hidden}
 .rc-screen img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:var(--r-box)}
 @media (max-width:560px){.rc-acts .rc-right{margin-inline-start:0}.rc-state .rc-right{margin-inline-start:0}}
 `;
@@ -513,18 +516,25 @@ function rcMergeChoice(v, p, ctx){
   let message = null, title = null, text = null;
   if (msg.title) {
     message = el('details', 'rc-msg'); message.dataset.part = 'rc-merge-message';
-    const shown = el('b', null, keep.title ?? msg.title);
-    const sum = el('summary'); sum.append(T('Message') + ' ', shown);
-    title = el('input'); title.type = 'text'; title.maxLength = 256; title.value = keep.title ?? msg.title;
+    // (Folded: the title on one line, cut with … when it is longer; the whole of it on hover.)
+    const shown = el('b', null, keep.title ?? msg.title); shown.title = shown.textContent;
+    const sum = el('summary'); sum.append(el('span', null, T('Commit message')), shown);
+    // (Open, the whole message shows: each box grows with its text; the title stays one line of
+    // text, wrapped to fit, never a line break.)
+    title = el('textarea', 'rc-msg-title'); title.rows = 1; title.maxLength = 256; title.value = keep.title ?? msg.title;
     title.dataset.part = 'rc-merge-title'; title.setAttribute('aria-label', T('Commit title'));
-    text = el('textarea'); text.rows = Math.min(8, Math.max(3, (keep.body ?? msg.body ?? '').split('\n').length + 1));
-    text.value = keep.body ?? msg.body ?? ''; text.dataset.part = 'rc-merge-body'; text.setAttribute('aria-label', T('Commit message'));
-    title.oninput = () => { keep.title = title.value; shown.textContent = title.value; };
-    text.oninput = () => { keep.body = text.value; };
+    title.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+    text = el('textarea'); text.rows = 3;
+    text.value = keep.body ?? msg.body ?? ''; text.dataset.part = 'rc-merge-body'; text.setAttribute('aria-label', T('Commit message body'));
+    const fit = t => { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight + 2, 360) + 'px'; };
+    title.oninput = () => { if (/\n/.test(title.value)) title.value = title.value.replace(/\s*\n\s*/g, ' ');
+      keep.title = title.value; shown.textContent = shown.title = title.value; fit(title); };
+    text.oninput = () => { keep.body = text.value; fit(text); };
     const edit = el('div', 'rc-msg-edit'); edit.append(title, text);
     message.append(sum, edit);
     message.open = !!keep.open;
-    message.addEventListener('toggle', () => { keep.open = message.open; });
+    message.addEventListener('toggle', () => { keep.open = message.open; if (message.open) { fit(title); fit(text); } });
+    if (message.open) requestAnimationFrame(() => { fit(title); fit(text); });
   }
   const show = id => {
     method = id;
