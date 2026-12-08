@@ -1,4 +1,4 @@
-# Catalog audit against goal.md
+# Catalog audit against [goal.md](goal.md)
 
 Every catalog entry must work 100% as it does without Haskap. Each item below is a gap to fix.
 Status: [ ] open, [~] in progress, [x] fixed and tested.

@@ -4,6 +4,7 @@ Everything still to do before every catalog entry works on Haskap exactly as it 
 on every connection and every compute. It holds every open item of the first TO-DO (removed
 2026-12-02; its record of what was done up to then is in git history) and what the 2026-12-02
 audit found. Linux first (sections 1 to 6), then macOS and Windows (sections 7 and 8).
+What it all serves, and the rules that follow from it, are in [goal.md](goal.md).
 
 Status: [ ] open, [~] in progress, [x] done. Size: (S) small, (M) medium, (L) large.
 "Needs" says what finishing an item takes when code alone cannot: hardware, an account, or the
@@ -52,10 +53,12 @@ Written 2026-12-02 on Ubuntu 26.04 x86-64 (32 cores, 61 GB, KVM, no NVIDIA GPU, 
         Mermaid, the CAD viewer and the browser relay on Intel Macs. Needs: a green Intel run.
       Also not yet verified on a real Mac: the sign-in service's LOCAL_PEERPID and ancestry
       code.
-- [ ] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
+- [~] **Run the whole suite before a merge** (S): PRs #41 to #51 were opened and merged by their
       author without review while CI was not running; seven tests broke across five commits
-      unnoticed (fixed on `fix/desktop-build-ci`). Needs: the owner's rule for merges (a
-      reviewer, or `scripts/run_tests.py` passing on a full install, before merging).
+      unnoticed (fixed on `fix/desktop-build-ci`). The owner's rule (2026-12-07, goal.md): the
+      whole suite passes before a merge. Left: make it hold on GitHub (CI running
+      `scripts/run_tests.py` on each pull request; branch protection needs GitHub Pro or a public
+      repository).
       Two more such breaks found on the full install (2026-12-02), both fixed:
       - Roo Code's `.ts` custom tools silently did not load since 03e2a4cb (the checked shell
         drops NODE_PATH, which Roo Code gives its esbuild to find a tool's imports): now named
