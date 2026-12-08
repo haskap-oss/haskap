@@ -511,6 +511,37 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
       workflows and crews, rather than running thousands of combinations by hand. Needs: the
       owner's go-ahead and accounts for each connection (plan usage and API spend: a limit per
       connection), and a second Haskap for the crew runs (a second computer, or two on one).
+- [ ] **The refusal cycle on every connection, live** (L), asked for by the owner (2026-12-07):
+      that each way a provider can refuse a request is understood and handled end to end, as
+      docs/models/providers.md ("Usage limits and Try again", "Refused API keys") and
+      docs/models/billing-and-limits.md ("Plan-limit pauses") say, checked against each
+      provider's real answers rather than stand-ins.
+      - Connections: the Claude plan, ChatGPT plan, Kimi Code, GLM Coding Plan and GitHub Copilot;
+        API keys for Anthropic, OpenAI, Gemini, Qwen, the Kimi Platform, the GLM API and
+        OpenRouter; and a local model.
+      - Refusals, each where the connection has it: a usage limit with the provider's reset time
+        and one without; a rate limit (429); a balance used up or the provider's own spend limit;
+        a wrong key or a key from the other region; a refused OpenAI organization or project, or
+        Anthropic workspace; a model the account isn't given; an ended sign-in or an expired
+        plan; a safety refusal (the step moved to another model family, harness.host.refusals);
+        a provider outage; a local model's server that is down; and Haskap's own API spending
+        limit (Haskap's, never recorded as the provider's).
+      - The cycle, for each: the real answer classified right (harness.subscription.classify;
+        a refused request never counted as usage); every card, picker, Haskap and run setup
+        saying the same sentence; Unavailable until the provider's reset time, with no polling,
+        the next real request deciding; Try again letting one request through, the limit
+        cleared everywhere when it completes, and after 3 refused tries in a row Try again only
+        15 minutes after the last; one refused model making only that model Unavailable; a run
+        at a limit pausing, then going on (Try again, or a backup model in its profile's order),
+        and in a crew its step moving to a teammate when the rule says so; the record kept
+        across a restart; replacing or removing a key starting afresh.
+      - How: provoke what can be provoked cheaply (a wrong key, the wrong region, a model id the
+        account lacks, Haskap's spending limit at a few cents, a stopped local server, no
+        network); capture once each provider's real answer to what can't (a reached usage limit,
+        a rate limit, a used-up balance) and keep it as a test fixture, so the stand-ins replay
+        real shapes from then on. Record each result (connection x refusal) in
+        docs/testing/live-testing.md with the date and version. Needs: the owner's go-ahead and
+        accounts for each connection (plan usage and a little API spend).
 - [ ] **Codex Security Cloud** (M): whether chatgpt.com accepts Haskap's ChatGPT sign-in token
       for its Cloud API and its findings connector, and the real connector's tool list. Needs: a
       ChatGPT sign-in, and the owner's go-ahead.
