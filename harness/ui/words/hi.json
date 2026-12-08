@@ -5129,5 +5129,12 @@
  "(and {n} comment on a line)": "(और एक पंक्ति पर {n} टिप्पणी)",
  "(and {n} comments on lines)": "(और पंक्तियों पर {n} टिप्पणियाँ)",
  "(and {n} more comment)": "(और {n} टिप्पणी)",
- "(and {n} more comments)": "(और {n} टिप्पणियाँ)"
+ "(and {n} more comments)": "(और {n} टिप्पणियाँ)",
+ "It fixes the failed check {check}.": "यह विफल जाँच {check} को ठीक करता है।",
+ "It answers {who}’s review.": "यह {who} की समीक्षा का जवाब देता है।",
+ "It answers {n} review comments.": "यह {n} समीक्षा टिप्पणियों का जवाब देता है।",
+ "It answers {who}’s comment.": "यह {who} की टिप्पणी का जवाब देता है।",
+ "It resolves the conflict.": "यह टकराव को सुलझाता है।",
+ "Approve and push to {pr}": "स्वीकृत करें और {pr} पर पुश करें",
+ "The fix for {pr} is ready.": "{pr} का सुधार तैयार है।"
 }

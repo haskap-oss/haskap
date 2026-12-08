@@ -5129,5 +5129,12 @@
  "(and {n} comment on a line)": "(줄 댓글 {n}개 더)",
  "(and {n} comments on lines)": "(줄 댓글 {n}개 더)",
  "(and {n} more comment)": "(댓글 {n}개 더)",
- "(and {n} more comments)": "(댓글 {n}개 더)"
+ "(and {n} more comments)": "(댓글 {n}개 더)",
+ "It fixes the failed check {check}.": "실패한 검사 {check}을(를) 고칩니다.",
+ "It answers {who}’s review.": "{who} 님의 리뷰에 답합니다.",
+ "It answers {n} review comments.": "리뷰 댓글 {n}개에 답합니다.",
+ "It answers {who}’s comment.": "{who} 님의 댓글에 답합니다.",
+ "It resolves the conflict.": "충돌을 해결합니다.",
+ "Approve and push to {pr}": "승인하고 {pr}에 푸시",
+ "The fix for {pr} is ready.": "{pr}의 수정이 준비되었습니다."
 }

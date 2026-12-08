@@ -5129,5 +5129,12 @@
  "(and {n} comment on a line)": "(و{n} تعليق على سطر)",
  "(and {n} comments on lines)": "(و{n} تعليقات على أسطر)",
  "(and {n} more comment)": "(و{n} تعليق آخر)",
- "(and {n} more comments)": "(و{n} تعليقات أخرى)"
+ "(and {n} more comments)": "(و{n} تعليقات أخرى)",
+ "It fixes the failed check {check}.": "يصلح الفحص الفاشل {check}.",
+ "It answers {who}’s review.": "يستجيب لمراجعة {who}.",
+ "It answers {n} review comments.": "يستجيب لـ {n} تعليقات مراجعة.",
+ "It answers {who}’s comment.": "يستجيب لتعليق {who}.",
+ "It resolves the conflict.": "يحل التعارض.",
+ "Approve and push to {pr}": "وافق وادفع إلى {pr}",
+ "The fix for {pr} is ready.": "إصلاح {pr} جاهز."
 }

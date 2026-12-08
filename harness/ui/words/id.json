@@ -5129,5 +5129,12 @@
  "(and {n} comment on a line)": "(dan {n} komentar pada baris)",
  "(and {n} comments on lines)": "(dan {n} komentar pada baris)",
  "(and {n} more comment)": "(dan {n} komentar lagi)",
- "(and {n} more comments)": "(dan {n} komentar lagi)"
+ "(and {n} more comments)": "(dan {n} komentar lagi)",
+ "It fixes the failed check {check}.": "Ini memperbaiki pemeriksaan yang gagal {check}.",
+ "It answers {who}’s review.": "Ini menjawab ulasan {who}.",
+ "It answers {n} review comments.": "Ini menjawab {n} komentar ulasan.",
+ "It answers {who}’s comment.": "Ini menjawab komentar {who}.",
+ "It resolves the conflict.": "Ini menyelesaikan konflik.",
+ "Approve and push to {pr}": "Setujui dan dorong ke {pr}",
+ "The fix for {pr} is ready.": "Perbaikan untuk {pr} sudah siap."
 }

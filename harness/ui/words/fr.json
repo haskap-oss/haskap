@@ -5129,5 +5129,12 @@
  "(and {n} comment on a line)": "(et {n} commentaire sur une ligne)",
  "(and {n} comments on lines)": "(et {n} commentaires sur des lignes)",
  "(and {n} more comment)": "(et {n} autre commentaire)",
- "(and {n} more comments)": "(et {n} autres commentaires)"
+ "(and {n} more comments)": "(et {n} autres commentaires)",
+ "It fixes the failed check {check}.": "Il corrige la vérification échouée {check}.",
+ "It answers {who}’s review.": "Il répond à la revue de {who}.",
+ "It answers {n} review comments.": "Il répond à {n} commentaires de revue.",
+ "It answers {who}’s comment.": "Il répond au commentaire de {who}.",
+ "It resolves the conflict.": "Il résout le conflit.",
+ "Approve and push to {pr}": "Approuver et pousser vers {pr}",
+ "The fix for {pr} is ready.": "Le correctif pour {pr} est prêt."
 }

@@ -309,9 +309,13 @@ def test_a_failing_check_and_fix_it_push_to_the_same_pull_request(tmp_path, monk
     assert _view(g, w.run_id)["finish"]["stage"] == "fixing"
     # The second round, approved: its fix goes to the same branch, the same pull request.
     r, _follow = _second_round(w, g, argv, tmp_path)
-    host_runs._write(host_runs._ui_dir(g["state"], r.run_id) / "started.json",
-                     {"run_id": r.run_id, "works_on": "project", "follow_up": follow})
-    assert _view(g, r.run_id)["finish"]["stage"] == "done"
+    started = host_runs._ui_dir(g["state"], r.run_id) / "started.json"
+    host_runs._write(started, {**json.loads(started.read_text()), "run_id": r.run_id,
+                               "works_on": "project", "follow_up": follow})
+    f = _view(g, r.run_id)["finish"]
+    # Its Done card says it is the fix for #1, and what it fixes there.
+    assert f["stage"] == "done" and f["fixes"] == {"number": 1, "kind": "check",
+                                                    "name": "ci / lint", "who": "", "n": 0}, f
     assert run_finish.approve(g["state"], r.run_id)[0] == 202
     run_finish.advance(g["state"], r.run_id)
     assert len(g["fake"].pulls) == 1, g["fake"].pulls
@@ -467,6 +471,8 @@ def test_every_failed_check_and_the_comments_on_lines_reach_the_card(tmp_path, m
     assert code == 202, out
     task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text()
     assert "Rename greet to hello?" in task
+    started = json.loads((host_runs._ui_dir(g["state"], out["run_id"]) / "started.json").read_text())
+    assert started["fixes"] == {"number": 1, "kind": "comments", "who": "maria", "n": 1}, started
 
 
 @needs_sandbox

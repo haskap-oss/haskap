@@ -487,6 +487,17 @@ function rcChecksWords(p){
     T('{done} of {n} checks done · nothing has failed', {done: c.done, n: c.total}));
 }
 
+// Returns: what a round that fixes a pull request answers, as its Done card says it first
+//   ("It fixes the failed check ci / lint. "), or ''.
+function rcFixes(x){
+  const who = x.who || T('someone');
+  const said = x.kind === 'check' ? T('It fixes the failed check {check}.', {check: x.name})
+    : x.kind === 'review' ? T('It answers {who}’s review.', {who})
+    : x.kind === 'comments' ? (x.n > 1 ? T('It answers {n} review comments.', {n: x.n}) : T('It answers {who}’s comment.', {who}))
+    : x.kind === 'conflict' ? T('It resolves the conflict.') : '';
+  return said ? said + ' ' : '';
+}
+
 // Returns: a review comment as the card quotes it: where it is (its file, and line) and its
 //   words, as GitHub has them (quoted, never followed).
 function rcComment(c){
@@ -575,12 +586,16 @@ function crFinishParts(v, f, ctx){
   switch (f.stage) {
     case 'done': {
       const ask = rcAskBox(v, ctx);
-      const approve = rcButton(T('Approve'), 'primary small', b => { b.disabled = true; rcFinish(v, {action: 'approve'}, ctx); }, {decision: 'approve', part: 'rc-approve'});
+      // (A round that fixes a pull request says so, and that Approve pushes the fix there.)
+      const fx = f.fixes && f.fixes.number ? '#' + f.fixes.number : '';
+      const approve = rcButton(fx && f.open_pr ? T('Approve and push to {pr}', {pr: fx}) : T('Approve'), 'primary small', b => { b.disabled = true; rcFinish(v, {action: 'approve'}, ctx); }, {decision: 'approve', part: 'rc-approve'});
       const more = [[T('Reject'), () => rcReject(v, ctx), true, 'rc-reject']];
       const explain = (v.explain || {}).enabled ? rcExplainRow(v, ctx) : null;
       if (explain) more.push([T('Explain this'), () => explain.open(), false, 'rc-explain-open']);
-      return [head((f.title ? T('“{title}” is done.', {title: f.title}) : T('It is done.')) + ' ' + (f.all_passed ? T('Everything passed.') : T('Not everything passed.'))),
-        text(rcDoneText(f)), rcNotReviewed(v),
+      const passed = f.all_passed ? T('Everything passed.') : T('Not everything passed.');
+      return [head(fx ? T('The fix for {pr} is ready.', {pr: fx}) + ' ' + passed
+        : (f.title ? T('“{title}” is done.', {title: f.title}) : T('It is done.')) + ' ' + passed),
+        text((fx ? rcFixes(f.fixes) : '') + rcDoneText(f)), rcNotReviewed(v),
         row(approve, rcButton(T('Ask for changes'), 'ghost small', () => ask.open(), {part: 'rc-ask-changes'}), see(), rcMore(more)), ask, explain];
     }
     case 'approving': return [uiWorkingLine('p', T('Approved. Putting the change on its branch…'))];

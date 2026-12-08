@@ -5129,5 +5129,12 @@
  "(and {n} comment on a line)": "(ועוד {n} הערה על שורה)",
  "(and {n} comments on lines)": "(ועוד {n} הערות על שורות)",
  "(and {n} more comment)": "(ועוד {n} הערה)",
- "(and {n} more comments)": "(ועוד {n} הערות)"
+ "(and {n} more comments)": "(ועוד {n} הערות)",
+ "It fixes the failed check {check}.": "הוא מתקן את הבדיקה שנכשלה {check}.",
+ "It answers {who}’s review.": "הוא עונה על הסקירה של {who}.",
+ "It answers {n} review comments.": "הוא עונה על {n} הערות סקירה.",
+ "It answers {who}’s comment.": "הוא עונה על ההערה של {who}.",
+ "It resolves the conflict.": "הוא פותר את ההתנגשות.",
+ "Approve and push to {pr}": "אישור ודחיפה ל-{pr}",
+ "The fix for {pr} is ready.": "התיקון ל-{pr} מוכן."
 }

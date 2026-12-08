@@ -5129,5 +5129,12 @@
  "(and {n} comment on a line)": "（另有 {n} 条行内评论）",
  "(and {n} comments on lines)": "（另有 {n} 条行内评论）",
  "(and {n} more comment)": "（另有 {n} 条评论）",
- "(and {n} more comments)": "（另有 {n} 条评论）"
+ "(and {n} more comments)": "（另有 {n} 条评论）",
+ "It fixes the failed check {check}.": "它修复了失败的检查 {check}。",
+ "It answers {who}’s review.": "它回应了 {who} 的审查。",
+ "It answers {n} review comments.": "它回应了 {n} 条审查评论。",
+ "It answers {who}’s comment.": "它回应了 {who} 的评论。",
+ "It resolves the conflict.": "它解决了冲突。",
+ "Approve and push to {pr}": "批准并推送到 {pr}",
+ "The fix for {pr} is ready.": "{pr} 的修复已就绪。"
 }

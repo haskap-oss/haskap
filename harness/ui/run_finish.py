@@ -305,6 +305,23 @@ def _check_name(check: str) -> str:
         else tr("the lint") if name == "lint" else name
 
 
+# Returns: {"fixes": {"number", "kind" (check | review | comments | conflict, or "" when not
+#   recorded), "name" (the failed check's), "who" (the reviewer), "n" (how many comments)}} for
+#   a round that fixes a pull request (Fix it), else {}.
+def _fixes(state, rid: str, folder: Path) -> dict:
+    from harness.host import publish
+
+    started = _read(_ui(state, rid) / "started.json")
+    got = started.get("fixes") if isinstance(started, dict) else None
+    if isinstance(got, dict) and got.get("number"):
+        return {"fixes": {"number": int(got["number"]), "kind": str(got.get("kind") or ""),
+                          "name": str(got.get("name") or ""), "who": str(got.get("who") or ""),
+                          "n": int(got.get("n") or 0)}}
+    fu = publish.follow_up_of(_read(Path(folder) / "host" / "run.json") or {})
+    return {"fixes": {"number": int(fu["number"]), "kind": ""}} if fu and fu.get("number") \
+        else {}
+
+
 # Returns: The Done card's facts of run ``folder`` (view ``v``): {"title", "changed": {"files",
 #   "added", "removed"} or None, "made" (its deliverables' names, for a run that changed no
 #   code), "checks" (one sentence), "review" (one sentence, or ""), "all_passed"}. Cached
@@ -462,7 +479,7 @@ def finish_of(state, rid: str, folder: Path, v: dict) -> dict | None:
     dec = decision_of(v)
     base = {"title": _title(v), "open_pr": settings()["open_pr"]}
     if dec and dec["kind"] == "finish" and (v.get("can") or {}).get("decide"):
-        return {"stage": "done", **base, **summary(folder, v)}
+        return {"stage": "done", **base, **summary(folder, v), **_fixes(state, rid, folder)}
     last = _last_decision(folder)
     if v.get("state") == "ended" and last == "reject":
         why = _approval_not_applied(folder)
@@ -1157,7 +1174,8 @@ def with_note(wf: dict, note: str, node: str = "") -> dict:
 # The new run is recorded on the conversation, so it is that conversation's next round.
 # Returns: (202, {"run_id"}) or (404 | 409 | 422 | 500, {"error"}).
 def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = "",
-             follow: dict | None = None, start_ref: str = "", goal: str = "") -> tuple[int, dict]:
+             follow: dict | None = None, start_ref: str = "", goal: str = "",
+             fixes: dict | None = None) -> tuple[int, dict]:
     from harness.host import graph
     from harness.ui import host_runs
 
@@ -1181,6 +1199,8 @@ def relaunch(state, rid: str, *, note: str = "", node: str = "", model: str = ""
         record["model"] = model
     if follow:
         record["follow_up"] = follow
+        # (What its Done card says it fixes: the pull request, and what GitHub said there.)
+        record["fixes"] = {"number": follow.get("number"), **(fixes or {})}
     works = str(rec.get("works_on") or "")
     repo = ""
     try:
@@ -1282,11 +1302,23 @@ def fix(state, rid: str) -> tuple[int, dict]:
     follow = {"run_id": rid, "repo": full, "branch": pr.get("branch"), "number": n,
               "url": pr.get("url"), "head_sha": head, "base_branch": read["pr"].get("base"),
               **({"merge_base": merge_base} if merge_base else {})}
-    what = (items[0].get("name") if items and items[0].get("name") else
-            f"{asked[0]['who']}'s review" if asked else "the conflict")
+    # What it fixes, first in this order: a failed check, a review asking for changes, comments
+    # on lines, the conflict (the round's goal says it; its Done card words it).
+    checks = [i for i in items if i.get("kind") in ("check", "status") and i.get("name")]
+    threads = [i for i in items if i.get("kind") == "thread"]
+    if checks:
+        fixes = {"kind": "check", "name": str(checks[0]["name"])[:120]}
+        what = str(checks[0]["name"])
+    elif asked:
+        fixes, what = {"kind": "review", "who": asked[0]["who"]}, f"{asked[0]['who']}'s review"
+    elif threads:
+        fixes = {"kind": "comments", "who": str(threads[0].get("author") or ""), "n": len(threads)}
+        what = "the review comments"
+    else:
+        fixes, what = {"kind": "conflict"}, "the conflict"
     code, out = relaunch(state, rid, note=note, follow=follow,
                          start_ref=str(applied.get("commit") or ""),
-                         goal=f"Fix #{n}: {what}")
+                         goal=f"Fix #{n}: {what}", fixes=fixes)
     if code == 202:
         watch.update(phase="fixing", fix_run=out["run_id"])
         _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)

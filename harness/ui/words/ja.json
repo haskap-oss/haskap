@@ -5129,5 +5129,12 @@
  "(and {n} comment on a line)": "(ほかに行へのコメント {n} 件)",
  "(and {n} comments on lines)": "(ほかに行へのコメント {n} 件)",
  "(and {n} more comment)": "(ほかにコメント {n} 件)",
- "(and {n} more comments)": "(ほかにコメント {n} 件)"
+ "(and {n} more comments)": "(ほかにコメント {n} 件)",
+ "It fixes the failed check {check}.": "失敗したチェック {check} を修正します。",
+ "It answers {who}’s review.": "{who} さんのレビューに対応します。",
+ "It answers {n} review comments.": "{n} 件のレビューコメントに対応します。",
+ "It answers {who}’s comment.": "{who} さんのコメントに対応します。",
+ "It resolves the conflict.": "競合を解決します。",
+ "Approve and push to {pr}": "承認して {pr} にプッシュ",
+ "The fix for {pr} is ready.": "{pr} の修正ができました。"
 }
