@@ -2380,5 +2380,12 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "הפעילו את Haskap מאפליקציית Mac (שרת > הפעלה / חיבור מחדש): היא פותחת את דף ההגדרה עם הקישור שלו.",
  "Setup works only in the Haskap app on this Mac.": "ההגדרה עובדת רק באפליקציית Haskap ב-Mac הזה.",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "אין בעלים לשחזר: באפליקציית Haskap, בחרו שרת > הפעלה / חיבור מחדש כדי להגדיר את Haskap.",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "עדיין לא הורד מודל דיבור. הורידו אחד בהגדרות, קול ומראה, והוא ירוץ ב-Mac הזה."
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "עדיין לא הורד מודל דיבור. הורידו אחד בהגדרות, קול ומראה, והוא ירוץ ב-Mac הזה.",
+ "Approve the change?": "לאשר את השינוי?",
+ "Keep what {name} made?": "לשמור את מה ש-{name} יצר?",
+ "Is this what you asked for?": "האם זה מה שביקשתם?",
+ "Is this what you asked for? Stop if: {kill}.": "האם זה מה שביקשתם? לעצור אם: {kill}.",
+ "{licence} · non-free": "{licence} · לא חופשי",
+ "{licence} · needs {what}": "{licence} · צריך {what}",
+ "proprietary{#a program's licence: not open}": "קניינית"
 }

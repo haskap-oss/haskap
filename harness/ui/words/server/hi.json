@@ -2380,5 +2380,12 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "Mac ऐप से Haskap शुरू करें (बैकएंड > शुरू करें / फिर से कनेक्ट करें): यह अपने लिंक के साथ सेटअप पेज खोलता है।",
  "Setup works only in the Haskap app on this Mac.": "सेटअप केवल इस Mac पर Haskap ऐप में काम करता है।",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "रिकवर करने के लिए कोई मालिक नहीं है: Haskap सेट अप करने के लिए Haskap ऐप में बैकएंड > शुरू करें / फिर से कनेक्ट करें चुनें।",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "अभी कोई स्पीच मॉडल डाउनलोड नहीं हुआ है। सेटिंग्स, आवाज़ और रूप में एक डाउनलोड करें, और यह इस Mac पर चलता है।"
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "अभी कोई स्पीच मॉडल डाउनलोड नहीं हुआ है। सेटिंग्स, आवाज़ और रूप में एक डाउनलोड करें, और यह इस Mac पर चलता है।",
+ "Approve the change?": "बदलाव स्वीकृत करें?",
+ "Keep what {name} made?": "{name} ने जो बनाया, उसे रखें?",
+ "Is this what you asked for?": "क्या यही आपने माँगा था?",
+ "Is this what you asked for? Stop if: {kill}.": "क्या यही आपने माँगा था? रुकें अगर: {kill}.",
+ "{licence} · non-free": "{licence} · मुक्त नहीं",
+ "{licence} · needs {what}": "{licence} · {what} चाहिए",
+ "proprietary{#a program's licence: not open}": "स्वामित्व वाली"
 }

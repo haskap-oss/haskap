@@ -226,7 +226,9 @@ def of_workflow(wf: dict, states: dict | None = None) -> dict:
             line = tr("Haskap's checks of what the steps made")
         elif kind == "person":
             label, card_kind, rlabel = tr("Your decision"), "human", tr("Your decision")
-            line = n.get("question") or ""
+            from harness.ui.host_runs import question_words
+
+            line = question_words(n.get("question") or "")
         cid = "wf:" + nid
         from harness.record import library_inputs
 

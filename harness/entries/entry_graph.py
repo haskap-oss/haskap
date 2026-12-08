@@ -414,7 +414,8 @@ def graph_object(m, point_id: str = "") -> dict:
     mode = workspace_of(m, point)
     workspace = {"rw": tr("a copy of your files to work on"), "ro": tr("your files, read only"),
                  "none": ""}[mode]
-    ins = [_kind_name(i.kind) for i in point.inputs]
+    # (Each kind once: an entry point may take two inputs of one kind.)
+    ins = list(dict.fromkeys(_kind_name(i.kind) for i in point.inputs))
     uses_line = {"rw": tr("With a copy of your files"), "ro": tr("With your files, read only"),
                  "none": ""}[mode]
     gives = ", ".join([*ins, *([workspace] if workspace else [])])
@@ -455,8 +456,9 @@ def graph_object(m, point_id: str = "") -> dict:
         condition={"rule": tr("When Haskap's checks pass."), "short": tr("If the checks pass"),
                    "tag": tr("If the checks pass"), "required": True,
                    "rounds": {"0": {"occurred": None, "reason": tr("Not decided yet.")}}}))
-    required = [_kind_name(o.kind) for o in point.outputs if o.required]
-    optional = [_kind_name(o.kind) for o in point.outputs if not o.required]
+    required = list(dict.fromkeys(_kind_name(o.kind) for o in point.outputs if o.required))
+    optional = [k for k in dict.fromkeys(_kind_name(o.kind) for o in point.outputs if not o.required)
+                if k not in required]
     nodes.append(_node(id="haskap:produces", kind="io", label=_words(required) if required
                        else _words(optional), row="row:produces", order=300,
                        line=tr("To Deliverables") + (

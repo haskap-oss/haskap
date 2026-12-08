@@ -277,9 +277,9 @@
   border:0;border-inline-start:3px solid transparent;border-radius:var(--r-box);background:none;color:var(--ink);font-size:12.5px;line-height:1.3;cursor:pointer}
 .g-stages button:hover{background:var(--panel)}
 .g-stages button[aria-current=true]{background:var(--accent-soft);border-inline-start-color:var(--accent)}
-.g-stages .st-ic,.g-stages .g-dot{margin-top:2px} .g-stages .g-sname{font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.g-stages .g-sline{grid-column:2;color:var(--dim);font-size:12px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.g-side .g-sline{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.g-stages .st-ic,.g-stages .g-dot{margin-top:2px} .g-stages .g-sname{font-weight:650;min-width:0;overflow-wrap:anywhere}
+.g-stages .g-sline{grid-column:2;color:var(--dim);font-size:12px;min-width:0;overflow-wrap:anywhere}
+.g-side .g-sline{white-space:normal}
 .g-olist{position:absolute;inset:0;z-index:4;overflow:auto;background:var(--bg);padding:10px 10px 14px;display:flex;flex-direction:column;gap:8px}
 .g-olist .g-stages{gap:6px}
 .g-olist .g-stages button{grid-template-columns:16px 1fr;padding:9px 10px;font-size:15px;border:1px solid var(--line);border-inline-start-width:4px;background:var(--raised)}
@@ -290,7 +290,7 @@
 .g-nav button{min-height:40px;font-size:14px}
 .g-nav .g-step{width:44px;padding:0;font-size:20px;line-height:1}
 .g-nav .g-where{flex:1 1 auto;min-width:0;display:flex;align-items:center;gap:7px;padding:0 10px;text-align:start}
-.g-nav .g-where b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650}
+.g-nav .g-where b{min-width:0;overflow-wrap:anywhere;font-weight:650}
 .g-nav .g-where span{margin-inline-start:auto;color:var(--dim);font-size:12.5px;white-space:nowrap}
 .g-nav .g-where[aria-expanded=true]{background:var(--accent-soft);border-color:var(--accent)}
 .g-tools button[disabled]{opacity:.45;cursor:default}
@@ -406,6 +406,38 @@ body.g-full-open{overflow:hidden}
   const sizeOf = n => { const z0 = (small ? SMALL : SIZE)[n.kind] || (small ? SMALL : SIZE).agent;
     const z = (n.kind === 'check' || n.kind === 'human') && n.line && !small ? [172, 52] : z0;
     return wide && wide.has(n.id) ? [wide.get(n.id), z[1]] : z; };
+  // Measures how wide each card of st's graph must be for every word on it to show whole (no
+  // card's words are cut with "…", in any language): each card drawn once at its usual size with
+  // nothing shortened, widened by what did not fit, twice (a wider card can lay its words out
+  // differently). A card's width only grows while the graph is shown (its state and time change
+  // as it runs), so a live graph does not shift back and forth. Kept as st.wide, which sizeOf
+  // reads while st is laid out and drawn (useWidths).
+  // Returns: whether any card's width changed (the graph is then laid out afresh).
+  function measureWidths(st) {
+    const g = st.data;
+    if (!g || !g.nodes) return false;
+    fontFamily = getComputedStyle(document.body).fontFamily || 'sans-serif';
+    const before = st.wide || new Map(), keep = wide, wasSmall = small;
+    wide = new Map(before); small = isProcess(g);
+    const scratch = {data: g, pfx: 'w-' + st.pfx, opts: st.opts || {}, sel: '', _ext: [], layers: {nodes: s('g', {})}};
+    try {
+      for (let pass = 0; pass < 2; pass++) {
+        for (const n of g.nodes) {
+          const [w, hh] = sizeOf(n);
+          fitNeed = 0; fitFull = true;
+          try { drawNode(scratch, n, {x: 0, y: 0, w, h: hh}); } catch (e) { /* drawn at its usual size */ } finally { fitFull = false; }
+          // (Any overflow at all: on screen even a fraction of a pixel would cut the words.)
+          if (fitNeed > 0) wide.set(n.id, Math.ceil(w + fitNeed + 4));
+        }
+      }
+    } finally { fitFull = false; }
+    const out = wide;
+    wide = keep; small = wasSmall;
+    st.wide = out;
+    return out.size !== before.size || [...out].some(([k, v]) => before.get(k) !== v);
+  }
+  // Has sizeOf use st's card widths (measureWidths) for what follows.
+  const useWidths = st => { wide = st.wide || null; };
 
   // The deterministic layout of the whole graph, in sections stacked top to
   // bottom (the steps before the rounds, the rounds, the steps after; a long
@@ -657,6 +689,7 @@ body.g-full-open{overflow:hidden}
   function columns(st) {
     const g = st.data;
     if (!isProcess(g)) return MAXCOL;
+    useWidths(st);
     // (The canvas's whole width: the overview column beside a large graph never changes its layout.)
     const {h: hh, real} = box(st), w = areaW(st);
     if (!real) return st.maxcol || MAXCOL;
@@ -1004,6 +1037,9 @@ body.g-full-open{overflow:hidden}
     const was = st.compact;
     st.compact = compact(st, g);
     if (was !== undefined && was !== st.compact) st.pos = new Map();   // laid out afresh
+    // (Cards as wide as their words: one that grew is laid out afresh, never over its neighbour.)
+    if (measureWidths(st) && !first) st.pos = new Map();
+    useWidths(st);
     const lay = layout(st.data, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
     st.lay = lay;
     st.pos = stabilise(st, lay);
@@ -1057,6 +1093,7 @@ body.g-full-open{overflow:hidden}
   //   drawn element is given back to the element drawn again with the same id.
   // Side effects: replaces the contents of every layer.
   function render(st) {
+    useWidths(st);
     const g = st.data, L = st.layers, pos = st.pos, lay = st.lay;
     // What had focus is drawn again with the same id, and given it back.
     const act = document.activeElement;
@@ -1115,7 +1152,12 @@ body.g-full-open{overflow:hidden}
       });
       if (!r) continue;
       const fs = (lay.sections || [])[first] || {};
-      const top = r.y0 - 40 - (fs.blane || BLANE) * (backs.get(first) || 0) - 30 - (fs.worded ? LBLROOM : 0), x0 = r.x0 - 22, wd = Math.max(r.x1 - r.x0 + 56, 320);
+      const head0 = gr.label + (gr.summary ? ' · ' + gr.summary : '');
+      if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+      measureCtx.font = '650 12.5px ' + (fontFamily || 'sans-serif');
+      // (As wide as its name and credit, so they show whole beside its ^ Fold.)
+      const top = r.y0 - 40 - (fs.blane || BLANE) * (backs.get(first) || 0) - 30 - (fs.worded ? LBLROOM : 0), x0 = r.x0 - 22,
+        wd = Math.max(r.x1 - r.x0 + 56, 320, Math.ceil(measureCtx.measureText(head0).width) + 100);
       st.regionBox.set(gr.id, {x: x0, y: top, w: wd, h: 32});
       // The whole entry: a large graph's readable Fit (focusOf).
       st.groupBox.set(gr.id, {x0, y0: top, x1: x0 + wd, y1: r.y1 + 18});
@@ -1150,7 +1192,9 @@ body.g-full-open{overflow:hidden}
       if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
       if (measureCtx) {
         measureCtx.font = '700 11px ' + (fontFamily || 'sans-serif');
-        const w = measureCtx.measureText(row.label.toUpperCase()).width * 1.1, b = [x, y - 22, x + w, y - 8];
+        // (As drawn: in capitals, each letter 0.08em = 0.88 units further apart, g-row-label.)
+        const up = row.label.toUpperCase(), w = measureCtx.measureText(up).width + up.length * 0.88 + 2,
+          b = [x, y - 22, x + w, y - 8];
         st._lbl.push(b);
         rowLabels.push({t, b, w, x1: Math.max(...ids.map(id => pos.get(id).x + pos.get(id).w))});
       }
@@ -1450,23 +1494,28 @@ body.g-full-open{overflow:hidden}
     const e = r.e, label = e.label || '';
     if (!label) return;
     const anchor = r.anchor;
-    // At most two short lines (a long condition wraps; the whole of it is
-    // its tooltip, and an export prints it whole), so a branch's words take
-    // little room beside the card they lead to.
+    // At most two lines (one in the gap between two cards, r.one), never cut: a long condition
+    // takes the width it needs for that, so a branch's words stay a small block beside the card
+    // they lead to.
     if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
     measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif');
     // wOf: the width of a text in the label font; maxw: the words' widest line for this kind of edge.
     const wOf = x => measureCtx.measureText(x).width, maxw = e.kind === 'revision' ? 340 : r.one ? LABELW + 60 : LABELW;
+    // The words wrapped at width m (a word wider than m stands whole on a line of its own).
+    const wrap = m => { const out = []; let line = '';
+      for (const w of label.split(' ')) { const x = line ? line + ' ' + w : w;
+        if (!line || wOf(x) <= m) line = x; else { out.push(line); line = w; } }
+      if (line) out.push(line); return out; };
     let lines = [label];
-    if (r.one && wOf(label) > maxw) { lines = [fit(label, 11, 400, maxw)]; measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif'); }
-    else if (wOf(label) > maxw) {
-      let first = '';
-      for (const w of label.split(' ')) { const x = first ? first + ' ' + w : w; if (wOf(x) <= maxw) first = x; else break; }
-      const rest = first ? label.slice(first.length).trim() : '';
-      lines = first ? [first, fitFull ? rest : fit(rest, 11, 400, maxw)] : [fit(label, 11, 400, maxw)];
-      measureCtx.font = '400 11px ' + (fontFamily || 'sans-serif');
+    // (A move back's words lie on its lane in one line when the lane is long enough: two lines
+    // there reach across its own turns.)
+    const lane = r.slide ? Math.max(...r.slide) - Math.min(...r.slide) - 12 : 0;
+    if (!r.one && wOf(label) > maxw && !(e.kind === 'revision' && wOf(label) <= lane)) {
+      let m = maxw;
+      lines = wrap(m);
+      while (lines.length > 2) { m += 16; lines = wrap(m); }
     }
-    const tw = Math.max(...lines.map(wOf)), up = (lines.length - 1) * 12;
+    let tw = Math.max(...lines.map(wOf)), up = (lines.length - 1) * 12;
     let lx = r.lx, tx0 = 0;
     // The left edge of the words when their anchor point is at x.
     const at = x => anchor === 'start' ? x : anchor === 'end' ? x - tw : x - tw / 2;
@@ -1489,7 +1538,8 @@ body.g-full-open{overflow:hidden}
     // Never over other words or a card; off other lines when a free place is
     // near: a line or two away, or (on a long lane) further along it. Words
     // far from their own line would name the wrong one.
-    const xs = [r.lx];
+    // The places tried for the words as they are now shaped (tw wide).
+    const xsNow = () => { const xs = [r.lx];
     if (r.slide) {
       const [a0, a1] = [Math.min(...r.slide) + tw / 2 + 6, Math.max(...r.slide) - tw / 2 - 6];
       if (a1 > a0) for (const f of [0.25, 0.75, 0.1, 0.9, 0, 1, 0.4, 0.6, 0.5, 0.2, 0.8, 0.05, 0.95]) xs.push(a0 + (a1 - a0) * f);
@@ -1504,12 +1554,28 @@ body.g-full-open{overflow:hidden}
       if (Math.abs(x1 - x2) > 1 || Math.max(y1, y2) < r.ly - 64 || Math.min(y1, y2) > r.ly + 64) continue;
       for (const left of [x1 + 6, x1 - 6 - tw]) { const x = fromLeft(left); if (Math.abs(x - r.lx) <= tw) xs.push(x); }
     }
+    return xs; };
     const ys = [r.ly, r.ly - 16, r.ly + 16, r.ly - 32, r.ly + 32, r.ly + 48, r.ly - 48];
-    let found = null;
-    for (const test of [hits, hard]) {
-      for (const x of xs) { lx = x; tx0 = at(x); const y = ys.find(v => !test(v)); if (y != null) { found = [x, y]; break; } }
-      if (found) break;
+    // The first place where the words pass test.
+    const search = test => { for (const x of xsNow()) { lx = x; tx0 = at(x); const y = ys.find(v => !test(v)); if (y != null) return [x, y]; } return null; };
+    // A place clear of every other line for the words as shaped, else narrower (two, three or four
+    // lines: never cut), else as shaped somewhere clear of words, cards and borders.
+    const shape = ls => { lines = ls; tw = Math.max(...lines.map(wOf)); up = (lines.length - 1) * 12; };
+    const first = lines, shapes = [first];
+    for (const parts of [2, 3, 4]) {
+      const w = wrap(Math.ceil(wOf(label) / parts) + 8);
+      if (w.length >= 2 && !shapes.some(x => x.join('\n') === w.join('\n'))) shapes.push(w);
     }
+    // A place further from the line, a line at a time (down first, as a loop-back's words read
+    // below it), where the words pass test.
+    const away = test => { lx = r.lx; tx0 = at(lx);
+      for (let i = 1; i <= 10; i++) { const u = r.ly - 16 * i, dn = r.ly + 16 * i;
+        if (!test(dn)) return [lx, dn]; if (!test(u)) return [lx, u]; }
+      return null; };
+    let found = null;
+    for (const ls of shapes) { shape(ls); found = search(hits); if (found) break; }
+    if (!found) for (const ls of shapes) { shape(ls); found = away(hits); if (found) break; }
+    if (!found) { shape(first); found = search(hard) || away(hard); }
     if (!found) {
       lx = r.lx; tx0 = at(lx); let y = r.ly;
       // Step away from the line (down first, as a loop-back's words read below it): to a spot clear
@@ -2402,6 +2468,8 @@ body.g-full-open{overflow:hidden}
   function relayout(st) {
     st.compact = compact(st);
     st.data = grouped(st, st.base || st.data);
+    if (measureWidths(st)) st.pos = new Map();
+    useWidths(st);
     st.lay = layout(st.data, st.compact ? 1 : columns(st), {tight: st.compact || tightOf(st)});
     st.pos = stabilise(st, st.lay);
     render(st); drawStatus(st); fillKey(st);

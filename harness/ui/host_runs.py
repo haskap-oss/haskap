@@ -487,6 +487,8 @@ def workflow_of(m, p, task: str, *, shared: bool, model: str, notes: str = "",
              {"id": "check", "type": "check", "label": "Haskap's checks", "of": ["run"],
               "kinds": ["files"] if code else []},
              {"id": "approve", "type": "person", "label": "Your decision", "of": ["run"],
+              # (Kept in English in the run's workflow; shown in the person's language:
+              # question_words.)
               "question": ("Approve the change?" if code
                            else f"Keep what {m.name} made?")},
              {"id": "blocked", "type": "end", "outcome": "external_blocker",
@@ -1338,6 +1340,22 @@ def events_of(folder: Path, calls_model: bool = True) -> list[dict]:
     return out[-MAX_EVENTS:]
 
 
+# Returns: A decision's question in the person's language when it is one of Haskap's own (the
+#   question of a run started from an entry's page, or of a planned task: Is this what you asked
+#   for?, with its Stop if: and the task's own words), else as it is (a workflow's own words).
+def question_words(q: str) -> str:
+    if q == "Approve the change?":
+        return tr("Approve the change?")
+    m = re.fullmatch(r"Keep what (.+) made\?", q)
+    if m:
+        return tr("Keep what {name} made?", name=m.group(1))
+    m = re.fullmatch(r"Is this what you asked for\?(?: Stop if: (.+)\.)?", q, re.DOTALL)
+    if m:
+        return tr("Is this what you asked for? Stop if: {kill}.", kill=m.group(1)) if m.group(1) \
+            else tr("Is this what you asked for?")
+    return q
+
+
 # Returns: Whether asking for changes at person step ``node`` of workflow ``wf`` takes the run
 #   back to its steps: an edge from it taken on "revise", with rounds left by its max (the
 #   revise answers that step has had, folder's audit). A workflow with none (one imported or
@@ -1470,7 +1488,7 @@ def view(state, run_id: str) -> tuple[int, dict]:
            "calls_model": calls,
            "max_usd": desc.get("max_usd"), "spent_usd": desc.get("spent_usd"),
            "started": desc.get("started", ""), "applied": desc.get("applied"),
-           "question": str(status.get("question") or ""), "reason": reason,
+           "question": question_words(str(status.get("question") or "")), "reason": reason,
            "detail": str(status.get("detail") or ""), "outcome": str(status.get("outcome") or ""),
            "outcome_words": end_words(str(status.get("outcome") or "")),
            "approval_mode": status.get("approval_mode") or {},

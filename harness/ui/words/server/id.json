@@ -2380,5 +2380,12 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "Mulai Haskap dari aplikasi Mac (Backend > Mulai / sambungkan ulang): aplikasi membuka halaman penyiapan dengan tautannya.",
  "Setup works only in the Haskap app on this Mac.": "Penyiapan hanya berfungsi di aplikasi Haskap di Mac ini.",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "Tidak ada pemilik untuk dipulihkan: di aplikasi Haskap, pilih Backend > Mulai / sambungkan ulang untuk menyiapkan Haskap.",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Belum ada model ucapan yang diunduh. Unduh satu di Setelan, Suara dan tampilan, dan model itu berjalan di Mac ini."
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "Belum ada model ucapan yang diunduh. Unduh satu di Setelan, Suara dan tampilan, dan model itu berjalan di Mac ini.",
+ "Approve the change?": "Setujui perubahan?",
+ "Keep what {name} made?": "Simpan yang dibuat {name}?",
+ "Is this what you asked for?": "Apakah ini yang Anda minta?",
+ "Is this what you asked for? Stop if: {kill}.": "Apakah ini yang Anda minta? Hentikan jika: {kill}.",
+ "{licence} · non-free": "{licence} · tidak bebas",
+ "{licence} · needs {what}": "{licence} · membutuhkan {what}",
+ "proprietary{#a program's licence: not open}": "proprietary"
 }

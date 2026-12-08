@@ -2380,5 +2380,12 @@
  "Start Haskap from the Mac app (Backend > Start / reconnect): it opens the setup page with its link.": "Mac 앱에서 Haskap을 시작하세요(백엔드 > 시작 / 다시 연결). 링크와 함께 설정 페이지가 열립니다.",
  "Setup works only in the Haskap app on this Mac.": "설정은 이 Mac의 Haskap 앱에서만 작동합니다.",
  "There is no owner to recover: in the Haskap app, choose Backend > Start / reconnect to set Haskap up.": "복구할 소유자가 없습니다. Haskap을 설정하려면 Haskap 앱에서 백엔드 > 시작 / 다시 연결을 선택하세요.",
- "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "아직 다운로드된 음성 모델이 없습니다. 설정의 음성 및 모양에서 다운로드하면 이 Mac에서 실행됩니다."
+ "No speech model is downloaded yet. Download one in Settings, Voice and look, and it runs on this Mac.": "아직 다운로드된 음성 모델이 없습니다. 설정의 음성 및 모양에서 다운로드하면 이 Mac에서 실행됩니다.",
+ "Approve the change?": "변경을 승인할까요?",
+ "Keep what {name} made?": "{name}이(가) 만든 것을 유지할까요?",
+ "Is this what you asked for?": "요청하신 내용이 맞나요?",
+ "Is this what you asked for? Stop if: {kill}.": "요청하신 내용이 맞나요? 중단 조건: {kill}.",
+ "{licence} · non-free": "{licence} · 비자유",
+ "{licence} · needs {what}": "{licence} · {what} 필요",
+ "proprietary{#a program's licence: not open}": "독점"
 }

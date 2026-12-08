@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 
 from harness.entries import areas, registry, support, tiers
+from harness.ui.words import in_english
 
 
 # Returns: A port as "name (kind)", marking an optional one.
@@ -65,12 +66,15 @@ def pinned_url(up) -> str:
 #   licence allows (harness.entries.areas), and the repository at that version (pinned_url).
 def credit(entry) -> dict:
     m = entry.manifest
-    lic = areas.facts(m)
+    # (In English, as Haskap's agents read the catalog: the page shows it in the person's language.)
+    with in_english():
+        lic = areas.facts(m)
+        short = areas.licence_short(m)
     return {"entry": m.id, "name": m.name, "repo": m.upstream.repo,
             "version": m.upstream.tag or m.upstream.commit[:12],
             "commit": m.upstream.commit, "licence": m.upstream.licence,
             "area": lic["area"], "licence_line": lic["licence_line"], "allows": lic["allows"],
-            "licence_short": areas.licence_short(m), "pinned_url": pinned_url(m.upstream)}
+            "licence_short": short, "pinned_url": pinned_url(m.upstream)}
 
 
 # Returns: Whether ``entry`` is installed on this computer, as Haskap is told it:
@@ -121,7 +125,8 @@ def listing(connection: str | None = None, base: Path | None = None) -> list[dic
                "entry_points": [{"id": ep.id, "summary": ep.summary,
                                  **({"acts_as_check": True} if ep.check is not None else {})}
                                 for ep in plannable(m)]}
-        lic = areas.facts(m)
+        with in_english():
+            lic = areas.facts(m)
         if lic["area"] != areas.MAIN:
             # Non-free, or needing a non-free entry: its licence line and what it allows
             # (Haskap asks before a plan uses an entry whose licence limits its use).

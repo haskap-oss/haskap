@@ -420,13 +420,28 @@ def area(m, lookup=None) -> str:
 
 # Returns: The licence as a credit line shows it: "MIT"; "CC BY-NC 4.0 · non-free";
 #   "MIT · needs Claude Code".
+# Returns: Licence ``expr`` as the person reads it: its name (shown), "proprietary" in their
+#   language (the one licence that is a word, not a name).
+def _shown_words(expr: str) -> str:
+    from harness.ui.words import tr
+
+    lic = shown(expr)
+    return tr("proprietary{#a program's licence: not open}") if lic.strip().lower() == "proprietary" \
+        else lic
+
+
 def licence_line(m, lookup=None) -> str:
-    lic = shown(m.upstream.licence)
+    from harness.ui.words import tr
+
+    lic = _shown_words(m.upstream.licence)
     a = area(m, lookup)
     if a == NON_FREE:
-        return f"{lic} · non-free"
+        return tr("{licence} · non-free", licence=lic)
     if a == CONTRIB:
-        return f"{lic} · needs {' and '.join(needs(m, lookup))}"
+        got = list(needs(m, lookup))
+        what = got[0] if len(got) == 1 else tr("{list} and {last}", list=", ".join(got[:-1]),
+                                                   last=got[-1]) if got else ""
+        return tr("{licence} · needs {what}", licence=lic, what=what)
     return lic
 
 
@@ -434,9 +449,11 @@ def licence_line(m, lookup=None) -> str:
 #   " · non-free" when it is not free ("MIT"; "Proprietary · non-free"). What it needs (a
 #   contrib entry's) is not said here.
 def licence_short(m, lookup=None) -> str:
-    lic = shown(m.upstream.licence)
+    from harness.ui.words import tr
+
+    lic = _shown_words(m.upstream.licence)
     lic = lic[:1].upper() + lic[1:]
-    return f"{lic} · non-free" if area(m, lookup) == NON_FREE else lic
+    return tr("{licence} · non-free", licence=lic) if area(m, lookup) == NON_FREE else lic
 
 
 # Returns: What Haskap asks before a plan uses ``m``, or "" when it asks nothing (a free

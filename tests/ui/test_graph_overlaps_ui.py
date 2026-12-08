@@ -9,7 +9,8 @@
 #   short stub out of Your decision, as a live run's graph had it), no
 #   line through an open entry's box that neither of its ends is in, no words
 #   over words or a card, and no words across a rounds' or a box's border
-#   (tests/support/graph_overlaps.js).
+#   (tests/support/graph_overlaps.js); and no words cut with "…" (a card as wide as its words, a
+#   line's words wrapped onto two lines as wide as they need). In English and in German.
 # Used by: pytest (scripts/run_tests.py collects it).
 
 from __future__ import annotations
@@ -141,7 +142,10 @@ def _draw_all(page, items) -> dict:
                 await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
                 await new Promise(r => setTimeout(r, 60));
                 const host = box.querySelector('.g-host');
-                const out = window.graphOverlaps(host);
+                // (Nothing cut: every card's, line's and box's words whole, in any language.)
+                const cut = [...host.querySelectorAll('svg text')].map(t => t.textContent).filter(t => t.includes('…'))
+                  .map(t => 'words cut: ' + t);
+                const out = [...(window.graphOverlaps(host) || []), ...cut];
                 window.HaskapGraph.unmount(key);
                 return out;""")
             if got:
@@ -149,9 +153,13 @@ def _draw_all(page, items) -> dict:
     return found
 
 
-def test_no_graph_has_anything_overlapping(journey, tmp_path):
+# In English and in German, whose longer words make the widest cards and lines' words.
+@pytest.mark.parametrize("code", ["en", "de"])
+def test_no_graph_has_anything_overlapping(code, journey, tmp_path, monkeypatch):
+    from harness.runtime import language
     from tests.support.browser import Page
 
+    monkeypatch.setattr(language, "current", lambda: code)
     entries = [(n, g, {}) for n, g in _entry_graphs()]
     nested = _nested_graphs() + _run_graphs(tmp_path / "runs")
     assert len(entries) > 40 and nested
