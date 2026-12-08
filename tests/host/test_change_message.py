@@ -139,5 +139,16 @@ def test_the_check():
         assert "why" in change_message.check(bad, m), bad
     long = change_message.check({"subject": "Make " + "very " * 20 + "long", "body": ""}, m)
     assert len(long["subject"]) <= change_message.MAX_SUBJECT and not long["subject"].endswith(" ")
+    # The card shows each paragraph on one line; the merge wraps it again at 72 characters.
+    wrapped = ("greet() returned an empty string, so every caller printed a blank\n"
+               "line.\n\n- one bullet that goes on and on past the width of a commit\n"
+               "  message line, and further still\n- two")
+    flat = change_message.unwrap(wrapped)
+    assert flat == ("greet() returned an empty string, so every caller printed a blank line."
+                    "\n\n- one bullet that goes on and on past the width of a commit message "
+                    "line, and further still\n- two")
+    again = change_message.wrap(flat)
+    assert all(len(ln) <= change_message.WIDTH for ln in again.splitlines()), again
+    assert "\n  " in again and change_message.unwrap(again) == flat
     plain = change_message.plain({"asked": "Can you please add a dark mode?", "files": []})
     assert plain == {"subject": "Add a dark mode", "body": ""}

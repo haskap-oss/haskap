@@ -431,11 +431,15 @@ def _pr_part(pr: dict, watch: dict) -> dict:
 #   what a merge commit or squash carries)}.
 def _merge_part(pr: dict, watch: dict) -> dict:
     from harness.github.publishing import MERGE_METHODS
+    from harness.host import change_message
 
     ids = [m for m in watch.get("methods") or [] if m in MERGE_METHODS] or list(MERGE_METHODS)
     msg = watch.get("message") if isinstance(watch.get("message"), dict) else {}
     return {"methods": ids, "method": _first_method(str(pr.get("repo") or ""), ids),
-            "message": {"title": str(msg.get("title") or ""), "body": str(msg.get("body") or "")}}
+            # (Its paragraphs on one line each: the card's box wraps them; the merge wraps them
+            # again at 72 characters, as git shows a message.)
+            "message": {"title": str(msg.get("title") or ""),
+                        "body": change_message.unwrap(str(msg.get("body") or ""))}}
 
 
 # Returns: The finish card of run ``rid`` (view ``v``), or None while the run is not at its

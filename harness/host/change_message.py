@@ -259,6 +259,46 @@ def _json_of(answer: str):
         return None
 
 
+# ------------------------------------------------------------------ wrapping
+
+WIDTH = 72
+_BULLET = re.compile(r"^\s*(?:[-*•]|\d+[.)])\s+")
+
+
+# Returns: body with each paragraph on one line (a bullet's continuation lines joined to it), as
+#   a box that wraps lines itself shows it; blank lines between paragraphs kept.
+def unwrap(body: str) -> str:
+    out = []
+    for para in re.split(r"\n\s*\n", str(body or "").strip()):
+        lines: list[str] = []
+        for ln in para.splitlines():
+            if lines and not _BULLET.match(ln) and ln.strip():
+                lines[-1] = f"{lines[-1]} {ln.strip()}"
+            elif ln.strip():
+                lines.append(ln.rstrip())
+        if lines:
+            out.append("\n".join(lines))
+    return "\n\n".join(out)
+
+
+# Returns: body with each line longer than WIDTH wrapped at a word, as git shows a message (a
+#   bullet's continuation indented under its text); shorter lines as they are.
+def wrap(body: str, width: int = WIDTH) -> str:
+    import textwrap
+
+    out = []
+    for ln in str(body or "").replace("\r\n", "\n").split("\n"):
+        if len(ln) <= width:
+            out.append(ln.rstrip())
+            continue
+        m = _BULLET.match(ln)
+        indent = " " * len(m.group(0)) if m else ""
+        out.append(textwrap.fill(ln.strip() if not m else ln, width=width,
+                                 subsequent_indent=indent, break_long_words=False,
+                                 break_on_hyphens=False))
+    return "\n".join(out).strip()
+
+
 # ------------------------------------------------------------------ the merge
 
 # Returns: The message a merge commit or squash of pull request ``number`` carries:

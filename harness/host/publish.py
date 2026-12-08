@@ -1015,7 +1015,7 @@ def _merge(run_dir, pr_rec, req, rid, full, client):
         words = change_message.merge_text(run_dir, n)
         if str(req.get("title") or "").strip():
             words = {"title": " ".join(str(req["title"]).split())[:MAX_MERGE_TITLE],
-                     "body": str(req.get("message") or "").strip()[:MAX_BODY]}
+                     "body": change_message.wrap(str(req.get("message") or ""))[:MAX_BODY]}
     client.check_connection()
     res = client.merge_pull(full, n, method=method, sha=sha, title=words["title"],
                             message=words["body"])
