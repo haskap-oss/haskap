@@ -139,7 +139,9 @@ def world(auth, monkeypatch, tmp_path):
         _watch(root / rid, "fixing", 3, fix_run="host-fix-1")
         return 202, {"run_id": "host-fix-1"}
 
-    def merge(st, rid):
+    def merge(st, rid, body=None):
+        # (The Ready card sends how to merge it: the stand-in repository allows all three.)
+        assert (body or {}).get("method") == "merge", body
         pressed.append(("merge", rid))
         _watch(root / rid, "merged", 3, merged_by="you")
         return 200, {"ok": True, "words": "Merged #12."}
