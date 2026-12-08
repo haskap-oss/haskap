@@ -535,6 +535,20 @@ Each needs the hardware; the owner chose to leave these open for now (2026-12-02
         at a limit pausing, then going on (Try again, or a backup model in its profile's order),
         and in a crew its step moving to a teammate when the rule says so; the record kept
         across a restart; replacing or removing a key starting afresh.
+      - Only one connection, refused while a catalog entry's workflow runs: there is no backup
+        model and no other model family, so check that the run pauses where it is with a plain
+        sentence (what refused, until when, what to do), keeps every finished step and output,
+        and goes on from that step when the limit ends or Try again lets a request through;
+        that a step a provider refused on its safety rules, with no other family to move to,
+        stops with that reason rather than failing silently or retrying forever; that a change
+        nobody else can review is marked not reviewed, so only the person can approve it; and
+        the same in a conversation with Haskap and in each of the host agents an entry runs on.
+      - Detection, tested for every connection: a test per connection that feeds each refusal's
+        real answer (status, headers, body, and the client's own words for the plans: Claude
+        Code's, Codex's, Kimi Code's, Copilot CLI's) through the code that reads it, and checks
+        the kind it is read as, the reset time taken (only ever the provider's) and the sentence
+        said; so a provider changing its wording or a client changing its output fails a test
+        rather than a person's run. Run from the fixtures above, offline, in the suite.
       - How: provoke what can be provoked cheaply (a wrong key, the wrong region, a model id the
         account lacks, Haskap's spending limit at a few cents, a stopped local server, no
         network); capture once each provider's real answer to what can't (a reached usage limit,
