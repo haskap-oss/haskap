@@ -166,15 +166,35 @@ def test_the_finish_card_changes_in_place_from_done_to_merged(tmp_path, monkeypa
     g["fake"].check_runs[final][0].update(status="completed", conclusion="success")
     watch = run_finish.poll(g["state"], w.run_id, now=time.time())
     assert watch["phase"] == "ready" and watch["all_ok"], watch
-    assert _view(g, w.run_id)["finish"]["stage"] == "ready"
+    f = _view(g, w.run_id)["finish"]
+    assert f["stage"] == "ready"
+    # The Ready card offers the methods the repository allows (the first one first, none used
+    # there yet) and the message a merge carries: with no model connected, the plain one (what
+    # was asked, the file changed), with the pull request's number; the branch's commit has it.
+    assert f["pr"]["methods"] == ["merge", "squash", "rebase"] and f["pr"]["method"] == "merge"
+    title = f["pr"]["message"]["title"]
+    assert title.endswith(" (#1)") and "Haskap" not in title, f["pr"]["message"]
+    assert "app.py" in f["pr"]["message"]["body"]
+    said = subprocess.run(["git", "-C", str(g["bare"]), "log", "-1", "--format=%s", final],
+                          check=True, capture_output=True, text=True).stdout.strip()
+    assert f"{said} (#1)" == title
     # Ready, nothing asked: the watch never merges by itself.
     assert not g["fake"].merges
-    code, out = run_finish.merge(g["state"], w.run_id)
+    assert run_finish.merge(g["state"], w.run_id, {"method": "octopus"})[0] == 400
+    assert run_finish.merge(g["state"], w.run_id, {"method": "squash", "title": " "})[0] == 400
+    code, out = run_finish.merge(g["state"], w.run_id, {"method": "squash",
+                                                        "title": "Greet properly",
+                                                        "message": "Callers get text."})
     assert code == 200, out
     (m,) = g["fake"].merges
-    assert m["head"] == final and m["method"] == "merge"
+    assert m["head"] == final and m["method"] == "squash"
+    assert (m["title"], m["message"]) == ("Greet properly", "Callers get text.")
     f = _view(g, w.run_id)["finish"]
     assert f["stage"] == "merged" and f["pr"]["merged_by"] == "you", f
+    # The method chosen is offered first next time on this repository; the settings keep it.
+    assert run_finish.remembered_method(FULL) == "squash"
+    assert run_finish.save_settings({"open_pr": True})[0] == 200
+    assert run_finish.remembered_method(FULL) == "squash"
     # Nothing is read once it is merged.
     assert run_finish.advance(g["state"], w.run_id, now=time.time() + 10_000) is False
 

@@ -2322,5 +2322,7 @@
  "30 days": "30 ימים",
  "The crew ends after 30 days with no activity.": "הצוות מסתיים אחרי 30 ימים בלי פעילות.",
  "90 days": "90 ימים",
- "The crew ends after 90 days with no activity.": "הצוות מסתיים אחרי 90 ימים בלי פעילות."
+ "The crew ends after 90 days with no activity.": "הצוות מסתיים אחרי 90 ימים בלי פעילות.",
+ "Choose how to merge it.": "בחרו איך למזג.",
+ "Give the merge commit a title.": "תנו כותרת ל-commit המיזוג."
 }

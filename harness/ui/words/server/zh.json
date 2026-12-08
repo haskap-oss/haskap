@@ -2322,5 +2322,7 @@
  "30 days": "30 天",
  "The crew ends after 30 days with no activity.": "团队在 30 天没有活动后结束。",
  "90 days": "90 天",
- "The crew ends after 90 days with no activity.": "团队在 90 天没有活动后结束。"
+ "The crew ends after 90 days with no activity.": "团队在 90 天没有活动后结束。",
+ "Choose how to merge it.": "请选择合并方式。",
+ "Give the merge commit a title.": "请给合并提交写一个标题。"
 }

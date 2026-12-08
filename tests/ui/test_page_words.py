@@ -76,11 +76,14 @@ def test_the_language_view_names_the_translated_pages(catalogue, tmp_path, monke
     monkeypatch.setattr(private_json, "config_dir", lambda: tmp_path)
     monkeypatch.setattr(language, "_browser", "")
     (catalogue / "fr.json").write_text(json.dumps({"Catalog": "Catalogue"}))
+    # (English is the page's own language: never "agents only".)
+    assert language.view()["page"] is True and language.view()["covers"] == language.COVERS_PAGE
+    language.save("it")
     assert language.view()["page"] is False and language.view()["covers"] == language.COVERS
     language.save("fr")
     v = language.view()
     assert v["page"] is True and v["covers"] == language.COVERS_PAGE
-    assert [x["code"] for x in v["languages"] if x["page"]] == ["fr"]
+    assert [x["code"] for x in v["languages"] if x["page"]] == ["en", "fr"]
 
 
 # The page's markup is read for its marked texts and attributes, not its scripts.

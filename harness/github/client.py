@@ -555,15 +555,20 @@ class GitHubClient:
     # Merges pull request number with method (merge, squash or rebase), only
     # while its head is sha (GitHub's own check: PUT .../pulls/{n}/merge with
     # sha). Never asks for an administrator bypass and never deletes a branch.
+    #   title and message, when given, are the merge commit's or the squashed
+    #   commit's (a rebase keeps each commit's own: GitHub ignores them).
     # Returns: GitHub's answer ({"merged", "sha", "message"}).
     # Errors: Raises GitHubError: 405 kind "not_mergeable" (GitHub refused: a
     #   rule, a check or a conflict), 409 kind "head_moved", 422 kind
     #   "merge_method_not_allowed" when the message names the method; others as
     #   _error().
-    def merge_pull(self, full_name: str, number: int, *, method: str, sha: str) -> dict:
+    def merge_pull(self, full_name: str, number: int, *, method: str, sha: str,
+                   title: str = "", message: str = "") -> dict:
+        body = {"merge_method": method, "sha": sha}
+        if method != "rebase" and title:
+            body.update(commit_title=title, commit_message=message)
         try:
-            _, _, d = self._call("PUT", f"/repos/{full_name}/pulls/{int(number)}/merge",
-                                 {"merge_method": method, "sha": sha})
+            _, _, d = self._call("PUT", f"/repos/{full_name}/pulls/{int(number)}/merge", body)
         except GitHubError as exc:
             if exc.status == 405:
                 raise GitHubError(f"GitHub refused to merge: {_short(exc)}", status=405,

@@ -24,9 +24,8 @@
 // script, so it uses the page's helpers (el, api, post, sentence, announce) and settings_kit.js.
 const VOICE_SETTINGS_CSS = `
 .vs-block{display:block}
-.vs-more{margin:6px 0 0}
-.vs-more>summary{cursor:pointer;font-weight:600;padding:10px 0;list-style-position:inside}
-.vs-more>summary::marker{color:var(--dim)}
+.vs-more>summary{cursor:pointer;color:var(--dim);font-size:12.5px;width:max-content;margin-top:-6px;padding:0 20px 13px}
+.vs-more>summary:hover{color:var(--ink)}
 .lang-dialog{max-width:min(560px,92vw);border:1px solid var(--line);border-radius:min(14px,var(--r-cap));padding:20px 22px;background:var(--raised);color:var(--ink)}
 .lang-dialog::backdrop{background:rgba(0,0,0,.35)}
 .lang-dialog .lang-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
@@ -440,7 +439,8 @@ function voiceSpeechLine(){
     p.replaceChildren(T('Kokoro, on this computer') + ' · ', s.state === 'ready' ? setTag('✓ ' + T('Downloaded'), 'ok')
       : s.state === 'installing' ? setTag(T('Downloading · {n}%', {n: pct}), 'warn')
       : setTag(T('Not downloaded')));
-    if (s.state !== 'ready' && s.state !== 'installing') p.append(' · ' + (s.detail || T('It downloads the first time you start a call or press Listen.')));
+    if (s.state === 'not_installed') p.append(' · ' + T('{n} MB, downloads on your first call.', {n: Math.round((s.total || 0) / 1048576)}));
+    else if (s.state !== 'ready' && s.state !== 'installing' && s.detail) p.append(' · ' + s.detail);
   }).catch(e => { if (e && e.message === 'locked') throw e; });
   return p;
 }
@@ -461,12 +461,10 @@ function voiceSupertonicRow(opts){
   if (!lang) row.id = 'voice-supertonic-row';
   const head = el('p', 'set-t', lang === 'de' ? T('German voices for calls') : lang === 'ko' ? T('Korean voices for calls')
     : lang === 'ar' ? T('Arabic voices for calls') : lang === 'id' ? T('Indonesian voices for calls') : T('German, Korean, Arabic and Indonesian voices'));
-  const how = el('p', 'set-d', lang === 'de' ? T('Calls in German need Supertonic 3’s voices, by Supertone, on this computer: Greta and Jonas. Until then, German replies are said with the English voices.')
-    : lang === 'ko' ? T('Calls in Korean need Supertonic 3’s voices, by Supertone, on this computer: Soyeon and Minjun. Until then, Korean replies are not said aloud.')
-    : lang === 'ar' ? T('Calls in Arabic need Supertonic 3’s voices, by Supertone, on this computer: Layla and Karim. Until then, Arabic replies are not said aloud.')
-    : lang === 'id' ? T('Calls in Indonesian need Supertonic 3’s voices, by Supertone, on this computer: Sari and Budi. Until then, Indonesian replies are said with the English voices.')
-    : T('Kokoro has no German, Korean, Arabic or Indonesian voices. Supertonic 3, by Supertone, says them on this computer: German with Greta and Jonas, Korean with Soyeon and Minjun, Arabic with Layla and Karim, Indonesian with Sari and Budi.'));
-  const terms = el('p', 'vs-note', T('Its model is under the BigScience OpenRAIL-M licence, which forbids some uses: among them, pretending to be someone without their consent, harming or misleading people, and giving medical advice. So it downloads only once you have read the licence and accepted it.'));
+  const how = el('p', 'set-d', T('Supertonic 3, on this computer. Its licence forbids some uses, such as pretending to be someone or giving medical advice.'));
+  const until = {de: T('Until they download, German replies use the English voices.'), ko: T('Until they download, Korean replies are not said aloud.'),
+    ar: T('Until they download, Arabic replies are not said aloud.'), id: T('Until they download, Indonesian replies use the English voices.')}[lang];
+  const terms = el('p', 'vs-note', until || ''); terms.hidden = !until;
   const line = el('p', 'set-d'); line.dataset.part = 'voice-supertonic-state'; line.setAttribute('role', 'status');
   const text = el('pre', 'vs-terms'); text.hidden = true; text.tabIndex = 0; text.dataset.part = 'voice-supertonic-terms';
   const btns = el('div', 'vs-actions');
@@ -485,10 +483,9 @@ function voiceSupertonicRow(opts){
       s === 'ready' ? setTag('✓ ' + T('Downloaded'), 'ok')
         : s === 'installing' ? setTag(T('Downloading · {n}%', {n: st.total ? Math.min(100, Math.round(100 * (st.done || 0) / st.total)) : 0}), 'warn')
         : s === 'failed' ? setTag(T('Failed'), 'warn') : setTag(T('Not downloaded')),
-      ' · ' + (s === 'ready' || s === 'installing' || s === 'not_installed'
-        ? T('You accepted its licence on {when}.', {when: whenText(st.accepted_at) || st.accepted_at})
-        : st.detail || ''));
-    if (s === 'failed' && st.detail) line.append(' ' + sentence(st.detail));
+      ...(s === 'ready' || s === 'installing' || s === 'not_installed'
+        ? [' · ' + T('You accepted its licence on {when}.', {when: whenText(st.accepted_at) || st.accepted_at})] : []));
+    if (s === 'failed' && st.detail) line.append(' · ' + sentence(st.detail));
     const asking = s === 'ask' || s === 'changed';
     read.hidden = !asking && s !== 'failed' && s !== 'not_installed';
     accept.hidden = !shown || !(asking || s === 'failed' || s === 'not_installed');
@@ -543,8 +540,8 @@ function voiceHebrewRow(opts){
   const row = el('div', 'set-row vs-block'); row.dataset.part = 'voice-hebrew-row';
   if (!forLang) row.id = 'voice-hebrew-row';
   const head = el('p', 'set-t', forLang ? T('Hebrew voice for calls') : T('Hebrew voice'));
-  const how = el('p', 'set-d', T('Kokoro has no Hebrew voice. Kokoro’s Hebrew model says it on this computer, with Shaul, read from the phonemes of renikud’s Hebrew reader. Until then, Hebrew replies are not said aloud.'));
-  const terms = el('p', 'vs-note', T('Its model was trained on recordings whose terms allow non-commercial use only, so it downloads only once you confirm that your use is non-commercial.'));
+  const how = el('p', 'set-d', T('Kokoro’s Hebrew model, on this computer. For non-commercial use only.'));
+  const terms = el('p', 'vs-note', forLang ? T('Until it downloads, Hebrew replies are not said aloud.') : ''); terms.hidden = !forLang;
   const said = el('blockquote', 'vs-terms'); said.dataset.part = 'voice-hebrew-statement'; said.hidden = true;
   const line = el('p', 'set-d'); line.dataset.part = 'voice-hebrew-state'; line.setAttribute('role', 'status');
   const btns = el('div', 'vs-actions');
@@ -563,10 +560,9 @@ function voiceHebrewRow(opts){
       s === 'ready' ? setTag('✓ ' + T('Downloaded'), 'ok')
         : s === 'installing' ? setTag(T('Downloading · {n}%', {n: st.total ? Math.min(100, Math.round(100 * (st.done || 0) / st.total)) : 0}), 'warn')
         : s === 'failed' ? setTag(T('Failed'), 'warn') : setTag(T('Not downloaded')),
-      ' · ' + (s === 'ready' || s === 'installing' || s === 'not_installed'
-        ? T('You confirmed your use is non-commercial on {when}.', {when: whenText(st.accepted_at) || st.accepted_at})
-        : st.detail || ''));
-    if (s === 'failed' && st.detail) line.append(' ' + sentence(st.detail));
+      ...(s === 'ready' || s === 'installing' || s === 'not_installed'
+        ? [' · ' + T('You confirmed your use is non-commercial on {when}.', {when: whenText(st.accepted_at) || st.accepted_at})] : []));
+    if (s === 'failed' && st.detail) line.append(' · ' + sentence(st.detail));
     const asking = s === 'ask' || s === 'changed';
     said.textContent = st.statement || ''; said.hidden = !asking;
     accept.hidden = !(asking || s === 'failed' || s === 'not_installed');

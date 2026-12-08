@@ -3,7 +3,9 @@
 #   one card that changes in place, never a second card: Done (what changed, the checks, Approve
 #   and Ask for changes, See the change opening Deliverables, Reject in ⋯), then Approve opening
 #   the pull request ("Pull request #1 is open. GitHub's checks are running.", the checks counted
-#   as GitHub reports them), then Ready with Merge, then merged; a failing check turning it into
+#   as GitHub reports them), then Ready with Merge (how to merge it, among the methods the
+#   repository allows, and the message Haskap drafted, folded under its title and editable;
+#   none for a rebase), then merged; a failing check turning it into
 #   "#1 failed one check: ci / lint" with Fix it (a round that pushes to the same pull request)
 #   and Show me (the check's log); the corner toasts when the pull request is ready or failed
 #   while another page is open; Settings' "When you approve, open a pull request". At desktop and
@@ -140,12 +142,35 @@ def test_the_finish_card_changes_in_place_from_done_to_merged(journey, tmp_path,
         assert "All 2 of GitHub’s checks passed. No one has asked for changes." in got["text"]
         assert got["primary"] == "Merge" and got["n"] == 1 and got["last"], got
         _looks(page, "ready")
+        # How to merge it (the repository allows all three) and the message, folded under its
+        # title; what the method does is said under the button.
+        ui = page.js("const q = s => document.querySelector(s);"
+                     " return {opts: [...q('[data-part=rc-merge-method]').options].map(o => o.text),"
+                     " chosen: q('[data-part=rc-merge-method]').value, says: q('[data-part=rc-merge-says]').innerText,"
+                     " summary: q('[data-part=rc-merge-message] summary').innerText, open: q('[data-part=rc-merge-message]').open}")
+        assert ui["opts"] == ["Create a merge commit", "Squash and merge", "Rebase and merge"], ui
+        assert ui["chosen"] == "merge" and "merge commit" in ui["says"] and not ui["open"], ui
+        assert ui["summary"].startswith("Message ") and ui["summary"].endswith("(#1)"), ui
+        # Squash, the message opened and its title changed; the card drawn again keeps both.
+        page.js("const q = s => document.querySelector(s);"
+                " const sel = q('[data-part=rc-merge-method]'); sel.value = 'squash'; sel.dispatchEvent(new Event('change'));"
+                " q('[data-part=rc-merge-message] summary').click();"
+                " const t = q('[data-part=rc-merge-title]'); t.value = 'Greet properly (#1)'; t.dispatchEvent(new Event('input'));"
+                " return 1")
+        _shot(page, "ready-message.png")
+        _shot(page, "ready-message-phone.png", 390)
+        # Rebase: no message (each commit keeps its own).
+        hidden = page.js("const sel = document.querySelector('[data-part=rc-merge-method]'); sel.value = 'rebase'; sel.dispatchEvent(new Event('change'));"
+                         " const h = document.querySelector('[data-part=rc-merge-message]').hidden;"
+                         " sel.value = 'squash'; sel.dispatchEvent(new Event('change')); return h")
+        assert hidden is True
         assert not g["fake"].merges
         page.js("document.querySelector('[data-part=rc-merge]').click(); return 1")
         got = _until(page, "finish-merged")
         assert got["text"].startswith("Merged #1."), got["text"]
         (m,) = g["fake"].merges
-        assert m["head"] == final
+        assert m["head"] == final and m["method"] == "squash" and m["title"] == "Greet properly (#1)", m
+        assert "app.py" in m["message"], m
         _shot(page, "merged-light.png")
         assert not page.errors, page.errors
     finally:

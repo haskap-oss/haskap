@@ -2322,5 +2322,7 @@
  "30 days": "30 日",
  "The crew ends after 30 days with no activity.": "30 日間活動がなければクルーは終了します。",
  "90 days": "90 日",
- "The crew ends after 90 days with no activity.": "90 日間活動がなければクルーは終了します。"
+ "The crew ends after 90 days with no activity.": "90 日間活動がなければクルーは終了します。",
+ "Choose how to merge it.": "マージの方法を選んでください。",
+ "Give the merge commit a title.": "マージコミットにタイトルを付けてください。"
 }

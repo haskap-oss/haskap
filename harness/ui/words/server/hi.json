@@ -2322,5 +2322,7 @@
  "30 days": "30 दिन",
  "The crew ends after 30 days with no activity.": "क्रू 30 दिन तक कोई गतिविधि न होने के बाद समाप्त हो जाती है।",
  "90 days": "90 दिन",
- "The crew ends after 90 days with no activity.": "क्रू 90 दिन तक कोई गतिविधि न होने के बाद समाप्त हो जाती है।"
+ "The crew ends after 90 days with no activity.": "क्रू 90 दिन तक कोई गतिविधि न होने के बाद समाप्त हो जाती है।",
+ "Choose how to merge it.": "चुनें कि कैसे मर्ज करें।",
+ "Give the merge commit a title.": "मर्ज कमिट को एक शीर्षक दें।"
 }

@@ -3629,7 +3629,7 @@ async function drawLookSettings(page, mine, tab){
     r = el('div', 'set-row'); r.id = 'haskap-voice-row'; r.dataset.part = 'settings-row';
     const g = el('div', 'set-grow'); g.append(window.HaskapCall.haskapVoiceRow(),
       ...(typeof voiceSpeechLine === 'function' ? [voiceSpeechLine()] : []),
-      el('p', 'set-d', T('Everyone else on a call gets a different voice of their own.')));
+      el('p', 'set-d', T('Others on a call get voices of their own.')));
     r.append(g); voice.append(r);
     // German, Korean, Arabic and Indonesian voices (Supertonic), which wait for a yes to their licence.
     if (typeof voiceMoreLanguages === 'function') voice.append(voiceMoreLanguages());

@@ -2322,5 +2322,7 @@
  "30 days": "30일",
  "The crew ends after 30 days with no activity.": "활동이 없으면 30일 뒤 크루가 종료됩니다.",
  "90 days": "90일",
- "The crew ends after 90 days with no activity.": "활동이 없으면 90일 뒤 크루가 종료됩니다."
+ "The crew ends after 90 days with no activity.": "활동이 없으면 90일 뒤 크루가 종료됩니다.",
+ "Choose how to merge it.": "병합 방법을 고르세요.",
+ "Give the merge commit a title.": "병합 커밋에 제목을 붙이세요."
 }

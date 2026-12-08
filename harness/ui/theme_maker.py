@@ -41,7 +41,6 @@ from __future__ import annotations
 
 import json
 import re
-import secrets
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -411,72 +410,34 @@ def parse(answer: str) -> tuple[dict, list[str]]:
     return theme, fixed
 
 
-# Returns: The connection Haskap's planner uses ("route/model", the model chosen for Haskap in
-#   Agents and workflows), or "" with why. One request needs no agent program, so the
-#   connection is used as chosen (a connection that cannot answer fails the request plainly).
+# Returns: The connection Haskap's planner uses (harness.ui.one_request.connection).
 def connection(state) -> tuple[str, str]:
-    from harness import providers
-    from harness.ui.words import tr
+    from harness.ui import one_request
 
-    try:
-        opts = state.planner_options()
-    except Exception:  # noqa: BLE001 - no options is no model
-        opts = None
-    selected = opts.get("selected") if isinstance(opts, dict) else None
-    if not isinstance(selected, dict) or not selected.get("route") or not selected.get("model"):
-        return "", tr("Haskap has no model yet.")
-    model = providers.split(str(selected["model"]))[1] or str(selected["model"])
-    return f"{selected['route']}/{model}", ""
+    return one_request.connection(state)
 
 
-# Returns: Where a request's proxy keeps its record: a folder of its own beside the host runs
-#   (the proxy makes it, harness.runtime.proxy, when it writes its log: the UI makes nothing).
-def _root(state) -> Path:
-    from harness.ui import host_runs
-
-    return Path(host_runs.root_of(state)).parent / "theme-maker"
-
-
-# Asks Haskap's model once: ``system`` and ``user`` through the proxy, on the planner's connection.
+# Asks Haskap's model once: ``system`` and ``user`` through the proxy, on the planner's connection
+# (harness.ui.one_request).
 # Returns: (status, body) of a failure as the endpoint answers it, or (0, {"answer", "model",
 #   "request_id"}).
 def _ask(state, user: str, system: str, *, post=None) -> tuple[int, dict]:
-    from harness.checks import review
-    from harness.haskap_agents import gateway
-    from harness.record.budget import BudgetExceeded, Ledger
-    from harness.runtime import proxy
+    from harness.ui import one_request
     from harness.ui.words import tr
 
+    # A request carrying a long shader may spend more, in proportion to its length (a shader is
+    # never refused for it), but never more than a planning conversation may.
+    ceiling = max(THEME_USD, THEME_USD * len(user) / THEME_CHARS)
     ref, why = connection(state)
     if not ref:
         return 409, {"error": tr("{why} Connect a model in Settings, Models, and Haskap can make "
                                  "themes for you.", why=why), "models": True}
-    run_id = "theme-" + secrets.token_hex(6)
-    # A request carrying a long shader may spend more, in proportion to its length (a shader is
-    # never refused for it), but never more than a planning conversation may.
-    ceiling = max(THEME_USD, THEME_USD * len(user) / THEME_CHARS)
-    ledger = Ledger(run_usd_ceiling=min(ceiling, gateway.planning_usd()))
-    call_id = f"{run_id}-ask"
     try:
-        with proxy.egress(runs_root=_root(state), run_id=run_id, ledger=ledger) as p:
-            try:
-                ledger.admit(call_id=call_id, stage=STAGE, role=ROLE, model=ref)
-            except BudgetExceeded as exc:
-                return 502, {"error": tr("Its spending limit does not cover a request: {error}",
-                                         error=exc), "model": ref}
-            try:
-                answer, meta = review.ask(
-                    state=p.state, base_url=p.base_url, model=ref, call_id=call_id,
-                    user=user, images=[], agent=run_id, post=post,
-                    timeout=TIMEOUT, system=system, role=ROLE, use="theme",
-                    max_tokens=ANSWER_TOKENS)
-            finally:
-                ledger.settle(call_id, cost=0.0, tokens=0, outcome="theme")
-    except review.ReviewError as exc:
-        return 502, {"error": tr("The request failed: {error}.",
-                                 error="the ".join(str(exc).split("the reviewer's "))),
-                     "model": ref}
-    return 0, {"answer": answer, "model": ref, "request_id": str(meta.get("request_id") or "")}
+        return 0, one_request.ask(state, user=user, system=system, name="theme-maker",
+                                  usd=ceiling, role=ROLE, stage=STAGE, use="theme",
+                                  timeout=TIMEOUT, max_tokens=ANSWER_TOKENS, ref=ref, post=post)
+    except one_request.RequestFailed as exc:
+        return 502, {"error": str(exc), "model": exc.model}
 
 
 def _words(text, limit: int) -> str:

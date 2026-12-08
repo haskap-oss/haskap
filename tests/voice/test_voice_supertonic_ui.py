@@ -70,10 +70,9 @@ def test_the_licence_is_read_and_accepted_before_the_download(auth, st_world, tm
         page.js("await until(() => { const r = document.getElementById('voice-supertonic-row');"
                 " return r && !r.hidden; }, 15000); return 1")
         got = _row(page)
-        assert got["state"] == ("Not downloaded · It waits until you have read its licence and "
-                                "accepted it.")
+        assert got["state"] == "Not downloaded"
         assert got["read"] and not got["accept"] and not got["off"] and not got["terms"]
-        assert "OpenRAIL-M" in got["text"] and "medical advice" in got["text"]
+        assert "Its licence forbids some uses" in got["text"] and "medical advice" in got["text"]
         assert "greta" not in got["voices"]
         shots(page, "supertonic-ask", "voice-supertonic-row")
         page.click("[data-part=voice-supertonic-read]")

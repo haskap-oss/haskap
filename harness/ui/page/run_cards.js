@@ -29,6 +29,7 @@ const RUN_CARDS_CSS = `
 .rc-acts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:relative}
 .rc-acts .rc-right{margin-inline-start:auto}
 .rc-acts a{font-size:14px}
+.rc-acts select{width:auto;max-width:100%}
 .rc-state{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;color:var(--dim)}
 .rc-state .er-dot{flex:none}
 .rc-state .rc-right{margin-inline-start:auto}
@@ -42,6 +43,12 @@ const RUN_CARDS_CSS = `
 .rc-menu button{justify-content:flex-start;text-align:start;border:0;background:transparent;padding:7px 10px;border-radius:min(6px,var(--r-cap));font:inherit;color:inherit;cursor:pointer}
 .rc-menu button:hover,.rc-menu button:focus-visible{background:var(--panel)}
 .rc-menu button.danger{color:var(--st-failed)}
+.rc-msg summary{cursor:pointer;color:var(--dim);overflow-wrap:anywhere}
+.rc-msg summary b{color:var(--ink);font-weight:500}
+.rc-msg[open] summary b{display:none}
+.rc-msg-edit{display:grid;gap:8px;margin-top:8px}
+.rc-msg-edit input,.rc-msg-edit textarea{width:100%;box-sizing:border-box;font:inherit;font-size:13.5px}
+.rc-msg-edit textarea{min-height:0;resize:vertical}
 .rc-screen img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:var(--r-box)}
 @media (max-width:560px){.rc-acts .rc-right{margin-inline-start:0}.rc-state .rc-right{margin-inline-start:0}}
 `;
@@ -477,6 +484,67 @@ function rcChecksWords(p){
     T('{done} of {n} checks done · nothing has failed', {done: c.done, n: c.total}));
 }
 
+// What the person chose on a Ready card, by run, kept while the card is drawn again.
+const rcMergeEdits = {};
+
+// The Ready card's merge choices for pull request p: how to merge it (the methods its repository
+// allows, the one last used there first; a single one is said, not offered) and the message a
+// merge commit or squash carries, drafted by Haskap, folded under its title and editable there
+// (a rebase keeps each commit's own message, so none is shown for it).
+// Returns: {pick (the menu, or null), says (what the method does), message (the fold, or null),
+//   body() (the merge's request, or null after saying what is missing)}.
+function rcMergeChoice(v, p, ctx){
+  const keep = rcMergeEdits[v.run_id] || (rcMergeEdits[v.run_id] = {});
+  // (Each method as GitHub's merge button names it, and what it does.)
+  const named = {merge: [T('Create a merge commit'), T('All the branch’s commits go onto the base, joined by a merge commit.')],
+    squash: [T('Squash and merge'), T('The branch’s commits are combined into one commit on the base.')],
+    rebase: [T('Rebase and merge'), T('Each of the branch’s commits goes onto the base with its own message, and no merge commit.')]};
+  const methods = (p.methods || []).filter(id => named[id]).map(id => ({id, words: named[id][0], says: named[id][1]}));
+  const msg = p.message || {};
+  const ids = methods.map(x => x.id);
+  let method = ids.includes(keep.method) ? keep.method : ids.includes(p.method) ? p.method : (ids[0] || 'merge');
+  const says = el('p', 'rc-foot'); says.dataset.part = 'rc-merge-says';
+  let pick = null;
+  if (methods.length > 1) {
+    pick = el('select', 'small'); pick.dataset.part = 'rc-merge-method'; pick.setAttribute('aria-label', T('How to merge it'));
+    for (const x of methods) { const o = el('option', null, x.words); o.value = x.id; pick.append(o); }
+    pick.value = method;
+  }
+  let message = null, title = null, text = null;
+  if (msg.title) {
+    message = el('details', 'rc-msg'); message.dataset.part = 'rc-merge-message';
+    const shown = el('b', null, keep.title ?? msg.title);
+    const sum = el('summary'); sum.append(T('Message') + ' ', shown);
+    title = el('input'); title.type = 'text'; title.maxLength = 256; title.value = keep.title ?? msg.title;
+    title.dataset.part = 'rc-merge-title'; title.setAttribute('aria-label', T('Commit title'));
+    text = el('textarea'); text.rows = Math.min(8, Math.max(3, (keep.body ?? msg.body ?? '').split('\n').length + 1));
+    text.value = keep.body ?? msg.body ?? ''; text.dataset.part = 'rc-merge-body'; text.setAttribute('aria-label', T('Commit message'));
+    title.oninput = () => { keep.title = title.value; shown.textContent = title.value; };
+    text.oninput = () => { keep.body = text.value; };
+    const edit = el('div', 'rc-msg-edit'); edit.append(title, text);
+    message.append(sum, edit);
+    message.open = !!keep.open;
+    message.addEventListener('toggle', () => { keep.open = message.open; });
+  }
+  const show = id => {
+    method = id;
+    says.textContent = (methods.find(x => x.id === id) || {}).says || '';
+    if (message) message.hidden = id === 'rebase';
+  };
+  show(method);
+  if (pick) pick.onchange = () => { keep.method = pick.value; show(pick.value); };
+  const body = () => {
+    const out = {action: 'merge', method};
+    if (message && method !== 'rebase') {
+      if (!title.value.trim()) { ctx.say.textContent = T('Give the merge commit a title.'); message.open = true; title.focus(); return null; }
+      Object.assign(out, {title: title.value, message: text.value});
+    }
+    delete rcMergeEdits[v.run_id];
+    return out;
+  };
+  return {pick, says, message, body};
+}
+
 // The finish card's parts for its stage (f.stage): Done, the pull request's states, kept,
 // rejected.
 function crFinishParts(v, f, ctx){
@@ -518,10 +586,11 @@ function crFinishParts(v, f, ctx){
       const c = p.checks || {};
       const said = (c.total === 1 ? T('GitHub’s check passed.') : c.total ? T('All {n} of GitHub’s checks passed.', {n: c.total})
         : T('GitHub reports no checks.')) + ' ' + T('No one has asked for changes.');
-      const merge = rcButton(T('Merge'), 'primary small', b => { b.disabled = true; rcFinish(v, {action: 'merge'}, ctx); }, {part: 'rc-merge'});
+      const m = rcMergeChoice(v, p, ctx);
+      const merge = rcButton(T('Merge'), 'primary small', b => { const body = m.body(); if (!body) return; b.disabled = true; rcFinish(v, body, ctx); }, {part: 'rc-merge'});
       return [head(T('{pr} is ready to merge.', {pr: n})), text(said),
         (p.unknowns || []).length ? foot(T('GitHub doesn’t show which checks or reviews its rules require; Merge goes ahead without knowing.')) : null,
-        row(merge, gh())];
+        m.message, row(m.pick, merge, gh()), m.says];
     }
     case 'failed': case 'changes': case 'conflict': {
       const lead = el('p', 'rc-text'); lead.dataset.part = 'rc-finish-head';

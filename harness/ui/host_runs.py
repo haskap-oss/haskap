@@ -67,6 +67,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -2014,8 +2015,15 @@ def publish_step(state, run_id: str, body: dict) -> tuple[int, dict]:
     if not token:
         return 409, {"error": tr("GitHub is not connected."), "kind": "auth",
                      "recovery": tr("connect GitHub (Choose a repository → Connect GitHub)")}
+    body = body if isinstance(body, dict) else {}
+    if body.get("action") in ("push", "open_pr"):
+        # The commit carries a message about the change (drafted once, kept for a retry).
+        from harness.host import change_message
+
+        with contextlib.suppress(Exception):    # none drafted: the plain one
+            change_message.ensure(state, folder)
     try:
-        res = publish.act(folder, body if isinstance(body, dict) else {}, client=client,
+        res = publish.act(folder, body, client=client,
                           token=token, git_base=_git_base(state), by="the person")
     except GitHubError as exc:
         return (400 if exc.kind == "input" else 409), {

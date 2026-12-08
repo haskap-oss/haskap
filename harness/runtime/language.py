@@ -140,11 +140,12 @@ def speech_code() -> str:
     return SPEECH_CODE.get(code, code)
 
 
-# Returns: The languages Haskap's page is translated into (harness.ui.words), by code.
+# Returns: The languages Haskap's page is shown in, by code: English, its own, and those it is
+#   translated into (harness.ui.words).
 def page_languages() -> list[str]:
     from harness.ui import words
 
-    return words.translated()
+    return ["en", *words.translated()]
 
 
 # Returns: Settings' view: {"choice", "current", "current_name", "browser", "covers", "page"

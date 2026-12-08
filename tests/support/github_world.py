@@ -235,17 +235,19 @@ class FakeGitHub:
     # Merges pull request pr with method in the bare repository with real git, as GitHub does:
     # a merge commit, one squashed commit, or the head's commits replayed onto the base.
     # Returns: the new base commit.
-    def _merge(self, pr, method):
+    def _merge(self, pr, method, title="", message=""):
         base_ref = f"refs/heads/{pr['base']['ref']}"
         base, head = self._sha(base_ref), pr["head"]["sha"]
         tree = self._git("merge-tree", "--write-tree", base, head).stdout.split()[0]
+        # (GitHub's own title and message unless commit_title and commit_message were sent.)
+        given = (title + (f"\n\n{message}" if message else "")) if title else ""
         if method == "merge":
             new = self._git("commit-tree", tree, "-p", base, "-p", head, "-m",
-                            f"Merge pull request #{pr['number']} from {FULL.split('/')[0]}/"
-                            f"{pr['head']['ref']}").stdout.strip()
+                            given or f"Merge pull request #{pr['number']} from "
+                            f"{FULL.split('/')[0]}/{pr['head']['ref']}").stdout.strip()
         elif method == "squash":
             new = self._git("commit-tree", tree, "-p", base, "-m",
-                            f"{pr['title']} (#{pr['number']})").stdout.strip()
+                            given or f"{pr['title']} (#{pr['number']})").stdout.strip()
         else:
             new = base
             for c in self._git("rev-list", "--reverse", f"{base}..{head}").stdout.split():
@@ -433,9 +435,13 @@ class FakeGitHub:
                     return ok({"message": "Pull Request is not mergeable"}, 405)
                 if now["mergeable_state"] == "blocked" and not self.admin_bypass:
                     return ok({"message": "Required status checks or reviews are not satisfied"}, 405)
-                new = self._merge(pr, data.get("merge_method", "merge"))
+                new = self._merge(pr, data.get("merge_method", "merge"),
+                                  str(data.get("commit_title") or ""),
+                                  str(data.get("commit_message") or ""))
                 pr.update(state="closed", merged=True, merge_commit_sha=new)
                 self.merges.append({"number": pr["number"], "method": data.get("merge_method"),
+                                    "title": data.get("commit_title"),
+                                    "message": data.get("commit_message"),
                                     "sha": new, "head": now["head"]["sha"],
                                     "state_at_merge": now["mergeable_state"]})
                 return ok({"sha": new, "merged": True, "message": "Pull Request successfully merged"})

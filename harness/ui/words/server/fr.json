@@ -2322,5 +2322,7 @@
  "30 days": "30 jours",
  "The crew ends after 30 days with no activity.": "L’équipe se termine après 30 jours sans activité.",
  "90 days": "90 jours",
- "The crew ends after 90 days with no activity.": "L’équipe se termine après 90 jours sans activité."
+ "The crew ends after 90 days with no activity.": "L’équipe se termine après 90 jours sans activité.",
+ "Choose how to merge it.": "Choisissez comment fusionner.",
+ "Give the merge commit a title.": "Donnez un titre au commit de fusion."
 }

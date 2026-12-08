@@ -143,6 +143,27 @@ def settings() -> dict:
     return {"open_pr": not (isinstance(got, dict) and got.get("open_pr") is False)}
 
 
+# Returns: The merge method last used on repository ``full`` ("" when none).
+def remembered_method(full: str) -> str:
+    from harness.runtime import private_json
+
+    got = _read(private_json.config_dir() / SETTINGS)
+    by = got.get("merge_methods") if isinstance(got, dict) else None
+    return str(by.get(full) or "") if isinstance(by, dict) else ""
+
+
+# Keeps ``method`` as the one to offer first on repository ``full``.
+def remember_method(full: str, method: str) -> None:
+    from harness.runtime import private_json
+
+    with private_json.locked("finish.lock"):
+        got = _read(private_json.config_dir() / SETTINGS)
+        got = got if isinstance(got, dict) else {"version": 1}
+        by = got.get("merge_methods") if isinstance(got.get("merge_methods"), dict) else {}
+        private_json.write_json(private_json.config_dir() / SETTINGS,
+                                {**got, "merge_methods": {**by, full: method}})
+
+
 # Saves the finish settings from body {"open_pr": bool}.
 # Returns: (200, {"ok", "settings"}) or (400, {"error"}).
 def save_settings(body) -> tuple[int, dict]:
@@ -151,8 +172,12 @@ def save_settings(body) -> tuple[int, dict]:
     if not isinstance(body, dict) or not isinstance(body.get("open_pr"), bool):
         return 400, {"error": tr("Say whether Approve opens a pull request.")}
     with private_json.locked("finish.lock"):
+        got = _read(private_json.config_dir() / SETTINGS)
+        keep = {"merge_methods": got["merge_methods"]} if isinstance(got, dict) and isinstance(
+            got.get("merge_methods"), dict) else {}
         private_json.write_json(private_json.config_dir() / SETTINGS,
-                                {"version": 1, "open_pr": body["open_pr"], "saved_at": _now()})
+                                {"version": 1, "open_pr": body["open_pr"], "saved_at": _now(),
+                                 **keep})
     return 200, {"ok": True, "settings": settings()}
 
 
@@ -398,7 +423,19 @@ def _pr_part(pr: dict, watch: dict) -> dict:
             "unknowns": list(watch.get("unknowns") or []),
             "follow_up": bool(pr.get("follow_up")), "read": bool(watch.get("read_at")),
             "merged_by": watch.get("merged_by") or "", "standing": watch.get("standing") or "",
-            "error": watch.get("error") or ""}
+            "error": watch.get("error") or "", **_merge_part(pr, watch)}
+
+
+# Returns: What the Ready card offers for the merge: {"methods" (the ones the repository allows,
+#   by id: the page names each), "method" (the one offered first), "message" ({"title", "body"},
+#   what a merge commit or squash carries)}.
+def _merge_part(pr: dict, watch: dict) -> dict:
+    from harness.github.publishing import MERGE_METHODS
+
+    ids = [m for m in watch.get("methods") or [] if m in MERGE_METHODS] or list(MERGE_METHODS)
+    msg = watch.get("message") if isinstance(watch.get("message"), dict) else {}
+    return {"methods": ids, "method": _first_method(str(pr.get("repo") or ""), ids),
+            "message": {"title": str(msg.get("title") or ""), "body": str(msg.get("body") or "")}}
 
 
 # Returns: The finish card of run ``rid`` (view ``v``), or None while the run is not at its
@@ -796,6 +833,16 @@ def poll(state, rid: str, *, now: float | None = None, client=None) -> dict:
                  all_ok=all(p["ok"] is True for p in pre), read_at=now, next_at=now + wait,
                  interval=wait, error="", errors=0,
                  pr_head=str(read["pr"].get("head_sha") or ""))
+    if phase == "ready":
+        # What the Ready card offers: the methods the repository allows, and the message a merge
+        # commit or squash carries (harness.host.change_message.merge_text).
+        from harness.host import change_message
+
+        with contextlib.suppress(GitHubError):
+            if changed or not watch.get("methods"):
+                watch["methods"] = _allowed(client, str(pr["repo"]))
+        with contextlib.suppress(Exception):
+            watch["message"] = change_message.merge_text(folder, int(pr["number"]))
     _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
     _note_ledger(state, rid, watch)
     if phase == "ready" and watch["all_ok"]:
@@ -859,13 +906,27 @@ def merge_request(cid: str) -> dict | None:
         return None
 
 
-# Returns: The merge method to use on repository full: the first one it allows.
-def _method(client, full: str) -> str:
+# Returns: The merge methods repository full allows (GitHub's settings; one it does not show
+#   is offered), in GitHub's order.
+def _allowed(client, full: str) -> list[str]:
     from harness.github.client import merge_methods
     from harness.github.publishing import MERGE_METHODS
 
     allowed = merge_methods(client.repo(full))
-    return next((m for m in MERGE_METHODS if allowed.get(m) is not False), MERGE_METHODS[0])
+    return [m for m in MERGE_METHODS if allowed.get(m) is not False] or [MERGE_METHODS[0]]
+
+
+# Returns: The merge method to offer first among ``allowed`` on repository full: the one last
+#   used there, else the first.
+def _first_method(full: str, allowed: list[str]) -> str:
+    last = remembered_method(full)
+    return last if last in allowed else allowed[0]
+
+
+# Returns: The merge method to use on repository full: the one last used there when it is still
+#   allowed, else the first one it allows.
+def _method(client, full: str) -> str:
+    return _first_method(full, _allowed(client, full))
 
 
 # Merges run rid's pull request because a standing request asked for it, once every merge
@@ -969,6 +1030,13 @@ def open_pr(state, rid: str) -> bool:
     if pub.get("why") or not pub.get("github"):
         _set_intent(state, rid, error=str(pub.get("why") or "it cannot be published"))
         return False
+    # The commit carries a message about the change: drafted once by Haskap's model, kept for
+    # a retry (harness.host.change_message); none drafted, the plain one.
+    from harness.host import change_message
+
+    with contextlib.suppress(Exception):
+        change_message.ensure(state, folder)
+        pub = publish.view(folder, git_base=_git_base(state))
     d = pub.get("draft") or {}
     req = {"action": "open_pr", "confirm": True, "commit": pub["commit"],
            "request_id": str(intent.get("request_id") or f"card-open-{rid}"),
@@ -993,27 +1061,40 @@ def open_pr(state, rid: str) -> bool:
 # exactly what the card said GitHub does not show.
 # Returns: (200, {"ok", "words"}) or (404 | 409, {"error"}).
 @_per_run
-def merge(state, rid: str) -> tuple[int, dict]:
+def merge(state, rid: str, body: dict | None = None) -> tuple[int, dict]:
     from harness.github.client import GitHubError
+    from harness.github.publishing import MERGE_METHODS
     from harness.host import publish
 
+    body = body if isinstance(body, dict) else {}
     folder = _folder(state, rid)
     pr = _pr_rec(folder) if folder is not None else None
     if pr is None:
         return 404, {"error": tr("This run has no pull request.")}
+    asked = str(body.get("method") or "")
+    if asked and asked not in MERGE_METHODS:
+        return 400, {"error": tr("Choose how to merge it.")}
+    title = " ".join(str(body.get("title") or "").split())
+    message = str(body.get("message") or "")
+    if asked != "rebase" and "title" in body and not title:
+        return 400, {"error": tr("Give the merge commit a title.")}
     watch = publish.watched(folder)
+    full = str(pr["repo"])
     try:
         client, token = _github(state)
+        method = asked or _method(client, full)
         publish.act(folder, {"action": "merge", "confirm": True,
                              "commit": publish.view(folder, git_base=_git_base(state))["commit"],
                              "request_id": f"card-merge-{str(pr.get('head_sha'))[:12]}",
-                             "method": _method(client, str(pr["repo"])),
-                             "head": pr.get("head_sha"),
+                             "method": method, "head": pr.get("head_sha"),
+                             **({"title": title, "message": message} if title else {}),
                              "acknowledge_unknown": list(watch.get("unknowns") or [])},
                     client=client, token=token, git_base=_git_base(state), by="the person")
     except GitHubError as exc:
         _set_intent(state, rid, merge_error=str(exc)[:600])
         return 409, {"error": str(exc), "recovery": exc.recovery, "kind": exc.kind}
+    with contextlib.suppress(Exception):    # the next merge offers it first; never the merge's
+        remember_method(full, method)
     watch.update(phase="merged", merged_by="you")
     _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
     _set_intent(state, rid, merge_error="")
@@ -1298,7 +1379,7 @@ def act(state, rid: str, body) -> tuple[int, dict]:
     if action == "approve":
         return approve(state, rid)
     if action == "merge":
-        return merge(state, rid)
+        return merge(state, rid, body)
     if action == "fix":
         return fix(state, rid)
     if action == "leave":
