@@ -5113,5 +5113,21 @@
  "Kokoro’s Hebrew model, on this computer. For non-commercial use only.": "Kokoro의 히브리어 모델, 이 컴퓨터에서. 비상업적 용도로만 사용할 수 있습니다.",
  "Kokoro’s Hebrew model, on this Mac. For non-commercial use only.": "Kokoro의 히브리어 모델, 이 Mac에서. 비상업적 용도로만 사용할 수 있습니다.",
  "Until it downloads, Hebrew replies are not said aloud.": "다운로드될 때까지 히브리어 답변은 소리 내어 읽지 않습니다.",
- "Commit message body": "커밋 메시지 본문"
+ "Commit message body": "커밋 메시지 본문",
+ "{path}, line {line}": "{path}, {line}번째 줄",
+ "{where}: “{body}”": "{where}: “{body}”",
+ "“{body}”": "“{body}”",
+ "{who} left a comment:": "{who} 님이 댓글을 남겼습니다:",
+ "Someone": "누군가",
+ "{n} open comments.": "해결되지 않은 댓글 {n}개.",
+ "The first, from {who}:": "첫 번째, {who} 님:",
+ "someone": "누군가",
+ "{check} ({summary})": "{check}({summary})",
+ "{pr} failed {n} checks:": "{pr}이(가) 검사 {n}개를 통과하지 못했습니다:",
+ "and {n} more": "외 {n}개",
+ "on {pr}:": "{pr}에서:",
+ "(and {n} comment on a line)": "(줄 댓글 {n}개 더)",
+ "(and {n} comments on lines)": "(줄 댓글 {n}개 더)",
+ "(and {n} more comment)": "(댓글 {n}개 더)",
+ "(and {n} more comments)": "(댓글 {n}개 더)"
 }

@@ -487,6 +487,13 @@ function rcChecksWords(p){
     T('{done} of {n} checks done · nothing has failed', {done: c.done, n: c.total}));
 }
 
+// Returns: a review comment as the card quotes it: where it is (its file, and line) and its
+//   words, as GitHub has them (quoted, never followed).
+function rcComment(c){
+  const where = c.path ? (c.line ? T('{path}, line {line}', {path: c.path, line: c.line}) : c.path) : '';
+  return where ? T('{where}: “{body}”', {where, body: c.body}) : T('“{body}”', {body: c.body});
+}
+
 // What the person chose on a Ready card, by run, kept while the card is drawn again.
 const rcMergeEdits = {};
 
@@ -598,22 +605,39 @@ function crFinishParts(v, f, ctx){
         : T('GitHub reports no checks.')) + ' ' + T('No one has asked for changes.');
       const m = rcMergeChoice(v, p, ctx);
       const merge = rcButton(T('Merge'), 'primary small', b => { const body = m.body(); if (!body) return; b.disabled = true; rcFinish(v, body, ctx); }, {part: 'rc-merge'});
+      // Open comments on lines don't stop a merge, but they are said, with Fix it beside Merge.
+      const cc = p.comments_count || 0, c0 = (p.comments || [])[0];
+      let note = null, fixIt = null;
+      if (cc && c0) {
+        note = el('p', 'rc-text'); note.dataset.part = 'rc-open-comments';
+        note.append(el('b', null, cc === 1 ? T('{who} left a comment:', {who: c0.who || T('Someone')}) : T('{n} open comments.', {n: cc})),
+          ' ' + (cc === 1 ? '' : T('The first, from {who}:', {who: c0.who || T('someone')}) + ' ') + rcComment(c0));
+        fixIt = rcButton(T('Fix it'), 'ghost small', b => { b.disabled = true; rcFinish(v, {action: 'fix'}, ctx).then(rcFollow); }, {part: 'rc-fix'});
+      }
       return [head(T('{pr} is ready to merge.', {pr: n})), text(said),
         (p.unknowns || []).length ? foot(T('GitHub doesn’t show which checks or reviews its rules require; Merge goes ahead without knowing.')) : null,
-        m.message, row(m.pick, merge, gh()), m.says];
+        note, m.message, row(m.pick, merge, fixIt, gh()), m.says];
     }
     case 'failed': case 'changes': case 'conflict': {
       const lead = el('p', 'rc-text'); lead.dataset.part = 'rc-finish-head';
       let url = p.url;
       if (f.stage === 'failed') {
-        const x = p.failed || {};
-        lead.append(el('b', null, T('{pr} failed one check: {check}', {pr: n, check: x.name || T('a check')})), x.summary ? ' (' + x.summary.replace(/\.$/, '') + ').' : '.');
+        // (Every check that failed: the first three named, with what each said; the rest counted.)
+        const list = (p.failed_list || []).length ? p.failed_list : [p.failed || {}];
+        const count = Math.max(p.failed_count || 0, list.length), x = list[0] || {};
+        const said = c => c.summary ? T('{check} ({summary})', {check: c.name, summary: c.summary.replace(/\.$/, '')}) : c.name;
+        if (count <= 1) lead.append(el('b', null, T('{pr} failed one check: {check}', {pr: n, check: x.name || T('a check')})), x.summary ? ' (' + x.summary.replace(/\.$/, '') + ').' : '.');
+        else lead.append(el('b', null, T('{pr} failed {n} checks:', {pr: n, n: count})), ' ' + (count > list.length
+          ? list.map(said).join(', ') + ' ' + T('and {n} more', {n: count - list.length}) : rcAnd(list.map(said))) + '.');
         url = x.url || p.url;
       } else if (f.stage === 'changes') {
-        const x = p.changes || {};
+        // (The review's own words; when it has none, its first comment on a line.)
+        const x = p.changes || {}, c0 = (p.comments || [])[0], more = Math.max(0, (p.comments_count || 0) - (x.body ? 0 : 1));
         lead.append(el('b', null, x.who ? T('{who} asked for changes', {who: x.who}) : T('A reviewer asked for changes')),
-          ' ' + (x.body ? T('on {pr}: “{body}”', {pr: n, body: x.body}) : T('on {pr}.', {pr: n})));
-        url = x.url || p.url;
+          ' ' + (x.body ? T('on {pr}: “{body}”', {pr: n, body: x.body}) : c0 ? T('on {pr}:', {pr: n}) + ' ' + rcComment(c0) : T('on {pr}.', {pr: n})),
+          more ? ' ' + (x.body ? plural(more, T('(and {n} comment on a line)', {n: more}), T('(and {n} comments on lines)', {n: more}))
+            : plural(more, T('(and {n} more comment)', {n: more}), T('(and {n} more comments)', {n: more}))) : '');
+        url = x.url || (c0 && c0.url) || p.url;
       } else lead.append(el('b', null, T('{pr} can’t be merged: it conflicts with {base}.', {pr: n, base: p.base || T('its base')})));
       const fix = rcButton(T('Fix it'), 'primary small', b => { b.disabled = true; rcFinish(v, {action: 'fix'}, ctx).then(rcFollow); }, {part: 'rc-fix'});
       // Show me: the check's log, the review, or the pull request, on GitHub.

@@ -7,7 +7,9 @@
 #   repository allows, and the message Haskap drafted, folded under its title and editable;
 #   none for a rebase), then merged; a failing check turning it into
 #   "#1 failed one check: ci / lint" with Fix it (a round that pushes to the same pull request)
-#   and Show me (the check's log); the corner toasts when the pull request is ready or failed
+#   and Show me (the check's log); every failed check named, a review's first comment on a line
+#   quoted when it has no words of its own, and open comments said on Ready with Fix it beside
+#   Merge; the corner toasts when the pull request is ready or failed
 #   while another page is open; Settings' "When you approve, open a pull request". At desktop and
 #   phone width, light and dark.
 # Used by: pytest (scripts/run_tests.py collects it). HASKAP_TEST_SHOTS names a directory for
@@ -174,6 +176,54 @@ def test_the_finish_card_changes_in_place_from_done_to_merged(journey, tmp_path,
         assert m["head"] == final and m["method"] == "squash" and m["title"] == "Greet properly (#1)", m
         assert "app.py" in m["message"], m
         _shot(page, "merged-light.png")
+        assert not page.errors, page.errors
+    finally:
+        page.close()
+
+
+# What GitHub says, whole on the card: a comment on a line while it can be merged (said above the
+# message, Fix it beside Merge), a review asking for changes by its first comment on a line when
+# it has no words of its own, and every check that failed.
+def test_comments_and_every_failed_check_on_the_card(journey, tmp_path, monkeypatch):
+    import time
+
+    from tests.ui.test_run_finish import _thread
+
+    w, g, page = _ready(journey, tmp_path, monkeypatch)
+    st, rid, fake = g["state"], w.run_id, g["fake"]
+    try:
+        page.js(f"location.hash = '#entryrun/{rid}'; return 1")
+        _until(page, "finish-done")
+        runs = [{"name": "ci / test", "status": "completed", "conclusion": "success"},
+                {"name": "ci / lint", "status": "completed", "conclusion": "success"}]
+        fake.check_runs = _EveryCommit(runs)
+        page.js("document.querySelector('[data-part=rc-approve]').click(); return 1")
+        _until(page, "finish-ready")
+        fake.review_threads[1] = [_thread("T1", "Should this read the greeting from config.toml?")]
+        run_finish.poll(st, rid, now=time.time())
+        page.js("await until(() => document.querySelector('[data-part=rc-open-comments]'), 20000); return 1", timeout=40)
+        got = page.js(CARD)
+        assert got["scenario"] == "finish-ready", got
+        assert ("maria left a comment: app.py, line 2: “Should this read the greeting from "
+                "config.toml?”") in got["text"], got["text"]
+        assert got["buttons"][:2] == ["Merge", "Fix it"] and got["primary"] == "Merge", got
+        _looks(page, "ready-comment")
+        fake.review_threads[1].append(_thread("T2", "And a docstring, please.", line=1))
+        fake.reviews[1] = [{"user": {"login": "maria"}, "state": "CHANGES_REQUESTED", "body": "",
+                            "html_url": "https://github.test/acme/widgets/pull/1#review-3"}]
+        run_finish.poll(st, rid, now=time.time())
+        got = _until(page, "finish-changes")
+        assert got["text"].startswith("maria asked for changes on #1: app.py, line 2: “Should this "
+                                      "read the greeting from config.toml?” (and 1 more comment)"), got["text"]
+        _looks(page, "changes-comments")
+        fake.reviews[1], fake.review_threads[1] = [], []
+        runs[0].update(conclusion="failure", output={"title": "2 tests failed"})
+        runs[1].update(conclusion="failure", output={"title": "a line is too long in app.py"})
+        run_finish.poll(st, rid, now=time.time())
+        got = _until(page, "finish-failed")
+        assert got["text"].startswith("#1 failed 2 checks: ci / test (2 tests failed) and ci / lint "
+                                      "(a line is too long in app.py)."), got["text"]
+        _looks(page, "failed-two")
         assert not page.errors, page.errors
     finally:
         page.close()

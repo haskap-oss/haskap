@@ -5113,5 +5113,21 @@
  "Kokoro’s Hebrew model, on this computer. For non-commercial use only.": "نموذج Kokoro العبري، على هذا الكمبيوتر. للاستخدام غير التجاري فقط.",
  "Kokoro’s Hebrew model, on this Mac. For non-commercial use only.": "نموذج Kokoro العبري، على هذا الـ Mac. للاستخدام غير التجاري فقط.",
  "Until it downloads, Hebrew replies are not said aloud.": "إلى أن يُنزَّل، لا تُقال الردود العبرية بصوت مسموع.",
- "Commit message body": "نص رسالة الـ commit"
+ "Commit message body": "نص رسالة الـ commit",
+ "{path}, line {line}": "{path}، السطر {line}",
+ "{where}: “{body}”": "{where}: «{body}»",
+ "“{body}”": "«{body}»",
+ "{who} left a comment:": "ترك {who} تعليقًا:",
+ "Someone": "شخص ما",
+ "{n} open comments.": "{n} تعليقات مفتوحة.",
+ "The first, from {who}:": "الأول، من {who}:",
+ "someone": "شخص ما",
+ "{check} ({summary})": "{check} ({summary})",
+ "{pr} failed {n} checks:": "فشل {pr} في {n} فحوصات:",
+ "and {n} more": "و{n} أخرى",
+ "on {pr}:": "على {pr}:",
+ "(and {n} comment on a line)": "(و{n} تعليق على سطر)",
+ "(and {n} comments on lines)": "(و{n} تعليقات على أسطر)",
+ "(and {n} more comment)": "(و{n} تعليق آخر)",
+ "(and {n} more comments)": "(و{n} تعليقات أخرى)"
 }

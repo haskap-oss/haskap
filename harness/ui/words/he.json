@@ -5113,5 +5113,21 @@
  "Kokoro’s Hebrew model, on this computer. For non-commercial use only.": "המודל העברי של Kokoro, במחשב הזה. לשימוש לא מסחרי בלבד.",
  "Kokoro’s Hebrew model, on this Mac. For non-commercial use only.": "המודל העברי של Kokoro, ב-Mac הזה. לשימוש לא מסחרי בלבד.",
  "Until it downloads, Hebrew replies are not said aloud.": "עד שיורד, תשובות בעברית לא נאמרות בקול.",
- "Commit message body": "גוף הודעת ה-commit"
+ "Commit message body": "גוף הודעת ה-commit",
+ "{path}, line {line}": "{path}, שורה {line}",
+ "{where}: “{body}”": "{where}: “{body}”",
+ "“{body}”": "“{body}”",
+ "{who} left a comment:": "{who} השאיר/ה הערה:",
+ "Someone": "מישהו",
+ "{n} open comments.": "{n} הערות פתוחות.",
+ "The first, from {who}:": "הראשונה, מאת {who}:",
+ "someone": "מישהו",
+ "{check} ({summary})": "{check} ({summary})",
+ "{pr} failed {n} checks:": "{pr} נכשל ב-{n} בדיקות:",
+ "and {n} more": "ועוד {n}",
+ "on {pr}:": "ב-{pr}:",
+ "(and {n} comment on a line)": "(ועוד {n} הערה על שורה)",
+ "(and {n} comments on lines)": "(ועוד {n} הערות על שורות)",
+ "(and {n} more comment)": "(ועוד {n} הערה)",
+ "(and {n} more comments)": "(ועוד {n} הערות)"
 }

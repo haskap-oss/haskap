@@ -25,10 +25,13 @@
 #   as last read: {"number", "url", "repo", "branch", "base", "head_sha", "phase" (pending |
 #   draft | review | ready | failed | changes | conflict | merged | closed | fixing), "checks":
 #   {"total", "done", "failed": [{"name", "url", "summary"}]}, "changes": [{"who", "body",
-#   "url"}], "unknowns", "all_ok", "read_at", "next_at", "interval", "error", "errors",
-#   "merged_by" (you | standing), "standing" (the request's words), "fix_run", "follow_up"}.
-# Settings: <config dir>/finish.json {"open_pr": bool} (When you approve, open a pull request;
-#   on unless turned off).
+#   "url"}], "comments" (open review comments, read while it is ready, waits for a review or is
+#   asked for changes: [{"who", "path", "line", "body", "url"}]), "methods" and "message" (the
+#   Ready card's merge), "unknowns", "all_ok", "read_at", "next_at", "interval", "error",
+#   "errors", "merged_by" (you | standing), "standing" (the request's words), "fix_run",
+#   "follow_up"}.
+# Settings: <config dir>/finish.json {"open_pr": bool (When you approve, open a pull request;
+#   on unless turned off), "merge_methods": {repository: the merge method last used there}}.
 #
 # Routes: POST /api/entry-runs/<id>/finish {"action": approve | merge | fix | leave | rerun |
 #   schedule | switch | retry_open, ...}; GET and POST /api/finish-settings.
@@ -419,7 +422,11 @@ def _pr_part(pr: dict, watch: dict) -> dict:
             "checks": {"total": int(checks.get("total") or 0),
                        "done": int(checks.get("done") or 0)},
             "failed": (checks.get("failed") or [None])[0],
+            "failed_list": list(checks.get("failed") or [])[:3],
+            "failed_count": len(checks.get("failed") or []),
             "changes": (watch.get("changes") or [None])[0],
+            "comments": list(watch.get("comments") or [])[:1],
+            "comments_count": len(watch.get("comments") or []),
             "unknowns": list(watch.get("unknowns") or []),
             "follow_up": bool(pr.get("follow_up")), "read": bool(watch.get("read_at")),
             "merged_by": watch.get("merged_by") or "", "standing": watch.get("standing") or "",
@@ -794,6 +801,27 @@ def _changes_part(reviews: list[dict]) -> list[dict]:
             for w, r in latest.items() if r.get("state") == "CHANGES_REQUESTED"]
 
 
+# The most open line comments the card is given (it quotes the first and counts the rest).
+MAX_COMMENTS_SHOWN = 20
+
+
+# Returns: The pull request's open review comments, each thread by its first comment, oldest
+#   first: [{"who", "path", "line", "body", "url"}] (body cut to 300 characters); [] when GitHub
+#   does not list them (one GraphQL request: harness.github.feedback.read). Quoted on the card
+#   as what GitHub says, never followed.
+def _comments_part(client, full: str, read: dict) -> list[dict]:
+    from harness.github import feedback
+
+    try:
+        fb = feedback.read(client, full, read["raw"], [], [])
+    except Exception:  # noqa: BLE001 - comments that cannot be read are not said
+        return []
+    return [{"who": str(i.get("author") or ""), "path": str(i.get("path") or ""),
+             "line": i.get("line"), "body": _first(i.get("summary") or "", 300),
+             "url": str(i.get("url") or "")}
+            for i in fb["items"] if i.get("kind") == "thread"][:MAX_COMMENTS_SHOWN]
+
+
 # Reads run ``rid``'s pull request from GitHub and keeps what it found (watch.json): its phase,
 # checks, reviews and mergeability, when to read it next, and the ledger's record of it; then
 # honours a standing "merge it when it's green". Nothing is posted to GitHub here but that merge.
@@ -828,11 +856,14 @@ def poll(state, rid: str, *, now: float | None = None, client=None) -> dict:
         watch.update(error=str(exc)[:300], errors=errors, next_at=now + wait, interval=wait)
         _write(folder / "host" / publish.PUBLISH / publish.WATCH, watch)
         return watch
+    comments = _comments_part(client, str(pr["repo"]), read) \
+        if phase in ("ready", "review", "changes") else []
     changed = phase != old.get("phase")
     cap = WAIT_POLL if phase in WAITING else MAX_POLL
     wait = FIRST_POLL if changed else min(cap, float(old.get("interval") or FIRST_POLL) * 1.5)
     watch.update(phase=phase, base=read["pr"].get("base") or "", checks=_checks_part(read),
-                 changes=_changes_part(reviews), mergeable=read["pr"].get("mergeable"),
+                 changes=_changes_part(reviews), comments=comments,
+                 mergeable=read["pr"].get("mergeable"),
                  unknowns=[p["unknown"] for p in pre if p["ok"] is None and p.get("unknown")],
                  all_ok=all(p["ok"] is True for p in pre), read_at=now, next_at=now + wait,
                  interval=wait, error="", errors=0,

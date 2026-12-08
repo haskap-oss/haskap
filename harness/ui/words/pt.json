@@ -5113,5 +5113,21 @@
  "Kokoro’s Hebrew model, on this computer. For non-commercial use only.": "O modelo hebraico do Kokoro, neste computador. Somente para uso não comercial.",
  "Kokoro’s Hebrew model, on this Mac. For non-commercial use only.": "O modelo hebraico do Kokoro, neste Mac. Somente para uso não comercial.",
  "Until it downloads, Hebrew replies are not said aloud.": "Até ser baixado, as respostas em hebraico não são ditas em voz alta.",
- "Commit message body": "Corpo da mensagem do commit"
+ "Commit message body": "Corpo da mensagem do commit",
+ "{path}, line {line}": "{path}, linha {line}",
+ "{where}: “{body}”": "{where}: “{body}”",
+ "“{body}”": "“{body}”",
+ "{who} left a comment:": "{who} deixou um comentário:",
+ "Someone": "Alguém",
+ "{n} open comments.": "{n} comentários em aberto.",
+ "The first, from {who}:": "O primeiro, de {who}:",
+ "someone": "alguém",
+ "{check} ({summary})": "{check} ({summary})",
+ "{pr} failed {n} checks:": "{pr} falhou em {n} verificações:",
+ "and {n} more": "e mais {n}",
+ "on {pr}:": "em {pr}:",
+ "(and {n} comment on a line)": "(e {n} comentário em uma linha)",
+ "(and {n} comments on lines)": "(e {n} comentários em linhas)",
+ "(and {n} more comment)": "(e mais {n} comentário)",
+ "(and {n} more comments)": "(e mais {n} comentários)"
 }

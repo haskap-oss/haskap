@@ -5113,5 +5113,21 @@
  "Kokoro’s Hebrew model, on this computer. For non-commercial use only.": "Model Ibrani Kokoro, di komputer ini. Hanya untuk penggunaan nonkomersial.",
  "Kokoro’s Hebrew model, on this Mac. For non-commercial use only.": "Model Ibrani Kokoro, di Mac ini. Hanya untuk penggunaan nonkomersial.",
  "Until it downloads, Hebrew replies are not said aloud.": "Sampai diunduh, balasan berbahasa Ibrani tidak diucapkan.",
- "Commit message body": "Isi pesan commit"
+ "Commit message body": "Isi pesan commit",
+ "{path}, line {line}": "{path}, baris {line}",
+ "{where}: “{body}”": "{where}: “{body}”",
+ "“{body}”": "“{body}”",
+ "{who} left a comment:": "{who} meninggalkan komentar:",
+ "Someone": "Seseorang",
+ "{n} open comments.": "{n} komentar terbuka.",
+ "The first, from {who}:": "Yang pertama, dari {who}:",
+ "someone": "seseorang",
+ "{check} ({summary})": "{check} ({summary})",
+ "{pr} failed {n} checks:": "{pr} gagal dalam {n} pemeriksaan:",
+ "and {n} more": "dan {n} lainnya",
+ "on {pr}:": "di {pr}:",
+ "(and {n} comment on a line)": "(dan {n} komentar pada baris)",
+ "(and {n} comments on lines)": "(dan {n} komentar pada baris)",
+ "(and {n} more comment)": "(dan {n} komentar lagi)",
+ "(and {n} more comments)": "(dan {n} komentar lagi)"
 }

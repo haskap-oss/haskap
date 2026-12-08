@@ -410,6 +410,65 @@ def test_a_review_asking_for_changes_and_a_merge_conflict(tmp_path, monkeypatch)
     assert watch["phase"] != "conflict" and watch["mergeable"] is True, watch
 
 
+# A comment thread on a line, as GitHub's GraphQL lists it.
+def _thread(tid, body, line=2, resolved=False):
+    url = f"https://github.test/acme/widgets/pull/1#discussion_{tid}"
+    return {"id": tid, "isResolved": resolved, "isOutdated": False, "path": "app.py", "line": line,
+            "originalLine": line, "comments": {"nodes": [{"databaseId": 1, "url": url, "body": body,
+                                                          "createdAt": "2026-12-07T10:00:00Z",
+                                                          "author": {"login": "maria"}}]}}
+
+
+# What GitHub says reaches the card whole: every failed check (the first three named, all
+# counted); a review asking for changes with no words of its own, by its first comment on a line;
+# open comments on a pull request that can be merged (it stays Ready, and Fix it takes them).
+@needs_sandbox
+def test_every_failed_check_and_the_comments_on_lines_reach_the_card(tmp_path, monkeypatch):
+    w, g = _waiting(tmp_path, monkeypatch)
+    _open(w, g)
+    final = publish.journal(w.run_dir)[-1]["head_sha"]
+    ok = {"status": "completed", "conclusion": "success"}
+    g["fake"].check_runs[final] = [{"name": "ci / test", **ok}, {"name": "ci / lint", **ok}]
+    # Ready, a comment on a line and one resolved: said, and it stays Ready.
+    g["fake"].review_threads[1] = [_thread("T1", "Should this read config.toml?"),
+                                   _thread("T2", "Done.", resolved=True)]
+    watch = run_finish.poll(g["state"], w.run_id, now=time.time())
+    assert watch["phase"] == "ready", watch
+    p = _view(g, w.run_id)["finish"]["pr"]
+    assert p["comments_count"] == 1 and p["comments"] == [
+        {"who": "maria", "path": "app.py", "line": 2, "body": "Should this read config.toml?",
+         "url": "https://github.test/acme/widgets/pull/1#discussion_T1"}], p
+    # Changes asked for with no words: the card has the comment to quote.
+    g["fake"].reviews[1] = [{"user": {"login": "maria"}, "state": "CHANGES_REQUESTED", "body": "",
+                             "html_url": "https://github.test/acme/widgets/pull/1#review-3"}]
+    g["fake"].review_threads[1].append(_thread("T3", "And a docstring, please.", line=1))
+    watch = run_finish.poll(g["state"], w.run_id, now=time.time())
+    f = _view(g, w.run_id)["finish"]
+    assert f["stage"] == "changes" and f["pr"]["changes"]["body"] == "", f
+    assert f["pr"]["comments_count"] == 2 and f["pr"]["comments"][0]["body"].startswith("Should")
+    # Two checks fail: both named, both counted.
+    g["fake"].reviews[1], g["fake"].review_threads[1] = [], []
+    g["fake"].check_runs[final] = [
+        {"name": "ci / test", "status": "completed", "conclusion": "failure",
+         "output": {"title": "2 tests failed"}},
+        {"name": "ci / lint", "status": "completed", "conclusion": "failure",
+         "output": {"title": "a line is too long in app.py"}}]
+    run_finish.poll(g["state"], w.run_id, now=time.time())
+    f = _view(g, w.run_id)["finish"]
+    assert f["stage"] == "failed" and f["pr"]["failed_count"] == 2, f
+    assert [(c["name"], c["summary"]) for c in f["pr"]["failed_list"]] == [
+        ("ci / test", "2 tests failed"), ("ci / lint", "a line is too long in app.py")]
+    # Fix it from Ready with only a comment on a line: a round with that comment quoted.
+    g["fake"].check_runs[final] = [{"name": "ci", **ok}]
+    g["fake"].review_threads[1] = [_thread("T4", "Rename greet to hello?")]
+    run_finish.poll(g["state"], w.run_id, now=time.time())
+    assert _view(g, w.run_id)["finish"]["stage"] == "ready"
+    code, out = run_finish.fix(g["state"], w.run_id)
+    assert code == 202, out
+    task = (host_runs._ui_dir(g["state"], out["run_id"]) / "workflow.json").read_text()
+    assert "Rename greet to hello?" in task
+
+
 @needs_sandbox
 def test_merge_when_green_is_honoured_only_when_asked(tmp_path, monkeypatch):
     from harness.haskap_agents import ledger

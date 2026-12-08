@@ -5113,5 +5113,21 @@
  "Kokoro’s Hebrew model, on this computer. For non-commercial use only.": "Kokoro のヘブライ語モデル（このコンピューター上）。非商用利用のみ。",
  "Kokoro’s Hebrew model, on this Mac. For non-commercial use only.": "Kokoro のヘブライ語モデル（この Mac 上）。非商用利用のみ。",
  "Until it downloads, Hebrew replies are not said aloud.": "ダウンロードされるまで、ヘブライ語の返答は読み上げられません。",
- "Commit message body": "コミットメッセージの本文"
+ "Commit message body": "コミットメッセージの本文",
+ "{path}, line {line}": "{path}、{line} 行目",
+ "{where}: “{body}”": "{where}:「{body}」",
+ "“{body}”": "「{body}」",
+ "{who} left a comment:": "{who} さんがコメントしました:",
+ "Someone": "誰か",
+ "{n} open comments.": "未解決のコメントが {n} 件あります。",
+ "The first, from {who}:": "最初のコメント({who} さん):",
+ "someone": "誰か",
+ "{check} ({summary})": "{check}({summary})",
+ "{pr} failed {n} checks:": "{pr} は {n} 件のチェックに失敗しました:",
+ "and {n} more": "ほか {n} 件",
+ "on {pr}:": "{pr} について:",
+ "(and {n} comment on a line)": "(ほかに行へのコメント {n} 件)",
+ "(and {n} comments on lines)": "(ほかに行へのコメント {n} 件)",
+ "(and {n} more comment)": "(ほかにコメント {n} 件)",
+ "(and {n} more comments)": "(ほかにコメント {n} 件)"
 }

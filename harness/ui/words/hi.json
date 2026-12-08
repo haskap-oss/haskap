@@ -5113,5 +5113,21 @@
  "Kokoro’s Hebrew model, on this computer. For non-commercial use only.": "Kokoro का हिब्रू मॉडल, इसी कंप्यूटर पर। केवल गैर-व्यावसायिक उपयोग के लिए।",
  "Kokoro’s Hebrew model, on this Mac. For non-commercial use only.": "Kokoro का हिब्रू मॉडल, इसी Mac पर। केवल गैर-व्यावसायिक उपयोग के लिए।",
  "Until it downloads, Hebrew replies are not said aloud.": "डाउनलोड होने तक, हिब्रू जवाब बोलकर नहीं सुनाए जाते।",
- "Commit message body": "कमिट संदेश का मुख्य भाग"
+ "Commit message body": "कमिट संदेश का मुख्य भाग",
+ "{path}, line {line}": "{path}, पंक्ति {line}",
+ "{where}: “{body}”": "{where}: “{body}”",
+ "“{body}”": "“{body}”",
+ "{who} left a comment:": "{who} ने एक टिप्पणी छोड़ी:",
+ "Someone": "किसी ने",
+ "{n} open comments.": "{n} खुली टिप्पणियाँ।",
+ "The first, from {who}:": "पहली, {who} की ओर से:",
+ "someone": "किसी",
+ "{check} ({summary})": "{check} ({summary})",
+ "{pr} failed {n} checks:": "{pr} {n} जाँचों में विफल रहा:",
+ "and {n} more": "और {n} अन्य",
+ "on {pr}:": "{pr} पर:",
+ "(and {n} comment on a line)": "(और एक पंक्ति पर {n} टिप्पणी)",
+ "(and {n} comments on lines)": "(और पंक्तियों पर {n} टिप्पणियाँ)",
+ "(and {n} more comment)": "(और {n} टिप्पणी)",
+ "(and {n} more comments)": "(और {n} टिप्पणियाँ)"
 }
